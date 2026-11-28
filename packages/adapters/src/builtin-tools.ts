@@ -1548,6 +1548,12 @@ export const builtinAgentTools: ConnectorTool[] = [
           description:
             'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD names it, a short title from it such as "Agent Engineer (new grad)".',
         },
+        opens_because: {
+          type: "string",
+          enum: ["jd", "job_link", "recruiter_asked_to_open"],
+          description:
+            "Required with new_role: what the recruiter gave that opens it: a JD (pasted or a file), a job posting link, or their own words asking to open a role (including choosing a new role when asked which one). Nothing else opens a role.",
+        },
         earlier_messages: {
           type: "integer",
           minimum: 0,
