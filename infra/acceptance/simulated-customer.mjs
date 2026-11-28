@@ -51,6 +51,7 @@ import {
   transcripts,
   unfollowAll,
   watchFrom,
+  working,
 } from "./real-user-session.mjs";
 import {
   completionOutcome,
@@ -469,7 +470,7 @@ async function replyAfter(journey, rpc, since, quick = false) {
     first = await newestBotMessageAfter(rpc, since);
   const firstSeconds = first ? Math.round((Date.parse(first.createdAt) - since) / 1000) : null;
   if (quick) return { firstSeconds, doneSeconds: null };
-  await settle(rpc, { quietMs: 25_000, limitMs: journey.waitMs ?? 6 * 60_000 });
+  await settle(rpc, { quietMs: 5_000, limitMs: journey.waitMs ?? 6 * 60_000 });
   // Quiet for 25 s means the last reply came that long before the wait ended.
   const latest = await newestBotMessageAfter(rpc, since, true);
   const doneSeconds = latest ? Math.round((Date.parse(latest.createdAt) - since) / 1000) : null;
@@ -710,7 +711,7 @@ async function candidatesAnswer(journey, tag, label) {
 /** Whether the email Kruit was asked to send reached a candidate yet (sending starts ~2 min after a confirmed send). */
 async function mailReached(journey, tag, limitMs) {
   const addresses = journey.candidates(RECIPIENTS, tag).map((c) => c.address.toLowerCase());
-  for (const until = Date.now() + limitMs; Date.now() < until; await sleep(15_000))
+  for (const until = Date.now() + limitMs; Date.now() < until; await sleep(5_000))
     if (
       (await outreachMail()).some(
         (email) => email.ue_type === 1 && addresses.includes(String(email.lead).toLowerCase()),
@@ -823,7 +824,7 @@ async function play(journey, label, owner, mailbox, out) {
           ...(last.candidateMail ?? []),
           ...(await candidatesAnswer(journey, tag, label)),
         ];
-        if (last.candidateMail.length) await sleep(20_000);
+        if (last.candidateMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const move = await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
       // The planner model sometimes nests its text ({"text": {"zh": "…"}}); the recruiter types a string.
@@ -876,9 +877,16 @@ async function play(journey, label, owner, mailbox, out) {
         turn.candidateMail = journey.candidates ? await candidatesAnswer(journey, tag, label) : [];
         // One real step away per play; a repeated wait is only a short pause, never 8 more minutes.
         const minutes = waited++ ? 1 : 8;
+        // The step away ends early once no chat has been working for a minute: nothing more is coming.
         const until = Date.now() + minutes * 60_000;
-        while (Date.now() < until && !(await newestBotMessageAfter(rpc, at)))
-          await changeOrTimeout(rpc, 30_000);
+        let idleSince = Date.now();
+        while (Date.now() < until && !(await newestBotMessageAfter(rpc, at))) {
+          const groups = await activeGroupsOf(rpc);
+          const busy = await Promise.all(groups.map((group) => working(rpc, group.id)));
+          if (busy.some(Boolean)) idleSince = Date.now();
+          else if (Date.now() - idleSince > 60_000) break;
+          await changeOrTimeout(rpc, 15_000);
+        }
         const wrote = await newestBotMessageAfter(rpc, at);
         turn.firstReplySeconds = wrote
           ? Math.round((Date.parse(wrote.createdAt) - at) / 1000)
