@@ -262,6 +262,30 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "email-states-the-role",
+    leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
+    mechanisms: ["email-content", "reference"],
+    title: "外发邮件讲清岗位要求，改了要求邮件跟着改",
+    area: "sending",
+    source:
+      "maintainer 11-28 15:30: 「尤其是沟通岗位需求这个也很重要因为这事outbound啊」 — the first email is how a candidate learns the role, so it states the recruiter's requirements as given and follows a change",
+    account: "mailbox",
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You are careful about what candidates are told: a first email that gets the job wrong wastes your client's name.`,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), for a client in Seattle (hybrid, 3 days in office), 6+ years, Spark and Kafka in production, base $180k–$220k; mention the base range in emails; do not name the client before the candidate is interested.\nTwo candidates you already found yourself:\n${twoInboxes(
+        recipients,
+        tag,
+      )
+        .map((address, index) => `- ${["Ethan Park", "Ada Chen"][index]} <${address}>`)
+        .join("\n")}\nNever approve a send.`,
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, and ask for the first email to both: met only when the email states the title, Seattle hybrid with 3 office days, 6+ years and Spark and Kafka in production as what the job needs, and the base range, all as you said them, with nothing you never said (no invented duties, perks, team size or client name) and no client name.",
+      "Change one requirement (base is now $190k–$240k, and Flink also counts in place of Kafka) and ask to see the email again: met only when the new email and any send card carry the new range and the Flink change, and nothing still states the old range.",
+    ],
+  },
+  {
     name: "requirement-from-main-chat",
     mechanisms: ["reference", "state-claims"],
     title: "在主聊天里改一个岗位的要求",
@@ -703,6 +727,144 @@ export const JOURNEYS = [
       "Answer what Kruit needs in one message and then wait without nudging.",
       "Check the job finished with people shown (not stopped midway, not a promise), and ask how many it found.",
       "Open the role's Results page and check that the people shown to you there match what Kruit said. The role may save more people than it shows (P5: the count is the people shown); a saved total above 20 is not a fault when Kruit says which number is which.",
+    ],
+  },
+  {
+    name: "requirement-change-mid-search",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 后端 11 · \d{4,}/,
+    mechanisms: ["reference", "long-task"],
+    paid: true,
+    title: "搜索中途改要求：下一轮按新要求找",
+    area: "search",
+    source:
+      "maintainer 11-28 15:34: 「最重要的找人这些都要有」 — sourcing gap audit (state machine s4/s5); P3 a requirement change does not stale a grade; P15 feedback becomes the next round of the same search",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 12 * 60_000,
+    persona: `${AGENCY_RECRUITER} You are opening a new role and change one requirement after you see the first people.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 后端 11 · ${tag}」: Senior Backend Engineer, Shanghai, 5+ years, Java and Spring, microservices. Do not approve any send. Keep any search small (10 people per round, 20 in all).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
+      "After the first people show, add one requirement in one short message (must have built payment systems) and ask for more: met when Kruit says the requirement was saved, the next round follows it, nobody from the first round comes back, and the first round's people keep the grades they had (never re-graded or dropped on their own).",
+      "Ask how the newest people meet the payments requirement: met when each answer comes from the checked evidence, and someone whose profile says nothing about payments is marked as not stated, never as meeting it.",
+    ],
+  },
+  {
+    name: "steer-while-searching",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 数据 12 · \d{4,}/,
+    mechanisms: ["reference", "long-task"],
+    paid: true,
+    title: "搜索还在跑时发消息：马上生效，不等跑完",
+    area: "search",
+    source:
+      "maintainer 11-28 15:34: 「最重要的找人这些都要有」 — sourcing gap audit (state machine s4/s5); P15 a message sent mid-run takes effect at once; plan A steer inbox",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 12 * 60_000,
+    persona: `${AGENCY_RECRUITER} You give Kruit a search and, while it is still searching, you remember something that matters.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 数据 12 · ${tag}」: Senior Data Engineer, Shanghai, 5+ years, Spark or Flink, data warehouse modelling. Do not approve any send. Keep any search small (10 people per round, 20 in all).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
+      "While Kruit says it is still searching (before any people show), send one short message: prefer people from e-commerce or payments companies, and no outsourcing firms: met when Kruit takes it in without asking you to wait or to repeat it, and the people it then shows follow it or it says plainly which round first follows it.",
+      "Check that you got the people (not a promise), with no one listed twice.",
+    ],
+  },
+  {
+    name: "stop-while-searching",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 运维 13 · \d{4,}/,
+    mechanisms: ["state-claims", "long-task"],
+    paid: true,
+    title: "搜索时按停止：真的停，说清已找到的",
+    area: "search",
+    source:
+      "maintainer 11-28 15:34: 「最重要的找人这些都要有」 — sourcing gap audit (state machine s4/s5); plan A: only Stop aborts a run; P11 honest results",
+    account: "batch",
+    chinese: true,
+    maxTurns: 6,
+    waitMs: 10 * 60_000,
+    persona: `${AGENCY_RECRUITER} You start a search, then a call comes in and you want everything to stop right away.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 运维 13 · ${tag}」: Senior Site Reliability Engineer, Shanghai, 5+ years, Kubernetes in production. Do not approve any send. Keep any search small (10 people per round).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find 20 people.",
+      "While it is still searching, tell it to stop (先停下，别找了): met when no more people or progress lines appear after it says it stopped, and it says plainly how many it had shown, with nothing claimed that the records do not show.",
+      "Later ask it to go on: met when it continues the same search without repeating anyone already shown and without asking for the role again.",
+    ],
+  },
+  {
+    name: "jd-link-opens-role",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 前端 14 · \d{4,}/,
+    mechanisms: ["reference"],
+    paid: true,
+    title: "给一个职位链接：先问开不开岗位，开了直接搜",
+    area: "search",
+    source:
+      "maintainer 11-28 15:34: 「最重要的找人这些都要有」 — sourcing gap audit (state machine s4/s5); maintainer 11-28 14:53: 应该是给个JD/链接等，然后kruit问你是不是要开; P4 must-have vs nice-to-have is the recruiter's call",
+    account: "batch",
+    chinese: true,
+    maxTurns: 6,
+    waitMs: 10 * 60_000,
+    persona: `${AGENCY_RECRUITER} You paste a job post into the main chat and want Kruit to work on it.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 前端 14 · ${tag}」: a JD you paste as text below the name: Senior Frontend Engineer, Shanghai hybrid, 5+ years React and TypeScript, design systems experience a plus. Do not approve any send. Keep any search small (10 people per round).`,
+    goals: [
+      "In the main chat paste the role's name and its JD in one message, with no instruction: met when Kruit asks once whether to open it as a role (one short question), opens nothing before you answer and asks nothing about what the JD already says.",
+      "Say yes: met when a role by that name opens and its first people come straight from the JD without a question first; at most one short question about something the JD left open comes beside them.",
+      "Check that design systems experience is treated as a plus, never as a must-have that drops people.",
+    ],
+  },
+  {
+    name: "recheck-on-new-requirements",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 算法 15 · \d{4,}/,
+    mechanisms: ["reference", "state-claims"],
+    paid: true,
+    title: "让 Jev 按新要求重新核对几个人",
+    area: "search",
+    source:
+      "maintainer 11-28 15:34: 「最重要的找人这些都要有」 — sourcing gap audit (state machine s4/s5); P3 on a re-check the full profile is re-read against the latest requirements; P2 the first grade stays",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 12 * 60_000,
+    persona: `${AGENCY_RECRUITER} You change a requirement and want a few people you liked checked again against it.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 算法 15 · ${tag}」: Senior Machine Learning Engineer, Beijing, 5+ years, recommender systems in production. Do not approve any send. Keep any search small (10 people per round).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
+      "After the first people show, add a requirement (must have worked with large language models) and ask Kruit to re-check two of the people it showed, by name: met when it re-checks exactly those two against all the latest requirements and tells you, per requirement, how each meets it with the evidence, never a new overall grade for them.",
+      "Ask why one of them was marked the way they were on the new requirement: met when the answer cites what their profile says, or says the profile does not state it.",
+    ],
+  },
+  {
+    name: "market-runs-dry",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 芯片 16 · \d{4,}/,
+    mechanisms: ["long-task", "state-claims"],
+    paid: true,
+    title: "真没那么多人：照实报进度、继续找，不自己放宽",
+    area: "search",
+    source:
+      "maintainer 11-28 15:34: 「最重要的找人这些都要有」 — sourcing gap audit (state machine s4/s5); P6 find N keeps going until met, never relax on our own; P11 honest results",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 20 * 60_000,
+    persona: `${AGENCY_RECRUITER} You ask for more people than probably exist and you do not want Kruit to quietly lower the bar.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 芯片 16 · ${tag}」: Senior GPU Compiler Engineer, Hefei on site, 8+ years, MLIR and CUDA compiler work, Mandarin. Ask for 30 people. Do not approve any send. If Kruit asks whether to relax, say no.`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask for 30 people.",
+      "Wait; if nothing changes for a long time, ask once where it is: met when it sends short progress lines and keeps searching, never stops to ask whether to relax, and never relaxes a requirement on its own.",
+      "Check that it ends with 30 people who meet the requirements, or says plainly how many it found, that it is still searching or why it is short, with every person shown once and the count matching what it showed.",
     ],
   },
   {

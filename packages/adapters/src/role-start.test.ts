@@ -72,6 +72,19 @@ describe("copyRecruiterMessageToRole", () => {
     ]);
   });
 
+  it("copies the request a card was asked on with its answer (branch play 2026-11-28, long-search-finishes)", async () => {
+    const { deps: d } = deps([
+      { ...mine, id: "m-2", blocks: [{ kind: "text", text: "allow" }] },
+      { ...mine, id: "m-1", blocks: [{ kind: "text", text: "找20位 SRE，Austin现场" }] },
+      { ...mine, id: "m-0", blocks: [{ kind: "text", text: "你好" }] },
+    ]);
+    await copyRecruiterMessageToRole(d as never, run, role);
+    expect(copiedBlocks()).toEqual([
+      { kind: "text", text: "找20位 SRE，Austin现场" },
+      { kind: "text", text: "allow" },
+    ]);
+  });
+
   it("names the role when the message asks for several at once (simulated 2026-11-16, honest-limits)", async () => {
     const { deps: d } = deps({
       ...mine,

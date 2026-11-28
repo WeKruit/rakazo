@@ -299,16 +299,13 @@ export async function copyRecruiterMessageToRole(
   },
 ): Promise<string | undefined> {
   if (!run.sourceMessageId) return undefined;
-  // The recruiter's latest message here: a turn resumed by answering a card keeps the
-  // card's original message as its source, but the role was asked for in the answer.
-  const blocks = (
-    await recruiterMessages(
-      deps.prisma,
-      run.threadId,
-      1 + (role.earlierMessages ?? 0),
-      role.askedMessageId,
-    )
-  )
+  // The recruiter's latest message here, back to the message the run acts for: a run that took a
+  // card answer (「要我为这个职位新建吗？」 → allow) still acts for the request the card was asked on,
+  // and the role starts from both (branch play 11-28, long-search-finishes: it got only "allow").
+  const own = await recruiterMessages(deps.prisma, run.threadId, 20, role.askedMessageId);
+  const source = own.findIndex((message) => message.id === run.sourceMessageId);
+  const blocks = own
+    .slice(0, Math.max(source + 1, 1 + (role.earlierMessages ?? 0)))
     .reverse()
     .flatMap((message) => message.blocks);
   if (!blocks.length) return undefined;
