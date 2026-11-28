@@ -78,6 +78,7 @@ describe("recruitingAgentScope", () => {
       ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.name),
       "Tidy memory",
       "Work with data using code",
+      "Write or improve a skill",
     ]);
     for (const bot of RECRUITING_DEFAULT_BOTS) {
       const scope = recruitingAgentScope(key(bot.key), "role-group");

@@ -178,7 +178,7 @@ async function runRole(
 
 /** Model-facing: a people search in a role chat whose role is not saved yet. */
 export const PEOPLE_SEARCH_NEEDS_SAVED_ROLE =
-  "Not searched: this role is not saved yet, so the people found would have nowhere to go. Save it first with recruiting_role create (title and the JD's requirements), then search again.";
+  "Not searched: this conversation's role is not saved yet, so the people found would have nowhere to go.";
 
 /**
  * People searches run only inside a saved role: its cap, autosave, per-requirement check and feedback

@@ -283,7 +283,7 @@ export const nativeInstantlyWrites = [
     "create_campaign",
     CreateCampaignInput,
     false,
-    "Creates a draft (not sending) campaign from one of your connected mailboxes with stop-on-reply on, outside any role; its steps are the emails. add_leads adds people to it and activate_campaign shows the one card that sends to them.",
+    "Creates a draft (not sending) campaign from one of your connected mailboxes with stop-on-reply on; its steps are the emails. add_leads adds people to it and activate_campaign shows the one card that sends to them.",
   ),
   tool(
     "add_leads",
@@ -1782,8 +1782,8 @@ export async function requireReplySendingMailboxReady(
     throw new MailReplySendingError("sender_unavailable");
   const campaignId = original.campaign_id;
   const key = roleId ? bindingKey(serverId, roleId) : null;
-  // A one-off campaign made outside a role (create_campaign) is recorded under its own key with
-  // no role, so a reply to its email is proven by that record wherever the recruiter asks.
+  // Older records only: a one-off campaign made before every email belonged to a role was
+  // recorded under its own key with no role, so a reply to its email is still proven by it.
   const proofs = [
     ...(key && roleId
       ? [key, historyKey(serverId, roleId), `${key}:campaign:${campaignId}`].map((k) => ({
@@ -3529,14 +3529,9 @@ export async function runInstantlyWrite(
   /** Set on the shared account: the campaigns and senders this connection owns. */
   owned?: OwnedInstantly,
 ): Promise<unknown> {
-  // On the shared account a role's campaign comes only from ensure_role_campaign; outside a role,
-  // create_campaign makes this account's own campaign for an email to someone the recruiter names.
-  const direct =
-    owned && toolName === "native_instantly_create_campaign"
-      ? !(await activeRoleId(prisma, context))
-      : false;
-  if (owned && toolName === "native_instantly_create_campaign" && !direct)
-    throw new Error("Not created: in a role conversation the role's campaign comes only from ensure_role_campaign");
+  // On the shared account a role's campaign comes only from ensure_role_campaign.
+  if (owned && toolName === "native_instantly_create_campaign")
+    throw new Error("Not created: a role's campaign comes only from ensure_role_campaign");
   // Mailboxes the owner assigned become this account's on its first mail call of any kind, so a
   // reply in a thread one of them already holds works as well as a new send.
   if (owned && toolName !== "native_instantly_ensure_sender") {
@@ -3548,8 +3543,7 @@ export async function runInstantlyWrite(
     owned &&
     !owned.mailboxes.size &&
     (toolName === "native_instantly_ensure_role_campaign" ||
-      toolName === "native_instantly_add_shortlist_leads" ||
-      direct)
+      toolName === "native_instantly_add_shortlist_leads")
   ) {
     const adopted = await adoptLegacySender(prisma, accountRest, context, serverId);
     if (adopted) owned = { ...owned, mailboxes: new Set([mailboxKey(adopted)]) };
@@ -3701,39 +3695,9 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_create_campaign": {
       const input = CreateCampaignInput.parse(args);
-      if (!direct) {
-        const campaign = await createCampaign(rest, input);
-        await bindCreatedCampaign(prisma, context, serverId, campaign, input.eaccount);
-        return campaign;
-      }
-      if (!context.runId) throw new IsolationError("A run is required to create a campaign");
-      // An email to someone the recruiter names goes out when they confirm it, not next weekday.
-      const campaign = await createCampaign(rest, {
-        ...input,
-        send_hours: input.send_hours ?? "any_time",
-      });
-      if (typeof campaign.id !== "string") throw new Error("Instantly returned no campaign id");
-      await prisma.externalEffect.create({
-        data: {
-          spaceId: context.spaceId,
-          runId: context.runId,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `instantly-direct-campaign:${serverId}:${campaign.id}`,
-          status: "completed",
-          request: { serverId, direct: true },
-          result: {
-            campaignId: campaign.id,
-            campaignName: String(campaign.name ?? input.name),
-            eaccount: input.eaccount,
-            leads: {},
-          },
-        },
-      });
-      if (input.steps) await requireSavedEmail(rest, campaign.id);
-      return {
-        ...campaign,
-        next: "Draft campaign with no leads; nothing was sent.",
-      };
+      const campaign = await createCampaign(rest, input);
+      await bindCreatedCampaign(prisma, context, serverId, campaign, input.eaccount);
+      return campaign;
     }
     case "native_instantly_add_leads": {
       const input = AddLeadsInput.parse(args);

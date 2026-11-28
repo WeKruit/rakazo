@@ -1,6 +1,12 @@
 import { buildSkillMd, memoryTidyRoutinePrompt, parseSkillMd } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { expandRoutineSkills, formatAgentSkillsListing } from "./agent-skills.js";
+import { recruitingAgentScope } from "@rakazo/core";
+import {
+  expandForcedSkill,
+  expandRoutineSkills,
+  formatAgentSkillsListing,
+  skillsForAgent,
+} from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
 import {
   listAgentSkillRecords,
@@ -193,6 +199,31 @@ describe("skill tools", () => {
     expect(listing).toContain("<description>Prepare standup notes</description>");
     expect(listing).toContain("<location>skills/Daily standup/SKILL.md</location>");
     expect(formatAgentSkillsListing([])).toBeUndefined();
+  });
+
+  it("lists no skill marked disable-model-invocation, which only a forced /Name loads", () => {
+    // Pi: loadSkillFromFile sets disableModelInvocation, formatSkillsForSystemPrompt hides it.
+    const manual = {
+      name: "Quarterly report",
+      description: "Use when the recruiter types /Quarterly report",
+      source: "user" as const,
+      readOnly: false,
+      content: buildSkillMd({
+        name: "Quarterly report",
+        description: "Use when the recruiter types /Quarterly report",
+        body: "1. Read the roles.",
+        frontmatter: { "disable-model-invocation": true },
+      }),
+    };
+    expect(formatAgentSkillsListing([manual])).toBeUndefined();
+    expect(expandForcedSkill("/Quarterly report", [manual])).toContain("1. Read the roles.");
+  });
+
+  it("lists the user's own skills to role agents, never to the conversation across roles", () => {
+    const own = [{ name: "Follow-up template", source: "user" as const }];
+    const main = { name: "Main", spawnKey: "recruiting:space:main" };
+    expect(skillsForAgent(own, recruitingAgentScope(main, "role-group"))).toEqual(own);
+    expect(skillsForAgent(own, recruitingAgentScope(main, "recruiting-global-user"))).toEqual([]);
   });
 
   it("reads a listed skill at the location the listing advertises", async () => {

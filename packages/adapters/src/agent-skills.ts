@@ -1,6 +1,6 @@
 import type { Skill } from "@earendil-works/pi-agent-core";
 import { formatSkillInvocation, formatSkillsForSystemPrompt } from "@earendil-works/pi-agent-core";
-import type { RecruitingAgentScope, SkillCatalogEntry, SkillRecord } from "@rakazo/core";
+import type { RecruitingAgentScope, SkillRecord } from "@rakazo/core";
 import { expandSkillReferencesInPrompt, parseSkillMd } from "@rakazo/core";
 
 /**
@@ -25,6 +25,12 @@ export function skillNameAtLocation(path: string): string | undefined {
   return name && !name.includes("/") ? name : undefined;
 }
 
+/**
+ * A skill whose frontmatter says `disable-model-invocation: true` loads only when invoked by name
+ * (`/Name`), as in Claude Code (https://code.claude.com/docs/en/skills) and Pi, whose loader sets
+ * `disableModelInvocation` from it and whose listing leaves such a skill out (harness/skills.js,
+ * harness/system-prompt.js).
+ */
 function piSkill(skill: Pick<SkillRecord, "name" | "description" | "content">): Skill {
   const parsed = parseSkillMd(skill.content);
   return {
@@ -32,29 +38,31 @@ function piSkill(skill: Pick<SkillRecord, "name" | "description" | "content">): 
     description: skill.description,
     content: "error" in parsed ? skill.content : parsed.body.trim(),
     filePath: skillLocation(skill.name),
+    disableModelInvocation:
+      !("error" in parsed) && parsed.frontmatter["disable-model-invocation"] === true,
   };
 }
 
 /** Pi's skill listing for this run, or undefined when no skill is listed. */
 export function formatAgentSkillsListing(
-  entries: readonly Pick<SkillCatalogEntry, "name" | "description" | "unavailable">[],
+  entries: readonly Pick<SkillRecord, "name" | "description" | "content" | "unavailable">[],
 ): string | undefined {
   const listing = formatSkillsForSystemPrompt(
     entries.map((entry) => ({
-      name: entry.name,
+      ...piSkill(entry),
       description: entry.unavailable
         ? `${entry.description} (Unavailable here: ${entry.unavailable}.)`
         : entry.description,
       content: "",
-      filePath: skillLocation(entry.name),
     })),
   );
   return listing || undefined;
 }
 
 /**
- * The skills an agent is listed: the user's own skills, and of the maintained ones only those in
- * the agent's `skills` list. A bot with no scope is listed every skill.
+ * The skills an agent is listed, as a Claude Code subagent is given its `skills:`: the user's own
+ * skills unless the scope says `userSkills: false`, and of the maintained ones only those in the
+ * agent's `skills` list. A bot with no scope is listed every skill.
  */
 export function skillsForAgent<T extends Pick<SkillRecord, "name" | "source">>(
   skills: readonly T[],
@@ -62,8 +70,10 @@ export function skillsForAgent<T extends Pick<SkillRecord, "name" | "source">>(
 ): T[] {
   if (!scope) return [...skills];
   const own = new Set(scope.skills.map((name) => name.trim().toLowerCase()));
-  return skills.filter(
-    (skill) => skill.source === "user" || own.has(skill.name.trim().toLowerCase()),
+  return skills.filter((skill) =>
+    skill.source === "user"
+      ? scope.userSkills !== false
+      : own.has(skill.name.trim().toLowerCase()),
   );
 }
 

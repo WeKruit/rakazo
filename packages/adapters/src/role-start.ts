@@ -153,7 +153,7 @@ export async function roleStartKey(
 /**
  * A role this conversation already opened under the same title, from an earlier recruiter
  * message. Simulated 11-20 (feedback-on-some-people, 3 of 5 runs): "these three are not a fit,
- * next batch like this" went to start_role, which opened a second and third "Senior Data
+ * next batch like this" opened a new role again, a second and third "Senior Data
  * Engineer" role; each started empty, so the turned-down people came back, the location in the
  * JD was asked again, and Results showed no marks.
  */
@@ -259,7 +259,7 @@ export async function openRoleGroup(
 /**
  * Whether a role conversation was opened from the recruiter's latest message here, so its team
  * already has that request. Staging 11-14: a follow-up turn delegated the same message to the
- * role start_role had just opened, and two runs each made a Send card for the same people.
+ * role just opened from it, and two runs each made a Send card for the same people.
  */
 export async function roleOpenedFromLatestMessage(
   prisma: Pick<PrismaClient, "message">,
