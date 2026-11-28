@@ -672,6 +672,37 @@ async function createRoleInTransaction(
   return roleSnapshot(tx, actor, role);
 }
 
+/**
+ * A role conversation and its role are one object: every place that opens a role's conversation
+ * saves its role (title only, citing the message it was opened from when there is one) and links
+ * it, in the transaction that creates the conversation. The role's definition is then saved as
+ * its revisions.
+ */
+export async function openRecruitingRoleInTransaction(
+  tx: Tx,
+  actor: Actor,
+  input: { threadId: string; title: string; messageId?: string },
+): Promise<RoleSnapshot> {
+  const message = input.messageId
+    ? await tx.message.findFirst({ where: { id: input.messageId }, include: humanMessageInclude })
+    : null;
+  if (input.messageId && !message) throw new IsolationError();
+  return createRoleInTransaction(
+    tx,
+    actor,
+    {
+      sourceThreadId: input.threadId,
+      expectedRevision: 0,
+      title: input.title,
+      sourceRefs: message ? [humanMessageSource(message)] : [],
+      criteria: [],
+      preferences: [],
+      definitionQuestions: [],
+    },
+    new Map(),
+  );
+}
+
 export async function bindRecruitingRole(
   prisma: PrismaClient,
   actor: Actor,
@@ -1095,20 +1126,10 @@ export async function openVerifiedRecruitingCrmWorkspace(
         const thread = await requireThread(tx, actor, threadId);
         // A locator is not a binding. Never overwrite an unrelated or manually created native role.
         if (thread.activeRecruitingRoleId) throw new RecruitingConflictError();
-        const snapshot = await createRoleInTransaction(
-          tx,
-          actor,
-          {
-            sourceThreadId: threadId,
-            expectedRevision: 0,
-            title: target.roleLabel,
-            sourceRefs: [],
-            criteria: [],
-            preferences: [],
-            definitionQuestions: [],
-          },
-          new Map(),
-        );
+        const snapshot = await openRecruitingRoleInTransaction(tx, actor, {
+          threadId,
+          title: target.roleLabel,
+        });
         roleId = snapshot.role.id;
       }
       const coordinator = await tx.chatGroupMember.findFirst({
@@ -1674,8 +1695,6 @@ export type RecruitingRoleToolResult = {
   workspace: RoleSnapshot | null;
   source: RecruitingSourceRef | null;
   changed: boolean;
-  /** A new role was saved without its brief, which failed this check; fix it with an update. */
-  briefError?: string;
 };
 
 async function lockLiveRecruitingRun(tx: Tx, actor: Actor, runId: string, requireRunning = true) {
@@ -2813,10 +2832,8 @@ export async function executeRecruitingRoleMutation(
         (input.operation === "bind"
           ? (workspace?.role.id ?? null) !== input.roleId
           : !workspace ||
-            (input.operation === "create"
-              ? workspace.role.revision !== 1 || workspace.role.sourceThreadId !== thread.id
-              : workspace.role.id !== input.roleId ||
-                workspace.role.revision !== input.expectedRevision + (archiveInput ? 0 : 1)))
+            workspace.role.id !== input.roleId ||
+            workspace.role.revision !== input.expectedRevision + (archiveInput ? 0 : 1))
       )
         throw new IsolationError();
       return { status: saved.status, workspace, source, changed: saved.changed };
@@ -2840,7 +2857,6 @@ export async function executeRecruitingRoleMutation(
         throw staleRoleRevision(current.role.revision, definitionInput.expectedRevision);
     }
     let result: RecruitingRoleToolResult;
-    let briefError: string | undefined;
     if (input.intent.basis === "inferred")
       result = {
         status: "needs_clarification",
@@ -2874,46 +2890,18 @@ export async function executeRecruitingRoleMutation(
         definition.sourceRefs.push(
           ...(await citedHumanMessageSources(tx, run.threadId, definition)),
         );
-        const create = async (brief: typeof definition.brief) =>
-          createRoleInTransaction(
-            tx,
-            actor,
-            CreateRecruitingRoleInput.parse({
-              ...definition,
-              brief,
-              expectedRevision: 0,
-              sourceThreadId: run.threadId,
-            }),
-            artifacts,
-          );
-        // A new role is the anchor every later step needs. When only its brief fails a check
-        // (they run before any write), save the role without it and return what to fix.
-        workspace =
-          definitionInput.operation === "create"
-            ? await create(definition.brief).catch((error: unknown) => {
-                if (
-                  !definition.brief ||
-                  !(
-                    error instanceof RecruitingPlaybookValidationError ||
-                    (error instanceof Error && error.name === "ZodError")
-                  )
-                )
-                  throw error;
-                briefError = error.message;
-                return create(null);
-              })
-            : await reviseRoleInTransaction(
-                tx,
-                actor,
-                ReviseRecruitingRoleInput.parse({
-                  ...definition,
-                  roleId: definitionInput.roleId,
-                  expectedRevision: definitionInput.expectedRevision,
-                }),
-                artifacts,
-                currentRole!,
-                thread,
-              );
+        workspace = await reviseRoleInTransaction(
+          tx,
+          actor,
+          ReviseRecruitingRoleInput.parse({
+            ...definition,
+            roleId: definitionInput.roleId,
+            expectedRevision: definitionInput.expectedRevision,
+          }),
+          artifacts,
+          currentRole!,
+          thread,
+        );
       }
       result = {
         status: "saved",
@@ -2921,7 +2909,6 @@ export async function executeRecruitingRoleMutation(
         source: humanSource,
         changed:
           input.operation !== "bind" || current?.role.id !== (workspace?.role.id ?? undefined),
-        ...(briefError ? { briefError } : {}),
       };
     }
     const completed = await tx.externalEffect.updateMany({

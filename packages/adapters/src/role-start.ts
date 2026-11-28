@@ -6,7 +6,7 @@ import {
   createGroupInTransaction,
   createThreadMessageInTransaction,
   lockSpaceForContentCreation,
-  recruitingHomeGroupId,
+  openRecruitingRoleInTransaction,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -14,17 +14,6 @@ import type { ExecutorDeps } from "./executor.js";
 
 /** The message a new role's conversation opens with: a copy of the recruiter's words elsewhere. */
 export const ROLE_START_NONCE = "start-role:";
-
-/**
- * The account's own team before it holds a role. It is not a role team, so Kruit neither lists
- * it with the roles nor hands it work; account setup such as the sending email stays with Kruit.
- */
-export function isRolelessHomeTeam(
-  scope: { spaceId: string; userId: string },
-  group: { id: string; thread?: { activeRecruitingRoleId: string | null } | null },
-): boolean {
-  return group.id === recruitingHomeGroupId(scope) && !group.thread?.activeRecruitingRoleId;
-}
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {
@@ -82,7 +71,7 @@ async function latestRecruiterMessage(
 
 /**
  * The text of the recruiter's own messages before their latest one, oldest first, as written: the
- * earlier part of a request given to work in no role, counted the way new_role counts them.
+ * earlier part of a request given to a role, counted the way new_role counts them.
  */
 export async function earlierRecruiterWords(
   prisma: Pick<PrismaClient, "message">,
@@ -238,12 +227,31 @@ export async function openRoleGroup(
       const openHere = await roleAlreadyOpenedHere(tx, { ...input, asked });
       if (openHere && !input.overruled.has(openHere.groupId)) return { openHere };
       const roleKey = await roleStartKey(tx, { ...input, asked });
-      const group = await createGroupInTransaction(
-        tx,
-        { spaceId: input.spaceId, userId: input.userId, email: "", isDeploymentOwner: false },
-        { id: roleGroupId(roleKey), name: input.title.slice(0, 120), botIds: input.botIds },
-      );
-      return { roleKey, group, askedMessageId: asked?.id };
+      const actor = {
+        spaceId: input.spaceId,
+        userId: input.userId,
+        email: "",
+        isDeploymentOwner: false,
+      };
+      const name = input.title.slice(0, 120);
+      const group = await createGroupInTransaction(tx, actor, {
+        id: roleGroupId(roleKey),
+        name,
+        botIds: input.botIds,
+      });
+      // The role is saved and linked as its conversation opens; a repeat finds both.
+      const roleId =
+        group.thread?.activeRecruitingRoleId ??
+        (group.thread
+          ? (
+              await openRecruitingRoleInTransaction(tx, actor, {
+                threadId: group.thread.id,
+                title: name,
+                messageId: asked?.id,
+              })
+            ).role.id
+          : undefined);
+      return { roleKey, group, roleId, askedMessageId: asked?.id };
     }),
   );
 }

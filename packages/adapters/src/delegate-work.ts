@@ -6,7 +6,6 @@ import { delegatedRequestMessage } from "./global-role-writes.js";
 import {
   copyRecruiterMessageToRole,
   earlierRecruiterWords,
-  isRolelessHomeTeam,
   latestRecruiterFiles,
   openRoleGroup,
   roleAlreadyOpenNote,
@@ -14,13 +13,12 @@ import {
 } from "./role-start.js";
 
 /**
- * The account-wide conversation's one way to give work out (harness step D, 11-28): a child job for
- * the agent that owns it, in that agent's own conversation, the way Workloop's `agent` tool starts a
- * child (PRD §1.6) and Claude Code names a subagent type. A role's work runs in the role's
- * conversation; work in no role runs in the named agent's own private conversation (nightly 11-28:
- * a follow-up template opened a role named after the template). The child's final answer comes
- * back once its conversation is idle (bot-messages.ts, returnBotMessageOutcome), and a card it waits
- * on is shown in the asking conversation (showDelegatedTeamCard).
+ * The account-wide conversation's one way to give work out (harness step D, 11-28): a child job in
+ * a role's conversation, the way Workloop's `agent` tool starts a child (PRD §1.6) and Claude Code
+ * names a subagent type. All work is a role's: the main conversation forwards a request to a role
+ * or opens a new one, and `agent` only picks a teammate inside that role. The child's final answer
+ * comes back once its conversation is idle (bot-messages.ts, returnBotMessageOutcome), and a card it
+ * waits on is shown in the asking conversation (showDelegatedTeamCard).
  */
 export type DelegateWorkArgs = {
   agent?: unknown;
@@ -59,10 +57,9 @@ export type DelegateWorkContext = {
 
 type Target = {
   threadId: string;
-  /** The role conversation, when the work is a role's. */
-  groupId?: string;
+  groupId: string;
   title: string;
-  roleId?: string;
+  roleId: string;
   recipient: { id: string; name: string };
 };
 
@@ -78,13 +75,10 @@ export async function delegateWork(
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id || args.group_id
       ? await roleTarget(ctx, args, agent)
-      : agent
-        ? await ownConversation(ctx, agent)
-        : { error: "Pass agent for work in no role, or the role's roleId, groupId or new_role." };
+      : { error: "Pass the role's roleId or groupId, or new_role." };
   if ("error" in target) return target;
   if (
     !newRole &&
-    target.groupId &&
     (await roleOpenedFromLatestMessage(ctx.deps.prisma, ctx.run.threadId, {
       groupId: target.groupId,
       title: target.title,
@@ -112,14 +106,13 @@ export async function delegateWork(
   // Only structured referents go with the recruiter's words; Kruit writes no brief (the user's
   // decision 11-27 08:36: 只传原话加指代). Play s174: a free brief added 「并继续做下一轮」.
   const refs = Array.isArray(args.people) ? args.people.map(String) : [];
-  const referents =
-    refs.length && target.roleId
-      ? await roleReferents(ctx.deps.prisma, target.roleId, refs)
-      : { people: [], unknown: refs };
+  const referents = refs.length
+    ? await roleReferents(ctx.deps.prisma, target.roleId, refs)
+    : { people: [], unknown: refs };
   const round = Number.isInteger(args.round) ? Number(args.round) : undefined;
   const files = target.opening ? [] : await latestRecruiterFiles(ctx.deps.prisma, ctx.run.threadId);
-  // Branch play 11-28 (step D): work in no role got only the recruiter's newest words, without the
-  // email they referred to; the earlier messages go verbatim, counted as new_role counts them.
+  // Branch play 11-28 (step D): a request got only the recruiter's newest words, without the email
+  // they referred to; the earlier messages go verbatim, counted as new_role counts them.
   const earlier = target.opening
     ? []
     : await earlierRecruiterWords(ctx.deps.prisma, ctx.run.threadId, earlierCount(args));
@@ -127,7 +120,7 @@ export async function delegateWork(
     bot_id: target.recipient.id,
     thread_id: target.threadId,
     sender_label: RECRUITING_GLOBAL_AGENT_NAME,
-    target_label: target.groupId ? `${target.title} team` : target.recipient.name,
+    target_label: `${target.title} team`,
     message: ctx.redact(
       target.opening ?? delegatedRequestMessage(words, referents.people, round, files, earlier),
     ),
@@ -140,9 +133,8 @@ export async function delegateWork(
     return { error: sent.error };
   }
   // A role's card is what the recruiter opens while its team works (handoff8 11-27: a line written
-  // before the work said "I've drafted a reply" though nothing was drafted). Work in no role has no
-  // card of its own: its answer, or a card it waits on, comes back here.
-  if (target.groupId) await ctx.showRoleCard({ groupId: target.groupId, title: target.title });
+  // before the work said "I've drafted a reply" though nothing was drafted).
+  await ctx.showRoleCard({ groupId: target.groupId, title: target.title });
   return {
     ok: true,
     given: target.title,
@@ -199,10 +191,6 @@ async function roleTarget(
             thread: { select: { id: true, activeRecruitingRoleId: true } },
           },
         });
-  if (group && isRolelessHomeTeam(ctx.run, group))
-    return {
-      error: "Not given: that conversation holds no role; for work in no role pass only agent.",
-    };
   const found = role?.sourceThread.groupId
     ? {
         groupId: role.sourceThread.groupId,
@@ -210,35 +198,18 @@ async function roleTarget(
         title: role.title ?? "",
         roleId: String(args.role_id),
       }
-    : group?.thread
+    : group?.thread?.activeRecruitingRoleId
       ? {
           groupId: group.id,
           threadId: group.thread.id,
           title: group.name,
-          roleId: group.thread.activeRecruitingRoleId ?? undefined,
+          roleId: group.thread.activeRecruitingRoleId,
         }
       : null;
   if (!found) return { error: "No active role with that roleId or groupId." };
   const recipient = await member(ctx, found.groupId, agent);
   if ("error" in recipient) return recipient;
   return { ...found, recipient };
-}
-
-/** Work in no role: the named agent's own private conversation (every bot has one). */
-async function ownConversation(ctx: DelegateWorkContext, agent: string): Promise<Resolved> {
-  const recipient = await member(ctx, ctx.groupId!, agent);
-  if ("error" in recipient) return recipient;
-  const own = await ctx.deps.prisma.thread.findFirst({
-    where: {
-      botId: recipient.id,
-      spaceId: ctx.run.spaceId,
-      userId: ctx.run.userId,
-      bot: { archivedAt: null },
-    },
-    select: { id: true },
-  });
-  if (!own) return { error: `${recipient.name} has no conversation to work in.` };
-  return { threadId: own.id, title: recipient.name, recipient };
 }
 
 /** A new role: open its conversation, copy the recruiter's message there, and give it to its lead. */
@@ -266,8 +237,8 @@ async function newRoleTarget(
     ctx.overruled.add(opened.openHere.groupId);
     return { error: roleAlreadyOpenNote(opened.openHere) };
   }
-  const { roleKey, group, askedMessageId } = opened;
-  if (!group.thread) return { error: "The role conversation could not be opened." };
+  const { roleKey, group, roleId, askedMessageId } = opened;
+  if (!group.thread || !roleId) return { error: "The role conversation could not be opened." };
   // Its conversation first shows the recruiter's own message, so the role starts from their words.
   const opening = await copyRecruiterMessageToRole(ctx.deps, ctx.run, {
     threadId: group.thread.id,
@@ -285,6 +256,7 @@ async function newRoleTarget(
     groupId: group.id,
     threadId: group.thread.id,
     title,
+    roleId,
     recipient,
     opening,
     deliveryKey: roleKey,

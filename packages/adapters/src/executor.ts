@@ -2241,18 +2241,13 @@ export function createRunExecutor(deps: ExecutorDeps) {
             undefined,
             reuseReadWorkspace ? (result.workspace ?? undefined) : undefined,
           );
-          const { status, workspace, source, changed, briefError } = result;
+          const { status, workspace, source, changed } = result;
           const delivered = redactConnectorPayload(
             {
               status,
               workspace,
               source,
               changed,
-              ...(briefError
-                ? {
-                    briefNotSaved: `The role is saved; its brief was not: ${briefError}`,
-                  }
-                : {}),
               roleContext:
                 adopted && adopted.text === initialRecruitingContext?.text
                   ? unchangedRecruitingContextText
@@ -2920,10 +2915,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           return occurrence;
         };
 
-        // The model saved the recruiter's described role in this turn, so its first question plans searches.
-        let roleCreatedInTurn = false;
-        // A role team with no role yet has no question to ask: a greeting or an unrelated question
-        // gets a plain answer, never a card, until the recruiter's role is saved.
         // Conversations this run already gave the recruiter's request to: one owner each.
         const rolesDelegatedInTurn = new Set<string>();
         // The round's people go into chat one by one while the model is still naming them; the
@@ -9641,7 +9632,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             },
           );
           if (name !== "recruiting_role" || rawArgs.operation === "read") return applied;
-          if (rawArgs.operation === "create") roleCreatedInTurn = true;
           const settled = applied.catch(() => undefined);
           savesInFlight.add(settled);
           void settled.then(() => savesInFlight.delete(settled));
@@ -9812,10 +9802,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             ? { page: page.text.slice(0, 24_000) }
             : {};
         };
-        // These loads are independent, so they run together. The job role only starts on a thread
-        // with no role and the intake note only on one with a role, so at most one does work.
-        // A recruiter's job link or pasted JD on a thread with no role is saved as a new role by
-        // the server before the model's first step, so the first question needs no read or save step.
+        // These loads are independent, so they run together.
         const handedIn =
           run.trigger === "follow_up" &&
           Boolean(run.sourceMessageId) &&

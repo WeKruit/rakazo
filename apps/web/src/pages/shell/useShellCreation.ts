@@ -158,7 +158,13 @@ export function useShellCreation({
     setNewRoleDescription("");
     const creation = attempt.created
       ? Promise.resolve(attempt.created)
-      : rpc.groups.create({ id: groupId, name: input.name, botIds: input.botIds });
+      : rpc.groups.create({
+          id: groupId,
+          name: input.name,
+          botIds: input.botIds,
+          // A recruiting team's new conversation is a role's (GroupPanel sends its description).
+          ...(input.description === undefined ? {} : { role: true }),
+        });
     pendingGroupCreations.current.set(groupId, creation);
     void (async () => {
       const group = await creation;

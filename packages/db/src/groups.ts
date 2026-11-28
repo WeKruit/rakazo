@@ -12,7 +12,11 @@ import { cancelRunsInTransaction } from "./cancel-runs.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
 import { appendEventInTransaction } from "./events.js";
-import { getRecruitingGroupCrmReferences, recruitingCrmConversationId } from "./recruiting.js";
+import {
+  getRecruitingGroupCrmReferences,
+  openRecruitingRoleInTransaction,
+  recruitingCrmConversationId,
+} from "./recruiting.js";
 import { deleteRecruitingRoles } from "./recruiting-role-delete.js";
 import { IsolationError } from "./scope.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
@@ -481,16 +485,25 @@ export function createGroupRepos(prisma: PrismaClient) {
         name: string;
         botIds: string[];
         crmRoleReference?: RecruitingCrmRoleReference;
+        role?: boolean;
       },
     ): Promise<Group> {
-      const created = await prisma.$transaction((tx) =>
-        createGroupInTransaction(tx, actor, {
-          ...input,
+      const { role, ...group } = input;
+      const created = await prisma.$transaction(async (tx) => {
+        const opened = await createGroupInTransaction(tx, actor, {
+          ...group,
           ...(input.crmRoleReference
             ? { id: recruitingCrmConversationId(actor, input.crmRoleReference) }
             : {}),
-        }),
-      );
+        });
+        // A role and its conversation are one object; a repeat finds both.
+        if (role && opened.thread && !opened.thread.activeRecruitingRoleId)
+          await openRecruitingRoleInTransaction(tx, actor, {
+            threadId: opened.thread.id,
+            title: input.name,
+          });
+        return opened;
+      });
       return {
         ...mapGroup(created as GroupRecord, new Map()),
         ...(input.crmRoleReference ? { crmRoleReference: input.crmRoleReference } : {}),
