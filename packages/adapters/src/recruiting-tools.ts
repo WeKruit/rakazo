@@ -155,12 +155,26 @@ export async function runMessageCitation(
   sourceMessageId: string | null,
   turnMessage?: Parameters<typeof currentMessageSourceRef>[0],
 ): Promise<Record<string, unknown> | undefined> {
-  const source = sourceMessageId
-    ? await prisma.message.findUnique({
-        where: { id: sourceMessageId },
-        select: { id: true, role: true, botId: true, blocks: true },
-      })
-    : null;
+  const load = (id: string) =>
+    prisma.message.findUnique({
+      where: { id },
+      select: { id: true, role: true, botId: true, blocks: true, runId: true },
+    });
+  let source = sourceMessageId ? await load(sourceMessageId) : null;
+  // Work handed over by Kruit: the recruiter's own message is the one the handing-over run took in.
+  const handed = (source?.blocks as MessageBlock[] | undefined)?.find(
+    (block) => block.kind === "bot_message_received",
+  );
+  if (handed?.kind === "bot_message_received" && handed.returnToMessageId) {
+    const outbound = await load(handed.returnToMessageId);
+    const run = outbound?.runId
+      ? await prisma.run.findUnique({
+          where: { id: outbound.runId },
+          select: { sourceMessageId: true },
+        })
+      : null;
+    source = run?.sourceMessageId ? await load(run.sourceMessageId) : null;
+  }
   return currentMessageSourceRef(
     source ? { ...source, blocks: source.blocks as MessageBlock[] } : turnMessage,
   );
