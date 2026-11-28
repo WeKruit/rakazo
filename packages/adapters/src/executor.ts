@@ -5269,11 +5269,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   schedulingApprovalHash = calendarEvidenceHash(evidence);
                 }
                 if (applied.effect.status === "approved") {
+                  // The card was answered in the run that showed it; its approval moved here.
                   const answers = await deps.prisma.event.findMany({
                     where: {
                       spaceId: run.spaceId,
                       threadId: thread.id,
-                      runId: run.id,
                       type: "effect.approval.answered",
                       payload: {
                         path: ["effectId"],
@@ -5679,11 +5679,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
               if (calChange) {
                 const parsed = CalendarApprovalEvidenceSchema.safeParse(evidence);
                 const proofHash = calendarEvidenceHash(evidence ?? null);
+                // Answered in the run that showed the card; its approval moved here.
                 const proofs = await deps.prisma.event.findMany({
                   where: {
                     spaceId: run.spaceId,
                     threadId: run.threadId,
-                    runId,
                     type: "effect.approval.answered",
                     payload: { path: ["effectId"], equals: applied!.effect.id },
                   },
@@ -10033,6 +10033,38 @@ export function createRunExecutor(deps: ExecutorDeps) {
             continue;
           }
           const result = approvedEffects.find((effect) => effect.request === request)?.result;
+          // A confirmed booking card books now too, through its plan, as a confirmed send does
+          // (branch play 11-28, schedule-interview: the model searched tools first, every call
+          // was refused "must be replayed", and the interview was never booked).
+          const booking = SchedulingApprovalEvidenceSchema.safeParse(
+            result && typeof result === "object" && !Array.isArray(result)
+              ? result.schedulingApprovalEvidence
+              : undefined,
+          ).data;
+          if (booking?.operation === "book") {
+            const effect = approvedEffects.find((entry) => entry.request === request)!;
+            const outcome = await applyTool(
+              "recruiting_scheduling",
+              { operation: "book", planId: booking.planId },
+              `booking-approval:${effect.id}`,
+            );
+            if (approvedEffectReplays.nextRequest() === request) {
+              const why = String(toolResultError(outcome) ?? "the booking could not be started");
+              await deps.prisma.externalEffect.updateMany({
+                where: { id: effect.id, spaceId: run.spaceId, runId, status: "approved" },
+                data: { status: "failed", result: { error: why, dispatched: false } as never },
+              });
+              approvedEffectReplays.take(approvedEffectReplays.nextToolName()!);
+              sendOutcomes.push(
+                `The recruiter confirmed the booking card, but the booking could not start, so nothing was booked: ${redactSecrets(why, runSecrets).slice(0, 1_000)}`,
+              );
+              continue;
+            }
+            sendOutcomes.push(
+              `The recruiter confirmed the booking card and that approved booking already ran just now, before this turn, with the result below. Result: ${redactSecrets(JSON.stringify(outcome), runSecrets).slice(0, 4_000)}`,
+            );
+            continue;
+          }
           if (
             !result ||
             typeof result !== "object" ||
