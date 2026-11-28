@@ -35,6 +35,8 @@ export class InstantlyEmulator {
   constructor(
     mailboxes: InstantlyMailbox[] = [],
     private readonly now: () => Date = () => new Date(),
+    /** A replay backend sends at once: the real pickup and gap only make a play wait. */
+    private readonly atOnce = false,
   ) {
     for (const mailbox of mailboxes) this.addMailbox(mailbox);
   }
@@ -132,7 +134,10 @@ export class InstantlyEmulator {
     }
     if (method === "POST" && action === "activate") {
       if (campaign.status !== 1)
-        this.nextSend.set(campaign.id, this.now().getTime() + PICKUP_MINUTES * 60_000);
+        this.nextSend.set(
+          campaign.id,
+          this.now().getTime() + (this.atOnce ? 0 : PICKUP_MINUTES * 60_000),
+        );
       campaign.status = 1;
       return campaign;
     }
@@ -375,7 +380,9 @@ export class InstantlyEmulator {
       if (campaign.status !== 1) continue;
       const window = nextSendWindow(campaign, now);
       if (window && !window.now) continue;
-      const gap = (Number(campaign.email_gap) > 0 ? Number(campaign.email_gap) : 10) * 60_000;
+      const gap = this.atOnce
+        ? 0
+        : (Number(campaign.email_gap) > 0 ? Number(campaign.email_gap) : 10) * 60_000;
       const mailbox = Array.isArray(campaign.email_list) ? String(campaign.email_list[0]) : "";
       let next = this.nextSend.get(campaign.id) ?? now.getTime();
       for (const lead of this.leads.values()) {

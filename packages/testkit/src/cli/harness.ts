@@ -188,7 +188,8 @@ async function main() {
       { createApp },
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
-    const thirdParties = new ThirdPartyConnectorEmulator();
+    // A replay backend's mail goes out at once instead of the real two-minute pickup.
+    const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
     if (serveMode)
       for (let n = 1; n <= 100; n++)
