@@ -19,17 +19,6 @@ describe("normalizeRecruitingRoleArgs", () => {
     });
   });
 
-  // Branch play 11-26: a create written with the update's criteria shape, or without the empty
-  // lists, was refused and cost the role's first reply a second model step.
-  it("puts a create's lists into the create shape", () => {
-    expect(
-      normalizeRecruitingRoleArgs(
-        { operation: "create", title: "Data Engineer", criteria: { upsert: [], remove: [] } },
-        now,
-      ),
-    ).toMatchObject({ criteria: [], sourceRefs: [], preferences: [], definitionQuestions: [] });
-  });
-
   it("fills a missing read time on references", () => {
     const artifactRef = {
       ...messageRef("2026-10-25T18:00:00.000Z"),
@@ -155,15 +144,8 @@ describe("normalizeRecruitingRoleArgs", () => {
 
   it("leaves a brief's omitted lists to the schema defaults and operations without a brief alone", () => {
     expect(
-      normalizeRecruitingRoleArgs({ operation: "create", brief: { fields: [] } }, now),
-    ).toEqual({
-      operation: "create",
-      brief: { fields: [] },
-      sourceRefs: [],
-      criteria: [],
-      preferences: [],
-      definitionQuestions: [],
-    });
+      normalizeRecruitingRoleArgs({ operation: "revise", brief: { fields: [] } }, now),
+    ).toEqual({ operation: "revise", brief: { fields: [] } });
     const archive = { operation: "archive", roleId: "r1", expectedRevision: 2 };
     expect(normalizeRecruitingRoleArgs(archive, now)).toEqual(archive);
   });
@@ -175,7 +157,7 @@ describe("source reference repair", () => {
   it("puts a malformed file citation into the schema's shape", () => {
     const result = normalizeRecruitingRoleArgs(
       {
-        operation: "create",
+        operation: "revise",
         title: "TikTok Live Commerce Operations Specialist",
         sourceRefs: [
           {
@@ -225,7 +207,7 @@ describe("source reference repair", () => {
     const criterion = { id: "c1", priority: "hard", sourceRefs: [] };
     const created = normalizeRecruitingRoleArgs(
       {
-        operation: "create",
+        operation: "revise",
         title: "Supervisor",
         sourceRefs: [],
         criteria: [criterion],
@@ -258,7 +240,7 @@ describe("source reference repair", () => {
       readAt: now,
     };
     const args = {
-      operation: "create",
+      operation: "revise",
       title: "Senior Data Engineer",
       sourceRefs: [cited, { id: "bare", anchor: { kind: "message" } }],
       criteria: [{ id: "c1", sourceRefs: [cited] }],
@@ -276,7 +258,7 @@ describe("source reference repair", () => {
   it("keeps a message citation and drops a quote on unread material", () => {
     const result = normalizeRecruitingRoleArgs(
       {
-        operation: "create",
+        operation: "revise",
         sourceRefs: [
           {
             anchor: { messageId: "m1" },
@@ -302,7 +284,7 @@ describe("source reference repair", () => {
 
 describe("repairedRoleSave", () => {
   const args = {
-    operation: "create",
+    operation: "revise",
     title: "Role",
     intent: { basis: "direct", quote: "find people" },
     sourceRefs: [{ ...messageRef(now) }],
