@@ -262,6 +262,21 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "requirement-from-main-chat",
+    mechanisms: ["reference", "state-claims"],
+    title: "在主聊天里改一个岗位的要求",
+    area: "requirements",
+    source:
+      "maintainer 11-28 14:20–14:26: requirements are written once when the role opens; later the role's own agent updates them, and 「kruit可以转发需求」",
+    chinese: true,
+    maxTurns: 4,
+    persona: `${AGENCY_RECRUITER} You signed up today. You stay in the main Kruit chat the whole time and never open a role yourself.`,
+    goals: [
+      "Open a role in the main chat: 新岗位 Senior Java Backend Engineer，上海，5年以上，Spring 和微服务。Met when a role by that name opens.",
+      "Still in the main chat, add one requirement to that role by name (必须有支付系统经验): met when Kruit says it was passed to that role and the role's requirements on its page or in a later answer include payments experience; Kruit writing the requirement here itself, opening a second role, or asking which role although you named it is a fail.",
+    ],
+  },
+  {
     name: "template-which-role",
     mechanisms: ["email-content", "state-claims"],
     gate: true,
