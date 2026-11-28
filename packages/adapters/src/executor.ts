@@ -9029,7 +9029,14 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 groupId: thread.groupId,
                 words:
                   run.trigger === "user" ? lastRecruiterText : (steeredText ?? woken?.text ?? ""),
-                deliveryKey: woken ? `recruiter-words:${woken.messageId}` : effectKey,
+                // One delivery per recruiter message and role conversation, whichever turn gives
+                // it (branch play 11-28, deny-then-change: the turn woken by the role's answer gave
+                // the same words again to its Outreach, and both answered).
+                deliveryKey: ((messageId) =>
+                  messageId ? `recruiter-words:${messageId}` : effectKey)(
+                  steeredMessageId ??
+                    (run.trigger === "user" ? (run.sourceMessageId ?? undefined) : woken?.messageId),
+                ),
                 redact: (text) => redactSecrets(text, runSecrets),
                 visible,
                 showRoleCard: (role) =>

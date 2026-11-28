@@ -394,8 +394,11 @@ export async function assembleRunTools(input: RunToolsInput) {
       },
       select: { id: true },
     }));
+  // Kruit's own conversation manages roles; the work's connector tools belong to the roles
+  // (branch play 11-28: woken by a role's answer, it read the role's campaign itself).
   const exposedConnectorTools = discovered.filter(
     (tool) =>
+      agentScope?.connectorTools !== false &&
       !builtinAgentTools.some((builtin) => builtin.name === tool.name) &&
       !(hideCatalog && /_(search_tools|load_tool|execute_tool)$/.test(tool.name)),
   );

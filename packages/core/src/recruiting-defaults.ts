@@ -79,6 +79,11 @@ export type RecruitingAgentScope = {
   tools: readonly string[];
   skills: readonly string[];
   userSkills?: false;
+  /**
+   * false: only the listed tools, with no connector tools beside them (a Claude Code subagent
+   * whose `tools:` names no MCP tool gets none).
+   */
+  connectorTools?: false;
 };
 
 /**
@@ -352,6 +357,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   ],
   skills: [],
   userSkills: false,
+  connectorTools: false,
 };
 
 /**
