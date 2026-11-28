@@ -98,6 +98,7 @@ export async function delegateWork(
       given: target.title,
       roleId: target.roleId,
       groupId: target.groupId,
+      alreadyGiven: true,
       note: "Already given: the role was opened from this same message; nothing more was sent.",
     };
   // Staging 426d09b9, stop-after-approve: two hand-offs of one request a second apart gave the role
@@ -108,6 +109,7 @@ export async function delegateWork(
       given: target.title,
       roleId: target.roleId,
       groupId: target.groupId,
+      alreadyGiven: true,
       note: "Already given in this turn; nothing more was sent.",
     };
   ctx.given.add(target.threadId);
@@ -145,6 +147,17 @@ export async function delegateWork(
     ctx.given.delete(target.threadId);
     return { error: sent.error };
   }
+  // The same recruiter message was given to this role before (free play 11-28, stop-after-approve:
+  // woken by the role's answer, Kruit gave it again instead of passing the answer on).
+  if ("replayed" in sent && sent.replayed)
+    return {
+      ok: true,
+      given: target.title,
+      roleId: target.roleId,
+      groupId: target.groupId,
+      alreadyGiven: true,
+      note: "Already given: the role received this message before; nothing more was sent.",
+    };
   // A role's card is what the recruiter opens while its team works (handoff8 11-27: a line written
   // before the work said "I've drafted a reply" though nothing was drafted).
   await ctx.showRoleCard({ groupId: target.groupId, title: target.title });

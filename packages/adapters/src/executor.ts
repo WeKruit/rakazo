@@ -9071,11 +9071,13 @@ export function createRunExecutor(deps: ExecutorDeps) {
             // passes control (OpenAI Agents SDK handoffs; Pi's terminate). Replays 11-27 on
             // 49a2a201: told to answer from the team's returned email, Kruit posted every template
             // a second time.
+            // A request already given ends nothing: the turn goes on, so the role's answer that
+            // woke it is passed on.
             return finish({
               kind: "agent_tool_result",
               content: [{ type: "text", text: JSON.stringify(given) }],
               details: given,
-              terminate: true,
+              terminate: !("alreadyGiven" in given),
             });
           }
           if (name === "render_view") {
