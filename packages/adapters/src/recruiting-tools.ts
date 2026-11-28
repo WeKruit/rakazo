@@ -58,15 +58,6 @@ const READ_STATES = ["read", "unread", "unavailable"];
 const SHA256 = /^[a-f0-9]{64}$/;
 
 /**
- * Which messages exist, and the run's own message citation. The model is not shown message ids,
- * so a message id that names none is recorded as the run's own message (or dropped without one).
- */
-export type MessageCitations = {
-  known: ReadonlySet<string>;
-  turnRef?: Record<string, unknown>;
-};
-
-/**
  * Rewrites one source reference into the shape the schema takes, or drops it when it names no
  * message or file. The server then fills the file fingerprint and checks ownership as before, so a
  * citation slip never costs the save.
@@ -75,7 +66,7 @@ function repairSourceRef(
   value: unknown,
   now: string,
   index: number,
-  messages?: MessageCitations,
+  turnRef?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
   const object = (item: unknown): item is Record<string, unknown> =>
     !!item && typeof item === "object" && !Array.isArray(item);
@@ -88,23 +79,24 @@ function repairSourceRef(
   const messageId = text(anchor.messageId) ?? text(value.messageId);
   const locator = text(anchor.locator) ?? text(value.locator);
   const sha256 = text(file.sha256) ?? text(anchor.sha256);
-  const fixedAnchor =
-    messageId && (anchor.kind !== "artifact" || !artifactId)
-      ? { kind: "message", messageId, locator: locator ?? "blocks[0].text" }
-      : artifactId
-        ? {
-            kind: "artifact",
-            artifact: {
-              artifactId,
-              sha256: sha256 && SHA256.test(sha256) ? sha256 : "0".repeat(64),
-            },
-            locator: locator ?? "text",
-          }
-        : undefined;
-  if (!fixedAnchor) return undefined;
   const id = text(value.id) ?? `source-${index + 1}`;
-  if (fixedAnchor.kind === "message" && messages && !messages.known.has(String(messageId)))
-    return messages.turnRef ? { ...messages.turnRef, id } : undefined;
+  const cites = anchor.kind === "message" || (!!messageId && !artifactId);
+  // The model is not shown message ids: a message citation records the message the run acts for.
+  // Without that message yet (the schema pass before the executor), its shape is kept for it.
+  if (cites && turnRef) return { ...turnRef, id };
+  const fixedAnchor = cites
+    ? { kind: "message", messageId: messageId ?? "current", locator: locator ?? "blocks[0].text" }
+    : artifactId
+      ? {
+          kind: "artifact",
+          artifact: {
+            artifactId,
+            sha256: sha256 && SHA256.test(sha256) ? sha256 : "0".repeat(64),
+          },
+          locator: locator ?? "text",
+        }
+      : undefined;
+  if (!fixedAnchor) return undefined;
   const readState = READ_STATES.includes(String(value.readState))
     ? String(value.readState)
     : "read";
@@ -155,50 +147,33 @@ function currentMessageSourceRef(
 }
 
 /**
- * normalizeRecruitingRoleArgs with the facts it checks message citations against: which cited
- * message ids exist, and the run's own message (the newest person's message it took in).
+ * The citation the runtime records for a message citation: the run's own message (the newest
+ * person's message it took in). The model is not shown message ids.
  */
-export async function roleArgsWithMessageCitations(
+export async function runMessageCitation(
   prisma: PrismaClient,
-  args: Record<string, unknown>,
   sourceMessageId: string | null,
   turnMessage?: Parameters<typeof currentMessageSourceRef>[0],
-): Promise<Record<string, unknown>> {
-  const now = new Date().toISOString();
-  const cited = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
-    const record = value as Record<string, unknown>;
-    if (!Array.isArray(value)) {
-      const anchor = record.anchor as Record<string, unknown> | undefined;
-      const id = anchor?.messageId ?? record.messageId;
-      if (typeof id === "string" && id.trim()) cited.add(id.trim());
-    }
-    for (const item of Object.values(record)) visit(item);
-  };
-  visit(args);
-  const lookup = [...cited, ...(sourceMessageId ? [sourceMessageId] : [])];
-  const rows = lookup.length
-    ? await prisma.message.findMany({
-        where: { id: { in: lookup } },
+): Promise<Record<string, unknown> | undefined> {
+  const source = sourceMessageId
+    ? await prisma.message.findUnique({
+        where: { id: sourceMessageId },
         select: { id: true, role: true, botId: true, blocks: true },
       })
-    : [];
-  const source = rows.find((row) => row.id === sourceMessageId);
-  const turnRef = currentMessageSourceRef(
+    : null;
+  return currentMessageSourceRef(
     source ? { ...source, blocks: source.blocks as MessageBlock[] } : turnMessage,
   );
-  return normalizeRecruitingRoleArgs(args, now, turnRef, new Set(rows.map((row) => row.id)));
 }
 
 export function repairSourceRefs(
   value: unknown,
   now: string,
-  messages?: MessageCitations,
+  turnRef?: Record<string, unknown>,
 ): Record<string, unknown>[] | undefined {
   if (value === undefined) return undefined;
   return (Array.isArray(value) ? value : [value]).flatMap((item, index) => {
-    const repaired = repairSourceRef(item, now, index, messages);
+    const repaired = repairSourceRef(item, now, index, turnRef);
     return repaired ? [repaired] : [];
   });
 }
@@ -208,16 +183,14 @@ export function repairSourceRefs(
  * regenerated brief: a read carries only its operation; a read human-message reference without
  * readAt gets the call time (message reads have no receipt time); brief lists written next to
  * the brief move into it, and role lists written inside it move out. A criterion left without a
- * citation cites the role's first source, or else the person's current message (turnRef). With
- * knownMessageIds, a message citation that names no message cites turnRef instead.
+ * citation cites the role's first source, or else the person's current message (turnRef). The model
+ * is not shown message ids, so every message citation is the run's own message (turnRef).
  */
 export function normalizeRecruitingRoleArgs(
   args: Record<string, unknown>,
   now: string,
   turnRef?: Record<string, unknown>,
-  knownMessageIds?: ReadonlySet<string>,
 ): Record<string, unknown> {
-  const messages = knownMessageIds ? { known: knownMessageIds, turnRef } : undefined;
   if (args.operation === "read") return { operation: "read" };
   const visit = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(visit);
@@ -235,7 +208,7 @@ export function normalizeRecruitingRoleArgs(
   const object = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
   // Every citation is put into the schema's shape; a criterion keeps at least the role's first one.
-  const roleRefs = repairSourceRefs(visited.sourceRefs, now, messages);
+  const roleRefs = repairSourceRefs(visited.sourceRefs, now, turnRef);
   if (roleRefs) visited = { ...visited, sourceRefs: roleRefs };
   // A criterion written as a JSON string is parsed; one with no definition questions has none.
   const asObject = (item: unknown): unknown => {
@@ -256,7 +229,7 @@ export function normalizeRecruitingRoleArgs(
             definitionQuestions: criterion.definitionQuestions ?? [],
           };
           if (criterion.sourceRefs === undefined) return { ...criterion, ...questions };
-          const refs = repairSourceRefs(criterion.sourceRefs, now, messages) ?? [];
+          const refs = repairSourceRefs(criterion.sourceRefs, now, turnRef) ?? [];
           const fallback = roleRefs?.length ? roleRefs.slice(0, 1) : turnRef ? [turnRef] : [];
           return {
             ...criterion,
