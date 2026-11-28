@@ -15,6 +15,7 @@ const productBuiltins = [
   ...RECRUITING_DEFAULT_SKILLS,
   MEMORY_TIDY_SKILL,
   { name: "Work with data using code" },
+  { name: "Write or improve a skill" },
 ].map(({ name }) =>
   expect.objectContaining({ id: `builtin:${name}`, source: "builtin", readOnly: true }),
 );
