@@ -321,13 +321,15 @@ export function scopeRefusal(error: Error): string {
   return `${reason ? `${reason.replace(/[.\s]+$/, "")}. ` : ""}${PATH_REFUSAL_NOTE}`;
 }
 
+/** Nothing was ever sent from this scope (the account, or the conversation's role). */
 export class NoOutreachCampaignError extends IsolationError {
-  constructor() {
-    super("This account has no outreach campaign yet");
+  constructor(readonly scope: "account" | "role" = "account") {
+    super(`This ${scope} has no outreach campaign yet`);
   }
 }
-export const NO_EMAIL_HISTORY_YET =
-  "No emails yet: this account has not emailed anyone, so there is no history with this person. Treat it as a first email.";
+export const noEmailHistoryYet = (scope: "account" | "role" = "account") =>
+  `No emails yet: this ${scope} has not emailed anyone, so there is no history with this person.`;
+export const NO_EMAIL_HISTORY_YET = noEmailHistoryYet();
 const nativeInstantlyReads = [
   {
     name: "get_thread_history",
@@ -1473,7 +1475,7 @@ export class McpConnector implements ConnectorProvider {
           throw error;
         yield {
           type: "result",
-          data: { structuredContent: { items: [], note: NO_EMAIL_HISTORY_YET } },
+          data: { structuredContent: { items: [], note: noEmailHistoryYet(error.scope) } },
         };
         return;
       }
@@ -2457,8 +2459,8 @@ export class McpConnector implements ConnectorProvider {
         serverId,
         run.thread.activeRecruitingRoleId,
       );
-      if (!campaignIds.length)
-        throw new IsolationError("This role has no verified existing email campaign");
+      // A role that has not emailed anyone yet has no mail to read: an answer, not a refusal.
+      if (!campaignIds.length) throw new NoOutreachCampaignError("role");
       return {
         campaignIds,
         workspaceKey: JSON.stringify([run.threadId, run.thread.activeRecruitingRoleId, serverId]),
@@ -2579,7 +2581,7 @@ export class McpConnector implements ConnectorProvider {
               source: "local_native_instantly_rest",
               page: { items: [] },
               coverage: { returnedCount: 0, pageExhausted: true },
-              note: NO_EMAIL_HISTORY_YET,
+              note: noEmailHistoryYet(error.scope),
             },
           },
         };

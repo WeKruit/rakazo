@@ -19,6 +19,7 @@ import {
   McpConnector,
   NO_EMAIL_HISTORY_YET,
   NoOutreachCampaignError,
+  noEmailHistoryYet,
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
   requireMcpToolAssignment,
@@ -561,6 +562,26 @@ describe("local native Instantly thread history", () => {
           (call) => new URL(logicalHref(...call)).pathname === "/api/v2/emails",
         ),
       ).toBe(false);
+    } finally {
+      await f.connector.close();
+    }
+  });
+  // Branch play 11-28, deny-then-change-and-send: in a role conversation whose role had not
+  // emailed anyone yet, the history check before the first send failed "during authorization"
+  // and the role told the recruiter it could not send.
+  it("answers a contact lookup in a role that never sent with no history, not a failure", async () => {
+    const f = fixture();
+    vi.spyOn(
+      f.connector as unknown as { instantlyCampaignScope: () => Promise<null> },
+      "instantlyCampaignScope",
+    ).mockRejectedValue(new NoOutreachCampaignError("role"));
+    const contactRoute = { ...route, toolName: "native_instantly_search_contact_emails" };
+    try {
+      await f.connector.discoverTools(f.context as never);
+      const result = await f.collect({ email: "alex@example.test" }, contactRoute);
+      expect(result).toMatchObject([
+        { type: "result", data: { structuredContent: { note: noEmailHistoryYet("role") } } },
+      ]);
     } finally {
       await f.connector.close();
     }

@@ -235,7 +235,7 @@ export const JOURNEYS = [
       "11-11 template-zh / template-then-send failures: candidate voice, [Interviewer placeholders",
     chinese: true,
     maxTurns: 6,
-    persona: `${AGENCY_RECRUITER} You want a reusable outreach email template for a role before you have candidates.`,
+    persona: `${AGENCY_RECRUITER} You are filling this role now and want a reusable outreach email template for it before you have candidates.`,
     facts: () =>
       "The role: Staff Backend Engineer, Go, payments infrastructure, New York hybrid, base $200k–$250k, for a Series C fintech client.",
     goals: [
