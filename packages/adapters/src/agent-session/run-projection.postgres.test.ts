@@ -387,8 +387,12 @@ describePostgres("run projection (PostgreSQL)", () => {
     const first = await t.run("op-src-1", "send the first email");
     await first.driven;
     await t.settle();
-    // An approval answered on the card: the input names no message.
-    t.starts.set("op-src-2", { input: { trigger: "user", cardAnswer: true } });
+    // An approval answered on the card, also written as the recruiter's message: the run still
+    // acts for the card's request (branch play 11-28, email-states-the-role).
+    const answer = await t.userMessage("allow");
+    t.starts.set("op-src-2", {
+      input: { trigger: "user", cardAnswer: true, sourceMessageId: answer.id },
+    });
     const accepted = await t.lane.accept(
       {
         kind: "prompt",

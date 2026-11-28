@@ -632,6 +632,7 @@ import {
 } from "./work-estimate.js";
 
 /** Built-in tools that reach the outside network for the run. */
+const CAL_COM_ENDPOINT = "https://mcp.cal.com/mcp";
 const EGRESS_BUILTIN_TOOLS = new Set(["web_fetch", "web_search", "browser_navigate"]);
 const runEgressWindow = new RateWindow(RUN_EGRESS_PER_MINUTE, 60_000);
 const SECRET_IN_OUTBOUND_ARGS_REFUSAL =
@@ -3638,6 +3639,25 @@ export function createRunExecutor(deps: ExecutorDeps) {
           if (name === "recruiting_scheduling") {
             if (disabledBuiltinTools.has("recruiting_scheduling"))
               return { error: "This tool is disabled for this bot." };
+            // Whether a calendar exists is a fact the agent needs before anything else: without
+            // one it asks the recruiter to connect it (free play 11-28, schedule-interview: a
+            // booking without a calendar came back as a missing planId, and no connect card).
+            const calendar = await deps.prisma.mcpServer.findFirst({
+              where: {
+                spaceId: run.spaceId,
+                userId: run.userId,
+                enabled: true,
+                endpoint: { in: [GOOGLE_CALENDAR_ENDPOINT, CAL_COM_ENDPOINT] },
+                OR: [{ secretId: { not: null } }, { transport: "stdio" }],
+              },
+              select: { id: true },
+            });
+            if (!calendar)
+              return {
+                error:
+                  "No calendar is connected to this account (Google Calendar or Cal.com), so no free times can be read and nothing can be booked.",
+                calendarConnected: false,
+              };
             try {
               const input = RecruitingSchedulingToolInputSchema.parse(args);
               if (input.operation === "prepare") {
@@ -3723,7 +3743,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 input.operation === "book"
                   ? google
                     ? GOOGLE_CALENDAR_ENDPOINT
-                    : "https://mcp.cal.com/mcp"
+                    : CAL_COM_ENDPOINT
                   : "https://mcp.instantly.ai/mcp";
               if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
                 throw new IsolationError();

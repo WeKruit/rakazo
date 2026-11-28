@@ -724,11 +724,13 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
           data: { status: "completed", completedAt: endedAt },
           select: { id: true, taskId: true, startedAt: true, sourceMessageId: true },
         });
-        // An answer given on the card names no message of its own: the run continues the card's
-        // run, acting for the message that run acted for (and returning where it returned).
-        const sourceMessageId =
-          input.sourceMessageId ??
-          (input.cardAnswer ? (waited[0]?.sourceMessageId ?? undefined) : undefined);
+        // A card's answer continues the card's run: the run acts for the message that run acted
+        // for (and returns where it returned), whether or not the answer was also written as a
+        // message (branch play 11-28, email-states-the-role: a role opened on the which-role
+        // answer started from the answer alone).
+        const sourceMessageId = input.cardAnswer
+          ? (waited[0]?.sourceMessageId ?? input.sourceMessageId ?? undefined)
+          : (input.sourceMessageId ?? undefined);
         if (waited.length > 0) {
           await tx.task.updateMany({
             where: { id: { in: waited.map((row) => row.taskId) } },
