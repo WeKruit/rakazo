@@ -123,7 +123,8 @@ export type RecruitingSchedulingPrepareInput = z.infer<
 >;
 /** This wrapper selects an existing plan; only native action approval grants dispatch. */
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
-  z.strictObject({ operation: z.literal("read"), planId: Id }),
+  // Without planId: this conversation's plans and the free times its calendar reads returned.
+  z.strictObject({ operation: z.literal("read"), planId: Id.optional() }),
   RecruitingSchedulingPrepareInputSchema.extend({ operation: z.literal("prepare") }),
   z.strictObject({
     operation: z.literal("book"),

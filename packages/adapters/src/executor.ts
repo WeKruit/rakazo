@@ -186,6 +186,7 @@ import {
   loadRunHistoryMessages,
   loadRunHumanSources,
   loadVerifiedRecruitingSchedulingPlan,
+  listRecruitingSchedulingPlans,
   mailReplyState,
   Prisma,
   parseComputerMode,
@@ -3667,10 +3668,14 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   threadId: thread.id,
                 });
               }
+              if (input.operation === "read" && !input.planId)
+                return await listRecruitingSchedulingPlans(deps.prisma, researchActor.actor, {
+                  threadId: thread.id,
+                });
               const plan = await loadVerifiedRecruitingSchedulingPlan(
                 deps.prisma,
                 researchActor.actor,
-                { threadId: thread.id, planId: input.planId },
+                { threadId: thread.id, planId: input.planId! },
               );
               if (input.operation === "read") return plan;
               const linkedId =
