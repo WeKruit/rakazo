@@ -3668,10 +3668,30 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   threadId: thread.id,
                 });
               }
-              if (input.operation === "read" && !input.planId)
-                return await listRecruitingSchedulingPlans(deps.prisma, researchActor.actor, {
-                  threadId: thread.id,
-                });
+              if (input.operation === "read" && !input.planId) {
+                // Bounded: the full plans and reads are many kilobytes each; read one by planId.
+                const listed = await listRecruitingSchedulingPlans(
+                  deps.prisma,
+                  researchActor.actor,
+                  { threadId: thread.id },
+                );
+                return {
+                  plans: listed.plans.map((plan) => ({
+                    planId: plan.id,
+                    candidate: plan.candidate.name,
+                    interviewer: plan.interviewer.name,
+                    start: plan.calendar.start,
+                    lengthInMinutes: plan.calendar.lengthInMinutes,
+                    bookingStatus: plan.bookingStatus,
+                    confirmationStatus: plan.confirmationStatus,
+                  })),
+                  freeTimes: listed.slots.map(({ start, lengthInMinutes }) => ({
+                    start,
+                    lengthInMinutes,
+                  })),
+                  partial: listed.partial,
+                };
+              }
               const plan = await loadVerifiedRecruitingSchedulingPlan(
                 deps.prisma,
                 researchActor.actor,

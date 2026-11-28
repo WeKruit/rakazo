@@ -366,14 +366,29 @@ describePostgres("run projection (PostgreSQL)", () => {
     await t.harness.close(C);
   });
 
-  it("a card answer with no message of its own continues the card run's source", async () => {
+  it("a card answer continues the card run's source and takes its approvals", async () => {
     const ask: AgentHarnessTool<undefined> = {
       name: "ask",
       label: "ask",
       description: "Ask",
       parameters: { type: "object", properties: {} } as never,
       execute: async () => {
-        await prisma.run.update({ where: { id: "op-src-1" }, data: { status: "waiting_input" } });
+        const card = await prisma.run.update({
+          where: { id: "op-src-1" },
+          data: { status: "waiting_input" },
+        });
+        // The card's approval, answered below.
+        await prisma.externalEffect.create({
+          data: {
+            id: "effect-src-1",
+            spaceId: card.spaceId,
+            runId: card.id,
+            kind: "create_event",
+            idempotencyKey: "op-src-1:create_event",
+            status: "approved",
+            request: {},
+          },
+        });
         return { content: [{ type: "text", text: "asked" }], details: {}, terminate: true };
       },
     };
@@ -408,6 +423,10 @@ describePostgres("run projection (PostgreSQL)", () => {
     await t.settle();
     const answered = await prisma.run.findUniqueOrThrow({ where: { id: "op-src-2" } });
     expect(answered.sourceMessageId).toBe(first.input.id);
+    // Its approval moved with it, so this run replays it (branch play 11-28, schedule-interview).
+    expect(
+      (await prisma.externalEffect.findUniqueOrThrow({ where: { id: "effect-src-1" } })).runId,
+    ).toBe("op-src-2");
     await t.harness.close(C);
   });
 });

@@ -782,6 +782,18 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             startedAt: run.startedAt,
           },
         });
+        // The approvals the card gave move with it, in the same commit, so this run replays them
+        // (branch play 11-28, schedule-interview: an approved booking stayed with the card's run,
+        // the answer's run booked again and was refused, and the interview was never booked).
+        if (waited.length > 0)
+          await tx.externalEffect.updateMany({
+            where: {
+              spaceId: key.spaceId,
+              runId: { in: waited.map((row) => row.id) },
+              status: "approved",
+            },
+            data: { runId },
+          });
         return appendEventInTransaction(tx, {
           ...target(run),
           type: "run.started",
