@@ -96,6 +96,8 @@ export async function delegateWork(
     return {
       ok: true,
       given: target.title,
+      roleId: target.roleId,
+      groupId: target.groupId,
       note: "Already given: the role was opened from this same message; nothing more was sent.",
     };
   // Staging 426d09b9, stop-after-approve: two hand-offs of one request a second apart gave the role
@@ -104,6 +106,8 @@ export async function delegateWork(
     return {
       ok: true,
       given: target.title,
+      roleId: target.roleId,
+      groupId: target.groupId,
       note: "Already given in this turn; nothing more was sent.",
     };
   ctx.given.add(target.threadId);
@@ -144,9 +148,14 @@ export async function delegateWork(
   // A role's card is what the recruiter opens while its team works (handoff8 11-27: a line written
   // before the work said "I've drafted a reply" though nothing was drafted).
   await ctx.showRoleCard({ groupId: target.groupId, title: target.title });
+  // The role's ids stay in this conversation's history, so a later request or read names it
+  // (branch play 11-28, long-search-finishes: with only the title, the next request tried to
+  // open it again and a status read had no role to read).
   return {
     ok: true,
     given: target.title,
+    roleId: target.roleId,
+    groupId: target.groupId,
     ...(referents.unknown.length ? { notSavedPeople: referents.unknown } : {}),
   };
 }

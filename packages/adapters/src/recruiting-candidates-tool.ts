@@ -559,7 +559,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "round") {
       if (!roleId && !input.roleId) {
         succeeded = true;
-        return { status: "no_current_role" as const };
+        return noCurrentRole();
       }
       const { roleId: roundRoleId, round } = await readRecruitingCalibrationRound(
         deps.prisma,
