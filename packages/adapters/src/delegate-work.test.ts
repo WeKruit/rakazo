@@ -12,7 +12,7 @@ describe("delegateWork new_role", () => {
     } as unknown as DelegateWorkContext;
     await expect(delegateWork(ctx, { new_role: "机会洽谈" })).resolves.toEqual({
       error:
-        "Not opened: a role opens only for a JD, a job link or the recruiter asking to open one (opens_because).",
+        "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
     });
     await expect(
       delegateWork(ctx, { new_role: "机会洽谈", opens_because: "a guess" }),

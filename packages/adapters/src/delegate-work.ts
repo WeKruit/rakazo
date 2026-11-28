@@ -20,8 +20,8 @@ import {
  * comes back once its conversation is idle (bot-messages.ts, returnBotMessageOutcome), and a card it
  * waits on is shown in the asking conversation (showDelegatedTeamCard).
  */
-/** What the recruiter gave that opens a role (maintainer 11-28 14:50); the model reads the words. */
-const OPENS_ROLE = new Set(["jd", "job_link", "recruiter_asked_to_open"]);
+/** What the recruiter gave that opens a role (maintainer 11-28 14:50–14:53: a JD or link is confirmed first); the model reads the words. */
+const OPENS_ROLE = new Set(["recruiter_confirmed", "recruiter_asked_to_open"]);
 
 export type DelegateWorkArgs = {
   agent?: unknown;
@@ -78,7 +78,7 @@ export async function delegateWork(
   if (newRole && !OPENS_ROLE.has(String(args.opens_because ?? "")))
     return {
       error:
-        "Not opened: a role opens only for a JD, a job link or the recruiter asking to open one (opens_because).",
+        "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
     };
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)

@@ -1550,9 +1550,9 @@ export const builtinAgentTools: ConnectorTool[] = [
         },
         opens_because: {
           type: "string",
-          enum: ["jd", "job_link", "recruiter_asked_to_open"],
+          enum: ["recruiter_confirmed", "recruiter_asked_to_open"],
           description:
-            "Required with new_role: what the recruiter gave that opens it: a JD (pasted or a file), a job posting link, or their own words asking to open a role (including choosing a new role when asked which one). Nothing else opens a role.",
+            "Required with new_role: the recruiter answered yes when asked whether to open a role for the JD or job link they gave (or chose a new role when asked which one), or their own words asked to open a role. Nothing else opens a role.",
         },
         earlier_messages: {
           type: "integer",
