@@ -269,6 +269,8 @@ export function userTurnInstructions(parts: {
   disabledBuiltinTools?: ReadonlySet<string>;
   /** Recruiting runs: the recruiter-language rule, delivered in code so customized bots get it. */
   recruiterLanguage?: string;
+  /** The account's own name, a fact the agent signs and addresses with (Claude Code's user context). */
+  accountName?: string | null;
 }): (string | undefined)[] {
   return [
     parts.botInstructions,
@@ -277,6 +279,7 @@ export function userTurnInstructions(parts: {
     parts.taskCatalogInstruction,
     parts.workspaceInstruction,
     parts.agentEnvironmentInstruction,
+    parts.accountName?.trim() ? `This account's name: ${parts.accountName.trim()}.` : undefined,
     "A bot and a subagent are different. Never use both for the same request.",
     offeredBuiltinClause(
       parts.disabledBuiltinTools,

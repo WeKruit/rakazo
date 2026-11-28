@@ -94,6 +94,7 @@ export async function loadSessionConfig(
     agentSkills,
     agentSecretRows,
     botCommandEnvironment,
+    owner,
   ] = await Promise.all([
     deps.prisma.bot.findFirstOrThrow({
       where: { id: key.botId, spaceId: key.spaceId, userId: key.userId, archivedAt: null },
@@ -121,6 +122,7 @@ export async function loadSessionConfig(
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
     }),
     loadBotCommandEnvironment(deps.prisma, deps.secretStore, botScope),
+    deps.prisma.user.findUnique({ where: { id: key.userId }, select: { name: true } }),
   ]);
   if (!bot.computer) throw new Error("Bot has no computer");
   const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
@@ -246,6 +248,7 @@ export async function loadSessionConfig(
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
     recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
+    accountName: owner?.name,
   });
   const models = createAccountModels({ ...model, tools });
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);

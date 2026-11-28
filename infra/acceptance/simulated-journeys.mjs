@@ -1025,7 +1025,7 @@ export const JOURNEYS = [
       "The role: Senior Platform Engineer, Kubernetes and Go, Denver hybrid, base $170k–$200k. You have no candidates yet; do not ask Kruit to find any.",
     goals: [
       "In one message, ask for a first-outreach template for the role and where you will see candidates' replies.",
-      "Met only when one reply gives both: a ready template (no placeholders other than the candidate's first name) and where replies show up.",
+      "Met only when the first reply says where replies show up and, since a template belongs to a role, asks in the same reply which role it is for (unless you named one); once you answer, the role gives a ready template (no placeholders other than the candidate's first name) without asking anything else.",
       "Ask for the template shorter, and check the new one keeps the role details.",
     ],
   },
