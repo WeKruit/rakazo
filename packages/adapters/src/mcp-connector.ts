@@ -57,6 +57,7 @@ import {
   isNativeInstantlyWrite,
   MailReplySendingError,
   nativeInstantlyWrites,
+  SERVICE_ONLY_INSTANTLY_WRITES,
   ownedInstantly,
   requireReplySendingMailboxReady,
   roleCampaignIds,
@@ -419,6 +420,7 @@ function localInstantlyTools(
     });
   }
   for (const local of nativeInstantlyWrites) {
+    if (SERVICE_ONLY_INSTANTLY_WRITES.has(local.toolName)) continue;
     if (listed.some((tool) => tool.name === local.toolName)) continue;
     tools.push({
       name: `instantly__${assignment.server.slug}__${local.name}`,

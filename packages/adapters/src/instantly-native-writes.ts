@@ -353,6 +353,21 @@ export const nativeInstantlyWrites = [
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
+/**
+ * Writes the Sequence page runs by route that agents are not offered: an agent has one route per
+ * capability (ensure_role_campaign, add_shortlist_leads, activate_campaign), and a branch play
+ * that used these instead left the role with no record of whom it emailed.
+ */
+export const SERVICE_ONLY_INSTANTLY_WRITES = new Set(
+  [
+    "get_role_draft",
+    "clone_role_draft",
+    "create_role_draft",
+    "update_role_draft",
+    "create_campaign",
+    "add_leads",
+  ].map((name) => `native_instantly_${name}`),
+);
 export const isNativeInstantlyWrite = (toolName: string) => TOOL_NAMES.has(toolName);
 
 export type InstantlyRest = (

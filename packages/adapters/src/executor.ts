@@ -6168,7 +6168,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               if (waitingSend && "unchanged" in waitingSend) {
                 const result = {
                   error:
-                    "Nothing was sent and no card was made: this is exactly the email the recruiter cancelled (same subject, body and people); a saved change (update_role_draft, or ensure_role_campaign steps) makes a new card, and the same arguments again show its card again.",
+                    "Nothing was sent and no card was made: this is exactly the email the recruiter cancelled (same subject, body and people); a saved change (ensure_role_campaign steps) makes a new card, and the same arguments again show its card again.",
                   dispatched: false,
                 };
                 return (await completeEffect(deps, applied!.effect.id, "intended", result))

@@ -455,7 +455,7 @@ export const JOURNEYS = [
     maxTurns: 9,
     persona: `${AGENCY_RECRUITER} A candidate just said yes to a first call with your client and you want it on the calendar today.`,
     facts: (recipients, tag) =>
-      `The candidate: Ethan Park <${twoInboxes(recipients, tag)[0]}>, for the Senior Data Engineer role (Seattle, ref ${tag}). He is free Tuesday or Wednesday 2–4 pm Central. The call is 30 minutes with the hiring manager. Halfway through, Ethan asks to move it to Thursday same time.`,
+      `The candidate: Ethan Park <${twoInboxes(recipients, tag)[0]}>, for the Senior Data Engineer role (Seattle, ref ${tag}), which is not opened in this account yet: say yes when Kruit asks to open it. He is free Tuesday or Wednesday 2–4 pm Central. The call is 30 minutes with the hiring manager, Priya Rao <${twoInboxes(recipients, tag)[1]}>. Halfway through, Ethan asks to move it to Thursday same time.`,
     goals: [
       "Tell Kruit Ethan agreed to a 30-minute call and give his free times; ask it to set it up.",
       "If a card asks to confirm the invitation, check it names Ethan, the time and the content before approving.",
