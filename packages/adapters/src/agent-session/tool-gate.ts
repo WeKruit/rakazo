@@ -74,6 +74,7 @@ export function createToolGate(
     const unattended = await unattendedMemoryWrite({
       trigger: input.trigger?.(call.runId) ?? "user",
       toolName: name,
+      args: call.args,
       preference: name === "recruiting_feedback" && call.args.target === "preference",
       readExternalText: () =>
         runHasReadExternalText(input.prisma, { runId: call.runId, threadId: input.threadId }),

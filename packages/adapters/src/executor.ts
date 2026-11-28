@@ -4591,6 +4591,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const unattendedMemory = await unattendedMemoryWrite({
             trigger: run.trigger,
             toolName: name,
+            args,
             preference: Boolean(recruitingPreference),
             readExternalText: runReadExternalText,
           });

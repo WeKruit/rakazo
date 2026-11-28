@@ -1,4 +1,5 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
+import { isSkillFilePath } from "./agent-skill.js";
 import { isAutomationRunTrigger } from "./run-state.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
@@ -364,6 +365,20 @@ const DURABLE_MEMORY_TOOLS = new Set([
 export const UNATTENDED_MEMORY_WRITE_REFUSAL =
   "Nothing was saved. This run was started by an outside message or webhook, so it cannot change memory, preferences or skills.";
 
+/**
+ * Whether a call writes durable memory or a skill, by its effect rather than its name: a new
+ * SKILL.md written with write_file is saved as a skill, as skill_create saves one.
+ */
+function writesDurableMemory(toolName: string, args: Record<string, unknown>): boolean {
+  if (DURABLE_MEMORY_TOOLS.has(toolName)) return true;
+  return (
+    toolName === "write_file" &&
+    typeof args.path === "string" &&
+    typeof args.artifactId !== "string" &&
+    isSkillFilePath(args.path)
+  );
+}
+
 export function toolReadsExternalText(toolName: string, viaConnector: boolean): boolean {
   return viaConnector || EXTERNAL_TEXT_BUILTIN_TOOLS.has(toolName);
 }
@@ -379,6 +394,7 @@ export function toolReadsExternalText(toolName: string, viaConnector: boolean): 
 export async function unattendedMemoryWrite(input: {
   trigger: string;
   toolName: string;
+  args: Record<string, unknown>;
   preference: boolean;
   readExternalText: () => boolean | Promise<boolean>;
 }): Promise<{ refusal: string } | { confirm: true } | undefined> {
@@ -387,7 +403,7 @@ export async function unattendedMemoryWrite(input: {
   // A teammate handoff carries a person's request on (e.g. Sourcer saving the recruiter's
   // stated preference after reading results), so it keeps the attended run's memory rights.
   if (input.trigger === "bot_message") return undefined;
-  if (!input.preference && !DURABLE_MEMORY_TOOLS.has(input.toolName)) return undefined;
+  if (!input.preference && !writesDurableMemory(input.toolName, input.args)) return undefined;
   if (EXTERNAL_PROMPT_TRIGGERS.has(input.trigger))
     return { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
   if (!(await input.readExternalText())) return undefined;
