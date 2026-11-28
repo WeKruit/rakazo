@@ -30,6 +30,7 @@ export type DelegateWorkArgs = {
   group_id?: unknown;
   new_role?: unknown;
   opens_because?: unknown;
+  recruiter_words?: unknown;
   earlier_messages?: unknown;
   people?: unknown;
   round?: unknown;
@@ -79,6 +80,14 @@ export async function delegateWork(
     return {
       error:
         "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
+    };
+  // Free play 11-28 (one-off-email): after 「不建岗位，直接给 Wei Zhang 写邮件」 the reason was
+  // given as recruiter_asked_to_open. The reason cites their words, the way a feedback record
+  // cites its quote (recruiting-feedback.ts): code checks only that the words are theirs.
+  if (newRole && !(await citesRecruiter(ctx, args.recruiter_words)))
+    return {
+      error:
+        "Not opened: recruiter_words must be copied exactly from one of the recruiter's own messages in this conversation (a card answer counts): the words that asked to open this role or said yes to opening it.",
     };
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
@@ -171,6 +180,15 @@ export async function delegateWork(
     groupId: target.groupId,
     ...(referents.unknown.length ? { notSavedPeople: referents.unknown } : {}),
   };
+}
+
+const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
+
+async function citesRecruiter(ctx: DelegateWorkContext, words: unknown): Promise<boolean> {
+  const cited = spaced(typeof words === "string" ? words : "");
+  if (!cited) return false;
+  const theirs = [ctx.words, ...(await earlierRecruiterWords(ctx.deps.prisma, ctx.run.threadId, 10))];
+  return theirs.some((text) => spaced(text).includes(cited));
 }
 
 const earlierCount = (args: DelegateWorkArgs) =>

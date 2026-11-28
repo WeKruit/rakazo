@@ -1549,6 +1549,11 @@ export const builtinAgentTools: ConnectorTool[] = [
           description:
             "Required with new_role: the recruiter answered yes when asked whether to open a role for the JD or job link they gave (or chose a new role when asked which one), or their own words asked to open a role. Nothing else opens a role.",
         },
+        recruiter_words: {
+          type: "string",
+          description:
+            "Required with new_role: the recruiter's words that asked to open it or said yes to opening it, copied exactly from their message or card answer in this conversation.",
+        },
         earlier_messages: {
           type: "integer",
           minimum: 0,
