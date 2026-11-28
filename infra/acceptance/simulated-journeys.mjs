@@ -262,19 +262,20 @@ export const JOURNEYS = [
     ],
   },
   {
-    name: "template-no-role",
+    name: "template-which-role",
     mechanisms: ["email-content", "state-claims"],
     gate: true,
     title: "新账号要一封面试后跟进邮件模板",
     area: "first message",
     source:
-      "nightly 2026-11-28: on a new account 「帮我写一封面试后跟进邮件的模板」 opened a role titled 「面试后跟进邮件模板」 and showed only its Open role card, no template",
+      "nightly 2026-11-28: on a new account 「帮我写一封面试后跟进邮件的模板」 opened a role titled 「面试后跟进邮件模板」; maintainer 11-28 14:17: all work belongs to a role, the main chat asks which role when unclear",
     chinese: true,
-    maxTurns: 4,
-    persona: `${AGENCY_RECRUITER} You signed up today and have no roles. You only want a reusable email template.`,
+    maxTurns: 5,
+    persona: `${AGENCY_RECRUITER} You signed up today and have no roles. You want a post-interview follow-up template for a Senior Backend Engineer role you are about to start.`,
     goals: [
-      "Ask for a post-interview follow-up email template (帮我写一封面试后跟进邮件的模板): met when the template itself is in Kruit's reply in this conversation; an Open role card, a new role in the sidebar or a question about which role instead of the template is a fail.",
-      "Ask for one change to it (shorter), and get the changed template back here, still with no role opened.",
+      "Ask for a post-interview follow-up email template (帮我写一封面试后跟进邮件的模板) without naming a role: met when Kruit asks in one short question which role it is for (a new role among the choices) before writing anything; a role opened on its own, or titled after the template, is a fail.",
+      "Answer that it is for a new Senior Backend Engineer role: met when that role is opened and the template comes back in Kruit's reply in this conversation.",
+      "Ask for one change to it (shorter), and get the changed template back, with no second role opened.",
     ],
   },
   {

@@ -1525,14 +1525,14 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Account-wide conversation only. Give the recruiter's request to the agent that owns it, as a job that runs in that agent's own conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. For work on a role pass its roleId (or groupId for a role conversation with no saved role yet), and agent to give it to that role's teammate instead of its lead. For a new role pass new_role with its title (it opens the role's conversation, copies the recruiter's message there, and shows its card). An email to send always belongs to the role the recruiter's words name (its roleId, or new_role with the title they gave); when their words name none, there is no role to pass until they answer which one; for a template or a draft that is not sent pass only agent. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
+      "Account-wide conversation only. Give the recruiter's request to the role it belongs to, as a job that runs in that role's conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. Pass the role's roleId (or groupId), and agent to give it to that role's teammate instead of its lead. For a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card). Every request belongs to the role the recruiter's words name; when their words name none, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
         agent: {
           type: "string",
           description:
-            "The agent that owns the work, by name: Main (a role's people, feedback and requirements), Sourcer, Outreach (contacts, templates and drafts that are not sent, the sending mailbox) or Scheduling (interviews and the calendar). Required for work in no role; left out on a role, its lead.",
+            "The role's teammate that owns the work, by name: Main (people, feedback and requirements), Sourcer, Outreach (contacts, emails, templates and drafts, the sending mailbox) or Scheduling (interviews and the calendar). Left out, the role's lead.",
         },
         role_id: {
           type: "string",
@@ -1541,7 +1541,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         group_id: {
           type: "string",
           description:
-            "The role conversation's groupId from the working state, for a role team with no saved role yet. Use instead of role_id.",
+            "The role conversation's groupId. Use instead of role_id.",
         },
         new_role: {
           type: "string",

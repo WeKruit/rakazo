@@ -109,7 +109,7 @@ hand-off (Main runs scale-out itself) and the in-role hand-off is left for Outre
 - Unit: `bot-messages.test.ts` (a private thread as target and its return), `group-handoff.test.ts`
   (one facts-only end, no suppression, no check-in), `schedule-tools.test.ts` (main chat tool list),
   `executor-effect-idempotency.test.ts` (the delegate replay).
-- Journey: `infra/acceptance/simulated-journeys.mjs` `template-no-role` (source: nightly
+- Journey: `infra/acceptance/simulated-journeys.mjs` `template-which-role` (source: nightly
   2026-11-28): a new account asks for a follow-up template; pass = a template in the main chat and no
   new role.
-- Eval: `--journeys template-no-role`, not run here; run with `pnpm sim:branch` before merge.
+- Eval: `--journeys template-which-role`, not run here; run with `pnpm sim:branch` before merge.
