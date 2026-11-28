@@ -62,7 +62,7 @@ const context = { threadId: "thread-1" };
 
 describe("fillRecruitingRoleArgs", () => {
   it("takes a read page's fingerprint, locator, url and time from the server's own records", async () => {
-    const args = { operation: "create", sourceRefs: [jd], criteria: [] };
+    const args = { operation: "revise", sourceRefs: [jd], criteria: [] };
     const filled = await fillRecruitingRoleArgs(prisma(), actor, context, args);
     expect(filled.sourceRefs).toEqual([
       {
@@ -85,7 +85,7 @@ describe("fillRecruitingRoleArgs", () => {
       anchor: { kind: "artifact", artifact: { artifactId: "artifact-f1", sha256: hash } },
     };
     const filled = await fillRecruitingRoleArgs(prisma(), actor, context, {
-      operation: "create",
+      operation: "revise",
       sourceRefs: [jd, typo],
       criteria: [],
     });
@@ -133,7 +133,7 @@ describe("fillRecruitingRoleArgs", () => {
       prisma({ messages: [human("m2", "Atlanta onsite"), human("m1", "Budget is $150k")] }),
       actor,
       context,
-      { operation: "create", sourceRefs: [jd], criteria: [], brief },
+      { operation: "revise", sourceRefs: [jd], criteria: [], brief },
     );
     const fields = (filled.brief as { fields: { sourceRefIds: string[] }[] }).fields;
     expect(fields.map((field) => field.sourceRefIds)).toEqual([["human-message:m1"], ["jd"]]);
@@ -142,7 +142,7 @@ describe("fillRecruitingRoleArgs", () => {
   it("adds the rule each criterion's priority implies when the brief leaves it out", async () => {
     const brief = { searchFilters: [], questions: [], fields: [], rules: [] };
     const filled = await fillRecruitingRoleArgs(prisma(), actor, context, {
-      operation: "create",
+      operation: "revise",
       sourceRefs: [jd],
       criteria: [criterion("years", "hard"), criterion("chinese", "preferred")],
       brief,
@@ -162,7 +162,7 @@ describe("fillRecruitingRoleArgs", () => {
       kind: "user_instruction",
       anchor: { kind: "message", messageId: "x" },
     };
-    const args = { operation: "create", sourceRefs: [message], criteria: [] };
+    const args = { operation: "revise", sourceRefs: [message], criteria: [] };
     expect(await fillRecruitingRoleArgs(prisma({ events: [] }), actor, context, args)).toEqual(
       args,
     );
@@ -174,7 +174,7 @@ describe("fillRecruitingRoleArgs", () => {
       actor,
       context,
       {
-        operation: "create",
+        operation: "revise",
         sourceRefs: [jd],
         criteria: [criterion("sim", "hard")],
         brief: {
@@ -220,7 +220,7 @@ describe("fillRecruitingRoleArgs", () => {
     });
     const brief = (value: string) => ({ fields: [field(value)] });
     const paged = await fillRecruitingRoleArgs(prisma(), actor, context, {
-      operation: "create",
+      operation: "revise",
       sourceRefs: [title, duties],
       criteria: [],
       brief: brief("sim-to-real"),
@@ -235,7 +235,7 @@ describe("fillRecruitingRoleArgs", () => {
       anchor: { kind: "message", messageId: "m1" },
     };
     const typed = await fillRecruitingRoleArgs(prisma({ events: [] }), actor, context, {
-      operation: "create",
+      operation: "revise",
       sourceRefs: [pasted],
       criteria: [],
       brief: brief("Simulation research"),
@@ -255,7 +255,7 @@ describe("fillRecruitingRoleArgs", () => {
     db.recruitingRole.findFirst.mockResolvedValue({ currentRevisionId: "rev-1" });
     const savedFilled = (
       await fillRecruitingRoleArgs(db as never, actor, context, {
-        operation: "create",
+        operation: "revise",
         sourceRefs: [saved],
         criteria: [],
       })
@@ -285,7 +285,7 @@ describe("fillRecruitingRoleArgs", () => {
   // 2026-10-26: an intake update asked a brief question about a field it had not defined.
   it("moves a question on a near-miss field key to that field and drops one on a missing field", async () => {
     const filled = await fillRecruitingRoleArgs(prisma(), actor, context, {
-      operation: "create",
+      operation: "revise",
       sourceRefs: [jd],
       criteria: [],
       brief: {

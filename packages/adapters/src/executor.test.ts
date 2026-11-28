@@ -91,7 +91,6 @@ describe("bot tool permissions", () => {
     };
     expect(schema.oneOf.map((option) => option.properties.operation.const)).toEqual([
       "read",
-      "create",
       "revise",
       "update",
       "archive",
