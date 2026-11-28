@@ -16,7 +16,9 @@ import {
  * The account-wide conversation's one way to give work out (harness step D, 11-28): a child job in
  * a role's conversation, the way Workloop's `agent` tool starts a child (PRD §1.6) and Claude Code
  * names a subagent type. All work is a role's: the main conversation forwards a request to a role
- * or opens a new one, and `agent` only picks a teammate inside that role. The child's final answer
+ * or opens a new one, always to the role's lead, so what the role learns stays with one agent
+ * (free play 11-28, candidate-question-memory: an answer the lead sent was unknown to the Outreach
+ * teammate the next reply went to). The child's final answer
  * comes back once its conversation is idle (bot-messages.ts, returnBotMessageOutcome), and a card it
  * waits on is shown in the asking conversation (showDelegatedTeamCard).
  */
@@ -24,7 +26,6 @@ import {
 const OPENS_ROLE = new Set(["recruiter_confirmed", "recruiter_asked_to_open"]);
 
 export type DelegateWorkArgs = {
-  agent?: unknown;
   role_id?: unknown;
   group_id?: unknown;
   new_role?: unknown;
@@ -73,7 +74,6 @@ export async function delegateWork(
 ): Promise<{ error: string } | ({ ok: true } & Record<string, unknown>)> {
   if (!ctx.groupId?.startsWith("recruiting-global-"))
     return { error: "delegate_work works only in the account-wide conversation." };
-  const agent = String(args.agent ?? "").trim();
   const newRole = ctx.visible(ctx.redact(String(args.new_role ?? ""))).trim();
   if (newRole && !OPENS_ROLE.has(String(args.opens_because ?? "")))
     return {
@@ -83,7 +83,7 @@ export async function delegateWork(
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id || args.group_id
-      ? await roleTarget(ctx, args, agent)
+      ? await roleTarget(ctx, args)
       : { error: "Pass the role's roleId or groupId, or new_role." };
   if ("error" in target) return target;
   if (
@@ -165,28 +165,9 @@ const earlierCount = (args: DelegateWorkArgs) =>
 
 type Resolved = (Target & { opening?: string; deliveryKey?: string }) | { error: string };
 
-/** A teammate by name among a conversation's members, or its lead (the asking bot) by default. */
-async function member(
-  ctx: DelegateWorkContext,
-  groupId: string,
-  agent: string,
-): Promise<{ id: string; name: string } | { error: string }> {
-  if (!agent) return ctx.bot;
-  const members = await ctx.deps.prisma.chatGroupMember.findMany({
-    where: { groupId },
-    select: { bot: { select: { id: true, name: true, archivedAt: true } } },
-  });
-  const live = members.filter((row) => !row.bot.archivedAt).map((row) => row.bot);
-  const match = live.find((bot) => bot.name.toLowerCase() === agent.toLowerCase());
-  return match
-    ? { id: match.id, name: match.name }
-    : { error: `No agent named ${agent} here. Agents: ${live.map((bot) => bot.name).join(", ")}.` };
-}
-
 async function roleTarget(
   ctx: DelegateWorkContext,
   args: DelegateWorkArgs,
-  agent: string,
 ): Promise<Resolved> {
   const { prisma } = ctx.deps;
   const scope = { spaceId: ctx.run.spaceId, userId: ctx.run.userId, archivedAt: null };
@@ -225,9 +206,7 @@ async function roleTarget(
         }
       : null;
   if (!found) return { error: "No active role with that roleId or groupId." };
-  const recipient = await member(ctx, found.groupId, agent);
-  if ("error" in recipient) return recipient;
-  return { ...found, recipient };
+  return { ...found, recipient: ctx.bot };
 }
 
 /** A new role: open its conversation, copy the recruiter's message there, and give it to its lead. */
@@ -268,8 +247,7 @@ async function newRoleTarget(
   });
   if (!opening)
     return { error: "Not opened: the recruiter's latest message has no request to hand over." };
-  const recipient = await member(ctx, group.id, String(args.agent ?? "").trim());
-  if ("error" in recipient) return recipient;
+  const recipient = ctx.bot;
   return {
     groupId: group.id,
     threadId: group.thread.id,

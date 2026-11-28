@@ -1525,15 +1525,10 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Account-wide conversation only. Give the recruiter's request to the role it belongs to, as a job that runs in that role's conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. Pass the role's roleId (or groupId), and agent only to give it to one teammate inside that role instead of its lead. For a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card). Every request belongs to the role the recruiter's words name; when their words name none, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
+      "Account-wide conversation only. Give the recruiter's request to the role it belongs to, as a job that runs in that role's conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. Pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place. For a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card). Every request belongs to the role the recruiter's words name; when their words name none, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
-        agent: {
-          type: "string",
-          description:
-            "A teammate inside the role, by name, only when the recruiter's ask is plainly that teammate's work: Sourcer (searches), Outreach (contacts, emails, templates, drafts, the sending mailbox) or Scheduling (interviews and the calendar). Left out, the role's lead, Main, whose team does every operation in the role.",
-        },
         role_id: {
           type: "string",
           description: "Role id from the working state or recruiting_candidates roles.",
