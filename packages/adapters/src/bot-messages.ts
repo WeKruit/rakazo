@@ -150,13 +150,6 @@ export async function messageBot(
       sourceContext.intent === "request" ||
       sourceContext.intent === "question") &&
     sourceContext?.fromBotId === target.id;
-  if (botMessageHopExhausted(hop) && !returnsToSender) {
-    return {
-      ok: false as const,
-      error: "Not sent: this chain reached its bot-to-bot message limit.",
-    };
-  }
-
   const targetThreadId = addressedThread.id;
 
   // A tool call can be re-executed after a lease expiry, so a delivery has to be
@@ -171,6 +164,22 @@ export async function messageBot(
       replayed: true as const,
       note: `Already sent to ${targetName} in this turn; it was not sent again.`,
     }) as const;
+
+  if (botMessageHopExhausted(hop) && !returnsToSender) {
+    // A delivery made before is no new hop (branch play 11-28, candidate-long-conversation: a
+    // recruiter message given again at hop 7 read as "not delivered", though the role had it).
+    const delivered =
+      deliveryKey &&
+      (await deps.prisma.message.findUnique({
+        where: { threadId_clientNonce: { threadId: targetThreadId, clientNonce: deliveryKey } },
+        select: { id: true },
+      }));
+    if (delivered) return replayed();
+    return {
+      ok: false as const,
+      error: "Not sent: this chain reached its bot-to-bot message limit.",
+    };
+  }
 
   const wakePrompt = buildBotMessageWakePrompt({
     from: { ...sender, name: senderName },

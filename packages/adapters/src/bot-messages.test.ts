@@ -278,6 +278,25 @@ describe("messaging another bot", () => {
     expect(harness.inputs).toHaveLength(0);
   });
 
+  // Branch play 11-28 (candidate-long-conversation): the recruiter's message, already with the role,
+  // was given again at hop 7 and refused as "not delivered", which Kruit told the recruiter.
+  it("says a delivery made before was made, even past the hop limit", async () => {
+    const harness = deps({
+      hopBlocks: [
+        { kind: "bot_message_received", fromBotId: "b", fromBotName: "B", text: "hi", hop: 6 },
+      ],
+      alreadyDelivered: { id: "message-delivered" },
+    });
+    const sent = await messageBot(
+      harness.deps,
+      { ...run, sourceMessageId: "message-source" },
+      sender,
+      { bot_id: "bot-target", message: "again", deliveryKey: "recruiter-words:m1" },
+    );
+    expect(sent).toMatchObject({ ok: true, replayed: true });
+    expect(harness.inputs).toHaveLength(0);
+  });
+
   it("allows a final result back through after the request hop limit", async () => {
     const harness = deps({
       hopBlocks: [
