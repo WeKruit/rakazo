@@ -522,11 +522,13 @@ import {
 import {
   executeRecruitingRoleTool,
   importRecruitingCandidateCsv,
+  normalizeRecruitingRoleArgs,
   PEOPLE_SEARCH_AUTOSAVE_KEY,
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
   repairedRoleSave,
-  roleArgsWithMessageCitations,
+  repairSourceRefs,
+  runMessageCitation,
   saveRecruitingPeopleSearch,
 } from "./recruiting-tools.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
@@ -3331,13 +3333,30 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   ),
                 )
               : name === "recruiting_role"
-                ? await roleArgsWithMessageCitations(
-                    deps.prisma,
+                ? normalizeRecruitingRoleArgs(
                     rawArgs,
-                    recruitingSourceMessageId,
-                    currentTurnMessage,
+                    new Date().toISOString(),
+                    await runMessageCitation(
+                      deps.prisma,
+                      recruitingSourceMessageId,
+                      currentTurnMessage,
+                    ),
                   )
-                : rawArgs;
+                : name === "recruiting_feedback" && rawArgs.target === "preference"
+                  ? {
+                      ...rawArgs,
+                      sourceRefs:
+                        repairSourceRefs(
+                          rawArgs.sourceRefs,
+                          new Date().toISOString(),
+                          await runMessageCitation(
+                            deps.prisma,
+                            recruitingSourceMessageId,
+                            currentTurnMessage,
+                          ),
+                        ) ?? rawArgs.sourceRefs,
+                    }
+                  : rawArgs;
           // A lookup for the first N people of the role: the server picks the next batch in Results
           // order, so the agent never pages the list or decides the order itself.
           // The estimate the agent tells the recruiter about, said once with the tool's result.
