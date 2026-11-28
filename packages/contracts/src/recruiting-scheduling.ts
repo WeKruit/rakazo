@@ -106,7 +106,7 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   }),
   interviewer: Participant,
   start: z.iso
-    .datetime()
+    .datetime({ offset: true })
     .describe(
       "Start of a slot your calendar read returned (get_availability or suggest_time), inside the times the candidate offered.",
     ),

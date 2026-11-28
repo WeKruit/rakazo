@@ -130,7 +130,7 @@ const PauseCampaignInput = z
       "The campaign to pause; with email, the campaign that emailed that person, when known.",
     ),
     email: Email.optional().describe(
-      "Stop only this person, in every campaign of this account that holds them.",
+      "Stop only this person for good: takes them out of every campaign of this account that holds them and records that they are not contacted again. A reply already ends their follow-ups.",
     ),
     allow_again: z
       .boolean()
@@ -178,7 +178,7 @@ const EnsureRoleCampaignInput = z.strictObject({
     "Change when emails may go out; a sending campaign keeps sending in the new hours.",
   ),
   recipients: Recipients.describe(
-    "Save steps (one step: the first email written for them, or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
+    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
@@ -2265,7 +2265,7 @@ async function saveOwnEmail(
   const [own, ...more] = input.steps ?? [];
   if (!own || more.length)
     throw new Error(
-      "With recipients, pass one step: the first email written for them, with its subject and full body; or one step per recipient, in the same order, for each one's own email.",
+      "With recipients, pass one step: one email each of them gets exactly as written (greeting with {{firstName}}), with its subject and full body; or one step per recipient, in the same order, for each one's own email.",
     );
   const { binding } = existing;
   const leads = await allLeads(rest, binding.campaignId);
