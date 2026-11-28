@@ -2615,12 +2615,16 @@ export function createRouter(deps: RouterDeps) {
         // open a role, and its intake and search, from the first message.
         if (source.id.startsWith("recruiting-global-"))
           throw new ORPCError("BAD_REQUEST", { message: "Kruit can't be duplicated" });
+        // A copy of a role's conversation is a new role's, opened with its own role.
+        const role = await deps.prisma.thread.findFirst({
+          where: { groupId: source.id, activeRecruitingRoleId: { not: null } },
+          select: { id: true },
+        });
         try {
           return await groupRepos.createGroup(context.actor, {
             name: duplicateBotName(source.name),
             botIds: source.members.map((member) => member.bot.id),
-            // A copy of a role's conversation is a new role's, opened with its own role.
-            ...(source.thread?.activeRecruitingRoleId ? { role: true } : {}),
+            ...(role ? { role: true } : {}),
           });
         } catch (error) {
           throw mapSpaceLifecycleError(error);
