@@ -271,6 +271,15 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       ).toBe(before);
     },
   );
+  // Gate 11-28, schedule-interview: the hiring manager was unknown and the candidate was
+  // invited as their own interviewer.
+  it("refuses a plan that gives the candidate's own address as the interviewer", async () => {
+    const changed = structuredClone(input);
+    changed.interviewer.email = changed.candidate.email.toUpperCase();
+    await expect(createRecruitingSchedulingPlan(prisma, actor, changed)).rejects.toThrow(
+      "candidate's own address",
+    );
+  });
   it("prepares a plan from the conversation's own mail and availability reads", async () => {
     const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
       threadId: input.threadId,
