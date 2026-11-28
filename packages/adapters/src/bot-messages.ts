@@ -87,8 +87,8 @@ export async function messageBot(
     intent?: BotMessageIntent;
     deliveryKey?: string;
     /**
-     * Another conversation of this user that the target bot works in: a role team's chat, or the
-     * target's own conversation (a child job in no role).
+     * Another conversation of this user that the target bot works in: a team's chat, or the
+     * target's own conversation (where an answer returns to a request asked there).
      */
     thread_id?: string;
     /** Names shown for each side when they differ from the bots' own names. */
@@ -836,7 +836,7 @@ export async function reportDelegatedTeamBlocked(
     where: { id: run.threadId, spaceId: run.spaceId, userId: run.userId },
     select: { group: { select: { name: true } }, bot: { select: { name: true } } },
   });
-  // A role team, or an agent working in its own conversation (a child job in no role).
+  // A role team, or an agent working in its own conversation.
   const name = thread?.group ? `${thread.group.name} team` : thread?.bot?.name;
   if (!name) return;
   const found = await openDelegation(deps.prisma, run.threadId);

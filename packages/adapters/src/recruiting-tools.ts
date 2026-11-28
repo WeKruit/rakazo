@@ -204,7 +204,7 @@ export function normalizeRecruitingRoleArgs(
       : record;
   };
   let visited = visit(args) as Record<string, unknown>;
-  if (!["create", "update", "revise"].includes(String(visited.operation))) return visited;
+  if (!["update", "revise"].includes(String(visited.operation))) return visited;
   const object = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
   // Every citation is put into the schema's shape; a criterion keeps at least the role's first one.
@@ -248,14 +248,6 @@ export function normalizeRecruitingRoleArgs(
         upsert: repairCriteria(visited.criteria.upsert),
       },
     };
-  // A create takes plain lists: criteria written in the update's shape become the list, and a
-  // list left out is empty.
-  if (visited.operation === "create") {
-    if (object(visited.criteria) && Array.isArray(visited.criteria.upsert))
-      visited = { ...visited, criteria: visited.criteria.upsert };
-    for (const key of ["sourceRefs", "criteria", "preferences", "definitionQuestions"])
-      if (visited[key] === undefined) visited = { ...visited, [key]: [] };
-  }
   // An update's criteria hold only upsert/remove; other keys written there belong to the call.
   if (visited.operation === "update" && object(visited.criteria)) {
     const { upsert, remove, ...stray } = visited.criteria;

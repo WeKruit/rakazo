@@ -488,7 +488,7 @@ describe("delegating to a role team in another conversation", () => {
         id: "thread-role",
         spaceId: run.spaceId,
         userId: run.userId,
-        // A role team's conversation, or the agent's own one for a child job in no role.
+        // A team's conversation, or the agent's own one.
         OR: [
           { group: { archivedAt: null, members: { some: { botId: "bot-main" } } } },
           { botId: "bot-main" },

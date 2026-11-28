@@ -134,31 +134,20 @@ async function seedAccount(email: string, password: string, prisma: PrismaClient
     contentBase64: Buffer.from(`${name} belongs to A`).toString("base64"),
   });
   await rpc("artifacts/create", { botId: bot.id, ...file("a-notes.txt") });
-  await rpc("artifacts/create", { groupId: crew.groupId, ...file("a-jd.txt") });
-  await rpc("threads/send", { groupId: crew.groupId, text: "新岗位：仓库运营经理（亚特兰大）" });
-  const head = (await rpc("threads/head", { groupId: crew.groupId })) as { threadId: string };
-  const page = (await rpc("threads/messages", { groupId: crew.groupId })) as {
-    messages: Array<{ id: string; role: string }>;
+  // A role's conversation opens with its role, as the New role panel opens one.
+  const team = (await rpc("groups/get", { groupId: crew.groupId })) as {
+    members: Array<{ botId: string }>;
   };
-  const message = page.messages.find((item) => item.role === "user");
-  if (!message) throw new Error("A's message was not saved");
-  const saved = (await rpc("recruiting/createRole", {
-    title: "A role",
-    sourceRefs: [
-      {
-        id: "source",
-        kind: "original_material",
-        anchor: { kind: "message", messageId: message.id, locator: "body" },
-        readState: "unread",
-        readAt: null,
-      },
-    ],
-    criteria: [],
-    preferences: [],
-    definitionQuestions: [],
-    sourceThreadId: head.threadId,
-    expectedRevision: 0,
-  })) as { role: { id: string } };
+  const roleGroup = (await rpc("groups/create", {
+    name: "A role",
+    botIds: team.members.map((member) => member.botId),
+    role: true,
+  })) as { id: string; threadId: string };
+  await rpc("artifacts/create", { groupId: roleGroup.id, ...file("a-jd.txt") });
+  await rpc("threads/send", { groupId: roleGroup.id, text: "新岗位：仓库运营经理（亚特兰大）" });
+  const saved = (await rpc("recruiting/getWorkspace", { threadId: roleGroup.threadId })) as {
+    role: { id: string };
+  };
   await rpc("recruiting/reminders/create", {
     roleId: saved.role.id,
     title: "Synthetic follow-up",

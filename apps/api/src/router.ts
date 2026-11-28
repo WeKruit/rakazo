@@ -2619,6 +2619,8 @@ export function createRouter(deps: RouterDeps) {
           return await groupRepos.createGroup(context.actor, {
             name: duplicateBotName(source.name),
             botIds: source.members.map((member) => member.bot.id),
+            // A copy of a role's conversation is a new role's, opened with its own role.
+            ...(source.thread?.activeRecruitingRoleId ? { role: true } : {}),
           });
         } catch (error) {
           throw mapSpaceLifecycleError(error);

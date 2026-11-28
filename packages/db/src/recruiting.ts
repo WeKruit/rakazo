@@ -3276,7 +3276,7 @@ export async function fillRecruitingRoleArgs(
   context: { threadId: string },
   args: LooseRecord,
 ): Promise<LooseRecord> {
-  if (args.operation !== "create" && args.operation !== "update" && args.operation !== "revise")
+  if (args.operation !== "update" && args.operation !== "revise")
     return args;
   const ids = new Set<string>();
   const artifactOf = (value: unknown) => {
