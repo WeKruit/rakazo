@@ -316,7 +316,8 @@ export function recruitingBotKey(bot: {
 /**
  * The recruiter's own conversation across roles: Kruit only reads and hands every ask to the role
  * that owns it (the maintainer's rule, 11-27, re-confirmed 11-28), so its tools are reads, the
- * hand-off to a role and its replies, and no maintained skill is listed there (each is a role's
+ * hand-off to a role and its replies, and ask_user for "which role?" (Claude Code's
+ * AskUserQuestion; without it the main chat opened a role named after the ask), and no maintained skill is listed there (each is a role's
  * own work). The same Main bot runs it with its own instruction file and this list.
  */
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
@@ -334,6 +335,7 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "delegate_work",
     "stop_work",
     "wait_for_work",
+    "ask_user",
     "message_user",
     "attach_file",
   ],
