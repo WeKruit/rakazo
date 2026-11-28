@@ -179,6 +179,9 @@ def main(argv):
     import modal
     split = argv.index("--") if "--" in argv else len(argv)
     own, plays = argv[:split], argv[split + 1:] or ["--journeys", PLAYS]
+    # One play per scenario on a branch unless asked for more: a branch replay is a quick check, not the gate.
+    if "--samples" not in plays:
+        plays += ["--samples", "1"]
     minutes = int(own[own.index("--minutes") + 1]) if "--minutes" in own else 60
     extra = dict(own[i + 1].split("=", 1) for i, a in enumerate(own) if a == "--env")
     if any(not name.startswith("RAKAZO_") for name in extra):
