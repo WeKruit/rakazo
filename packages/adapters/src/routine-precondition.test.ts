@@ -26,11 +26,15 @@ function fakePrisma(input: {
   routine?: Record<string, unknown>;
   pages?: number;
   credits?: { limit: number; spent: number };
+  /** This month's spend against the deployment's account cap. */
+  spend?: { capUsd: number; ledgerUsd: number };
 }) {
   const counts = { messages: 0, inbound: 0, recruiting: 0, ...input.counts };
   const updateMany = vi.fn(async () => ({ count: input.claimCount ?? 1 }));
   const prisma = {
-    $queryRaw: vi.fn(async () => (input.credits ? [input.credits] : [])),
+    $queryRaw: vi.fn(async () =>
+      input.credits || input.spend ? [{ owner: false, ...input.credits, ...input.spend }] : [],
+    ),
     user: { findUnique: vi.fn(async () => ({ email: "user@example.test", emailVerified: true })) },
     routine: {
       findUnique: vi.fn(async () => ({
@@ -249,6 +253,25 @@ describe("routine.wakeup precondition", () => {
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: expect.objectContaining({ skipped: true, reason: "credits_exhausted" }),
+      }),
+    );
+  });
+
+  it("skips scheduled work while the account's monthly spend cap is reached", async () => {
+    const { prisma, updateMany } = fakePrisma({
+      prompt: "Triage.",
+      spend: { capUsd: 200, ledgerUsd: 200 },
+    });
+    const { deps, wakeRoutine, append } = fakeDeps(prisma);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    expect(wakeRoutine).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledOnce();
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          skipped: true,
+          reason: "spend_cap_reached",
+        }),
       }),
     );
   });
