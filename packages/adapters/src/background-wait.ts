@@ -19,12 +19,12 @@ export type BackgroundWaitResult = {
 };
 
 /**
- * A people-search agent run is collected by its own agent_run call, and its follow-up waits while
- * this turn is open, so waiting on it here would hold the turn until the timeout with nothing
- * collected. It is reported, never waited on. Notes state facts only (Development standard 7).
+ * A people-search agent run is followed by its own background job, which sends a notice into the
+ * conversation when it ends, so waiting on it here would hold the turn for nothing. It is
+ * reported, never waited on. Notes state facts only (Development standard 7).
  */
 const AGENT_RUN_NOTE =
-  "A people-search agent run is collected by an agent_run call with its runId; this wait does not end when it finishes.";
+  "A people-search agent run sends a notice naming its runId into this conversation when it ends; this wait does not end when it finishes.";
 
 const USER_MESSAGE_NOTE = "A new message for you arrived while you waited.";
 

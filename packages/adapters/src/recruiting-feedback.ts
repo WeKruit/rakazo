@@ -14,6 +14,7 @@ import {
   executeNativeRecruitingCandidateDecision,
   Prisma,
   readRecruitingFeedbackContext,
+  recordRecruitingVerdict,
 } from "@rakazo/db";
 import type { ZodError } from "zod";
 import { criteriaAssessment } from "./recruiting-criteria-check.js";
@@ -237,12 +238,20 @@ async function recordRecruitingFeedback(
       ...(people.length ? { next: roundDirectionNext(people) } : {}),
     };
   }
-  if (feedback.target === "candidate")
+  if (feedback.target === "candidate") {
+    if (feedback.operation === "review" && feedback.fit)
+      await recordRecruitingVerdict(deps.prisma, actor, {
+        roleId: feedback.roleId,
+        candidateKeys: feedback.candidateKeys,
+        fit: feedback.fit,
+        messageId: sourceMessageId,
+      });
     return {
       ...result,
       status: choice ? "already_recorded" : "recorded",
       ...(choice ? { choice } : {}),
     };
+  }
   return {
     ...result,
     status: "proposed",

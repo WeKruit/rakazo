@@ -1,6 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingRoleCampaign } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+} from "@rakazo/ui-web";
 import { useState } from "react";
 
 const ACTIVE = 1;
@@ -10,18 +20,27 @@ const SHOWN = 5;
 
 /**
  * Who the role's sending campaign has emailed and who is still waiting for their first email, with
- * when that goes out. Sending now or resuming is asked in the role's chat, whose card confirms it;
- * pausing sends nothing, so it takes effect in one press with no card (P17).
+ * when that goes out. Pausing sends nothing, so it takes effect in one press with no card (P17).
+ * Send now opens one dialog listing who gets which email now; its press is the recruiter's one
+ * confirmation for these already-confirmed people (maintainer 11-29). Resuming is asked in the
+ * role's chat, whose card confirms it.
  */
 export function SendQueue(props: {
   campaign: RecruitingRoleCampaign | undefined;
   onAskChat?: (message: string) => void;
   /** Pauses the campaign at once; resolves once the mail service has it paused. */
   onPause?: () => Promise<void>;
+  /** The first email's subject, shown on the Send now dialog. */
+  subject?: string | null;
+  /** Sends these waiting people now; the press id makes a repeated press change nothing. */
+  onSendNow?: (recipients: string[], pressId: string) => Promise<void>;
 }) {
   const { t } = useLingui();
   const [pausing, setPausing] = useState(false);
   const [pauseFailed, setPauseFailed] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
   const read = props.campaign;
   const campaign = read?.status === "ready" ? read.campaign : null;
   if (!read || !campaign) return null;
@@ -32,6 +51,9 @@ export function SendQueue(props: {
   const bounced = read.leads.filter((lead) => lead.status === BOUNCED).length;
   const paused = campaign.status === PAUSED;
   if (!waiting.length || (campaign.status !== ACTIVE && !paused)) return null;
+  // The press confirms the people it lists, so it is offered only on a full list.
+  const canSendNow =
+    Boolean(props.onSendNow) && !paused && !read.nextLeadCursor && read.leadsComplete !== false;
   const when = read.queuedFirstEmail;
   const names = waiting.slice(0, SHOWN).map((lead) => lead.name || lead.email);
   const more = waiting.length - names.length;
@@ -83,20 +105,86 @@ export function SendQueue(props: {
             <Trans>Pause sending</Trans>
           </Button>
         ) : null}
-        {props.onAskChat ? (
+        {canSendNow ? (
+          <Button
+            onClick={() => {
+              setSendFailed(false);
+              setConfirmId(crypto.randomUUID());
+            }}
+          >
+            <Trans>Send now</Trans>
+          </Button>
+        ) : paused && props.onAskChat ? (
           <Button
             onClick={() =>
-              props.onAskChat?.(
-                paused
-                  ? t`Resume sending this role's emails to everyone not emailed yet.`
-                  : t`Send the queued emails now.`,
-              )
+              props.onAskChat?.(t`Resume sending this role's emails to everyone not emailed yet.`)
             }
           >
-            {paused ? <Trans>Resume sending</Trans> : <Trans>Send now</Trans>}
+            <Trans>Resume sending</Trans>
           </Button>
         ) : null}
       </div>
+      <AlertDialog
+        open={confirmId !== null}
+        onOpenChange={(open) => {
+          if (!open && !sending) setConfirmId(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <Trans>Send these emails now?</Trans>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <Trans>They go out now instead of at the scheduled time.</Trans>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <dl className="space-y-1 text-sm">
+            <div>
+              <dt className="inline text-muted-foreground">{t`To:`} </dt>
+              <dd className="inline">
+                {waiting
+                  .map((lead) => (lead.name ? `${lead.name} <${lead.email}>` : lead.email))
+                  .join(", ")}
+              </dd>
+            </div>
+            {props.subject ? (
+              <div>
+                <dt className="inline text-muted-foreground">{t`Subject:`} </dt>
+                <dd className="inline">{props.subject}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {sendFailed ? (
+            <p role="alert" className="text-sm text-destructive">
+              <Trans>Could not send now. Try again.</Trans>
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={sending}>
+              <Trans>Cancel</Trans>
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={sending}
+              onClick={() => {
+                if (!confirmId) return;
+                setSending(true);
+                setSendFailed(false);
+                props
+                  .onSendNow?.(
+                    waiting.map((lead) => lead.email),
+                    confirmId,
+                  )
+                  .then(() => setConfirmId(null))
+                  .catch(() => setSendFailed(true))
+                  .finally(() => setSending(false));
+              }}
+            >
+              <Trans>Send now</Trans>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

@@ -2,7 +2,6 @@
 export const ARRAY_LIST_RPC_PATHS = [
   "models/list",
   "models/credentials",
-  "models/backups",
   "botSections/list",
   "computer/updates",
   "memory/list",

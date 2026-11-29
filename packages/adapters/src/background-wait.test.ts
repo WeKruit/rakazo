@@ -75,7 +75,7 @@ describe("waitForBackgroundWork", () => {
   // 11-13 staging: the deeper search of a short first round was only collected by its own
   // agent_run call or its follow-up, which waits while the turn is open; the turn waited on it
   // for 30 minutes and no round was recorded.
-  it("never waits on a people-search agent run, which the agent collects itself", async () => {
+  it("never waits on a people-search agent run, which its job follows", async () => {
     const only = await waitForBackgroundWork(prisma([search]), {
       ...base,
       timeoutSeconds: 1800,
@@ -87,14 +87,14 @@ describe("waitForBackgroundWork", () => {
       waitedSeconds: 0,
       timedOut: false,
     });
-    expect(only.note).toMatch(/agent_run call with its runId/);
+    expect(only.note).toMatch(/sends a notice naming its runId/);
     const mixed = await waitForBackgroundWork(prisma([research, search], [search]), {
       ...base,
       signal: new AbortController().signal,
     });
     expect(mixed.done).toEqual([{ id: "research-1", kind: "run" }]);
     expect(mixed.running).toEqual([{ id: "effect-1", kind: "agent_run" }]);
-    expect(mixed.note).toMatch(/agent_run call with its runId/);
+    expect(mixed.note).toMatch(/sends a notice naming its runId/);
   });
 
   it("returns at the first finish in any mode", async () => {

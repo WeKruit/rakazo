@@ -16,7 +16,6 @@ export type RunTurnRequest = Pick<
   | "contextStrategy"
   | "tools"
   | "model"
-  | "fallbackModels"
   | "executeTool"
   | "storeToolOutput"
   | "resolveModel"

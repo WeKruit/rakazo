@@ -174,7 +174,6 @@ import type {
   Me,
   ProductEvent,
   RecruitingCrmRoleReference,
-  RecruitingOverviewRole,
   SidebarBotState,
   SpaceNavigation,
 } from "@rakazo/contracts";
@@ -248,7 +247,6 @@ import {
   listRecruitingInbox,
   listRecruitingShortlistDates,
   listRoutinesDto,
-  listSpaceBackupModels,
   listTicketComments,
   lockOwnedGroup,
   mapRoutine,
@@ -261,7 +259,6 @@ import {
   RECRUITING_PRESET_SOURCE,
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
-  readRecruitingOverviewSnapshot,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -272,14 +269,12 @@ import {
   remainingUsageCredits,
   renameSpaceForMember,
   renewSpaceDeletionClaim,
-  replaceSpaceBackupModels,
   restoreBotUnderComputerQuota,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceDeletionInProgressError,
   SpaceLimitError,
   SpaceNotEmptyError,
   SpaceNotFoundError,
-  saveRecruitingOverviewSnapshot,
   seesOperatorSpend,
   selectSpaceModelPreference,
   selectSpaceVoicePreference,
@@ -1760,63 +1755,6 @@ export function createRouter(deps: RouterDeps) {
           }),
         );
       }),
-      backups: authed.models.backups.handler(async ({ context }) =>
-        listSpaceBackupModels(deps.prisma, context.actor),
-      ),
-      setBackups: authed.models.setBackups.handler(async ({ context, input }) => {
-        if (input.length > 0) {
-          const auth = await modelCredentialAuthKindsForSpace(
-            deps.prisma,
-            deps.secrets,
-            context.actor,
-          );
-          const available = listAvailablePiCatalog(auth.byProvider, auth.byModel);
-          const live = await codexLiveCatalogsForSpace(
-            deps.prisma,
-            deps.secrets,
-            context.actor,
-            auth,
-            codexCatalog,
-            {
-              onExpiredToken: (secretId) =>
-                refreshExpiredCredential(context.actor, secretId, CHATGPT_OAUTH_PROVIDER),
-            },
-          );
-          const catalog = live.size > 0 ? applyCodexLiveCatalog(available, auth, live) : available;
-          for (const choice of input) {
-            const credential = await findModelCredential(
-              deps.prisma,
-              context.actor,
-              choice.provider,
-              choice.modelId,
-            );
-            if (!credential) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: "Connect that model provider first",
-              });
-            }
-            if (
-              catalog.some(
-                (entry) => entry.provider === choice.provider && entry.id === choice.modelId,
-              )
-            )
-              continue;
-            const error = await validateConnectedModelChoice(
-              deps.prisma,
-              context.actor,
-              choice.provider,
-              choice.modelId,
-            );
-            if (error || choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: error ?? "That model is not available for this connection",
-              });
-            }
-          }
-        }
-        await replaceSpaceBackupModels(deps.prisma, context.actor, input);
-        return { ok: true as const };
-      }),
       connect: authed.models.connect.handler(async ({ context, input }) => {
         let plaintext: string;
         try {
@@ -2103,9 +2041,6 @@ export function createRouter(deps: RouterDeps) {
         await withSerializableRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
-              await tx.spaceBackupModel.deleteMany({
-                where: { userId: context.actor.userId, provider: input.provider },
-              });
               const existing = await tx.userModelCredential.findMany({
                 where: { userId: context.actor.userId, provider: input.provider },
               });
@@ -4237,9 +4172,6 @@ export function createRouter(deps: RouterDeps) {
           reauthorize: () => resolveThreadTarget(deps.prisma, actor, { groupId: group.id }),
           target: await targetOf(group),
         });
-        const last = await readRecruitingOverviewSnapshot(deps.prisma, actor).catch(() => []);
-        const finished = new Map<string, RecruitingOverviewRole>();
-        let complete = false;
         const events = streamRecruitingOverview(
           groups,
           {
@@ -4277,21 +4209,8 @@ export function createRouter(deps: RouterDeps) {
             },
           },
           context.signal ?? new AbortController().signal,
-          { last },
         );
-        for await (const event of events) {
-          if (event.kind === "role") finished.set(event.role.groupId, event.role);
-          if (event.kind === "done") complete = true;
-          yield event;
-        }
-        // Saved after the read finishes, off the response path, for the next visit on any device.
-        if (complete)
-          void saveRecruitingOverviewSnapshot(deps.prisma, actor, [...finished.values()]).catch(
-            (error: unknown) =>
-              getLogger().warn("recruiting.overview.snapshot_failed", {
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
+        yield* events;
       }),
       roleCandidates: authed.recruiting.roleCandidates.handler(async ({ context, input }) =>
         getRecruitingRoleCandidates(
@@ -4340,18 +4259,12 @@ export function createRouter(deps: RouterDeps) {
         },
       ),
       editCriteria: authed.recruiting.editCriteria.handler(async ({ context, input }) => {
-        const saved = await editRecruitingCriteria(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
         return saved;
       }),
       createRole: authed.recruiting.createRole.handler(async ({ context, input }) => {
-        const saved = await createRecruitingRole(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await createRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.sourceThreadId);
         return saved;
       }),
@@ -4364,10 +4277,7 @@ export function createRouter(deps: RouterDeps) {
         return getRecruitingWorkspace(deps.prisma, context.actor, input);
       }),
       reviseRole: authed.recruiting.reviseRole.handler(async ({ context, input }) => {
-        const saved = await reviseRecruitingRole(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await reviseRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, saved.role.sourceThreadId);
         return saved;
       }),

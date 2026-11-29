@@ -9,6 +9,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
+import { effectKey } from "./effects.js";
 import { buildToolSet, dispatchApproved } from "./factory.js";
 
 const scope: ToolScope = {
@@ -145,7 +146,7 @@ describe("buildToolSet", () => {
     expect(result.details).toEqual({ plans: [] });
     expect(ledger.confirmation.decide).not.toHaveBeenCalled();
     expect(ledger.effects.claim).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "send_email", idempotencyKey: "inv-1" }),
+      expect.objectContaining({ kind: "send_email", idempotencyKey: effectKey("inv-1") }),
     );
     expect(ledger.effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { plans: [] });
   });
@@ -199,6 +200,37 @@ describe("buildToolSet", () => {
     );
     expect(plainSend.details).toEqual({ by: "connector" });
     expect(owned).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a send tool's call that is not an outside send as an internal action", async () => {
+    const dispatch = vi.fn();
+    const tool: SendToolDefinition = {
+      ...sendTool(dispatch),
+      confirms: (args) => args.operation !== "read",
+      run: async () => ({ senders: [] }),
+    };
+    const ledger = services({ kind: "settled", result: {} });
+    const set = buildToolSet([tool], { services: ledger });
+    const read = await set.tools[0]!.execute(
+      "call",
+      { operation: "read" },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(read.details).toEqual({ senders: [] });
+    expect(ledger.confirmation.decide).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    await set.tools[0]!.execute(
+      "call",
+      { operation: "confirm", to: "a@example.com" },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(ledger.confirmation.decide).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a second definition under one stored name", () => {

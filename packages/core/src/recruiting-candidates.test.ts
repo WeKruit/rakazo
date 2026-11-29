@@ -16,6 +16,17 @@ const candidate = {
 const normalize = (row: unknown) => normalizeRecruitingCandidateRow(row, { schemaKnown: true });
 
 describe("canonical recruiting candidate output", () => {
+  it("shows a score cell as the search gave it, never rescaled", () => {
+    const field = (row: Record<string, unknown>, label: string) =>
+      projectRecruitingCandidateReport(row).fields.find((item) => item.label === label)?.value;
+    expect(field({ name: "A", match_score: { value: 8, source_id: "s" } }, "Match score")).toBe(
+      "8",
+    );
+    expect(field({ name: "B", match_score: 6.5, rank: 2 }, "Match score")).toBe("6.5");
+    expect(field({ name: "C", match_score: "5/6" }, "Match score")).toBe("5/6");
+    expect(field({ name: "D", match_score: 62 }, "Match score")).toBe("62");
+  });
+
   it("preserves only exact native rule statuses as display metadata without classifying prose or absence", () => {
     const row = {
       rule_positive: {

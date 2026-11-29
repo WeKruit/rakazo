@@ -1,0 +1,203 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { isApprovalAskBlock } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
+import { buildApprovalAskBlock } from "../../approval-ask.js";
+import { approvalPausedToolResult } from "../../approval-effect.js";
+import { calendarEvidenceHash } from "../../calendar-approval.js";
+import {
+  adoptCardConfirmation,
+  confirmedByParameter,
+  sendRequestHash,
+  takeCardConfirmation,
+} from "../../send-confirmation.js";
+import type { ConfirmationDecision, SendConfirmation, ToolCall } from "./contract.js";
+import type { Ledger } from "./effects.js";
+import { effectKey, storedOutcome } from "./effects.js";
+
+// Send confirmation for the runner (plan step 5, workstream C), over R1's send-confirmation.ts.
+// A send tool's `execute` calls `decide` (factory.ts); the confirmation is never in Pi's
+// `before_tool`, which can only block. References: OpenAI Agents SDK `needsApproval` (an approved
+// interruption runs on resume, as that call), Claude Code permission prompts, Pi `before_tool`
+// (harness/hooks.js). One card per send request, confirmed once (P17); "Send now" is one card.
+
+type Store = Pick<PrismaClient, "$transaction" | "externalEffect" | "message">;
+
+export interface SendConfirmationDeps {
+  prisma: Store;
+  effects: Ledger;
+  /** Secret values a card must never show (the run's own, as the executor redacts them). */
+  secrets?: readonly string[];
+}
+
+/** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
+function cardResult(effectId: string) {
+  const paused = approvalPausedToolResult();
+  return {
+    content: paused.content,
+    details: { ...(paused.details as Record<string, unknown>), card: effectId },
+  };
+}
+
+export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirmation {
+  const secrets = [...(deps.secrets ?? [])];
+  return {
+    parameter: confirmedByParameter,
+    split: takeCardConfirmation,
+
+    async decide({ call, toolName: name, send, confirmation }): Promise<ConfirmationDecision> {
+      // The effect and its card are stored under the send's own kind (a recruiting send keeps
+      // the connector tool's name, as open cards do), the tool's name otherwise.
+      const toolName = send.kind ?? name;
+      const { scope } = call;
+      const lane = {
+        spaceId: scope.spaceId,
+        threadId: scope.threadId,
+        botId: scope.botId,
+        userId: scope.userId,
+      };
+      const runId = call.operationId;
+      if (confirmation) {
+        // A confirmation the model names counts only when it is this run's, for this exact
+        // request; any refusal shows this call's own card instead.
+        const adopted = await adoptCardConfirmation(deps.prisma, {
+          ...lane,
+          runId,
+          confirmation,
+          toolName,
+          request: send.request,
+        });
+        if ("effect" in adopted)
+          return {
+            kind: "confirmed",
+            effectId: adopted.effect.id,
+            request: adopted.effect.request as JsonValue,
+          };
+      }
+
+      const claimed = await deps.effects.claim({
+        scope,
+        runId,
+        kind: toolName,
+        idempotencyKey: effectKey(call.invocationId),
+        request: send.request,
+      });
+      if (claimed.duplicate) {
+        const stored = storedOutcome(claimed.duplicate, toolName);
+        if ("result" in stored) return { kind: "settled", result: stored.result };
+        if (stored.open === "approved")
+          return {
+            kind: "confirmed",
+            effectId: claimed.effectId,
+            request: (
+              await deps.prisma.externalEffect.findUniqueOrThrow({
+                where: { id: claimed.effectId },
+                select: { request: true },
+              })
+            ).request as JsonValue,
+          };
+        if (stored.open === "intended")
+          return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
+        const unknown = await deps.effects.outcome(claimed.effectId, toolName);
+        const settled = storedOutcome(unknown, toolName);
+        if ("result" in settled) return { kind: "settled", result: settled.result };
+        throw new Error(`The ${toolName} outcome could not be verified.`);
+      }
+
+      await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets);
+      return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
+    },
+  };
+}
+
+/**
+ * Writes the send card: the executor's `requestApproval` card step, moved here. The card saves
+ * the request's own hash (`approvalEvidenceHash`, R1), so only this exact request can be
+ * confirmed with it. One card waits per run: a second send asked in the same step records
+ * nothing and is not run, so the same call made after the answer shows its own card.
+ */
+async function showCard(
+  prisma: Store,
+  call: ToolCall,
+  toolName: string,
+  effectId: string,
+  send: Parameters<SendConfirmation["decide"]>[0]["send"],
+  secrets: string[],
+) {
+  const { scope } = call;
+  const runId = call.operationId;
+  const args =
+    send.request && typeof send.request === "object" && !Array.isArray(send.request)
+      ? (send.request as Record<string, unknown>)
+      : {};
+  const block = buildApprovalAskBlock(effectId, toolName, args, secrets, {
+    oneTimeOnly: true,
+    emailSend: true,
+  });
+  block.text = send.card.title || block.text;
+  const lines = [
+    send.card.recipients.length ? `To: ${send.card.recipients.join(", ")}` : "",
+    send.card.sendAt ? `When: ${send.card.sendAt}` : "",
+    send.card.content,
+  ].filter(Boolean);
+  if (lines.length) block.detail = lines.join("\n\n");
+  // A card with scheduling or calendar evidence saves that evidence's hash, which holds the
+  // request hash; every other card saves the request hash itself (R1 `cardRequestHash`).
+  const evidence =
+    send.evidence && typeof send.evidence === "object" && !Array.isArray(send.evidence)
+      ? (send.evidence.schedulingApprovalEvidence ?? send.evidence.calendarApprovalEvidence)
+      : undefined;
+  block.approvalEvidenceHash =
+    evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
+
+  const shown = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR UPDATE`;
+    const waiting = await tx.message.findMany({
+      where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
+      select: { blocks: true },
+    });
+    const another = waiting.some((message) => {
+      const blocks = MessageBlockSchema.array().safeParse(message.blocks);
+      return (
+        blocks.success &&
+        blocks.data.some(
+          (other) =>
+            other.kind === "ask" &&
+            other.status === "pending" &&
+            other.approvalEffectId !== effectId &&
+            isApprovalAskBlock(other),
+        )
+      );
+    });
+    if (another) {
+      await tx.externalEffect.deleteMany({ where: { id: effectId, runId, status: "intended" } });
+      return false;
+    }
+    if (send.evidence !== undefined)
+      await tx.externalEffect.updateMany({
+        where: { id: effectId, status: "intended" },
+        data: { result: send.evidence as never },
+      });
+    const message = await createThreadMessageInTransaction(tx, {
+      threadId: scope.threadId,
+      role: "bot",
+      blocks: [block],
+      botId: scope.botId,
+      runId,
+    });
+    await appendEventInTransaction(tx, {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      botId: scope.botId,
+      type: "thread.message.created",
+      runId,
+      payload: { messageId: message.id, role: "bot", blocks: [block] },
+    });
+    return true;
+  });
+  if (!shown)
+    throw new Error(
+      "Not run: another card from this same step is already waiting for the recruiter, and only one card is shown at a time. Nothing was done.",
+    );
+}

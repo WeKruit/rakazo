@@ -934,7 +934,6 @@ if (view === "subscription") {
   demoRpc.me = subscriptionMe;
   demoRpc["models/list"] = subscriptionCatalog;
   demoRpc["models/credentials"] = [];
-  demoRpc["models/backups"] = [];
 }
 
 void (

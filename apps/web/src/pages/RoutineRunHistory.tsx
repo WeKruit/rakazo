@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { rpc } from "../lib/rpc";
+import { subscribeRunChanges } from "../lib/run-changes";
 import { formatToolActivityDuration } from "../lib/tool-activity-view";
 import { statusLabel, statusTone } from "./ActivityList";
 
@@ -87,7 +88,6 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    let timer: number | undefined;
     generation.current += 1;
     setHistory(null);
     setFailed(false);
@@ -106,12 +106,10 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
       }
     }
 
-    async function poll() {
+    // A run of this bot started or ended: read the first page again.
+    async function reread() {
       // Expanded browsing uses explicit Refresh only so loaded older pages stay coherent.
-      if (expandedRef.current) {
-        if (!cancelled) timer = window.setTimeout(() => void poll(), 15_000);
-        return;
-      }
+      if (expandedRef.current) return;
       const request = generation.current;
       const sequence = ++firstPageRequest.current;
       try {
@@ -135,18 +133,15 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
           sequence >= acceptedFirstPage.current
         )
           setFailed(true);
-      } finally {
-        if (!cancelled) timer = window.setTimeout(() => void poll(), 15_000);
       }
     }
 
-    void loadFirstPage().then(() => {
-      if (!cancelled) timer = window.setTimeout(() => void poll(), 15_000);
-    });
+    void loadFirstPage();
+    const unsubscribe = subscribeRunChanges(() => void reread());
     return () => {
       cancelled = true;
       generation.current += 1;
-      if (timer !== undefined) window.clearTimeout(timer);
+      unsubscribe();
     };
   }, [routineId, revision]);
 

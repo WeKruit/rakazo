@@ -28,6 +28,13 @@ export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
     draft: RecruitingSequenceDraftSchema,
   }),
   Scope.extend({ operation: z.literal("pause"), campaignId: z.uuid() }),
+  /** Sends people already confirmed and waiting in a sending campaign now; the page's dialog press is the confirmation. */
+  Scope.extend({
+    operation: z.literal("send_now"),
+    campaignId: z.uuid(),
+    clientNonce: z.string().min(1).max(200),
+    recipients: z.array(z.email().max(254)).min(1).max(1000),
+  }),
   Scope.extend({
     operation: z.literal("response"),
     campaignId: z.uuid(),

@@ -337,52 +337,44 @@ describe("live role correspondence", () => {
     );
     expect(execute).toHaveBeenCalledTimes(2);
   });
-  it.each(["calendar", "cal"] as const)(
-    "follows %s calendar continuation when the role's interview is on a later provider page",
-    async (kind) => {
-      const { prisma } = fixture();
-      const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
-        const later = kind === "calendar" ? call.args.pageToken === "next" : call.args.skip === 1;
-        const row = {
-          id: later ? "interview" : "unrelated",
-          uid: later ? "interview" : "unrelated",
-          summary: "Interview",
-          title: "Interview",
-          start:
-            kind === "calendar" ? { dateTime: "2026-10-31T12:00:00Z" } : "2026-10-31T12:00:00Z",
-          end: kind === "calendar" ? { dateTime: "2026-10-31T13:00:00Z" } : "2026-10-31T13:00:00Z",
-          attendees: [{ email: later ? "candidate@example.test" : "unrelated@example.test" }],
-        };
-        yield {
-          type: "result",
-          data: {
-            structuredContent:
-              kind === "calendar"
-                ? { events: later ? [row] : [], ...(later ? {} : { nextPageToken: "next" }) }
-                : { status: "success", data: [row], pagination: { hasNextPage: !later } },
-          },
-        } as const;
-      });
-      const output = empty();
-      const calendar = {
-        ...source("calendar"),
-        id: `pagination-${kind}`,
-        provider: { kind, tools: [] },
+  it("follows calendar continuation when the role's interview is on a later provider page", async () => {
+    const { prisma } = fixture();
+    const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
+      const later = call.args.pageToken === "next";
+      const row = {
+        id: later ? "interview" : "unrelated",
+        summary: "Interview",
+        start: { dateTime: "2026-10-31T12:00:00Z" },
+        end: { dateTime: "2026-10-31T13:00:00Z" },
+        attendees: [{ email: later ? "candidate@example.test" : "unrelated@example.test" }],
       };
-      await refreshRecruitingCorrespondence(
-        { prisma, connectors: { execute } },
-        actor,
-        { roleId: "role", threadId: "thread", view: "interview" },
-        [calendar],
-        output,
-      );
-      expect(execute).toHaveBeenCalledTimes(2);
-      expect(output.events.map((event) => event.id)).toEqual([
-        kind === "calendar" ? `${calendar.id}:interview` : `${calendar.id}:booking:interview`,
-      ]);
-      expect(output.partial).toBe(false);
-    },
-  );
+      yield {
+        type: "result",
+        data: {
+          structuredContent: {
+            events: later ? [row] : [],
+            ...(later ? {} : { nextPageToken: "next" }),
+          },
+        },
+      } as const;
+    });
+    const output = empty();
+    const calendar = {
+      ...source("calendar"),
+      id: "pagination-calendar",
+      provider: { kind: "calendar", tools: [] },
+    };
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } },
+      actor,
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [calendar],
+      output,
+    );
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(output.events.map((event) => event.id)).toEqual([`${calendar.id}:interview`]);
+    expect(output.partial).toBe(false);
+  });
   it("follows campaign mail pagination and keeps definitive received direction", async () => {
     const { prisma } = fixture();
     const email = (index: number) => ({
@@ -549,56 +541,40 @@ describe("live role correspondence", () => {
     const calls = execute.mock.calls as unknown as [{ args: Record<string, unknown> }][];
     expect(calls.map((call) => call[0].args.campaign_id)).toEqual([campaignId, clone]);
   });
-  it.each(["calendar", "cal"] as const)(
-    "rejects malformed %s provider identities before generating event keys",
-    async (provider) => {
-      const { prisma } = fixture();
-      const identity = provider === "calendar" ? "id" : "uid";
-      const base = {
-        title: "Interview",
-        summary: "Interview",
-        start:
-          provider === "calendar" ? { dateTime: "2026-10-31T12:00:00Z" } : "2026-10-31T12:00:00Z",
-        end:
-          provider === "calendar" ? { dateTime: "2026-10-31T13:00:00Z" } : "2026-10-31T13:00:00Z",
-        attendees: [{ email: "candidate@example.test" }],
-      };
-      const rows = [undefined, null, 17, {}, "", "   ", "valid-a", "valid-b"].map((id) => ({
-        ...base,
-        [identity]: id,
-      }));
-      const execute = async function* () {
-        yield {
-          type: "result",
-          data: {
-            structuredContent:
-              provider === "calendar"
-                ? { events: rows }
-                : { status: "success", data: rows, pagination: { hasNextPage: false } },
-          },
-        } as const;
-      };
-      const calendar = {
-        ...source("calendar"),
-        id: `malformed-${provider}`,
-        provider: { kind: provider, tools: [] },
-      };
-      const output = empty();
-      await refreshRecruitingCorrespondence(
-        { prisma, connectors: { execute } },
-        actor,
-        { roleId: "role", threadId: "thread", view: "interview" },
-        [calendar],
-        output,
-      );
-      const prefix = provider === "calendar" ? calendar.id : `${calendar.id}:booking`;
-      expect(output.events.map((event) => event.id)).toEqual([
-        `${prefix}:valid-a`,
-        `${prefix}:valid-b`,
-      ]);
-      expect(output.partial).toBe(true);
-    },
-  );
+  it("rejects malformed calendar event identities before generating event keys", async () => {
+    const { prisma } = fixture();
+    const base = {
+      summary: "Interview",
+      start: { dateTime: "2026-10-31T12:00:00Z" },
+      end: { dateTime: "2026-10-31T13:00:00Z" },
+      attendees: [{ email: "candidate@example.test" }],
+    };
+    const rows = [undefined, null, 17, {}, "", "   ", "valid-a", "valid-b"].map((id) => ({
+      ...base,
+      id,
+    }));
+    const execute = async function* () {
+      yield { type: "result", data: { structuredContent: { events: rows } } } as const;
+    };
+    const calendar = {
+      ...source("calendar"),
+      id: "malformed-calendar",
+      provider: { kind: "calendar", tools: [] },
+    };
+    const output = empty();
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } },
+      actor,
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [calendar],
+      output,
+    );
+    expect(output.events.map((event) => event.id)).toEqual([
+      `${calendar.id}:valid-a`,
+      `${calendar.id}:valid-b`,
+    ]);
+    expect(output.partial).toBe(true);
+  });
   it("reports provider failures instead of a fabricated connection requirement", async () => {
     const { prisma } = fixture();
     const execute = async function* () {

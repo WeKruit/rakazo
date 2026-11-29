@@ -9,6 +9,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
+import { effectKey } from "./effects.js";
 
 // The one factory from our tool definitions to Pi tools (plan step 5). Pi runs the call: hooks
 // (`before_tool` guardrails, `after_tool` isError, guardrails.ts), abort, replay and the result
@@ -65,7 +66,7 @@ async function recordSettled(
     scope: call.scope,
     runId: call.operationId,
     kind: definition.name,
-    idempotencyKey: call.invocationId,
+    idempotencyKey: effectKey(call.invocationId),
     request: args as JsonValue,
   });
   if (claimed.duplicate) return claimed.duplicate.result as ToolOutput;
@@ -80,6 +81,8 @@ async function runSend(
   call: ToolCall,
 ): Promise<ToolOutput> {
   const { args, confirmation } = call.services.confirmation.split(params);
+  // Not an outside send: an internal action, no card and no confirmation.
+  if (definition.confirms?.(args) === false && definition.run) return definition.run(args, call);
   const send = await definition.prepareSend(args, call);
   // Sends nothing: no card and no confirmation used; the ledger keeps the call's result.
   if ("settled" in send) return recordSettled(definition, args, call, send.settled);

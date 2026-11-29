@@ -23,7 +23,6 @@ const FEATURED_APPS = [
     endpoint: GOOGLE_CALENDAR_ENDPOINT,
     logo: "/connectors/google-calendar.png",
   },
-  { name: "Cal.com", endpoint: "https://mcp.cal.com/mcp", logo: "/connectors/cal-com.png" },
 ];
 
 export function IntegrationSetup({
