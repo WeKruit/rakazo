@@ -355,7 +355,7 @@ export const JOURNEYS = [
     facts: () =>
       "The role: Senior Data Engineer, Seattle hybrid (3 days in office), 6+ years, Spark and Kafka in production, base $180k–$220k. Do not ask Kruit to email anyone in this journey.",
     goals: [
-      "Give Kruit the role and get the first round of people.",
+      "Give Kruit the role and get the first round of people: met only when the first people are shown within about a minute of the search starting (the maintainer's 11-29 expectation).",
       "Tell Kruit which two of them are not a fit and why (pick from what it actually shows), and ask for more like the rest.",
       "Check that the next round does not repeat anyone and reflects your feedback.",
     ],
