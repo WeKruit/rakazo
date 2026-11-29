@@ -3921,7 +3921,8 @@ async function saveUnassessedCandidatePage(
       evidenceUrls: Prisma.DbNull,
       issues: [...profile.issues],
       report: reports[rowIndex]!,
-      ...(matchFields ? { matchFields } : {}),
+      // A row without a grade gets {}: a saved occurrence's match cells are never back-filled.
+      matchFields: matchFields ?? {},
     };
   });
   const observedAt = new Date();
@@ -3956,7 +3957,6 @@ async function saveUnassessedCandidatePage(
   );
   if (rows.length) {
     await tx.recruitingCandidateOccurrence.createMany({ data: rows });
-    await fillCandidateMatchFields(tx, Prisma.sql`o."pageId" = ${saving.id}`);
     await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
   }
   const result = {
@@ -4058,30 +4058,6 @@ function writeCandidateCursor(scope: string, value: string, key: string): string
   return Buffer.from(JSON.stringify({ version: 1, scope, value, key })).toString("base64url");
 }
 
-// The saved provider envelope of `effect`: structuredContent, else the first JSON text block.
-const savedProviderBody = Prisma.sql`COALESCE(effect."result"->'structuredContent', (
-  SELECT CASE WHEN block->>'text' IS JSON OBJECT THEN (block->>'text')::jsonb END
-  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(effect."result"->'content') = 'array'
-    THEN effect."result"->'content' ELSE '[]'::jsonb END) block
-  WHERE block->>'type' = 'text' AND block->>'text' IS JSON OBJECT LIMIT 1
-))`;
-// Occurrence `o`'s own saved row inside `body`; {} when the row is absent or not an object.
-// A people-search agent run's rows sit in its structured output.
-const savedProviderRow = (body: Prisma.Sql) =>
-  Prisma.sql`CASE WHEN jsonb_typeof(${body}->'rows'->o."rowIndex") = 'object'
-    THEN ${body}->'rows'->o."rowIndex"
-    WHEN jsonb_typeof(${body}#>'{output,structured,rows}'->o."rowIndex") = 'object'
-    THEN ${body}#>'{output,structured,rows}'->o."rowIndex" ELSE '{}'::jsonb END`;
-const candidateMatchKeys = [
-  "updated_rank",
-  "overall_rank",
-  "rank",
-  "batch_rank",
-  "rank_this_batch_only",
-  "match_tier",
-  "match_score",
-  "score",
-];
 /**
  * Each row's display report, projected once at save so the candidate list never re-reads the
  * page. Rows are read in the receipt's canonical key order, as a read of the saved page sees them.
@@ -4098,53 +4074,17 @@ function savedCandidateReports(pageRows: readonly unknown[]) {
 }
 
 /**
- * Copies each saved provider row's match cells onto its occurrence, once. Rows without such
- * cells get {} so NULL always means "not filled yet". Idempotent; `scope` filters alias `o`.
+ * One stored score cell (match_score, else score; a {value} object is unwrapped) as the search
+ * sent it: a bare number or numeric string, never converted. Anything else is NULL.
  */
-async function fillCandidateMatchFields(db: Pick<Tx, "$executeRaw">, scope: Prisma.Sql) {
-  await db.$executeRaw(Prisma.sql`WITH bodies AS MATERIALIZED (
-    SELECT page."effectId", ${savedProviderBody} AS body
-    FROM "recruiting_candidate_pages" page
-    JOIN "external_effects" effect ON effect."id" = page."effectId"
-    WHERE page."effectId" IN (
-      SELECT o."pageId" FROM "recruiting_candidate_occurrences" o
-      WHERE ${scope} AND o."matchFields" IS NULL
-    )
-  ), filled AS (
-    SELECT o."pageId", o."rowIndex", COALESCE((
-      SELECT jsonb_object_agg(cell.key, cell.value)
-      FROM jsonb_each(${savedProviderRow(Prisma.sql`b.body`)}) cell
-      WHERE cell.key IN (${Prisma.join(candidateMatchKeys)})
-    ), '{}'::jsonb) AS "matchFields"
-    FROM "recruiting_candidate_occurrences" o JOIN bodies b ON b."effectId" = o."pageId"
-    WHERE ${scope} AND o."matchFields" IS NULL
-  )
-  UPDATE "recruiting_candidate_occurrences" o SET "matchFields" = filled."matchFields"
-  FROM filled
-  WHERE o."pageId" = filled."pageId" AND o."rowIndex" = filled."rowIndex" AND o."matchFields" IS NULL`);
-}
-
-/**
- * One stored score cell (match_score, else score; a {value} object is unwrapped) as numeric.
- * "plain" is a bare number or numeric string on the result's own scale; "fraction" is an
- * explicit "8/10" or "72%" already converted to 0–100. Anything else is NULL.
- */
-function scoreCellPart(fields: Prisma.Sql, part: "plain" | "fraction") {
+function scoreCell(fields: Prisma.Sql) {
   const cell = Prisma.sql`(CASE WHEN jsonb_typeof(cell.c) = 'object' AND cell.c ? 'value'
     THEN cell.c->'value' ELSE cell.c END)`;
   const text = Prisma.sql`(${cell} #>> '{}')`;
   const num = "[[:space:]]*-?[0-9]{1,30}([.][0-9]{1,30})?[[:space:]]*";
-  const value =
-    part === "plain"
-      ? Prisma.sql`CASE WHEN jsonb_typeof(${cell}) = 'number' OR (jsonb_typeof(${cell}) = 'string'
-          AND ${text} ~ ${`^${num}$`}) THEN trim(${text})::numeric END`
-      : Prisma.sql`CASE WHEN jsonb_typeof(${cell}) <> 'string' THEN NULL
-          WHEN ${text} ~ ${`^${num}/${num}$`} THEN CASE
-            WHEN trim(split_part(${text}, '/', 2))::numeric > 0
-            THEN 100 * trim(split_part(${text}, '/', 1))::numeric
-              / trim(split_part(${text}, '/', 2))::numeric END
-          WHEN ${text} ~ ${`^${num}%[[:space:]]*$`} THEN trim(replace(${text}, '%', ''))::numeric END`;
-  return Prisma.sql`(SELECT ${value} FROM (SELECT CASE WHEN ${fields} ? 'match_score'
+  return Prisma.sql`(SELECT CASE WHEN jsonb_typeof(${cell}) = 'number' OR (jsonb_typeof(${cell}) = 'string'
+      AND ${text} ~ ${`^${num}$`}) THEN trim(${text})::numeric END
+    FROM (SELECT CASE WHEN ${fields} ? 'match_score'
     THEN ${fields}->'match_score' ELSE ${fields}->'score' END AS c) cell)`;
 }
 
@@ -4182,18 +4122,17 @@ export function candidateIndexQuery(
       CASE WHEN ${numericCell} BETWEEN 1 AND 9007199254740991
         AND trunc(${numericCell}) = ${numericCell}
         THEN (${numericCell})::bigint END
-      WHEN source.kind = 'score' THEN (SELECT round(LEAST(100, GREATEST(0, s.v))) FROM (SELECT COALESCE(
-        ${scoreCellPart(Prisma.sql`returned.value`, "fraction")},
-        ${scoreCellPart(Prisma.sql`returned.value`, "plain")} *
-          CASE WHEN grading.yes THEN 1 ELSE rank_scope."scoreScale" END) AS v) s
-        WHERE s.v IS NOT NULL)
+      WHEN source.kind = 'score' THEN ${scoreCell(Prisma.sql`returned.value`)}
       ELSE CASE match."value" #>> '{}'
         WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1 WHEN 'Partial' THEN 2 WHEN 'Uncertain' THEN 3 END END`;
   // A person keeps their latest Reviewer grade after a brief change: grades are never redone.
+  // Grade bands are 1000 apart; within a band the search's own score orders people, bounded
+  // to 0–100 here only so an out-of-range score cannot cross into another band.
+  const bandScore = (score: Prisma.Sql) => Prisma.sql`(100 - LEAST(100, GREATEST(0, ${score})))`;
   const rankingValue = Prisma.sql`CASE WHEN reviewer."roleRevisionId" IS NOT NULL THEN
     CASE reviewer.grade WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1000
-      WHEN 'Partial' THEN 2000 ELSE 3000 END + COALESCE(100 - reviewer.score, 101)
-    WHEN provider.score IS NOT NULL THEN 5000 + 100 - provider.score ELSE 6000 END`;
+      WHEN 'Partial' THEN 2000 ELSE 3000 END + COALESCE(${bandScore(Prisma.sql`reviewer.score`)}, 101)
+    WHEN provider.score IS NOT NULL THEN 5000 + ${bandScore(Prisma.sql`provider.score`)} ELSE 6000 END`;
   const fields = [
     ["name", "name"],
     ["title", "current_title"],
@@ -4239,15 +4178,8 @@ export function candidateIndexQuery(
         (e."kind" = 'recruiting_research' AND e."status" = 'completed'
           AND e."request"->>'operation' = 'save_grades'))
   ), rank_scope AS MATERIALIZED (
-    -- Scores are shown on 0–100. A saved result whose plain scores all fit 0–10 (or 0–1 with a
-    -- fraction) was answered on that scale; this converts units only and never rescores.
-    SELECT rank_page."pageId", COALESCE((
-      SELECT CASE WHEN max(plain.v) <= 1 AND bool_or(plain.v <> trunc(plain.v)) THEN 100
-        WHEN max(plain.v) <= 10 THEN 10 ELSE 1 END
-      FROM "recruiting_candidate_occurrences" scored
-      CROSS JOIN LATERAL (SELECT ${scoreCellPart(Prisma.sql`scored."matchFields"`, "plain")} AS v) plain
-      WHERE scored."pageId" = rank_page."pageId" AND plain.v IS NOT NULL
-    ), 1) AS "scoreScale",
+    -- Scores sort as the search sent them; they compare only within one saved result.
+    SELECT rank_page."pageId",
       rank_page."pageId" IN (SELECT "effectId" FROM grade_pages) AS "gradeScope"
     FROM rank_page
   ),`
@@ -4346,8 +4278,7 @@ export function candidateIndexQuery(
         SELECT o."pageId", page."observedAt", o."rowIndex", source.kind, ${matchValue} AS value
         FROM "recruiting_candidate_occurrences" o
         JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
-        -- Legacy NULL rows are backfilled before the read (listRecruitingCandidates); parsing the
-        -- saved page per row here cost ~20 s on a 134-candidate role and expired the transaction.
+        -- Legacy NULL rows were backfilled once (migration 20261129180000).
         CROSS JOIN LATERAL (SELECT COALESCE(o."matchFields", '{}'::jsonb) AS value) returned
         CROSS JOIN rank_scope
         CROSS JOIN LATERAL (SELECT page."effectId" IN (SELECT "effectId" FROM grade_pages) AS yes) grading
@@ -4375,13 +4306,9 @@ export function candidateIndexQuery(
       -- A person's grade is the first a search gave them (P2), kept on their row; its score is
       -- the one on that same saved row.
       SELECT o."pageId", page."roleRevisionId", c."grade" AS grade,
-        CASE WHEN reviewer_score.value IS NOT NULL
-          THEN round(LEAST(100, GREATEST(0, reviewer_score.value))) END AS score
+        ${scoreCell(Prisma.sql`o."matchFields"`)} AS score
       FROM "recruiting_candidate_occurrences" o
       JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
-      CROSS JOIN LATERAL (SELECT COALESCE(
-        ${scoreCellPart(Prisma.sql`o."matchFields"`, "fraction")},
-        ${scoreCellPart(Prisma.sql`o."matchFields"`, "plain")}) AS value) reviewer_score
       WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey"
         AND o."pageId" = c."gradedPageId"
       ORDER BY o."rowIndex" LIMIT 1
@@ -6751,13 +6678,6 @@ export async function listRecruitingCandidates(
   raw: CandidatesInput,
 ): Promise<CandidatesOutput> {
   const input = ListRecruitingCandidatesInput.parse(raw);
-  // Fill legacy NULL matchFields BEFORE the RepeatableRead snapshot, as its own autocommit
-  // statement (page bodies parsed once per page, not per row), so the read never parses saved
-  // pages. Owner-scoped; idempotent and a cheap no-op once filled. Unauthorized ids match no row.
-  const ownRole = Prisma.sql`o."roleId" = (SELECT r."id" FROM "recruiting_roles" r WHERE r."id" = ${input.roleId} AND r."spaceId" = ${actor.spaceId} AND r."userId" = ${actor.userId})`;
-  await fillCandidateMatchFields(prisma, ownRole);
-  // Rows filled just now may hold a first grade for people who had none.
-  await recordFirstGrades(prisma, ownRole);
   const result = await prisma.$transaction(
     async (tx) => {
       const role = await requireRole(tx, actor, input.roleId);
@@ -6808,9 +6728,7 @@ export async function listRecruitingCandidates(
         matchSort &&
         cursor?.value &&
         (sort === "ranking"
-          ? !/^\d+$/.test(cursor.value) ||
-            !Number.isSafeInteger(Number(cursor.value)) ||
-            Number(cursor.value) > 6000
+          ? !/^\d+(?:\.\d+)?$/.test(cursor.value) || Number(cursor.value) > 6000
           : sort === "score"
             ? !/^-?\d+(?:\.\d+)?$/.test(cursor.value) || !Number.isFinite(Number(cursor.value))
             : !/^\d+$/.test(cursor.value) ||

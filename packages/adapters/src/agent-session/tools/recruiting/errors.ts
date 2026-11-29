@@ -68,7 +68,12 @@ export function recruitingToolError(
     return new Error(
       tool === "recruiting_candidates"
         ? "These saved sources could not be read."
-        : `A role, message or file this call names is not part of this conversation. ${NOT_AN_OUTAGE}`,
+        : // A refusal that names its thing says it; the bare one says what a role reaches.
+          `Not done: ${
+            error.message === new IsolationError().message
+              ? "the role, message or file this call names is not one this conversation reaches; a role conversation reaches only its own role."
+              : error.message
+          } ${NOT_AN_OUTAGE}`,
     );
   if (error instanceof RecruitingConflictError)
     return new RecruitingToolConflict(error.message, error.currentRevision);

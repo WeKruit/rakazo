@@ -831,6 +831,7 @@ msgstr "Can't reach the server."
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/NotesTab.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Cancel"
@@ -1550,6 +1551,10 @@ msgstr "Could not save the reminder."
 #: src/pages/shell/StackedConversation.tsx
 msgid "Could not send"
 msgstr "Could not send"
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not send now. Try again."
+msgstr "Could not send now. Try again."
 
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
@@ -4642,8 +4647,8 @@ msgid "Send reset link"
 msgstr "Send reset link"
 
 #: src/pages/recruiting/SendQueue.tsx
-msgid "Send the queued emails now."
-msgstr "Send the queued emails now."
+msgid "Send these emails now?"
+msgstr "Send these emails now?"
 
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Send times are not available yet."
@@ -5124,6 +5129,10 @@ msgstr "Subject"
 msgid "Subject unavailable."
 msgstr "Subject unavailable."
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Subject:"
+msgstr "Subject:"
+
 #. placeholder {0}: draft.email.subject
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Subject: {0}"
@@ -5279,6 +5288,10 @@ msgstr "The workspace changed. Open the role again."
 msgid "These totals cover all time."
 msgstr "These totals cover all time."
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "They go out now instead of at the scheduled time."
+msgstr "They go out now instead of at the scheduled time."
+
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Thinking"
 msgstr "Thinking"
@@ -5390,6 +5403,7 @@ msgstr "To"
 msgid "To do"
 msgstr "To do"
 
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
 msgstr "To:"
