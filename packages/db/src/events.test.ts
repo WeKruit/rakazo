@@ -616,6 +616,24 @@ describe("native approval answer provenance", () => {
     expect(f.publish).not.toHaveBeenCalled();
   });
 
+  // R1: every send card saves its request's hash; a card whose request no longer matches it
+  // cannot be approved, and an edited reply's card is rebound to the edited request.
+  it.each([
+    ["matches", true],
+    ["differs", false],
+  ])("a send card's saved request hash that %s its effect decides the press", async (_, ok) => {
+    const request = { body: "Hello", to: "candidate@example.test" };
+    const f = approvalAnswerFixture(request);
+    const ask = f.rows[0]!.blocks[1]!;
+    if (ask.kind !== "ask") throw new Error("Missing approval");
+    ask.approvalEvidenceHash = createHash("sha256")
+      .update(JSON.stringify(ok ? request : { ...request, body: "Other" }))
+      .digest("hex");
+    await expect(answerRunInput(f.prisma, { ...f.input, answer: "allow" })).resolves.toBe(ok);
+    if (ok) expect(f.effect.status).toBe("approved");
+    else expect(f.tx.externalEffect.update).not.toHaveBeenCalled();
+  });
+
   it("writes no proof for an absent effect", async () => {
     const f = approvalAnswerFixture();
     f.tx.externalEffect.findFirst.mockResolvedValue(null);

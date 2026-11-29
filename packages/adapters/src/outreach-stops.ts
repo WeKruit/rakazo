@@ -142,14 +142,14 @@ export async function outreachStops(
   return stops;
 }
 
-/** What the agent is told instead of a card or a send when someone must not be emailed. */
+/** Who must not be emailed and why, in place of a card or a send. */
 export function outreachStopRefusal(stops: Map<string, OutreachStop>): string {
   const why: Record<OutreachStop, string> = {
     do_not_contact: "the recruiter asked that they never be contacted again",
     on_hold: "they are on hold for this role",
     passed: "they were passed on for this role",
   };
-  return `Nothing was sent and no card was shown: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}. A stop is lifted with pause_campaign allow_again; a hold or pass with recruiting_feedback.`;
+  return `Nothing was sent and no card was shown: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}.`;
 }
 
 type Rest = (
@@ -183,8 +183,8 @@ export async function stopContact(
     return {
       email,
       allowedAgain: lifted,
-      next: lifted
-        ? "They can be contacted again. Nobody was added back to any campaign or emailed; a new email to them needs its own send and card."
+      state: lifted
+        ? "They can be contacted again. Nobody was added back to any campaign or emailed."
         : "This person had no stop recorded; nothing changed.",
     };
   }
@@ -254,6 +254,6 @@ export async function stopContact(
     email,
     stopped: true,
     stoppedInCampaigns: stoppedIn,
-    next: `Recorded: ${email} is not contacted again from this account, and no follow-up goes to them${stoppedIn.length ? "" : " (no campaign of this account was emailing them)"}. Nothing was sent; emails already sent cannot be taken back.`,
+    state: `Recorded: ${email} is not contacted again from this account, and no follow-up goes to them${stoppedIn.length ? "" : " (no campaign of this account was emailing them)"}. Nothing was sent; emails already sent cannot be taken back.`,
   };
 }

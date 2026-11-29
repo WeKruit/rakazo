@@ -11,7 +11,6 @@ import {
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
   RecruitingRemindersToolInputSchema,
-  RecruitingReplyInputSchema,
   RecruitingResearchToolInputSchema,
   RecruitingRoleAgentInputSchema,
   RecruitingSchedulingToolInputSchema,
@@ -692,7 +691,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_research",
     description:
-      "Record the exact saved people a round shows the recruiter: {operation:\"calibration_round\",expectedRoleRevision,candidateKeys:[up to 10 saved candidateKeys, in the order to show them],groupOf?:{candidateKey: your heading for that person's group},asked?:<on the first round of a request only, the number of people the recruiter's words ask for>}. From the rounds that gave asked the server works out where the request started, the list itself says how many are still to come and the result gives stillMissing. Record every batch they see; never list unrecorded people. Call it instead of presenting the round: it posts the list, each person with what was looked up about them. After the first round every person must be new (never shown before); people already shown are left out, and a round of only such people is refused. No approval. groupOf headings are your own short headings in the recruiter's language, from how the people were judged, each naming the point. A heading is shared by everyone in its group and says only what every person under it shows in requirements_assessment (their full profile judged on each saved requirement); where a person has none yet, as in the first round, the heading says what the search returned and never that a requirement is confirmed. The tool posts the list, each person with their looked-up line, and the count. " +
+      "Record the exact saved people a round shows the recruiter: {operation:\"calibration_round\",expectedRoleRevision,candidateKeys:[up to 10 saved candidateKeys, in the order to show them],groupOf?:{candidateKey: your heading for that person's group},asked?:<on the first round of a request only, the number of people the recruiter's words ask for>}. From the rounds that gave asked the server works out where the request started, the list itself says whether the search goes on and the result gives stillMissing. Record every batch they see; never list unrecorded people. Call it instead of presenting the round: it posts the list, each person with what was looked up about them. After the first round every person must be new (never shown before); people already shown are left out, and a round of only such people is refused. No approval. groupOf headings are your own short headings in the recruiter's language, from how the people were judged, each naming the point. A heading is shared by everyone in its group and says only what every person under it shows in requirements_assessment (their full profile judged on each saved requirement); where a person has none yet, as in the first round, the heading says what the search returned and never that a requirement is confirmed. The tool posts the list, each person with their looked-up line, and the count. " +
       'People a search returns are saved to the current role as the search returns, and its result already holds their saved rows: no save step follows a search. {operation:"save_search",expectedRoleRevision} saves only what this run fetched another way (profile records read one by one) and returns candidateRows in the same form. Internal record keeping, no approval. ' +
       'Import a recruiter-supplied candidate list (a text/csv artifact) into the current role pool: {operation:"import_csv",roleId,expectedRoleRevision,artifactId,mapping:{name:<column>,linkedinUrl?,company?,title?,location?,resumeUrl?,email?}} using exact header names from artifact_read csv:true; map an email column whenever the list has one, and its addresses are then the people’s known contact emails (never looked up or asked for again). Rows are saved unassessed with LinkedIn dedup; rows with neither name nor LinkedIn are skipped and reported; truncated is reported. Internal record keeping, no approval.',
     inputSchema: z.toJSONSchema(RecruitingResearchToolInputSchema, { io: "input" }),
@@ -714,12 +713,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     description:
       "Book every interview on the connected calendar, Cal.com or Google Calendar alike; this is the only way to book. Prepare or read an exact scheduling plan from verified saved original email and availability receipts; preparing does not approve or dispatch anything. Use explicit independent candidate/interviewer IANA zones. To draft from chat, first read the candidate's email with get_email when they wrote, and the calendar's free times (get_availability with format range and duration on Cal.com, or suggest_time with attendeeEmails, startTime, endTime and durationMinutes on Google Calendar) in this conversation, then call operation prepare with emailId (or, for a person who never wrote, candidate.email as the recruiter gave it), candidate {name,timeZone, candidateKey when saved}, interviewer {name,email,timeZone}, guests, start and lengthInMinutes of one returned slot; the server takes the exact email and availability references from those reads. operation read without planId lists this conversation's plans (with their planId and status) and the free times its calendar reads returned. Book with operation book and planId only: the server books the plan's reviewed slot and candidate; confirm with operation confirm, planId, subject and body only after that plan's successful booking and actual readback, and only when the candidate wrote (otherwise the calendar's invitation is the notice). Both actions require their existing native human approval. Never infer a plan from recent messages, resend an uncertain action, add recipients or confirm an unverified host.",
     inputSchema: z.toJSONSchema(RecruitingSchedulingToolInputSchema, { io: "input" }),
-  },
-  {
-    name: "recruiting_reply",
-    description:
-      "Prepare an exact candidate reply for the selected current recruiting role. Supply roleId, expectedRoleRevision, the successful crmImportEffectId for the saved discovery, the assigned mail mcpServerId/serverRevision and original replyToEmailId, subject and body {text,html} (at least one format). Optional cc/bcc preserve explicit addresses. First read that original inbound email and the exact CRM candidate outreach context. The backend derives the actual sender and recipient from verified records; never provide substitute contact identities or self-reported check booleans. It saves one immutable native draft for this inbound round and keeps its candidate, source, CRM and email links. Read failures, missing contacts, suppression, hold/pass, newer replies, duplicates or incomplete source coverage keep the draft unsent. A ready draft requires its original one-time human approval and a fresh preflight before dispatch. Never replace or rephrase an unknown outcome to resend.",
-    inputSchema: z.toJSONSchema(RecruitingReplyInputSchema, { io: "input" }),
   },
   {
     name: "recruiting_reminders",
@@ -978,7 +971,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "scratchpad",
     description:
-      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. The current open items are in your context; send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
+      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. Send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1226,7 +1219,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it on the card the call shows, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The result names the job (jobId, status). When the job ends, how it ended and the agent's last reply in it come back here once; a card it waits on stays in its conversation. Giving the same agent more while its job from you is open adds it to that job. The turn ends with the call.",
+      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's role_id; the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The result names the job (jobId, status). When the job ends, how it ended and the agent's last reply in it come back here once; a card it waits on stays in its conversation. Giving the same agent more while its job from you is open adds it to that job. The same request given again to the same agent is not sent twice (alreadyGiven). The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1237,11 +1230,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         },
         role_id: {
           type: "string",
-          description: "Role id from the working state or recruiting_candidates roles.",
-        },
-        group_id: {
-          type: "string",
-          description: "The role conversation's groupId. Use instead of role_id.",
+          description: "The open role's roleId.",
         },
         new_role: {
           type: "string",

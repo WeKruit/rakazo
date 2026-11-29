@@ -443,7 +443,14 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                   <Trans>Cancel</Trans>
                 </Button>
               </div>
-              {criteriaFailed ? (
+              {criteriaFailed === "changed" ? (
+                <p role="alert" className="text-destructive">
+                  <Trans>
+                    This requirement changed while you were editing. Your edit is kept: save again
+                    to use it, or cancel to see the latest version.
+                  </Trans>
+                </p>
+              ) : criteriaFailed ? (
                 <p role="alert" className="text-destructive">
                   <Trans>Changes could not be saved.</Trans>
                 </p>

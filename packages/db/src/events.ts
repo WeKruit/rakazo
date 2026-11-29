@@ -211,37 +211,6 @@ function resumeChoiceLabel(
  * Keep authoritative task state, including resolved private choice labels. The
  * executor separately projects native goals/questions/answers into conversation turns.
  */
-/**
- * The bot's last question, when a message typed in the chat closed its card and the bot has said
- * nothing since. A teammate's report back then reminds the bot to act on that reply or ask again;
- * once the bot has replied after it, the reply is handled and a reminder would only repeat it.
- */
-export async function questionClosedByChat(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; botId: string },
-): Promise<{ question: string; reply: string } | undefined> {
-  const latest = await tx.message.findFirst({
-    where: {
-      threadId: input.threadId,
-      botId: input.botId,
-      role: "bot",
-      blocks: { array_contains: [{ kind: "ask" }] },
-    },
-    orderBy: { seq: "desc" },
-    select: { blocks: true, seq: true },
-  });
-  const parsed = MessageBlockSchema.array().safeParse(latest?.blocks);
-  const ask = parsed.success ? parsed.data.findLast((block) => block.kind === "ask") : undefined;
-  if (!latest || ask?.kind !== "ask" || ask.status !== "answered" || !ask.answeredInChat) return;
-  if (typeof ask.answer !== "string") return;
-  const spokeSince = await tx.message.findFirst({
-    where: { threadId: input.threadId, botId: input.botId, role: "bot", seq: { gt: latest.seq } },
-    select: { id: true },
-  });
-  if (spokeSince) return;
-  return { question: ask.text, reply: ask.answer };
-}
-
 export interface PauseRunForTakeover {
   spaceId: string;
   threadId: string;
@@ -819,9 +788,16 @@ async function commitAnswerRunInput(
       boundDirectApprovalDetails(approvalEffect.request, "__rakazoCatalogTool") ??
       catalogApprovalDetails(approvalEffect.request, "__rakazoCatalogTool")
     )?.route;
+    const evidence =
+      approvalEffect.result &&
+      typeof approvalEffect.result === "object" &&
+      !Array.isArray(approvalEffect.result)
+        ? (approvalEffect.result.calendarApprovalEvidence ??
+          approvalEffect.result.schedulingApprovalEvidence)
+        : undefined;
     if (
       answerText !== "deny" &&
-      !pendingAsk.approvalEvidenceHash &&
+      !evidence &&
       approvedRoute?.connectorId === "mcp" &&
       ["reschedule_booking", "cancel_booking"].includes(approvedRoute.toolName)
     ) {
@@ -837,14 +813,17 @@ async function commitAnswerRunInput(
       if (url && `${url.origin}${url.pathname.replace(/\/$/, "")}` === "https://mcp.cal.com/mcp")
         return null;
     }
-    const evidence =
-      approvalEffect.result &&
-      typeof approvalEffect.result === "object" &&
-      !Array.isArray(approvalEffect.result)
-        ? (approvalEffect.result.calendarApprovalEvidence ??
-          approvalEffect.result.schedulingApprovalEvidence)
-        : undefined;
-    if (answerText !== "deny" && (pendingAsk.approvalEvidenceHash || evidence)) {
+    const requestHash = (request: unknown) =>
+      createHash("sha256").update(stableJsonValue(request)).digest("hex");
+    // A send card without calendar or scheduling evidence saves its request's own hash.
+    if (
+      answerText !== "deny" &&
+      !evidence &&
+      pendingAsk.approvalEvidenceHash &&
+      pendingAsk.approvalEvidenceHash !== requestHash(approvalEffect.request)
+    )
+      return null;
+    if (answerText !== "deny" && evidence) {
       if (
         !pendingAsk.approvalEvidenceHash ||
         !evidence ||
@@ -872,6 +851,8 @@ async function commitAnswerRunInput(
         return null;
       }
       approvalEffect.request = editedApprovalRequest as Prisma.JsonValue;
+      if (!evidence && pendingAsk.approvalEvidenceHash)
+        pendingAsk.approvalEvidenceHash = requestHash(editedApprovalRequest);
       // Sending is once per email: a second card for the same reply in this conversation
       // cannot send it again while the first is sending or after it was sent.
       if (

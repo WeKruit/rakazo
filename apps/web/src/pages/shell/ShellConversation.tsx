@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web-lazy";
 import type { ThreadMessage } from "@rakazo/contracts";
 import {
@@ -100,7 +100,7 @@ export function ShellConversation({
 }) {
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
-  const { setReplyTarget, setReplyQuote, peopleAdded, workEstimate } = model;
+  const { setReplyTarget, setReplyQuote, workEstimate } = model;
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
   const replyTo = useCallback(
     (message: ThreadMessage) => {
@@ -115,13 +115,6 @@ export function ShellConversation({
       setReplyQuote(quote);
     },
     [setReplyTarget, setReplyQuote],
-  );
-  const liveDetail = useMemo(
-    () =>
-      peopleAdded ? (
-        <Plural value={peopleAdded} one="# person added" other="# people added" />
-      ) : undefined,
-    [peopleAdded],
   );
   const {
     currentWorkspaceRead,
@@ -923,12 +916,6 @@ export function ShellConversation({
                       olderCursor={emptyCrmChat ? null : (activeSnapshot?.olderCursor ?? null)}
                       loadingOlder={loadingOlder}
                       answerableAskMessageIds={emptyCrmChat ? NO_ITEMS : transcriptAskIds}
-                      waitingRuns={
-                        emptyCrmChat
-                          ? NO_ITEMS
-                          : (activeSnapshot?.activeRuns ??
-                            (activeSnapshot?.run ? [activeSnapshot.run] : []))
-                      }
                       running={!emptyCrmChat && transcriptRunning}
                       tailPhase={
                         emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending })
@@ -962,7 +949,6 @@ export function ShellConversation({
                       onSpeak={speakMessage}
                       onOpenComputer={onOpenComputer}
                       onStopRun={stopRun}
-                      liveDetail={liveDetail}
                       workEstimate={workEstimate}
                     />
                   </AskSuggestionContext.Provider>

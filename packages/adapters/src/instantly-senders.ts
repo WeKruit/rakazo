@@ -51,7 +51,7 @@ export function isSenderRead(name: string, args: Record<string, unknown>): boole
 
 export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
-    ? "No product sending mailbox: this account sends from the recruiter's own Gmail, one send_message per person, each on its own card; send_message is offered only while their Gmail is connected."
+    ? "No outreach mailbox: this account sends from the recruiter's own Gmail."
     : "No sending email yet: the product sets this account's mailbox up and has been notified that it is needed.";
 }
 
@@ -599,17 +599,15 @@ export async function ensureSendingIdentity(
       defaultMailbox: await defaultSendingMailbox(prisma, context),
       mailboxLimit: limit,
       selfSetup,
+      // The one route this account's emails go out by, from what is connected.
       ...(current.length
-        ? {
-            next: "This account sends only through its outreach mailbox, never the recruiter's own email.",
-          }
-        : {}),
-      // missingSender asks the executor to tell support once that this account needs a mailbox.
-      ...(!selfSetup && !current.length && !pending.length
-        ? (await ownMailboxSendingAllowed(prisma, context))
-          ? { next: noSelfSetup(true) }
-          : { next: noSelfSetup(false), missingSender: true }
-        : {}),
+        ? { sendsFrom: "outreach_mailbox" }
+        : // missingSender asks the executor to tell support once that this account needs a mailbox.
+          !selfSetup && !pending.length
+          ? (await ownMailboxSendingAllowed(prisma, context))
+            ? { sendsFrom: "own_gmail" }
+            : { sendsFrom: "none", missingSender: true }
+          : {}),
     };
   }
   if (input.operation === "select") {

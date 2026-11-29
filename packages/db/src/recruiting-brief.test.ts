@@ -545,32 +545,22 @@ describe("native human criterion editing", () => {
     expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "foreign-owner",
-    "foreign-space",
-    "unbound",
-    "stale",
-    "raced-revision",
-    "raced-binding",
-  ])("rejects %s without a human message", async (mode) => {
-    const f = criteriaFixture();
-    if (mode === "foreign-owner") f.thread.userId = "foreign";
-    if (mode === "foreign-space") f.thread.spaceId = "foreign";
-    if (mode === "unbound") f.thread.activeRecruitingRoleId = "foreign";
-    if (mode === "stale") f.input.expectedRevision = 2;
-    if (mode === "raced-revision") {
-      const role = await f.tx.recruitingRole.findFirst();
-      f.tx.recruitingRole.findFirst
-        .mockResolvedValueOnce(role)
-        .mockResolvedValue({ ...role, revision: 2 });
-    }
-    if (mode === "raced-binding")
-      f.tx.thread.findFirst
-        .mockImplementationOnce(async () => f.thread)
-        .mockImplementation(async () => ({ ...f.thread, activeRecruitingRoleId: "foreign" }));
-    await expect(recruiting.editRecruitingCriteria(f.prisma, actor, f.input)).rejects.toThrow();
-    expect(f.tx.message.create).not.toHaveBeenCalled();
-  });
+  it.each(["foreign-owner", "foreign-space", "unbound", "stale", "raced-binding"])(
+    "rejects %s without a human message",
+    async (mode) => {
+      const f = criteriaFixture();
+      if (mode === "foreign-owner") f.thread.userId = "foreign";
+      if (mode === "foreign-space") f.thread.spaceId = "foreign";
+      if (mode === "unbound") f.thread.activeRecruitingRoleId = "foreign";
+      if (mode === "stale") f.input.expectedRevision = 2;
+      if (mode === "raced-binding")
+        f.tx.thread.findFirst
+          .mockImplementationOnce(async () => f.thread)
+          .mockImplementation(async () => ({ ...f.thread, activeRecruitingRoleId: "foreign" }));
+      await expect(recruiting.editRecruitingCriteria(f.prisma, actor, f.input)).rejects.toThrow();
+      expect(f.tx.message.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("preserves unchanged typed rules and repeated references during a priority edit", async () => {
     const f = criteriaFixture();
