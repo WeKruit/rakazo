@@ -911,13 +911,12 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
     preferences: RoleToolDefinition.preferences.optional(),
     definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
   }),
-  // Reversible hide: sets/clears archivedAt without a new revision. Non-empty roles need force.
+  // Reversible hide: sets/clears archivedAt without a new revision; people and research stay.
   z.strictObject({
     operation: z.literal("archive"),
     roleId: RecruitingId,
     expectedRevision: Revision,
     intent: RecruitingHumanIntentSchema,
-    force: z.boolean().optional(),
   }),
   z.strictObject({
     operation: z.literal("unarchive"),
@@ -989,7 +988,6 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
     roleId: RecruitingId,
     expectedRevision: Revision,
     intent: AgentIntent,
-    force: z.boolean().optional(),
   }),
   z.strictObject({
     operation: z.literal("unarchive"),
@@ -1086,7 +1084,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       .max(10_000)
       .optional()
       .describe(
-        'Only on the first round of a request: the number of people the recruiter\'s words ask for, exactly as they said it ("3 more": 3; "find 100": 100; a role\'s first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list how many are still to come and returns stillMissing.',
+        'Only on the first round of a request: the number of people the recruiter\'s words ask for, exactly as they said it ("3 more": 3; "find 100": 100; a role\'s first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list whether the search goes on and returns stillMissing.',
       ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.

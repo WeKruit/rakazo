@@ -1068,10 +1068,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       (item: { row: unknown }) => item.row,
     );
     expect(displayed.latestSource?.report).toEqual(
-      projectRecruitingCandidateReport(
-        snapshotRows[displayed.latestSource!.rowIndex],
-        snapshotRows,
-      ),
+      projectRecruitingCandidateReport(snapshotRows[displayed.latestSource!.rowIndex]),
     );
     expect(displayed.latestSource?.report?.fields.length).toBeGreaterThan(0);
     const notify = vi.fn();
@@ -3206,6 +3203,59 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(await prisma.event.count({ where: { threadId: f.thread.id } })).toBe(beforeEvents);
     expect(await prisma.recruitingRoleRevision.count({ where: { roleId: f.role.role.id } })).toBe(
       1,
+    );
+  });
+
+  it("keeps both saves when the page edits on an older version and the other save changed something else", async () => {
+    const f = await researchFixture(true);
+    const base = f.role.role.revision;
+    const original = f.role.revision.criteria.find((item) => item.id === "compensation")!;
+    const originalStatement =
+      original.expression.kind === "atom" ? original.expression.statement : "";
+    const unchanged = {
+      criterionId: "compensation",
+      priority: original.priority,
+      atoms: [{ atomId: "salary", statement: originalStatement }],
+    };
+    const first = await recruiting.editRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: base,
+      criteria: [
+        { ...unchanged, atoms: [{ atomId: "salary", statement: "GBP 100,000 to 120,000" }] },
+      ],
+    });
+    expect(first.role.revision).toBe(base + 1);
+    // The page opened at the first version; it changed only a search filter and sends the
+    // requirement as it saw it.
+    const second = await recruiting.editRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: base,
+      criteria: [unchanged],
+      searchFilters: [{ id: "fintech", statement: "Fintech companies", mode: "include" }],
+    });
+    expect(second.role.revision).toBe(base + 2);
+    const saved = second.revision.criteria.find((item) => item.id === "compensation")!;
+    expect(saved.expression).toMatchObject({ statement: "GBP 100,000 to 120,000" });
+    expect(second.revision.brief?.searchFilters).toMatchObject([
+      { id: "fintech", statement: "Fintech companies", mode: "include" },
+    ]);
+    // Both sides changed the same requirement: nothing is saved and the result names it.
+    await expect(
+      recruiting.editRecruitingCriteria(prisma, actor, {
+        threadId: f.thread.id,
+        roleId: f.role.role.id,
+        expectedRevision: base,
+        criteria: [
+          { ...unchanged, atoms: [{ atomId: "salary", statement: "GBP 90,000 to 110,000" }] },
+        ],
+      }),
+    ).rejects.toThrow(
+      `The role is at revision ${base + 2}; this edit was made on revision ${base}, and compensation changed since then.`,
+    );
+    expect(await prisma.recruitingRoleRevision.count({ where: { roleId: f.role.role.id } })).toBe(
+      3,
     );
   });
 

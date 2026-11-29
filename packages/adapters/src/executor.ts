@@ -2636,8 +2636,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           return occurrence;
         };
 
-        // Conversations this run already gave the recruiter's request to: one owner each.
-        const rolesDelegatedInTurn = new Set<string>();
         // The round's people go into chat one by one while the model is still naming them; the
         // recorded round then replaces that message with the final list.
         // The role's total after each people search this run, so a scale-out cannot hand off while
@@ -8340,8 +8338,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 visible,
                 showRoleCard: (role) =>
                   publishMessage(deps, run, "bot", [{ kind: "role_link", ...role }]),
-                given: rolesDelegatedInTurn,
-                overruled: roleReferenceOverruled,
               },
               args,
             );
@@ -9110,7 +9106,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           );
         // The recruiter's newest own message is the one a hand-off carries.
         const lastRecruiterText = recruiterTexts[0] ?? "";
-        const roleReferenceOverruled = new Set<string>();
         // The screen's own language, when the client sent it, names the menu as it is shown.
         const screen = screenLanguage(
           ((currentTurnMessage?.blocks ?? []) as MessageBlock[]).flatMap((block) =>
