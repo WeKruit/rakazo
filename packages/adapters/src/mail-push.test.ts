@@ -134,7 +134,7 @@ describe("Gmail reply push", () => {
       if (url.pathname.endsWith("/profile"))
         return Response.json({ emailAddress: `Recruiter${user}@Agency.test` });
       watched.push(JSON.parse(String(init.body)));
-      return new Response("{}", { status: user === 1 ? 200 : 403 });
+      return user === 1 ? Response.json({ historyId: "100" }) : new Response("{}", { status: 403 });
     };
     const mailboxes = await watchGmailMailboxes({
       prisma,
@@ -147,8 +147,9 @@ describe("Gmail reply push", () => {
       { topicName: "projects/p/topics/replies", labelIds: ["INBOX"] },
     ]);
     // The second mailbox refused the watch: its notices would never come, so it is not kept.
+    // The watch's historyId is where the next notice's changes are read from.
     expect([...mailboxes]).toEqual([
-      ["recruiter1@agency.test", [{ id: "s1", spaceId: "sp", userId: "u1" }]],
+      ["recruiter1@agency.test", [{ id: "s1", spaceId: "sp", userId: "u1", historyId: "100" }]],
     ]);
   });
 
@@ -177,5 +178,90 @@ describe("Gmail reply push", () => {
       { OR: [{ spaceId: "sp", userId: "u1" }] },
     ]);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "thread-1" }]);
+  });
+
+  it("reads only the Gmail threads that changed since the last notice and checks the conversations that emailed in them", async () => {
+    const sentIn = (threadId: string, conversation: string) => ({
+      request: [
+        "__rakazoCatalogTool",
+        "direct",
+        {
+          route: {
+            connectorId: "mcp",
+            resourceId: "s1",
+            resourceRevision: 1,
+            toolName: "send_message",
+          },
+          args: {},
+        },
+      ],
+      result: {
+        structuredContent: { sent: true, to: "p@x.test", messageId: `m-${threadId}`, threadId },
+      },
+      run: { threadId: conversation },
+    });
+    const sweep = vi.fn(async (_query: unknown) => []);
+    const prisma = {
+      externalEffect: {
+        findMany: vi.fn(async () => [sentIn("t-1", "conv-1"), sentIn("t-2", "conv-2")]),
+      },
+      mcpServer: { findMany: vi.fn(async () => [{ id: "s1" }]) },
+      thread: { findMany: sweep },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    const owner = { id: "s1", spaceId: "sp", userId: "u1", historyId: "100" };
+    const mailboxes = new Map([["me@agency.test", [owner]]]);
+    const asked: string[] = [];
+    const fetch = async (url: URL) => {
+      asked.push(`${url.pathname}?${url.searchParams}`);
+      return Response.json({
+        history: [{ messagesAdded: [{ message: { id: "r1", threadId: "t-2" } }] }],
+        historyId: "120",
+      });
+    };
+    const notice = {
+      message: {
+        data: Buffer.from(
+          JSON.stringify({ emailAddress: "me@agency.test", historyId: "120" }),
+        ).toString("base64url"),
+      },
+    };
+    const deps = { prisma, jobs, fetch, token: async () => "t1" };
+    expect(await receiveGmailPush(deps, mailboxes, notice)).toBe(1);
+    expect(asked).toEqual([
+      "/gmail/v1/users/me/history?startHistoryId=100&historyTypes=messageAdded",
+    ]);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "conv-2" }]);
+    expect(sweep).not.toHaveBeenCalled();
+    // The next notice reads from where this one ended.
+    expect(owner.historyId).toBe("120");
+  });
+
+  it("checks all of the recruiter's conversations when the changes cannot be read", async () => {
+    const threads = vi.fn(async (_query: unknown) => [
+      { id: "thread-1", activeRecruitingRole: null },
+    ]);
+    const prisma = {
+      externalEffect: { findMany: vi.fn(async () => []) },
+      mcpServer: { findMany: vi.fn(async () => []) },
+      thread: { findMany: threads },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    const owner = { id: "s1", spaceId: "sp", userId: "u1", historyId: "1" };
+    const mailboxes = new Map([["me@agency.test", [owner]]]);
+    // Gmail answers 404 when the start is older than the history it keeps.
+    const fetch = async () => new Response("{}", { status: 404 });
+    const notice = {
+      message: {
+        data: Buffer.from(
+          JSON.stringify({ emailAddress: "me@agency.test", historyId: "120" }),
+        ).toString("base64url"),
+      },
+    };
+    expect(
+      await receiveGmailPush({ prisma, jobs, fetch, token: async () => "t1" }, mailboxes, notice),
+    ).toBe(1);
+    expect(threads).toHaveBeenCalled();
+    expect(owner.historyId).toBe("120");
   });
 });

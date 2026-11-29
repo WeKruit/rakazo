@@ -10,7 +10,11 @@ const getRecruitingCorrespondence = vi.fn();
 const projectRecruitingInboxMessages = vi.fn(async (..._args: unknown[]) => undefined);
 /** The wakes a check-in starts: their text and the facts they carry. */
 const submitConversationWakeOnce = vi.fn(
-  async (_tx: unknown, _key: unknown, _input: { payload: Record<string, unknown> }) => ({
+  async (
+    _tx: unknown,
+    _key: unknown,
+    _input: { kind?: string; payload: Record<string, unknown> },
+  ) => ({
     sessionId: "session",
     inputId: "input",
     seq: 1,
@@ -30,12 +34,7 @@ vi.mock("./recruiting-reads.js", () => ({
   getRecruitingCorrespondence: (...args: unknown[]) => getRecruitingCorrespondence(...args),
 }));
 
-const {
-  RECRUITING_CHECKIN_NONCE_PREFIX,
-  RECRUITING_CHECKIN_RETRY_MS,
-  startRecruitingCheckin,
-  sweepRecruitingCheckins,
-} = await import("./recruiting-checkin.js");
+const { startRecruitingCheckin, sweepRecruitingCheckins } = await import("./recruiting-checkin.js");
 
 const now = Date.parse("2026-10-30T12:00:00Z");
 const target = {
@@ -220,17 +219,14 @@ const inbound = (id: string, sender: string, body: string, subject = "Re: Platfo
 });
 
 describe("startRecruitingCheckin", () => {
-  it("waits while the conversation is busy, never reads the CRM, and looks again shortly", async () => {
+  it("a reply that lands while the conversation is busy enters its session at once, as a follow-up", async () => {
     const deps = fixture({ busy: true, replies: [reply("a", "Interested!")] });
     await start(deps);
-    expect(readRecruitingRoleRepliesSince).not.toHaveBeenCalled();
-    expect(deps.runCreate).not.toHaveBeenCalled();
-    expect(deps.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "recruiting_checkin.start",
-        availableAt: new Date(now + RECRUITING_CHECKIN_RETRY_MS),
-      }),
-    );
+    expect(readRecruitingRoleRepliesSince).toHaveBeenCalled();
+    expect(woke()?.checkinReplyIds).toEqual(["a"]);
+    // Pi queues a follow-up into a live run and starts a run on an idle lane: nobody retries.
+    expect(submitConversationWakeOnce.mock.calls[0]?.[2].kind).toBe("followUp");
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
   });
 });
 

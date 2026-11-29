@@ -5,6 +5,7 @@ import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { CHECKIN_ACTIVE_WITHIN_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
+import { gmailSendersInThreads } from "./recruiting-checkin-mail.js";
 
 /**
  * Reply push: the mail service says a candidate answered, and that conversation's reply check-in
@@ -174,7 +175,13 @@ export async function syncInstantlyReplyWebhooks(input: {
 export const GMAIL_PUSH_PATH = "/api/v1/mail-push/gmail";
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-type GmailServer = { id: string; spaceId: string; userId: string };
+type GmailServer = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  /** The mailbox's history point the next notice's changes are read from (Gmail history.list). */
+  historyId?: string;
+};
 type GmailToken = (
   server: GmailServer & { endpoint: string | null; secretId: string | null; revision: number },
 ) => Promise<string | undefined>;
@@ -226,10 +233,17 @@ export async function watchGmailMailboxes(input: {
         getLogger().warn("mail_push.gmail.watch_refused", { status: watched.status });
         continue;
       }
+      const historyId = ((await watched.json().catch(() => ({}))) as { historyId?: unknown })
+        .historyId;
       const key = address.toLowerCase();
       mailboxes.set(key, [
         ...(mailboxes.get(key) ?? []),
-        { id: server.id, spaceId: server.spaceId, userId: server.userId },
+        {
+          id: server.id,
+          spaceId: server.spaceId,
+          userId: server.userId,
+          ...(typeof historyId === "string" ? { historyId } : {}),
+        },
       ]);
     } catch (error) {
       getLogger().warn("mail_push.gmail.watch_failed", { reason: String(error) });
@@ -238,27 +252,112 @@ export async function watchGmailMailboxes(input: {
   return mailboxes;
 }
 
-/** One Gmail notice: the recruiters who own that mailbox get their check-ins now. */
+/**
+ * The Gmail threads that received mail since `startHistoryId`, read with Gmail's history.list
+ * (the incremental sync its push guide prescribes); undefined when they cannot be read, as when
+ * Gmail no longer keeps that point (404).
+ * https://developers.google.com/workspace/gmail/api/guides/sync
+ */
+async function changedGmailThreads(
+  fetch: (url: URL, init: RequestInit) => Promise<Response>,
+  token: string,
+  startHistoryId: string,
+): Promise<Set<string> | undefined> {
+  const threads = new Set<string>();
+  let pageToken: string | undefined;
+  for (let page = 0; page < GMAIL_HISTORY_PAGES; page++) {
+    const url = new URL(`${GMAIL_API}/history`);
+    url.searchParams.set("startHistoryId", startHistoryId);
+    url.searchParams.set("historyTypes", "messageAdded");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) return undefined;
+    const body = (await response.json()) as {
+      history?: { messagesAdded?: { message?: { threadId?: unknown } }[] }[];
+      nextPageToken?: unknown;
+    };
+    for (const entry of body.history ?? [])
+      for (const added of entry.messagesAdded ?? [])
+        if (typeof added.message?.threadId === "string") threads.add(added.message.threadId);
+    if (typeof body.nextPageToken !== "string") return threads;
+    pageToken = body.nextPageToken;
+  }
+  return undefined;
+}
+const GMAIL_HISTORY_PAGES = 10;
+
+/**
+ * One Gmail notice. The threads that received mail since the mailbox's last history point are
+ * read, and only the conversations that emailed people in those threads get their check-ins. When
+ * the changes cannot be read, every conversation of the recruiters who own that mailbox does.
+ */
 export async function receiveGmailPush(
-  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
+  deps: {
+    prisma: PrismaClient;
+    jobs: Pick<JobPublisher, "enqueue">;
+    fetch?: (url: URL, init: RequestInit) => Promise<Response>;
+    token?: GmailToken;
+  },
   mailboxes: ReadonlyMap<string, readonly GmailServer[]>,
   payload: unknown,
 ): Promise<number> {
   const data = (payload as { message?: { data?: unknown } } | null)?.message?.data;
   if (typeof data !== "string") return 0;
-  let address: unknown;
+  let notice: { emailAddress?: unknown; historyId?: unknown };
   try {
-    address = (
-      JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as {
-        emailAddress?: unknown;
-      }
-    ).emailAddress;
+    notice = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as typeof notice;
   } catch {
     return 0;
   }
+  const address = notice.emailAddress;
   if (typeof address !== "string") return 0;
   const owners = mailboxes.get(address.toLowerCase()) ?? [];
   if (!owners.length) return 0;
+  const changed = new Map<string, Set<string>>();
+  const servers =
+    deps.fetch && deps.token
+      ? await deps.prisma.mcpServer.findMany({
+          where: { id: { in: owners.map((owner) => owner.id) }, enabled: true },
+          select: {
+            id: true,
+            spaceId: true,
+            userId: true,
+            endpoint: true,
+            secretId: true,
+            revision: true,
+          },
+        })
+      : [];
+  for (const owner of owners) {
+    const since = owner.historyId;
+    if (typeof notice.historyId === "number" || typeof notice.historyId === "string")
+      owner.historyId = String(notice.historyId);
+    const server = servers.find((row) => row.id === owner.id);
+    if (!since || !server || !deps.fetch || !deps.token) continue;
+    try {
+      const token = await deps.token(server);
+      const threads = token ? await changedGmailThreads(deps.fetch, token, since) : undefined;
+      if (threads) changed.set(owner.id, threads);
+    } catch (error) {
+      getLogger().warn("mail_push.gmail.history_unread", { reason: String(error) });
+    }
+  }
+  if (changed.size === owners.length) {
+    const conversations = await gmailSendersInThreads(
+      deps.prisma,
+      changed,
+      new Date(Date.now() - CHECKIN_ACTIVE_WITHIN_MS),
+      500,
+    );
+    for (const threadId of conversations)
+      await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
+    getLogger().info("mail_push.gmail", { conversations: conversations.length, incremental: true });
+    return conversations.length;
+  }
   const offered = await sweepRecruitingCheckins({
     prisma: deps.prisma,
     jobs: deps.jobs,
@@ -266,6 +365,6 @@ export async function receiveGmailPush(
     batchSize: 50,
     owners: owners.map(({ spaceId, userId }) => ({ spaceId, userId })),
   });
-  getLogger().info("mail_push.gmail", { conversations: offered });
+  getLogger().info("mail_push.gmail", { conversations: offered, incremental: false });
   return offered;
 }
