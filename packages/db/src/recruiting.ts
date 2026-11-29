@@ -1786,6 +1786,25 @@ function compareHumanMessages(
     : left.createdAt.getTime() - right.createdAt.getTime();
 }
 
+/**
+ * The message a decision on people or a round cites: the newest recruiter answer the run holds
+ * (a card's answer is the paused call's result), else the run's own message. The runtime's hint
+ * must be one of those; who wrote the cited message is recorded, never re-proved.
+ */
+async function citedRunSource(
+  tx: Tx,
+  actor: Actor,
+  run: { id: string; botId: string; threadId: string; sourceMessageId: string | null },
+  sourceMessageId: string | null,
+): Promise<{ source: RecruitingSourceRef; message: SourceMessage }> {
+  const { source: hint, answers } = await requireRunSource(tx, actor, run, sourceMessageId);
+  const latest = answers.reduce(
+    (current, answer) => (answer.seq > current.seq ? answer : current),
+    hint,
+  );
+  return { source: humanMessageSource(latest), message: latest };
+}
+
 /** A message as a source: where it is, never what it says. */
 function humanMessageSource(message: SourceMessage): RecruitingSourceRef {
   const text = (message.blocks as { kind: string }[]).findIndex((block) => block.kind === "text");
@@ -2044,7 +2063,7 @@ async function feedbackContextInTransaction(
   const intent = RecruitingHumanIntentSchema.parse(input.intent);
   const sourceRefs = RecruitingSourceRefSchema.array().parse(input.sourceRefs);
   const { run, thread } = authorized ?? (await lockLiveRecruitingRun(tx, actor, input.runId));
-  const cited = await runProvenance(tx, run, input.sourceMessageId);
+  const cited = await citedRunSource(tx, actor, run, input.sourceMessageId);
   if (!cited) throw new IsolationError();
   const { source, message } = cited;
   const workspace = thread.activeRecruitingRoleId
