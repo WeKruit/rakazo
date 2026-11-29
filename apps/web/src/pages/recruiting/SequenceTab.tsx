@@ -627,7 +627,23 @@ export function SequenceTab(
           <Trans>Could not read this sequence. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <SendQueue campaign={campaign} onAskChat={props.onSendChat ?? props.onAskChat} />
+      <SendQueue
+        campaign={campaign}
+        onAskChat={props.onSendChat ?? props.onAskChat}
+        onPause={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async () => {
+                await executeDraft({
+                  operation: "pause",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                });
+                setReload((value) => value + 1);
+              }
+            : undefined
+        }
+      />
       {!live && !nativeDrafts.data?.campaign && nativeDrafts.data?.savedEmail?.length ? (
         <section aria-label={t`Saved email`} className="space-y-4 rounded-xl border p-5">
           {nativeDrafts.data.savedEmail.map((step, index) => (
