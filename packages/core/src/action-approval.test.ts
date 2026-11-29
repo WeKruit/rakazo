@@ -16,7 +16,6 @@ import {
   isApprovalAskBlock,
   isSecretAskBlock,
   planActionGate,
-  recruiterAskedToOpenRole,
   resolveActionApproval,
   resolveActionApprovalDetail,
   toolReadsExternalText,
@@ -53,16 +52,6 @@ describe("internalMcpWriteEndpoint", () => {
     expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: "PM" })).toBe(true);
     expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: " " })).toBe(false);
     expect(toolRequiresExplicitApproval("delegate_work", undefined, { role_id: "r1" })).toBe(false);
-  });
-  // Gate fb8f2385, template-then-send: the recruiter typed 开岗位 under the open-role card and was
-  // shown the card again. Their typed answer opens it when the agent quotes it from their message.
-  it("takes a typed answer to the open-role card only when the quote is the recruiter's", () => {
-    const args = { new_role: "Staff Backend Engineer", recruiter_asked: "开 岗位" };
-    expect(recruiterAskedToOpenRole(args, "好，开\n岗位吧")).toBe(true);
-    expect(recruiterAskedToOpenRole(args, "先不用")).toBe(false);
-    expect(recruiterAskedToOpenRole(args, undefined)).toBe(false);
-    expect(recruiterAskedToOpenRole({ ...args, recruiter_asked: " " }, "开岗位")).toBe(false);
-    expect(recruiterAskedToOpenRole({ recruiter_asked: "开岗位" }, "开岗位")).toBe(false);
   });
   it("requires explicit confirmation only for sender creation and selection", () => {
     const route = { connectorId: "mcp", toolName: "native_instantly_ensure_sender" };

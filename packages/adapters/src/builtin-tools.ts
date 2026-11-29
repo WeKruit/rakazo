@@ -1245,12 +1245,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         new_role: {
           type: "string",
           description:
-            'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD or request names it, a short title from it in the language they wrote, such as "Agent Engineer (new grad)". The recruiter is shown a card asking whether to open it, unless they answered that card in words (recruiter_asked); the role opens only when they choose to open it, and the result says whether it opened.',
-        },
-        recruiter_asked: {
-          type: "string",
-          description:
-            "With new_role, when the recruiter's latest message answers the open-role card in their own words and says to open it: those words, copied exactly. The role then opens without another card. Leave it out otherwise.",
+            'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD or request names it, a short title from it in the language they wrote, such as "Agent Engineer (new grad)". The recruiter is shown a card asking whether to open it; the role opens only when they choose to open it, and the result says whether it opened.',
         },
         earlier_messages: {
           type: "integer",

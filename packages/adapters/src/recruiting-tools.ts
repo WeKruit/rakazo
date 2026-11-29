@@ -114,17 +114,6 @@ function repairSourceRef(
   };
 }
 
-/** The text of the person's own message (not an agent's), for checking a quote the agent gives from it. */
-export function recruiterTurnText(
-  message:
-    | { role: string; botId: string | null; blocks: readonly MessageBlock[] }
-    | null
-    | undefined,
-): string | undefined {
-  if (message?.role !== "user" || message.botId !== null) return undefined;
-  return message.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
-}
-
 /** The person's current message as a role citation, used when a criterion arrives uncited. */
 function currentMessageSourceRef(
   message:
