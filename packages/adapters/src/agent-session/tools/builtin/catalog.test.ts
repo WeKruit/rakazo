@@ -1,0 +1,283 @@
+import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
+import { describe, expect, it, vi } from "vitest";
+import { agentConnectionTools, builtinAgentTools } from "../../../builtin-tools.js";
+import { completionEmailTool } from "../../../completion-email.js";
+import { parametersFor } from "../../../pi-runtime.js";
+import { userProgressClientNonce } from "../../../user-progress.js";
+import { publishMessage } from "../../run-projection.js";
+import { selectBuiltinToolsForRun } from "../../session-tools.js";
+import type { ToolScope, ToolServices } from "../contract.js";
+import { buildToolSet } from "../factory.js";
+import { builtinCatalogs, builtinDefinitions } from "./catalog.js";
+import { orThrow } from "./define.js";
+import type { BuiltinOperation, BuiltinServices } from "./services.js";
+
+vi.mock("../../run-projection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../run-projection.js")>()),
+  publishMessage: vi.fn(async () => ({ id: "message" })),
+  notifyRun: vi.fn(async () => undefined),
+}));
+
+const scope: ToolScope = {
+  spaceId: "space",
+  userId: "user",
+  botId: "bot",
+  threadId: "thread",
+  sessionId: "session",
+  roleId: null,
+  hideVendors: true,
+};
+const invocation: AgentHarnessToolInvocation = {
+  invocationId: "inv-1",
+  operationId: "run-1",
+  turnId: "turn-1",
+  getMemo: async () => undefined,
+  setMemo: async () => undefined,
+};
+const context: Context = withAbortSignal(new AbortController().signal, BACKGROUND_CONTEXT);
+const toolServices = {
+  effects: { claim: vi.fn(), complete: vi.fn() },
+  confirmation: { parameter: {}, split: (args) => ({ args }), decide: vi.fn() },
+} satisfies ToolServices;
+
+function operation(overrides: Partial<BuiltinOperation> = {}): BuiltinOperation {
+  return {
+    run: {
+      id: "run-1",
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      threadId: "thread",
+      trigger: "user",
+      sourceMessageId: "message-1",
+      attemptId: "attempt-1",
+    },
+    bot: { id: "bot", name: "Kruit", spaceId: "space" },
+    thread: {
+      id: "thread",
+      groupId: null,
+      nextMessageSeq: 4,
+      historyCompactedUpToSeq: null,
+      historyCompactionGeneration: 0,
+    },
+    context: {
+      operationId: "run-1",
+      traceId: "run-1",
+      spaceId: "space",
+      userId: "user",
+      signal: new AbortController().signal,
+    },
+    secrets: { values: ["sk-secret"], register: () => undefined },
+    agentEnvironment: {},
+    visible: (text) => text,
+    computer: {
+      storedId: "computer",
+      mode: "dedicated",
+      get: async () => {
+        throw new Error("no computer");
+      },
+      ready: undefined,
+      markDirty: () => undefined,
+      flush: async () => undefined,
+      heldForTakeover: false,
+      networkLocked: () => false,
+      applyNetwork: async () => undefined,
+      visual: { streak: { count: 0 } },
+    },
+    channelId: undefined,
+    historySearchBeforeSeq: 4,
+    tools: [],
+    delegation: { given: new Set(), overruled: new Set() },
+    ...overrides,
+  };
+}
+
+function builtinServices(deps: Record<string, unknown> = {}, env = operation()): BuiltinServices {
+  return {
+    deps: deps as unknown as BuiltinServices["deps"],
+    web: {} as BuiltinServices["web"],
+    browser: {} as BuiltinServices["browser"],
+    operation: async () => env,
+  };
+}
+
+/** The builtin names a session offers today, other than the recruiting tools (workstream B). */
+const offeredToday = [...builtinAgentTools, completionEmailTool, ...agentConnectionTools]
+  .map((tool) => tool.name)
+  .filter((name) => !name.startsWith("recruiting_"));
+
+describe("builtin and coordination catalogs", () => {
+  it("define every builtin tool once, with the schema and words the model is offered today", () => {
+    const definitions = builtinDefinitions(builtinServices());
+    expect(definitions.map((definition) => definition.name).sort()).toEqual(
+      [...offeredToday].sort(),
+    );
+    for (const source of [...builtinAgentTools, completionEmailTool, ...agentConnectionTools]) {
+      const definition = definitions.find((candidate) => candidate.name === source.name);
+      if (!definition) continue;
+      expect(definition.description).toBe(source.description);
+      expect(definition.parameters).toEqual(parametersFor(source));
+    }
+    // A stored name is unique, so the factory takes the whole set.
+    expect(() => buildToolSet(definitions, { services: toolServices })).not.toThrow();
+  });
+
+  it.each([
+    ["an owner's bot", {}],
+    [
+      "a recruiting agent",
+      { allowedBuiltinTools: ["memory", "ask_user", "delegate_work", "wait_for_work"] },
+    ],
+    ["a background run", { trigger: "routine" }],
+    ["a chat-channel run", { messagingChannelRun: true }],
+    ["a voice call on a screen", { voiceCall: true, graphicalToolsAllowed: true }],
+  ])("load exactly the builtin names %s is offered", async (_case, options) => {
+    const offered = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: true,
+      cloudAgentEnabled: true,
+      messagingChannelRun: false,
+      ticketBoardEnabled: true,
+      historyRetrievalEnabled: true,
+      ...options,
+    }).map((tool) => tool.name);
+    const loaded = (
+      await Promise.all(
+        builtinCatalogs(builtinServices(), async () => offered).map((catalog) =>
+          catalog.load(scope),
+        ),
+      )
+    ).flat();
+    expect(loaded.map((definition) => definition.name).sort()).toEqual(
+      offered.filter((name) => !name.startsWith("recruiting_")).sort(),
+    );
+  });
+});
+
+describe("argument repairs", () => {
+  it("move from session-tools.ts with their tools", () => {
+    const definitions = builtinDefinitions(builtinServices());
+    const repair = (name: string, raw: Record<string, unknown>) =>
+      definitions.find((definition) => definition.name === name)!.prepareArguments!(raw);
+    expect(repair("update_bot", { notify_on_finish: false, stray: 1 })).toEqual({
+      notifyOnFinish: false,
+    });
+    expect(repair("archive_bot", { confirmName: "Scout", botId: "b1" })).toEqual({
+      confirm_name: "Scout",
+      bot_id: "b1",
+    });
+    // A tool without its own repair keeps its arguments unless its schema forbids extras, as today.
+    expect(repair("web_search", { query: "rust" })).toEqual({ query: "rust" });
+  });
+});
+
+describe("a builtin's failure", () => {
+  it("is thrown with its facts, never returned as an error result", () => {
+    expect(() => orThrow({ error: "file not found" })).toThrow("file not found");
+    expect(() => orThrow({ error: "file is too large", path: "a.txt" })).toThrow(
+      JSON.stringify({ error: "file is too large", path: "a.txt" }),
+    );
+    expect(orThrow({ ok: true })).toEqual({ ok: true });
+  });
+});
+
+describe("ask_user", () => {
+  it("writes its card on the run and pauses on the placeholder the card answer replaces", async () => {
+    const pauseRunForInput = vi.fn(async () => true);
+    const services = builtinServices({
+      events: { pauseRunForInput },
+      prisma: {},
+    });
+    const set = buildToolSet(builtinDefinitions(services), { services: toolServices });
+    const tool = set.tools.find((candidate) => candidate.name === "ask_user")!;
+    const args = tool.prepareArguments!({ question: "Which city?", options: ["Austin", "Remote"] });
+    const result = await tool.execute("call", args, () => undefined, scope, invocation, context);
+    expect(result).toMatchObject({
+      content: [{ type: "text", text: "Waiting for the user's answer." }],
+      terminate: true,
+    });
+    expect(pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "run-1",
+        attemptId: "attempt-1",
+        blocks: [
+          expect.objectContaining({
+            kind: "ask",
+            text: "Which city?",
+            actions: [
+              { id: "choice-1", label: "Austin" },
+              { id: "choice-2", label: "Remote" },
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("fails without a card when it has no options", async () => {
+    const pauseRunForInput = vi.fn(async () => true);
+    const set = buildToolSet(
+      builtinDefinitions(builtinServices({ events: { pauseRunForInput } })),
+      {
+        services: toolServices,
+      },
+    );
+    const tool = set.tools.find((candidate) => candidate.name === "ask_user")!;
+    await expect(
+      tool.execute(
+        "call",
+        { question: "Which city?" },
+        () => undefined,
+        scope,
+        invocation,
+        context,
+      ),
+    ).rejects.toThrow("two to four unique, non-empty options");
+    expect(pauseRunForInput).not.toHaveBeenCalled();
+  });
+});
+
+describe("message_user", () => {
+  it("posts each progress note of a run as its own numbered message", async () => {
+    const services = builtinServices({
+      prisma: {
+        message: {
+          findMany: async () => [
+            { clientNonce: null },
+            { clientNonce: userProgressClientNonce("run-1", 0) },
+          ],
+        },
+      },
+    });
+    const definition = builtinDefinitions(services).find(
+      (candidate) => candidate.name === "message_user",
+    )!;
+    expect(definition.family).toBe("coordination");
+    if (definition.effect === "send") throw new Error("message_user is not a send");
+    const call = {
+      scope,
+      invocationId: "inv-1",
+      operationId: "run-1",
+      signal: new AbortController().signal,
+      progress: () => undefined,
+      memo: invocation,
+      services: toolServices,
+    };
+    await expect(definition.run({ message: "Searching now." }, call)).resolves.toEqual({
+      ok: true,
+    });
+    expect(publishMessage).toHaveBeenCalledWith(
+      services.deps,
+      expect.objectContaining({ id: "run-1" }),
+      "bot",
+      [{ kind: "text", text: "Searching now." }],
+      true,
+      // The note after one already posted is the run's second (index 1).
+      expect.stringMatching(/^user-progress:run-1:1:/),
+    );
+    await expect(definition.run({ message: " " }, call)).rejects.toThrow("message is required");
+  });
+});
