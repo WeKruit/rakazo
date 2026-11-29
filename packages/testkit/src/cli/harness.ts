@@ -21,7 +21,7 @@ const runtimeArg = process.argv.find((arg) => arg.startsWith("--runtime="));
 const sandboxProvider = sandboxArg?.slice("--sandbox=".length) ?? "fake";
 const e2eSpec = specArg?.slice("--spec=".length);
 const e2eGrep = grepArg?.slice("--grep=".length);
-const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "scripted";
+const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "pi";
 
 if (Number(integration) + Number(e2e) + Number(serveMode) !== 1) {
   throw new Error("Pass exactly one of --integration, --e2e or --serve");
@@ -119,6 +119,7 @@ async function main() {
         "packages/testkit/src/journeys.postgres.test.ts",
         "packages/testkit/src/authorization.postgres.test.ts",
         "packages/testkit/src/attachments.postgres.test.ts",
+        "packages/testkit/src/runs-list.postgres.test.ts",
         "packages/testkit/src/voice.postgres.test.ts",
         "packages/testkit/src/search.postgres.test.ts",
         "packages/testkit/src/connections.postgres.test.ts",

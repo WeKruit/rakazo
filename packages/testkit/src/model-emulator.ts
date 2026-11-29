@@ -209,6 +209,15 @@ export async function startModelEmulator(options: {
   return {
     baseUrl,
     model,
+    /** The `models/connect` input that points an account at this emulator. */
+    connection: {
+      provider: model.provider,
+      modelId,
+      baseUrl,
+      apiKey: options.apiKey ?? "local",
+      contextWindow: 160_000,
+      maxTokens: 4096,
+    },
     requests,
     compactions,
     intros,
