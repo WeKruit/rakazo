@@ -1718,20 +1718,21 @@ it("keeps the role list through a thread resync and drops a response for a previ
   // The reconnect resumes from the cursor and replays a change it missed; that change, not the
   // reconnect itself, reads the workbench again.
   const subscribe = vi.mocked(rpc.threads.subscribe);
-  subscribe.mockImplementationOnce(async () =>
-    (async function* () {
-      yield {
-        id: "missed",
-        type: "recruiting.changed",
-        threadId: view.group.threadId,
-        botId: "bot-1",
-        spaceId: "space-1",
-        seq: 50,
-        payload: {},
-        createdAt: "2026-01-01T00:00:00Z",
-      };
-      await new Promise(() => {});
-    })() as never,
+  subscribe.mockImplementationOnce(
+    async () =>
+      (async function* () {
+        yield {
+          id: "missed",
+          type: "recruiting.changed",
+          threadId: view.group.threadId,
+          botId: "bot-1",
+          spaceId: "space-1",
+          seq: 50,
+          payload: {},
+          createdAt: "2026-01-01T00:00:00Z",
+        };
+        await new Promise(() => {});
+      })() as never,
   );
   await act(async () => {
     for (const drop of shellApi.dropStreams) drop(new Error("Stream closed"));
@@ -4809,6 +4810,9 @@ it("keeps native working states without counting waiting-input time as execution
     messageId: "pending-main",
     answer: "remote",
   });
+  // The answer's own events resume the run; reading the conversation again shows the same state.
+  await view.navigate("/app/bot-1");
+  await view.navigate("/app/g/group-1");
   expect(progress()?.textContent).toContain("Thinking…");
   expect(progress()?.textContent).not.toContain("16m 0.0s");
 });

@@ -56,6 +56,26 @@ const visible = (thread: LiveThread) =>
   thread.messages.map((message) => [message.id, message.role, message.blocks]);
 
 describe("shared thread reducer", () => {
+  it("shows the cards a run's end closed with the state the server sent", () => {
+    const open = { kind: "ask", text: "Remote?", status: "pending" };
+    const start = {
+      ...base,
+      messages: [
+        { id: "card", role: "bot", runId: "run", blocks: [open] },
+        { id: "other", role: "bot", runId: "other", blocks: [open] },
+      ],
+    } as unknown as LiveThread;
+    const ended = reduceThreadEvent(
+      start,
+      event(11, "run.completed", {
+        closedCards: [{ messageId: "card", blocks: [{ ...open, status: "expired" }] }],
+      }),
+    );
+    expect(
+      ended.messages.map((message) => (message.blocks[0] as { status?: string }).status),
+    ).toEqual(["expired", "pending"]);
+  });
+
   it.each([undefined, "group"])(
     "projects background promotion without resetting time, steps or sibling turns (%s)",
     (groupId) => {

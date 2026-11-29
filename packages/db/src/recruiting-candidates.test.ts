@@ -5932,9 +5932,15 @@ describe("calibration round view", () => {
           candidateKeys: ["a", "b", "c"],
           createdAt: new Date(1),
           approvedAt: null,
+          effectId: "recording-call",
         })),
       },
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
+      externalEffect: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === "recording-call" ? { runId: "round-run" } : null,
+        ),
+      },
     });
     Object.assign(f.tx.recruitingCandidate, {
       findMany: vi.fn(async () => [
@@ -5950,5 +5956,7 @@ describe("calibration round view", () => {
       "pass",
       undefined,
     ]);
+    // The card that takes this round's votes is the one of the run whose call recorded it.
+    expect(view.runId).toBe("round-run");
   });
 });
