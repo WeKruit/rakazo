@@ -509,7 +509,6 @@ import { nextRoleContactBatch } from "./role-contact-batch.js";
 import { roleLinkBlocks } from "./role-links.js";
 import { ROLE_START_NONCE } from "./role-start.js";
 import { lazyRunComputer } from "./run-computer.js";
-import { createRunContextWatch, readRunContextSnapshot } from "./run-context-notice.js";
 import {
   commitConsumedRunSecret,
   normalizeSecretAskPurpose,
@@ -710,34 +709,6 @@ async function savedRoleCandidateKeys(
     const byName = namedCandidateKey(key, named);
     return byName !== key ? byName : nearCandidateKey(key, named);
   });
-}
-
-/**
- * A note computed beside the turn that must never hold it up: taken into the opening context
- * when already back, else handed to the run's next model step with its other context notices.
- */
-export function lateNote(pending: Promise<string | undefined>) {
-  let ready: string | undefined;
-  let delivered = false;
-  void pending.then(
-    (note) => {
-      ready = note;
-    },
-    () => undefined,
-  );
-  const take = () => {
-    if (delivered || !ready) return undefined;
-    delivered = true;
-    return ready;
-  };
-  return {
-    takeReady: take,
-    async withNotice(notice: Promise<string | undefined> | undefined) {
-      const context = await notice;
-      const note = take();
-      return [context, note].filter(Boolean).join("\n\n") || undefined;
-    },
-  };
 }
 
 /** People listed back from one search saved as it returned; the rest are in Results. */
@@ -1916,15 +1887,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 thread.groupId,
               ),
         );
-        // What the frozen prompt was built from, read beside the setup loads; later turn
-        // boundaries compare against it and name changes in one notice.
-        const contextWatch = messagingChannelRun
-          ? undefined
-          : createRunContextWatch(
-              () => readRunContextSnapshot(deps.prisma, run),
-              readRunContextSnapshot(deps.prisma, run).catch(() => undefined),
-              (text) => redactSecrets(text, runSecrets),
-            );
         // The run-start recruiting context needs only memory, so it overlaps tool discovery
         // and the other setup reads instead of starting after them. Joined after the model key.
         const recruitingContextStartedAt = performance.now();
@@ -3043,7 +3005,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           ): Promise<Record<string, unknown>> => {
             const owner = { spaceId: run.spaceId, userId: run.userId, botId: bot.id };
             if (isSkillFilePath(filePath)) {
-              contextWatch?.acknowledge("skills");
               const parsed = parseSkillMd(text);
               if ("error" in parsed) return { skill: { error: parsed.error } };
               const existing = findSkillByName(
@@ -7434,7 +7395,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 },
                 args,
                 context,
-                (target) => contextWatch?.acknowledge("memory", `${target.scope}: ${target.path}`),
               ),
             );
           }

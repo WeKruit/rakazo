@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { lastingPreferenceNote, loadAgentMemoryContext } from "./memory-context.js";
+import { loadAgentMemoryContext } from "./memory-context.js";
 
 const context: AdapterContext = {
   operationId: "run-1",
@@ -198,37 +198,3 @@ function snapshot(documents: MemorySnapshot["documents"]): MemorySnapshot {
 function storeWith(read: MemoryStore["read"]): MemoryStore {
   return { read } as MemoryStore;
 }
-
-describe("lastingPreferenceNote", () => {
-  const judge = (p: number | undefined) => ({
-    yes: vi.fn(async (_instructions: string, _state: Record<string, unknown>) => p),
-  });
-
-  it("nudges only when the judge reads a lasting preference", async () => {
-    const sure = judge(0.9);
-    expect(await lastingPreferenceNote(sure, "Never email candidates on weekends")).toContain(
-      "exact words",
-    );
-    expect(sure.yes.mock.calls[0]?.[1]).toEqual({ message: "Never email candidates on weekends" });
-    expect(await lastingPreferenceNote(judge(0.2), "find 20 more")).toBeUndefined();
-    expect(await lastingPreferenceNote(judge(undefined), "find 20 more")).toBeUndefined();
-    expect(await lastingPreferenceNote(undefined, "Never email on weekends")).toBeUndefined();
-    expect(await lastingPreferenceNote(sure, "  ")).toBeUndefined();
-  });
-
-  // Staging eval 11-11: a pasted Chinese JD was saved as a cross-role preference and no role opened.
-  it("keeps a new role's JD out of memory", async () => {
-    const sure = judge(0.9);
-    const note = await lastingPreferenceNote(sure, "新岗位：华东区销售总监，必须会说普通话和英语");
-    expect(sure.yes.mock.calls[0]?.[0]).toContain("a new role's job description");
-    expect(note).toContain("a new role's job description opens the role; neither is a preference");
-  });
-
-  // Staging eval 11-11 (language-switch): "talk to me in English from now on. Make it shorter"
-  // was saved and acknowledged, and the template was never shortened.
-  it("asks for the requested change in the same reply as the save", async () => {
-    const note = await lastingPreferenceNote(judge(0.9), "Talk to me in English. Make it shorter.");
-    expect(note).toContain("in the same reply, do what they asked");
-    expect(note).toContain("the save is never the whole answer");
-  });
-});

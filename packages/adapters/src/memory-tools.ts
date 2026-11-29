@@ -221,14 +221,13 @@ type Document = { path: string; content: string; revision: number };
 /**
  * Run one memory command against the store. Every read and write is addressed by this run's bot,
  * user (from the context) and group, so another bot's or conversation's documents are never
- * reached. `onSaved` is told each saved document, so the run counts the write as its own.
+ * reached.
  */
 export async function runMemoryCommand(
   memory: Pick<MemoryStore, "read" | "commit">,
   scope: MemoryCallScope,
   args: Record<string, unknown>,
   context: AdapterContext,
-  onSaved?: (target: MemoryTarget) => void,
 ): Promise<Record<string, unknown>> {
   const address = (target: MemoryDocumentScope) =>
     target === "bot"
@@ -268,7 +267,6 @@ export async function runMemoryCommand(
       },
       context,
     );
-    onSaved?.(target);
     return saved;
   };
   const conflict = async (error: unknown, target: MemoryTarget) => {
