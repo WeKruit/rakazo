@@ -58,7 +58,11 @@ export async function ensureConversationSession(
   return { id, created: count === 1 };
 }
 
-/** Take the session when its lease has lapsed (or is already ours), with a new fence. */
+/**
+ * Take the session when its lease has lapsed, with a new fence. A held lease is never granted
+ * again, not even to the same owner: each owner name is one drive (staging d977e9ce: two drives in
+ * one worker shared its pid as owner, and the second took over a live generation).
+ */
 export async function acquireSessionLease(
   db: Sql,
   sessionId: string,
@@ -70,7 +74,7 @@ export async function acquireSessionLease(
     UPDATE conversation_sessions
     SET "leaseOwner" = ${workerId}, "leaseFence" = "leaseFence" + 1, "leaseExpiresAt" = ${expiresAt}
     WHERE id = ${sessionId}
-      AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= ${now} OR "leaseOwner" = ${workerId})
+      AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= ${now})
     RETURNING "threadId", "botId", "leaseFence"`;
   const row = rows[0];
   if (!row) return null;

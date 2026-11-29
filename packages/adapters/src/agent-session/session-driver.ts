@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession, value } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
@@ -198,7 +199,12 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     return runSessionHost(
       {
         async acquireLease() {
-          lease = await acquireSessionLease(deps.prisma, sessionId, deps.workerId);
+          // One owner per drive, so a second drive in this worker waits like a peer worker's.
+          lease = await acquireSessionLease(
+            deps.prisma,
+            sessionId,
+            `${deps.workerId}:${randomUUID()}`,
+          );
           const held = lease;
           if (!held) return null;
           return {
