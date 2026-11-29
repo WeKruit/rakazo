@@ -321,11 +321,6 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON scratchpad_items;
 CREATE POLICY rakazo_actor_isolation ON scratchpad_items FOR ALL
 USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM bots p WHERE p.id=scratchpad_items."botId"));
-ALTER TABLE space_memory_configs ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON space_memory_configs;
-CREATE POLICY rakazo_actor_isolation ON space_memory_configs FOR ALL
-USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
 ALTER TABLE space_model_preferences ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON space_model_preferences;
 CREATE POLICY rakazo_actor_isolation ON space_model_preferences FOR ALL

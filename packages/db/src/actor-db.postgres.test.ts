@@ -87,13 +87,17 @@ suite("first-batch RLS with a real restricted role", () => {
     );
     await sql.query(indexMigration.slice(indexMigration.indexOf("DO $rls$")));
     // The remaining user tables: their migration alone reinstalls every policy the rollout made.
-    const userTablesMigration = await readFile(
-      new URL(
-        "../prisma/migrations/20261129180000_actor_rls_user_tables/migration.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
+    // A table a later migration drops (20261129230000 drops space_memory_configs) is left out.
+    const userTablesMigration = (
+      await readFile(
+        new URL(
+          "../prisma/migrations/20261129180000_actor_rls_user_tables/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      )
+    )
+      .replace(/ALTER TABLE space_memory_configs ENABLE[\s\S]*?(?=\n\s*ALTER TABLE )/, "");
     for (const [, table] of userTablesMigration.matchAll(/ALTER TABLE (\w+) ENABLE/g)) {
       await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
       await sql.query(`DROP POLICY IF EXISTS rakazo_actor_share ON "${table}"`);
@@ -464,9 +468,6 @@ suite("first-batch RLS with a real restricted role", () => {
         });
         await db.usageRecord.create({
           data: { id, ...owner, provider: "synthetic", model: "synthetic" },
-        });
-        await db.spaceMemoryConfig.create({
-          data: { id, ...owner, provider: "synthetic", settings: {}, secretId: id },
         });
         await db.mcpOAuthSession.create({
           data: {
