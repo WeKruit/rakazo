@@ -263,7 +263,7 @@ describe("routine.wakeup precondition", () => {
       spend: { capUsd: 200, ledgerUsd: 200 },
     });
     const { deps, wakeRoutine, append } = fakeDeps(prisma);
-    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledWith(
