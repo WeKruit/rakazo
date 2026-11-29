@@ -237,10 +237,6 @@ msgstr "{name}: завершено"
 msgid "{name} stopped"
 msgstr "{name}: остановлено"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "{peopleAdded, plural, one {# person added} other {# people added}}"
-msgstr "{peopleAdded, plural, one {Добавлен # человек} few {Добавлено # человека} many {Добавлено # человек} other {Добавлено # человека}}"
-
 #. placeholder {0}: waiting.length
 #: src/pages/shell/KruitDock.tsx
 msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
@@ -602,15 +598,6 @@ msgstr ""
 msgid "Ask the assistant to draft this sequence or rewrite the email you have open."
 msgstr ""
 
-#. placeholder {0}: workspace.role.title
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr ""
-
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr ""
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Ask the server owner to configure this provider."
 msgstr "Попросите владельца сервера настроить этого провайдера."
@@ -826,10 +813,6 @@ msgstr ""
 msgid "Calendar days"
 msgstr ""
 
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Calibration round"
-msgstr ""
-
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -840,6 +823,7 @@ msgstr "Не удаётся связаться с сервером."
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/NotesTab.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Cancel"
@@ -1556,6 +1540,10 @@ msgstr ""
 msgid "Could not send"
 msgstr "Не удалось отправить"
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not send now. Try again."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
 msgstr "Не удалось отправить электронное письмо для сброса"
@@ -2151,6 +2139,10 @@ msgid "Fast"
 msgstr ""
 
 #: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback on these people:"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
 msgid "Feedback sent"
 msgstr ""
 
@@ -2474,10 +2466,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Interested"
-msgstr ""
-
-#: src/pages/WorkMetricsSettingsPanel.tsx
-msgid "Interjection picked up p50 · p95"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2958,6 +2946,7 @@ msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs approval"
 msgstr "Нужно подтверждение"
 
@@ -2983,6 +2972,7 @@ msgid "Needs your attention"
 msgstr "Требует вашего внимания"
 
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs your response"
 msgstr "Нужен ваш ответ"
 
@@ -3614,6 +3604,10 @@ msgstr "Приостановлено"
 msgid "People"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "People to review"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "People, deduplicated by saved identity."
 msgstr ""
@@ -3738,6 +3732,15 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Rank"
+msgstr ""
+
+#. placeholder {0}: workspace.role.title
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr ""
+
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
 msgstr ""
 
 #: src/pages/ShellMessage.tsx
@@ -4209,6 +4212,11 @@ msgstr "Проверьте настройки поставщика и повто
 msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr ""
 
+#. placeholder {0}: round.candidates.length
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Review these {0} people first"
+msgstr ""
+
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
 msgstr ""
@@ -4261,22 +4269,6 @@ msgstr ""
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Roles"
-msgstr ""
-
-#. placeholder {0}: round.round
-#. placeholder {1}: round.candidates.length
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} · Review these {1} first"
-msgstr ""
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} feedback:"
-msgstr ""
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} looks good. Start finding more people."
 msgstr ""
 
 #: src/pages/shell/ShellPanelContent.tsx
@@ -4636,7 +4628,7 @@ msgid "Send reset link"
 msgstr "Отправить ссылку для сброса"
 
 #: src/pages/recruiting/SendQueue.tsx
-msgid "Send the queued emails now."
+msgid "Send these emails now?"
 msgstr ""
 
 #: src/pages/recruiting/SequenceOverview.tsx
@@ -5118,6 +5110,10 @@ msgstr ""
 msgid "Subject unavailable."
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Subject:"
+msgstr ""
+
 #. placeholder {0}: draft.email.subject
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Subject: {0}"
@@ -5227,6 +5223,10 @@ msgstr "Проверка…"
 msgid "The API did not come back. Refresh this page."
 msgstr "API не вернулся. Обновите эту страницу."
 
+#: src/components/MailReplyAskContent.tsx
+msgid "The candidate asked what you haven't told me. Answer it in the reply:"
+msgstr ""
+
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
 msgid "The computer could not start. Reset it to continue."
@@ -5265,8 +5265,16 @@ msgstr "Адрес отправителя изменился. Подготовь
 msgid "The workspace changed. Open the role again."
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "These people look good. Find more."
+msgstr ""
+
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "These totals cover all time."
+msgstr ""
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "They go out now instead of at the scheduled time."
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
@@ -5380,6 +5388,7 @@ msgstr ""
 msgid "To do"
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
 msgstr "К:"

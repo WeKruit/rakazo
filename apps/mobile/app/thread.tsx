@@ -18,8 +18,6 @@ import {
 } from "@rakazo/contracts";
 import type { SlashActionId, ThreadItem, WorkTracker } from "@rakazo/core";
 import {
-  abortableDelay,
-  answerableAskMessageIds,
   appendNewerThreadPage,
   askFormContent,
   askFormDefaults,
@@ -28,7 +26,6 @@ import {
   buildComposerMentionOptions,
   cloudAgentHttpsUrl,
   EMPTY_WORK_TRACKER,
-  eventNeedsSnapshotRead,
   formatFileSize,
   formatMessageTime,
   forwardProbeAfterPage,
@@ -37,17 +34,20 @@ import {
   isPeerReceiptBlocks,
   isRunTerminalEvent,
   isSecretAskBlock,
+  isThreadSnapshotEvent,
   leaveThreadWindow,
+  openAskMessageIds,
   openThreadWindow,
   plainTextFromMarkdown,
   projectMessageReactions,
   reconcileThreadScrollState,
-  reopenedAskMessageIds,
   replyAttachment,
   resolveComposerSendPlan,
   resolvePersonaColorDef,
   retryMessageText,
   runRecoveryAction,
+  runThreadSubscription,
+  screenIsChinese,
   selectedAskActionLabel,
   specialistWorkLabel,
   threadTailPhase,
@@ -57,7 +57,6 @@ import {
   userVisibleMessages,
   withLiveStreamingProgress,
   workStageKind,
-  screenIsChinese,
 } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -160,7 +159,7 @@ import {
   selectableMobileMessageText,
   selectedSpaceId,
   selectSpace,
-  subscribeThread,
+  threadEventStream,
 } from "../lib/api";
 import { mobileTokens } from "../lib/appearance";
 import type { MobileArtifactTarget } from "../lib/artifact-open";
@@ -203,7 +202,6 @@ import {
 } from "../lib/notification-open";
 import type { PickedAttachment, PickSkip } from "../lib/pick-attachments";
 import { pickDocuments, pickFromLibrary, takePhoto } from "../lib/pick-attachments";
-import { threadRefreshDelayMs } from "../lib/refresh";
 import {
   getCachedResponseStreamingEnabled,
   subscribeResponseStreaming,
@@ -525,8 +523,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const historyEpoch = useRef(0);
   const jumpGeneration = useRef(0);
   const refreshGeneration = useRef(0);
-  const liveSubscribed = useRef(false);
-  const liveSubscriptionGeneration = useRef(0);
   const pinnedAroundRef = useRef<{
     botId?: string;
     groupId?: string;
@@ -1463,100 +1459,71 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     // Invalidate pending history loads while retaining pages already loaded for this chat.
     historyEpoch.current += 1;
     const abort = new AbortController();
-    const subscriptionGeneration = ++liveSubscriptionGeneration.current;
     const sessionGeneration = currentSessionGeneration();
-    liveSubscribed.current = false;
+    const target = groupId ? { groupId } : { botId: botId! };
+    const head = (snapshot: MobileSnapshot | null | undefined) =>
+      snapshot ? { threadId: snapshot.threadId, cursor: snapshot.cursor ?? -1 } : null;
     showSavedThread(abort.signal);
-    void (async () => {
-      // Pending search jumps load the around-page separately; avoid replacing it with latest.
-      const next = messageId
-        ? await rpc<MobileSnapshot>("threads/get", groupId ? { groupId } : { botId: botId! }).catch(
-            (err: unknown) => {
-              setError(errorText(err));
-              return null;
-            },
-          )
-        : await refresh().catch((err: unknown) => {
+    const loadInitial = async () =>
+      head(
+        // Pending search jumps load the around-page separately; avoid replacing it with latest.
+        await (messageId ? rpc<MobileSnapshot>("threads/get", target) : refresh()).catch(
+          (err: unknown) => {
             setError(errorText(err));
             return null;
-          });
-      if (abort.signal.aborted || readOnly) return;
-      let cursor = next?.cursor ?? -1;
-      let retryMs = 250;
-      // Set when an event since the last read was not folded into the snapshot.
-      let unfolded = false;
-      while (!abort.signal.aborted && sessionGeneration === currentSessionGeneration()) {
-        try {
-          liveSubscribed.current = true;
-          await subscribeThread(
-            groupId ? { groupId } : { botId: botId! },
-            cursor,
-            (event) => {
-              if (sessionGeneration !== currentSessionGeneration()) return;
-              cursor = Math.max(cursor, event.seq ?? -1);
-              retryMs = 250;
-              if (
-                event.type === "thread.progress" ||
-                event.type === "agent.tool.called" ||
-                event.type === "agent.tool.completed" ||
-                event.type === "thread.message.created" ||
-                event.type === "thread.message.updated" ||
-                event.type === "thread.message.deleted" ||
-                event.type === "thread.message.reaction" ||
-                event.type === "thread.subagent" ||
-                event.type === "thread.cloud_agent" ||
-                event.type === "thread.cleared" ||
-                event.type === "run.waiting_input" ||
-                event.type === "run.requeued" ||
-                event.type === "run.started" ||
-                event.type === "computer.takeover.requested" ||
-                isRunTerminalEvent(event)
-              ) {
-                if (event.type === "thread.cleared") {
-                  expandedHistoryThread.current = null;
-                  pinnedAroundRef.current = null;
-                  jumpScrollTarget.current = null;
-                  jumpAnchor.current.release();
-                  historyEpoch.current += 1;
-                }
-                commitSnap(applyMobileThreadEvent(snapRef.current, event));
-              }
-              if (event.type === "bot.updated") {
-                void refreshMentionBots();
-              }
-              if (event.type === "thread.message.created" && event.payload?.role === "bot") {
-                readVisibleTarget.current = null;
-                markReadIfVisible();
-              }
-              if (eventNeedsSnapshotRead(event)) unfolded = true;
-              if (isRunTerminalEvent(event)) {
-                void refreshMentionBots();
-                // The event log already holds the finished turn unless something was not folded.
-                if (unfolded && !jumpScrollTarget.current && !expandedHistoryThread.current) {
-                  unfolded = false;
-                  void refresh().catch(() => undefined);
-                }
-              }
-            },
-            abort.signal,
-          );
-        } catch {
-          // A full refresh reconciles visible state; the event cursor still resumes without gaps.
-        } finally {
-          if (liveSubscriptionGeneration.current === subscriptionGeneration) {
-            liveSubscribed.current = false;
-          }
+          },
+        ),
+      );
+    if (readOnly) {
+      void loadInitial();
+      return () => abort.abort();
+    }
+    // The open stream, so returning to the app resumes it from its cursor at once instead of
+    // waiting out a socket the background left half-open.
+    let stream: AbortController | undefined;
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") stream?.abort();
+    });
+    // The same subscription as web: one read, then events after its cursor; a reconnect resumes
+    // from the cursor (SSE Last-Event-ID) and reads again only for an event it cannot fold.
+    void runThreadSubscription({
+      signal: abort.signal,
+      loadInitial,
+      loadHead: () => rpc<MobileSnapshot>("threads/head", target).then(head),
+      refresh: () => refresh(),
+      currentSnapshot: () =>
+        sessionGeneration === currentSessionGeneration() ? head(snapRef.current) : null,
+      subscribe: async (cursor) => {
+        const current = new AbortController();
+        abort.signal.addEventListener("abort", () => current.abort(), { once: true });
+        stream = current;
+        return threadEventStream(target, cursor, current.signal);
+      },
+      applyEvent: (event) => {
+        if (!isThreadSnapshotEvent(event)) return;
+        if (event.type === "thread.cleared") {
+          expandedHistoryThread.current = null;
+          pinnedAroundRef.current = null;
+          jumpScrollTarget.current = null;
+          jumpAnchor.current.release();
+          historyEpoch.current += 1;
         }
-        if (abort.signal.aborted) break;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
-          await refresh().catch(() => undefined);
-          unfolded = false;
+        commitSnap(applyMobileThreadEvent(snapRef.current, event));
+      },
+      onEvent: (event, _initial, sync) => {
+        if (sessionGeneration !== currentSessionGeneration()) return;
+        if (event.type === "bot.updated" || isRunTerminalEvent(event)) void refreshMentionBots();
+        if (event.type === "thread.message.created" && event.payload?.role === "bot") {
+          readVisibleTarget.current = null;
+          markReadIfVisible();
         }
-        await abortableDelay(retryMs, abort.signal);
-        retryMs = Math.min(retryMs * 2, 5_000);
-      }
-    })();
+        // The event log already holds the finished turn unless something was not folded.
+        if (sync?.snapshotStale && !jumpScrollTarget.current && !expandedHistoryThread.current)
+          void refresh().catch(() => undefined);
+      },
+    });
     return () => {
+      appState.remove();
       abort.abort();
     };
   }, [botId, groupId, readOnly, markReadIfVisible, refreshMentionBots, sessionEpoch]);
@@ -1586,32 +1553,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     }, 600);
     return () => clearTimeout(timer);
   }, [snap, showingSaved, botId, groupId]);
-
-  useEffect(() => {
-    if (!botId && !groupId) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refreshDelay = () =>
-      threadRefreshDelayMs(snap?.run?.status, { liveSubscribed: liveSubscribed.current });
-    const tick = async () => {
-      if (
-        AppState.currentState === "active" &&
-        navigation.isFocused() &&
-        !jumpScrollTarget.current &&
-        !expandedHistoryThread.current
-      ) {
-        await refresh().catch(() => undefined);
-      }
-      if (!cancelled) {
-        timer = setTimeout(() => void tick(), refreshDelay());
-      }
-    };
-    timer = setTimeout(() => void tick(), refreshDelay());
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [botId, groupId, navigation, snap?.run?.status]);
 
   useEffect(() => {
     if (!botId && !groupId) return;
@@ -2061,8 +2002,8 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     );
   }
 
-  // A timed-out question, or a connect card, still takes an answer after its wait ended.
-  const answerableAskIds = [...answerableAskMessageIds(snap), ...reopenedAskMessageIds(snap)];
+  // The cards that take a press, as the server wrote each card's state.
+  const answerableAskIds = openAskMessageIds(snap?.messages ?? []);
   const runErrorNeedsReconnect = Boolean(
     snap?.run?.error && runRecoveryAction(snap.run.error) === "model_connection",
   );
@@ -3831,13 +3772,6 @@ const MessageBubble = memo(function MessageBubble({
         >
           {askBlock.mailReply ? (
             <>
-              {canAnswer && askBlock.status === "expired" ? (
-                <Text
-                  style={{ color: tokens.warning, marginTop: 8, fontSize: 13.5, fontWeight: "600" }}
-                >
-                  {t("We can't continue without your answer.")}
-                </Text>
-              ) : null}
               <MailReplyAskContent
                 reply={askBlock.mailReply}
                 canAnswer={canAnswer}

@@ -46,9 +46,11 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
               <h3 className="font-medium" dir="auto">
                 {workspace.role.title}
               </h3>
-              <p className="text-xs text-muted-foreground">
-                <Trans>Version {workspace.revision.revision}</Trans>
-              </p>
+              {showDiagnostics ? (
+                <p className="text-xs text-muted-foreground">
+                  <Trans>Version {workspace.revision.revision}</Trans>
+                </p>
+              ) : null}
             </div>
             {!criteriaEdit && criteria.length ? (
               <Button
@@ -64,7 +66,7 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                   });
                 }}
               >
-                <Trans>Edit criteria</Trans>
+                <Trans>Edit requirements</Trans>
               </Button>
             ) : null}
           </div>
@@ -156,10 +158,10 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
             </div>
           ) : null}
           {workspace.revision.brief ? (
-            <section aria-label={t`Search filters`} className="space-y-3">
+            <section aria-label={t`Where to look`} className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="font-medium">
-                  <Trans>Search filters</Trans>
+                  <Trans>Where to look</Trans>
                 </h4>
                 {!criteriaEdit ? (
                   <Button
@@ -175,23 +177,23 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                       });
                     }}
                   >
-                    <Trans>Edit search filters</Trans>
+                    <Trans>Edit where to look</Trans>
                   </Button>
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">
-                <Trans>Guide retrieval; qualification criteria stay unchanged.</Trans>
+                <Trans>Steers the search only; the requirements stay the same.</Trans>
               </p>
               {criteriaEdit?.roleId === workspace.role.id ? (
                 <>
                   {criteriaEdit.searchFilters.map((filter, index) => (
                     <fieldset key={filter.id} className="space-y-2">
                       <legend className="sr-only">
-                        <Trans>Search filter {index + 1}</Trans>
+                        <Trans>Search hint {index + 1}</Trans>
                       </legend>
                       <div className="flex items-start gap-2">
                         <NativeSelect
-                          aria-label={t`Search filter mode`}
+                          aria-label={t`How to use this hint`}
                           size="sm"
                           value={filter.mode}
                           onChange={(event) => {
@@ -221,7 +223,7 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={t`Remove filter`}
+                          aria-label={t`Remove hint`}
                           onClick={() =>
                             setCriteriaEdit((current) =>
                               current
@@ -239,7 +241,7 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                         </Button>
                       </div>
                       <Textarea
-                        aria-label={t`Search filter`}
+                        aria-label={t`Search hint`}
                         value={filter.statement}
                         aria-invalid={!filter.statement.trim()}
                         onChange={(event) => {
@@ -275,7 +277,7 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                       )
                     }
                   >
-                    <Trans>Add filter</Trans>
+                    <Trans>Add hint</Trans>
                   </Button>
                 </>
               ) : workspace.revision.brief.searchFilters.length ? (
@@ -333,7 +335,7 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                 </ul>
               ) : (
                 <p className="text-muted-foreground">
-                  <Trans>No additional search filters</Trans>
+                  <Trans>Nothing beyond the requirements</Trans>
                 </p>
               )}
             </section>
@@ -345,10 +347,10 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                 return (
                   <fieldset key={criterion.id} className="space-y-2">
                     <legend className="sr-only">
-                      <Trans>Criterion {index + 1}</Trans>
+                      <Trans>Requirement {index + 1}</Trans>
                     </legend>
                     <NativeSelect
-                      aria-label={t`Priority`}
+                      aria-label={t`Must-have or nice-to-have`}
                       size="sm"
                       value={draft.priority}
                       onChange={(event) => {
@@ -366,10 +368,10 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                       }}
                     >
                       <NativeSelectOption value="hard">
-                        <Trans>Hard</Trans>
+                        <Trans>Must-have</Trans>
                       </NativeSelectOption>
                       <NativeSelectOption value="preferred">
-                        <Trans>Preferred</Trans>
+                        <Trans>Nice-to-have</Trans>
                       </NativeSelectOption>
                     </NativeSelect>
                     <CriteriaExpressionFields
@@ -443,7 +445,14 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
                   <Trans>Cancel</Trans>
                 </Button>
               </div>
-              {criteriaFailed ? (
+              {criteriaFailed === "changed" ? (
+                <p role="alert" className="text-destructive">
+                  <Trans>
+                    This requirement changed while you were editing. Your edit is kept: save again
+                    to use it, or cancel to see the latest version.
+                  </Trans>
+                </p>
+              ) : criteriaFailed ? (
                 <p role="alert" className="text-destructive">
                   <Trans>Changes could not be saved.</Trans>
                 </p>
@@ -453,11 +462,7 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
             (["hard", "preferred"] as const).map((priority) => (
               <div key={priority} className="space-y-2">
                 <h4 className="font-medium">
-                  {priority === "hard" ? (
-                    <Trans>Hard criteria</Trans>
-                  ) : (
-                    <Trans>Preferred criteria</Trans>
-                  )}
+                  {priority === "hard" ? <Trans>Must-haves</Trans> : <Trans>Nice-to-haves</Trans>}
                 </h4>
                 <ul className="space-y-3">
                   {criteria

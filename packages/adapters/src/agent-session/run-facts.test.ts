@@ -28,6 +28,9 @@ interface Rows {
   waitingRuns?: string[];
   cardBlocks?: unknown[];
   recentLocale?: string;
+  /** The account's spend row as `accountSpend` reads it. */
+  spend?: { owner: boolean; capUsd: number | null; ledgerUsd: number | null; lookupsUsd: number };
+  previousStopKind?: string | null;
 }
 
 function fakeDeps(rows: Rows): RunFactsDeps & { reads: string[] } {
@@ -48,7 +51,13 @@ function fakeDeps(rows: Rows): RunFactsDeps & { reads: string[] } {
       },
     },
     chatGroup: { findMany: async () => [{ thread: { id: "thread" } }] },
-    run: { findMany: async () => (rows.waitingRuns ?? []).map((id) => ({ id })) },
+    run: {
+      findMany: async () => (rows.waitingRuns ?? []).map((id) => ({ id })),
+      findFirst: async () =>
+        rows.previousStopKind === undefined ? null : { stopKind: rows.previousStopKind },
+    },
+    user: { findUnique: async () => ({ email: "r@agency.test", emailVerified: true }) },
+    $queryRaw: async () => (rows.spend ? [rows.spend] : []),
   } as unknown as RunFactsDeps["prisma"];
   return {
     reads,
@@ -210,6 +219,34 @@ describe("run facts", () => {
     expect(text).toContain("Could not be read this run: the memory");
     expect(text).toContain("This run started from: the person's message.");
     expect(text).toContain("The recruiter's screen is in Chinese.");
+  });
+
+  // R5 (E28): asked about credit, Kruit answers from these facts; after a stop it knows why.
+  it("states the run limit, the account's monthly cap and what is left", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      spend: { owner: false, capUsd: 200, ledgerUsd: 150.5, lookupsUsd: 0 },
+      previousStopKind: "cost",
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    const text = runFactsText(facts, new Date("2026-11-29T12:00:00Z"));
+    expect(text).toContain("once it has cost $5 or run 120 minutes.");
+    expect(text).toContain(
+      "monthly cap is $200.00: $150.50 spent this month, $49.50 left; it resets on 2026-12-01 (UTC).",
+    );
+    expect(text).toContain("The previous run in this conversation stopped at its spending limit.");
+  });
+
+  it("says an exempt account has no monthly cap and an ordinary end is not a stop", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      spend: { owner: true, capUsd: 200, ledgerUsd: 900, lookupsUsd: 0 },
+      previousStopKind: null,
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(facts.spend).toBeNull();
+    expect(facts.previousRunLimit).toBeUndefined();
+    expect(runFactsText(facts)).toContain("This account has no monthly spending cap.");
   });
 
   it("says the facts could not be read when even the run's inputs cannot be", async () => {

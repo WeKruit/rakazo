@@ -110,8 +110,9 @@ export async function runThreadSubscription(options: {
       // Reconnect from the last durable event after a transient transport failure.
     }
     if (signal.aborted) return;
-    await options.refresh().catch(() => null);
-    unfolded = false;
+    // The log is complete and ordered, so resuming from the cursor replays everything missed
+    // (SSE Last-Event-ID). A replayed event the reducer cannot fold still asks for a read at
+    // its run boundary, so `unfolded` carries across the reconnect.
     if (!(await wait(retryMs))) return;
     retryMs = Math.min(retryMs * 2, 5_000);
   }

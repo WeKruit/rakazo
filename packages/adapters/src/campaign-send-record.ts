@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { CAMPAIGN_SEND_RECEIPT_ID_SQL } from "@rakazo/db";
+import { CAMPAIGN_SEND_RECEIPT_ID_SQL, campaignSendReceipt } from "@rakazo/db";
 
 /** What a campaign has sent and who confirmed it, from the provider's records and our cards. */
 
@@ -31,6 +31,31 @@ export async function confirmedSends(
           "The recruiter confirmed these sends on their card at these times (most recent first); nothing in this campaign is emailed without that confirmation.",
       }
     : {};
+}
+
+/**
+ * Everyone this user confirmed a send of this campaign to, on its one-time card: the recipients of
+ * each completed activate_campaign receipt, lowercased.
+ */
+export async function confirmedRecipients(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: { spaceId: string; userId: string },
+  campaignId: string,
+): Promise<Set<string>> {
+  const rows = await prisma.$queryRaw<{ result: unknown }[]>`
+    SELECT result FROM external_effects
+    WHERE "spaceId" = ${actor.spaceId} AND status = 'completed'
+      AND kind LIKE '%activate_campaign'
+      AND "runId" IN (SELECT id FROM runs WHERE "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId})
+      AND ${CAMPAIGN_SEND_RECEIPT_ID_SQL} = ${campaignId}`;
+  return new Set(
+    rows.flatMap((row) => {
+      const receipt = campaignSendReceipt(row.result);
+      return receipt?.campaignId === campaignId
+        ? receipt.recipients.map((email) => email.trim().toLowerCase())
+        : [];
+    }),
+  );
 }
 
 /** What the agent is told instead of a card when people were already emailed elsewhere. */

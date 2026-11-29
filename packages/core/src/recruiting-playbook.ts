@@ -22,13 +22,13 @@ export function validateRecruitingBrief(
         );
       sources.set(source.id, source);
     }
+  // A citation says where a fact came from; it is recorded, not proved, and must name a source
+  // the role holds.
   const requireSources = (ids: readonly string[], location: string) => {
-    // A read source without a quote still locates the fact (the server drops a quote it cannot
-    // match rather than refusing the save), so it counts as a citation.
-    const invalid = ids.find((id) => sources.get(id)?.readState !== "read");
-    if (!ids.length || invalid !== undefined)
+    const invented = ids.find((id) => !sources.has(id));
+    if (invented !== undefined)
       throw new RecruitingPlaybookValidationError(
-        `${location}: ${!ids.length ? "add at least one source ID" : `source ID ${JSON.stringify(invalid)} is missing or unread`}. Cite a read source reference; user_instruction must cite the actual human-message reference.`,
+        `${location}: source ID ${JSON.stringify(invented)} is not one of the role's sources.`,
       );
   };
   if (
@@ -43,12 +43,10 @@ export function validateRecruitingBrief(
   for (const [index, field] of brief.fields.entries()) {
     if (field.state === "known" && field.value === null)
       throw new RecruitingPlaybookValidationError("Known brief facts require a value.");
-    if (field.sourceRefIds.length || (field.origin !== "inferred" && field.state === "known"))
-      requireSources(field.sourceRefIds, `brief.fields[${index}].sourceRefIds`);
+    requireSources(field.sourceRefIds, `brief.fields[${index}].sourceRefIds`);
   }
   for (const [index, filter] of brief.searchFilters.entries()) {
-    if (filter.sourceRefIds.length || filter.origin !== "inferred")
-      requireSources(filter.sourceRefIds, `brief.searchFilters[${index}].sourceRefIds`);
+    requireSources(filter.sourceRefIds, `brief.searchFilters[${index}].sourceRefIds`);
     if (filter.origin === "inferred" && filter.mode !== "prefer")
       throw new RecruitingPlaybookValidationError("Inferred search filters must remain preferred.");
   }
@@ -65,8 +63,7 @@ export function validateRecruitingBrief(
     const criterion = role.criteria.find((item) => item.id === rule.criterionId);
     if (!criterion)
       throw new RecruitingPlaybookValidationError("Brief rule must target an existing criterion.");
-    if (rule.sourceRefIds.length || rule.origin !== "inferred")
-      requireSources(rule.sourceRefIds, `brief.rules[${index}].sourceRefIds`);
+    requireSources(rule.sourceRefIds, `brief.rules[${index}].sourceRefIds`);
     if (rule.origin === "inferred" && rule.effect !== "flag")
       throw new RecruitingPlaybookValidationError("Inferred rules must remain flag-only.");
     if ((rule.origin === "inferred" || rule.effect === "flag") && criterion.priority === "hard")

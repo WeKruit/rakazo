@@ -68,8 +68,6 @@ import {
   MessagingChannelMembershipSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
-  ModelBackupChoiceSchema,
-  ModelBackupListSchema,
   ModelCatalogEntrySchema,
   ModelConnectInputSchema,
   ModelCredentialSchema,
@@ -477,8 +475,6 @@ export const appContract = {
     credentials: oc
       .input(z.object(listPageFields).nullish())
       .output(z.array(ModelCredentialSchema)),
-    backups: oc.input(z.object(listPageFields).nullish()).output(z.array(ModelBackupChoiceSchema)),
-    setBackups: oc.input(ModelBackupListSchema).output(z.object({ ok: z.literal(true) })),
     connect: oc.input(ModelConnectInputSchema).output(ModelCredentialSchema),
     probeOpenAiCompatible: oc
       .input(
@@ -985,7 +981,6 @@ export const appContract = {
           roleId: RecruitingId,
           expectedRevision: z.number().int().min(1),
           archived: z.boolean(),
-          force: z.boolean().optional(),
         }),
       )
       .output(recruitingWorkspace),

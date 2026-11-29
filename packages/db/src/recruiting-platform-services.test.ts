@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { namesSupplier } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { ensurePlatformServices } from "./recruiting-bootstrap.js";
@@ -181,6 +182,29 @@ describe("ensurePlatformServices", () => {
     expect(f.tx.botMcpServer.createMany).not.toHaveBeenCalled();
   });
 
+  // The model reads a connection's name and description (team roster, tool results), so a
+  // platform service is named by what it does (plan step 14e).
+  it("names each platform service by what it does, never by its supplier", async () => {
+    const f = fixture({
+      missing: {
+        "people-search": ["main-bot"],
+        fullenrich: ["outreach-bot"],
+        instantly: ["main-bot"],
+      },
+      scheduling: [{ id: "scheduling-bot" }],
+    });
+    await ensurePlatformServices(f.prisma, actor);
+    const created = f.tx.mcpServer.create.mock.calls.map(
+      ([{ data }]) => data as unknown as { slug: string; name: string; description: string },
+    );
+    expect(created.map((data) => data.slug)).toEqual(
+      expect.arrayContaining(["people-search", "fullenrich", "instantly"]),
+    );
+    expect(created.filter((data) => namesSupplier(`${data.name}\n${data.description}`))).toEqual(
+      [],
+    );
+  });
+
   it("gives outreach the plain web search only, which never fills Results", async () => {
     const f = fixture({ missing: { "people-search": ["outreach-bot"] } });
     await ensurePlatformServices(f.prisma, actor);
@@ -250,38 +274,6 @@ describe("ensurePlatformServices", () => {
     expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "searches" }),
       data: { allowedTools: ["web_search_exa", "web_search_advanced_exa", "agent_run"] },
-    });
-  });
-
-  it("lets Scheduling move and cancel bookings where it can already book", async () => {
-    const reads = ["get_bookings", "get_availability"];
-    const f = fixture({
-      grants: [
-        { id: "books", allowAllTools: false, allowedTools: [...reads, "create_booking"] },
-        { id: "reads", allowAllTools: false, allowedTools: reads },
-        {
-          id: "done",
-          allowAllTools: false,
-          allowedTools: ["create_booking", "reschedule_booking", "cancel_booking"],
-        },
-      ],
-    });
-    await ensurePlatformServices(f.prisma, actor);
-    expect(f.tx.botMcpServer.findMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        allowAllTools: false,
-        server: expect.objectContaining({ endpoint: "https://mcp.cal.com/mcp", enabled: true }),
-      }),
-    });
-    expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledTimes(1);
-    expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        id: "books",
-        allowedTools: { equals: [...reads, "create_booking"] },
-      }),
-      data: {
-        allowedTools: [...reads, "create_booking", "reschedule_booking", "cancel_booking"],
-      },
     });
   });
 
