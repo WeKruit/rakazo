@@ -10,6 +10,7 @@ import {
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
+  rememberDraftObservation,
   roleCampaignKey,
   roleHistoryKey,
   roleSequenceKey,
@@ -1103,40 +1104,44 @@ const mailboxKey = (email: string) => email.trim().toLowerCase();
  * A campaign's existing mailbox authorizes its own reply thread only, not general sender access.
  */
 export async function ownedInstantly(
-  prisma: Pick<PrismaClient, "$queryRaw" | "recruitingRoleCampaign">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "recruitingRoleCampaign" | "recruitingSendingMailbox">,
   spaceId: string,
   serverId: string,
   userId: string,
 ): Promise<{ campaigns: string[]; mailboxes: string[] }> {
+  const owned = { spaceId, userId, mcpServerId: serverId };
   const bound = await prisma.recruitingRoleCampaign.findMany({
-    where: { spaceId, userId, mcpServerId: serverId },
+    where: owned,
     select: { campaignId: true },
   });
-  // Run ownership is the indexed boundary; OFFSET 0 keeps each receipt lookup on (runId, status).
-  // Senders, and role-less one-off campaigns from before role campaigns had their own table.
-  const receipts = await prisma.$queryRaw<{ kind: string; result: unknown }[]>`
-    SELECT e.kind, e.result
+  const senders = await prisma.recruitingSendingMailbox.findMany({
+    where: owned,
+    select: { email: true },
+  });
+  // Role-less one-off campaigns from before role campaigns had their own table. Run ownership is
+  // the indexed boundary; OFFSET 0 keeps each receipt lookup on (runId, status).
+  const receipts = await prisma.$queryRaw<{ result: unknown }[]>`
+    SELECT e.result
     FROM runs r
     CROSS JOIN LATERAL (
-      SELECT e.kind, e.result
+      SELECT e.result
       FROM external_effects e
       WHERE e."runId" = r.id AND e."spaceId" = ${spaceId}
         AND e.status = 'completed'
-        AND e.kind IN ('instantly_role_campaign', 'instantly_sender_account')
+        AND e.kind = 'instantly_role_campaign'
         AND e.request->>'serverId' = ${serverId}
       OFFSET 0
     ) e
     WHERE r."spaceId" = ${spaceId} AND r."userId" = ${userId}
   `;
   const campaigns = new Set(bound.map((row) => row.campaignId));
-  const mailboxes = new Set<string>();
-  for (const { kind, result } of receipts) {
-    const value = (result ?? {}) as { campaignId?: unknown; email?: unknown };
-    if (kind === "instantly_role_campaign" && typeof value.campaignId === "string")
-      campaigns.add(value.campaignId);
-    const sender = kind === "instantly_sender_account" ? value.email : undefined;
-    if (typeof sender === "string" && sender.includes("@")) mailboxes.add(mailboxKey(sender));
+  for (const { result } of receipts) {
+    const id = (result as { campaignId?: unknown } | null)?.campaignId;
+    if (typeof id === "string") campaigns.add(id);
   }
+  const mailboxes = new Set(
+    senders.flatMap(({ email }) => (email.includes("@") ? [mailboxKey(email)] : [])),
+  );
   return { campaigns: [...campaigns].sort(), mailboxes: [...mailboxes].sort() };
 }
 
@@ -1276,16 +1281,13 @@ export async function bindImportedCampaigns(prisma: PrismaClient, userId: string
     where: { userId },
     select: { email: true },
   });
-  const senders = await prisma.externalEffect.findMany({
-    where: { kind: "instantly_sender_account", status: "completed", run: { userId } },
-    select: { result: true },
+  const senders = await prisma.recruitingSendingMailbox.findMany({
+    where: { userId },
+    select: { email: true },
   });
   const mine = new Set([
     ...assigned.map((row) => row.email.toLowerCase()),
-    ...senders.flatMap(({ result }) => {
-      const email = (result as { email?: unknown } | null)?.email;
-      return typeof email === "string" ? [email.toLowerCase()] : [];
-    }),
+    ...senders.map(({ email }) => email.toLowerCase()),
   ]);
   let linked = 0;
   for (const [roleId, history] of roles) {
@@ -3219,35 +3221,41 @@ async function reserveSequenceEffect(
   };
 }
 
-/** Retain verified readback in the write receipt already being committed; no extra query. */
-function savedSequenceObservation(
+/** A saved draft's verified readback is its role campaigns' observation (the Sequence page's). */
+async function rememberSavedSequence(
+  prisma: PrismaClient,
   context: AdapterContext,
-  serverId: string,
+  owner: { serverId: string; roleId: string },
   observedAt: string,
   campaign: Record<string, unknown>,
 ) {
-  return context.recruitingCampaignSourceRevision === undefined
-    ? {}
-    : {
-        __rakazoSequenceObservation: {
-          version: 1,
-          serverId,
-          sourceRevision: context.recruitingCampaignSourceRevision,
-          observedAt,
-          campaign: {
-            id: String(campaign.id),
-            name: String(campaign.name),
-            status: typeof campaign.status === "number" ? campaign.status : null,
-            eaccount: typeof campaign.eaccount === "string" ? campaign.eaccount : null,
-            stopOnReply:
-              typeof campaign.stopOnReply === "boolean"
-                ? campaign.stopOnReply
-                : typeof campaign.stop_on_reply === "boolean"
-                  ? campaign.stop_on_reply
-                  : null,
-          },
-        },
-      };
+  if (context.recruitingCampaignSourceRevision === undefined) return;
+  await rememberDraftObservation(
+    prisma,
+    {
+      spaceId: context.spaceId,
+      userId: context.userId,
+      roleId: owner.roleId,
+      mcpServerId: owner.serverId,
+    },
+    {
+      version: 1,
+      sourceRevision: context.recruitingCampaignSourceRevision,
+      observedAt,
+      campaign: {
+        id: String(campaign.id),
+        name: String(campaign.name),
+        status: typeof campaign.status === "number" ? campaign.status : null,
+        eaccount: typeof campaign.eaccount === "string" ? campaign.eaccount : null,
+        stopOnReply:
+          typeof campaign.stopOnReply === "boolean"
+            ? campaign.stopOnReply
+            : typeof campaign.stop_on_reply === "boolean"
+              ? campaign.stop_on_reply
+              : null,
+      },
+    },
+  );
 }
 
 /** No network call runs under a database lock. Unknown delivery consumes the nonce. */
@@ -3317,15 +3325,10 @@ async function createAssociatedDraft(
     if (saved.status !== DRAFT || !Array.isArray(people.items) || people.items.length !== 0)
       throw new Error("The saved draft could not be verified. Reopen the sequence to review it.");
     requireSavedConfiguration(saved, expected);
+    await rememberSavedSequence(prisma, context, { serverId, roleId }, observedAt, saved);
     await prisma.externalEffect.updateMany({
       where: { idempotencyKey: key },
-      data: {
-        status: "completed",
-        result: {
-          campaignId: id,
-          ...savedSequenceObservation(context, serverId, observedAt, saved),
-        },
-      },
+      data: { status: "completed", result: { campaignId: id } },
     });
     return roleDraft(
       prisma,
@@ -3649,17 +3652,17 @@ export async function runInstantlyWrite(
         await context.reauthorize?.();
         const observedAt = new Date().toISOString();
         const output = await roleDraft(prisma, rest, context, serverId, input, expected, effectKey);
+        if (output.campaign)
+          await rememberSavedSequence(
+            prisma,
+            context,
+            { serverId, roleId: role.id },
+            observedAt,
+            output.campaign,
+          );
         await prisma.externalEffect.updateMany({
           where: { idempotencyKey: effectKey },
-          data: {
-            status: "completed",
-            result: {
-              campaignId: input.campaign_id,
-              ...(output.campaign
-                ? savedSequenceObservation(context, serverId, observedAt, output.campaign)
-                : {}),
-            },
-          },
+          data: { status: "completed", result: { campaignId: input.campaign_id } },
         });
         await context.reauthorize?.();
         return output;

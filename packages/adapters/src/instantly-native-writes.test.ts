@@ -630,16 +630,20 @@ describe("shared mail account isolation", () => {
 
   it("finds the campaigns and senders this connection owns", async () => {
     const legacy = "33333333-3333-4333-8333-333333333333";
+    // A role-less one-off campaign from before role campaigns had their own table.
     const findMany = vi.fn(async () => [
-      { kind: "instantly_sender_account", result: { email: "second@ours.test" } },
-      { kind: "instantly_sender_account", result: null },
-      // A role-less one-off campaign from before role campaigns had their own table.
-      { kind: "instantly_role_campaign", result: { campaignId: legacy, eaccount: "x@ours.test" } },
+      { result: { campaignId: legacy, eaccount: "x@ours.test" } },
+      { result: null },
     ]);
     const bound = vi.fn(async () => [{ campaignId: MINE }, { campaignId: MINE }]);
+    const senders = vi.fn(async () => [{ email: "second@ours.test" }]);
     await expect(
       ownedInstantly(
-        { $queryRaw: findMany, recruitingRoleCampaign: { findMany: bound } } as never,
+        {
+          $queryRaw: findMany,
+          recruitingRoleCampaign: { findMany: bound },
+          recruitingSendingMailbox: { findMany: senders },
+        } as never,
         "s",
         "server",
         "owner",
@@ -650,6 +654,10 @@ describe("shared mail account isolation", () => {
     expect(bound).toHaveBeenCalledWith({
       where: { spaceId: "s", userId: "owner", mcpServerId: "server" },
       select: { campaignId: true },
+    });
+    expect(senders).toHaveBeenCalledWith({
+      where: { spaceId: "s", userId: "owner", mcpServerId: "server" },
+      select: { email: true },
     });
   });
 });
@@ -663,6 +671,7 @@ describe("reply sender checks before card creation", () => {
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "role-proof" } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
       externalEffect: { findUnique: vi.fn(async () => null) },
       recruitingRoleCampaign: { findUnique },
     };
@@ -704,6 +713,7 @@ describe("reply sender checks before card creation", () => {
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
       externalEffect: { findUnique },
       recruitingRoleCampaign: { findUnique: vi.fn(async () => null) },
     };
@@ -757,6 +767,7 @@ it.each([false, true])(
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "role-proof" } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
       externalEffect: {
         findMany: vi.fn(async () => []),
         findUnique: vi.fn(async () => null),

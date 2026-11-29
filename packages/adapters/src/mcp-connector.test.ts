@@ -2,7 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import * as schedulingDb from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
-import { fakeRoleCampaigns } from "@rakazo/db/test-support";
+import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
@@ -453,7 +453,7 @@ describe("local native Instantly thread history", () => {
     f.assignment.allowedTools = ["get_message", "send_message", "reply", "forward"];
     Object.assign(f.prisma, {
       user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     });
     try {
       const tools = await f.connector.discoverTools(f.context as never);
@@ -1452,6 +1452,7 @@ describe("local native Instantly thread history", () => {
         recruitingRoleCampaign: {
           findMany: vi.fn(async () => [{ campaignId: anchor.campaign_id }]),
         },
+        recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
       });
       f.state.page = {
         items: emailed
@@ -4227,8 +4228,10 @@ describe("local native Instantly campaign and lead tools", () => {
       requests: [] as { method: string; path: string; body?: unknown }[],
     };
     const roles = fakeRoleCampaigns();
+    const senders = fakeSendingMailboxes();
     const prisma = {
       recruitingRoleCampaign: roles.delegate,
+      recruitingSendingMailbox: senders.delegate,
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
@@ -6765,7 +6768,7 @@ describe("Gmail search in a role", () => {
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
       user: { findUnique: vi.fn().mockResolvedValue({}) },
-      externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
+      recruitingSendingMailbox: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
     try {

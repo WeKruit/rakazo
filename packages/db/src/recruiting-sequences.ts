@@ -81,13 +81,6 @@ export async function readSavedRecruitingSequences(
     ), cached_observations AS (
       SELECT b.role_id,b.server_id,b.revision,b.result->>'campaignId' campaign_id,b.result->'__rakazoSequenceObservation' observation
       FROM bindings b
-      UNION ALL
-      SELECT b.role_id,b.server_id,b.revision,b.result->>'campaignId',e.result->'__rakazoSequenceObservation'
-      FROM bindings b JOIN runs run ON run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId}
-      JOIN owned_roles r ON r.id=b.role_id AND r."sourceThreadId"=run."threadId"
-      JOIN external_effects e ON e."runId"=run.id AND e."spaceId"=${actor.spaceId} AND e.kind='instantly_sequence_draft' AND e.status='completed'
-        AND e.request->'input'->>'role_id'=b.role_id AND e.result->>'campaignId'=b.result->>'campaignId'
-        AND e.result->'__rakazoSequenceObservation'->>'serverId'=b.server_id
     ), saved_reads AS (
       SELECT * FROM tool_reads
       UNION ALL

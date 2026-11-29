@@ -47,6 +47,7 @@ function store(input: {
     sendingMailboxAssignment: {
       findMany: vi.fn(async () => input.assigned.map((email) => ({ email }))),
     },
+    recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     recruitingRole: { findFirst: vi.fn(async () => ({ title: "Backend Engineer" })) },
     mcpServer: { findMany: vi.fn(async () => [{ id: "server-1" }]) },
   };
