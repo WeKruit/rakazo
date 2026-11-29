@@ -109,7 +109,6 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   recruiting_notes: "notes",
   recruiting_reminders: "reminders",
   recruiting_scheduling: "interview",
-  recruiting_reply: "drafting",
   recruiting_crm_target: "crm",
   recruiting_crm_import: "crm",
   ask_user: "question",

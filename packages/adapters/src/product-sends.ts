@@ -37,9 +37,9 @@ export async function productEmailSends(prisma: Pick<PrismaClient, "$queryRaw">,
 
 export type ProductEmailSends = Awaited<ReturnType<typeof productEmailSends>>;
 
-/** What the agent is told about sends when nobody by the asked name is saved. */
+/** The account's send records when nobody by the asked name is saved. */
 export function productSendsNote(sends: ProductEmailSends): string {
   if (!sends.sent && !sends.waitingForCard && !sends.unknown)
-    return "Nobody by that name is saved, and this account has never sent an email from here and has no send waiting for confirmation: say plainly that nothing was sent and nothing is waiting to send, and keep that answer when the recruiter insists, since these are the account's complete send records. Mail they sent themselves outside this product is not in them.";
+    return "Nobody by that name is saved, and this account has never sent an email from here and has no send waiting for confirmation; these are the account's complete send records. Mail they sent themselves outside this product is not in them.";
   return "Nobody by that name is saved. sends counts every email this account sent from here (sent), send cards still waiting for confirmation (waitingForCard) and sends whose outcome is unknown (unknown); none of them is known to be to this person.";
 }

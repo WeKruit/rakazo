@@ -39,6 +39,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Not provided": "Не указано",
   "All roles": "Все вакансии",
   "Connect calendar": "Подключить календарь",
+  "Open role chat": "Открыть чат вакансии",
   "Could not load calendar records.": "Не удалось загрузить записи календаря.",
   "Could not read this campaign.": "Не удалось прочитать эту рассылку.",
   Interview: "Собеседования",

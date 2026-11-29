@@ -374,6 +374,45 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  it("offers one reply route: the local reply and email read, never Instantly's own beside them", async () => {
+    const f = fixture();
+    f.state.tools.push({ name: "reply_to_email", inputSchema: { type: "object" } });
+    (f.assignment.allowedTools as string[]).push("reply_to_email");
+    try {
+      const names = (await f.connector.discoverTools(f.context as never)).map(
+        (tool) => tool.name,
+      );
+      expect(names).toContain("instantly__demo__reply_to_email");
+      expect(names).toContain("instantly__demo__get_email");
+      expect(names.filter((name) => name.endsWith("__reply_to_email"))).toHaveLength(1);
+      expect(names.filter((name) => name.endsWith("__get_email"))).toHaveLength(1);
+    } finally {
+      await f.connector.close();
+    }
+  });
+  it("offers the recruiter's own Gmail one send route, whatever Google's server lists", async () => {
+    const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
+    f.state.tools = ["get_message", "send_message", "reply", "forward"].map((name) => ({
+      name,
+      inputSchema: { type: "object" },
+    }));
+    f.assignment.allowedTools = ["get_message", "send_message", "reply", "forward"];
+    Object.assign(f.prisma, {
+      user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
+      externalEffect: { findMany: vi.fn(async () => []) },
+    });
+    try {
+      const tools = await f.connector.discoverTools(f.context as never);
+      expect(tools.map((tool) => tool.name)).toEqual([
+        "mcp__demo__get_message",
+        "mcp__demo__send_message",
+      ]);
+      // The local send, with the reply thread its headers come from.
+      expect(JSON.stringify(tools[1]!.inputSchema)).toContain("replyThreadId");
+    } finally {
+      await f.connector.close();
+    }
+  });
   it("discovers a separate read-only local tool and retains exact native anchor, REST page and controls", async () => {
     const f = fixture();
     try {
@@ -4984,7 +5023,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const events = await f.run("activate_campaign", { campaign_id: CAMPAIGN });
     expect(events[0]).toMatchObject({
       type: "error",
-      message: expect.stringMatching(/no email yet/),
+      message: expect.stringMatching(/no email saved yet/),
     });
     expect(f.state.requests.map((r) => r.path)).not.toContain(
       `/api/v2/campaigns/${CAMPAIGN}/activate`,
@@ -5384,7 +5423,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(read).toMatchObject({
         status: 0,
         sentFrom: { "abe@x.test": "Senior Data Engineer Seattle" },
-        next: expect.stringContaining("unsent draft, not the send"),
+        state: expect.stringContaining("unsent draft, not the send"),
       });
     });
 
@@ -5576,7 +5615,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(out).toMatchObject({
         queued: true,
         recipients: ["abe.new@x.test"],
-        next: expect.stringContaining("Nobody is emailed at this moment"),
+        state: expect.stringContaining("Nobody is emailed at this moment"),
       });
       expect(f.state.requests.some((r) => r.method === "DELETE")).toBe(false);
       const saved = binding.result as { leads: object; staged: object };
@@ -5651,7 +5690,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           queued: true,
           recipients: ["nick@x.test"],
-          next: expect.stringContaining(
+          state: expect.stringContaining(
             // Minutes, never a local clock: gate b2005684 converted one to the wrong day.
             "it should be out within about 15 minutes from now at the latest",
           ),
@@ -5678,7 +5717,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           queued: true,
           firstEmailAt: "2026-11-13T15:00:00.000Z",
-          next: expect.stringContaining("first email goes out Fri 09:00 America/Chicago"),
+          state: expect.stringContaining("first email goes out Fri 09:00 America/Chicago"),
         });
       } finally {
         vi.useRealTimers();
@@ -5698,7 +5737,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(read).toMatchObject({
           notEmailedYet: ["abe@x.test"],
           firstEmailGoesOut: "Fri 09:00 America/Chicago",
-          next: expect.stringContaining("send_now"),
+          state: expect.stringContaining("waiting for the sending hours"),
         });
         expect(read.emailed).toHaveLength(f.state.campaignLeads.length - 1);
         expect(Object.values(read.emailedAt as object)).toContain("2026-11-12T15:00:00Z");
@@ -5716,12 +5755,13 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           sendingNow: true,
           recipients: ["abe@x.test"],
-          next: expect.stringContaining("not sent yet"),
+          state: expect.stringContaining("not sent yet"),
         });
         // 11-13 staging: a check of the role's other campaign found nobody emailed and took the
         // queued answer back; the result names this campaign and says 0 means still queued.
         expect(out).toMatchObject({
-          next: expect.stringContaining(`get_campaign with campaign_id ${CAMPAIGN}`),
+          campaignId: CAMPAIGN,
+          state: expect.stringContaining("nobody listed as emailed in this campaign"),
         });
       } finally {
         vi.useRealTimers();
@@ -5745,9 +5785,9 @@ describe("local native Instantly campaign and lead tools", () => {
       const out = f.result(await f.run("activate_campaign", { recipients: ["nick@x.test"] }));
       expect(out).toMatchObject({
         mailServiceSays: { status: "no_accounts_available" },
-        next: expect.stringContaining("cannot send until it is fixed"),
+        state: expect.stringContaining("cannot send until it is fixed"),
       });
-      expect(out.next).not.toMatch(/minutes/);
+      expect(out.state).not.toMatch(/minutes/);
     });
 
     it("reads the mailbox after a draft starts, so a first send from a broken mailbox is not on its way", async () => {
@@ -5768,9 +5808,9 @@ describe("local native Instantly campaign and lead tools", () => {
         activated: true,
         delivery: "held",
         mailServiceSays: { status: "no_accounts_available" },
-        next: expect.stringContaining("cannot send until it is fixed"),
+        state: expect.stringContaining("cannot send until it is fixed"),
       });
-      expect(out.next).not.toContain("their email is on its way");
+      expect(out.state).not.toContain("their email is on its way");
     });
 
     it("never calls a started send on its way while the mail service still reports it not running", async () => {
@@ -5783,7 +5823,7 @@ describe("local native Instantly campaign and lead tools", () => {
         delivery: "held",
         mailServiceSays: { status: "campaign_paused" },
       });
-      expect(out.next).not.toContain("their email is on its way");
+      expect(out.state).not.toContain("their email is on its way");
     });
 
     it("says why the mail service is holding a confirmed send instead of promising an hour", async () => {
@@ -5824,18 +5864,18 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(read).toMatchObject({
         notEmailedYet: ["abe@x.test"],
         mailServiceSays: { status: "account_daily_limit_met" },
-        next: expect.stringContaining(
+        state: expect.stringContaining(
           "All sending accounts reached their daily limit (0 of 1 sending mailboxes available; 1 daily limit hit)",
         ),
       });
-      expect(read.next).not.toMatch(/within|since/);
-      expect(read.next).toContain("it sends from sender@x.test");
+      expect(read.state).not.toMatch(/within|since/);
+      expect(read.state).toContain("it sends from sender@x.test");
       f.state.sendingStatus = {
         summary: { status: "waiting_for_leads", status_message: "No leads are ready" },
       };
       const sending = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
       expect(sending).not.toHaveProperty("mailServiceSays");
-      expect(sending.next).toMatch(/going out now/);
+      expect(sending.state).toMatch(/going out now/);
     });
 
     it("says people queued inside the sending hours are going out, and a send-now sends them one a minute", async () => {
@@ -5860,8 +5900,8 @@ describe("local native Instantly campaign and lead tools", () => {
         const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
         expect(read).toMatchObject({
           firstEmailGoesOut: "now",
-          next: expect.stringMatching(
-            /all 2 should be out within about \d+ minutes from now at the latest.*send_now/,
+          state: expect.stringMatching(
+            /all 2 should be out within about \d+ minutes from now at the latest\.$/,
           ),
         });
         f.state.requests.length = 0;
@@ -5879,7 +5919,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           sendingNow: true,
           recipients: ["abe@x.test", "p0@x.test"],
-          next: expect.stringMatching(
+          state: expect.stringMatching(
             /all 2 should be out within about \d+ minutes from now at the latest/,
           ),
         });
@@ -5942,14 +5982,14 @@ describe("local native Instantly campaign and lead tools", () => {
           lead.timestamp_created = "2026-11-13T06:10:00Z";
         // 11-13 staging: each check counted the hour from the check, so the time kept slipping.
         const first = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
-        expect(first).toMatchObject({ next: expect.stringContaining("about 5 minutes from now") });
+        expect(first).toMatchObject({ state: expect.stringContaining("about 5 minutes from now") });
         vi.setSystemTime(new Date(NIGHT.getTime() + 3 * 60_000));
         const later = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
-        expect(later).toMatchObject({ next: expect.stringContaining("about 2 minutes from now") });
+        expect(later).toMatchObject({ state: expect.stringContaining("about 2 minutes from now") });
         vi.setSystemTime(new Date(NIGHT.getTime() + 90 * 60_000));
         const late = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
         expect(late).toMatchObject({
-          next: expect.stringMatching(
+          state: expect.stringMatching(
             /since 00:10 .*longer than its usual 15 minutes; nothing failed/,
           ),
         });

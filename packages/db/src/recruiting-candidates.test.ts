@@ -1272,6 +1272,9 @@ function observationFixture(rows: readonly unknown[] | undefined) {
     mcpServer: { findFirst: vi.fn(async () => ({ ...actor, id: "server", revision: 1 })) },
     message: { findMany: vi.fn(async () => [human]), findUnique: vi.fn(async () => human) },
     artifact: {
+      findMany: vi.fn(async ({ where }) =>
+        where.id.in.flatMap((id: string) => (artifacts.has(id) ? [artifacts.get(id)] : [])),
+      ),
       findFirst: vi.fn(async ({ where }) => artifacts.get(where.id)),
       findUnique: vi.fn(async () => null),
       findUniqueOrThrow: vi.fn(async ({ where }) => artifacts.get(where.id)),
@@ -1681,7 +1684,11 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
           : null;
       }),
     },
-    artifact: { ...f.tx.artifact, findUnique: vi.fn(async () => artifact) },
+    artifact: {
+      ...f.tx.artifact,
+      findUnique: vi.fn(async () => artifact),
+      findMany: vi.fn(async () => [artifact]),
+    },
     recruitingCandidatePage: {
       ...f.tx.recruitingCandidatePage,
       findUnique: vi.fn(async ({ where }) => (where.effectId === page.effectId ? page : null)),
@@ -1833,24 +1840,6 @@ describe("canonical CRM conversation locators", () => {
       ).toBe(0);
     },
   );
-});
-
-describe("task-backed candidate page proof reads", () => {
-  it("scopes research read-binding events to the owner run, not the whole space event log", async () => {
-    const f = crmFixture();
-    f.tx.event.findMany.mockClear();
-    const sources = await recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-      roleId: f.input.roleId,
-      candidateKey: f.input.candidateKey,
-    });
-    expect(sources.items).toHaveLength(1);
-    const reads = f.tx.event.findMany.mock.calls
-      .map((call) => (call as unknown as [{ where: Record<string, unknown> }])[0].where)
-      .filter((where) => where.type === "recruiting.read");
-    expect(reads.length).toBeGreaterThan(0);
-    for (const where of reads)
-      expect(where).toMatchObject({ spaceId: actor.spaceId, runId: { in: ["run"] } });
-  });
 });
 
 describe("saved sources by another key shape", () => {
@@ -3746,7 +3735,7 @@ describe("native CRM binding and source import", () => {
         from: "intended",
       }),
     ).resolves.toBe(true);
-    expect(f.tx.run.findFirst).toHaveBeenCalledTimes(6);
+    expect(f.tx.run.findFirst).toHaveBeenCalledTimes(2);
     expect(f.tx.run.findUniqueOrThrow).not.toHaveBeenCalledWith({
       where: { id: f.run.id },
       select: { status: true },
@@ -4727,7 +4716,9 @@ function nativeCandidateFixture() {
     externalEffect: {
       findMany: vi.fn(async () => [f.effect]),
       findFirst: vi.fn(async ({ where }) => (where.id === "save" ? saveEffect : f.effect)),
-      updateMany: vi.fn(async ({ data }) => {
+      // As Postgres would: a filter on the run's status matches only a run in that status.
+      updateMany: vi.fn(async ({ where, data }) => {
+        if (where.run?.status && where.run.status !== f.run.status) return { count: 0 };
         Object.assign(saveEffect, data);
         return { count: 1 };
       }),
@@ -5007,12 +4998,19 @@ async function nativeSourceFixture(additionalRows: readonly unknown[] = []) {
       effectRun: { ...f.run, thread },
     },
   ]);
-  const queryRaw = f.tx.$queryRaw.getMockImplementation()!;
-  f.tx.$queryRaw.mockImplementation(async (...args: unknown[]) =>
-    (args[0] as { sql: string }).sql.includes('FROM "external_effects" e')
-      ? ((await nativeProofs()) as never)
-      : queryRaw(),
-  );
+  // The saved pages' artifacts, as the page lookup reads them.
+  f.tx.artifact.findMany = vi.fn(async () =>
+    (await nativeProofs()).map(
+      ({
+        effectId: _e,
+        effectStatus: _s,
+        effectRequest: _q,
+        effectResult: _r,
+        effectRun: _u,
+        ...a
+      }) => a,
+    ),
+  ) as never;
   return { ...f, artifact, event, read, thread, nativeProofs };
 }
 
@@ -5086,178 +5084,6 @@ describe("native candidate source provenance", () => {
       limit: 1,
     });
   }
-  it("scopes native saved-page proof events to the proven runs, not the whole space event log", async () => {
-    // Production 2026-10-22T23:23Z: space-wide JSON-path scans of `events` held the read
-    // transaction past 15s and starved the 4-slot pool (P2028 / pool connect timeouts).
-    const f = await nativeImportReadFixture();
-    f.tx.event.findMany.mockClear();
-    await nativeCandidateListRead(f);
-    const saved = f.tx.event.findMany.mock.calls
-      .map((call) => (call as unknown as [{ where: Record<string, unknown> }])[0].where)
-      .filter(
-        (where) =>
-          Array.isArray(where.OR) &&
-          where.OR.some((branch) => branch.type === "recruiting.candidates.saved"),
-      );
-    expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({
-      spaceId: actor.spaceId,
-      runId: { in: [f.run.id] },
-      OR: [
-        { type: "recruiting.candidates.saved" },
-        {
-          type: "effect.recorded",
-          AND: [
-            { payload: { path: ["tool"], equals: "recruiting_research" } },
-            { payload: { path: ["profileFactsVersion"], equals: 1 } },
-          ],
-        },
-      ],
-    });
-  });
-  it("batches exact current-binding imports and verifies their shared native page once after the read snapshot", async () => {
-    const row = {
-      name: "Second Example",
-      linkedin_url: "https://www.linkedin.com/in/second-example",
-    };
-    const f = await nativeImportReadFixture([row]);
-    const { candidateKey, ...profile } = normalizeRecruitingCandidateRow(row, {
-      schemaKnown: true,
-    });
-    const occurrence = { ...f.occurrence, ...profile, candidateKey: candidateKey!, rowIndex: 1 };
-    const args = {
-      p_org: f.target.organizationId,
-      p_role: f.target.crmRoleId,
-      p_name: row.name,
-      p_linkedin_url: row.linkedin_url,
-      p_source_file: `rakazo:artifact:${f.page.artifactId}:sha256:${f.page.artifactHash}:row:1`,
-    };
-    const effect = {
-      ...f.importEffect,
-      id: "second-import",
-      idempotencyKey: `recruiting-crm-import:${stableJsonValue([f.binding.id, f.page.effectId, 1])}`,
-      request: boundDirectApprovalRequest(
-        {
-          connectorId: "mcp",
-          resourceId: f.target.mcpServerId,
-          resourceRevision: 2,
-          toolName: "crm_import_candidate",
-        },
-        args,
-        "__rakazoCatalogTool",
-      ),
-      status: "completed",
-      result: {
-        structuredContent: {
-          data: {
-            candidate_id: "40000000-0000-4000-8000-000000000004",
-            source_id: "50000000-0000-4000-8000-000000000005",
-            membership_id: "60000000-0000-4000-8000-000000000006",
-            organization_id: f.target.organizationId,
-            role_spec_id: f.target.crmRoleId,
-            linkedin_identity: "/in/second-example",
-            source_file: args.p_source_file,
-          },
-        },
-      },
-    };
-    f.tx.recruitingCrmImport.findMany.mockResolvedValue([
-      { ...f.links[0]!, effect: f.importEffect, occurrence: f.occurrence },
-      {
-        effectId: effect.id,
-        bindingEffectId: f.binding.id,
-        pageId: f.page.effectId,
-        rowIndex: 1,
-        effect,
-        occurrence,
-      },
-    ] as never);
-    f.tx.run.findMany.mockClear();
-    let inTransaction = false;
-    const prisma = {
-      $transaction: vi.fn(async (read: (tx: typeof f.tx) => Promise<unknown>) => {
-        inTransaction = true;
-        try {
-          return await read(f.tx);
-        } finally {
-          inTransaction = false;
-        }
-      }),
-    } as unknown as PrismaClient;
-    const json = JSON.stringify(f.read.result);
-    const parse = JSON.parse;
-    let byteChecks = 0;
-    const spy = vi.spyOn(JSON, "parse").mockImplementation((text, reviver) => {
-      if (text === json) {
-        byteChecks += 1;
-        expect(inTransaction).toBe(false);
-      }
-      return parse(text, reviver);
-    });
-    try {
-      const result = await recruiting.getRecruitingCrmCandidateSyncs(prisma, actor, {
-        roleId: f.role.id,
-        effectIds: [f.importEffect.id, effect.id, f.importEffect.id],
-      });
-      expect(result).toMatchObject([
-        { effectId: f.importEffect.id, status: "pending", receipt: null },
-        { effectId: effect.id, status: "synced", receipt: { source_file: args.p_source_file } },
-      ]);
-      expect(f.nativeProofs).toHaveBeenCalledOnce();
-      expect(byteChecks).toBe(1);
-      expect(f.tx.run.findMany).toHaveBeenCalledOnce();
-      expect(f.tx.recruitingCrmImport.findMany).toHaveBeenCalledExactlyOnceWith({
-        where: {
-          effectId: { in: [f.importEffect.id, effect.id] },
-          bindingEffectId: f.binding.id,
-          occurrence: { roleId: f.role.id },
-          effect: { spaceId: actor.spaceId, run: { spaceId: actor.spaceId, userId: actor.userId } },
-        },
-        include: { effect: true, occurrence: { include: { page: true } } },
-      });
-      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-        isolationLevel: "RepeatableRead",
-      });
-      expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-  it.each([
-    "actor",
-    "space",
-    "missing",
-    "binding",
-    "role",
-    "source-role",
-    "effect-identity",
-    "effect-space",
-    "owner",
-    "bytes",
-  ])("rejects an invalid exact import batch %s without exposing receipts", async (boundary) => {
-    const f = await nativeImportReadFixture();
-    const link = { ...f.links[0]!, effect: f.importEffect, occurrence: f.occurrence };
-    let caller = actor;
-    if (boundary === "actor") caller = { ...actor, userId: "another-owner" };
-    if (boundary === "space") caller = { ...actor, spaceId: "another-space" };
-    if (boundary === "binding") link.bindingEffectId = "another-binding";
-    if (boundary === "role") link.occurrence = { ...link.occurrence, roleId: "another-role" };
-    if (boundary === "source-role")
-      link.occurrence = { ...link.occurrence, page: { ...f.page, roleId: "another-role" } };
-    if (boundary === "effect-identity") link.effect = { ...link.effect, id: "another-import" };
-    if (boundary === "effect-space") link.effect = { ...link.effect, spaceId: "another-space" };
-    if (boundary === "owner")
-      f.tx.run.findMany.mockResolvedValue([{ ...f.run, userId: "another-owner" }]);
-    if (boundary === "bytes") f.read.result = { changed: true } as never;
-    f.tx.recruitingCrmImport.findMany.mockResolvedValue(boundary === "missing" ? [] : [link]);
-    await expect(
-      recruiting.getRecruitingCrmCandidateSyncs(f.prisma, caller, {
-        roleId: f.role.id,
-        effectIds: [f.importEffect.id],
-      }),
-    ).rejects.toThrow(IsolationError);
-    expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
-  });
   it("bounds exact import batches before starting a snapshot", async () => {
     const f = await nativeImportReadFixture();
     vi.mocked(f.prisma.$transaction).mockClear();
@@ -5269,131 +5095,6 @@ describe("native candidate source provenance", () => {
     ).rejects.toThrow(IsolationError);
     expect(f.prisma.$transaction).not.toHaveBeenCalled();
   });
-  it.each(["candidates", "sources", "research"] as const)(
-    "releases the read snapshot before verifying full native result bytes for %s",
-    async (operation) => {
-      const base = await nativeImportReadFixture();
-      let inTransaction = false;
-      const f = {
-        ...base,
-        prisma: {
-          $executeRaw: vi.fn(async () => 0),
-          $queryRaw: vi.fn(async () => []),
-          $transaction: vi.fn(async (fn: (tx: typeof base.tx) => Promise<unknown>) => {
-            inTransaction = true;
-            try {
-              return await fn(base.tx);
-            } finally {
-              inTransaction = false;
-            }
-          }),
-        } as unknown as PrismaClient,
-      };
-      Object.assign(f.tx.recruitingResearchTask, { findMany: vi.fn(async () => []) });
-      f.tx.recruitingCandidatePage.findMany.mockResolvedValue([
-        { ...f.page, effect: f.read },
-      ] as never);
-      let resultJson = JSON.stringify(f.read.result);
-      const parse = JSON.parse;
-      let byteChecks = 0;
-      const parseSpy = vi.spyOn(JSON, "parse").mockImplementation((text, reviver) => {
-        if (text === resultJson) {
-          byteChecks += 1;
-          expect(inTransaction).toBe(false);
-        }
-        return parse(text, reviver);
-      });
-      try {
-        const read = () =>
-          operation === "candidates"
-            ? nativeCandidateListRead(f)
-            : operation === "sources"
-              ? recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-                  roleId: f.role.id,
-                  candidateKey: f.occurrence.candidateKey,
-                })
-              : recruiting.listRecruitingResearch(f.prisma, actor, { roleId: f.role.id });
-        await read();
-        expect(byteChecks).toBe(1);
-        f.read.result = { changed: true } as never;
-        resultJson = JSON.stringify(f.read.result);
-        await expect(read()).rejects.toThrow(IsolationError);
-        expect(byteChecks).toBe(2);
-        f.run.userId = "another-owner";
-        await expect(read()).rejects.toThrow(IsolationError);
-        expect(byteChecks).toBe(2);
-      } finally {
-        parseSpy.mockRestore();
-      }
-    },
-  );
-  it.each([false, true])(
-    "keeps full native byte verification atomic with shortlist writes, corrupted=%s",
-    async (corrupted) => {
-      vi.mocked(createThreadMessageInTransaction).mockClear();
-      const f = await nativeSourceFixture();
-      const { page: _page, pageId, rowIndex, ...profile } = f.occurrence;
-      const queryRaw = f.tx.$queryRaw.getMockImplementation()!;
-      f.tx.$queryRaw.mockImplementation(async (...args: unknown[]) =>
-        (args[0] as { sql: string }).sql.includes('FROM "external_effects" e')
-          ? Reflect.apply(queryRaw, undefined, args)
-          : ([
-              {
-                ...profile,
-                sourcePageId: pageId,
-                sourceRowIndex: rowIndex,
-                profileSourcePageIds: [pageId],
-              },
-            ] as never),
-      );
-      f.tx.recruitingCandidatePage.findMany.mockResolvedValue([
-        { ...f.page, effect: f.read },
-      ] as never);
-      if (corrupted) f.read.result = { changed: true } as never;
-      let inTransaction = false;
-      const prisma = {
-        $transaction: vi.fn(async (fn: (tx: typeof f.tx) => Promise<unknown>) => {
-          inTransaction = true;
-          try {
-            return await fn(f.tx);
-          } finally {
-            inTransaction = false;
-          }
-        }),
-      } as unknown as PrismaClient;
-      const resultJson = JSON.stringify(f.read.result);
-      const parse = JSON.parse;
-      let byteChecks = 0;
-      const parseSpy = vi.spyOn(JSON, "parse").mockImplementation((text, reviver) => {
-        if (text === resultJson) {
-          byteChecks += 1;
-          expect(inTransaction).toBe(true);
-          expect(f.tx.recruitingCandidate.updateMany).not.toHaveBeenCalled();
-        }
-        return parse(text, reviver);
-      });
-      try {
-        const save = recruiting.setRecruitingCandidateShortlist(prisma, actor, {
-          threadId: "thread",
-          roleId: f.role.id,
-          candidateKey: f.occurrence.candidateKey,
-          expectedRevision: 0,
-          shortlisted: true,
-        });
-        if (corrupted) {
-          await expect(save).rejects.toThrow(IsolationError);
-          expect(f.tx.recruitingCandidate.updateMany).not.toHaveBeenCalled();
-          expect(createThreadMessageInTransaction).not.toHaveBeenCalled();
-        } else {
-          await expect(save).resolves.toMatchObject({ shortlisted: true });
-          expect(f.tx.recruitingCandidate.updateMany).toHaveBeenCalledOnce();
-        }
-        expect(byteChecks).toBe(1);
-      } finally {
-        parseSpy.mockRestore();
-      }
-    },
-  );
   it("reuses the same read snapshot's native page and binding while projecting a candidate import", async () => {
     const f = await nativeImportReadFixture();
     const listed = await nativeCandidateListRead(f);
@@ -5495,29 +5196,6 @@ describe("native candidate source provenance", () => {
     await expect(nativeCandidateListRead(f)).rejects.toThrow(IsolationError);
     expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
   });
-  it.each(["hash", "role", "revision", "artifact", "effect", "cursor"])(
-    "does not reuse a native proof for a mismatched imported source %s",
-    async (boundary) => {
-      const f = await nativeImportReadFixture();
-      const page = { ...f.page };
-      if (boundary === "hash") page.artifactHash = "f".repeat(64);
-      if (boundary === "role") page.roleId = "another-role";
-      if (boundary === "revision") page.roleRevisionId = "another-revision";
-      if (boundary === "artifact") page.artifactId = "foreign-artifact";
-      if (boundary === "effect") page.effectId = "different-effect";
-      if (boundary === "cursor") page.requestCursor = "different-cursor" as never;
-      f.tx.recruitingCrmImport.findMany.mockResolvedValue([
-        {
-          ...f.links[0]!,
-          effect: f.importEffect,
-          occurrence: { ...f.occurrence, page },
-        },
-      ]);
-      await expect(nativeCandidateListRead(f)).rejects.toThrow(IsolationError);
-      expect(f.nativeProofs).toHaveBeenCalledTimes(2);
-      expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
-    },
-  );
   it("does not reuse the current binding for an import from another binding", async () => {
     const f = await nativeImportReadFixture();
     f.links[0]!.bindingEffectId = "another-binding";
@@ -5525,31 +5203,6 @@ describe("native candidate source provenance", () => {
     expect(f.tx.externalEffect.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: "another-binding" }) }),
     );
-  });
-  it("keeps historical action sources subject to the canonical import schema check", async () => {
-    const f = crmFixture();
-    const resolved = (await recruiting.resolveRecruitingCrmImport(
-      f.prisma,
-      actor,
-      f.trusted,
-      f.input,
-    ))!;
-    await recruiting.admitRecruitingCrmImport(f.prisma, actor, f.trusted, f.input, {
-      effectKind: "crm-import",
-      effectRequest: boundDirectApprovalRequest(
-        resolved.route,
-        resolved.args,
-        "__rakazoCatalogTool",
-      ),
-    });
-    const action = await f.tx.recruitingResearchAction.findFirst();
-    action.candidateOutputSchema = null as never;
-    await expect(
-      recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-        roleId: f.role.id,
-        candidateKey: f.occurrence.candidateKey,
-      }),
-    ).rejects.toThrow(IsolationError);
   });
   it("revalidates the full native source when claiming a write after a read snapshot", async () => {
     const f = await nativeImportReadFixture();
@@ -5566,306 +5219,6 @@ describe("native candidate source provenance", () => {
     ).rejects.toThrow(IsolationError);
     expect(f.nativeProofs).toHaveBeenCalledOnce();
     expect(f.importEffect.status).toBe("intended");
-  });
-  it.each([
-    ["list", "valid"],
-    ["list", "historical-owner"],
-    ["list", "historical-hash"],
-    ["shortlist", "valid"],
-    ["shortlist", "historical-owner"],
-    ["shortlist", "historical-hash"],
-  ])(
-    "validates contributing history once for %s at the %s boundary",
-    async (operation, boundary) => {
-      vi.mocked(createThreadMessageInTransaction).mockClear();
-      const f = await nativeSourceFixture();
-      f.role.crmBindingEffectId = null;
-      const read = {
-        ...f.read,
-        id: "compact-read",
-        result: { structuredContent: { rows: [{ name: "Example", updated_rank: 1 }] } },
-      };
-      const bytes = Buffer.from(
-        stableJsonValue({ request: read.request, providerResult: read.result }),
-      );
-      const artifact = {
-        ...f.artifact,
-        id: "compact-artifact",
-        hash: createHash("sha256").update(bytes).digest("hex"),
-        size: bytes.length,
-        clientNonce: "recruiting-observation:compact-read",
-      };
-      const page = {
-        ...f.page,
-        effectId: read.id,
-        artifactId: artifact.id,
-        artifactHash: artifact.hash,
-        effect: read,
-      };
-      const historicalRun = { ...f.run, thread: f.thread };
-      if (boundary === "historical-owner") historicalRun.userId = "other";
-      if (boundary === "historical-hash") f.artifact.hash = "f".repeat(64);
-      f.nativeProofs.mockResolvedValue([
-        {
-          ...f.artifact,
-          effectId: f.read.id,
-          effectStatus: f.read.status,
-          effectRequest: f.read.request,
-          effectResult: f.read.result === null ? null : JSON.stringify(f.read.result),
-          effectRun: historicalRun,
-        },
-        {
-          ...artifact,
-          effectId: read.id,
-          effectStatus: read.status,
-          effectRequest: read.request,
-          effectResult: read.result === null ? null : JSON.stringify(read.result),
-          effectRun: { ...f.run, thread: f.thread },
-        },
-      ] as never);
-      f.tx.event.findMany.mockResolvedValue([
-        f.event,
-        {
-          ...f.event,
-          id: "compact-event",
-          payload: {
-            ...f.event.payload,
-            effectId: read.id,
-            outputArtifact: { artifactId: artifact.id, sha256: artifact.hash },
-          },
-        },
-      ] as never);
-      const { page: _page, pageId: _pageId, rowIndex: _rowIndex, ...profile } = f.occurrence;
-      const row = {
-        ...profile,
-        sourcePageId: page.effectId,
-        sourceRowIndex: 0,
-        profileSourcePageIds: [page.effectId, f.page.effectId],
-        shortlisted: false,
-        shortlistedAt: null,
-        consideration: null,
-        revision: 0,
-        discoveryCount: 2,
-        firstDiscoveredAt: f.page.observedAt.toISOString(),
-        lastDiscoveredAt: f.page.observedAt.toISOString(),
-        sortValue: "example",
-      };
-      const queryRaw = f.tx.$queryRaw.getMockImplementation()!;
-      f.tx.$queryRaw.mockImplementation(async (...args: unknown[]) =>
-        (args[0] as { sql: string }).sql.includes('FROM "external_effects" e')
-          ? Reflect.apply(queryRaw, undefined, args)
-          : ([row] as never),
-      );
-      if (operation === "list")
-        f.tx.$queryRaw.mockResolvedValueOnce(
-          candidateProjectionRows(
-            [
-              {
-                total: 1n,
-                rankAvailable: false,
-                tierAvailable: false,
-                scoreAvailable: false,
-                sourceRows: 2n,
-                candidates: 1n,
-                identifiedCandidates: 1n,
-                shortlisted: 0n,
-              },
-            ],
-            [row],
-          ) as never,
-        );
-      const findMany = vi.fn(async () => [page, { ...f.page, effect: f.read }]);
-      const tx = {
-        ...f.tx,
-        recruitingCandidatePage: { ...f.tx.recruitingCandidatePage, findMany },
-      };
-      const prisma = {
-        $executeRaw: vi.fn(async () => 0),
-        $transaction: vi.fn(async (fn) => fn(tx)),
-        $queryRaw: vi.fn(async () => []),
-      } as unknown as PrismaClient;
-      const result =
-        operation === "list"
-          ? recruiting.listRecruitingCandidates(prisma, actor, { roleId: "role" })
-          : recruiting.setRecruitingCandidateShortlist(prisma, actor, {
-              threadId: "thread",
-              roleId: "role",
-              candidateKey: f.occurrence.candidateKey,
-              expectedRevision: 0,
-              shortlisted: true,
-            });
-      if (boundary === "valid") {
-        const saved = await result;
-        if ("items" in saved) expect(saved.items[0]?.latestSource?.effectId).toBe(page.effectId);
-      } else {
-        await expect(result).rejects.toThrow(IsolationError);
-        expect(createThreadMessageInTransaction).not.toHaveBeenCalled();
-      }
-      expect(findMany).toHaveBeenLastCalledWith({
-        where: { roleId: "role", effectId: { in: [page.effectId, f.page.effectId] } },
-        include: { effect: { select: { request: true } } },
-      });
-      expect(findMany).toHaveBeenCalledTimes(operation === "list" ? 2 : 1);
-      expect(f.nativeProofs).toHaveBeenCalledTimes(1);
-      expect(f.tx.event.findMany).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it("reads native source proof in one joined request without ORM relation fanout", async () => {
-    const f = await nativeSourceFixture();
-    const queryRaw = vi.fn(async (_query: unknown) => [
-      {
-        ...f.artifact,
-        effectId: f.read.id,
-        effectStatus: f.read.status,
-        effectRequest: f.read.request,
-        effectResult: f.read.result === null ? null : JSON.stringify(f.read.result),
-        effectRun: { ...f.run, thread: f.thread },
-      },
-    ]);
-    const tx = {
-      ...f.tx,
-      $queryRaw: queryRaw,
-      recruitingResearchTask: { findMany: vi.fn(async () => []) },
-      recruitingCandidatePage: {
-        findMany: vi.fn(async () => [{ ...f.page, effect: f.read }]),
-      },
-    };
-    const prisma = {
-      $executeRaw: vi.fn(async () => 0),
-      $transaction: vi.fn(async (fn) => fn(tx)),
-      $queryRaw: vi.fn(async () => []),
-    } as unknown as PrismaClient;
-    expect(
-      (await recruiting.listRecruitingResearch(prisma, actor, { roleId: "role" })).observations,
-    ).toHaveLength(1);
-    expect(f.tx.externalEffect.findMany).not.toHaveBeenCalled();
-    expect(queryRaw).toHaveBeenCalledOnce();
-    const statement = queryRaw.mock.calls[0]![0] as unknown as {
-      sql: string;
-      values: unknown[];
-    };
-    for (const table of [
-      "external_effects",
-      "runs",
-      "bots",
-      "threads",
-      "chat_groups",
-      "external_conversations",
-      "recruiting_candidate_pages",
-      "artifacts",
-    ])
-      expect(statement.sql).toContain(`"${table}"`);
-    expect(statement.sql).toContain('e."result"::text AS "effectResult"');
-    expect(statement.values).toEqual([f.read.id, actor.spaceId]);
-    f.read.result = { changed: true } as never;
-    await expect(
-      recruiting.listRecruitingResearch(prisma, actor, { roleId: "role" }),
-    ).rejects.toThrow(IsolationError);
-    queryRaw.mockResolvedValueOnce([
-      { ...(await f.nativeProofs())[0]!, effectResult: "{malformed" },
-    ]);
-    await expect(
-      recruiting.listRecruitingResearch(prisma, actor, { roleId: "role" }),
-    ).rejects.toThrow(SyntaxError);
-  });
-
-  it("validates every native page in one snapshot proof batch, including duplicate-event rejection", async () => {
-    const f = await nativeSourceFixture();
-    const thread = await f.tx.thread.findFirst();
-    const pages = Array.from({ length: 13 }, (_, index) => {
-      const id = `read-${index}`;
-      const request = structuredClone(f.read.request) as unknown[];
-      (request[2] as { args: { cursor?: string } }).args.cursor = `cursor-${index}`;
-      const effect = { ...f.read, id, request };
-      const bytes = Buffer.from(stableJsonValue({ request, providerResult: effect.result }));
-      const artifact = {
-        ...f.artifact,
-        id: `artifact-${index}`,
-        clientNonce: `recruiting-observation:${id}`,
-        size: bytes.length,
-        hash: createHash("sha256").update(bytes).digest("hex"),
-      };
-      return {
-        ...f.page,
-        effectId: id,
-        requestCursor: `cursor-${index}`,
-        artifactId: artifact.id,
-        artifactHash: artifact.hash,
-        artifact,
-        effect,
-      };
-    });
-    const events = pages.map((page, index) => ({
-      ...f.event,
-      id: `event-${index}`,
-      payload: {
-        ...f.event.payload,
-        effectId: page.effectId,
-        requestCursor: page.requestCursor,
-        outputArtifact: { artifactId: page.artifactId, sha256: page.artifactHash },
-      },
-    }));
-    f.nativeProofs.mockImplementation(
-      async () =>
-        pages.map((page) => ({
-          ...page.artifact,
-          effectId: page.effectId,
-          effectStatus: page.effect.status,
-          effectRequest: page.effect.request,
-          effectResult: page.effect.result === null ? null : JSON.stringify(page.effect.result),
-          effectRun: { ...f.run, thread: { ...thread, bot: actor } },
-        })) as never,
-    );
-    f.tx.event.findMany.mockImplementation(async (...args: unknown[]) => {
-      const where = (args[0] as { where: { payload?: { equals: string } } }).where;
-      return (
-        where.payload
-          ? events.filter((event) => event.payload.effectId === where.payload!.equals)
-          : events
-      ) as never;
-    });
-    f.tx.externalEffect.findFirst.mockImplementation(
-      async ({ where }) =>
-        (pages.find((page) => page.effectId === where.id)?.effect ?? null) as never,
-    );
-    f.tx.artifact.findUnique.mockImplementation(async (...args: unknown[]) => {
-      const { where } = args[0] as { where: { id: string } };
-      return (pages.find((page) => page.artifactId === where.id)?.artifact ?? null) as never;
-    });
-    const tx = {
-      ...f.tx,
-      recruitingResearchTask: { findMany: vi.fn(async () => []) },
-      recruitingCandidatePage: { findMany: vi.fn(async () => pages) },
-    };
-    const prisma = {
-      $executeRaw: vi.fn(async () => 0),
-      $transaction: vi.fn(async (fn) => fn(tx)),
-      $queryRaw: vi.fn(async () => []),
-    } as unknown as PrismaClient;
-    f.tx.thread.findFirst.mockClear();
-    const result = await recruiting.listRecruitingResearch(prisma, actor, { roleId: "role" });
-    expect(result.observations.map((page) => page.effectId)).toEqual(
-      pages.map((page) => page.effectId),
-    );
-    expect(f.nativeProofs).toHaveBeenCalledTimes(1);
-    expect(f.tx.event.findMany).toHaveBeenCalledExactlyOnceWith({
-      where: {
-        spaceId: actor.spaceId,
-        runId: { in: [f.run.id] },
-        type: "recruiting.candidates.saved",
-        OR: pages.map((page) => ({ payload: { path: ["effectId"], equals: page.effectId } })),
-      },
-    });
-    expect(f.tx.run.findFirst).not.toHaveBeenCalled();
-    expect(f.tx.thread.findFirst).toHaveBeenCalledTimes(1);
-    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-      isolationLevel: "RepeatableRead",
-    });
-    events.push({ ...events.at(-1)!, id: "duplicate-other-thread", threadId: "other-thread" });
-    await expect(
-      recruiting.listRecruitingResearch(prisma, actor, { roleId: "role" }),
-    ).rejects.toThrow(IsolationError);
   });
 
   it("lists native saved research history without creating domain tasks", async () => {
@@ -6211,78 +5564,6 @@ describe("native candidate source provenance", () => {
       expect(f.tx.recruitingCandidateOccurrence.findMany).not.toHaveBeenCalled();
     },
   );
-  it.each([
-    "artifact-hash",
-    "artifact-size",
-    "artifact-id",
-    "run-owner",
-    "run-empty-owner",
-    "run-bot-owner",
-    "thread-owner",
-    "thread-empty-owner",
-    "thread-bot-owner",
-    "thread-bot-empty-owner",
-    "source-role",
-    "event-role",
-    "event-owner",
-    "route",
-    "schema",
-    "missing-event",
-    "duplicate-event",
-  ])("rejects a native source with invalid %s", async (boundary) => {
-    const f = await nativeSourceFixture();
-    if (boundary === "artifact-hash") f.artifact.hash = "f".repeat(64);
-    if (boundary === "artifact-size") Object.assign(f.artifact, { size: 0 });
-    if (boundary === "artifact-id") f.artifact.id = "other-artifact";
-    if (boundary === "run-owner") f.run.userId = "other";
-    if (boundary === "run-empty-owner") f.run.userId = "";
-    if (boundary === "run-bot-owner") f.run.bot = { ...actor, userId: "other" };
-    if (boundary === "thread-owner") f.thread.userId = "other";
-    if (boundary === "thread-empty-owner") f.thread.userId = "";
-    if (boundary === "thread-bot-owner") f.thread.bot.userId = "other";
-    if (boundary === "thread-bot-empty-owner") f.thread.bot.userId = "";
-    if (boundary === "source-role") f.page.roleId = "other-role";
-    if (boundary === "event-role") f.event.payload.roleId = "other-role";
-    if (boundary === "event-owner") f.event.runId = "other-run";
-    if (boundary === "route") f.event.payload.providerTaskId = "other-task";
-    if (boundary === "schema") f.event.payload.candidateOutputSchema = "unknown";
-    if (boundary === "missing-event") f.tx.event.findMany.mockResolvedValue([]);
-    if (boundary === "duplicate-event")
-      f.tx.event.findMany.mockResolvedValue([f.event, { ...f.event, id: "duplicate" }] as never);
-    await expect(
-      recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-        roleId: "role",
-        candidateKey: f.occurrence.candidateKey,
-      }),
-    ).rejects.toThrow();
-  });
-  it.each(["group", "external-conversation", "external-bot"])(
-    "preserves scoped native %s thread parents",
-    async (boundary) => {
-      const f = await nativeSourceFixture();
-      f.role.crmBindingEffectId = null;
-      const parent = { ...actor };
-      const bot = { ...actor };
-      Object.assign(f.thread, {
-        botId: null,
-        groupId: boundary === "group" ? "group" : null,
-        group: parent,
-        externalConversationId: boundary === "group" ? null : "conversation",
-        externalConversation: { ...parent, bot },
-      });
-      const input = { roleId: "role", candidateKey: f.occurrence.candidateKey };
-      expect(
-        (await recruiting.listRecruitingCandidateSources(f.prisma, actor, input)).items,
-      ).toHaveLength(1);
-      if (boundary === "group") parent.userId = "other";
-      if (boundary === "external-conversation")
-        Object.assign(f.thread, { externalConversation: { ...parent, userId: "other", bot } });
-      if (boundary === "external-bot") bot.userId = "other";
-      await expect(
-        recruiting.listRecruitingCandidateSources(f.prisma, actor, input),
-      ).rejects.toThrow(IsolationError);
-    },
-  );
   it("keeps the existing CRM identity and target guards for a native discovery", async () => {
     const f = await nativeSourceFixture();
     const prepared = await recruiting.resolveRecruitingCrmImport(
@@ -6554,15 +5835,42 @@ describe("people search candidate save", () => {
     const f = peopleSearchFixture();
     // Stop ends the run; the provider still answers the search it already accepted.
     Object.assign(f.run, { status: "cancelled", error: STOPPED_TURN });
-    await f.save();
+    const result = await f.save();
     expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledOnce();
+    expect(f.saveEffect).toMatchObject({ status: "completed", result });
   });
 
-  it("saves nothing after Stop everything or a cancel that is not a stopped turn", async () => {
+  it("keeps the grade a person already has for the role", async () => {
     const f = peopleSearchFixture();
+    Object.assign(f.captured.rows[0]!.row, { match_tier: "Strong", match_score: 90 });
+    const bytes = Buffer.from(
+      stableJsonValue(recruiting.recruitingPeopleSearchReceipt(f.input, f.captured)),
+    );
+    Object.assign(f.outputArtifact, {
+      size: bytes.length,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+    });
+    f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
+      (query as { sql: string }).sql.includes("match_tier")
+        ? [{ candidateKey: "linkedin:/in/example" }]
+        : [{ id: "thread" }],
+    );
+    const result = (await f.save()) as { candidateRows: Array<Record<string, unknown>> };
+    const occurrences = f.tx.recruitingCandidateOccurrence.createMany.mock.calls[0]![0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(occurrences.data[0]).not.toHaveProperty("matchFields");
+    expect(result.candidateRows[0]).toMatchObject({ alreadyGraded: true });
+    expect(result.candidateRows[0]).not.toHaveProperty("grade");
+  });
+
+  it("keeps the people a paid search returned after Stop everything too", async () => {
+    const f = peopleSearchFixture();
+    // Paid people are the account's and the role's, whatever became of the run (plan R2).
     Object.assign(f.run, { status: "cancelled", error: null });
-    await expect(f.save()).rejects.toThrow(IsolationError);
-    expect(f.tx.recruitingCandidatePage.create).not.toHaveBeenCalled();
+    const result = await f.save();
+    expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledOnce();
+    expect(f.saveEffect).toMatchObject({ status: "completed", result });
   });
 
   it.each(["foreign-source", "receipt-hash", "stale-role"])("refuses %s", async (boundary) => {
@@ -6614,19 +5922,6 @@ describe("recruiter CSV page provenance on read", () => {
       artifactRef: { artifactId: f.artifact.id, sha256: f.artifact.hash },
     });
   });
-  it.each(["nonce", "receipt", "role"])("rejects an imported page with a forged %s", async (b) => {
-    const f = await importedSourceFixture();
-    if (b === "nonce") Object.assign(f.artifact, { clientNonce: "recruiting-csv-import:other" });
-    if (b === "receipt")
-      Object.assign(f.read, { result: { roleRevisionId: "revision", outputArtifact: null } });
-    if (b === "role") Object.assign(f.read.request as object, { roleId: "other-role" });
-    await expect(
-      recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-        roleId: "role",
-        candidateKey: f.occurrence.candidateKey,
-      }),
-    ).rejects.toThrow(IsolationError);
-  });
 });
 
 describe("people-search page provenance on read", () => {
@@ -6652,18 +5947,6 @@ describe("people-search page provenance on read", () => {
       candidateKey: f.occurrence.candidateKey,
     });
     expect(sources.items[0]).toMatchObject({ providerTaskId: null, effectId: f.read.id });
-  });
-  it.each(["nonce", "role"])("rejects a searched page with a forged %s", async (b) => {
-    const f = await searchedSourceFixture();
-    if (b === "nonce")
-      Object.assign(f.artifact, { clientNonce: `recruiting-csv-import:${f.read.id}` });
-    if (b === "role") Object.assign(f.read.result as object, { roleId: "other-role" });
-    await expect(
-      recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-        roleId: "role",
-        candidateKey: f.occurrence.candidateKey,
-      }),
-    ).rejects.toThrow(IsolationError);
   });
 });
 

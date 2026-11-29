@@ -279,6 +279,63 @@ export async function remainingUsageCredits(prisma: UsageDb, userId: string) {
   return Math.max(0, rounded(row.limit - (row.spent ?? 0)));
 }
 
+/** The default of `deployment_settings.accountMonthlySpendCapUsd`, before the row exists. */
+export const ACCOUNT_MONTHLY_SPEND_CAP_USD = 200;
+
+/** Where the account cap counts from: the current calendar month, UTC. */
+export function accountSpendPeriodStart(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
+/** One account's spend this period against the deployment's cap, in USD. */
+export interface AccountSpend {
+  spentUsd: number;
+  capUsd: number;
+  reached: boolean;
+}
+
+/**
+ * The account's spend this calendar month across every space, from the usage ledger's USD costs
+ * (model calls, people search runs and searches, contact lookup credits), plus each contact
+ * lookup's paid people at the ledger's contact-enrichment credit price, one credit each: those
+ * calls are otherwise priced at zero per call. Null for the deployment owner and operator
+ * accounts, which the cap does not apply to.
+ */
+export async function accountSpend(
+  prisma: Pick<PrismaClient, "$queryRaw" | "user">,
+  userId: string,
+  now = new Date(),
+): Promise<AccountSpend | null> {
+  const since = accountSpendPeriodStart(now);
+  const [row] = await prisma.$queryRaw<
+    Array<{
+      owner: boolean;
+      capUsd: number | null;
+      ledgerUsd: number | null;
+      lookupsUsd: number | null;
+    }>
+  >`
+    SELECT COALESCE(s."ownerUserId" = a."id", false) AS "owner",
+      s."accountMonthlySpendCapUsd" AS "capUsd",
+      (SELECT SUM(u."costUsd") FROM "usage_records" u
+        WHERE u."userId" = a."id" AND ${SPEND_UNITS} AND u."createdAt" >= ${since}) AS "ledgerUsd",
+      (SELECT SUM("usage_service_cost"('fullenrich', 'credits', u."model",
+          ("usage_mcp_body"(e."result")->'summary'->>'paid_lookups')::float8))
+        FROM "usage_records" u
+        JOIN "external_effects" e ON e."id" = substr(u."callId", 6)
+        WHERE u."userId" = a."id" AND u."unit" = 'calls' AND u."provider" = 'fullenrich'
+          AND u."model" = 'native_find_emails' AND u."callId" LIKE 'call:%'
+          AND u."createdAt" >= ${since}
+          AND jsonb_typeof("usage_mcp_body"(e."result")->'summary'->'paid_lookups') = 'number'
+      ) AS "lookupsUsd"
+    FROM "user" a LEFT JOIN "deployment_settings" s ON s."id" = ${"default"}
+    WHERE a."id" = ${userId}`;
+  if (!row || row.owner || (await seesOperatorSpend(prisma, userId))) return null;
+  const capUsd = row.capUsd ?? ACCOUNT_MONTHLY_SPEND_CAP_USD;
+  const spentUsd = rounded((row.ledgerUsd ?? 0) + (row.lookupsUsd ?? 0));
+  return { spentUsd, capUsd, reached: spentUsd >= capUsd };
+}
+
 /** The account's remaining credits without the per-day and per-role breakdown. */
 export async function usageRemaining(
   prisma: UsageDb,

@@ -381,6 +381,9 @@ export async function feedbackBeforeRound(
   });
 }
 
+/** How an assessment starts for a person the requirement check could not judge. */
+export const NOT_CHECKED = "Not checked";
+
 /**
  * A saved search row as the agent sees it: who the person is, the search's grade and the judge's
  * verdict on each requirement. When the judge has read the person, the search's own prose about
@@ -398,7 +401,9 @@ export function searchRowForAgent(row: Record<string, unknown>): Record<string, 
     ...person
   } = row;
   const judged =
-    typeof row.requirements_assessment === "string" && row.requirements_assessment.trim();
+    typeof row.requirements_assessment === "string" &&
+    !!row.requirements_assessment.trim() &&
+    !row.requirements_assessment.startsWith(NOT_CHECKED);
   return judged
     ? person
     : {

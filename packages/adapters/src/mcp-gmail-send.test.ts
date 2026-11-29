@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createToolGate } from "./agent-session/tool-gate.js";
 import { buildApprovalAskBlock } from "./approval-ask.js";
-import { gmailRawMessage } from "./gmail-message.js";
+import { GMAIL_THREAD_SIGNALS, gmailRawMessage } from "./gmail-message.js";
 import { gmailReplyApprovalArgs } from "./gmail-reply-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
@@ -103,7 +103,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     /** Earlier sends from this mailbox, as their effects record them. */
     const ownSends: { result: unknown; updatedAt: Date }[] = [];
     const prisma = {
-      mcpServer: { count: vi.fn(async () => 1) },
+      mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => account) },
       externalEffect: {
@@ -256,13 +256,20 @@ describe("Gmail send outcome and reply threading", () => {
       allowedTools: ["send_message"],
       server: GMAIL,
     };
-    const effects: { status: string; request: unknown; result: unknown; updatedAt: Date }[] = [];
+    const effects: {
+      id?: string;
+      status: string;
+      request: unknown;
+      result: unknown;
+      createdAt?: Date;
+      updatedAt: Date;
+    }[] = [];
     const byKey = new Map<
       string,
       { id: string; spaceId: string; status: string; result: unknown }
     >();
     const prisma = {
-      mcpServer: { count: vi.fn(async () => 1) },
+      mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => ({ usageCreditLimit: 10_000 })) },
       externalEffect: {
@@ -282,8 +289,8 @@ describe("Gmail send outcome and reply threading", () => {
         ),
         updateMany: vi.fn(
           async ({ where, data }: { where: { id: string; status: string }; data: object }) => {
-            const effect = [...byKey.values()].find(
-              (e) => e.id === where.id && e.status === where.status,
+            const effect = [...byKey.values(), ...effects].find(
+              (e) => "id" in e && e.id === where.id && e.status === where.status,
             );
             if (effect) Object.assign(effect, data);
             return { count: effect ? 1 : 0 };
@@ -378,6 +385,53 @@ describe("Gmail send outcome and reply threading", () => {
     // Read back from the mailbox as not sent: resend sends it.
     await expect(f.check({ ...email, resend: true })).resolves.toBeUndefined();
     await expect(f.check({ ...email, to: ["b@example.test"] })).resolves.toBeUndefined();
+  });
+
+  // Plan R4 (E26): after an unknown outcome, "send it again" (resend) could email the person
+  // twice. Stripe: an unknown result is settled from the provider's own state, never by retrying
+  // blind; here the mailbox's Sent folder says whether the earlier email went out.
+  it("settles an earlier unknown send from the Sent folder before sending again", async () => {
+    const earlier = () => ({
+      id: "e-old",
+      status: "uncertain",
+      request: email,
+      result: { uncertain: true },
+      createdAt: new Date("2026-11-29T09:30:00Z"),
+      updatedAt: new Date("2026-11-29T09:30:00Z"),
+    });
+    const found = fixture((url) =>
+      url.includes("/messages?q=")
+        ? Response.json({ messages: [{ id: "m-1", threadId: "t-1" }] })
+        : Response.json({ id: "m-2", threadId: "t-2" }),
+    );
+    found.effects.push(earlier());
+    expect(await found.run({ ...email, resend: true })).toEqual([
+      {
+        type: "error",
+        message:
+          "Nothing was sent: the earlier email to a@example.test (2026-11-29 09:30 UTC) went out; it is in the mailbox's Sent folder.",
+      },
+    ]);
+    expect(found.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
+    const search = new URL(found.requests.find((r) => r.url.includes("/messages?q="))!.url);
+    expect(search.searchParams.get("q")).toBe(
+      `in:sent to:a@example.test after:${Date.parse("2026-11-29T09:29:00Z") / 1000}`,
+    );
+    expect(found.effects[0]).toMatchObject({
+      status: "completed",
+      result: { structuredContent: { sent: true, to: "a@example.test", messageId: "m-1" } },
+    });
+    // Not in the Sent folder: the earlier one did not go out, so this one does.
+    const missing = fixture((url) =>
+      url.includes("/messages?q=")
+        ? Response.json({})
+        : Response.json({ id: "m-2", threadId: "t-2" }),
+    );
+    missing.effects.push(earlier());
+    expect(await missing.run({ ...email, resend: true })).toMatchObject([
+      { type: "result", data: { structuredContent: { sent: true, messageId: "m-2" } } },
+    ]);
+    expect(missing.effects[0]).toMatchObject({ status: "failed" });
   });
 
   // Audit 11-29 D3/D4: a reply carried the model's subject and only the last Message-ID, so it
@@ -482,5 +536,64 @@ describe("Gmail send outcome and reply threading", () => {
     expect(mail.head).toContain("Subject: Re: Data role");
     expect(mail.head).toContain("In-Reply-To: <m1@x.test>");
     expect(mail.head).not.toContain("m9@x.test");
+  });
+});
+
+describe("Gmail thread signals for the reply check-in", () => {
+  it("reads a thread's automatic-mail headers with a read grant, without send rights", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        urls.push(String(input instanceof Request ? input.url : input));
+        return Response.json({
+          id: "t1",
+          messages: [
+            { id: "m1", payload: { headers: [{ name: "Auto-Submitted", value: "auto-replied" }] } },
+            { id: "m2", payload: { headers: [] } },
+          ],
+        });
+      }),
+    );
+    const prisma = {
+      mcpServer: { count: vi.fn(async () => 1) },
+      botMcpServer: {
+        findFirst: vi.fn(async () => ({
+          allowAllTools: false,
+          allowedTools: ["get_thread"],
+          server: GMAIL,
+        })),
+      },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network }, {
+      providerFor: vi.fn(async () => ({ tokens: async () => ({ access_token: "tok-1" }) })),
+    } as never);
+    const events = [];
+    for await (const event of connector.execute(
+      {
+        tool: GMAIL_THREAD_SIGNALS,
+        route: { ...route, toolName: GMAIL_THREAD_SIGNALS },
+        args: { threadId: "t1" },
+        executionId: "signals",
+      },
+      context as never,
+    ))
+      events.push(event);
+    expect(events).toEqual([
+      {
+        type: "result",
+        data: {
+          threadId: "t1",
+          messages: [
+            { id: "m1", headers: { "auto-submitted": "auto-replied" } },
+            { id: "m2", headers: {} },
+          ],
+        },
+      },
+    ]);
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe("/gmail/v1/users/me/threads/t1");
+    expect(url.searchParams.get("format")).toBe("metadata");
+    expect(url.searchParams.getAll("metadataHeaders")).toContain("Auto-Submitted");
   });
 });

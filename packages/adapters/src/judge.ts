@@ -57,11 +57,11 @@ export type CriterionQuestion = {
 /**
  * Where a person is relative to the place a requirement states, whatever place that is, and the
  * level each answer counts as. Asked "does the profile show the place", a past job there passed.
+ * How near counts as nearby is the requirement's own wording, never a distance of ours (P4).
  */
 export const PLACE_TAGS = {
   there_now: "The current location is that place",
-  nearby:
-    "The current location is a neighbouring city in the same region, within about two hours of that place",
+  nearby: "The current location is not that place but near enough for the requirement as worded",
   there_before:
     "The current location is far from that place, and the person studied or worked in that place before",
   elsewhere: "The current location is far from that place, with no past job or school there",
@@ -70,13 +70,14 @@ export const PLACE_TAGS = {
 export type PlaceTag = keyof typeof PLACE_TAGS;
 const PLACE_LEVEL: Record<PlaceTag, CriterionVerdict["level"]> = {
   there_now: "strong",
-  nearby: "medium",
-  there_before: "weak",
+  nearby: "partial",
+  there_before: "partial",
   elsewhere: "opposite",
   not_stated: "silent",
 };
 
-export const CRITERION_LEVELS = ["strong", "medium", "weak", "silent", "opposite"] as const;
+/** P3's four levels: strong, partial, not stated (silent) and no (opposite). */
+export const CRITERION_LEVELS = ["strong", "partial", "silent", "opposite"] as const;
 /**
  * How clearly a profile shows one requirement, and how likely it shows the person does not meet
  * it. A profile that says nothing about a requirement is silent, which is not the opposite.
@@ -90,8 +91,7 @@ export type CriterionVerdict = {
 
 const CRITERION_CHOICES = {
   strong: "The profile states it clearly, with detail or years",
-  medium: "The profile shows it but briefly or partly",
-  weak: "Only an indirect hint",
+  partial: "The profile shows it only briefly, partly or by an indirect hint",
   silent: "The profile says nothing either way about it",
   opposite: "The profile shows the person does not meet it",
 };

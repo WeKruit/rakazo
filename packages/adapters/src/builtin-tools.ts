@@ -11,7 +11,6 @@ import {
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
   RecruitingRemindersToolInputSchema,
-  RecruitingReplyInputSchema,
   RecruitingResearchToolInputSchema,
   RecruitingRoleAgentInputSchema,
   RecruitingSchedulingToolInputSchema,
@@ -716,12 +715,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     inputSchema: z.toJSONSchema(RecruitingSchedulingToolInputSchema, { io: "input" }),
   },
   {
-    name: "recruiting_reply",
-    description:
-      "Prepare an exact candidate reply for the selected current recruiting role. Supply roleId, expectedRoleRevision, the successful crmImportEffectId for the saved discovery, the assigned mail mcpServerId/serverRevision and original replyToEmailId, subject and body {text,html} (at least one format). Optional cc/bcc preserve explicit addresses. First read that original inbound email and the exact CRM candidate outreach context. The backend derives the actual sender and recipient from verified records; never provide substitute contact identities or self-reported check booleans. It saves one immutable native draft for this inbound round and keeps its candidate, source, CRM and email links. Read failures, missing contacts, suppression, hold/pass, newer replies, duplicates or incomplete source coverage keep the draft unsent. A ready draft requires its original one-time human approval and a fresh preflight before dispatch. Never replace or rephrase an unknown outcome to resend.",
-    inputSchema: z.toJSONSchema(RecruitingReplyInputSchema, { io: "input" }),
-  },
-  {
     name: "recruiting_reminders",
     description:
       'Internal follow-up reminders for the signed-in recruiter (no approval, nothing is sent). operation list {candidateKey?, roleId?, status?, dueBefore?} returns {items, overdueCount}; create {title, dueAt (ISO-8601 with offset), note?, roleId?, candidateKey?}; update {id, title?, note?, dueAt?, status?: open|done|dismissed}; delete {id}. candidateKey is "sourced:<key>" or "crm:<id>", the same keys roleCandidates items use. Use for "remind me to follow up with X on Friday".',
@@ -978,7 +971,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "scratchpad",
     description:
-      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. The current open items are in your context; send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
+      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. Send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
     inputSchema: {
       type: "object",
       properties: {
