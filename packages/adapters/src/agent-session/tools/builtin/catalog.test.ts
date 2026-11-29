@@ -167,6 +167,13 @@ describe("argument repairs", () => {
       confirm_name: "Scout",
       bot_id: "b1",
     });
+    // An unset computer mode stays unset: the enum accepts only "team" or "dedicated".
+    expect(repair("spawn_bot", { name: "Scout", prompt: "research venues" })).not.toHaveProperty(
+      "computer_mode",
+    );
+    expect(repair("spawn_bot", { name: "Scout", computer_mode: "team" })).toMatchObject({
+      computer_mode: "team",
+    });
     // A tool without its own repair keeps its arguments unless its schema forbids extras, as today.
     expect(repair("web_search", { query: "rust" })).toEqual({ query: "rust" });
   });
@@ -235,6 +242,55 @@ describe("ask_user", () => {
       ),
     ).rejects.toThrow("two to four unique, non-empty options");
     expect(pauseRunForInput).not.toHaveBeenCalled();
+  });
+});
+
+describe("request_takeover", () => {
+  it("waits on control under the run's computer lease and pauses on its placeholder", async () => {
+    const pauseRunForTakeover = vi.fn(async () => true);
+    const get = vi.fn(async () => ({ id: "screen" }) as never);
+    const env = operation();
+    const services = builtinServices(
+      { events: { pauseRunForTakeover }, prisma: {} },
+      { ...env, computer: { ...env.computer, get } },
+    );
+    const set = buildToolSet(builtinDefinitions(services), { services: toolServices });
+    const tool = set.tools.find((candidate) => candidate.name === "request_takeover")!;
+    const args = tool.prepareArguments!({ reason: "Sign in with sk-secret" });
+    const result = await tool.execute("call", args, () => undefined, scope, invocation, context);
+    expect(result).toMatchObject({
+      content: [{ type: "text", text: "Takeover requested." }],
+      terminate: true,
+    });
+    expect(get).toHaveBeenCalledOnce();
+    expect(pauseRunForTakeover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "run-1",
+        attemptId: "attempt-1",
+        computerId: "computer",
+        reason: expect.not.stringContaining("sk-secret"),
+      }),
+    );
+    expect(publishMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: "run-1" }),
+      "bot",
+      [expect.objectContaining({ kind: "computer", state: "Needs you" })],
+    );
+  });
+
+  it("fails when the run can no longer wait", async () => {
+    const pauseRunForTakeover = vi.fn(async () => false);
+    const env = operation();
+    const services = builtinServices(
+      { events: { pauseRunForTakeover }, prisma: {} },
+      { ...env, computer: { ...env.computer, get: async () => ({ id: "screen" }) as never } },
+    );
+    const set = buildToolSet(builtinDefinitions(services), { services: toolServices });
+    const tool = set.tools.find((candidate) => candidate.name === "request_takeover")!;
+    await expect(
+      tool.execute("call", { reason: "Sign in" }, () => undefined, scope, invocation, context),
+    ).rejects.toThrow("no longer live");
   });
 });
 

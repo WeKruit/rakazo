@@ -19,6 +19,9 @@ export interface AskCard {
 /** The placeholder session-host.ts looks for: the card's answer takes its place. */
 export const ASK_PLACEHOLDER = "Waiting for the user's answer.";
 
+/** A takeover's placeholder: the hand-back's outcome takes its place. */
+export const TAKEOVER_PLACEHOLDER = "Takeover requested.";
+
 /** Writes the ask card on the run and tells the person; false when the run could not pause. */
 export async function showAskCard(
   services: BuiltinServices,

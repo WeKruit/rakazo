@@ -42,6 +42,70 @@ export async function closeRunAsksInTransaction(
 }
 
 /**
+ * A message typed while the agent's cards wait answers them (session-host.ts
+ * `messageAnswersCards`; Claude Code AskUserQuestion takes typed text as the answer): each waiting
+ * card of this agent records the words as its answer, so web, mobile and history read it answered.
+ * A send card keeps waiting for its press (send-confirmation.ts); a secret or connect card never
+ * takes chat text. Returns the last event's seq, or null when no card changed.
+ */
+export async function recordTypedCardAnswers(
+  prisma: Pick<PrismaClient, "$transaction">,
+  key: { spaceId: string; threadId: string; botId: string },
+  input: { text: string },
+): Promise<number | null> {
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
+    const waiting = await tx.run.findMany({
+      where: { threadId: key.threadId, botId: key.botId, status: "waiting_input" },
+      select: { id: true },
+    });
+    if (!waiting.length) return null;
+    const cards = await tx.message.findMany({
+      where: { threadId: key.threadId, runId: { in: waiting.map((run) => run.id) }, role: "bot" },
+      select: { id: true, runId: true, blocks: true },
+    });
+    let seq: number | null = null;
+    for (const card of cards) {
+      const parsed = MessageBlockSchema.array().safeParse(card.blocks);
+      if (!parsed.success) continue;
+      let changed = false;
+      const blocks: MessageBlock[] = parsed.data.map((block) => {
+        if (
+          block.kind !== "ask" ||
+          !isOpenAskBlock(block) ||
+          block.approvalEffectId ||
+          block.mailReply ||
+          block.connection
+        )
+          return block;
+        const answer = closedAskAnswer(block, input.text);
+        if (!answer) return block;
+        changed = true;
+        return {
+          ...block,
+          status: "answered" as const,
+          answer: answer.recorded,
+          answeredInChat: true as const,
+        };
+      });
+      if (!changed) continue;
+      await tx.message.update({ where: { id: card.id }, data: { blocks } });
+      seq = (
+        await appendEventInTransaction(tx, {
+          spaceId: key.spaceId,
+          threadId: key.threadId,
+          botId: key.botId,
+          type: "thread.message.updated",
+          runId: card.runId ?? undefined,
+          payload: { messageId: card.id, role: "bot", blocks },
+        })
+      ).seq;
+    }
+    return seq;
+  });
+}
+
+/**
  * Blocks of the cards in a thread that a run is still waiting on. A card left "pending" by a run
  * that already ended (an older stop or expiry) is not waiting for anyone.
  */

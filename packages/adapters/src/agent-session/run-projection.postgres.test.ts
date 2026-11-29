@@ -388,6 +388,62 @@ describePostgres("run projection (PostgreSQL)", () => {
     await t.harness.close(C);
   });
 
+  it("a routine's run names its routine, and its scheduled firing names the run", async () => {
+    const t = await setup([fauxAssistantMessage("Routine done.")]);
+    const thread = await prisma.thread.findUniqueOrThrow({ where: { id: t.thread.id } });
+    const routine = await prisma.routine.create({
+      data: {
+        spaceId,
+        userId,
+        botId: thread.botId!,
+        name: "Daily",
+        prompt: "check the pipeline",
+        crons: ["0 0 9 * * *"],
+        timezone: "UTC",
+        notify: false,
+        active: true,
+      },
+    });
+    const scheduledFor = new Date().toISOString();
+    t.starts.set("op-routine-1", {
+      input: {
+        trigger: "routine",
+        prompt: "check the pipeline",
+        routineId: routine.id,
+        scheduledFor,
+      },
+    });
+    const accepted = await t.lane.accept(
+      {
+        kind: "prompt",
+        operationId: "op-routine-1",
+        prompt: [
+          {
+            role: "user",
+            content: [{ type: "text", text: "check the pipeline" }],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      C,
+    );
+    expect(accepted.ok).toBe(true);
+    await t.lane.drive({ operationId: "op-routine-1" }, C);
+    await t.settle();
+    const row = await prisma.run.findUniqueOrThrow({ where: { id: "op-routine-1" } });
+    expect(row.routineId).toBe(routine.id);
+    const fired = await prisma.event.findMany({
+      where: { threadId: t.thread.id, type: "routine.fired" },
+    });
+    expect(fired).toEqual([
+      expect.objectContaining({
+        runId: "op-routine-1",
+        payload: { routineId: routine.id, scheduledFor },
+      }),
+    ]);
+    await t.harness.close(C);
+  });
+
   it("a card answer continues the card run's source and takes its approvals", async () => {
     const ask: AgentHarnessTool<undefined> = {
       name: "ask",

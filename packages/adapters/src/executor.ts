@@ -1344,22 +1344,13 @@ export function createRunExecutor(deps: ExecutorDeps) {
           botId: bot.id,
           prompt: expandRoutineSkills(currentRoutine.prompt, skillRecords),
           model: currentRoutine,
+          scheduledFor,
         });
       });
       if (!claimed) return;
-      // The input is durable; a lost wake is repaired by the session sweep.
+      // The input is durable; a lost wake is repaired by the session sweep. The run it starts
+      // records the firing (run-projection.ts).
       await deps.events.wakeSessions([claimed.sessionId]);
-      try {
-        await deps.events.append({
-          spaceId: routine.spaceId,
-          threadId: thread.id,
-          botId: bot.id,
-          type: "routine.fired",
-          payload: { routineId: routine.id, scheduledFor },
-        });
-      } catch {
-        // Best effort: the input is already queued.
-      }
       if (isOneShotRoutineCrons(routine.crons)) {
         try {
           await deps.jobs.cancel(routineJobKey(routine.id));

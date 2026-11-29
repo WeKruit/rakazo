@@ -1,5 +1,5 @@
 import { AskUserInputSchema } from "@rakazo/contracts";
-import { recruiterConnectBlock, shortQuestion } from "@rakazo/core";
+import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import {
   botSecretToolView,
@@ -19,8 +19,8 @@ import {
   secretPausedToolResult,
   tryCompleteConnectionWithCode,
 } from "../../../run-secret.js";
-import { notifyRun } from "../../run-projection.js";
-import { ASK_PLACEHOLDER, showAskCard } from "../ask-card.js";
+import { notifyRun, publishMessage } from "../../run-projection.js";
+import { ASK_PLACEHOLDER, showAskCard, TAKEOVER_PLACEHOLDER } from "../ask-card.js";
 import type { ToolDefinition } from "../contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";
@@ -86,15 +86,47 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
         },
       },
     ),
-    // The person takes the screen; the turn ends until they hand it back (session-tools.ts).
+    // The person takes the screen: the run waits on control like a card, and the hand-back
+    // (done, skipped or expired) replaces this call's placeholder result (session-host.ts
+    // `cardAnswerPrompt`; computer-control.ts `enqueueTakeoverContinuation`).
     defineBuiltin(
       tool("request_takeover"),
-      "read",
-      async (args) => ({
-        content: [{ type: "text", text: "Takeover requested." }],
-        details: args,
-        terminate: true,
-      }),
+      "internal",
+      async (args, call) => {
+        const { deps } = services;
+        const env = await services.operation(call);
+        const { run, bot, thread, secrets, computer } = env;
+        const reason = redactSecrets(String(args.reason ?? ""), secrets.values);
+        // The run holds the computer's execution lease, so the person's takeover binds to it.
+        await computer.get();
+        await publishMessage(deps, run, "bot", [
+          { kind: "computer", state: "Needs you", text: reason },
+        ]);
+        await computer.flush();
+        const paused = await deps.events.pauseRunForTakeover({
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: run.botId,
+          runId: run.id,
+          attemptId: run.attemptId,
+          reason,
+          computerId: computer.storedId,
+        });
+        if (!paused)
+          throw new Error("The run could not wait for the takeover: it is no longer live.");
+        await notifyRun(deps, run, {
+          kind: "takeover",
+          title: `${bot.name} needs you on the screen`,
+          body: reason,
+          botId: bot.id,
+          threadId: thread.id,
+        });
+        return {
+          content: [{ type: "text", text: TAKEOVER_PLACEHOLDER }],
+          details: args,
+          terminate: true,
+        };
+      },
       {
         prepareArguments: (raw) => ({ reason: String(raw.reason ?? "I need you on the screen.") }),
       },

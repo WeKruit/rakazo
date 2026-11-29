@@ -9,6 +9,7 @@ import { submitConversationWakeOnce, wakeSessions } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toComputerRef } from "./computer-support.js";
 import { isSandboxGoneError } from "./e2b-sandbox.js";
+import { takeoverCheckpointOf, takeoverResumeFromRelease } from "./takeover-resume.js";
 
 export const DEFAULT_TAKEOVER_LEASE_MS = 15 * 60 * 1000;
 
@@ -76,19 +77,40 @@ export async function enqueueTakeoverContinuation(
     const sessionId = await deps.prisma.$transaction(async (tx) => {
       const run = await tx.run.findUnique({
         where: { id: runId },
-        select: { spaceId: true, userId: true, threadId: true, botId: true },
+        select: {
+          spaceId: true,
+          userId: true,
+          threadId: true,
+          botId: true,
+          trigger: true,
+          checkpoint: true,
+        },
       });
       if (!run) return null;
-      // The run that asked for the computer has ended; its card is closed.
-      await tx.run.updateMany({
-        where: { id: runId, status: { in: ["queued", "waiting_takeover"] } },
-        data: { status: "completed", completedAt: new Date() },
-      });
-      const submitted = await submitConversationWakeOnce(tx, run, {
-        kind: "message",
-        trigger: "takeover",
+      // The release stamped how the takeover ended; that outcome is the request_takeover
+      // call's result (session-host.ts `cardAnswerPrompt`), like a card's answer. The run it
+      // starts completes the handed-back one (run-projection.ts).
+      const outcome = takeoverResumeFromRelease(
+        takeoverCheckpointOf(run.checkpoint) === "takeover-skipped" ? "skipped" : "done",
+      );
+      const result = {
+        takeover: outcome.checkpoint === "takeover-skipped" ? "skipped" : "done",
+        outcome: outcome.promptNote,
+      };
+      const key = {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        threadId: run.threadId,
+        botId: run.botId,
+      };
+      const submitted = await submitConversationWakeOnce(tx, key, {
+        kind: "cardAnswer",
+        // The hand-back continues the run that asked, as a card's answer does.
+        trigger: run.trigger,
         payload: {
-          text: "The person handed the computer back.",
+          takeover: true,
+          result,
+          text: outcome.promptNote,
           internal: true,
           wakeKey: `takeover-release:${runId}`,
         },

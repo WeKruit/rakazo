@@ -27,12 +27,12 @@ import {
   releaseTeachingComputerControlForBot,
   scheduleComputerControlExpiry,
   screenLeaseIdForRun,
+  stopRuns,
   type TeachComputerInput,
   teachingControlLeaseExpiresAt,
 } from "@rakazo/adapters";
 import type { Actor, MessageBlock, TaughtSkill } from "@rakazo/contracts";
 import {
-  ACTIVE_RUN_STATUSES,
   buildPlaybookFromRecording,
   formatSkillRunPrompt,
   type SkillPlaybook,
@@ -111,26 +111,16 @@ export async function assertTeachingSendAllowed(
   }
 }
 
-async function cancelActiveRuns(
-  deps: TaughtSkillsDeps,
-  _actor: Actor,
-  botId: string,
-): Promise<void> {
-  const activeRuns = await deps.prisma.run.findMany({
-    where: { botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
-    select: { id: true },
-  });
-  await deps.prisma.run.updateMany({
-    where: { botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
-    data: { status: "cancelled", completedAt: new Date() },
-  });
+/**
+ * Recording needs the bot's computer: the bot's live runs stop through the stop button's path
+ * (a session's run is aborted by its owner, so its call in flight ends), then their leases go.
+ */
+async function stopActiveRuns(deps: TaughtSkillsDeps, actor: Actor, botId: string): Promise<void> {
+  await stopRuns(deps, { botId, spaceId: actor.spaceId }, actor, { untilEnded: true });
   await expireComputerExecutionLeases(deps.prisma, { botId });
   await deps.prisma.computer.updateMany({
     where: { executionBotId: botId },
     data: { executionRunId: null, executionBotId: null, executionLeaseExpiresAt: null },
-  });
-  await deps.prisma.event.deleteMany({
-    where: { type: "thread.progress", runId: { in: activeRuns.map((run) => run.id) } },
   });
 }
 
@@ -365,7 +355,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (alreadyRecording) {
         throw teachingActive();
       }
-      await cancelActiveRuns(deps, actor, botId);
+      await stopActiveRuns(deps, actor, botId);
       bot = await ensureGraphicalComputer(deps, actor, bot);
       const startedAt = new Date();
       const expiresAt = new Date(startedAt.getTime() + teachRecordingTtlMs());
