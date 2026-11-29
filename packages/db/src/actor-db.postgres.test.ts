@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   actorPreferenceRlsTables,
   actorRlsTables,
+  actorSpaceRlsTables,
+  actorUserRlsTables,
   createActorDb,
   withDatabaseActor,
 } from "./actor-db.js";
@@ -55,18 +57,6 @@ suite("first-batch RLS with a real restricted role", () => {
         "utf8",
       ),
     );
-    // The snapshot table's own migration installs the same policy on a protected database.
-    await sql.query("DROP POLICY rakazo_actor_isolation ON recruiting_overview_snapshots");
-    await sql.query("ALTER TABLE recruiting_overview_snapshots DISABLE ROW LEVEL SECURITY");
-    await sql.query(
-      await readFile(
-        new URL(
-          "../prisma/migrations/20261102233000_recruiting_overview_snapshot/migration.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ).then((migration) => migration.slice(migration.indexOf("DO $rls$"))),
-    );
     await sql.query("DROP POLICY rakazo_actor_isolation ON recruiting_inbox_messages");
     await sql.query("ALTER TABLE recruiting_inbox_messages DISABLE ROW LEVEL SECURITY");
     const projectionMigration = await readFile(
@@ -96,6 +86,21 @@ suite("first-batch RLS with a real restricted role", () => {
       "utf8",
     );
     await sql.query(indexMigration.slice(indexMigration.indexOf("DO $rls$")));
+    // The remaining user tables: their migration alone reinstalls every policy the rollout made.
+    const userTablesMigration = await readFile(
+      new URL(
+        "../prisma/migrations/20261129180000_actor_rls_user_tables/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const [, table] of userTablesMigration.matchAll(/ALTER TABLE (\w+) ENABLE/g)) {
+      await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_share ON "${table}"`);
+      await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
+    }
+    await sql.query("DROP FUNCTION public.rakazo_actor_shared_routine_bot(text)");
+    await sql.query(userTablesMigration);
     await sql.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS`);
     await sql.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await sql.query(
@@ -195,7 +200,6 @@ suite("first-batch RLS with a real restricted role", () => {
         await db.recruitingInboxIndexProgress.create({ data: { userId: id, spaceId } });
         await db.$executeRaw`INSERT INTO recruiting_inbox_initializations (user_id, space_id) VALUES (${id}, ${spaceId})`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_cursors (user_id, space_id, thread_key) VALUES (${id}, ${spaceId}, 'synthetic')`;
-        await db.$executeRaw`INSERT INTO recruiting_overview_snapshots (user_id, space_id, roles) VALUES (${id}, ${spaceId}, '[]'::jsonb)`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,role_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${id},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,thread_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${`${id}-conversation`},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
         await db.task.create({
@@ -390,6 +394,123 @@ suite("first-batch RLS with a real restricted role", () => {
             fetchedAt: now,
           },
         });
+        // Model transcript, memory, credentials, bots, connections and spend rows.
+        const name = "Synthetic";
+        await db.secret.create({ data: { id, ...owner, kind: "synthetic", ciphertext: name } });
+        await db.userModelCredential.create({
+          data: { id, userId: id, provider: "synthetic", label: name, secretId: id },
+        });
+        await db.userVoiceCredential.create({
+          data: { id, userId: id, provider: "synthetic", secretId: id },
+        });
+        await db.spaceModelPreference.create({ data: { id, ...owner, credentialId: id } });
+        await db.spaceVoicePreference.create({ data: { id, ...owner, credentialId: id } });
+        await db.pushToken.create({ data: { userId: id, token: id } });
+        await db.actionApprovalRule.create({
+          data: {
+            id,
+            spaceId,
+            createdByUserId: id,
+            effect: "deny",
+            matchKind: "tool",
+            matchValue: "synthetic",
+          },
+        });
+        await db.agentSecret.create({
+          data: { id, spaceId, createdByUserId: id, name: "SYNTHETIC", secretId: id },
+        });
+        await db.botDeletion.create({
+          data: { id, spaceId, name, deletedByUserId: id, memoriesPreserved: false },
+        });
+        await db.computer.create({
+          data: { id, ...owner, scopeKey: id, homeKey: id, kind: "synthetic" },
+        });
+        await db.computerUpdate.create({ data: { id, computerId: id, botId: id } });
+        await db.computerExecutionLease.create({
+          data: { id, computerId: id, botId: id, runId: id, expiresAt: now },
+        });
+        await db.botSection.create({ data: { id, ...owner, name } });
+        await db.chatGroup.create({ data: { id, ...owner, name } });
+        await db.chatGroupMember.create({ data: { id, groupId: id, botId: id } });
+        await db.conversationSession.create({ data: { id, ...owner, threadId: id, botId: id } });
+        const session = { sessionId: id, seq: 1 };
+        await db.sessionEntry.create({
+          data: { ...session, id, timestamp: 1n, type: "synthetic", body: {} },
+        });
+        await db.sessionValue.create({
+          data: { ...session, namespace: "synthetic", key: "synthetic", value: {} },
+        });
+        await db.sessionListElement.create({
+          data: { ...session, namespace: "synthetic", key: "synthetic", value: {} },
+        });
+        await db.sessionUsage.create({ data: { ...session, id, usage: {}, adjustment: false } });
+        await db.sessionInput.create({
+          data: { ...session, id, kind: "synthetic", payload: {}, trigger: "user" },
+        });
+        await db.messageEmbedding.create({
+          data: { messageId: id, threadId: id, model: "synthetic", embedding: [] },
+        });
+        await db.routine.create({
+          data: { id, ...owner, botId: id, name, prompt: name, crons: [] },
+        });
+        await db.scratchpadItem.create({ data: { id, ...owner, botId: id, title: name } });
+        await db.taughtSkill.create({
+          data: { id, ...owner, botId: id, goal: name, status: "synthetic" },
+        });
+        await db.agentSkill.create({
+          data: { id, ...owner, name, description: name, content: name },
+        });
+        await db.connection.create({
+          data: { id, ...owner, provider: "synthetic", displayName: name, status: "synthetic" },
+        });
+        await db.capabilityInstall.create({
+          data: { id, ...owner, kind: "synthetic", name, source: "synthetic" },
+        });
+        await db.memoryDocument.create({
+          data: { id, ...owner, scope: "user", path: "/synthetic", content: name },
+        });
+        await db.memoryRevision.create({
+          data: { id, documentId: id, revision: 1, content: name },
+        });
+        await db.usageRecord.create({
+          data: { id, ...owner, provider: "synthetic", model: "synthetic" },
+        });
+        await db.spaceMemoryConfig.create({
+          data: { id, ...owner, provider: "synthetic", settings: {}, secretId: id },
+        });
+        await db.mcpOAuthSession.create({
+          data: {
+            id,
+            ...owner,
+            serverId: id,
+            endpoint: "https://example.test",
+            redirectUri: "https://example.test",
+            oauthCiphertext: name,
+          },
+        });
+        await db.botMcpServer.create({ data: { id, ...owner, botId: id, serverId: id } });
+        await db.botSecret.create({
+          data: {
+            id,
+            ...owner,
+            botId: id,
+            name,
+            origin: "https://example.test",
+            auth: {},
+            ciphertext: name,
+          },
+        });
+        await db.recruitingCrmSyncPass.create({ data: { ...owner, finishedAt: now } });
+        await db.modelOAuthSession.create({
+          data: {
+            id,
+            ...owner,
+            provider: "synthetic",
+            ownerId: id,
+            state: id,
+            expiresAt: now,
+          },
+        });
       });
     }
   });
@@ -504,6 +625,38 @@ suite("first-batch RLS with a real restricted role", () => {
       }),
     );
   });
+  // Removing a membership cascades that member's Space rows, so coverage runs before it.
+  it("covers every first-batch table with nonempty own reads, zero foreign rows and allowed own writes", async () => {
+    for (const table of actorRlsTables.filter(
+      (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
+    )) {
+      for (const index of [0, 1]) {
+        const rows = await run(index, () =>
+          restricted.prisma.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${table}"`),
+        );
+        expect(rows.length, table).toBeGreaterThan(0);
+        for (const row of rows) {
+          const ownerKey =
+            row.user_id ??
+            row.userId ??
+            row.ownerUserId ??
+            row.roleId ??
+            row.id ??
+            row.effectId ??
+            row.sessionId ??
+            row.messageId;
+          expect(String(ownerKey), table).toContain(actors[index]!.userId);
+        }
+        // Exercise each WITH CHECK predicate without mutating the fixture values.
+        if (table === "recruiting_role_revisions" || table === "recruiting_assessments") continue;
+        const column = Object.keys(rows[0]!)[0]!;
+        const updated = await run(index, () =>
+          restricted.prisma.$executeRawUnsafe(`UPDATE "${table}" SET "${column}"="${column}"`),
+        );
+        expect(updated, table).toBe(rows.length);
+      }
+    }
+  });
   it("requires both owner and active Space even when the actor belongs to both Spaces", async () => {
     const id = `cross-membership-${suffix}`;
     await admin.prisma.member.create({
@@ -521,9 +674,12 @@ suite("first-batch RLS with a real restricted role", () => {
           where: { userId: actors[0]!.userId, spaceId: actors[1]!.spaceId },
         }),
       ).toBe(1);
-      for (const table of actorRlsTables.filter(
-        (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
-      )) {
+      const personOrSpace: readonly string[] = [
+        ...actorPreferenceRlsTables,
+        ...actorUserRlsTables,
+        ...actorSpaceRlsTables,
+      ];
+      for (const table of actorRlsTables.filter((name) => !personOrSpace.includes(name))) {
         const result = await withDatabaseActor(
           { userId: actors[0]!.userId, spaceId: actors[1]!.spaceId },
           async () => ({
@@ -533,6 +689,70 @@ suite("first-batch RLS with a real restricted role", () => {
         expect(result.output, table).toEqual([]);
       }
     } finally {
+      await admin.prisma.member.delete({ where: { id } });
+    }
+  });
+  it("shares Space rows and shared routines with members and keeps credentials with their person", async () => {
+    const [own, other] = [actors[0]!, actors[1]!];
+    const id = `space-share-${suffix}`;
+    await admin.prisma.member.create({
+      data: {
+        id,
+        userId: own.userId,
+        organizationId: other.spaceId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const asMember = async <T>(action: () => Promise<T>) =>
+      (
+        await withDatabaseActor({ userId: own.userId, spaceId: other.spaceId }, async () => ({
+          output: await action(),
+        }))
+      ).output;
+    try {
+      for (const table of actorUserRlsTables) {
+        const rows = await asMember(() =>
+          restricted.prisma.$queryRawUnsafe(`SELECT "userId" FROM "${table}"`),
+        );
+        // Secrets are the Space's agent secret, not the member's own secret saved for another
+        // Space; the other credentials follow the person.
+        expect(rows, table).toEqual([{ userId: table === "secrets" ? other.userId : own.userId }]);
+      }
+      for (const table of actorSpaceRlsTables) {
+        const rows = await asMember(() =>
+          restricted.prisma.$queryRawUnsafe(`SELECT id FROM "${table}"`),
+        );
+        expect(rows, table).toEqual([{ id: other.userId }]);
+      }
+      const sharedRoutines = () =>
+        restricted.prisma.routine.findMany({
+          where: { bot: { archivedAt: null } },
+          select: { id: true },
+        });
+      expect(await asMember(sharedRoutines)).toEqual([]);
+      expect(
+        await asMember(() => restricted.prisma.bot.findMany({ select: { id: true } })),
+      ).toEqual([]);
+      await admin.prisma.routine.update({ where: { id: other.userId }, data: { shared: true } });
+      expect(await asMember(sharedRoutines)).toEqual([{ id: other.userId }]);
+      expect(
+        await asMember(() => restricted.prisma.bot.findMany({ select: { id: true } })),
+      ).toEqual([{ id: other.userId }]);
+      // Sharing is read-only: another member cannot change or remove the original or its bot.
+      for (const write of [
+        () => restricted.prisma.routine.updateMany({ data: { name: "Changed" } }),
+        () => restricted.prisma.routine.deleteMany({}),
+        () => restricted.prisma.bot.updateMany({ data: { name: "Changed" } }),
+        () => restricted.prisma.bot.deleteMany({}),
+      ])
+        expect(await asMember(write)).toEqual({ count: 0 });
+      // The owner's own Space still sees no other member's unshared rows.
+      expect(
+        await run(0, () => restricted.prisma.routine.findMany({ select: { id: true } })),
+      ).toEqual([{ id: own.userId }]);
+    } finally {
+      await admin.prisma.routine.update({ where: { id: other.userId }, data: { shared: false } });
       await admin.prisma.member.delete({ where: { id } });
     }
   });
@@ -555,30 +775,6 @@ suite("first-batch RLS with a real restricted role", () => {
       }
     } finally {
       await admin.prisma.member.create({ data: membership });
-    }
-  });
-  it("covers every first-batch table with nonempty own reads, zero foreign rows and allowed own writes", async () => {
-    for (const table of actorRlsTables.filter(
-      (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
-    )) {
-      for (const index of [0, 1]) {
-        const rows = await run(index, () =>
-          restricted.prisma.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM "${table}"`),
-        );
-        expect(rows.length, table).toBeGreaterThan(0);
-        for (const row of rows) {
-          const ownerKey =
-            row.user_id ?? row.userId ?? row.ownerUserId ?? row.roleId ?? row.id ?? row.effectId;
-          expect(String(ownerKey), table).toContain(actors[index]!.userId);
-        }
-        // Exercise each WITH CHECK predicate without mutating the fixture values.
-        if (table === "recruiting_role_revisions" || table === "recruiting_assessments") continue;
-        const column = Object.keys(rows[0]!)[0]!;
-        const updated = await run(index, () =>
-          restricted.prisma.$executeRawUnsafe(`UPDATE "${table}" SET "${column}"="${column}"`),
-        );
-        expect(updated, table).toBe(rows.length);
-      }
     }
   });
   it("isolates Inbox reads and writes by user and space", async () => {

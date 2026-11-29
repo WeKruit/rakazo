@@ -4977,7 +4977,7 @@ it.each(["Cards", "Table"])(
       "internal-artifact",
       "internal-output",
       "provider_report",
-      "Hard criteria",
+      "Must-haves",
       "Not met",
       '{"fields"',
     ])
@@ -5859,7 +5859,7 @@ it("edits the executed employment rule from 60 to 84 months with an exact fixed 
   api.getWorkspace.mockResolvedValue(typedCriteria());
   const view = await mounted();
   expect(view.container.textContent).toContain("Minimum 60 complete calendar months");
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   expect(
     view.container.querySelector<HTMLInputElement>(
       'input[aria-label="Minimum complete calendar months"]',
@@ -5938,7 +5938,7 @@ it("validates employment months and qualification, and can use the assessment da
     }),
   );
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   for (const value of ["", "-1", "1.5"]) {
     await changeInput(view.container, "Minimum complete calendar months", value);
     await view.click("Save");
@@ -6011,7 +6011,7 @@ it("keeps shared typed rules and newer month edits while a save is pending", asy
     }),
   );
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   await changeInput(view.container, "Minimum complete calendar months", "84");
   const monthValues = () =>
     [
@@ -6124,7 +6124,7 @@ it("edits exact existing atoms and priority while preserving compound groups", a
   };
   api.editCriteria.mockResolvedValue(next);
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   expect(
     [...view.container.querySelectorAll("fieldset legend")].map((item) => item.textContent),
   ).toEqual(expect.arrayContaining(["AND", "OR", "NOT"]));
@@ -6134,7 +6134,7 @@ it("edits exact existing atoms and priority while preserving compound groups", a
   expect(groups[0]?.querySelectorAll("textarea")).toHaveLength(3);
   await changeStatement(view.container, "  Build reliable systems  ");
   const priority = view.container.querySelector<HTMLSelectElement>(
-    'select[aria-label="Priority"]',
+    'select[aria-label="Must-have or nice-to-have"]',
   )!;
   await act(async () => {
     priority.value = "preferred";
@@ -6165,7 +6165,7 @@ it("edits exact existing atoms and priority while preserving compound groups", a
 
 it("does not save unchanged or blank criteria and Cancel discards the draft", async () => {
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   await view.click("Save");
   expect(api.editCriteria).not.toHaveBeenCalled();
   await changeStatement(view.container, "  Build systems  ");
@@ -6232,7 +6232,7 @@ function searchFilterWorkspace() {
 
 async function changeSearchFilter(container: HTMLElement, value: string, index = 0) {
   const input = container.querySelectorAll<HTMLTextAreaElement>(
-    'textarea[aria-label="Search filter"]',
+    'textarea[aria-label="Search hint"]',
   )[index]!;
   expect(input).toBeDefined();
   await act(async () => {
@@ -6244,10 +6244,18 @@ async function changeSearchFilter(container: HTMLElement, value: string, index =
   });
 }
 
+// R5 (E29): the role page speaks in recruiting words; the revision number is a diagnostic.
+it("shows a recruiter no revision number on the role page", async () => {
+  api.getWorkspace.mockResolvedValue(searchFilterWorkspace());
+  const view = await mounted("thread-1", undefined, false);
+  expect(view.container.textContent).toContain("Must-haves");
+  expect(view.container.textContent).not.toMatch(/Version \d/);
+});
+
 it("shows sourced retrieval filters separately from hard and preferred qualification", async () => {
   api.getWorkspace.mockResolvedValue(searchFilterWorkspace());
   const view = await mounted();
-  const filters = view.container.querySelector('[aria-label="Search filters"]')!;
+  const filters = view.container.querySelector('[aria-label="Where to look"]')!;
   expect(filters).not.toBeNull();
   expect(filters.textContent).toContain("Include");
   expect(filters.textContent).toContain("Bay Area");
@@ -6256,12 +6264,12 @@ it("shows sourced retrieval filters separately from hard and preferred qualifica
   expect(filters.textContent).toContain("Prefer");
   expect(filters.textContent).toContain("Assumption");
   expect(filters.textContent).not.toContain("Build systems");
-  expect(view.container.textContent).toContain("Hard criteria");
+  expect(view.container.textContent).toContain("Must-haves");
   expect(
     filters.querySelector<HTMLAnchorElement>('a[href="https://example.test/jd"]'),
   ).not.toBeNull();
-  await view.click("Edit search filters");
-  expect(view.container.querySelectorAll('textarea[aria-label="Search filter"]')).toHaveLength(3);
+  await view.click("Edit where to look");
+  expect(view.container.querySelectorAll('textarea[aria-label="Search hint"]')).toHaveLength(3);
   await view.click("Cancel");
   expect(api.editCriteria).not.toHaveBeenCalled();
 });
@@ -6277,10 +6285,10 @@ it("saves filter changes with the loaded version and unchanged complete qualific
   api.getWorkspace.mockResolvedValue(initial);
   api.editCriteria.mockResolvedValue(initial);
   const view = await mounted();
-  await view.click("Edit search filters");
+  await view.click("Edit where to look");
   await changeSearchFilter(view.container, "United States");
   const select = view.container.querySelector<HTMLSelectElement>(
-    'select[aria-label="Search filter mode"]',
+    'select[aria-label="How to use this hint"]',
   )!;
   await act(async () => {
     select.value = "prefer";
@@ -6311,8 +6319,8 @@ it("adds and removes filters, rejects blank statements, and can save no addition
   api.getWorkspace.mockResolvedValue(initial);
   api.editCriteria.mockResolvedValue(initial);
   const view = await mounted();
-  await view.click("Edit search filters");
-  await view.click("Add filter");
+  await view.click("Edit where to look");
+  await view.click("Add hint");
   await view.click("Save");
   expect(api.editCriteria).not.toHaveBeenCalled();
   await changeSearchFilter(view.container, "Public robotics projects", 3);
@@ -6322,34 +6330,37 @@ it("adds and removes filters, rejects blank statements, and can save no addition
     statement: "Public robotics projects",
     mode: "include",
   });
-  await view.click("Edit search filters");
-  while (view.container.querySelector('textarea[aria-label="Search filter"]'))
-    await view.click("Remove filter");
+  await view.click("Edit where to look");
+  while (view.container.querySelector('textarea[aria-label="Search hint"]'))
+    await view.click("Remove hint");
   await view.click("Save");
   expect(api.editCriteria.mock.calls.at(-1)?.[0].searchFilters).toEqual([]);
 });
 
-it("retains failed filter edits across refresh without silently adopting a newer version", async () => {
+it("keeps a filter edit refused because it changed elsewhere, says so, and saves it on the newer version", async () => {
   const initial = searchFilterWorkspace();
   api.getWorkspace.mockResolvedValue(initial);
-  api.editCriteria.mockRejectedValue(new ORPCError("CONFLICT"));
+  api.editCriteria.mockRejectedValueOnce(new ORPCError("CONFLICT"));
   const view = await mounted();
-  await view.click("Edit search filters");
+  await view.click("Edit where to look");
   await changeSearchFilter(view.container, "Keep this filter draft");
-  await view.click("Save");
   api.getWorkspace.mockResolvedValue({
     ...initial,
     revision: { ...initial.revision, revision: 3, id: "revision-3" },
   });
-  await view.click("Refresh");
+  await view.click("Save");
+  expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
+    "changed while you were editing",
+  );
   expect(
-    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search filter"]')
+    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')
       ?.value,
   ).toBe("Keep this filter draft");
+  api.editCriteria.mockResolvedValueOnce(initial);
   await view.click("Save");
-  expect(api.editCriteria.mock.calls.at(-1)?.[0].expectedRevision).toBe(2);
-  expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
-    "could not be saved",
+  expect(api.editCriteria.mock.calls.at(-1)?.[0]).toMatchObject({ expectedRevision: 3 });
+  expect(api.editCriteria.mock.calls.at(-1)?.[0].searchFilters[0].statement).toBe(
+    "Keep this filter draft",
   );
 });
 
@@ -6363,7 +6374,7 @@ it("keeps newer filter edits during save and advances only to the returned revis
     }),
   );
   const view = await mounted();
-  await view.click("Edit search filters");
+  await view.click("Edit where to look");
   await changeSearchFilter(view.container, "Submitted filter");
   await view.click("Save");
   await changeSearchFilter(view.container, "Newer filter draft");
@@ -6384,7 +6395,7 @@ it("keeps newer filter edits during save and advances only to the returned revis
   api.getWorkspace.mockResolvedValue(saved);
   await act(async () => finish(saved));
   expect(
-    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search filter"]')
+    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')
       ?.value,
   ).toBe("Newer filter draft");
   api.editCriteria.mockResolvedValue(saved);
@@ -6407,7 +6418,7 @@ it("edits search filters without introducing a qualification prerequisite", asyn
   });
   api.editCriteria.mockResolvedValue(initial);
   const view = await mounted();
-  await view.click("Edit search filters");
+  await view.click("Edit where to look");
   await changeSearchFilter(view.container, "United States");
   await view.click("Save");
   expect(api.editCriteria.mock.calls[0]?.[0]).toMatchObject({
@@ -6434,7 +6445,7 @@ it.each(["success", "failure"])(
       }),
     );
     const view = await mounted();
-    await view.click("Edit search filters");
+    await view.click("Edit where to look");
     await changeSearchFilter(view.container, "Previous role filter");
     await view.click("Save");
     const next = {
@@ -6448,8 +6459,8 @@ it.each(["success", "failure"])(
     };
     api.getWorkspace.mockResolvedValue(next);
     await view.render("next-thread", 1);
-    expect(view.container.querySelector('textarea[aria-label="Search filter"]')).toBeNull();
-    await view.click("Edit search filters");
+    expect(view.container.querySelector('textarea[aria-label="Search hint"]')).toBeNull();
+    await view.click("Edit where to look");
     await changeSearchFilter(view.container, "Next role filter");
     const reads = api.getWorkspace.mock.calls.length;
     await act(async () =>
@@ -6457,7 +6468,7 @@ it.each(["success", "failure"])(
     );
     expect(api.getWorkspace).toHaveBeenCalledTimes(reads);
     expect(
-      view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search filter"]')
+      view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')
         ?.value,
     ).toBe("Next role filter");
     expect(view.container.querySelector('[role="alert"]')).toBeNull();
@@ -6477,7 +6488,7 @@ it("edits one shared atom definition across repeated leaves and criteria", async
     },
   });
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   await changeStatement(view.container, "Build shared systems");
   expect([...view.container.querySelectorAll("textarea")].map((item) => item.value)).toEqual([
     "Build shared systems",
@@ -6505,30 +6516,28 @@ it("edits one shared atom definition across repeated leaves and criteria", async
   });
 });
 
-it.each([new Error("offline"), new ORPCError("CONFLICT")])(
-  "keeps edited criteria after a save failure %s and same-role refresh",
-  async (error) => {
-    api.editCriteria.mockRejectedValue(error);
-    const view = await mounted();
-    await view.click("Edit criteria");
-    await changeStatement(view.container, "Keep this draft");
-    await view.click("Save");
-    expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-      "Keep this draft",
-    );
-    expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
-      "could not be saved",
-    );
-    api.getWorkspace.mockResolvedValue(savedCriteria("Server edited systems"));
-    await view.click("Refresh");
-    expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-      "Keep this draft",
-    );
-    await view.click("Cancel");
-    expect(view.container.textContent).toContain("Server edited systems");
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
-  },
-);
+it.each([
+  [new Error("offline"), "could not be saved"],
+  [new ORPCError("CONFLICT"), "changed while you were editing"],
+])("keeps edited criteria after a save failure %s and same-role refresh", async (error, alert) => {
+  api.editCriteria.mockRejectedValue(error);
+  const view = await mounted();
+  await view.click("Edit requirements");
+  await changeStatement(view.container, "Keep this draft");
+  await view.click("Save");
+  expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+    "Keep this draft",
+  );
+  expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(alert);
+  api.getWorkspace.mockResolvedValue(savedCriteria("Server edited systems"));
+  await view.click("Refresh");
+  expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+    "Keep this draft",
+  );
+  await view.click("Cancel");
+  expect(view.container.textContent).toContain("Server edited systems");
+  expect(view.container.querySelector('[role="alert"]')).toBeNull();
+});
 
 it("keeps newer edits made while saving and saves them against the returned revision", async () => {
   let finish!: (value: ReturnType<typeof savedCriteria>) => void;
@@ -6538,7 +6547,7 @@ it("keeps newer edits made while saving and saves them against the returned revi
     }),
   );
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   await changeStatement(view.container, "Build reliable systems");
   await view.click("Save");
   await changeStatement(view.container, "Build observable systems");
@@ -6579,7 +6588,7 @@ it.each([
     }),
   );
   const view = await mounted();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   await changeStatement(view.container, "Old role draft");
   await view.click("Save");
   const next = {
@@ -6594,7 +6603,7 @@ it.each([
   api.getWorkspace.mockResolvedValue(next);
   await view.render(scope === "thread" ? "thread-next" : "thread-1", 1);
   expect(view.container.querySelector("textarea")).toBeNull();
-  await view.click("Edit criteria");
+  await view.click("Edit requirements");
   await changeStatement(view.container, "Next role draft");
   const reads = api.getWorkspace.mock.calls.length;
   await act(async () =>

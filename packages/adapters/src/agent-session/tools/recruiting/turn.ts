@@ -23,7 +23,7 @@ export interface RecruitingToolDeps {
   artifacts?: ArtifactStore;
   connector?: Pick<ConnectorProvider, "execute" | "resolveCall">;
   events: RunProjectionDeps["events"];
-  /** The judge (P3) for people saved before a role's requirements existed. */
+  /** The judge (P3): for people saved before a role's requirements existed, and re-checks. */
   judge?: Parameters<typeof checkUnjudgedPeople>[0];
   profileReader?: PageReader;
   /** Web app origin, for links to a role's Results. */

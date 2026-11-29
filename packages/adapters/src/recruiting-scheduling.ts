@@ -37,22 +37,8 @@ const object = (value: unknown) =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
-const sameEmail = (a: unknown, b: string) =>
-  typeof a === "string" && a.toLowerCase() === b.toLowerCase();
 /** The booking call's arguments the reviewed plan allows, used when the agent passes none. */
-export function schedulingBookingArguments(plan: RecruitingSchedulingPlan) {
-  if (plan.calendar.provider === "google_calendar") return googleEventArguments(plan);
-  return {
-    eventTypeId: plan.calendar.eventTypeId,
-    start: plan.calendar.start,
-    lengthInMinutes: plan.calendar.lengthInMinutes,
-    attendee: {
-      name: plan.candidate.name,
-      email: plan.candidate.email,
-      timeZone: plan.candidate.timeZone,
-    },
-  };
-}
+export const schedulingBookingArguments = googleEventArguments;
 export function assertSchedulingCall(
   plan: RecruitingSchedulingPlan,
   operation: "book" | "confirm",
@@ -66,7 +52,7 @@ export function assertSchedulingCall(
   }
   if (route.connectorId !== "mcp")
     throw new Error("This scheduling plan requires its exact assigned native source");
-  if (operation === "book" && plan.calendar.provider === "google_calendar") {
+  if (operation === "book") {
     if (
       route.resourceId !== plan.calendar.sourceId ||
       route.resourceRevision !== plan.calendar.sourceRevision ||
@@ -75,35 +61,6 @@ export function assertSchedulingCall(
     )
       throw new Error(
         "Booking arguments do not match the exact reviewed candidate, interval and guests",
-      );
-  } else if (operation === "book") {
-    const attendee = object(args.attendee);
-    if (
-      route.resourceId !== plan.calendar.sourceId ||
-      route.resourceRevision !== plan.calendar.sourceRevision ||
-      route.toolName !== "create_booking" ||
-      args.eventTypeId !== plan.calendar.eventTypeId ||
-      args.start !== plan.calendar.start ||
-      (args.lengthInMinutes !== undefined &&
-        args.lengthInMinutes !== plan.calendar.lengthInMinutes) ||
-      !attendee ||
-      !sameEmail(attendee.email, plan.candidate.email) ||
-      attendee.name !== plan.candidate.name ||
-      attendee.timeZone !== plan.candidate.timeZone ||
-      Object.keys(attendee).some(
-        (key) => !["name", "email", "timeZone", "language"].includes(key),
-      ) ||
-      [
-        "attendees",
-        "guests",
-        "hosts",
-        "routingFormResponseId",
-        "rescheduledBy",
-        "allowConflicts",
-      ].some((key) => key in args)
-    )
-      throw new Error(
-        "Booking arguments do not match the exact reviewed candidate, interval and participant scope",
       );
   } else if (
     !plan.originalEmail ||
@@ -126,6 +83,7 @@ export function schedulingPlanReview(
   const local = (timeZone: string, instant: string) =>
     new Intl.DateTimeFormat("en-GB", {
       timeZone,
+      weekday: "long",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -138,9 +96,7 @@ export function schedulingPlanReview(
     "Scheduling plan",
     `Role: ${plan.roleTitle}`,
     `Candidate: ${plan.candidate.name} <${plan.candidate.email}>`,
-    plan.calendar.provider === "google_calendar"
-      ? `Interviewer: ${plan.interviewer.name} <${plan.interviewer.email}>`
-      : `Requested interviewer: ${plan.interviewer.name} <${plan.interviewer.email}>${operation === "book" ? " (actual calendar host must be verified after booking)" : ""}`,
+    `Interviewer: ${plan.interviewer.name} <${plan.interviewer.email}>`,
     `Candidate time: ${local(plan.candidate.timeZone, plan.calendar.start)} – ${local(plan.candidate.timeZone, plan.calendar.end)} (${plan.candidate.timeZone})`,
     `Interviewer time: ${local(plan.interviewer.timeZone, plan.calendar.start)} – ${local(plan.interviewer.timeZone, plan.calendar.end)} (${plan.interviewer.timeZone})`,
     `UTC interval: ${plan.calendar.start} – ${plan.calendar.end}; ${plan.calendar.lengthInMinutes} minutes`,
@@ -150,13 +106,8 @@ export function schedulingPlanReview(
           `Sending mailbox: ${plan.originalEmail.eaccount}`,
         ]
       : []),
-    ...(plan.requests?.guests.length
-      ? [
-          plan.calendar.provider === "google_calendar"
-            ? `Also invited: ${plan.requests.guests.join(", ")}`
-            : `Requested additional guests (separate reviewed actions after booking): ${plan.requests.guests.join(", ")}`,
-        ]
-      : []),
+    ...(plan.requests?.guests.length ? [`Also invited: ${plan.requests.guests.join(", ")}`] : []),
+    ...(operation === "book" ? [`Invitation: ${googleEventArguments(plan).summary}`] : []),
     ...(plan.requests?.notes
       ? [`Notes for the later confirmation, verbatim: ${plan.requests.notes}`]
       : []),

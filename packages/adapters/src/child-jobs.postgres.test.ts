@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
-import {
-  MAX_JOB_DEPTH,
-  prepareChildJob,
-  recordChildJob,
-  returnChildJob,
-  returnChildJobs,
-} from "./child-jobs.js";
+import { giveJob, MAX_JOB_DEPTH, returnChildJob, returnChildJobs } from "./child-jobs.js";
 import { stopConversationWork } from "./stop-work.js";
 
 const live = process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL;
@@ -26,7 +20,22 @@ async function account(p: PrismaClient, id: string, bots: string[]) {
   }
 }
 
+/** A role's conversation with these members. */
+async function room(p: PrismaClient, id: string, members: string[]) {
+  await p.chatGroup.create({
+    data: {
+      id: `${id}-room`,
+      spaceId: id,
+      userId: id,
+      name: "Role",
+      members: { create: members.map((bot) => ({ botId: `${id}-${bot}` })) },
+      thread: { create: { id: `${id}-room`, spaceId: id, userId: id } },
+    },
+  });
+}
+
 async function cleanup(p: PrismaClient, id: string) {
+  await p.chatGroup.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
   await p.thread.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
   await p.bot.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
   await p.space.deleteMany({ where: { id } }).catch(() => undefined);
@@ -84,28 +93,47 @@ async function run(
   });
 }
 
-async function give(p: PrismaClient, id: string, from: string, to: string, text: string) {
-  const parent = { threadId: `${id}-${from}`, botId: `${id}-${from}` };
-  const child = { threadId: `${id}-${to}`, botId: `${id}-${to}` };
-  const prepared = await prepareChildJob(p, { parent, child, childName: to });
-  if ("error" in prepared) return prepared;
-  const request = await message(p, child.threadId, "user", text);
-  const jobId = await recordChildJob(p, prepared, {
-    spaceId: id,
-    userId: id,
-    parent,
-    child,
-    message: request,
-  });
-  return { jobId, request, steered: "steer" in prepared };
-}
-
 type Deps = Parameters<typeof returnChildJobs>[0];
 const events = () =>
   ({
     events: { notify: vi.fn(async () => undefined), wakeSessions: vi.fn(async () => undefined) },
     jobs: { enqueue: vi.fn(async () => undefined) },
   }) as unknown as Omit<Deps, "prisma">;
+
+/** The sender's running turn gives the job; a key names the request it carries. */
+async function give(
+  p: PrismaClient,
+  id: string,
+  from: string,
+  to: string,
+  text: string,
+  key: string = randomUUID(),
+  thread = to,
+) {
+  const at = thread === to ? from : thread;
+  const source = await message(p, `${id}-${at}`, "user", `ask ${key}`);
+  const sender = await run(p, id, from, "running", source.id, at);
+  const given = await giveJob({ ...events(), prisma: p }, sender, {
+    child: { threadId: `${id}-${thread}`, botId: `${id}-${to}`, name: to },
+    senderName: from,
+    message: text,
+    deliveryKey: key,
+  });
+  // The sender's turn ends, and the child's lane takes the input.
+  await p.run.update({
+    where: { id: sender.id },
+    data: { status: "completed", completedAt: new Date() },
+  });
+  await p.sessionInput.updateMany({
+    where: { session: { threadId: `${id}-${thread}` } },
+    data: { deliveredAt: new Date() },
+  });
+  if ("error" in given) return given;
+  const request = await p.message.findFirstOrThrow({
+    where: { clientNonce: `job-request:${key}:${id}-${to}` },
+  });
+  return { ...given, jobId: given.jobId!, request };
+}
 
 it.skipIf(live)(
   "returns a job's end and last reply once, steers more work into it, and refuses a hand-back",
@@ -120,6 +148,17 @@ it.skipIf(live)(
       // Audit 11-29 row 5: more work for an open job is the same job, not a second request.
       const more = await give(p, id, "kruit", "lead", "Only Berlin.");
       expect(more).toMatchObject({ jobId: first.jobId, steered: true });
+      // The same request given again (a retry, or a later turn) is not delivered twice.
+      expect(await give(p, id, "kruit", "lead", "Only Berlin.", "same")).toMatchObject({
+        jobId: first.jobId,
+      });
+      expect(await give(p, id, "kruit", "lead", "Only Berlin.", "same")).toMatchObject({
+        jobId: first.jobId,
+        alreadyGiven: true,
+      });
+      expect(await p.message.count({ where: { clientNonce: `job-request:same:${id}-lead` } })).toBe(
+        1,
+      );
       // Audit 11-29 row 4: a job never goes back to the agent that gave it.
       expect(await give(p, id, "lead", "kruit", "Here you go")).toMatchObject({
         error: expect.stringContaining(first.jobId),
@@ -189,15 +228,51 @@ it.skipIf(live)(
         { id: kruitTurn.id, spaceId: id, userId: id, threadId: `${id}-kruit` },
       );
       expect(stopped.stoppedJobs).toHaveLength(MAX_JOB_DEPTH);
-      expect(await p.run.findUnique({ where: { id: jobTurn.id } })).toMatchObject({
-        status: "cancelled",
-      });
+      // The job's turn is stopped (its session carries the stop out); the recruiter's own is not.
+      expect(stopped.stoppedTurns).toBe(1);
+      expect(
+        await p.sessionInput.count({
+          where: { kind: "stop", session: { threadId: `${id}-lead`, botId: `${id}-lead` } },
+        }),
+      ).toBe(1);
       expect(await p.run.findUnique({ where: { id: ownTurn.id } })).toMatchObject({
         status: "queued",
       });
       expect(await p.childJob.count({ where: { spaceId: id, status: "stopped" } })).toBe(
         MAX_JOB_DEPTH,
       );
+    } finally {
+      await cleanup(p, id);
+      await db.prisma.$disconnect();
+    }
+  },
+);
+
+it.skipIf(live)(
+  "gives a teammate in the same conversation the same kind of job, and returns its last reply",
+  async () => {
+    const db = createDb(process.env.DATABASE_URL!);
+    const p = db.prisma;
+    const id = `child-job-${randomUUID()}`;
+    try {
+      await account(p, id, ["lead", "sourcer"]);
+      await room(p, id, ["lead", "sourcer"]);
+      const given = await give(p, id, "lead", "sourcer", "Find ten.", "k", "room");
+      if ("error" in given) throw new Error(given.error);
+      expect(given.request).toMatchObject({ role: "bot", botId: `${id}-lead` });
+      expect(await give(p, id, "lead", "outsider", "x", "k2", "room")).toMatchObject({
+        error: expect.stringContaining("no longer available"),
+      });
+      await message(p, `${id}-room`, "bot", "Ten saved.", `${id}-sourcer`);
+      const turn = await run(p, id, "sourcer", "completed", given.request.id, "room");
+      await returnChildJob({ ...events(), prisma: p }, turn.id);
+      const back = await p.message.findFirstOrThrow({
+        where: { threadId: `${id}-room`, clientNonce: `child-job:${given.jobId}` },
+      });
+      expect(back.blocks).toMatchObject([
+        { kind: "handoff", toBotId: `${id}-lead`, report: "completed" },
+      ]);
+      expect(JSON.stringify(back.blocks)).toContain("Ten saved.");
     } finally {
       await cleanup(p, id);
       await db.prisma.$disconnect();

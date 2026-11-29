@@ -4321,18 +4321,12 @@ export function createRouter(deps: RouterDeps) {
         },
       ),
       editCriteria: authed.recruiting.editCriteria.handler(async ({ context, input }) => {
-        const saved = await editRecruitingCriteria(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
         return saved;
       }),
       createRole: authed.recruiting.createRole.handler(async ({ context, input }) => {
-        const saved = await createRecruitingRole(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await createRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.sourceThreadId);
         return saved;
       }),
@@ -4345,10 +4339,7 @@ export function createRouter(deps: RouterDeps) {
         return getRecruitingWorkspace(deps.prisma, context.actor, input);
       }),
       reviseRole: authed.recruiting.reviseRole.handler(async ({ context, input }) => {
-        const saved = await reviseRecruitingRole(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await reviseRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, saved.role.sourceThreadId);
         return saved;
       }),

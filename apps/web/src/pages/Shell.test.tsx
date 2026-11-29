@@ -1715,13 +1715,33 @@ it("keeps the role list through a thread resync and drops a response for a previ
         finish = resolve;
       }),
   );
+  // The reconnect resumes from the cursor and replays a change it missed; that change, not the
+  // reconnect itself, reads the workbench again.
+  const subscribe = vi.mocked(rpc.threads.subscribe);
+  subscribe.mockImplementationOnce(async () =>
+    (async function* () {
+      yield {
+        id: "missed",
+        type: "recruiting.changed",
+        threadId: view.group.threadId,
+        botId: "bot-1",
+        spaceId: "space-1",
+        seq: 50,
+        payload: {},
+        createdAt: "2026-01-01T00:00:00Z",
+      };
+      await new Promise(() => {});
+    })() as never,
+  );
   await act(async () => {
     for (const drop of shellApi.dropStreams) drop(new Error("Stream closed"));
     shellApi.dropStreams.clear();
   });
-  expect(
-    shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships"),
-  ).toHaveLength(2);
+  await vi.waitFor(() =>
+    expect(
+      shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships"),
+    ).toHaveLength(2),
+  );
   expect(navigation()).toContain("Existing role · Client");
   label = "Other Space role";
   view.bootstrap.me.spaceId = "other-space";
