@@ -132,6 +132,47 @@ export const replyAddresses = (value: unknown): string[] =>
     : typeof value === "string"
       ? addressparser(value).flatMap((entry) => (entry.address ? [entry.address] : []))
       : [];
+/**
+ * The reply's original email, or an error naming the id that matched nothing and the emails this
+ * role did receive in that mailbox (branch play 11-29, candidate-long-conversation: the agent
+ * copied a 36-character id with one character dropped, was told only "unavailable", and retried
+ * the same id three times). Anthropic, "Writing effective tools for agents": errors say what
+ * went wrong in terms the agent can act on.
+ */
+export async function mailReplyFromKnownAnchor(
+  prisma: Pick<PrismaClient, "recruitingInboxMessage">,
+  route: ConnectorRoute,
+  args: Record<string, unknown>,
+  original: Record<string, unknown>,
+  roleId: string | null | undefined,
+): Promise<MailReply> {
+  if (route.resourceId && typeof original.id === "string")
+    return mailReplyFromAnchor(route, args, original);
+  const received =
+    roleId && route.resourceId
+      ? await prisma.recruitingInboxMessage.findMany({
+          where: { roleId, sourceId: route.resourceId, direction: "received" },
+          orderBy: { messageAt: "desc" },
+          take: 10,
+          select: { email: true },
+        })
+      : [];
+  const known = received.flatMap(({ email }) => {
+    const { id, sender, date } = (email ?? {}) as Record<string, unknown>;
+    return typeof id === "string"
+      ? [`${id.slice(id.indexOf(":") + 1)} (from ${String(sender)}, ${String(date)})`]
+      : [];
+  });
+  throw new Error(
+    [
+      `No email in this mailbox has the id "${String(args.reply_to_uuid ?? "")}".`,
+      known.length ? `Emails this role received there, newest first: ${known.join("; ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+}
+
 export function mailReplyFromAnchor(
   route: ConnectorRoute,
   args: Record<string, unknown>,

@@ -124,13 +124,14 @@ function tool(
   };
 }
 
+/** The words of each user message the model read (its first text part; the second is the time). */
 function userTexts(context: TranscriptContext): string[] {
   return context.messages.flatMap((message) =>
     message.role !== "user"
       ? []
       : typeof message.content === "string"
         ? [message.content]
-        : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+        : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).slice(0, 1),
   );
 }
 
@@ -273,6 +274,17 @@ function track(host: HostHandle): HostHandle {
 }
 
 describe("session host", () => {
+  // Branch play 11-29, candidate-conversation: without the date, "Tuesday" became 11-30 (a Monday).
+  it("gives each input the date and the next seven days beside the person's words", () => {
+    const message = inputMessage(
+      { id: "i", seq: 1, kind: "message", payload: { text: "Tuesday 2:30" }, trigger: "user" },
+      new Date("2026-11-29T13:00:00Z"),
+    );
+    expect(message.content).toEqual([
+      { type: "text", text: "Tuesday 2:30" },
+      { type: "text", text: expect.stringContaining("Tuesday 2026-12-01") },
+    ]);
+  });
   it("releases an idle session once its run has ended", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [fauxAssistantMessage("hi")]);

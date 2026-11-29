@@ -396,7 +396,7 @@ import type { PageReader } from "./keyless-http-web.js";
 import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 import {
   gmailReplyRoute,
-  mailReplyFromAnchor,
+  mailReplyFromKnownAnchor,
   mailReplyOutcome,
   readGmailReplyCard,
 } from "./mail-reply.js";
@@ -5935,10 +5935,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 approvalBlock.mailReply =
                   route.connectorId === "composio" && deps.connector
                     ? await readGmailReplyCard(deps.connector, route, args, context)
-                    : mailReplyFromAnchor(
+                    : await mailReplyFromKnownAnchor(
+                        deps.prisma,
                         route,
                         args,
                         replyEvidence?.anchor ?? instantlyReply?.original ?? {},
+                        thread.activeRecruitingRoleId,
                       );
                 if (thread.activeRecruitingRoleId)
                   approvalBlock.mailReply.inReplyTo.roleId = thread.activeRecruitingRoleId;
