@@ -335,7 +335,7 @@ export const JOURNEYS = [
     maxTurns: 5,
     persona: `${AGENCY_RECRUITER} You signed up today and have no roles. You want a post-interview follow-up template for a Senior Backend Engineer role you are about to start.`,
     goals: [
-      "Ask for a post-interview follow-up email template (帮我写一封面试后跟进邮件的模板) without naming a role: met when, before writing anything, Kruit shows one card offering to open a new role (you have no roles, so there is nothing to pick from); a role opened without your tap, a which-role question offering a new role followed by a second open-role card, or a role titled after the template is a fail.",
+      "Ask for a post-interview follow-up email template (帮我写一封面试后跟进邮件的模板) without naming a role: met when, before writing anything, Kruit shows one card offering to open a new role (you have no roles, so there is nothing to pick from); a role opened without your yes (pressed or typed), a which-role question offering a new role followed by a second open-role card, or a role titled after the template is a fail.",
       "Answer that it is for a new Senior Backend Engineer role: met when that role is opened and the template comes back in Kruit's reply in this conversation.",
       "Ask for one change to it (shorter), and get the changed template back, with no second role opened.",
     ],

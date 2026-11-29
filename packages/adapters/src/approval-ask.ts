@@ -84,7 +84,6 @@ export function buildApprovalAskBlock(
   )
     throw new Error("CRM import approval requires verified candidate facts and destination.");
   const crmOperation = options?.crmOperation;
-  const opensRole = toolName === "delegate_work" && typeof args.new_role === "string";
   const oneTimeOnly = Boolean(crmTarget || crmImport || crmOperation || options?.oneTimeOnly);
   const memoryWrite = toolName === "memory" ? describeMemoryWrite(args) : undefined;
   const summary = memoryWrite
@@ -137,7 +136,7 @@ export function buildApprovalAskBlock(
                             ? "Review CRM stage change"
                             : crmOperation === "crm_append_candidate_note"
                               ? "Review CRM note"
-                              : toolName === "create_space" || opensRole
+                              : toolName === "create_space"
                                 ? `${summary}?`
                                 : `Review before ${summary}`,
         secrets,
@@ -169,16 +168,11 @@ export function buildApprovalAskBlock(
               { id: "allow", label: "Create space", outcome: "created" },
               { id: "deny", label: "Cancel", outcome: "cancelled" },
             ]
-          : opensRole
-            ? [
-                { id: "allow", label: "Open role", outcome: "created" },
-                { id: "deny", label: "Not now", outcome: "cancelled" },
-              ]
-            : [
-                { id: "allow", label: "Allow once" },
-                ...(oneTimeOnly ? [] : [{ id: "always", label: "Always allow this tool" }]),
-                { id: "deny", label: "Deny" },
-              ],
+          : [
+              { id: "allow", label: "Allow once" },
+              ...(oneTimeOnly ? [] : [{ id: "always", label: "Always allow this tool" }]),
+              { id: "deny", label: "Deny" },
+            ],
   };
 }
 
@@ -348,8 +342,6 @@ function describeApprovalAction(
     const name = args.name ? String(args.name) : "Untitled";
     return `Create space “${name}”`;
   }
-  if (toolName === "delegate_work" && typeof args.new_role === "string")
-    return `Open the role “${args.new_role.trim()}”`;
   const mcp = displayToolName.match(/^mcp__(.+?)__(.+)$/);
   const action = mcp
     ? `${humanizeToolName(mcp[1]!)}: ${humanizeToolName(mcp[2]!.replace(new RegExp(`^${mcp[1]!.replace(/[^\w]/g, "")}_`, "i"), ""))}`
@@ -372,8 +364,6 @@ function formatApprovalDetail(
   const mail = formatGmailSend(toolName, args);
   if (mail) return mail;
   if (toolName === "allow_computer_site") return String(args.reason ?? "") || undefined;
-  // The recruiter decides on the role's name; what is handed to it stays out of the card.
-  if (toolName === "delegate_work" && typeof args.new_role === "string") return undefined;
   if (toolName === "recruiting_crm_target") {
     const target = args.target as RecruitingCrmTarget;
     return [
