@@ -74,7 +74,12 @@ import { writeShortlistWeekFilter } from "./recruiting/dashboard-drilldown";
 import { RecruitingDetailProvider } from "./recruiting/detail";
 import type { SchedulingPlanHandoff } from "./recruiting/SchedulingPlan";
 import { OpenConnectionsContext, RecruitingReadCacheContext } from "./recruiting/shared";
-import { HandoffSourceContext, handoffSourceFor } from "./shell/handoff-source";
+import {
+  HandoffSourceContext,
+  handoffSourceFor,
+  RoleAttentionContext,
+  roleAttentionFor,
+} from "./shell/handoff-source";
 import { KruitDock } from "./shell/KruitDock";
 import { RecruitingChatContextProvider } from "./shell/recruiting-chat-context";
 import { StackedConversation } from "./shell/StackedConversation";
@@ -245,6 +250,10 @@ export function ShellPage() {
       : undefined;
   const handoffSource = useCallback(
     (threadId: string) => handoffSourceFor(groups, threadId),
+    [groups],
+  );
+  const roleAttention = useCallback(
+    (groupId: string) => roleAttentionFor(groups, groupId),
     [groups],
   );
   const openConnections = useCallback(() => setPluginsOpen(true), [setPluginsOpen]);
@@ -858,9 +867,11 @@ export function ShellPage() {
         <RecruitingDetailProvider value={recruitingDetail}>
           <RecruitingReadCacheContext.Provider value={recruitingReadCache.current}>
             <HandoffSourceContext.Provider value={handoffSource}>
-              <OpenConnectionsContext.Provider value={openConnections}>
-                {shell}
-              </OpenConnectionsContext.Provider>
+              <RoleAttentionContext.Provider value={roleAttention}>
+                <OpenConnectionsContext.Provider value={openConnections}>
+                  {shell}
+                </OpenConnectionsContext.Provider>
+              </RoleAttentionContext.Provider>
             </HandoffSourceContext.Provider>
           </RecruitingReadCacheContext.Provider>
         </RecruitingDetailProvider>
