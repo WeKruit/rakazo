@@ -235,7 +235,6 @@ describe("workActivityForTool", () => {
     ["mcp__autumn__research", "research"],
     ["Mcp  autumn  get rows", "research"],
     ["recruiting_reply", "drafting"],
-    ["handoff_to_bot", "specialist"],
     ["read_file", "files"],
     ["Web search", "search"],
     ["mcp__personal-mail__get_email", "emails"],
@@ -714,7 +713,7 @@ describe("workSessionStages", () => {
   it("keeps the lead's steps apart from each member it handed work to", () => {
     let session = observeWorkSession(
       null,
-      { runs: [run("r1", "main")], messages: [row("r1", "Recruiting role", "Handoff to bot")] },
+      { runs: [run("r1", "main")], messages: [row("r1", "Recruiting role", "Delegate work")] },
       at(1),
     );
     // Main ends its turn after the handoff; the stage carries the turn on.
@@ -722,17 +721,14 @@ describe("workSessionStages", () => {
       session,
       {
         runs: [run("r2", "sourcer")],
-        messages: [
-          row("r1", "Recruiting role", "Handoff to bot"),
-          row("r2", "Recruiting research"),
-        ],
+        messages: [row("r1", "Recruiting role", "Delegate work"), row("r2", "Recruiting research")],
       },
       at(3),
     );
     expect(workSessionStages(session)).toEqual({
       own: [
         { activity: "role", count: 1 },
-        { activity: "specialist", count: 1 },
+        { activity: "delegating", count: 1 },
       ],
       stages: [{ botId: "sourcer", running: true, steps: [{ activity: "research", count: 1 }] }],
     });
@@ -761,7 +757,7 @@ describe("workSessionStages", () => {
     // The flat list still holds every step in run order.
     expect(workSessionSteps(session).map((step) => step.activity)).toEqual([
       "role",
-      "specialist",
+      "delegating",
       "research",
       "candidates",
     ]);

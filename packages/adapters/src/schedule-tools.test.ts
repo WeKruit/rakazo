@@ -385,49 +385,31 @@ describe("resolveScheduleTiming", () => {
 });
 
 describe("filterBuiltinToolsForThread", () => {
-  it("offers giving work out only in the account-wide conversation", () => {
-    // What else that conversation is offered is its agent's own tool list (recruitingAgentScope).
-    const all = ["delegate_work", "handoff_to_bot", "recruiting_scheduling"].map((name) => ({
+  it("offers delegate_work in every conversation and group notes only in a group", () => {
+    const all = ["delegate_work", "save_group_memory", "recruiting_scheduling"].map((name) => ({
       name,
     }));
     const names = (groupId: string | null) =>
       filterBuiltinToolsForThread(all, groupId).map((t) => t.name);
-    expect(names("recruiting-global-abc")).toEqual(expect.arrayContaining(["delegate_work"]));
-    expect(names("role-group")).not.toContain("delegate_work");
-    expect(names("role-group")).toContain("recruiting_scheduling");
-    expect(names("role-group")).toContain("handoff_to_bot");
-    expect(names(null)).not.toContain("handoff_to_bot");
+    expect(names("recruiting-global-abc")).toContain("delegate_work");
+    expect(names("role-group")).toEqual([
+      "delegate_work",
+      "save_group_memory",
+      "recruiting_scheduling",
+    ]);
+    expect(names(null)).toEqual(["delegate_work", "recruiting_scheduling"]);
   });
   const tools = [
-    { name: "handoff_to_bot" },
-    { name: "message_bot" },
+    { name: "delegate_work" },
     { name: "schedule_create" },
     { name: "schedule_list" },
     { name: "schedule_cancel" },
     { name: "remember" },
   ];
 
-  it("keeps handoff and schedule tools in groups", () => {
-    expect(filterBuiltinToolsForThread(tools, "group-1").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
-      "schedule_create",
-      "schedule_list",
-      "schedule_cancel",
-      "remember",
-    ]);
-    expect(filterBuiltinToolsForThread(tools, null).map((tool) => tool.name)).toEqual([
-      "message_bot",
-      "schedule_create",
-      "schedule_list",
-      "schedule_cancel",
-      "remember",
-    ]);
-  });
-
   it("hides schedule creation from routine runs without removing schedule management", () => {
     expect(filterBuiltinToolsForRun(tools, "routine").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
-      "message_bot",
+      "delegate_work",
       "schedule_list",
       "schedule_cancel",
       "remember",
@@ -442,7 +424,7 @@ describe("filterBuiltinToolsForThread", () => {
       filterBuiltinToolsForThread(tools, "group-1"),
       "routine",
     ).map((tool) => tool.name);
-    expect(groupTools).toEqual(["handoff_to_bot", "schedule_list", "schedule_cancel", "remember"]);
+    expect(groupTools).toEqual(["delegate_work", "schedule_list", "schedule_cancel", "remember"]);
     expect(
       filterBuiltinToolsForRun(filterBuiltinToolsForThread(tools, "group-1"), "user").map(
         (tool) => tool.name,

@@ -83,8 +83,6 @@ export const DELEGATION_TOOL_NAMES = new Set([
   "spawn_bot",
   "archive_bot",
   "delete_bot",
-  "handoff_to_bot",
-  "message_bot",
   "delegate_work",
 ]);
 
@@ -386,7 +384,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "create_poll",
     description:
-      "Put a quick question or vote to the conversation without stopping your work. The card shows the options, a live count and a countdown; you keep working, and when it closes (at the deadline, or as soon as everyone it waits for has voted) you are woken in this conversation with the result. Use it for a preference you can proceed without, or to let the person and the other assistants here vote; use ask_user instead when you cannot continue without the answer or the person asks you to ask them a question. Ask in ordinary business language with two to six short options. To have teammates vote, set includeTeam and tell them about it with message_bot.",
+      "Put a quick question or vote to the conversation without stopping your work. The card shows the options, a live count and a countdown; you keep working, and when it closes (at the deadline, or as soon as everyone it waits for has voted) you are woken in this conversation with the result. Use it for a preference you can proceed without, or to let the person and the other assistants here vote; use ask_user instead when you cannot continue without the answer or the person asks you to ask them a question. Ask in ordinary business language with two to six short options. To have teammates vote, set includeTeam.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1442,34 +1440,17 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   {
-    name: "message_bot",
-    description:
-      'Send a useful update, question, or result to another of the user\'s bots. You must call this tool to actually deliver it — writing the message in your own reply text (e.g. "[to Comms] ...") does not send anything and the recipient never sees it. Delivery is async and does not end your turn. Continue independent work; do not poll or send ack-only messages. Later updates only if they add something new. A result or status a bot sends back for work you delegated arrives as its message: tell the user what it says.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        bot_id: { type: "string", description: "Target bot id from your teammate list." },
-        confirm_name: {
-          type: "string",
-          description: "Exact name of the target bot when bot_id is omitted.",
-        },
-        message: { type: "string", description: "What to send." },
-        intent: {
-          type: "string",
-          enum: ["request", "result", "question", "status", "fyi"],
-          description: "What the recipient should do with this message. Defaults to request.",
-        },
-      },
-      required: ["message"],
-    },
-  },
-  {
     name: "delegate_work",
     description:
-      "Account-wide conversation only. Give the recruiter's request to the role it belongs to, as a job that runs in that role's conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. Pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place. For a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card). Every request belongs to the role the recruiter's words name; when their words name none, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
+      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown where the recruiter is. The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
+        agent: {
+          type: "string",
+          description:
+            "Outside the account-wide conversation: the agent who owns the work, by name or id (a teammate in this conversation, or another of the person's agents).",
+        },
         role_id: {
           type: "string",
           description: "Role id from the working state or recruiting_candidates roles.",
@@ -1517,27 +1498,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     description:
       "When the person asks you to stop, stop the work running for them: every other turn in this conversation and the people searches still running for it, with their follow-ups. In the account-wide conversation it also stops the work you handed to role teams. Call it before you answer, then say in one line that it stopped. Reminders they set stay.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
-  },
-  {
-    name: "handoff_to_bot",
-    description:
-      "In a group chat only: transfer a genuinely distinct next stage to another current member. Appends a visible handoff and starts that bot asynchronously. Your reply after a handoff is not shown, so hand off last, at most once per turn; never redo the handed work yourself. Do not hand a stage back merely to report or repeat the same work; post results in the shared thread. Write message as a brief the member can finish without asking, in this order: Goal (the user's own words, never narrowed by limits or checks of your own), Where (the role or thread the work belongs to), and Context it needs (who and what the words refer to). When the stage ends it comes back to you once, as your next turn, with how it ended. Set report_back for this outside a coordinator, which always gets it.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        bot_id: { type: "string", description: "Target member bot id." },
-        confirm_name: {
-          type: "string",
-          description: "Exact name of the target member when bot_id is omitted.",
-        },
-        message: { type: "string", description: "What the receiving bot should do next." },
-        report_back: {
-          type: "boolean",
-          description: "Hand the stage back to you when it ends, so you can check it.",
-        },
-      },
-      required: ["message"],
-    },
   },
 ];
 

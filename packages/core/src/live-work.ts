@@ -118,8 +118,6 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   recruiting_crm_import: "crm",
   ask_user: "question",
   wait_for_work: "waiting",
-  message_bot: "specialist",
-  handoff_to_bot: "specialist",
   message_agent: "specialist",
   delegate_work: "delegating",
   message_user: "writing",

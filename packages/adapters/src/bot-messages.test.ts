@@ -1,12 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import {
-  currentBotMessageHop,
-  loadBotMessageContext,
-  messageBot,
-  returnBotMessageOutcome,
-  teamProgress,
-} from "./bot-messages.js";
+import { currentBotMessageHop, messageBot, teamProgress } from "./bot-messages.js";
+import { returnChildJob } from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
 import * as mailReplies from "./mail-reply.js";
 
@@ -205,35 +200,6 @@ describe("messaging another bot", () => {
     expect(harness.wake).toHaveBeenCalledTimes(1);
   });
 
-  it("marks a forced failure return unread on both sides", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Coordinator",
-          text: "research this",
-          hop: 1,
-          intent: "request",
-          returnToMessageId: "message-request",
-        },
-      ],
-    });
-    await returnBotMessageOutcome(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      "Could not complete the delegated request.",
-      "status",
-      { forceUnread: true },
-    );
-
-    const unreadWrites = harness.tx.thread.update.mock.calls.filter(
-      ([call]) => (call as { data?: { unread?: boolean } }).data?.unread === true,
-    );
-    expect(unreadWrites).toHaveLength(2);
-  });
-
   it("refuses a bot messaging itself", async () => {
     const harness = deps({
       bots: [{ id: "bot-sender", name: "Researcher", title: "", thread: { id: "thread-sender" } }],
@@ -318,180 +284,6 @@ describe("messaging another bot", () => {
     );
     expect(sent).toMatchObject({ ok: true, replayed: true });
     expect(harness.inputs).toHaveLength(0);
-  });
-
-  it("allows a final result back through after the request hop limit", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Analyst",
-          text: "please finish",
-          hop: 6,
-          intent: "request",
-          returnToMessageId: "message-request",
-        },
-      ],
-    });
-    const sent = await messageBot(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      { bot_id: "bot-target", message: "finished", intent: "result" },
-      { allowTerminalSource: true },
-    );
-    expect(sent.ok).toBe(true);
-    // Both conversations in one statement, role conversations first: answering a role's card
-    // locks the same rows in that order, so the two cannot deadlock.
-    // The lock comes first; the second statement is the session input.
-    expect(harness.tx.$queryRaw).toHaveBeenCalledTimes(2);
-    const [lockSql, ...lockedIds] = harness.tx.$queryRaw.mock.calls[0]!;
-    expect(lockSql.join("?")).toContain(
-      `ORDER BY ("groupId" IS NULL OR "groupId" LIKE 'recruiting-global-%'), id`,
-    );
-    expect(lockedIds).toEqual([run.threadId, expect.any(String)]);
-    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          replyToMessageId: "message-request",
-          blocks: expect.arrayContaining([expect.objectContaining({ intent: "result" })]),
-        }),
-      }),
-    );
-  });
-
-  it("does not inherit a request reply link when messaging another bot", async () => {
-    const harness = deps({
-      bots: [
-        { id: "bot-target", name: "Analyst", title: "", thread: { id: "thread-target" } },
-        { id: "bot-other", name: "Writer", title: "", thread: { id: "thread-other" } },
-      ],
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Analyst",
-          text: "check Gmail",
-          hop: 1,
-          intent: "request",
-          returnToMessageId: "message-request",
-        },
-      ],
-    });
-
-    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
-      bot_id: "bot-other",
-      message: "unrelated update",
-      intent: "fyi",
-    });
-
-    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ replyToMessageId: undefined }),
-      }),
-    );
-  });
-
-  it("does not inherit a request reply link for an FYI to the requester", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Analyst",
-          text: "check Gmail",
-          hop: 1,
-          intent: "request",
-          returnToMessageId: "message-request",
-        },
-      ],
-    });
-
-    await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
-      bot_id: "bot-target",
-      message: "unrelated update",
-      intent: "fyi",
-    });
-
-    expect(harness.tx.message.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ replyToMessageId: undefined }),
-      }),
-    );
-  });
-
-  it("does not exempt a terminal reply to another terminal reply", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Analyst",
-          text: "finished",
-          hop: 6,
-          intent: "result",
-        },
-      ],
-    });
-    const sent = await messageBot(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      { bot_id: "bot-target", message: "acknowledged", intent: "result" },
-      { allowTerminalSource: true },
-    );
-    expect(sent.ok).toBe(false);
-    expect(harness.inputs).toHaveLength(0);
-  });
-
-  it("does not let a result label bypass the hop limit toward an unrelated bot", async () => {
-    const harness = deps({
-      bots: [
-        { id: "bot-target", name: "Analyst", title: "", thread: { id: "thread-target" } },
-        { id: "bot-other", name: "Writer", title: "", thread: { id: "thread-other" } },
-      ],
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Coordinator",
-          text: "please finish",
-          hop: 6,
-          intent: "request",
-        },
-      ],
-    });
-    const sent = await messageBot(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      { bot_id: "bot-other", message: "keep going", intent: "result" },
-    );
-    expect(sent.ok).toBe(false);
-    expect(harness.inputs).toHaveLength(0);
-  });
-
-  it("keeps model-supplied status updates subject to the hop limit", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Coordinator",
-          text: "please finish",
-          hop: 6,
-          intent: "request",
-        },
-      ],
-    });
-    const sent = await messageBot(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      { bot_id: "bot-target", message: "still working", intent: "status" },
-    );
-    expect(sent.ok).toBe(false);
   });
 
   it("keeps a person-started chain going", async () => {
@@ -664,7 +456,7 @@ describe("delegating to a role team in another conversation", () => {
       message: "Find more like the rest",
     });
     if (!sent.ok) throw new Error("not sent");
-    expect(sent.note).toMatch(/^Sent to /);
+    expect(sent.note).toMatch(/^Given to /);
   });
 
   it("never replaces a request inside the same conversation", async () => {
@@ -714,83 +506,6 @@ describe("hop lookup", () => {
       },
     } as unknown as PrismaClient;
     expect(await currentBotMessageHop(prisma, "message-1")).toBe(3);
-  });
-
-  it("requires the linked request to target the agent that sent the wake-up", async () => {
-    const prisma = {
-      message: {
-        findUnique: vi.fn().mockResolvedValue({
-          blocks: [
-            {
-              kind: "bot_message_received",
-              fromBotId: "requester",
-              fromBotName: "Requester",
-              text: "work on this",
-              intent: "result",
-              returnToMessageId: "request-message",
-            },
-          ],
-          replyTo: {
-            id: "different-message",
-            blocks: [
-              {
-                kind: "bot_message_sent",
-                toBotId: "other-agent",
-                toBotName: "Other agent",
-                text: "work on this",
-                intent: "request",
-              },
-            ],
-          },
-        }),
-      },
-    } as unknown as PrismaClient;
-
-    await expect(loadBotMessageContext(prisma, "message-source")).resolves.toMatchObject({
-      repliesToRequest: false,
-    });
-  });
-
-  it.each([
-    ["result", true],
-    ["status", true],
-    ["fyi", true],
-    ["request", false],
-    ["question", false],
-    [undefined, false],
-  ])("classifies a linked %s message as a returned answer: %s", async (intent, expected) => {
-    const prisma = {
-      message: {
-        findUnique: vi.fn().mockResolvedValue({
-          blocks: [
-            {
-              kind: "bot_message_received",
-              fromBotId: "requester",
-              fromBotName: "Requester",
-              text: "work on this",
-              intent,
-              returnToMessageId: "return-echo",
-            },
-          ],
-          replyTo: {
-            id: "request-message",
-            blocks: [
-              {
-                kind: "bot_message_sent",
-                toBotId: "requester",
-                toBotName: "Requester",
-                text: "work on this",
-                intent: "request",
-              },
-            ],
-          },
-        }),
-      },
-    } as unknown as PrismaClient;
-
-    await expect(loadBotMessageContext(prisma, "message-source")).resolves.toMatchObject({
-      repliesToRequest: expected,
-    });
   });
 });
 
@@ -873,273 +588,134 @@ describe("hardening", () => {
   });
 });
 
-describe("automatic outcome return", () => {
-  it.each(["Research found three qualified people.", "I am drafting the reply now."])(
-    "keeps additional child text separate from verified mail facts: %s",
-    async (text) => {
-      const h = deps({
-        hopBlocks: [
-          {
-            kind: "bot_message_received",
-            fromBotId: "bot-target",
-            fromBotName: "Coordinator",
-            text: "research this",
-            hop: 1,
-            intent: "request",
-            returnToMessageId: "message-request",
-          },
-        ],
-      });
-      const outcome = mailReplies.mailReplyOutcome({ status: "sent" });
-      const read = vi
-        .spyOn(mailReplies, "readMailReplyOutcomeReport")
-        .mockResolvedValue({ facts: [], text: outcome });
-      try {
-        await returnBotMessageOutcome(
-          h.deps,
-          { ...run, sourceMessageId: "message-source" },
-          sender,
-          text,
-        );
-        const delivered = JSON.stringify(h.tx.message.create.mock.calls);
-        expect(delivered).toContain(outcome);
-        expect(delivered).toContain(
-          "Additional child output (may include earlier progress; the mail status above is authoritative)",
-        );
-        expect(delivered).toContain(text);
-        expect(delivered.indexOf(outcome)).toBeLessThan(delivered.indexOf(text));
-      } finally {
-        read.mockRestore();
-      }
-    },
-  );
-
-  it("routes a delegated run's final text back to its coordinator", async () => {
-    const harness = deps({
-      hopBlocks: [
+describe("child job return", () => {
+  // Kruit gave a role's team work; the team's run ended. The run's own hook and the reconciler's
+  // sweep both reach the one return path, at the same time.
+  function childJob() {
+    const request = {
+      id: "request-1",
+      seq: 3,
+      createdAt: new Date(),
+      blocks: [
         {
           kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Coordinator",
-          text: "research this",
+          fromBotId: "bot-kruit",
+          fromBotName: "Kruit",
+          text: "Find ten backend engineers.",
           hop: 1,
           intent: "request",
-          returnToMessageId: "message-request",
+          returnThreadId: "thread-global",
+          returnToMessageId: "echo-1",
         },
       ],
-    });
-    const returned = await returnBotMessageOutcome(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      "The answer is 42.",
-    );
-    expect(returned).toBe(true);
-    expect(harness.inputs).toEqual([expect.objectContaining({ trigger: "bot_message" })]);
-    expect(harness.tx.run.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          status: { in: ["completed", "failed", "cancelled"] },
-        }),
-      }),
-    );
-    expect(harness.wake).toHaveBeenCalledOnce();
-    expect(harness.deps.prisma.run.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: run.id,
-        status: { in: ["completed", "failed", "cancelled"] },
-        botOutcomeReturnedAt: null,
-      },
-      data: { botOutcomeReturnedAt: expect.any(Date) },
-    });
-  });
-
-  describe("work delegated from another conversation", () => {
-    // fosp on 96dcd1c9: the role held 10 people while Kruit's chat never heard back; long-search on
-    // #1897: a role that finished over three rounds never reported back.
-    const delegated = (state: { active?: number; later?: boolean; reply?: string }) => {
-      const harness = deps({
-        addressedThread: { id: "thread-global", group: { name: "Payments" } },
-        hopBlocks: [
-          {
-            kind: "bot_message_received",
-            fromBotId: "bot-target",
-            fromBotName: "Kruit",
-            text: "找20个人",
-            hop: 1,
-            intent: "request",
-            returnThreadId: "thread-global",
-          },
-        ],
-      });
-      const prisma = harness.deps.prisma as unknown as Record<string, Record<string, unknown>>;
-      const findUnique = prisma.message!.findUnique as (args: unknown) => Promise<object>;
-      prisma.message!.findUnique = vi.fn(async (args) => ({
-        seq: 4,
-        createdAt: new Date(),
-        ...(await findUnique(args)),
-      }));
-      prisma.run!.count = vi.fn().mockResolvedValue(state.active ?? 0);
-      prisma.message!.findFirst = vi.fn(async (args: { where: { role?: string } }) =>
-        args.where.role === "bot"
-          ? state.reply === undefined
-            ? null
-            : { blocks: [{ kind: "text", text: state.reply }] }
-          : state.later
-            ? { id: "message-later" }
-            : null,
-      );
-      return harness;
     };
-    const ret = (harness: ReturnType<typeof delegated>, text = "", intent?: "status") =>
-      returnBotMessageOutcome(
-        harness.deps,
-        { ...run, sourceMessageId: "message-source" },
-        sender,
-        text,
-        intent,
-      );
+    const ended = {
+      id: "run-child",
+      spaceId: "workspace-1",
+      userId: "user-1",
+      threadId: "thread-role",
+      botId: "bot-main",
+      status: "completed",
+      error: null,
+      bot: { name: "Main" },
+    };
+    const parentMessages: Array<{ id: string; clientNonce: string; blocks: unknown }> = [];
+    const wakeKeys: string[] = [];
+    const byNonce = (nonce: string) => parentMessages.find((m) => m.clientNonce === nonce) ?? null;
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        if (!strings.join("?").includes("INSERT INTO session_inputs")) return [{ id: "thread" }];
+        wakeKeys.push(JSON.parse(String(values[5])).wakeKey);
+        return [{ id: `input-${wakeKeys.length}`, seq: wakeKeys.length }];
+      }),
+      conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
+      sessionInput: {
+        findFirst: vi.fn(async (args: { where: { payload: { equals: string } } }) =>
+          wakeKeys.includes(args.where.payload.equals) ? { id: "input-earlier" } : null,
+        ),
+      },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot-kruit" })) },
+      run: {
+        findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async () => ({ status: "running" })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      message: {
+        findUnique: vi.fn(
+          async (args: { where: { threadId_clientNonce: { clientNonce: string } } }) =>
+            byNonce(args.where.threadId_clientNonce.clientNonce),
+        ),
+        findMany: vi.fn(async () => []),
+        create: vi.fn(async (args: { data: { clientNonce: string; blocks: unknown } }) => {
+          const row = { id: `return-${parentMessages.length + 1}`, ...args.data };
+          parentMessages.push(row);
+          return { ...row, seq: 10 + parentMessages.length };
+        }),
+      },
+      thread: {
+        update: vi.fn(async () => ({ nextMessageSeq: 11, nextEventSeq: 11 })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      event: { create: vi.fn(async () => ({ seq: 11 })) },
+    };
+    // Each transaction runs alone, as the conversations' row locks make it.
+    let held: Promise<unknown> = Promise.resolve();
+    const prisma = {
+      run: {
+        findUnique: vi.fn(async () => ended),
+        findMany: vi.fn(async () => [{ id: "run-child" }]),
+        findFirst: vi.fn(async () => ended),
+        count: vi.fn(async () => 0),
+      },
+      sessionInput: { count: vi.fn(async () => 0) },
+      thread: {
+        findFirst: vi.fn(async () => ({ groupId: "role-group", group: { name: "Backend" } })),
+      },
+      message: {
+        findMany: vi.fn(async () => [request]),
+        findFirst: vi.fn(async (args: { where: { clientNonce?: { in: string[] } } }) => {
+          const nonces = args.where.clientNonce?.in;
+          if (nonces) return nonces.map(byNonce).find(Boolean) ?? null;
+          return { blocks: [{ kind: "text", text: "Ten people are saved for the role." }] };
+        }),
+      },
+      $transaction: vi.fn((fn: (client: unknown) => Promise<unknown>) => {
+        const result = held.then(() => fn(tx));
+        held = result.catch(() => undefined);
+        return result;
+      }),
+    } as unknown as PrismaClient;
+    const notify = vi.fn(async () => undefined);
+    const wake = vi.fn(async () => undefined);
+    return {
+      deps: { prisma, events: { notify, wakeSessions: wake }, jobs: { enqueue: vi.fn() } },
+      parentMessages,
+      wakeKeys,
+      wake,
+    };
+  }
 
-    it("returns the role conversation's newest reply once nobody there is working", async () => {
-      // The run that took the request ended at a hand-off with no text of its own.
-      const done = delegated({ reply: "20 people are in the list." });
-      expect(await ret(done, "", "status")).toBe(true);
-      const sent = JSON.stringify(done.tx.message.create.mock.calls);
-      expect(sent).toContain("thread-global");
-      expect(sent).toContain("20 people are in the list.");
-      expect(sent).toContain('"intent":"result"');
-      expect(done.wake).toHaveBeenCalledOnce();
-    });
+  it("delivers the child's final answer to the parent exactly once", async () => {
+    vi.spyOn(mailReplies, "readMailReplyOutcomeReport").mockResolvedValue(undefined);
+    const job = childJob();
+    const deps = job.deps as unknown as Pick<ExecutorDeps, "prisma" | "events" | "jobs">;
 
-    it("waits while a teammate or a continuation is still working", async () => {
-      const working = delegated({ active: 1, reply: "Round 1: 10 people." });
-      expect(await ret(working, "Round 1: 10 people.")).toBe(false);
-      expect(working.wake).not.toHaveBeenCalled();
-      expect(working.deps.prisma.run.updateMany).not.toHaveBeenCalled();
-    });
+    await Promise.all([returnChildJob(deps, "run-child"), returnChildJob(deps, "run-child")]);
+    await returnChildJob(deps, "run-child");
 
-    it("a later child reply returns while an earlier run waits on a card", async () => {
-      // Branch play 11-28 (step D): a send card left waiting in Outreach's conversation held every
-      // later answer there as "working" for the whole window.
-      const waiting = delegated({ reply: "Here is the template." });
-      const runs = [{ status: "waiting_input" }, { status: "waiting_takeover" }];
-      (waiting.deps.prisma.run as unknown as { count: unknown }).count = vi.fn(
-        async (args: { where: { status: { in: string[] } } }) =>
-          runs.filter((row) => args.where.status.in.includes(row.status)).length,
-      );
-      expect(await ret(waiting, "Here is the template.")).toBe(true);
-      expect(JSON.stringify(waiting.tx.message.create.mock.calls)).toContain(
-        "Here is the template.",
-      );
-    });
-
-    it("says so when the role finished without a written reply", async () => {
-      const silent = delegated({});
-      expect(await ret(silent, "", "status")).toBe(true);
-      expect(JSON.stringify(silent.tx.message.create.mock.calls)).toContain(
-        "finished without a written reply",
-      );
-    });
-
-    it("leaves the result to a later request with its own turn", async () => {
-      const later = delegated({ later: true, reply: "Done." });
-      expect(await ret(later, "Done.")).toBe(true);
-      expect(later.wake).not.toHaveBeenCalled();
-    });
-
-    it("sends a failure back at once", async () => {
-      const failed = delegated({ active: 1 });
-      await returnBotMessageOutcome(
-        failed.deps,
-        { ...run, sourceMessageId: "message-source" },
-        sender,
-        "Could not complete the delegated request: boom",
-        "status",
-        { forceUnread: true },
-      );
-      expect(failed.wake).toHaveBeenCalledOnce();
-    });
-  });
-
-  it("still returns a final result after an interim status update", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
+    expect(job.parentMessages).toHaveLength(1);
+    expect(job.parentMessages[0]).toMatchObject({
+      clientNonce: "child-job:request-1",
+      blocks: [
+        expect.objectContaining({
           kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Coordinator",
-          text: "research this",
-          hop: 1,
-          intent: "request",
-          returnToMessageId: "message-request",
-        },
+          intent: "result",
+          text: expect.stringContaining("Its final answer:\nTen people are saved for the role."),
+        }),
       ],
     });
-    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
-      {
-        blocks: [
-          {
-            kind: "bot_message_sent",
-            toBotId: "bot-target",
-            toBotName: "Coordinator",
-            text: "still looking",
-            hop: 2,
-            intent: "status",
-          },
-        ],
-      },
-    ] as never);
-
-    const returned = await returnBotMessageOutcome(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      "The answer is 42.",
-    );
-
-    expect(returned).toBe(true);
-    expect(harness.wake).toHaveBeenCalledOnce();
-  });
-
-  it("skips the automatic return when a result was already sent", async () => {
-    const harness = deps({
-      hopBlocks: [
-        {
-          kind: "bot_message_received",
-          fromBotId: "bot-target",
-          fromBotName: "Coordinator",
-          text: "research this",
-          hop: 1,
-          intent: "request",
-          returnToMessageId: "message-request",
-        },
-      ],
-    });
-    vi.mocked(harness.deps.prisma.message.findMany).mockResolvedValue([
-      {
-        blocks: [
-          {
-            kind: "bot_message_sent",
-            toBotId: "bot-target",
-            toBotName: "Coordinator",
-            text: "done",
-            hop: 2,
-            intent: "result",
-          },
-        ],
-      },
-    ] as never);
-
-    const returned = await returnBotMessageOutcome(
-      harness.deps,
-      { ...run, sourceMessageId: "message-source" },
-      sender,
-      "The answer is 42.",
-    );
-
-    expect(returned).toBe(true);
-    expect(harness.wake).not.toHaveBeenCalled();
-    expect(harness.deps.prisma.run.updateMany).toHaveBeenCalled();
+    expect(job.wakeKeys).toEqual(["child-job:request-1"]);
+    expect(job.wake).toHaveBeenCalledTimes(1);
   });
 });
 

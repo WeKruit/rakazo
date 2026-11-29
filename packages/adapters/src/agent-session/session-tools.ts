@@ -149,10 +149,8 @@ export function selectBuiltinToolsForRun(options: {
       (!isBackgroundRunTrigger(options.trigger) ||
         ![
           "message_user",
-          "message_bot",
           "delegate_work",
           "stop_work",
-          "handoff_to_bot",
           "message_agent",
           "create_poll",
           "vote_poll",

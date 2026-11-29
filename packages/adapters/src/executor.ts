@@ -294,14 +294,7 @@ import {
 import { createAutoReviewProvider } from "./auto-review-factory.js";
 import { waitForBackgroundWork } from "./background-wait.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "./bot-avatar.js";
-import {
-  loadBotMessageContext,
-  messageBot,
-  reportDelegatedTeamBlocked,
-  returnBotMessageOutcome,
-  showDelegatedTeamCard,
-  teamProgress,
-} from "./bot-messages.js";
+import { loadBotMessageContext, teamProgress } from "./bot-messages.js";
 import {
   allowPrivateHttpSecretOrigins,
   botSecretToolView,
@@ -396,22 +389,12 @@ import {
   emailsWithAttachments,
   saveEmailAttachments,
 } from "./email-attachments.js";
-import {
-  newestRecruiterMessage,
-  newestRecruiterWords,
-  otherRoleWriteRefusal,
-  roleRequestMessage,
-} from "./global-role-writes.js";
+import { newestRecruiterMessage, otherRoleWriteRefusal } from "./global-role-writes.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
-import {
-  handoffToGroupBot,
-  isQuietStageReport,
-  loadGroupContext,
-  reportGroupStageOutcome,
-} from "./group-handoff.js";
+import { isQuietStageReport, loadGroupContext } from "./group-handoff.js";
 import type { InstantlyActivationDisplay } from "./instantly-native-writes.js";
 import { describeReplyToEmail, type InstantlyReplyDisplay } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
@@ -783,8 +766,6 @@ export function lateNote(pending: Promise<string | undefined>) {
   };
 }
 
-/** Role conversations Kruit opens with delegate_work new_role. */
-const KRUIT_ROLE_GROUP_PREFIX = "role-";
 /** People listed back from one search saved as it returned; the rest are in Results. */
 const AUTOSAVED_PEOPLE_SHOWN = 100;
 /** How a failed feedback save opens, so the agent never reports it as recorded. */
@@ -1137,7 +1118,7 @@ export function takesBackHandoff(
   connectorReadOnly: boolean | undefined,
 ): boolean {
   return (
-    name !== "handoff_to_bot" &&
+    name !== "delegate_work" &&
     !AFTER_HANDOFF_QUIET.has(name) &&
     !connectorReadOnly &&
     !readsOnly(name, args)
@@ -1514,17 +1495,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
       // can be told apart from a stall in replays.
       const modelRetries = 0;
       const pauseRunForInput = async (input: PauseRunForInput) => {
-        const paused = await deps.events.pauseRunForInput(
-          modelRetries ? { ...input, modelRetries } : input,
-        );
-        // Delegated work waiting on the recruiter shows its card where the recruiter is, whichever
-        // tool paused it. Staging 11-16 (team-stuck): a role team's sign-in and approval cards
-        // stayed in the role chat, because only ask_user cards were copied to Kruit's chat.
-        if (paused && run)
-          void showDelegatedTeamCard(deps, run).catch((error) =>
-            getLogger().error("delegated team card", error),
-          );
-        return paused;
+        return deps.events.pauseRunForInput(modelRetries ? { ...input, modelRetries } : input);
       };
       setupMark("attempt");
       let leaseValid = true;
@@ -2162,28 +2133,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             error: message,
           });
           if (!failed) return;
-          if (thread.groupId && !failed.continuationRunId) {
-            await reportGroupStageOutcome(deps, run, thread.groupId, {
-              status: "failed",
-              error: message,
-            }).catch((error) => getLogger().error("group handoff report", error));
-            // A teammate's failure on delegated work reaches the conversation that asked for it.
-            if (run.trigger !== "bot_message")
-              await reportDelegatedTeamBlocked(deps, run, {
-                kind: "failed",
-                text: message,
-              }).catch((error) => getLogger().error("delegated team failure report", error));
-          }
-          if (run.trigger === "bot_message") {
-            await returnBotMessageOutcome(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              `Could not complete the delegated request: ${message}`,
-              "status",
-              { forceUnread: true },
-            ).catch((error) => getLogger().error("bot message failure return", error));
-          }
           if (!failed.continuationRunId) {
             await notifyRun(deps, run, {
               kind: "failure",
@@ -8926,6 +8875,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
               args,
             );
             if ("error" in given) return finish(given);
+            if (thread.groupId && !thread.groupId.startsWith("recruiting-global-")) {
+              handedOff = true;
+              handedOffAt = new Date();
+            }
             // The work and its result are the agent's; Kruit's turn ends here, the way a hand-off
             // passes control (OpenAI Agents SDK handoffs; Pi's terminate). Replays 11-27 on
             // 49a2a201: told to answer from the team's returned email, Kruit posted every template
@@ -9111,33 +9064,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               await deps.jobs.enqueue(pollCloseJob({ messageId: voted.messageId, pollId }));
             return finish({ ok: true, result: pollResultLines(voted.block) });
           }
-          if (name === "message_bot") {
-            const sent = await messageBot(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              {
-                bot_id: args.bot_id ? String(args.bot_id) : undefined,
-                confirm_name: args.confirm_name ? String(args.confirm_name) : undefined,
-                message: redactSecrets(String(args.message ?? ""), runSecrets),
-                intent: args.intent as
-                  | "request"
-                  | "result"
-                  | "question"
-                  | "status"
-                  | "fyi"
-                  | undefined,
-                deliveryKey: effectKey,
-              },
-            );
-            if (!sent.ok) return finish({ error: sent.error });
-            return finish({
-              ok: true,
-              botId: sent.botId,
-              name: sent.name,
-              note: sent.note,
-            });
-          }
           if (name === "connect_agent") {
             const result = await connectAgent(
               deps,
@@ -9170,37 +9096,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               },
             );
             if (!result.ok) return finish({ error: result.error });
-            return finish(result);
-          }
-          if (name === "handoff_to_bot") {
-            if (!thread.groupId)
-              return finish({
-                error: "handoff_to_bot is only for group chats",
-              });
-            const brief = String(args.message ?? "");
-            const result = await handoffToGroupBot(deps, run, thread.groupId, {
-              turnKey: steeredMessageId ?? nativeSources?.currentAnswer?.id,
-              bot_id: args.bot_id ? String(args.bot_id) : undefined,
-              confirm_name: args.confirm_name ? String(args.confirm_name) : undefined,
-              // In a role's conversation the stage gets the recruiter's newest words as they wrote
-              // them, ahead of the lead's brief (play s165: the brief quoted the role's opening
-              // "找10人" as the request after a turn-down, and ten more people were searched).
-              message: thread.groupId.startsWith(KRUIT_ROLE_GROUP_PREFIX)
-                ? redactSecrets(
-                    roleRequestMessage({
-                      recruiterWords: await newestRecruiterWords(deps.prisma, thread.id),
-                      brief,
-                    }),
-                    runSecrets,
-                  )
-                : brief,
-              // The coordinator checks every stage it hands out, like a supervisor's job report.
-              report_back: args.report_back === true || recruitingBotKey(bot) === "main",
-            });
-            if ("ok" in result && result.ok) {
-              handedOff = true;
-              handedOffAt = new Date();
-            }
             return finish(result);
           }
           if (name === "archive_bot" || name === "delete_bot") {

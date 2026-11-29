@@ -23,7 +23,7 @@ Check the relevant conversation, hold/pass/withdrawal/suppression and approval r
 
 ## Handoff and brief
 
-Hand the assigned specialist the original case references, approved audience, versions, previously delivered/missing items, consent/approval receipts and holds. Use `handoff_to_bot` for the distinct next stage in a Crew, excluding HM-only content from shared chat. Mail/calendar/ATS/CRM actions need an assigned authorized operation; a listed connection or unsaved permission draft is insufficient.
+Hand the assigned specialist the original case references, approved audience, versions, previously delivered/missing items, consent/approval receipts and holds. Use `delegate_work` for the distinct next stage in a Crew, excluding HM-only content from shared chat. Mail/calendar/ATS/CRM actions need an assigned authorized operation; a listed connection or unsaved permission draft is insufficient.
 
 For every interview prepare a private brief for the recruiter/authorized executive assistant: role, candidate/profile, resume or availability gap, prescreen, approved compensation context, sourced risks/questions, interviewer, actual meeting link and time in PT plus event time zone. Without a calendar receipt mark time/link proposed or unknown. Refresh it after a real event change; never create another invitation.
 

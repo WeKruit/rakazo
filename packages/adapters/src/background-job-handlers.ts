@@ -16,6 +16,7 @@ import { getLogger } from "@rakazo/logging";
 import { sendRunNotification } from "./agent-session/run-projection.js";
 import { cutoverToSessions } from "./agent-session/session-cutover.js";
 import type { DriveSession } from "./agent-session/session-driver.js";
+import { returnChildJob } from "./child-jobs.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import { expireComputerControl } from "./computer-control.js";
@@ -43,7 +44,8 @@ import { expireTaughtSkillTeaching } from "./teaching-session.js";
 
 /**
  * After a session run's terminal row is written: a routine whose last five runs all failed stops
- * firing, and the run's bot messages are mirrored to the messaging outbox.
+ * firing, a child job the run ended returns to the agent that gave it, and the run's bot messages
+ * are mirrored to the messaging outbox.
  */
 export async function afterSessionRun(
   deps: {
@@ -56,6 +58,10 @@ export async function afterSessionRun(
 ): Promise<void> {
   await pauseRoutineAfterRepeatedFailures(deps, runId).catch((error) => {
     getLogger().error("routine failure pause error", error);
+  });
+  // A child job whose conversation this run ended returns its result, or shows its card.
+  await returnChildJob(deps, runId).catch((error) => {
+    getLogger().error("child job return error", error);
   });
   if (!deps.messaging) return;
   const messaging = {

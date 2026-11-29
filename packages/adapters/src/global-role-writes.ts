@@ -88,22 +88,6 @@ export function delegatedRequestMessage(
 }
 
 /**
- * What a hand-off inside a role's conversation tells a teammate: the recruiter's newest words
- * first, exactly as written, then the teammate's note (play s165: a brief quoted the role's
- * opening "找10人" as the request after a turn-down).
- */
-export function roleRequestMessage(input: { recruiterWords: string; brief: string }): string {
-  const words = input.recruiterWords.trim();
-  if (!words) return input.brief;
-  const quoted = `The recruiter wrote, word for word:\n"${words}"`;
-  // team-has-no-email 11-16: with the brief dropped, 「没存的话现在怎么办？」 reached the team
-  // without the person named, and it answered about someone else.
-  return input.brief.trim()
-    ? `${quoted}\n\nTeammate's note (not the recruiter's words):\n${input.brief}`
-    : quoted;
-}
-
-/**
  * The recruiter's newest words in a conversation, as they wrote them: their latest message, the
  * words a request from Kruit's conversation carried, or their latest answer to a card there,
  * whichever came last. Read from the records (who wrote it,
