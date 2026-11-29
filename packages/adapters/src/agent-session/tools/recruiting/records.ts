@@ -24,7 +24,9 @@ import { loadTurn } from "./turn.js";
 
 // The recruiter's own records: notes, reminders, saved profiles, the shortlist and the CRM
 // destination. Each `run` is the executor's case for that tool (applyToolNow), moved: the same
-// service, the same effect row, no card (P17: internal bookkeeping).
+// service, no card (P17: internal bookkeeping). A write whose service keeps its receipt with its
+// records (shortlist, CRM binding) has an effect row; the others keep no row, as nothing reads
+// one: the call's result in the Pi session is its record (step 16 class D).
 
 type Run = (args: Record<string, unknown>, call: ToolCall) => Promise<ToolOutput>;
 
@@ -56,42 +58,36 @@ export function recordTools(
   return [
     internal("recruiting_notes", async (args, call) => {
       const actor = await actorOf(call);
-      return withEffect(call, "recruiting_notes", asRequest(args), async () =>
-        executeRecruitingNotesTool(
-          deps.prisma,
-          actor,
-          call.scope.botId,
-          RecruitingNotesToolInputSchema.parse(args),
-        ),
+      return executeRecruitingNotesTool(
+        deps.prisma,
+        actor,
+        call.scope.botId,
+        RecruitingNotesToolInputSchema.parse(args),
       );
     }),
     internal("recruiting_reminders", async (args, call) => {
       const actor = await actorOf(call);
-      return withEffect(call, "recruiting_reminders", asRequest(args), async () =>
-        executeRecruitingRemindersTool(
-          deps.prisma,
-          actor,
-          call.scope.botId,
-          RecruitingRemindersToolInputSchema.parse(args),
-        ),
+      return executeRecruitingRemindersTool(
+        deps.prisma,
+        actor,
+        call.scope.botId,
+        RecruitingRemindersToolInputSchema.parse(args),
       );
     }),
     // Stores a lookup this run already made.
     internal("recruiting_profiles", async (args, call) => {
       const actor = await actorOf(call);
-      return withEffect(call, "recruiting_profiles", asRequest(args), async () => {
-        try {
-          return (await executeRecruitingProfilesTool(
-            deps.prisma,
-            actor,
-            call.operationId,
-            RecruitingProfilesToolInputSchema.parse(args),
-          )) as ToolOutput;
-        } catch (error) {
-          if (error instanceof RecruitingProfileError) throw new Error(error.message);
-          throw error;
-        }
-      });
+      try {
+        return (await executeRecruitingProfilesTool(
+          deps.prisma,
+          actor,
+          call.operationId,
+          RecruitingProfilesToolInputSchema.parse(args),
+        )) as ToolOutput;
+      } catch (error) {
+        if (error instanceof RecruitingProfileError) throw new Error(error.message);
+        throw error;
+      }
     }),
     // Page, rows and effect commit together in the service's transaction.
     internal("recruiting_shortlist", async (args, call) => {
@@ -121,12 +117,10 @@ export function recordTools(
       const actor = await actorOf(call);
       const input = RecruitingCrmTargetToolInputSchema.parse(args);
       if (input.operation === "read")
-        return withEffect(call, "recruiting_crm_target", asRequest(args), async () =>
-          getRecruitingCrmTarget(deps.prisma, actor, {
-            runId: call.operationId,
-            roleId: input.roleId,
-          }),
-        );
+        return getRecruitingCrmTarget(deps.prisma, actor, {
+          runId: call.operationId,
+          roleId: input.roleId,
+        });
       // A bot can keep reading its CRM destination with binding turned off.
       if (disabled.has("recruiting_crm_bind"))
         throw new Error("This tool is disabled for this bot.");
