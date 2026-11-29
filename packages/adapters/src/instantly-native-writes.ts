@@ -23,6 +23,8 @@ import {
   defaultSendingMailbox,
   EnsureSenderInput,
   ensureSendingIdentity,
+  noSelfSetup,
+  ownMailboxSendingAllowed,
   requireSendingMailboxReady,
   SendingMailboxError,
   sendingMailboxState,
@@ -799,8 +801,8 @@ export async function lastUsedMailbox(
 
 const NO_MAILBOX = "No sending mailbox is set up for this account yet";
 class NoMailboxError extends Error {
-  constructor() {
-    super(NO_MAILBOX);
+  constructor(message = NO_MAILBOX) {
+    super(message);
   }
 }
 /** Default sender: the last-used mailbox if still connected, else the first connected one. */
@@ -818,7 +820,12 @@ async function defaultMailbox(
     .filter((email): email is string => typeof email === "string");
   const last = await lastUsedMailbox(prisma, context.spaceId, serverId, context.userId);
   const picked = emails.find((email) => last && sameAddress(email, last)) ?? emails[0];
-  if (!picked) throw new NoMailboxError();
+  // The route this account does have goes with the refusal (one-off-email 11-29: the bare refusal
+  // sent the recruiter to look for a mailbox setting instead of connecting their Gmail).
+  if (!picked)
+    throw new NoMailboxError(
+      (await ownMailboxSendingAllowed(prisma, context)) ? noSelfSetup(true) : NO_MAILBOX,
+    );
   return picked;
 }
 const sameAddress = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -3863,7 +3870,7 @@ export async function runInstantlyWrite(
           roleId &&
           (await savedRoleEmail(prisma, context, `${bindingKey(serverId, roleId)}:email`));
         if (!steps) throw error;
-        return { campaign: null, savedEmail: steps, hasEmail: true, sending: NO_MAILBOX };
+        return { campaign: null, savedEmail: steps, hasEmail: true, sending: error.message };
       });
     }
     case "native_instantly_add_shortlist_leads": {

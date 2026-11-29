@@ -4139,6 +4139,7 @@ describe("local native Instantly campaign and lead tools", () => {
     };
     const prisma = {
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
+      user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
       mcpServer: {
         findFirst: vi.fn(async () => server),
@@ -5132,9 +5133,10 @@ describe("local native Instantly campaign and lead tools", () => {
       id: "role-3",
       title: "PM",
     }));
+    // With no outreach mailbox, the refusal names the route this account has: the recruiter's Gmail.
     expect((await f.run("ensure_role_campaign", { role_id: "role-3" }))[0]).toMatchObject({
       type: "error",
-      message: expect.stringMatching(/No sending mailbox is set up/),
+      message: expect.stringContaining("sends from the recruiter's own Gmail"),
     });
   });
 

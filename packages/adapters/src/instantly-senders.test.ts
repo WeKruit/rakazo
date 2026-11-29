@@ -640,7 +640,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
     senders: [],
     selfSetup: false,
     // Without an outreach mailbox the account sends from the recruiter's own Gmail (11-29).
-    next: expect.stringContaining("own connected email"),
+    next: expect.stringContaining("own Gmail"),
   });
   const read = (await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
@@ -651,7 +651,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
       operation: "propose",
       display_name: "Acme",
     }),
-  ).rejects.toThrow("own connected email");
+  ).rejects.toThrow("own Gmail");
   approve("chosen@product.test");
   await expect(
     ensureSendingIdentity(f.prisma, f.rest, context, "source", {
@@ -659,7 +659,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
       email: "chosen@product.test",
       display_name: "Acme",
     }),
-  ).rejects.toThrow("own connected email");
+  ).rejects.toThrow("own Gmail");
   expect(f.rest).not.toHaveBeenCalled();
   expect(f.orders()).toBe(0);
   expect(f.rows).toHaveLength(0);
@@ -694,7 +694,7 @@ it("tells a self-signup account without a mailbox to send from its own email", a
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });
-  expect(read).toMatchObject({ senders: [], next: expect.stringContaining("own connected email") });
+  expect(read).toMatchObject({ senders: [], next: expect.stringContaining("own Gmail") });
   expect(JSON.stringify(read)).not.toContain("No sending email yet");
   expect(JSON.stringify(read)).not.toContain("Integrations");
 });
