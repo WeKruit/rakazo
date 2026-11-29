@@ -38,15 +38,14 @@ import { readRecruitingRoleRepliesSince } from "./recruiting-tools.js";
  * read also stores it for the Inbox), sets aside the replies their mail system marked automatic,
  * and only when a new reply is left, or a read could not cover every reply, opens one ordinary
  * run in that conversation that names who replied and the email to read.
- * The agent decides what to do; any send still has its card. A reply that lands while the
- * conversation is busy (often its own check-in run) is read as soon as the run ends.
+ * The agent decides what to do; any send still has its card. The replies enter the agent's
+ * session as one Pi follow-up: a live run takes it at its next turn, an idle session starts a run
+ * on it, so a reply that lands while the conversation is busy is never held back for a retry.
  */
 export const RECRUITING_CHECKIN_NONCE_PREFIX = "recruiting-checkin:";
 export const RECRUITING_CHECKIN_INTERVAL_MS = 5 * 60_000;
 /** Roles nobody has worked on for this long are not checked. */
 export const CHECKIN_ACTIVE_WITHIN_MS = 14 * 24 * 60 * 60_000;
-/** A busy conversation, or one that was just woken, is checked again this soon. */
-export const RECRUITING_CHECKIN_RETRY_MS = 30_000;
 /** The first check-in on a role looks back this far, so it never replays a role's history. */
 const FIRST_LOOKBACK_MS = 24 * 60 * 60_000;
 /** Each check-in re-reads this much before the last one, for mail the CRM stored late. */
@@ -57,7 +56,6 @@ const MAX_REPLIES = 20;
 /** Pages of a role's mailbox one check-in reads before it reports the read as incomplete. */
 const MAILBOX_PAGES = 20;
 const PREVIEW_CHARS = 500;
-const BUSY_STATUSES = ["queued", "leased", "running"];
 
 /**
  * Offer each recently worked role conversation that emails people, or has a CRM link, and each
@@ -291,8 +289,7 @@ async function mailboxRepliesSince(
  * One check-in for a role conversation, or for a conversation that emailed people outside a role.
  * Quiet unless a candidate replied since the last one, or a read newly stopped short of the
  * window: no new reply, only automatic replies or no CRM link all end here with nothing said and
- * no model call. A busy conversation is offered again shortly, and so is one this check-in just
- * woke.
+ * no model call. A busy conversation gets its replies the same way as an idle one.
  */
 export async function startRecruitingCheckin(
   deps: {
@@ -337,24 +334,6 @@ export async function startRecruitingCheckin(
   );
   const gmail = await gmailSends(deps.prisma, thread, calls);
   if (!role && !direct.length && !gmail.length) return skipped("nothing sent");
-  const offerAgain = () =>
-    deps.jobs
-      .enqueue(
-        recruitingCheckinStartJob(
-          { threadId: thread.id },
-          new Date(now + RECRUITING_CHECKIN_RETRY_MS),
-        ),
-      )
-      .catch(() => getLogger().warn("recruiting check-in follow-up deferred to the next sweep"));
-  const busy = await deps.prisma.run.findFirst({
-    where: { threadId: thread.id, status: { in: BUSY_STATUSES } },
-    select: { id: true },
-  });
-  if (busy) {
-    // A reply that came in meanwhile is read once the run ends, not one sweep later.
-    await offerAgain();
-    return skipped("busy");
-  }
   const actor = {
     spaceId: thread.spaceId,
     userId: thread.userId,
@@ -502,23 +481,13 @@ export async function startRecruitingCheckin(
     .digest("hex")
     .slice(0, 24);
   const clientNonce = `${RECRUITING_CHECKIN_NONCE_PREFIX}${thread.id}:${batch}`;
+  // Once per batch of replies (its wake key), serialized on the thread row.
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    // The thread row serializes this with other automated starts in the conversation.
-    const locked = await tx.thread.updateMany({
-      where: { id: thread.id, spaceId: thread.spaceId },
-      data: { nextEventSeq: { increment: 0 } },
-    });
-    if (!locked.count) return null;
-    const running = await tx.run.findFirst({
-      where: { threadId: thread.id, status: { in: BUSY_STATUSES } },
-      select: { id: true },
-    });
-    if (running) return null;
     const submitted = await submitConversationWakeOnce(
       tx,
       { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId: bots.speaker },
       {
-        kind: "message",
+        kind: "followUp",
         trigger: "recruiting_checkin" satisfies RunTrigger,
         payload: {
           text: prompt,
@@ -537,7 +506,5 @@ export async function startRecruitingCheckin(
     roleId: role?.id ?? null,
     replies: left.length,
   });
-  // Replies that arrive while this run works are read as soon as it ends.
-  await offerAgain();
   await deps.events.wakeSessions([sessionId]);
 }

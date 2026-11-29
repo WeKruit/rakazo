@@ -57,6 +57,13 @@ async function jsonBody(c: Context): Promise<unknown | Response> {
 export function mountMailPush(app: Hono, deps: Deps): void {
   const gmailVerifier = new OAuth2Client();
   let gmailMailboxes: Awaited<ReturnType<typeof watchGmailMailboxes>> = new Map();
+  const fetch = createSafeRemoteFetch(deps.remote?.fetch, deps.remote?.resolveHostname);
+  const gmailToken = async (
+    server: Parameters<typeof deps.oauth.providerFor>[0] & { spaceId: string; userId: string },
+  ) => {
+    const provider = await deps.oauth.providerFor(server, server);
+    return (await provider?.tokens())?.access_token;
+  };
 
   app.post(INSTANTLY_PUSH_PATH, async (c) => {
     const key = instantlyKey();
@@ -86,13 +93,16 @@ export function mountMailPush(app: Hono, deps: Deps): void {
     }
     const payload = await jsonBody(c);
     if (payload instanceof Response) return payload;
-    await receiveGmailPush(deps, gmailMailboxes, payload);
+    await receiveGmailPush(
+      { ...deps, fetch: (url, init) => fetch(url, init), token: gmailToken },
+      gmailMailboxes,
+      payload,
+    );
     return c.json({ ok: true });
   });
 
   // A deployment the services cannot reach (a laptop) is not registered; an emulated network is.
   if (new URL(deps.apiUrl).protocol !== "https:" && !deps.remote?.fetch) return;
-  const fetch = createSafeRemoteFetch(deps.remote?.fetch, deps.remote?.resolveHostname);
   const every = (ms: number, check: () => Promise<void>) => {
     let running = false;
     const run = async () => {
@@ -133,10 +143,7 @@ export function mountMailPush(app: Hono, deps: Deps): void {
         topic: config.topic,
         fetch: (url, init) => fetch(url, init),
         signal: deps.signal,
-        token: async (server) => {
-          const provider = await deps.oauth.providerFor(server, server);
-          return (await provider?.tokens())?.access_token;
-        },
+        token: gmailToken,
       });
       getLogger().info("mail_push.gmail.watched", { mailboxes: gmailMailboxes.size });
     } catch (error) {

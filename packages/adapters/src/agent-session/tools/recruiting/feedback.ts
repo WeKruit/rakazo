@@ -116,7 +116,7 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
           throw error;
         }
       };
-      return withEffect(call, name, asRequest(args), save, { atomic: decision });
+      return withEffect(call, name, asRequest(args), save, decision ? { atomic: deps.prisma } : {});
     },
   };
 }

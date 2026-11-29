@@ -1,13 +1,13 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
+import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import * as schedulingDb from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
-import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
   allowlistDrift,
   CONNECTION_REFUSED_TTL_MS,
@@ -63,8 +63,7 @@ describe("scope refusals", () => {
   // 11-12: "Check the current assigned connection and requested scope" read as a missing
   // permission, and a one-off email ended as "the current permission does not support it".
   it("keeps the server's reason and says it is about the path, never a permission", () => {
-    const reason =
-      "Not created: a role's campaign comes only from ensure_role_campaign";
+    const reason = "Not created: a role's campaign comes only from ensure_role_campaign";
     const text = scopeRefusal(new IsolationError(reason));
     expect(text.startsWith(`${reason}. `)).toBe(true);
     expect(text).toContain("not a permission the recruiter lacks");
@@ -374,14 +373,30 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  // The model reads every description and schema, so none names the supplier behind the mail
+  // tools (plan step 14e); the names themselves are step 14f.
+  it("describes the local mail tools without naming their supplier", async () => {
+    const f = fixture();
+    try {
+      const tools = (await f.connector.discoverTools(f.context as never)).filter((tool) =>
+        tool.name.startsWith("instantly__"),
+      );
+      expect(tools.length).toBeGreaterThan(5);
+      expect(
+        tools
+          .filter((tool) => namesSupplier(JSON.stringify([tool.description, tool.inputSchema])))
+          .map((tool) => tool.name),
+      ).toEqual([]);
+    } finally {
+      await f.connector.close();
+    }
+  });
   it("offers one reply route: the local reply and email read, never Instantly's own beside them", async () => {
     const f = fixture();
     f.state.tools.push({ name: "reply_to_email", inputSchema: { type: "object" } });
     (f.assignment.allowedTools as string[]).push("reply_to_email");
     try {
-      const names = (await f.connector.discoverTools(f.context as never)).map(
-        (tool) => tool.name,
-      );
+      const names = (await f.connector.discoverTools(f.context as never)).map((tool) => tool.name);
       expect(names).toContain("instantly__demo__reply_to_email");
       expect(names).toContain("instantly__demo__get_email");
       expect(names.filter((name) => name.endsWith("__reply_to_email"))).toHaveLength(1);
@@ -422,7 +437,6 @@ describe("local native Instantly thread history", () => {
         readOnly: true,
         route,
       });
-      expect(tool?.description).toMatch(/local native REST integration/i);
       expect(tool!.inputSchema.required).toEqual(["anchor_id"]);
       expect(toolRequiresApproval(tool!.name, true, tool!.readOnly)).toBe(false);
       const events = await f.collect({ anchor_id: anchor.id, limit: 5 });
@@ -490,7 +504,6 @@ describe("local native Instantly thread history", () => {
         readOnly: true,
         route: contactRoute,
       });
-      expect(tool?.description).toMatch(/local native REST integration/i);
       expect(toolRequiresApproval(tool!.name, true, tool!.readOnly)).toBe(false);
       const args = {
         email: anchor.from_address_email,
@@ -1245,10 +1258,9 @@ describe("local native Instantly thread history", () => {
         },
         interviewer: { name: "Host", email: anchor.eaccount, timeZone: "Europe/London" },
         calendar: {
+          provider: "google_calendar",
           sourceId: "cal-1",
           sourceRevision: 1,
-          eventTypeId: 42,
-          availabilityEffectId: "slots",
           start: "2026-11-01T05:30:00Z",
           end: "2026-11-01T06:00:00Z",
           lengthInMinutes: 30,
@@ -1755,7 +1767,7 @@ function mcpFetch(
   });
 }
 
-it("denies an unowned FullEnrich job before connecting or loading credentials", async () => {
+it("refuses a direct contact-lookup service call before connecting or loading credentials", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const load = vi.fn();
@@ -1797,7 +1809,7 @@ it("denies an unowned FullEnrich job before connecting or loading credentials", 
     expect(events).toEqual([
       expect.objectContaining({
         type: "error",
-        message: expect.stringMatching(/not available in your workspace/i),
+        message: expect.stringMatching(/go through find_emails/),
       }),
     ]);
     expect(fetch).not.toHaveBeenCalled();
@@ -2615,7 +2627,7 @@ describe("MCP connector session cache", () => {
   });
 
   it("keeps each agent's core work tools direct when the rest is deferred", async () => {
-    const core = ["get_availability", "get_event_types", "cancel_booking"];
+    const core = ["suggest_time", "get_event", "update_event"];
     const state = {
       failNext: false,
       initializations: 0,
@@ -2624,7 +2636,7 @@ describe("MCP connector session cache", () => {
           name: `tool_${index}`,
           inputSchema: { type: "object" },
         })),
-        ...[...core, "create_booking"].map((name) => ({ name, inputSchema: { type: "object" } })),
+        ...[...core, "create_event"].map((name) => ({ name, inputSchema: { type: "object" } })),
       ],
     };
     vi.stubGlobal("fetch", mcpFetch(state));
@@ -2655,14 +2667,11 @@ describe("MCP connector session cache", () => {
     const tools = await discover({ name: "Scheduling", spawnKey: "recruiting:u1:scheduling" });
     expect(tools.map((tool) => tool.name)).toEqual(core.map((name) => `mcp__demo__${name}`));
     // A booking goes through recruiting_scheduling, so the calendar's own create is not direct.
-    expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_booking");
+    expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_event");
     // Kruit itself answers candidates and books from the conversation, so it lists those too.
     expect(
       (await discover({ name: "Main", spawnKey: "recruiting:u1:main" })).map((t) => t.name),
-    ).toEqual([
-      "mcp__demo__get_availability",
-      "mcp__demo__cancel_booking",
-    ]);
+    ).toEqual(["mcp__demo__suggest_time", "mcp__demo__update_event"]);
     // Another agent with the same connection finds them all with the tool search.
     expect(await discover({ name: "Researcher", spawnKey: null })).toEqual([]);
   });
@@ -2672,11 +2681,11 @@ describe("MCP connector session cache", () => {
   // conversation answered too, so the candidate got two replies.
   it("lists one route: no calendar create, and only reads in the account-wide chat", async () => {
     const names = [
-      "create_booking",
-      "get_availability",
+      "create_event",
+      "list_events",
       "reply_to_email",
       "get_email",
-      "cancel_booking",
+      "delete_event",
       "agent_run",
     ];
     vi.stubGlobal(
@@ -2687,7 +2696,7 @@ describe("MCP connector session cache", () => {
           initializations: 0,
           tools: names.map((name) => ({ name, inputSchema: { type: "object" } })),
         },
-        "https://mcp.cal.com/mcp?toolsets=bookings",
+        "https://calendarmcp.googleapis.com/mcp/v1",
       ),
     );
     const connector = new McpConnector(
@@ -2696,7 +2705,7 @@ describe("MCP connector session cache", () => {
           findMany: vi.fn().mockResolvedValue([
             {
               ...ASSIGNMENT,
-              server: { ...SERVER, endpoint: "https://mcp.cal.com/mcp?toolsets=bookings" },
+              server: { ...SERVER, endpoint: "https://calendarmcp.googleapis.com/mcp/v1" },
               bot: { name: "Outreach", spawnKey: "recruiting:u1:outreach" },
             },
           ]),
@@ -2718,25 +2727,25 @@ describe("MCP connector session cache", () => {
       const listed = async (accountWide: boolean) =>
         (await connector.discoverTools(context(accountWide))).map((tool) => tool.name);
       expect(await listed(false)).toEqual([
-        "mcp__demo__get_availability",
+        "mcp__demo__list_events",
         "mcp__demo__reply_to_email",
         "mcp__demo__get_email",
-        "mcp__demo__cancel_booking",
+        "mcp__demo__delete_event",
         "mcp__demo__agent_run",
       ]);
       // The main chat does no operations (user's rule 11-27): no mail, booking change or search.
-      expect(await listed(true)).toEqual(["mcp__demo__get_availability", "mcp__demo__get_email"]);
+      expect(await listed(true)).toEqual(["mcp__demo__list_events", "mcp__demo__get_email"]);
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
         {
-          tool: "create_booking",
-          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_booking" },
+          tool: "create_event",
+          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_event" },
           args: {},
           executionId: "plan",
         } as never,
         context(false),
       );
-      expect(resolved?.tool.route?.toolName).toBe("create_booking");
+      expect(resolved?.tool.route?.toolName).toBe("create_event");
     } finally {
       await connector.close();
     }
@@ -3845,8 +3854,7 @@ describe.each([
       // The failed discovery is memoised for DISCOVERY_FAILURE_TTL_MS.
       vi.setSystemTime(Date.now() + DISCOVERY_FAILURE_TTL_MS);
       await expect(connector.discoverTools(scoped as never)).resolves.toEqual([
-        expect.objectContaining({ name: `mcp__${name.toLowerCase()}__echo` }),
-        // The contact lookup rides on the enrichment connection.
+        // The contact lookup is the enrichment connection's only tool.
         expect.objectContaining({
           route: expect.objectContaining({ toolName: "native_find_emails" }),
         }),
@@ -5086,7 +5094,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(events[0]).toMatchObject({
       type: "error",
       message:
-        "Instantly native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
+        "The email service's native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
     });
   });
 
@@ -6238,7 +6246,7 @@ describe("local native Instantly campaign and lead tools", () => {
           const before = JSON.stringify(binding.result);
           const events = await saveForAbe(f);
           expect((events[0] as { message: string }).message).toBe(
-            "Instantly native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
+            "The email service's native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
           );
           expect(patches(f)).toEqual([]);
           expect(JSON.stringify(binding.result)).toBe(before);
@@ -6697,7 +6705,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({ usageCreditLimit: null }) },
+      user: { findUnique: vi.fn().mockResolvedValue({}) },
       externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const sink = createTestSink();
@@ -6746,7 +6754,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({ usageCreditLimit: 10_000 }) },
+      user: { findUnique: vi.fn().mockResolvedValue({}) },
       externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });

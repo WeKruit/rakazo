@@ -4,6 +4,8 @@ import type { AddressInfo } from "node:net";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 
 /** Distinctive system-prompt phrases of Pi turn compaction and executor history compaction. */
+/** The start of the prompt a newly created bot answers on its own (apps/api router BOT_INTRO_PROMPT). */
+const INTRO_PROMPT = "You were just created.";
 const COMPACTION_PROMPTS = [
   "context summarization assistant",
   "Produce a complete replacement summary",
@@ -68,10 +70,16 @@ export async function startModelEmulator(options: {
    * fixtures about the turn itself. Omit it to assert compaction as steps.
    */
   compactionSummary?: string;
+  /**
+   * Answers the turn a newly created bot takes on its own (the product's intro prompt) with this
+   * text without consuming a step. Omit it to assert that turn as a step.
+   */
+  introReply?: string;
 }) {
   const modelId = options.modelId ?? "offline-fixture";
   const requests: ModelEmulatorRequest[] = [];
   const compactions: ModelEmulatorRequest[] = [];
+  const intros: ModelEmulatorRequest[] = [];
   const failures: Error[] = [];
   let stepIndex = 0;
   const server = createServer((request, response) => {
@@ -99,9 +107,20 @@ export async function startModelEmulator(options: {
             COMPACTION_PROMPTS.some((prompt) => String(message.content).includes(prompt)),
         );
       if (compaction) compactions.push(body);
+      const intro =
+        options.introReply !== undefined &&
+        // Only the intro turn itself; later turns carry it in their history.
+        body.messages
+          .filter((message) => message.role === "user")
+          .slice(-2)
+          .some((message) => JSON.stringify(message.content).includes(INTRO_PROMPT)) &&
+        !body.messages.some((message) => message.role === "assistant");
+      if (intro) intros.push(body);
       const step: ModelEmulatorStep | undefined = compaction
         ? { expect() {}, response: { type: "text", text: options.compactionSummary! } }
-        : options.steps[stepIndex++];
+        : intro
+          ? { expect() {}, response: { type: "text", text: options.introReply! } }
+          : options.steps[stepIndex++];
       assert.ok(step, `Unexpected model request ${stepIndex}`);
       await step.expect(body);
       const reply = typeof step.response === "function" ? step.response(body) : step.response;
@@ -192,6 +211,7 @@ export async function startModelEmulator(options: {
     model,
     requests,
     compactions,
+    intros,
     assertComplete() {
       if (failures.length)
         throw new AggregateError(failures, failures.map((error) => error.message).join("\n"));

@@ -18,7 +18,7 @@ vi.mock("./api", () => ({
   rpc: state.rpc,
 }));
 vi.mock("./artifact-cache-session", () => ({ artifactCacheSession: async () => "cache" }));
-vi.mock("./i18n", () => ({ t: (text: string) => text }));
+vi.mock("./i18n", () => ({ getActiveUiLocale: () => "en", t: (text: string) => text }));
 vi.mock("./integrations-cache", () => ({
   integrationsCacheScope: async () => ({ userId: "user", spaceId: "space" }),
 }));
@@ -77,7 +77,6 @@ it("prepares a cold signed-in outbox before sending a failed-reply retry, withou
       expect.objectContaining({
         botId: "bot",
         text: "Try again",
-        interrupt: true,
         clientNonce: "retry-nonce",
       }),
       expect.objectContaining({

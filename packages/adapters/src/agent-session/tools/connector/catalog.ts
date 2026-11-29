@@ -6,6 +6,8 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import {
+  boundDirectApprovalDetails,
+  boundDirectApprovalRequest,
   connectorToolRequiresApproval,
   internalMcpWriteEndpoint,
   toolRequiresExplicitApproval,
@@ -14,6 +16,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
+import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import { activationCardChanged, prepareSendCard } from "../../../send-cards.js";
 import type {
@@ -45,11 +48,60 @@ export interface ConnectorCatalogDeps {
   context(
     scope: Omit<ToolScope, "roleId"> & { roleId?: string | null },
     call?: ToolCall,
-  ): AdapterContext;
+  ): Promise<AdapterContext>;
   /** Secret values never shown in a failure message. */
   secrets?: readonly string[];
   /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
   recordLog?(call: ToolCall, tool: string, logId: string): Promise<void>;
+  /** Before a read: the arguments it is called with, or a result that needs no call. */
+  beforeRead?(
+    call: ToolCall,
+    tool: ConnectorTool,
+    args: Record<string, unknown>,
+  ): Promise<{ args: Record<string, unknown>; note?: string } | { result: JsonValue }>;
+  /**
+   * What a read returned, after it is stored: domain steps may replace the result the model
+   * reads (a people search saved to Results as it returns, a candidate email's files).
+   */
+  afterRead?(
+    call: ToolCall,
+    read: {
+      tool: ConnectorTool;
+      endpoint: string | undefined;
+      effectId: string;
+      result: unknown;
+      /** What `beforeRead` noted (a lookup's countdown). */
+      note?: string;
+    },
+  ): Promise<JsonValue>;
+}
+
+/**
+ * A connector call's stored request: the bound form the executor wrote (`__rakazoCatalogTool`,
+ * the route and the arguments), which every reader of stored calls takes (saved searches,
+ * looked-up profiles, creation receipts: `listRunToolResults`, `recruiting-research.ts`).
+ */
+const CATALOG_MARKER = "__rakazoCatalogTool";
+function storedRequest(tool: ConnectorTarget, args: Record<string, unknown>): JsonValue {
+  const route = tool.route;
+  if (!route?.resourceId) return args as JsonValue;
+  return boundDirectApprovalRequest(
+    {
+      connectorId: route.connectorId,
+      resourceId: route.resourceId,
+      ...(route.resourceRevision !== undefined ? { resourceRevision: route.resourceRevision } : {}),
+      toolName: route.toolName,
+    },
+    args,
+    CATALOG_MARKER,
+  ) as JsonValue;
+}
+function storedArgs(request: JsonValue): Record<string, unknown> {
+  const bound = boundDirectApprovalDetails(request, CATALOG_MARKER);
+  if (bound) return bound.args;
+  return request && typeof request === "object" && !Array.isArray(request)
+    ? (request as Record<string, unknown>)
+    : {};
 }
 
 const officialEndpoint = (endpoint: string | null | undefined) => {
@@ -62,8 +114,19 @@ const officialEndpoint = (endpoint: string | null | undefined) => {
  * campaign, Gmail drafts) counts only at its exact official endpoint; a one-time or declared
  * write, or a name the read list does not cover, is a send.
  */
+/** The people search's own tools (P1, P2): the search agent finds and grades people; nothing is sent. */
+const PEOPLE_SEARCH_TOOLS = new Set(["agent_run", "web_search_exa", "web_search_advanced_exa"]);
+
 export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | null): ToolEffect {
   const route = tool.route;
+  // The executor ran these without a card (P17: finding people reaches nobody outside).
+  if (
+    route?.connectorId === "mcp" &&
+    endpoint &&
+    isPeopleSearchEndpoint(endpoint) &&
+    PEOPLE_SEARCH_TOOLS.has(route.toolName)
+  )
+    return "read";
   const official = officialEndpoint(endpoint);
   const operation = route?.toolName ?? tool.name;
   if (route?.connectorId === "mcp" && official) {
@@ -99,7 +162,7 @@ async function execute(
     executionId,
     ...(tool.route ? { route: tool.route } : {}),
   };
-  const context = { ...deps.context(call.scope, call), ...extra, signal: call.signal };
+  const context = { ...(await deps.context(call.scope, call)), ...extra, signal: call.signal };
   const once = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
     let result: unknown = { error: `unknown tool ${tool.name}` };
     for await (const event of deps.connector.execute(connectorCall, context)) {
@@ -132,16 +195,52 @@ function readDefinition(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTool,
   exposedName: string,
+  endpoint: string | undefined,
 ): ActionToolDefinition {
   return {
     ...base(tool, exposedName),
     effect: "read",
-    async run(args, call) {
-      const executed = await execute(deps, tool, args, call, effectKey(call.invocationId));
-      const result = "result" in executed ? executed.result : executed.unknown;
+    async run(given, call) {
+      const before = deps.beforeRead ? await deps.beforeRead(call, tool, given) : { args: given };
+      if ("result" in before) return before.result;
+      const { args, note } = before;
+      // Stored like every connector call, so a read already done is never paid for again.
+      const key = effectKey(call.invocationId);
+      const claimed = await deps.effects.claim({
+        scope: call.scope,
+        runId: call.operationId,
+        kind: tool.name,
+        idempotencyKey: key,
+        request: storedRequest(tool, args),
+      });
+      const after = (result: unknown) =>
+        deps.afterRead
+          ? deps.afterRead(call, {
+              tool,
+              endpoint,
+              effectId: claimed.effectId,
+              result,
+              ...(note ? { note } : {}),
+            })
+          : (result as JsonValue);
+      if (claimed.duplicate?.status === "completed") return after(claimed.duplicate.result);
+      let result: unknown;
+      try {
+        const executed = await execute(deps, tool, args, call, key);
+        result = "result" in executed ? executed.result : executed.unknown;
+      } catch (error) {
+        await deps.effects.complete(claimed.effectId, "failed", {
+          error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]),
+        });
+        throw error;
+      }
       const error = failureText(result);
-      if (error !== undefined) throw failure(deps, error);
-      return result as JsonValue;
+      if (error !== undefined) {
+        await deps.effects.complete(claimed.effectId, "failed", result as JsonValue);
+        throw failure(deps, error);
+      }
+      await deps.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
+      return after(result);
     },
   };
 }
@@ -171,7 +270,7 @@ async function runInternal(
     runId: call.operationId,
     kind: tool.name,
     idempotencyKey: key,
-    request: args as JsonValue,
+    request: storedRequest(tool, args),
   });
   if (claimed.duplicate) {
     const stored = storedOutcome(claimed.duplicate, tool.name);
@@ -202,7 +301,9 @@ function sendDefinition(
     async prepareSend(args, call) {
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
-      const prepared = await prepareSendCard(cardInput(deps, tool, args, call, effectKey(call.invocationId)));
+      const prepared = await prepareSendCard(
+        cardInput(deps, tool, args, call, effectKey(call.invocationId)),
+      );
       return {
         request: (prepared?.request ?? args) as JsonValue,
         card: { title: "", recipients: [], content: "" },
@@ -211,10 +312,7 @@ function sendDefinition(
       };
     },
     async dispatch(request, call, effectId) {
-      const args =
-        request && typeof request === "object" && !Array.isArray(request)
-          ? (request as Record<string, unknown>)
-          : {};
+      const args = storedArgs(request);
       // The recruiter confirmed the exact emails and people the card showed (P17); a send
       // already taken reads its stored outcome below instead.
       const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
@@ -362,7 +460,7 @@ export function connectorDefinitions(
     const effect = connectorToolEffect(tool, endpoint);
     if (effect === "send") return sendDefinition(deps, tool, exposed);
     if (effect === "internal") return internalDefinition(deps, tool, exposed);
-    return readDefinition(deps, tool, exposed);
+    return readDefinition(deps, tool, exposed, endpoint);
   });
 }
 
@@ -370,7 +468,7 @@ export function connectorCatalog(deps: ConnectorCatalogDeps): ToolCatalog {
   return {
     family: "connector",
     async load(scope) {
-      const tools = await deps.connector.discoverTools(deps.context(scope));
+      const tools = await deps.connector.discoverTools(await deps.context(scope));
       const resourceIds = [
         ...new Set(
           tools.flatMap((tool) =>

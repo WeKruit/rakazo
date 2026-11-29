@@ -1,0 +1,398 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
+import { RecruitingResearchToolInputSchema } from "@rakazo/contracts";
+import {
+  isRetryableTransactionConflict,
+  RecruitingCalibrationRoundError,
+  RecruitingConflictError,
+  saveRecruitingCalibrationRound,
+} from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import {
+  REVISIONED_RESEARCH_OPERATIONS,
+  savedCandidateKeyForm,
+  savedRoleCandidateKeys,
+} from "../../../executor.js";
+import {
+  RECRUITING_AGENT_RUN_POLL_MS,
+  runningAgentRunId,
+} from "../../../recruiting-agent-run-wait.js";
+import { checkPeopleCriteria } from "../../../recruiting-criteria-check.js";
+import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
+import { keepProfileText, searchThatFoundNobody } from "../../../recruiting-research.js";
+import {
+  inGroupOrder,
+  requestCounts,
+  requestTarget,
+  roundCountLine,
+  roundStillMissing,
+  searchRowForAgent,
+  withoutShownBefore,
+} from "../../../recruiting-round-check.js";
+import {
+  importRecruitingCandidateCsv,
+  PEOPLE_SEARCH_AUTOSAVE_KEY,
+  RecruitingCsvImportError,
+  RecruitingPeopleSearchError,
+  saveRecruitingPeopleSearch,
+} from "../../../recruiting-tools.js";
+import { recruitingRoundListText } from "../../../turn-end-guard.js";
+import { withWorkNote, workEstimateAfterAgentRun } from "../../../work-estimate.js";
+import { publishMessage } from "../../run-projection.js";
+import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
+import { asRequest, recruitingToolText } from "./definition.js";
+import { withEffect } from "./effects.js";
+import { recruitingToolError } from "./errors.js";
+import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
+import { loadTurn, turnLanguage } from "./turn.js";
+
+// The people search's half that is ours (P1, P2): the search agent (Exa's agent run, a connector
+// tool) finds and grades people with the full exclude list; the server saves what it returned as
+// it returns (deduplicated by LinkedIn URL, each person's first grade kept), and
+// `recruiting_research` records the rounds shown to the recruiter, a CSV import or a later save.
+// Each is the executor's code for it (applyToolNow `recruiting_research`, its argument repairs,
+// and `savePeopleSearchAsItReturns`), moved. Results carry P5's one count and nothing beside it.
+
+/** People of one search the agent reads in the result; the rest stay in Results. */
+const PEOPLE_SHOWN = 100;
+
+const NAME = "recruiting_research";
+
+/** A refused save in the words the executor used (RESEARCH_SAVE_REFUSED), as a thrown error. */
+const SAVE_REFUSED =
+  "Not saved: the server refused this save just now. The JD, its file and the people your searches found are still available.";
+
+const actorOf = (turn: RecruitingTurn) => ({
+  actor: turn.actor,
+  runId: turn.run.id,
+  sourceMessageId: turn.run.sourceMessageId,
+});
+
+/**
+ * The arguments as the executor repaired them before the call: the conversation's role and its
+ * current revision filled in, a stray revision dropped, round keys named by their saved form,
+ * people already shown left out and the rest in list order. Facts from records only.
+ */
+async function repaired(
+  deps: RecruitingToolDeps,
+  turn: RecruitingTurn,
+  raw: Record<string, unknown>,
+): Promise<Record<string, unknown> | { notRecorded: string }> {
+  const roleId = turn.thread.activeRecruitingRoleId;
+  // The tool acts on the conversation's role; import_csv still names it, so it gets that one.
+  let args = Object.fromEntries(
+    Object.entries(raw).flatMap(([key, value]) =>
+      key !== "roleId"
+        ? [[key, value]]
+        : raw.operation === "import_csv"
+          ? [[key, roleId ?? value]]
+          : [],
+    ),
+  );
+  const revisioned = REVISIONED_RESEARCH_OPERATIONS.has(String(args.operation));
+  if (!revisioned && Object.hasOwn(args, "expectedRoleRevision")) {
+    const { expectedRoleRevision: _dropped, ...rest } = args;
+    args = rest;
+  }
+  if (
+    roleId &&
+    revisioned &&
+    typeof args.expectedRoleRevision !== "number" &&
+    (args.roleId === undefined || args.roleId === roleId)
+  ) {
+    const typed = Number(args.expectedRoleRevision);
+    if (typeof args.expectedRoleRevision === "string" && Number.isInteger(typed))
+      args = { ...args, expectedRoleRevision: typed };
+    else {
+      const role = await deps.prisma.recruitingRole.findFirst({
+        where: { id: roleId, spaceId: turn.run.spaceId, userId: turn.run.userId },
+        select: { revision: true },
+      });
+      if (role) args = { ...args, expectedRoleRevision: role.revision };
+    }
+  }
+  if (args.operation === "calibration_round" && Array.isArray(args.candidateKeys) && roleId) {
+    const fresh = await withoutShownBefore(
+      deps.prisma,
+      roleId,
+      (await savedRoleCandidateKeys(deps.prisma, roleId, args.candidateKeys)).map(String),
+    );
+    if (fresh.shownBefore && !fresh.keys.length)
+      return {
+        notRecorded: `Not recorded: all ${fresh.shownBefore} were already shown to the recruiter in an earlier round, so nothing was listed again.`,
+      };
+    const groups =
+      args.groupOf && typeof args.groupOf === "object"
+        ? (args.groupOf as Record<string, unknown>)
+        : undefined;
+    args = {
+      ...args,
+      candidateKeys: inGroupOrder(
+        fresh.keys,
+        groups &&
+          Object.fromEntries(
+            Object.entries(groups).map(([key, value]) => [
+              savedCandidateKeyForm(key),
+              String(value),
+            ]),
+          ),
+      ),
+    };
+  }
+  return args;
+}
+
+/** A recorded round: its list posted in the chat, its count from the server (P5, P16). */
+async function shownRound(
+  deps: RecruitingToolDeps,
+  turn: RecruitingTurn,
+  effectId: string,
+  input: { groupOf?: Record<string, string> },
+  round: unknown,
+): Promise<ToolOutput> {
+  const recorded = round as { roleId?: unknown; candidateKeys?: unknown } | null;
+  if (typeof recorded?.roleId !== "string" || !Array.isArray(recorded.candidateKeys))
+    return round as ToolOutput;
+  const roleId = recorded.roleId;
+  const keys = recorded.candidateKeys as string[];
+  const role = { roleId, userId: turn.run.userId, spaceId: turn.run.spaceId };
+  const counts = await requestCounts(deps.prisma, role);
+  const target = await requestTarget(deps.prisma, role, counts.counted).catch(() => undefined);
+  const chinese = (await turnLanguage(deps, turn)) === "zh";
+  const list = await recruitingRoundListText(deps.prisma, {
+    chinese,
+    threadId: turn.run.threadId,
+    spaceId: turn.run.spaceId,
+    roleId,
+    candidateKeys: keys,
+    groupOf: Object.fromEntries(
+      Object.entries(input.groupOf ?? {}).map(([key, value]) => [
+        savedCandidateKeyForm(key),
+        value,
+      ]),
+    ),
+  });
+  const countLine = roundCountLine(counts, keys.length, chinese, target);
+  const text = countLine ? `${list}\n\n${countLine}` : list;
+  await publishMessage(
+    deps,
+    turn.run,
+    "bot",
+    [{ kind: "text", text, recruitingRoundList: { roundId: effectId } }],
+    undefined,
+    `recruiting-round-list:${effectId}`,
+  ).catch((error) => getLogger().warn("round list not posted", { error: String(error) }));
+  return {
+    ...(round as Record<string, unknown>),
+    ...counts,
+    ...roundStillMissing(counts.counted, target),
+    shownToRecruiter: text,
+  } as ToolOutput;
+}
+
+/** recruiting_research: import a CSV, save this run's searches, record a round shown. */
+export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
+  return {
+    name: NAME,
+    ...recruitingToolText(NAME),
+    family: "recruiting",
+    effect: "internal",
+    async run(raw, call) {
+      const turn = await loadTurn(deps, call);
+      const args = await repaired(deps, turn, raw);
+      if ("notRecorded" in args) throw new Error(String(args.notRecorded));
+      try {
+        const input = RecruitingResearchToolInputSchema.parse(args);
+        if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
+        const artifacts = deps.artifacts;
+        const research = actorOf(turn);
+        return await withEffect(
+          call,
+          NAME,
+          asRequest(args),
+          async (effect) => {
+            const trusted = {
+              ...research,
+              effectId: effect.effectId,
+              effectRequest: effect.request,
+            };
+            if (input.operation === "calibration_round") {
+              const round = await saveRecruitingCalibrationRound(
+                deps.prisma,
+                research.actor,
+                { runId: turn.run.id, effectId: effect.effectId, effectRequest: effect.request },
+                input,
+              );
+              return shownRound(deps, turn, effect.effectId, input, round);
+            }
+            if (input.operation === "save_search") {
+              const saved = await saveRecruitingPeopleSearch(
+                { prisma: deps.prisma, artifacts },
+                trusted,
+                input,
+                turn.context,
+              );
+              const rows = (saved as { candidateRows?: unknown }).candidateRows;
+              return (
+                Array.isArray(rows)
+                  ? { ...(saved as object), candidateRows: rows.map(searchRowForAgent) }
+                  : saved
+              ) as ToolOutput;
+            }
+            return (await importRecruitingCandidateCsv(
+              { prisma: deps.prisma, artifacts },
+              trusted,
+              input,
+              turn.context,
+            )) as ToolOutput;
+          },
+          { atomic: deps.prisma },
+        );
+      } catch (error) {
+        if (
+          error instanceof RecruitingCsvImportError ||
+          error instanceof RecruitingPeopleSearchError ||
+          error instanceof RecruitingCalibrationRoundError
+        )
+          throw new Error(error.message);
+        if (error instanceof Error && error.name === "IsolationError") {
+          recruitingToolError(NAME, call, raw.operation, error);
+          throw new Error(SAVE_REFUSED);
+        }
+        throw recruitingToolError(NAME, call, raw.operation, error);
+      }
+    },
+  };
+}
+
+/**
+ * After a people search returns (the connector's agent run): a run still working is collected
+ * later by the same agent, the recruiter's countdown is noted, and the people it returned are
+ * saved to the role's Results at once (`savePeopleSearchAsItReturns`). The agent reads the saved
+ * rows and P5's one count. Bookkeeping never fails the search: on a failed save the search's own
+ * result stands.
+ */
+export function peopleSearchReturned(deps: RecruitingToolDeps) {
+  return async (
+    call: ToolCall,
+    tool: Pick<ConnectorTool, "route">,
+    endpoint: string | undefined,
+    searchEffectId: string,
+    returned: unknown,
+  ): Promise<JsonValue | undefined> => {
+    if (tool.route?.connectorId !== "mcp" || tool.route.toolName !== "agent_run") return undefined;
+    if (!endpoint || !isPeopleSearchEndpoint(endpoint)) return undefined;
+    // A replayed call returns what its first answer returned, saved once under its own key.
+    const run = {
+      id: call.operationId,
+      spaceId: call.scope.spaceId,
+      threadId: call.scope.threadId,
+    };
+    const working = runningAgentRunId(returned);
+    if (working) {
+      await deps.jobs
+        ?.enqueue(
+          recruitingAgentRunWaitJob(
+            { threadId: call.scope.threadId, botId: call.scope.botId, agentRunId: working },
+            new Date(Date.now() + RECRUITING_AGENT_RUN_POLL_MS),
+          ),
+        )
+        .catch((error) =>
+          getLogger().warn("agent run follow-up not scheduled", { error: String(error) }),
+        );
+    }
+    const countdown = await workEstimateAfterAgentRun(deps.prisma, run, returned);
+    const saved = working
+      ? null
+      : await saveAsItReturns(deps, call, endpoint, searchEffectId, returned);
+    const result = saved ?? returned;
+    return (countdown ? withWorkNote(result, countdown) : result) as JsonValue;
+  };
+}
+
+async function saveAsItReturns(
+  deps: RecruitingToolDeps,
+  call: ToolCall,
+  endpoint: string,
+  searchEffectId: string,
+  returned: unknown,
+): Promise<Record<string, unknown> | null> {
+  if (!deps.artifacts || (returned !== null && typeof returned === "object" && "error" in returned))
+    return null;
+  try {
+    const turn = await loadTurn(deps, call);
+    const roleId = turn.thread.activeRecruitingRoleId;
+    if (!roleId) return null;
+    const nobody = searchThatFoundNobody(returned, endpoint);
+    if (nobody) return nobody as Record<string, unknown>;
+    const research = actorOf(turn);
+    const artifacts = deps.artifacts;
+    // A brief saved in the same step moves the revision; one retry reads the new one.
+    for (const attempt of ["", ":2"]) {
+      const role = await deps.prisma.recruitingRole.findFirst({
+        where: {
+          id: roleId,
+          spaceId: turn.run.spaceId,
+          userId: turn.run.userId,
+          archivedAt: null,
+        },
+        select: { revision: true },
+      });
+      if (!role) return null;
+      const request = { operation: "save_search" as const, expectedRoleRevision: role.revision };
+      try {
+        const saved = (await withEffect(
+          call,
+          NAME,
+          request,
+          async (effect) =>
+            (await saveRecruitingPeopleSearch(
+              { prisma: deps.prisma, artifacts },
+              { ...research, effectId: effect.effectId, effectRequest: effect.request },
+              request,
+              turn.context,
+              searchEffectId,
+              async (found) => {
+                await keepProfileText(
+                  deps.prisma,
+                  { userId: turn.run.userId, spaceId: turn.run.spaceId, runId: turn.run.id },
+                  found,
+                );
+                await checkPeopleCriteria(
+                  deps.judge,
+                  deps.prisma,
+                  { roleId, spaceId: turn.run.spaceId, revision: role.revision },
+                  found,
+                  deps.profileReader,
+                );
+              },
+            )) as ToolOutput,
+          {
+            atomic: deps.prisma,
+            storedKey: `${PEOPLE_SEARCH_AUTOSAVE_KEY}${searchEffectId}${attempt}`,
+          },
+        )) as Record<string, unknown>;
+        const rows = saved.candidateRows;
+        const counts = await requestCounts(deps.prisma, {
+          roleId,
+          userId: turn.run.userId,
+          spaceId: turn.run.spaceId,
+        });
+        return {
+          savedToResults: true,
+          ...counts,
+          people: Array.isArray(rows) ? rows.slice(0, PEOPLE_SHOWN).map(searchRowForAgent) : rows,
+          expectedRoleRevision: role.revision,
+        };
+      } catch (error) {
+        if (!(error instanceof RecruitingConflictError) && !isRetryableTransactionConflict(error))
+          throw error;
+      }
+    }
+    return null;
+  } catch (error) {
+    getLogger().warn("people search not saved as it returned", { error: String(error) });
+    return null;
+  }
+}

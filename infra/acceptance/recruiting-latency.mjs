@@ -101,6 +101,9 @@ const report = {
   rounds: [],
   cards: [],
   violations: [],
+  // Report-only checks: they never change the result until they have passed twice in the staging
+  // gate (Development standard 4), then they move to violations.
+  advisories: [],
   candidateTotals: [],
   result: "running",
 };
@@ -110,6 +113,7 @@ function mark(name, extra) {
   report.milestones[name] = { at: new Date().toISOString(), s: elapsed(), ...extra };
   log(`${name}${extra ? ` ${JSON.stringify(extra)}` : ""}`);
 }
+const FIRST_TEN_SECONDS = 60;
 function violation(kind, detail) {
   const key = `${kind}:${detail}`;
   if (report.violations.some((item) => `${item.kind}:${item.detail}` === key)) return;
@@ -832,6 +836,12 @@ function measureFirstTen(events, round) {
   for (const item of result.regionOnly) violation("region_only_location", item);
   for (const item of result.outsideArea) violation("outside_area", item);
   for (const item of result.hiringCompanyStaff) violation("hiring_company_staff", item);
+  // The first ten are expected within a minute of the recruiter's last answer (decided 2026-11-29).
+  if (result.allTenS == null || result.allTenS > FIRST_TEN_SECONDS)
+    report.advisories.push({
+      kind: "first_ten_slow",
+      detail: result.allTenS == null ? "ten were not listed" : `all ten after ${result.allTenS} s`,
+    });
   report.first10 = result;
   log(
     `first ten: Q1 ${result.firstQuestionS}s, first people ${result.firstPeopleInChatS}s, all ten ${result.allTenS}s (from ${result.from})`,

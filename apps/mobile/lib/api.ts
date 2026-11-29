@@ -12,6 +12,7 @@ import type {
   MessageBlock,
   ModelCatalogEntry,
   ModelCredential,
+  ProductEvent,
   RecruitingCorrespondence,
   ReplyPreview,
   Space,
@@ -1262,6 +1263,7 @@ export async function subscribeThread(
   cursor: number,
   onEvent: (event: ThreadEvent) => void,
   signal: AbortSignal,
+  options?: { heartbeats?: boolean },
 ) {
   const context = await captureApiRequestContext();
   const current = () =>
@@ -1316,13 +1318,78 @@ export async function subscribeThread(
       if (!data || data === "[DONE]") continue;
       try {
         const parsed = JSON.parse(data) as { json?: ThreadEvent; error?: { message?: string } };
-        // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
-        if (parsed.json?.type && parsed.json.type !== "heartbeat") onEvent(parsed.json);
+        // Heartbeats prove liveness only; forwarding one would advance the caller's cursor,
+        // unless the caller keeps the cursor itself and needs them as liveness.
+        if (parsed.json?.type && (options?.heartbeats || parsed.json.type !== "heartbeat"))
+          onEvent(parsed.json);
       } catch {
         // ignore keepalives and partial frames
       }
     }
   }
+}
+
+/**
+ * The thread's events as an async iterable, for the subscription loop web and mobile share
+ * (`runThreadSubscription`). Heartbeats pass through as liveness; the loop skips them.
+ */
+export function threadEventStream(
+  target: { botId: string } | { groupId: string },
+  cursor: number,
+  signal: AbortSignal,
+): AsyncIterable<ProductEvent> {
+  return {
+    [Symbol.asyncIterator]() {
+      const stop = new AbortController();
+      const onAbort = () => stop.abort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      const queue: ThreadEvent[] = [];
+      let wake: (() => void) | undefined;
+      let finished = false;
+      let failure: unknown;
+      const notify = () => {
+        const resolve = wake;
+        wake = undefined;
+        resolve?.();
+      };
+      subscribeThread(
+        target,
+        cursor,
+        (event) => {
+          queue.push(event);
+          notify();
+        },
+        stop.signal,
+        { heartbeats: true },
+      )
+        .catch((error: unknown) => {
+          failure = error;
+        })
+        .finally(() => {
+          finished = true;
+          signal.removeEventListener("abort", onAbort);
+          notify();
+        });
+      return {
+        async next(): Promise<IteratorResult<ProductEvent>> {
+          while (queue.length === 0 && !finished) {
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+          }
+          // The server sends whole product events; the mobile type only names the fields it reads.
+          const event = queue.shift();
+          if (event) return { value: event as ProductEvent, done: false };
+          if (failure !== undefined) throw failure;
+          return { value: undefined, done: true };
+        },
+        async return(): Promise<IteratorResult<ProductEvent>> {
+          stop.abort();
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  };
 }
 
 /** Web and mobile fold the same event log with the same reducer. */

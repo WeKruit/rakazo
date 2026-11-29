@@ -1,8 +1,6 @@
 import type { AgentModelOAuthCredential, AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
 import { findDefaultModelCredential, findModelCredential } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { cloudflareGatewayProviderEnv } from "../cloudflare-ai-gateway.js";
 import { resolveDeploymentModel } from "../deployment-model.js";
 import type { ExecutorDeps } from "../executor.js";
@@ -25,9 +23,8 @@ import {
   storedModelOAuthModifier,
   withStoredModelCredential,
 } from "../pi-oauth.js";
-import type { AccountModelRequest } from "./harness-models.js";
 
-// An agent's model and its backups, with their keys. Moved from executor.ts so a run and a
+// An agent's model with its key. Moved from executor.ts so a run and a
 // session resolve the same model for a bot.
 
 export type ModelDeps = Pick<
@@ -72,7 +69,6 @@ export async function resolveModelKey(
   provider: string,
   modelId: string,
   registerSecrets?: (values: string[]) => void,
-  requireStoredSecret = false,
 ): Promise<{
   apiKey?: string;
   accountId?: string;
@@ -180,7 +176,6 @@ export async function resolveModelKey(
       throw new UnavailableModelForAuthError(authError);
     return result;
   }
-  if (requireStoredSecret) throw new Error("Backup model credential is no longer available");
   cloudflareGatewayProviderEnv({ provider });
   return { apiKey: deploymentKeyFor(deps, provider), redact: [] };
 }
@@ -229,7 +224,6 @@ export async function resolveConnectedModelFor(
   provider: string,
   modelId: string,
   registerSecrets?: (values: string[]) => void,
-  requireStoredSecret = false,
 ): Promise<AgentRunRequest["model"]> {
   const credential = await findModelCredential(deps.prisma, scope, provider, modelId);
   const deployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
@@ -257,7 +251,6 @@ export async function resolveConnectedModelFor(
     provider,
     modelId,
     registerSecrets,
-    requireStoredSecret,
   );
   return {
     provider,
@@ -285,26 +278,6 @@ export async function resolveConnectedModelFor(
         }
       : undefined,
   };
-}
-
-/** The account's backup models in order; none when the list cannot be read. */
-export async function loadBackupModels(
-  prisma: Pick<PrismaClient, "spaceBackupModel">,
-  run: { id: string; userId: string; spaceId: string },
-): Promise<{ provider: string; modelId: string }[]> {
-  try {
-    return await prisma.spaceBackupModel.findMany({
-      where: { userId: run.userId, spaceId: run.spaceId },
-      orderBy: { position: "asc" },
-      select: { provider: true, modelId: true },
-    });
-  } catch (error) {
-    getLogger().warn("Backup models could not be loaded", {
-      runId: run.id,
-      error,
-    });
-    return [];
-  }
 }
 
 /** The bot's configured model (or the space default) with its key, as a person's turn runs it. */
@@ -376,61 +349,5 @@ export async function resolveBotModel(
           modify: resolved.modifyOAuth,
         }
       : undefined,
-  };
-}
-
-/** Resolves a backup the account selected; the configured model is reused as already resolved. */
-export function backupModelResolver(
-  deps: ModelDeps,
-  input: {
-    scope: { userId: string; spaceId: string };
-    /** JSON [provider, modelId] keys of the backups this turn may use. */
-    selected: ReadonlySet<string>;
-    configured?: { key: string; model: AgentRunRequest["model"] };
-    registerSecrets?: (values: string[]) => void;
-  },
-): AgentRunRequest["resolveFallbackModel"] {
-  if (!input.selected.size) return undefined;
-  return async (provider, modelId) => {
-    const key = JSON.stringify([provider, modelId]);
-    if (!input.selected.has(key)) throw new Error("Backup model is not selected");
-    if (input.configured && key === input.configured.key) return input.configured.model;
-    return resolveConnectedModelFor(
-      deps,
-      input.scope,
-      provider,
-      modelId,
-      input.registerSecrets,
-      true,
-    );
-  };
-}
-
-/**
- * The input `createAccountModels` takes for a bot: its configured model and the account's backup
- * chain.
- */
-export async function loadSessionModelRequest(
-  deps: ModelDeps & Pick<ExecutorDeps, "runtime">,
-  key: { spaceId: string; userId: string; botId: string },
-  registerSecrets?: (values: string[]) => void,
-): Promise<Omit<AccountModelRequest, "tools">> {
-  const model = await resolveBotModel(deps, key);
-  const configuredKey = JSON.stringify([model.provider, model.id]);
-  const backups = (await loadBackupModels(deps.prisma, { id: key.botId, ...key })).filter(
-    (candidate) => JSON.stringify([candidate.provider, candidate.modelId]) !== configuredKey,
-  );
-  const selected = new Set(
-    backups.map((candidate) => JSON.stringify([candidate.provider, candidate.modelId])),
-  );
-  const resolveFallbackModel = backupModelResolver(deps, {
-    scope: key,
-    selected,
-    registerSecrets,
-  });
-  return {
-    model,
-    fallbackModels: backups.map(({ provider, modelId }) => ({ provider, id: modelId })),
-    ...(resolveFallbackModel ? { resolveFallbackModel } : {}),
   };
 }

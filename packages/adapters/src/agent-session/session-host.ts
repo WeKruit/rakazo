@@ -67,6 +67,12 @@ export interface SessionInputSource {
 }
 
 export interface SessionLeaseKeeper {
+  /**
+   * How the lease before this one ended. An unfinished run resumes only after a hand-back; after
+   * an expiry (its owner crashed) it ends, so a run that crashes the machine does not crash every
+   * next owner too (Workloop PRD §1.11).
+   */
+  previous: "handed_back" | "expired";
   /** False once another worker owns the session. */
   renew(): Promise<boolean>;
   release(): Promise<void>;
@@ -882,6 +888,16 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   if (own.signal.aborted) void quiesce();
   else own.signal.addEventListener("abort", () => void quiesce(), { once: true });
 
+  // Pi `lane.abort` drives the restored operation to its end: a tool call it left in flight gets
+  // Pi's "external outcome unknown" result. Messages it pulls from the inbox start the next run.
+  const endCrashedOperation = async () => {
+    const aborted = await lane.abort(context);
+    if (!aborted.ok) return;
+    for (const message of [...aborted.value.steer, ...aborted.value.followUp]) {
+      const kept = await lane.nextRun(message, undefined, context);
+      if (!kept.ok) throw kept.error;
+    }
+  };
   const open = own.resumeOpen;
   if (open) {
     void (
@@ -889,7 +905,10 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         ? (deps.resumeRun?.(open.operationId) ?? Promise.resolve())
         : Promise.resolve()
     )
-      .then(() => lane.resume(context))
+      .then(async () => {
+        if (lease.previous === "expired") await endCrashedOperation();
+        else await lane.resume(context);
+      })
       .then(() => schedule(), failed);
   }
   schedule();
