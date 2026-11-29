@@ -14,6 +14,7 @@ import {
   sessionTopic,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
 import { createRunProjection, rakazoMessageId } from "./run-projection.js";
@@ -263,9 +264,21 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           const runInput = runInputOf(input);
           triggers.set(operationId, runInput.trigger);
           await projection!.openRun(operationId, runInput);
+          // Only the card this run's input answered moves to it, by its effect id; the run's
+          // setup replays it as that card call's result.
+          await deps.prisma.externalEffect.updateMany({
+            where: {
+              id: effectId,
+              spaceId: key.spaceId,
+              status: "approved",
+              run: { threadId: key.threadId, botId: key.botId, userId: key.userId },
+            },
+            data: { runId: operationId },
+          });
           turns.start(operationId);
           return turns.approvedCall(operationId, effectId);
         },
+        offerConfirmation: (offer) => offerCardConfirmation(deps.prisma, key, offer),
         async onEvent(event, context) {
           if (!projection) return;
           if (event.type === "run_start") {
@@ -277,6 +290,13 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           }
           if (event.type === "run_end") {
             await turns.end(event.runId, event.status !== "completed");
+            // A send confirmation this run was offered and did not use closes with it.
+            await closeUnusedCardConfirmations(deps.prisma, key, event.runId).catch(
+              (error: unknown) =>
+                getLogger().error("session.confirmations.close_failed", error, {
+                  runId: event.runId,
+                }),
+            );
             await projection.onEvent(event);
             triggers.delete(event.runId);
             if (deps.afterRun) {

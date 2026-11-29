@@ -92,8 +92,3 @@ export async function openQuestionsForEmail(
   }
   return [...open];
 }
-
-/** What a sent reply answered of the questions its card listed as open. */
-export function openQuestionsAnsweredNote(open: readonly string[]): string {
-  return `That reply went out exactly as the recruiter approved it. It answered these questions the card listed as open: ${open.map((question) => `"${question}"`).join("; ")}.`;
-}

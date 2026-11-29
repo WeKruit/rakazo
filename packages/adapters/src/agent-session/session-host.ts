@@ -101,6 +101,8 @@ export interface SessionHostDeps {
   resumeRun?(runId: string): Promise<void>;
   /** Runs an allowed approval's tool for the answer's run, before the run starts. */
   runApproved?: RunApprovedCall;
+  /** Records which run may confirm a send card answered by words (send-confirmation.ts). */
+  offerConfirmation?: OfferConfirmation;
   timing?: Partial<typeof SESSION_HOST_TIMING>;
 }
 
@@ -249,6 +251,43 @@ function approvalPlaceholder(message: ToolResult): boolean {
   return details?.approval === "paused";
 }
 
+/** The send card a paused approval call showed. */
+function placeholderCard(message: ToolResult): string | undefined {
+  const details = message.details as { effectId?: unknown } | undefined;
+  return typeof details?.effectId === "string" ? details.effectId : undefined;
+}
+
+/**
+ * Which run may confirm a send card whose paused call was answered by the recruiter's words, or
+ * whose press reached the agent as words (the card id is a fact beside them).
+ */
+export type OfferConfirmation = (offer: {
+  runId: string;
+  /** Absent for a message steered into a live run: that run's own waiting cards. */
+  effectIds?: string[];
+  messageId?: string;
+  press?: boolean;
+}) => Promise<void>;
+
+/** A press the paused call can no longer take: the recruiter's words, and which card it was. */
+function pressMessage(input: SessionInputRow): SessionInputMessage {
+  const payload = (input.payload ?? {}) as CardAnswerPayload;
+  const message = inputMessage(input);
+  if (typeof payload.effectId !== "string") return message;
+  const [words, ...rest] = message.content as { type: "text"; text: string }[];
+  return {
+    ...message,
+    content: [
+      words!,
+      {
+        type: "text",
+        text: JSON.stringify({ card: payload.effectId, approved: payload.approved === true }),
+      },
+      ...rest,
+    ],
+  };
+}
+
 /**
  * The tool results at the lane's tip, oldest first, and the assistant entry whose calls they
  * answer. A card ends its run, so its paused call's result is in this batch until the
@@ -285,29 +324,33 @@ async function cardAnswerPrompt(
   input: SessionInputRow,
   context: Context,
   operationId: string,
-  runApproved: RunApprovedCall | undefined,
+  hooks: DeliveryHooks,
 ): Promise<AgentMessage[]> {
+  const { runApproved } = hooks;
   const payload = (input.payload ?? {}) as CardAnswerPayload;
   const tip = await tipResults(lane, context);
   const approval = typeof payload.effectId === "string";
   const index =
     tip?.results.findIndex(
-      (entry) => isCardPlaceholder(entry) && approvalPlaceholder(entry.message) === approval,
+      (entry) =>
+        isCardPlaceholder(entry) &&
+        approvalPlaceholder(entry.message) === approval &&
+        (!approval ||
+          placeholderCard(entry.message) === undefined ||
+          placeholderCard(entry.message) === payload.effectId),
     ) ?? -1;
   if (!tip || index < 0) {
     // The conversation moved on past the card (another run started while it waited): the
-    // answer is the recruiter's words, and an allowed approval's outcome comes with them.
-    if (!approval || !payload.approved || !runApproved) return [inputMessage(input)];
-    const outcome = await runApproved(operationId, input, payload.effectId!);
-    return [
-      {
-        ...inputMessage(input),
-        content: [
-          { type: "text", text: inputText(input.payload) },
-          ...outcome.content.filter((part) => part.type === "text"),
-        ],
-      },
-    ];
+    // answer is the recruiter's words with the card's id. An allowed send is not run here; this
+    // run may repeat the card's call naming it (OpenAI Agents SDK: an approval resumes as the
+    // call it approved, never as text beside another turn).
+    if (approval && payload.approved)
+      await hooks.offerConfirmation?.({
+        runId: operationId,
+        effectIds: [payload.effectId!],
+        press: true,
+      });
+    return [pressMessage(input)];
   }
   const placeholder = tip.results[index]!.message;
   if (approval && payload.approved && !runApproved)
@@ -355,7 +398,7 @@ async function messageAnswersCards(
   lane: AgentLane,
   input: SessionInputRow,
   context: Context,
-): Promise<AgentMessage[] | undefined> {
+): Promise<{ prompt: AgentMessage[]; cards: string[] } | undefined> {
   if (input.trigger !== "user") return undefined;
   if ((await lane.inspectExecution(context)).current) return undefined;
   const tip = await tipResults(lane, context);
@@ -367,20 +410,35 @@ async function messageAnswersCards(
     rakazoInputId: input.id,
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
   };
-  return tip.results.map((entry) => {
+  const cards: string[] = [];
+  const prompt = tip.results.map((entry) => {
     if (!isCardPlaceholder(entry)) return (entry as LaneEntry & { message: AgentMessage }).message;
     const approval = approvalPlaceholder(entry.message);
+    const card = approval ? placeholderCard(entry.message) : undefined;
+    if (card) cards.push(card);
     return {
       ...entry.message,
+      // The card still waits for its press; the facts name it and the message, so the run this
+      // message starts can repeat the call confirmed by it.
       content: jsonResult(
-        approval ? { approved: false, answer: text, ran: false } : { answer: text },
+        approval
+          ? {
+              approved: false,
+              answer: text,
+              ran: false,
+              ...(card ? { card, ...(input.messageId ? { message: input.messageId } : {}) } : {}),
+            }
+          : { answer: text },
       ),
-      details: approval ? { approval: "denied" } : { card: "answered" },
+      details: approval
+        ? { approval: "denied", ...(card ? { effectId: card } : {}) }
+        : { card: "answered" },
       isError: false,
       timestamp: Date.now(),
       ...source,
     } as AgentMessage;
   });
+  return { prompt, cards };
 }
 
 export interface InputDelivery extends SessionInputDelivery {
@@ -397,33 +455,57 @@ export interface InputDelivery extends SessionInputDelivery {
  * the live run otherwise; Stop aborts only the live operation it names, and the steers it pulls
  * out of the inbox are kept for the next run.
  */
+export interface DeliveryHooks {
+  runApproved?: RunApprovedCall;
+  offerConfirmation?: OfferConfirmation;
+}
+
 export async function deliverInput(
   lane: AgentLane,
   input: SessionInputRow,
   context: Context,
   operationId: string = uuidv7(),
-  runApproved?: RunApprovedCall,
+  hooks: DeliveryHooks = {},
 ): Promise<InputDelivery> {
   switch (input.kind) {
     case "cardAnswer": {
-      // A live run means the conversation moved on: the answer is the recruiter's words.
-      if ((await lane.inspectExecution(context)).current) {
-        const steered = await lane.steer(inputMessage(input), undefined, context);
+      // A live run means the conversation moved on: the answer is the recruiter's words with the
+      // card's id, steered into that run, which alone may confirm the send with it.
+      const live = (await lane.inspectExecution(context)).current;
+      if (live) {
+        const payload = (input.payload ?? {}) as CardAnswerPayload;
+        if (typeof payload.effectId === "string" && payload.approved)
+          await hooks.offerConfirmation?.({
+            runId: live.id,
+            effectIds: [payload.effectId],
+            press: true,
+          });
+        const steered = await lane.steer(pressMessage(input), undefined, context);
         if (!steered.ok) throw steered.error;
-        return { piEntryId: steered.value.entryId };
+        return { piEntryId: steered.value.entryId, operationId: live.id };
       }
-      const prompt = await cardAnswerPrompt(lane, input, context, operationId, runApproved);
+      const prompt = await cardAnswerPrompt(lane, input, context, operationId, hooks);
       const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
       if (!accepted.ok) throw accepted.error;
       return { operationId, started: operationId };
     }
     case "message": {
       const message = inputMessage(input);
-      const prompt = (await messageAnswersCards(lane, input, context)) ?? [message];
+      const answered = await messageAnswersCards(lane, input, context);
+      if (answered?.cards.length && input.messageId)
+        await hooks.offerConfirmation?.({
+          runId: operationId,
+          effectIds: answered.cards,
+          messageId: input.messageId,
+        });
+      const prompt = answered?.prompt ?? [message];
       const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
       if (accepted.ok) return { operationId, started: operationId };
       if (accepted.error._tag !== "LaneBusy") throw accepted.error;
       const busyOperation = accepted.error.operationId;
+      // Steered into the live run: its own waiting send cards may be confirmed by this message.
+      if (input.trigger === "user" && input.messageId)
+        await hooks.offerConfirmation?.({ runId: busyOperation, messageId: input.messageId });
       const steered = await lane.steer(message, undefined, context);
       if (!steered.ok) throw steered.error;
       return { piEntryId: steered.value.entryId, operationId: busyOperation };
@@ -631,7 +713,10 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       if (input.kind !== "stop") await chooseRunModel(input);
       const operationId = uuidv7();
       runInputs.set(operationId, input);
-      const result = await deliverInput(lane, input, context, operationId, deps.runApproved);
+      const result = await deliverInput(lane, input, context, operationId, {
+        ...(deps.runApproved ? { runApproved: deps.runApproved } : {}),
+        ...(deps.offerConfirmation ? { offerConfirmation: deps.offerConfirmation } : {}),
+      });
       if (result.started !== operationId) runInputs.delete(operationId);
       delivered.add(input.id);
       if (input.kind !== "stop") parked = false;

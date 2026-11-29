@@ -1,24 +1,19 @@
-/** Remind once a queued run or a human wait has been sitting this long.
+/** Remind once a queued run or a screen takeover has been sitting this long.
  *  Long enough that a short queue or stepping away stays quiet; short enough
  *  that a forgotten takeover is not silent until the next day. */
 export const STUCK_WORK_NOTIFY_AFTER_MS = 4 * 60 * 60 * 1000;
 
-/** Cancel once that same work has been sitting this long.
+/** Cancel once that same work has been sitting this long: a deadlock timeout.
  *  Matches how long a takeover holds the screen, and leaves the hours after
- *  the reminder for someone to answer before the thread is freed. */
+ *  the reminder for someone to answer before the thread is freed. A card waiting
+ *  for the recruiter never expires here (plan step R1): it stays answerable, and
+ *  its one reminder is the waiting-card reminder. */
 export const STUCK_WORK_EXPIRE_AFTER_MS = 24 * 60 * 60 * 1000;
-
-/** The reconciler expires the current waiting episode, not the age of its card. */
-export function stuckWorkExpiresAt(status: string, updatedAt: string | undefined): string | null {
-  if (status !== "waiting_input" || !updatedAt) return null;
-  const at = Date.parse(updatedAt);
-  return Number.isFinite(at) ? new Date(at + STUCK_WORK_EXPIRE_AFTER_MS).toISOString() : null;
-}
 
 /** Marker on a thread.meta event so a reminder is sent once per waiting episode. */
 export const STUCK_WORK_NOTICE = "stuck";
 
-export const STUCK_WORK_STATUSES = ["queued", "waiting_input", "waiting_takeover"] as const;
+export const STUCK_WORK_STATUSES = ["queued", "waiting_takeover"] as const;
 export type StuckWorkStatus = (typeof STUCK_WORK_STATUSES)[number];
 
 export type StuckWorkAction = "notify" | "expire" | "none";
@@ -43,7 +38,7 @@ export function stuckWorkAction(input: {
   return "none";
 }
 
-/** True once a queued or human-waiting run is old enough to call out in the activity list. */
+/** True once a queued run or a takeover is old enough to call out in the activity list. */
 export function isAgedStuckWork(
   status: string,
   updatedAt: Date | string,
@@ -62,8 +57,6 @@ export function stuckWorkStatusMessage(status: StuckWorkStatus): string {
   switch (status) {
     case "queued":
       return "Stopped before starting. Try again.";
-    case "waiting_input":
-      return "The answer wait expired. Reply to continue.";
     case "waiting_takeover":
       return "The screen wait expired. Open the screen and try again.";
   }
@@ -86,12 +79,6 @@ export function stuckWorkReminder(
         kind: "help",
         title: `${name} is still queued`,
         body: "It has been waiting to start.",
-      };
-    case "waiting_input":
-      return {
-        kind: "help",
-        title: `${name} still needs an answer`,
-        body: "This has been waiting on you.",
       };
     case "waiting_takeover":
       return {

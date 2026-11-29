@@ -89,18 +89,18 @@ describe("expireStuckRun", () => {
   });
 
   it("leaves the task running when a sibling attempt is still active", async () => {
-    const client = tx({ sibling: true, status: "waiting_input" });
+    const client = tx({ sibling: true, status: "waiting_takeover" });
     await expireStuckRun(client as unknown as Prisma.TransactionClient, {
       runId: "run-1",
       threadId: "thread-1",
-      status: "waiting_input",
+      status: "waiting_takeover",
       updatedAt,
       now,
     });
     expect(client.task.updateMany).not.toHaveBeenCalled();
     expect(client.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        blocks: [{ kind: "meta", text: stuckWorkStatusMessage("waiting_input") }],
+        blocks: [{ kind: "meta", text: stuckWorkStatusMessage("waiting_takeover") }],
       }),
     });
   });
@@ -108,13 +108,13 @@ describe("expireStuckRun", () => {
   it("closes the waiting card instead of adding a status line", async () => {
     const card = { kind: "ask", text: "Which city?", status: "pending" };
     const client = tx({
-      status: "waiting_input",
+      status: "waiting_takeover",
       cards: [{ id: "ask-1", blocks: [{ kind: "text", text: "One question." }, card] }],
     });
     await expireStuckRun(client as unknown as Prisma.TransactionClient, {
       runId: "run-1",
       threadId: "thread-1",
-      status: "waiting_input",
+      status: "waiting_takeover",
       updatedAt,
       now,
     });
@@ -138,7 +138,7 @@ describe("expireStuckRun", () => {
     // The run still records why it stopped, for the activity list and delegated outcomes.
     expect(client.run.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ error: stuckWorkStatusMessage("waiting_input") }),
+        data: expect.objectContaining({ error: stuckWorkStatusMessage("waiting_takeover") }),
       }),
     );
   });
