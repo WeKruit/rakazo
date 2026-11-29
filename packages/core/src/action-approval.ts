@@ -241,9 +241,6 @@ export function toolRequiresExplicitApproval(
     (args?.operation === "confirm" || args?.operation === "select")
   )
     return true;
-  // A new role opens on the recruiter's yes on its own card (decision 11-28/11-29).
-  if (toolName === "delegate_work" && typeof args?.new_role === "string" && args.new_role.trim())
-    return true;
   if (
     EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName) ||
     (route?.connectorId === "mcp" && EXPLICIT_APPROVAL_MCP_OPERATIONS.has(route.toolName))

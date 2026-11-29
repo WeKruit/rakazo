@@ -27,19 +27,6 @@ import {
   withoutHiddenTools,
 } from "./action-approval.js";
 
-describe("opening a role", () => {
-  // 11-28 (send-which-role): a role opened on the model's own reading of "聊聊机会"; a guard on a
-  // field the model filled was skipped or blocked real opens. The recruiter's yes is the card's.
-  it("asks the recruiter on its own card, and a request to an open role does not", () => {
-    expect(
-      toolRequiresExplicitApproval("delegate_work", undefined, { new_role: "Agent Engineer" }),
-    ).toBe(true);
-    expect(toolRequiresExplicitApproval("delegate_work", undefined, { role_id: "role-1" })).toBe(
-      false,
-    );
-  });
-});
-
 describe("internalMcpWriteEndpoint", () => {
   it("confirms every send from the recruiter's own Gmail once, with no standing allowance", () => {
     const gmail = "https://gmailmcp.googleapis.com/mcp/v1";

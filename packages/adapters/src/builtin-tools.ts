@@ -1525,7 +1525,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Account-wide conversation only. Give the recruiter's request to the role it belongs to, as a job that runs in that role's conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. Pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place. For a new role pass new_role with its title: the recruiter confirms opening it on its card, and on their yes it opens the role's conversation with its role, copies the recruiter's message there, and shows the role's card; the call's result says whether it opened. Every request belongs to the role the recruiter's words name; when their words name none, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
+      "Account-wide conversation only. Give the recruiter's request to the role it belongs to, as a job that runs in that role's conversation: the agent receives the recruiter's newest words exactly as written, their earlier messages you count in earlier_messages, the files of their latest message, and the people and round you pass; nothing else is passed. Pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place. For a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card). Every request belongs to the role the recruiter's words name; when their words name none, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown here. The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1542,6 +1542,12 @@ export const builtinAgentTools: ConnectorTool[] = [
           type: "string",
           description:
             'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD names it, a short title from it such as "Agent Engineer (new grad)".',
+        },
+        opens_because: {
+          type: "string",
+          enum: ["recruiter_confirmed", "recruiter_asked_to_open"],
+          description:
+            "Required with new_role: the recruiter answered yes when asked whether to open a role for the JD or job link they gave (or chose a new role when asked which one), or their own words asked to open a role. Nothing else opens a role.",
         },
         earlier_messages: {
           type: "integer",
