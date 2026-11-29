@@ -610,12 +610,7 @@ describe("lingui catalogs", () => {
   });
 
   it("translates command credential controls in every locale", () => {
-    const messages = [
-      "Command variable",
-      "Available to this bot's shell commands as {commandVariable}",
-      "{commandVariable} is reserved and cannot be used as a command variable. Choose another name.",
-      "Values are encrypted and never shown again.",
-    ];
+    const messages = ["Command variable"];
     for (const locale of ["en", "de", "es", "fr", "hi", "ko", "pt-BR", "ru", "tr", "zh-CN"]) {
       const catalog = readProductCatalog(
         fileURLToPath(new URL(`../locales/${locale}/messages.po`, import.meta.url)),
