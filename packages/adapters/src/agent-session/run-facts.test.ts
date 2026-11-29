@@ -168,19 +168,16 @@ describe("run facts", () => {
     );
   });
 
-  it("puts the head of MEMORY.md of every scope the agent reads into the run", async () => {
+  it("puts the memory index of every scope the agent reads into the run", async () => {
     const long = Array.from({ length: 250 }, (_, index) => `line ${index + 1}`).join("\n");
     const deps = fakeDeps({ inputs: [person("a")], memory: { bot: long, group: "team note" } });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    expect(deps.reads).toEqual(["bot", "user", "group"]);
-    expect(facts.memoryIndex.map((index) => index.path)).toEqual([
-      expect.stringMatching(/MEMORY\.md$/),
-      expect.stringMatching(/MEMORY\.md$/),
-    ]);
-    const botIndex = facts.memoryIndex[0]!.text.split("\n");
-    expect(botIndex).toHaveLength(200);
-    expect(botIndex.at(-1)).toBe("line 200");
-    expect(runFactsText(facts)).toContain("team note</memory_index>".replace("</", "\n</"));
+    expect([...deps.reads].sort()).toEqual(["bot", "group", "user"]);
+    const text = runFactsText(facts);
+    expect(text).toContain("## /memories/conversation/MEMORY.md (revision 1, 1 lines)\nteam note");
+    expect(text).toContain("line 200\n");
+    expect(text).not.toContain("line 201");
+    expect(text.endsWith("</memory>")).toBe(true);
   });
 
   it("gives an agent outside recruiting the run kind and memory only", async () => {
@@ -211,7 +208,7 @@ describe("run facts", () => {
     };
     const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
     const text = JSON.stringify(message);
-    expect(text).toContain("Could not be read this run: /memories/");
+    expect(text).toContain("Could not be read this run: the memory files under /memories/.");
     expect(text).toContain("This run started from: the person's message.");
     expect(text).toContain("The recruiter's screen is in Chinese.");
   });

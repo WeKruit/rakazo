@@ -1,23 +1,18 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AdapterContext, MemoryDocumentScope, MemoryStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { screenLanguage, screenNote, waitingApprovalCards } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { memoryDisplayPath } from "../memory-tools.js";
+import { loadAgentMemoryContext } from "../memory-context.js";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 
 // Facts each run starts with, placed by Pi's `before_run` hook as one message after the run's
 // prompt (Pi harness/runtime/drive/checkpoint.js `startRun`), as Claude Code's SessionStart and
 // UserPromptSubmit hooks add context and its memory loads MEMORY.md at the start. Facts only:
 // how to act on them lives in the instructions (Development standard 7).
-
-/** Claude Code loads the first 200 lines of MEMORY.md; the rest is read with the memory tool. */
-const MEMORY_INDEX_LINES = 200;
-const MEMORY_INDEX_BYTES = 25 * 1024;
-const MEMORY_INDEX = "MEMORY.md";
 
 /** Why the run started, from the input row's structured fields (never its words). */
 export type RunKind = "person" | "card_answer" | "routine" | "teammate_or_server" | "job_result";
@@ -28,8 +23,8 @@ export interface RunFacts {
   screen?: ReplyLanguage;
   /** First lines of each approval card still waiting for the person's press. */
   waitingCards: string[];
-  /** The head of MEMORY.md in each memory scope this agent reads. */
-  memoryIndex: { path: string; text: string }[];
+  /** The memory index (each MEMORY.md head, the account preferences, other files by path). */
+  memory?: string;
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -73,12 +68,9 @@ export function runFactsText(facts: RunFacts): string {
       ...facts.waitingCards.map((title) => `- ${title}`),
     );
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
-  const memory = facts.memoryIndex.map(
-    (index) => `<memory_index path="${index.path}">\n${index.text}\n</memory_index>`,
-  );
   return [
     ...(lines.length ? [`<run_facts>\n${lines.join("\n")}\n</run_facts>`] : []),
-    ...memory,
+    ...(facts.memory ? [facts.memory] : []),
   ].join("\n\n");
 }
 
@@ -89,14 +81,6 @@ export function runFactsMessage(facts: RunFacts): AgentMessage | undefined {
     content: [{ type: "text", text: runFactsText(facts) }],
     timestamp: Date.now(),
   };
-}
-
-function head(text: string): string {
-  const lines = text.split("\n").slice(0, MEMORY_INDEX_LINES).join("\n");
-  const bytes = Buffer.from(lines, "utf8");
-  return bytes.byteLength <= MEMORY_INDEX_BYTES
-    ? lines
-    : bytes.subarray(0, MEMORY_INDEX_BYTES).toString("utf8").replace(/�$/u, "");
 }
 
 export interface RunFactsDeps {
@@ -145,11 +129,6 @@ export async function loadRunFacts(
     botId: scope.botId,
     signal,
   };
-  const scopes: { scope: MemoryDocumentScope; botId?: string; groupId?: string }[] = [
-    { scope: "bot", botId: scope.botId },
-    { scope: "user" },
-    ...(scope.groupId ? [{ scope: "group" as const, groupId: scope.groupId }] : []),
-  ];
   const personMessageIds = inputs.flatMap((input) =>
     runKindOf(input) === "person" && input.messageId ? [input.messageId] : [],
   );
@@ -170,18 +149,22 @@ export async function loadRunFacts(
       return fallback;
     }
   };
-  const [memoryIndex, typedLocale, waitingCards] = await Promise.all([
-    Promise.all(
-      scopes.map((request) => {
-        const path = memoryDisplayPath(request.scope, MEMORY_INDEX);
-        return attempt(path, async () => {
-          const snapshot = await deps.memory.read({ ...request, path: MEMORY_INDEX }, context);
-          const document = snapshot.documents.find((doc) => doc.path === MEMORY_INDEX);
-          const text = document?.content.trim() ? head(document.content.trim()) : "";
-          return text ? [{ path, text }] : [];
-        }, []);
-      }),
-    ).then((found) => found.flat()),
+  const [memory, typedLocale, waitingCards] = await Promise.all([
+    attempt(
+      "the memory files under /memories/",
+      async () =>
+        (
+          await loadAgentMemoryContext(
+            deps.memory,
+            scope.botId,
+            context,
+            undefined,
+            undefined,
+            scope.groupId,
+          )
+        ).text,
+      undefined,
+    ),
     scope.recruiting && personMessageIds.length
       ? attempt(
           "the screen language",
@@ -216,7 +199,7 @@ export async function loadRunFacts(
     kinds,
     ...(screen ? { screen } : {}),
     waitingCards,
-    memoryIndex,
+    ...(memory ? { memory } : {}),
     unread,
   };
 }
