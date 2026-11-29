@@ -26,7 +26,6 @@ const CONNECTOR_CATALOG = [
     endpoint: "https://calendarmcp.googleapis.com/mcp/v1",
     aliases: ["gcal"],
   },
-  { slug: "cal-com", name: "Cal.com", endpoint: "https://mcp.cal.com/mcp", aliases: ["cal"] },
   { slug: "instantly", name: "Instantly", endpoint: INSTANTLY_MCP_ENDPOINT, aliases: [] },
   { slug: "hubspot", name: "HubSpot", endpoint: "https://mcp.hubspot.com", aliases: [] },
   {

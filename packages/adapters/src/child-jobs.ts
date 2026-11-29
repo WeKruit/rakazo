@@ -1,69 +1,43 @@
 import { randomUUID } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
-  buildBotMessageWakePrompt,
-  clampBotMessage,
-  waitingApprovalCards,
-  waitingApprovalNote,
-} from "@rakazo/core";
-import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   lockConversationPair,
   type Prisma,
   type PrismaClient,
-  questionClosedByChat,
   STOPPED_TURN,
+  submitConversationInput,
   submitConversationWakeOnce,
   touchGroupUpdatedAt,
-  waitingCardBlocks,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
-import { readMailReplyOutcomeReport } from "./mail-reply.js";
 import { USER_PROGRESS_CLIENT_NONCE_PREFIX } from "./user-progress.js";
 
 /**
- * Child jobs (harness audit 11-29, hand-off and session layer): delegate_work gives work to another
- * agent as one job record, the way Workloop's `agent` tool starts a child job (PRD M4: the job's id
- * comes back at once; it ends when the child is finished and has turned since the start; its output
- * is the child's last reply in that job, delivered to the parent once) and Claude Code's Agent tool
- * returns only a subagent's final message. Giving the same agent more while its job from this
- * parent is open steers into that job. Depth comes from the job tree (Workloop MaxAgentDepth),
- * and a job never goes back to the agent that gave it. A card the child waits on stays in the
- * child's conversation, where the recruiter answers it (the user's decision 11-29 13:14); the job
- * is not finished while it waits. Text the parent reads states facts only (Development standard 7).
+ * Child jobs: the one way an agent gives work to another, as Workloop's `agent` tool starts a child
+ * job (PRD M4: the job id comes back at once; the job ends when the child is finished and has
+ * turned since the start; its output is the child's last reply in that job, delivered to the parent
+ * once as "Job <id> ended (<status>)") and Claude Code's Agent tool returns only a subagent's final
+ * message. More work for a child whose job from this parent is open steers into that job. Depth
+ * comes from the job tree (Workloop MaxAgentDepth); a job never goes back to the agent that gave it.
+ * A teammate in the same conversation and an agent in another conversation take the same path; only
+ * the blocks that show it differ. Text either side reads states facts only (Development standard 7).
  */
 
 type Deps = Pick<ExecutorDeps, "prisma" | "events" | "jobs">;
 type Db = Pick<Prisma.TransactionClient, "childJob">;
-
-/** In-room job requests carry this nonce prefix; the return carries `child-job:<job id>`. */
-export const CHILD_JOB_REQUEST_NONCE = "child-job-request:";
-const returnNonce = (jobId: string) => `child-job:${jobId}`;
+type Side = { threadId: string; botId: string };
+type Run = { id: string; spaceId: string; userId: string; threadId: string; botId: string };
 
 /** Main chat → a role's lead → its teammate → the teammate's next stage. */
 export const MAX_JOB_DEPTH = 3;
 /** Only a recent job is still owed its end (Workloop's deadlock bound). */
 export const CHILD_JOB_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ENDED = ["completed", "failed", "cancelled"];
-/** A job older than the window is no longer open to steer into or to wait on. */
 const recent = () => ({ createdAt: { gte: new Date(Date.now() - CHILD_JOB_WINDOW_MS) } });
-
-type Job = {
-  id: string;
-  spaceId: string;
-  userId: string;
-  parentThreadId: string;
-  parentBotId: string;
-  childThreadId: string;
-  childBotId: string;
-  requestSeq: number;
-  createdAt: Date;
-};
-
-type Side = { threadId: string; botId: string };
 
 /** The open job this agent is doing in this conversation, newest first. */
 export function currentJob(db: Db, side: Side) {
@@ -74,33 +48,30 @@ export function currentJob(db: Db, side: Side) {
   });
 }
 
-/**
- * Before a job is given: the open job from this parent to this child that new work steers into,
- * or the new job's place in the tree, or why it is not given.
- */
-export async function prepareChildJob(
+/** The open job from this parent that new work steers into, the new job's place, or why not. */
+async function prepare(
   db: Db,
-  input: { parent: Side; child: Side; childName: string },
-): Promise<
-  { steer: { id: string } } | { depth: number; parentJobId: string | null } | { error: string }
-> {
+  parent: Side,
+  child: Side,
+  childName: string,
+): Promise<{ steer: string } | { depth: number; parentJobId: string | null } | { error: string }> {
   const open = await db.childJob.findFirst({
     where: {
-      parentThreadId: input.parent.threadId,
-      parentBotId: input.parent.botId,
-      childThreadId: input.child.threadId,
-      childBotId: input.child.botId,
+      parentThreadId: parent.threadId,
+      parentBotId: parent.botId,
+      childThreadId: child.threadId,
+      childBotId: child.botId,
       endedAt: null,
       ...recent(),
     },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });
-  if (open) return { steer: open };
-  const own = await currentJob(db, input.parent);
-  if (own && own.parentThreadId === input.child.threadId && own.parentBotId === input.child.botId)
+  if (open) return { steer: open.id };
+  const own = await currentJob(db, parent);
+  if (own && own.parentThreadId === child.threadId && own.parentBotId === child.botId)
     return {
-      error: `Not given: ${input.childName} gave you job ${own.id}; your last reply in it returns there when it ends.`,
+      error: `Not given: ${childName} gave you job ${own.id}; it returns there when it ends.`,
     };
   const depth = (own?.depth ?? 0) + 1;
   if (depth > MAX_JOB_DEPTH)
@@ -108,51 +79,249 @@ export async function prepareChildJob(
   return { depth, parentJobId: own?.id ?? null };
 }
 
-/** Records the job, or adds the message to the open job it steers into. Returns the job id. */
-export async function recordChildJob(
-  db: Db,
-  prepared: { steer: { id: string } } | { depth: number; parentJobId: string | null },
+export type GivenJob =
+  | { error: string }
+  | { ok: true; jobId?: string; status: string; steered?: true; alreadyGiven?: true };
+
+/**
+ * Gives a job, or steers more into the open one: the request message, the job record and the
+ * child's input are written in one transaction. One delivery per key and child, whichever turn or
+ * retry gives it.
+ */
+export async function giveJob(
+  deps: Deps,
+  run: Run,
   input: {
-    spaceId: string;
-    userId: string;
-    parent: Side;
-    child: Side;
-    message: { id: string; seq: number };
+    child: Side & { name: string };
+    senderName: string;
+    message: string;
+    deliveryKey: string;
+    /** The recruiter's own words the request carries, kept apart for the child's records. */
+    recruiterWords?: string;
   },
-): Promise<string> {
-  if ("steer" in prepared) {
-    await db.childJob.update({
-      where: { id: prepared.steer.id },
-      data: { messageIds: { push: input.message.id } },
+): Promise<GivenJob> {
+  const { child } = input;
+  const inRoom = child.threadId === run.threadId;
+  const parent = { threadId: run.threadId, botId: run.botId };
+  const nonce = `job-request:${input.deliveryKey}:${child.botId}`;
+  const replay = async (messageId: string) => {
+    const job = await deps.prisma.childJob.findFirst({
+      where: { messageIds: { has: messageId } },
+      select: { id: true, endedAt: true, status: true },
     });
-    return prepared.steer.id;
-  }
-  const id = randomUUID();
-  await db.childJob.create({
-    data: {
-      id,
-      spaceId: input.spaceId,
-      userId: input.userId,
-      parentThreadId: input.parent.threadId,
-      parentBotId: input.parent.botId,
-      parentJobId: prepared.parentJobId,
-      childThreadId: input.child.threadId,
-      childBotId: input.child.botId,
-      messageIds: [input.message.id],
-      requestSeq: input.message.seq,
-      depth: prepared.depth,
-    },
+    return {
+      ok: true as const,
+      ...(job ? { jobId: job.id } : {}),
+      status: job?.endedAt ? job.status : "running",
+      alreadyGiven: true as const,
+    };
+  };
+  type Committed =
+    | { replayed: string }
+    | { error: string }
+    | { jobId: string; steered: boolean; sessionId: string; seqs: [string, number][] };
+  const committed: Committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx): Promise<Committed> => {
+      await lockConversationPair(tx, [run.threadId, child.threadId]);
+      const already = await tx.message.findUnique({
+        where: { threadId_clientNonce: { threadId: child.threadId, clientNonce: nonce } },
+        select: { id: true },
+      });
+      if (already) return { replayed: already.id };
+      const [running, target] = await Promise.all([
+        tx.run.findFirst({
+          where: {
+            id: run.id,
+            spaceId: run.spaceId,
+            userId: run.userId,
+            threadId: run.threadId,
+            botId: run.botId,
+            status: "running",
+          },
+          select: { id: true },
+        }),
+        tx.thread.findFirst({
+          where: {
+            id: child.threadId,
+            spaceId: run.spaceId,
+            userId: run.userId,
+            OR: [
+              { group: { archivedAt: null, members: { some: { botId: child.botId } } } },
+              { botId: child.botId },
+            ],
+          },
+          select: { groupId: true },
+        }),
+      ]);
+      if (!running) return { error: "Not given: this turn is no longer running." };
+      const bot = await tx.bot.findFirst({
+        where: { id: child.botId, spaceId: run.spaceId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!target || !bot) return { error: `Not given: ${child.name} is no longer available.` };
+      const prepared = await prepare(tx, parent, child, child.name);
+      if ("error" in prepared) return { error: prepared.error };
+      const shown: { parent?: MessageBlock; child: MessageBlock } = inRoom
+        ? {
+            child: {
+              kind: "handoff",
+              fromBotId: run.botId,
+              toBotId: child.botId,
+              text: input.message,
+              reportBack: true,
+            },
+          }
+        : {
+            parent: {
+              kind: "bot_message_sent",
+              toBotId: child.botId,
+              toBotName: child.name,
+              text: input.message,
+              intent: "request",
+            },
+            child: {
+              kind: "bot_message_received",
+              fromBotId: run.botId,
+              fromBotName: input.senderName,
+              text: input.message,
+              intent: "request",
+              ...(input.recruiterWords?.trim()
+                ? { recruiterWords: input.recruiterWords.trim() }
+                : {}),
+            },
+          };
+      const echo = shown.parent
+        ? await createThreadMessageInTransaction(tx, {
+            threadId: run.threadId,
+            role: "bot",
+            blocks: [shown.parent],
+            botId: run.botId,
+            runId: run.id,
+            markUnread: false,
+          })
+        : undefined;
+      const childBlock: MessageBlock =
+        shown.child.kind === "bot_message_received" && echo
+          ? { ...shown.child, returnToMessageId: echo.id, returnThreadId: run.threadId }
+          : shown.child;
+      const request = await createThreadMessageInTransaction(tx, {
+        threadId: child.threadId,
+        role: inRoom ? "bot" : "user",
+        blocks: [childBlock],
+        ...(inRoom ? { botId: run.botId, runId: run.id } : {}),
+        clientNonce: nonce,
+      });
+      let jobId: string;
+      if ("steer" in prepared) {
+        jobId = prepared.steer;
+        await tx.childJob.update({
+          where: { id: jobId },
+          data: { messageIds: { push: request.id } },
+        });
+      } else {
+        jobId = randomUUID();
+        await tx.childJob.create({
+          data: {
+            id: jobId,
+            spaceId: run.spaceId,
+            userId: run.userId,
+            parentThreadId: run.threadId,
+            parentBotId: run.botId,
+            parentJobId: prepared.parentJobId,
+            childThreadId: child.threadId,
+            childBotId: child.botId,
+            messageIds: [request.id],
+            requestSeq: request.seq,
+            depth: prepared.depth,
+          },
+        });
+      }
+      // Workloop agent{agent_id,message}: the child's lane takes it into the running turn, or
+      // starts the next turn with it.
+      const submitted = await submitConversationInput(
+        tx,
+        { spaceId: run.spaceId, userId: run.userId, threadId: child.threadId, botId: child.botId },
+        {
+          kind: "message",
+          trigger: inRoom ? "follow_up" : "bot_message",
+          messageId: request.id,
+          payload: {
+            text: `${"steer" in prepared ? "More for job" : "Job"} ${jobId} from ${input.senderName}. When it ends, your last reply in it goes to ${input.senderName} once.\n\n${input.message}`,
+            internal: true,
+          },
+        },
+      );
+      const seqs: [string, number][] = [
+        [
+          child.threadId,
+          (
+            await appendEventInTransaction(tx, {
+              spaceId: run.spaceId,
+              threadId: child.threadId,
+              botId: inRoom ? run.botId : child.botId,
+              type: inRoom ? "group.handoff" : "thread.message.created",
+              ...(inRoom ? { runId: run.id } : {}),
+              payload: inRoom
+                ? {
+                    messageId: request.id,
+                    fromBotId: run.botId,
+                    toBotId: child.botId,
+                    text: input.message,
+                  }
+                : { messageId: request.id, role: "user", blocks: [childBlock] },
+            })
+          ).seq,
+        ],
+      ];
+      if (echo && shown.parent)
+        seqs.push([
+          run.threadId,
+          (
+            await appendEventInTransaction(tx, {
+              spaceId: run.spaceId,
+              threadId: run.threadId,
+              botId: run.botId,
+              type: "thread.message.created",
+              runId: run.id,
+              payload: { messageId: echo.id, role: "bot", blocks: [shown.parent] },
+            })
+          ).seq,
+        ]);
+      if (inRoom && target.groupId) await touchGroupUpdatedAt(tx, target.groupId);
+      return {
+        jobId,
+        steered: "steer" in prepared,
+        sessionId: submitted.sessionId,
+        seqs,
+      };
+    }),
+  ).catch(async (error: unknown): Promise<Committed> => {
+    // A concurrent retry won the unique (thread, nonce): it is delivered.
+    if (!isUniqueConflict(error)) throw error;
+    const winner = await deps.prisma.message.findUnique({
+      where: { threadId_clientNonce: { threadId: child.threadId, clientNonce: nonce } },
+      select: { id: true },
+    });
+    if (!winner) throw error;
+    return { replayed: winner.id };
   });
-  return id;
+  if ("replayed" in committed) return replay(committed.replayed);
+  if ("error" in committed) return { error: committed.error };
+  for (const [threadId, seq] of committed.seqs)
+    await deps.events.notify(threadId, seq).catch((error) => {
+      getLogger().error("child job notification", error);
+    });
+  await deps.events.wakeSessions([committed.sessionId]);
+  return {
+    ok: true,
+    jobId: committed.jobId,
+    status: "running",
+    ...(committed.steered ? { steered: true as const } : {}),
+  };
 }
 
-/** The job a delivered message belongs to (a replayed delegate_work returns the same job). */
-export async function jobOfMessage(db: Db, messageId: string) {
-  return db.childJob.findFirst({
-    where: { messageIds: { has: messageId } },
-    select: { id: true, endedAt: true, status: true },
-  });
-}
+const isUniqueConflict = (error: unknown) =>
+  Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
 
 /** After a run's terminal row is written: end the open jobs of its conversation that finished. */
 export async function returnChildJob(deps: Deps, runId: string): Promise<void> {
@@ -160,38 +329,20 @@ export async function returnChildJob(deps: Deps, runId: string): Promise<void> {
     where: { id: runId },
     select: { threadId: true, status: true },
   });
-  if (!run || !ENDED.includes(run.status)) return;
-  await returnChildJobs(deps, run.threadId);
+  if (run && ENDED.includes(run.status)) await returnChildJobs(deps, run.threadId);
 }
 
 /** Ends every open job given into this conversation once nothing more runs there. */
 export async function returnChildJobs(deps: Deps, threadId: string): Promise<void> {
   const jobs = await deps.prisma.childJob.findMany({
-    where: {
-      childThreadId: threadId,
-      endedAt: null,
-      ...recent(),
-    },
+    where: { childThreadId: threadId, endedAt: null, ...recent() },
     // Deepest first: a job whose own sub-job is still open is not finished.
     orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      spaceId: true,
-      userId: true,
-      parentThreadId: true,
-      parentBotId: true,
-      childThreadId: true,
-      childBotId: true,
-      requestSeq: true,
-      createdAt: true,
-    },
   });
   for (const job of jobs) {
     if (await working(deps.prisma, threadId)) return;
-    const subJobOpen = await deps.prisma.childJob.count({
-      where: { parentJobId: job.id, endedAt: null },
-    });
-    if (subJobOpen) continue;
+    if (await deps.prisma.childJob.count({ where: { parentJobId: job.id, endedAt: null } }))
+      continue;
     // Its return wakes the agent that gave it, so the next job waits for that turn.
     await deliver(deps, job);
   }
@@ -221,44 +372,35 @@ async function working(prisma: PrismaClient, threadId: string): Promise<boolean>
   return runs + inputs + given > 0;
 }
 
-/** How the job ended: the newest run in the child's conversation that ended since it started. */
+type Job = Awaited<ReturnType<PrismaClient["childJob"]["findMany"]>>[number];
+
+/** How the job ended (the newest run of the child since it started) and its last reply in it. */
 async function jobEnd(prisma: PrismaClient, job: Job) {
-  const inRoom = job.childThreadId === job.parentThreadId;
+  const notParent = job.childThreadId === job.parentThreadId ? { not: job.parentBotId } : undefined;
   const ended = await prisma.run.findFirst({
     where: {
       threadId: job.childThreadId,
       status: { in: ENDED },
       // A turn the job was steered into counts too (Workloop: childTurnedSince(start)).
       completedAt: { gte: job.createdAt },
-      ...(inRoom ? { botId: { not: job.parentBotId } } : {}),
+      ...(notParent ? { botId: notParent } : {}),
     },
     orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
-    select: {
-      id: true,
-      spaceId: true,
-      userId: true,
-      threadId: true,
-      botId: true,
-      status: true,
-      error: true,
-      bot: { select: { name: true } },
-    },
+    select: { botId: true, status: true, error: true, bot: { select: { name: true } } },
   });
-  // Not turned since the job started: not finished.
   if (!ended) return undefined;
-  if (ended.status === "completed") return { run: ended, status: "completed" as const };
-  if (ended.status === "failed")
-    return { run: ended, status: "failed" as const, detail: ended.error ?? "the run failed" };
-  return {
-    run: ended,
-    status: "stopped" as const,
-    detail: ended.error === STOPPED_TURN || !ended.error ? "the person stopped it" : ended.error,
-  };
-}
-
-/** The child's last reply in the job: its newest written reply since the request. */
-async function finalAnswer(prisma: PrismaClient, job: Job): Promise<string> {
-  const inRoom = job.childThreadId === job.parentThreadId;
+  if (ended.status !== "completed")
+    return {
+      run: ended,
+      status: ended.status === "failed" ? "failed" : "stopped",
+      detail:
+        ended.status === "failed"
+          ? (ended.error ?? "the run failed")
+          : ended.error === STOPPED_TURN || !ended.error
+            ? "the person stopped it"
+            : ended.error,
+      answer: "",
+    };
   const reply = await prisma.message.findFirst({
     where: {
       threadId: job.childThreadId,
@@ -269,88 +411,71 @@ async function finalAnswer(prisma: PrismaClient, job: Job): Promise<string> {
         { clientNonce: null },
         { NOT: { clientNonce: { startsWith: USER_PROGRESS_CLIENT_NONCE_PREFIX } } },
       ],
-      ...(inRoom ? { botId: { not: job.parentBotId } } : {}),
+      ...(notParent ? { botId: notParent } : {}),
     },
     orderBy: { seq: "desc" },
     select: { blocks: true },
   });
   const blocks = Array.isArray(reply?.blocks) ? (reply.blocks as MessageBlock[]) : [];
-  return blocks
+  const answer = blocks
     .flatMap((block) => (block.kind === "text" ? [block.text] : []))
     .join("\n\n")
     .trim();
+  return { run: ended, status: "completed", detail: "", answer };
 }
 
-async function deliver(deps: Deps, job: Job): Promise<boolean> {
+async function deliver(deps: Deps, job: Job): Promise<void> {
   const { prisma } = deps;
   const end = await jobEnd(prisma, job);
-  if (!end) return false;
+  if (!end) return;
   const inRoom = job.childThreadId === job.parentThreadId;
   const owner = await prisma.thread.findFirst({
     where: { id: job.childThreadId, spaceId: job.spaceId, userId: job.userId },
     select: { groupId: true, group: { select: { name: true } } },
   });
-  // A role team, or an agent working in its own conversation.
   const childName = !inRoom && owner?.group ? `${owner.group.name} team` : end.run.bot.name;
-  const [answer, mail] = await Promise.all([
-    end.status === "completed" ? finalAnswer(prisma, job) : Promise.resolve(""),
-    end.status === "completed" ? readMailReplyOutcomeReport(prisma, end.run) : undefined,
-  ]);
-  const nonce = returnNonce(job.id);
+  const completed = end.status === "completed";
+  // Facts only, as Workloop's end steer: the job, how it ended and its output.
+  const text = [
+    completed
+      ? `Job ${job.id} (${childName}) ended: completed.`
+      : `Job ${job.id} (${childName}) ended: ${end.status} (${end.detail.slice(0, 300)}).`,
+    ...(completed
+      ? [end.answer ? `Its last reply in the job:\n${end.answer}` : "It wrote no reply in the job."]
+      : []),
+  ]
+    .join("\n\n")
+    .slice(0, 8_000);
+  const nonce = `child-job:${job.id}`;
+  const block: MessageBlock = inRoom
+    ? {
+        kind: "handoff",
+        fromBotId: end.run.botId,
+        toBotId: job.parentBotId,
+        text,
+        report: completed ? "completed" : "failed",
+      }
+    : {
+        kind: "bot_message_received",
+        fromBotId: end.run.botId,
+        fromBotName: childName,
+        text,
+        intent: completed ? "result" : "status",
+      };
   const committed = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockConversationPair(tx, [job.childThreadId, job.parentThreadId]);
       // Exactly once: the job ends here, or another return already ended it.
       const claimed = await tx.childJob.updateMany({
         where: { id: job.id, endedAt: null },
-        data: { endedAt: new Date(), status: end.status, output: answer || null },
+        data: { endedAt: new Date(), status: end.status, output: end.answer || null },
       });
       if (claimed.count === 0) return null;
-      const parentStillThere = await tx.bot.findFirst({
+      const parentThere = await tx.bot.findFirst({
         where: { id: job.parentBotId, spaceId: job.spaceId, archivedAt: null },
         select: { id: true },
       });
-      if (!parentStillThere) return null;
-      // Facts from records: the job's end, its output, the verified mail outcome, the cards still
-      // waiting on the recruiter and (in a role) a question the recruiter answered by typing.
-      const cards = waitingApprovalNote(
-        waitingApprovalCards(await waitingCardBlocks(tx, job.childThreadId)),
-      );
-      const reask = inRoom
-        ? await questionClosedByChat(tx, { threadId: job.childThreadId, botId: job.parentBotId })
-        : undefined;
-      const text = clampBotMessage(
-        [
-          end.status === "completed"
-            ? `Job ${job.id} (${childName}) ended: completed.`
-            : `Job ${job.id} (${childName}) ended: ${end.status} (${end.detail.slice(0, 300)}).`,
-          ...(mail ? [`Verified reply-card outcome:\n${mail.text}`] : []),
-          ...(end.status === "completed"
-            ? [answer ? `Its last reply in the job:\n${answer}` : "It wrote no reply in the job."]
-            : []),
-          ...(cards ? [cards] : []),
-          ...(reask
-            ? [
-                `Your question "${reask.question}" was closed when the recruiter typed "${reask.reply.slice(0, 300)}" in the chat.`,
-              ]
-            : []),
-        ].join("\n\n"),
-      );
-      const block: MessageBlock = inRoom
-        ? {
-            kind: "handoff",
-            fromBotId: end.run.botId,
-            toBotId: job.parentBotId,
-            text,
-            report: end.status === "completed" ? "completed" : "failed",
-          }
-        : {
-            kind: "bot_message_received",
-            fromBotId: end.run.botId,
-            fromBotName: childName,
-            text,
-            intent: end.status === "completed" ? "result" : "status",
-          };
+      if (!parentThere) return null;
       const message = await createThreadMessageInTransaction(tx, {
         threadId: job.parentThreadId,
         role: inRoom ? "bot" : "user",
@@ -381,17 +506,7 @@ async function deliver(deps: Deps, job: Job): Promise<boolean> {
           kind: "message",
           trigger: inRoom ? "follow_up" : "bot_message",
           messageId: message.id,
-          payload: {
-            text: inRoom
-              ? text
-              : buildBotMessageWakePrompt({
-                  from: { id: end.run.botId, name: childName },
-                  text,
-                  intent: end.status === "completed" ? "result" : "status",
-                }),
-            internal: true,
-            wakeKey: nonce,
-          },
+          payload: { text, internal: true, wakeKey: nonce },
         },
       );
       const event = await appendEventInTransaction(tx, {
@@ -407,15 +522,12 @@ async function deliver(deps: Deps, job: Job): Promise<boolean> {
       return { sessionId: submitted?.sessionId, seq: event.seq };
     }),
   ).catch((error: unknown) => {
-    // A concurrent return of the same job won the unique (thread, nonce): it is delivered.
-    if (error && typeof error === "object" && "code" in error && error.code === "P2002")
-      return null;
+    if (isUniqueConflict(error)) return null;
     throw error;
   });
-  if (!committed) return false;
+  if (!committed) return;
   await deps.events.notify(job.parentThreadId, committed.seq).catch((error) => {
     getLogger().error("child job return notification", error);
   });
   if (committed.sessionId) await deps.events.wakeSessions([committed.sessionId]);
-  return true;
 }

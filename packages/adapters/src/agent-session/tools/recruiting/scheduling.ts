@@ -30,7 +30,6 @@ import { loadTurn } from "./turn.js";
 // confirming are outside sends on one card each (P17), stored under the calendar or mail tool
 // the plan names, with the plan's approval evidence in the card's effect.
 
-const CAL_COM_ENDPOINT = "https://mcp.cal.com/mcp";
 const INSTANTLY_MCP_ENDPOINT = "https://mcp.instantly.ai/mcp";
 
 type Operation = "book" | "confirm";
@@ -50,15 +49,16 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         spaceId: turn.run.spaceId,
         userId: turn.run.userId,
         enabled: true,
-        endpoint: { in: [GOOGLE_CALENDAR_ENDPOINT, CAL_COM_ENDPOINT] },
+        endpoint: GOOGLE_CALENDAR_ENDPOINT,
         OR: [{ secretId: { not: null } }, { transport: "stdio" }],
       },
-      select: { id: true },
+      select: { id: true, revision: true },
     });
     if (!calendar)
       throw new Error(
-        "No calendar is connected to this account (Google Calendar or Cal.com), so no free times can be read and nothing can be booked.",
+        "No calendar is connected to this account, so no free times can be read and nothing can be booked.",
       );
+    return calendar;
   };
 
   const planOf = (turn: RecruitingTurn, planId: string) =>
@@ -75,7 +75,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     confirms: (args) => args.operation === "book" || args.operation === "confirm",
     async run(args, call) {
       const turn = await loadTurn(deps, call);
-      await requireCalendar(turn);
+      const calendar = await requireCalendar(turn);
       try {
         const input = RecruitingSchedulingToolInputSchema.parse(args);
         if (input.operation === "prepare") {
@@ -83,6 +83,8 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           return await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
             ...prepare,
             threadId: turn.thread.id,
+            runId: turn.run.id,
+            calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
           });
         }
         if (input.operation === "read" && input.planId) return await planOf(turn, input.planId);
@@ -149,15 +151,13 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           throw new IsolationError(
             "This candidate never wrote, so there is no email to confirm in: the calendar's invitation already told them.",
           );
-        // One booking path for either calendar: the plan's own calendar takes the booking.
-        const google = plan.calendar.provider === "google_calendar";
         const route =
           operation === "book"
             ? {
                 connectorId: "mcp",
                 resourceId: plan.calendar.sourceId,
                 resourceRevision: plan.calendar.sourceRevision,
-                toolName: google ? "create_event" : "create_booking",
+                toolName: "create_event",
               }
             : {
                 connectorId: "mcp",
@@ -182,12 +182,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           route.toolName,
         );
         const url = assigned.server.endpoint ? URL.parse(assigned.server.endpoint) : null;
-        const expected =
-          operation === "book"
-            ? google
-              ? GOOGLE_CALENDAR_ENDPOINT
-              : CAL_COM_ENDPOINT
-            : INSTANTLY_MCP_ENDPOINT;
+        const expected = operation === "book" ? GOOGLE_CALENDAR_ENDPOINT : INSTANTLY_MCP_ENDPOINT;
         if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
           throw new IsolationError();
         const resolved = await resolveSend(deps, turn.context, route, providerArgs, {

@@ -25,7 +25,6 @@ model User {
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
-  recruitingOverviewSnapshots RecruitingOverviewSnapshot[]
   recruitingInboxCursors RecruitingInboxCursor[]
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
@@ -232,7 +231,6 @@ model Space {
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
-  recruitingOverviewSnapshots RecruitingOverviewSnapshot[]
   recruitingInboxCursors RecruitingInboxCursor[]
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
@@ -273,8 +271,6 @@ model Space {
   connections                 Connection[]
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
-  agentHomes                  AgentHome[]
-  browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
   usageRecords                UsageRecord[]
   notificationPreferences     NotificationPreference[]
@@ -509,8 +505,6 @@ model Bot {
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
   memoryDocuments   MemoryDocument[]
-  agentHome         AgentHome?
-  browserProfile    BrowserProfile?
   artifacts         Artifact[]
   tasks             Task[]
   runs              Run[]
@@ -908,8 +902,6 @@ model Run {
   teamChatMirroredAt   DateTime?
   /// Why a completed run ended before its work was done: "loop_guard", "cost" or "time".
   stopKind             String?
-  /// The candidate reply ids a reply check-in run reported, so a later check-in skips them.
-  checkinReplyIds      Json?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
   attempts             Attempt[]
@@ -1194,33 +1186,7 @@ model MemoryRevision {
   @@map("memory_revisions")
 }
 
-model AgentHome {
-  id        String   @id @default(cuid())
-  spaceId   String
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId     String   @unique
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
-  userId    String
-  revision  String   @default("empty")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
-  @@map("agent_homes")
-}
-
-model BrowserProfile {
-  id        String   @id @default(cuid())
-  spaceId   String
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId     String   @unique
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
-  userId    String
-  secretId  String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("browser_profiles")
-}
 
 model ComputerUpdate {
   action     String   @default("update")
@@ -2394,17 +2360,6 @@ model RecruitingInboxInitialization {
   @@map("recruiting_inbox_initializations")
 }
 
-/// The last finished Home overview, shown first on the next visit and replaced by live reads.
-model RecruitingOverviewSnapshot {
-  userId String @map("user_id")
-  spaceId String @map("space_id")
-  roles Json
-  savedAt DateTime @default(now()) @map("saved_at")
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  @@id([userId, spaceId])
-  @@map("recruiting_overview_snapshots")
-}
 
 model RecruitingInboxCursor {
   userId String @map("user_id")

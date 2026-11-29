@@ -1,0 +1,76 @@
+import type { AskRequestedSchema } from "@rakazo/contracts";
+import { containsSecret, redactSecrets } from "@rakazo/core";
+import { sendCompletionEmailIfDone } from "../../completion-email.js";
+import { notifyRun } from "../run-projection.js";
+import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
+
+// The ask card writer, moved from executor.ts (`showAsk` in `openRunTurn`): the card is written
+// while the call pauses, and its answer replaces the call's placeholder result (session-host.ts
+// `cardAnswerPrompt`; Claude Code AskUserQuestion).
+
+export interface AskCard {
+  text: string;
+  detail?: string;
+  actions?: { id: string; label: string }[];
+  multiple?: boolean;
+  requestedSchema?: AskRequestedSchema;
+}
+
+/** The placeholder session-host.ts looks for: the card's answer takes its place. */
+export const ASK_PLACEHOLDER = "Waiting for the user's answer.";
+
+/** Writes the ask card on the run and tells the person; false when the run could not pause. */
+export async function showAskCard(
+  services: BuiltinServices,
+  env: BuiltinOperation,
+  card: AskCard,
+): Promise<boolean> {
+  const { deps } = services;
+  const { run, bot, thread, secrets, visible, computer } = env;
+  // Schema keys and enum values are identities: reject secrets rather than redact them.
+  if (card.requestedSchema && containsSecret(JSON.stringify(card.requestedSchema), secrets.values))
+    throw new Error("Ask form contains protected input");
+  const safeText = visible(redactSecrets(card.text, secrets.values));
+  const safeDetail = card.detail
+    ? visible(redactSecrets(card.detail, secrets.values))
+    : card.detail;
+  const safeActions = card.actions?.map((action) => ({
+    id: action.id,
+    label: visible(redactSecrets(action.label, secrets.values)),
+  }));
+  await computer.flush();
+  const paused = await deps.events.pauseRunForInput({
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    runId: run.id,
+    attemptId: run.attemptId,
+    blocks: [
+      {
+        kind: "ask",
+        text: safeText,
+        detail: safeDetail,
+        status: "pending",
+        actions: safeActions,
+        ...(card.multiple && safeActions?.length ? { multiple: true } : {}),
+        requestedSchema: card.requestedSchema,
+      },
+    ],
+    // Keep unredacted labels on the run for resume; message blocks stay redacted.
+    offeredActions: card.actions,
+  });
+  if (!paused) return false;
+  await notifyRun(deps, run, {
+    kind: "help",
+    title: `${bot.name} needs an answer`,
+    body: safeText,
+    botId: bot.id,
+    threadId: thread.id,
+  });
+  await sendCompletionEmailIfDone(
+    deps,
+    { ...run, threadId: thread.id },
+    { text: safeText, groupId: thread.groupId, continuing: false, question: true },
+  );
+  return true;
+}
