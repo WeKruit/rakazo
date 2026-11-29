@@ -6,10 +6,9 @@ const Header = Nonblank.refine((value) => !/[\r\n\0]/.test(value));
 const EmailAddress = z.email();
 const Timestamp = z.iso.datetime({ offset: true });
 
-function canonicalAddress(address: string): string {
-  const at = address.lastIndexOf("@");
-  return address.slice(0, at + 1) + address.slice(at + 1).toLowerCase();
-}
+// RFC 5321 §2.4 lets a host treat the local part as case-sensitive, but mail providers do not, so
+// "Candidate@Example.com" and "candidate@example.com" are one mailbox.
+const canonicalAddress = (address: string): string => address.trim().toLowerCase();
 
 function addresses(value: string | null | undefined): string[] | null {
   if (value && /[\r\n\0]/.test(value)) return null;
