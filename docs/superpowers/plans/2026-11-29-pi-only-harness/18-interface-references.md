@@ -1,5 +1,7 @@
 # 每个能力一个接口：照抄的参考设计
 
+> 更正（2026-11-29，评审第 1 轮）：§5“我们怎么对上”和“不许多加”里“回答作为下一次输入”“不做会话树手术”被维护者的决定取代：回答就是暂停那次调用的结果，`session-host.ts` 的拼接（4e4d8df :209-383）保留为我们自己的代码。以 plan.md §5 R1、§5b、§5c 为准。
+
 读的代码：rakazo `origin/stage` a148478（下文 `file:line` 都按这个提交）。
 和 17 号的分工：17 号已经逐行读过 Pi 0.87.1 `AgentHarness`、graphile-worker 0.17.3、oRPC 1.15 的签名并写了"改完以后怎么调用"；本篇不重抄那些签名，只引用 17 号的节号，补上 17 号没有的参考方（Supabase / PostgREST / Prisma、Nylas、OpenAI Agents SDK、Claude Agent SDK、MCP、Temporal、Vercel AI SDK、Greenhouse、Azure 事件溯源、TanStack Query、Anthropic memory tool、agentskills.io），并给每个能力定**一个**接口。
 
