@@ -539,10 +539,12 @@ async function readThreadSnapshot(
           where: {
             threadId: target.threadId,
             status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
-            // the transcript; only their waiting_input / waiting_takeover states surface.
+            // Waiting ticket asks stay answerable. Busy ticket runs stay off the transcript;
+            // only their waiting_input / waiting_takeover states surface. A teammate's run is the
+            // team's work, shown as the chat list shows it (branch play 11-29: a role's search
+            // given by Kruit left the role's chat looking idle).
             OR: [
-              { trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
+              { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
               { status: { in: ["waiting_input", "waiting_takeover"] } },
             ],
           },
