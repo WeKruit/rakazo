@@ -1,5 +1,7 @@
 # 参考做法怎么用：每个环节改完以后的具体调用
 
+> 更正（2026-11-29，评审第 1 轮）：§9 写的“回答作为下一次输入、删掉 `navigateTree` 和 `messageAnswersCards`”被维护者的决定取代：卡的回答就是暂停那次调用的结果，`session-host.ts` 的答案拼接（4e4d8df :209-383）作为我们自己的代码保留（照抄 Claude Code AskUserQuestion）。Pi 的 `run_suspend` / `DeferredHandle` 是模型侧的延迟回复（pi-ai `Models.fetchDeferred`），不是暂停的工具调用。以 plan.md §5 R1、§5b、§5c 为准。
+
 读的代码：rakazo origin/stage a148478（比 853a66a 多了 #1941 日期、#1943 Instantly webhook / Gmail watch 和"只写事实"一轮清理）。wave 1 的几个本地分支（pr-modelcalls / pr-toolerrors / pr-queue / pr-mailsend）还没进 stage，下面写"W1 分支已做"的地方以对应 pr-*.md 为准。
 
 读的参考（逐行读过的才写签名）：
