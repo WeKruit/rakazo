@@ -27,6 +27,14 @@ describe("development standard", () => {
     expect(rules({ body: undefined })).toEqual([]);
   });
 
+  it("fails a script that does not parse", () => {
+    expect(
+      rules({
+        files: [{ ...modified("infra/acceptance/x.mjs", 10, 1, 1), syntaxError: "SyntaxError: x" }],
+      }),
+    ).toEqual(["syntax"]);
+  });
+
   it("stops a very large file from growing", () => {
     const file = modified("apps/api/src/app.ts", 20314, 220, 10);
     expect(rules({ files: [file] })).toEqual(["large-file"]);

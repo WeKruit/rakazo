@@ -330,7 +330,7 @@ export const JOURNEYS = [
     title: "新账号要一封面试后跟进邮件模板",
     area: "first message",
     source:
-      "nightly 2026-11-28: on a new account 「帮我写一封面试后跟进邮件的模板」 opened a role titled 「面试后跟进邮件模板」; maintainer 11-28 14:17: all work belongs to a role, the main chat asks which role when unclear; 2026-11-29: picking "new role" on that question led to the open-role card asking again",
+      "nightly 2026-11-28: on a new account 「帮我写一封面试后跟进邮件的模板」 opened a role titled 「面试后跟进邮件模板」; maintainer 11-28 14:17: all work belongs to a role, the main chat asks which role when unclear; 2026-11-29: picking 「new role」 on that question led to the open-role card asking again",
     chinese: true,
     maxTurns: 5,
     persona: `${AGENCY_RECRUITER} You signed up today and have no roles. You want a post-interview follow-up template for a Senior Backend Engineer role you are about to start.`,

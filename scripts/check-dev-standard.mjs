@@ -7,9 +7,10 @@
 //   node scripts/check-dev-standard.mjs --base origin/stage [--head HEAD] [--body-file pr.md]
 //
 // Needs only git and Node; no install.
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 /** Files this big take new code in a focused module of their own, not more lines. */
 export const LARGE_FILE_LINES = 3000;
@@ -92,6 +93,12 @@ export function evaluate({ files, body, isReferenced }) {
       "The description has no Testing section. Say what you ran and what it showed, and say " +
         '"not run" for anything you did not run (verification-before-completion).',
     );
+  }
+
+  // A script that does not parse fails every run that loads it; unit CI does not load them all.
+  for (const file of files) {
+    if (!file.syntaxError) continue;
+    fail("syntax", `${file.path} does not parse: ${file.syntaxError}`);
   }
 
   for (const file of files) {
@@ -191,9 +198,25 @@ function changedFiles(base, head) {
       deleted: Number(deleted),
       baseLines,
       addedLines,
+      syntaxError: status === "D" ? undefined : syntaxError(head, path),
     });
   }
   return files;
+}
+
+/** Node's parse error for a plain JavaScript file as it stands at `head`, or undefined. */
+function syntaxError(head, path) {
+  if (!/\.[cm]?js$/.test(path)) return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "standard-"));
+  try {
+    const copy = join(dir, basename(path));
+    writeFileSync(copy, git("show", `${head}:${path}`));
+    const result = spawnSync(process.execPath, ["--check", copy], { encoding: "utf8" });
+    if (result.status === 0) return undefined;
+    return (result.stderr.match(/^SyntaxError: .*$/m) ?? [result.stderr.trim()])[0];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function referencedAt(head) {
