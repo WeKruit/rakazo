@@ -1,6 +1,7 @@
 import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
 import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
 import { connectorCatalog, connectorToolEffect } from "./catalog.js";
@@ -39,6 +40,8 @@ describe("connectorToolEffect", () => {
       "send",
     ],
     ["a Gmail send", tool("send_message"), "https://gmailmcp.googleapis.com/mcp/v1", "send"],
+    ["the people search's agent run", tool("agent_run"), PLATFORM_PEOPLE_SEARCH_ENDPOINT, "read"],
+    ["an agent run elsewhere", tool("agent_run"), "https://example.test/mcp", "send"],
   ] as const)("%s", (_, connectorTool, endpoint, effect) => {
     expect(connectorToolEffect(connectorTool, endpoint)).toBe(effect);
   });
@@ -96,5 +99,114 @@ describe("connector discovery through the runner's adapter context", () => {
       "instantly",
     ]);
     expect(seen[0]).toMatchObject({ spaceId: "space", userId: "user", botId: "bot" });
+  });
+});
+
+// Every connector call is stored in the form the readers of stored calls take (saved searches,
+// looked-up profiles, creation receipts), so a read is paid for once and its result is found again.
+describe("a connector read through the runner", () => {
+  const route = {
+    connectorId: "mcp",
+    toolName: "agent_run",
+    resourceId: "server",
+    resourceRevision: 2,
+  };
+  const setup = () => {
+    const rows = new Map<
+      string,
+      { id: string; status: string; request: unknown; result: unknown }
+    >();
+    let calls = 0;
+    const effects = {
+      async claim(input: { idempotencyKey: string; request: unknown }) {
+        const existing = rows.get(input.idempotencyKey);
+        if (existing)
+          return {
+            effectId: existing.id,
+            duplicate: { status: existing.status, result: existing.result },
+          };
+        const id = `effect-${rows.size + 1}`;
+        rows.set(input.idempotencyKey, {
+          id,
+          status: "intended",
+          request: input.request,
+          result: null,
+        });
+        return { effectId: id };
+      },
+      async complete(effectId: string, status: string, result: unknown) {
+        for (const row of rows.values())
+          if (row.id === effectId)
+            Object.assign(row, { status: status === "succeeded" ? "completed" : status, result });
+      },
+    };
+    const connector = {
+      async discoverTools() {
+        return [tool("agent_run", { route })];
+      },
+      async *execute() {
+        calls += 1;
+        yield { type: "result", data: { people: [{ name: "A" }] } };
+      },
+    } as unknown as ConnectorProvider;
+    const prisma = {
+      mcpServer: {
+        findMany: async () => [{ id: "server", endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT }],
+      },
+    };
+    return { rows, effects, connector, prisma, calls: () => calls };
+  };
+  const scope = {
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    sessionId: "session",
+    hideVendors: true,
+  };
+  const call = (afterRead?: unknown) => ({
+    scope: { ...scope, roleId: null },
+    invocationId: "invocation-1",
+    operationId: "run-1",
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    memo: { getMemo: () => undefined, setMemo: () => undefined },
+    services: {} as never,
+    afterRead,
+  });
+
+  it("stores the call with its route, and a replay reads the stored result without a second call", async () => {
+    const world = setup();
+    const replaced: unknown[] = [];
+    const catalog = connectorCatalog({
+      prisma: world.prisma as never,
+      connector: world.connector,
+      effects: world.effects as never,
+      context: async () => ({}) as AdapterContext,
+      async afterRead(_call, _tool, endpoint, effectId, result) {
+        replaced.push({ endpoint, effectId, result });
+        return { saved: true };
+      },
+    });
+    const [definition] = await catalog.load(scope);
+    if (definition?.effect !== "read") throw new Error(`expected a read: ${definition?.effect}`);
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
+    const [row] = [...world.rows.values()];
+    expect(row).toMatchObject({
+      status: "completed",
+      request: ["__rakazoCatalogTool", "direct", { route, args: { query: "x" } }],
+      result: { people: [{ name: "A" }] },
+    });
+    expect(replaced).toEqual([
+      {
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+        effectId: row!.id,
+        result: { people: [{ name: "A" }] },
+      },
+    ]);
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({
+      people: [{ name: "A" }],
+    });
+    expect(world.calls()).toBe(1);
   });
 });

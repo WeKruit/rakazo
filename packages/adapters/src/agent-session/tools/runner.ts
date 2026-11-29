@@ -1,0 +1,107 @@
+import { redactSecrets } from "@rakazo/core";
+import { createBrowserProvider } from "../../browser-provider-factory.js";
+import type { ExecutorDeps } from "../../executor.js";
+import { storeToolOutputArtifact } from "../../thread-artifacts.js";
+import { createWebProvider } from "../../web-provider-factory.js";
+import type { SessionRunnerTools } from "../session-load.js";
+import { adapterContextFor } from "./adapter-context.js";
+import { builtinCatalogs, builtinDefinitions } from "./builtin/catalog.js";
+import type { BuiltinServices } from "./builtin/services.js";
+import { createSendConfirmation } from "./confirmation.js";
+import type { ConnectorCatalogDeps } from "./connector/catalog.js";
+import { connectorCatalog, createConnectorSend } from "./connector/catalog.js";
+import { createEffectLedger } from "./effects.js";
+import { createRunOperations } from "./operation.js";
+import { recruitingCatalog } from "./recruiting/catalog.js";
+import { peopleSearchReturned } from "./recruiting/research.js";
+import { boundToolResult } from "./results.js";
+
+// The runner's tools for one worker (plan step 5, workstream D): every family's catalog built
+// once from the worker's own dependencies (the same ones the executor was given), the effect
+// ledger and send confirmation of the contract, and each operation's facts. The composition root
+// passes the result to `bindSessionRunner`; nothing here holds a session's state but the
+// operation facts, which end with their operation.
+
+/** A model's context window when its configuration names none (Pi's default for an unknown one). */
+const DEFAULT_CONTEXT_WINDOW = 128_000;
+
+export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
+  const effects = createEffectLedger(deps.prisma);
+  const confirmation = createSendConfirmation({
+    prisma: deps.prisma,
+    effects,
+    secrets: deps.secrets,
+  });
+  const adapterContext = adapterContextFor(deps);
+  const operations = createRunOperations(deps);
+  const connectorDeps = (
+    connector: NonNullable<ExecutorDeps["connector"]>,
+  ): ConnectorCatalogDeps => ({
+    prisma: deps.prisma,
+    connector,
+    effects,
+    context: adapterContext,
+    secrets: deps.secrets,
+  });
+  const recruitingDeps = {
+    prisma: deps.prisma,
+    events: deps.events,
+    jobs: deps.jobs,
+    ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
+    ...(deps.connector ? { connector: deps.connector } : {}),
+    ...(deps.judge ? { judge: deps.judge } : {}),
+    ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
+    ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
+    adapterContext: (call: Parameters<ReturnType<typeof adapterContextFor>>[1] & object) =>
+      adapterContext(call.scope, call),
+  };
+  const builtin: BuiltinServices = {
+    deps,
+    web: deps.web ?? createWebProvider(),
+    browser: deps.browser ?? createBrowserProvider(undefined, { sandbox: deps.sandbox }),
+    cloudAgent: deps.cloudAgent ?? null,
+    operation: (call) => operations.get(call),
+  };
+  // Which builtin names an agent has is decided by the session's assignment (`loadAssignedTools`);
+  // the builtin catalogs offer every definition they have.
+  const builtinNames = builtinDefinitions(builtin).map((definition) => definition.name);
+  const connector = deps.connector
+    ? {
+        ...connectorDeps(deps.connector),
+        afterRead: peopleSearchReturned(recruitingDeps),
+      }
+    : undefined;
+  return {
+    catalogs: [
+      ...builtinCatalogs(builtin, async () => builtinNames),
+      recruitingCatalog(recruitingDeps, connector ? { send: createConnectorSend(connector) } : {}),
+      ...(connector ? [connectorCatalog(connector)] : []),
+    ],
+    services: { effects, confirmation },
+    bound: boundToolResult({
+      ...(deps.artifacts
+        ? {
+            async store(output, call) {
+              const facts = await operations.get(call);
+              return storeToolOutputArtifact(
+                { prisma: deps.prisma, artifacts: deps.artifacts! },
+                {
+                  spaceId: call.scope.spaceId,
+                  userId: call.scope.userId,
+                  botId: call.scope.botId,
+                  ...(facts.thread.groupId ? { groupId: facts.thread.groupId } : {}),
+                  runId: call.operationId,
+                  toolName: output.name,
+                  executionId: output.invocationId,
+                  text: redactSecrets(output.text, facts.secrets.values),
+                },
+              );
+            },
+          }
+        : {}),
+      contextWindow: (call) =>
+        operations.contextWindow(call.scope.sessionId) ?? DEFAULT_CONTEXT_WINDOW,
+    }),
+    operations,
+  };
+}

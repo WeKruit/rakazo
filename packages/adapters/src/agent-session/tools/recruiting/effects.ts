@@ -1,13 +1,17 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { ExternalEffectStore } from "../../../approval-effect.js";
+import { claimIntendedEffect } from "../../../approval-effect.js";
 import type { ToolCall, ToolOutput } from "../contract.js";
 import { effectKey } from "../effects.js";
 
 // One effect row per recruiting write, as the executor recorded it (`recordEffect` before the
 // call, `completeEffect` after it), now through the contract's ledger keyed by Pi's invocation
 // id (Stripe `Idempotency-Key`). A write whose domain service completes the row in its own
-// transaction (role save, candidate decision, shortlist, CRM binding) passes `atomic`: its
-// service locks the row, checks the stored request and writes the receipt with the records, so
-// running it again over a row left `executing` by a crash can never act twice.
+// transaction (role save, candidate decision, shortlist, CRM binding, research saves) passes
+// `atomic`, the store its row is in: the row is taken (`intended` → `executing`, as the executor's
+// `claimIntendedEffect`), then its service locks the row, checks the stored request and writes the
+// receipt with the records, so running it again over a row left `executing` by a crash can never
+// act twice.
 
 export interface EffectWork {
   effectId: string;
@@ -27,7 +31,7 @@ export async function withEffect(
   kind: string,
   request: JsonValue,
   work: (effect: EffectWork) => Promise<ToolOutput>,
-  options: { atomic?: boolean; idempotencyKey?: string } = {},
+  options: { atomic?: ExternalEffectStore; idempotencyKey?: string } = {},
 ): Promise<ToolOutput> {
   const claimed = await call.services.effects.claim({
     scope: call.scope,
@@ -42,6 +46,10 @@ export async function withEffect(
       return claimed.duplicate.result as ToolOutput;
     if (!(options.atomic && claimed.duplicate.status === "executing")) throw unknownOutcome(kind);
   }
+  // A fresh row is taken before its service runs; one left `executing` by a crash is the
+  // service's to settle against its own receipt.
+  if (options.atomic && !claimed.duplicate)
+    await claimIntendedEffect(options.atomic, effect.effectId);
   let result: ToolOutput;
   try {
     result = await work(effect);

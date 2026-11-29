@@ -18,7 +18,7 @@ import {
   afterSessionRun,
   artifactStorageOptionsFromEnv,
   assertHomeStorageConfiguration,
-  bindSessionDriver,
+  bindSessionRunner,
   ChatSdkMessagingSurface,
   CodexCatalogCache,
   createAgentHomeStore,
@@ -372,7 +372,7 @@ async function main() {
     connector: stack.connector,
     artifacts,
     shutdownSignal: shutdown.signal,
-    driveSession: bindSessionDriver({
+    driveSession: bindSessionRunner({
       executor,
       realtime,
       workerId: process.pid.toString(),

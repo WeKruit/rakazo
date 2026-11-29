@@ -6,6 +6,8 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import {
+  boundDirectApprovalDetails,
+  boundDirectApprovalRequest,
   connectorToolRequiresApproval,
   internalMcpWriteEndpoint,
   toolRequiresExplicitApproval,
@@ -14,6 +16,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
+import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type {
   ActionToolDefinition,
   SendOutcome,
@@ -49,6 +52,45 @@ export interface ConnectorCatalogDeps {
   secrets?: readonly string[];
   /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
   recordLog?(call: ToolCall, tool: string, logId: string): Promise<void>;
+  /**
+   * What a read returned, after it is stored: a domain step may replace the result the model
+   * reads (a people search saved to Results as it returns, workstream D's `recruiting_research`).
+   */
+  afterRead?(
+    call: ToolCall,
+    tool: ConnectorTool,
+    endpoint: string | undefined,
+    effectId: string,
+    result: unknown,
+  ): Promise<JsonValue | undefined>;
+}
+
+/**
+ * A connector call's stored request: the bound form the executor wrote (`__rakazoCatalogTool`,
+ * the route and the arguments), which every reader of stored calls takes (saved searches,
+ * looked-up profiles, creation receipts: `listRunToolResults`, `recruiting-research.ts`).
+ */
+const CATALOG_MARKER = "__rakazoCatalogTool";
+function storedRequest(tool: ConnectorTarget, args: Record<string, unknown>): JsonValue {
+  const route = tool.route;
+  if (!route?.resourceId) return args as JsonValue;
+  return boundDirectApprovalRequest(
+    {
+      connectorId: route.connectorId,
+      resourceId: route.resourceId,
+      ...(route.resourceRevision !== undefined ? { resourceRevision: route.resourceRevision } : {}),
+      toolName: route.toolName,
+    },
+    args,
+    CATALOG_MARKER,
+  ) as JsonValue;
+}
+function storedArgs(request: JsonValue): Record<string, unknown> {
+  const bound = boundDirectApprovalDetails(request, CATALOG_MARKER);
+  if (bound) return bound.args;
+  return request && typeof request === "object" && !Array.isArray(request)
+    ? (request as Record<string, unknown>)
+    : {};
 }
 
 const officialEndpoint = (endpoint: string | null | undefined) => {
@@ -61,8 +103,19 @@ const officialEndpoint = (endpoint: string | null | undefined) => {
  * campaign, Gmail drafts) counts only at its exact official endpoint; a one-time or declared
  * write, or a name the read list does not cover, is a send.
  */
+/** The people search's own tools (P1, P2): the search agent finds and grades people; nothing is sent. */
+const PEOPLE_SEARCH_TOOLS = new Set(["agent_run", "web_search_exa", "web_search_advanced_exa"]);
+
 export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | null): ToolEffect {
   const route = tool.route;
+  // The executor ran these without a card (P17: finding people reaches nobody outside).
+  if (
+    route?.connectorId === "mcp" &&
+    endpoint &&
+    isPeopleSearchEndpoint(endpoint) &&
+    PEOPLE_SEARCH_TOOLS.has(route.toolName)
+  )
+    return "read";
   const official = officialEndpoint(endpoint);
   const operation = route?.toolName ?? tool.name;
   if (route?.connectorId === "mcp" && official) {
@@ -131,16 +184,34 @@ function readDefinition(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTool,
   exposedName: string,
+  endpoint: string | undefined,
 ): ActionToolDefinition {
   return {
     ...base(tool, exposedName),
     effect: "read",
     async run(args, call) {
-      const executed = await execute(deps, tool, args, call, effectKey(call.invocationId));
+      // Stored like every connector call, so a read already done is never paid for again.
+      const key = effectKey(call.invocationId);
+      const claimed = await deps.effects.claim({
+        scope: call.scope,
+        runId: call.operationId,
+        kind: tool.name,
+        idempotencyKey: key,
+        request: storedRequest(tool, args),
+      });
+      if (claimed.duplicate?.status === "completed") return claimed.duplicate.result;
+      const executed = await execute(deps, tool, args, call, key);
       const result = "result" in executed ? executed.result : executed.unknown;
       const error = failureText(result);
-      if (error !== undefined) throw failure(deps, error);
-      return result as JsonValue;
+      if (error !== undefined) {
+        await deps.effects.complete(claimed.effectId, "failed", result as JsonValue);
+        throw failure(deps, error);
+      }
+      await deps.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
+      return (
+        (await deps.afterRead?.(call, tool, endpoint, claimed.effectId, result)) ??
+        (result as JsonValue)
+      );
     },
   };
 }
@@ -170,7 +241,7 @@ async function runInternal(
     runId: call.operationId,
     kind: tool.name,
     idempotencyKey: key,
-    request: args as JsonValue,
+    request: storedRequest(tool, args),
   });
   if (claimed.duplicate) {
     const stored = storedOutcome(claimed.duplicate, tool.name);
@@ -200,15 +271,12 @@ function sendDefinition(
       : {}),
     async prepareSend(args) {
       return {
-        request: args as JsonValue,
+        request: storedRequest(tool, args),
         card: { title: "", recipients: [], content: "" },
       };
     },
     async dispatch(request, call, effectId) {
-      const args =
-        request && typeof request === "object" && !Array.isArray(request)
-          ? (request as Record<string, unknown>)
-          : {};
+      const args = storedArgs(request);
       const sender =
         tool.route?.toolName === "native_instantly_ensure_sender" &&
         (args.operation === "confirm" || args.operation === "select")
@@ -320,7 +388,7 @@ export function connectorDefinitions(
     const effect = connectorToolEffect(tool, endpoint);
     if (effect === "send") return sendDefinition(deps, tool, exposed);
     if (effect === "internal") return internalDefinition(deps, tool, exposed);
-    return readDefinition(deps, tool, exposed);
+    return readDefinition(deps, tool, exposed, endpoint);
   });
 }
 

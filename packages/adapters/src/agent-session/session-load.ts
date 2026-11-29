@@ -52,6 +52,7 @@ import { loadAssignedTools } from "./tools/catalog.js";
 import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
 import type { ToolFactoryOptions } from "./tools/factory.js";
 import { buildToolSet } from "./tools/factory.js";
+import type { RunOperations } from "./tools/operation.js";
 
 export type SessionLoadDeps = ModelDeps &
   Pick<
@@ -87,6 +88,8 @@ export interface SessionRunnerTools {
   catalogs: readonly ToolCatalog[];
   services: ToolServices;
   bound?: ToolFactoryOptions["bound"];
+  /** Each operation's facts for the builtin tools (tools/operation.ts), ended with the operation. */
+  operations?: RunOperations;
 }
 
 export interface SessionKey {
@@ -293,6 +296,11 @@ export async function loadSessionConfig(
   const runnerTools = deps.runner
     ? await loadRunnerTools(deps.runner, key, hideVendors, tools)
     : undefined;
+  if (runnerTools && key.sessionId)
+    deps.runner?.operations?.session(key.sessionId, {
+      tools,
+      contextWindow: models.model.contextWindow,
+    });
   if (!runnerTools && !deps.toolHost) throw new Error("A session needs a tool host or the runner");
   const toolHost = runnerTools ? undefined : deps.toolHost!(models);
   const agentTools = toolHost ? toAgentTools(tools, toolHost, { perCallSignal: true }) : [];

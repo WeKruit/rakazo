@@ -5,6 +5,7 @@ import { candidatesTool } from "./candidates.js";
 import { crmImportTool } from "./crm-import.js";
 import { feedbackTool } from "./feedback.js";
 import { recordTools } from "./records.js";
+import { researchTool } from "./research.js";
 import { roleTool } from "./role.js";
 import { schedulingTool } from "./scheduling.js";
 import type { ConnectorSend } from "./sends.js";
@@ -12,7 +13,7 @@ import type { RecruitingToolDeps } from "./turn.js";
 
 // The recruiting family (runner workstream B): each recruiting case of the executor's
 // `applyToolNow` as a definition the contract factory turns into a Pi tool. The search
-// (`recruiting_research`) is the search thread's and joins through `extra` once it exists. The
+// (`recruiting_research`, research.ts) records what the search returned and the rounds shown. The
 // booking and CRM import call the connector through workstream C's one connector send.
 
 export function recruitingCatalog(
@@ -28,6 +29,7 @@ export function recruitingCatalog(
   const role = roleTool(deps);
   const scheduling = schedulingTool(deps, options.send);
   const crmImport = crmImportTool(deps, options.send);
+  const research = researchTool(deps);
   const added = options.extra?.(deps) ?? [];
   return {
     family: "recruiting",
@@ -49,6 +51,7 @@ export function recruitingCatalog(
       const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
       return [
         role,
+        research,
         candidates,
         feedback,
         scheduling,

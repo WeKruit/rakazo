@@ -79,7 +79,35 @@ function ledger(duplicate?: { status: string; result: JsonValue }): EffectLedger
   };
 }
 
+/** The effect rows an atomic write takes before its service runs. */
+function effectRows() {
+  const taken: string[] = [];
+  return {
+    taken,
+    store: {
+      externalEffect: {
+        updateMany: vi.fn(async ({ where }: { where: { id: string; status: string } }) => {
+          if (where.status === "intended") taken.push(where.id);
+          return { count: 1 };
+        }),
+      },
+    } as never,
+  };
+}
+
 describe("withEffect", () => {
+  it("takes a fresh atomic write's row before its service runs, as the services require", async () => {
+    const effects = ledger();
+    const rows = effectRows();
+    const work = vi.fn(async () => {
+      expect(rows.taken).toEqual(["effect-1"]);
+      return { saved: true };
+    });
+    await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: rows.store });
+    expect(work).toHaveBeenCalled();
+    expect(effects.complete).not.toHaveBeenCalled();
+  });
+
   it("records a new write under the call's invocation id and completes it with its result", async () => {
     const effects = ledger();
     const work = vi.fn(async () => ({ saved: true }));
@@ -108,7 +136,9 @@ describe("withEffect", () => {
   it("runs an atomic write again over a row a crash left executing, and leaves completion to it", async () => {
     const effects = ledger({ status: "executing", result: null });
     const work = vi.fn(async () => ({ saved: true }));
-    await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: true });
+    const rows = effectRows();
+    await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: rows.store });
+    expect(rows.taken).toEqual([]);
     expect(work).toHaveBeenCalledWith({ effectId: "effect-1", request: {} });
     expect(effects.complete).not.toHaveBeenCalled();
   });
@@ -123,7 +153,7 @@ describe("withEffect", () => {
         async () => {
           throw new Error("Revision 3 is no longer current.");
         },
-        { atomic: true },
+        { atomic: effectRows().store },
       ),
     ).rejects.toThrow("Revision 3");
     expect(effects.complete).toHaveBeenCalledWith("effect-1", "failed", {
@@ -163,7 +193,7 @@ function prismaWith(bot: {
 }
 
 describe("recruitingCatalog", () => {
-  it("offers every recruiting tool but the search, under its stored name", async () => {
+  it("offers every recruiting tool, under its stored name", async () => {
     const catalog = recruitingCatalog({
       prisma: prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] }),
       events: {} as never,
@@ -177,6 +207,7 @@ describe("recruitingCatalog", () => {
       "recruiting_notes",
       "recruiting_profiles",
       "recruiting_reminders",
+      "recruiting_research",
       "recruiting_role",
       "recruiting_scheduling",
       "recruiting_shortlist",
@@ -213,6 +244,7 @@ describe("recruitingCatalog", () => {
 
 function turnPrisma() {
   return {
+    externalEffect: { updateMany: vi.fn(async () => ({ count: 1 })) },
     bot: {
       findFirst: vi.fn(async () => ({
         name: "Helper",
