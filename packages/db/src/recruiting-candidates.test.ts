@@ -310,10 +310,13 @@ describe("candidate listing and shortlist boundaries", () => {
     };
     f.tx.$queryRaw.mockResolvedValueOnce([totals]);
     await recruiting.listRecruitingCandidates(f.prisma, actor, { roleId: "role" });
-    expect(f.backfill).toHaveBeenCalledOnce();
-    expect(f.backfill.mock.invocationCallOrder[0]).toBeLessThan(
+    // Match fields first, then each person's first grade from them, both before the snapshot.
+    expect(f.backfill).toHaveBeenCalledTimes(2);
+    expect(f.backfill.mock.invocationCallOrder[1]).toBeLessThan(
       f.tx.$queryRaw.mock.invocationCallOrder[0]!,
     );
+    const grades = f.backfill.mock.calls[1]![0] as { sql: string };
+    expect(grades.sql).toContain('UPDATE "recruiting_candidates" c SET "grade"');
     const update = f.backfill.mock.calls[0]![0] as { sql: string; values: unknown[] };
     expect(update.sql).toContain('UPDATE "recruiting_candidate_occurrences" o SET "matchFields"');
     expect(update.sql).toContain('o."matchFields" IS NULL');
@@ -884,7 +887,7 @@ describe("candidate listing and shortlist boundaries", () => {
           );
         }
       } else {
-        expect(firstQuery.values).toContain("match_tier");
+        expect(firstQuery.sql).toContain('to_jsonb(c."grade")');
         expect(firstQuery.sql).toContain('(rank_scope."pageId" IS NOT NULL AND');
         expect(firstQuery.sql).toContain(
           "(returned.value ? 'rank' OR returned.value ? 'batch_rank' OR returned.value ? 'rank_this_batch_only')",
@@ -5838,7 +5841,7 @@ describe("people search candidate save", () => {
       hash: createHash("sha256").update(bytes).digest("hex"),
     });
     f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
-      (query as { sql: string }).sql.includes("match_tier")
+      (query as { sql: string }).sql.includes('c."grade" IS NOT NULL')
         ? [{ candidateKey: "linkedin:/in/example" }]
         : [{ id: "thread" }],
     );

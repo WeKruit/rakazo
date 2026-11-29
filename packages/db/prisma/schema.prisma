@@ -1904,6 +1904,12 @@ model RecruitingCandidate {
   shortlisted Boolean @default(false)
   shortlistedAt DateTime?
   consideration Json?
+  /// The recruiter's latest word on this person: {fit: "good_example"|"not_fit", messageId, at}.
+  verdict Json?
+  /// The person's grade for the role: the first a search gave, kept once written (P2).
+  grade String?
+  /// The saved page whose row gave that grade.
+  gradedPageId String?
   revision Int @default(0)
   shortlistMessageId String?
   shortlistMessage Message? @relation("RecruitingCandidateShortlist", fields: [shortlistMessageId], references: [id], onDelete: NoAction)
