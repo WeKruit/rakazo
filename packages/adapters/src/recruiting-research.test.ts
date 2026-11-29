@@ -183,7 +183,7 @@ describe("people-search agent runs", () => {
       requireRoleForPeopleSearch(db as never, actor, server, tool, args);
     const people = { query: "Senior SRE Austin" };
     await expect(check(inChat("role-abc"), "agent_run", people)).rejects.toThrow(
-      /recruiting_role create/,
+      /Not searched/,
     );
     // A saved role, a company search, reading a running agent run, or another chat go ahead.
     await expect(check(inChat("role-abc", "role-1"), "agent_run", people)).resolves.toBeUndefined();

@@ -509,10 +509,12 @@ describe("unattendedMemoryWrite", () => {
     toolName: string,
     readExternalText: boolean,
     preference = false,
+    args: Record<string, unknown> = {},
   ) =>
     unattendedMemoryWrite({
       trigger,
       toolName,
+      args,
       preference,
       readExternalText: () => readExternalText,
     });
@@ -540,6 +542,10 @@ describe("unattendedMemoryWrite", () => {
         "skill_delete",
       ])
         expect(await refusal(trigger, name, true)).toEqual(held);
+      // A written SKILL.md is saved as a skill, so it is the same durable write.
+      expect(
+        await refusal(trigger, "write_file", true, false, { path: "skills/reply/SKILL.md" }),
+      ).toEqual(held);
       expect(await refusal(trigger, "recruiting_feedback", true, true)).toEqual(held);
       expect(await refusal(trigger, "remember", false)).toBeUndefined();
     },

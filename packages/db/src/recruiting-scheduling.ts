@@ -737,6 +737,15 @@ export async function createRecruitingSchedulingPlan(
   raw: RecruitingSchedulingPlanInput,
 ) {
   const input = RecruitingSchedulingPlanInputSchema.parse(raw);
+  // Gate 11-28, schedule-interview: the hiring manager was unknown and the card invited the
+  // candidate as their own interviewer.
+  const same = [input.interviewer.email, ...(input.requests?.guests ?? [])].find(
+    (address) => address.toLowerCase() === input.candidate.email.toLowerCase(),
+  );
+  if (same)
+    throw new IsolationError(
+      `${same} is the candidate's own address, given again as the interviewer or a guest; nothing was prepared`,
+    );
   const workspace = await scope(prisma, actor, input.threadId);
   return prisma.$transaction(async (tx) => {
     const read = await verify(tx, actor, input, workspace);

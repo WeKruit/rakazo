@@ -203,20 +203,8 @@ describe("jsonSchemaParameters", () => {
 
   it("explains operation-specific role inputs without inventing source identifiers", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "recruiting_role")!;
-    for (const field of [
-      "title",
-      "sourceRefs:[]",
-      "criteria",
-      "preferences:[]",
-      "definitionQuestions:[]",
-      "intent",
-    ])
-      expect(tool.description).toContain(field);
-    expect(tool.description).toContain(
-      "the runtime adds the verified human instruction only as role authorization",
-    );
+    for (const field of ["title", "criteria", "intent"]) expect(tool.description).toContain(field);
     expect(tool.description).not.toContain("expectedRevision:0");
-    expect(tool.description).toContain("For JD URLs, call web_fetch before creating the role");
     expect(tool.description).toContain("sourceMaterial");
     expect(tool.description).toContain("not complete JD coverage");
     for (const guidance of [
@@ -233,7 +221,9 @@ describe("jsonSchemaParameters", () => {
       "For the current human JD URL, description or attachment request, send sourceRefs:[]",
     );
     const incomplete = {
-      operation: "create",
+      operation: "revise",
+      roleId: "role",
+      expectedRevision: 2,
       title: "Synthetic engineer",
       sourceRefs: [],
       criteria: [],
@@ -241,7 +231,7 @@ describe("jsonSchemaParameters", () => {
     };
     const parsed = RecruitingRoleToolInputSchema.safeParse(incomplete);
     expect(parsed.success).toBe(false);
-    if (parsed.success) throw new Error("Incomplete role creation must not validate");
+    if (parsed.success) throw new Error("An incomplete role definition must not validate");
     expect(parsed.error.issues.map((issue) => issue.path.join("."))).toEqual([
       "preferences",
       "intent",
@@ -259,15 +249,11 @@ describe("jsonSchemaParameters", () => {
     expect(
       RecruitingRoleToolInputSchema.safeParse({ ...complete, expectedRevision: 0 }).success,
     ).toBe(false);
-    const revise = { ...complete, operation: "revise", roleId: "role", expectedRevision: 2 };
-    expect(parseConnectorToolArgs(tool.inputSchema, revise)).toEqual(revise);
-    expect(() =>
-      parseConnectorToolArgs(tool.inputSchema, {
-        ...complete,
-        operation: "revise",
-        roleId: "role",
-      }),
-    ).toThrow();
+    const { expectedRevision: _revision, ...unversioned } = complete;
+    expect(() => parseConnectorToolArgs(tool.inputSchema, unversioned)).toThrow();
+    expect(
+      RecruitingRoleToolInputSchema.safeParse({ ...unversioned, operation: "create" }).success,
+    ).toBe(false);
     const source = {
       id: "jd-material",
       kind: "original_material",
@@ -387,7 +373,9 @@ describe("jsonSchemaParameters", () => {
     const parameters = parametersFor(tool);
     const wire = JSON.parse(JSON.stringify(parameters));
     const input: ToolCall["arguments"] = {
-      operation: "create",
+      operation: "revise",
+      roleId: "role",
+      expectedRevision: 1,
       title: "Synthetic engineer",
       sourceRefs: [],
       criteria: [

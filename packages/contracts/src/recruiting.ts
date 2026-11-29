@@ -922,12 +922,9 @@ const RoleToolDefinition = {
 };
 
 export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
+  // No create: a role is saved when its conversation opens (delegate_work new_role), and its own
+  // conversation's agent changes it from then on.
   z.strictObject({ operation: z.literal("read") }),
-  z.strictObject({
-    operation: z.literal("create"),
-    title: Text,
-    ...RoleToolDefinition,
-  }),
   z.strictObject({
     operation: z.literal("revise"),
     roleId: RecruitingId,

@@ -56,9 +56,12 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
 const ROLE_STATUS_NOTE =
   "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down, and fitNotShownYet); status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
-/** Role sequences are all this read covers; a one-off email's reply lives only in the mailbox. */
+/**
+ * Role sequences are all this read covers; a reply to an older one-off email (sent before every
+ * email belonged to a role) lives only in the mailbox.
+ */
 export const ONE_OFF_REPLIES_NOTE =
-  "Covers replies to role email sequences only. For a reply to an email sent outside a role (a one-off email), read the mailbox with search_contact_emails on that person's address before saying there is no reply.";
+  "Covers replies to role email sequences only. A reply to any other email is in the mailbox: search_contact_emails on that person's address finds it.";
 
 /**
  * An account with no open role: the roles it closed, so an empty list is known to be the whole
@@ -556,7 +559,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "round") {
       if (!roleId && !input.roleId) {
         succeeded = true;
-        return { status: "no_current_role" as const };
+        return noCurrentRole();
       }
       const { roleId: roundRoleId, round } = await readRecruitingCalibrationRound(
         deps.prisma,

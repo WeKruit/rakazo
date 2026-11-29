@@ -631,7 +631,6 @@ describe("recruiting contracts", () => {
       intent,
     };
     for (const input of [
-      value,
       { ...value, operation: "revise", roleId: role.id, expectedRevision: 1 },
       { operation: "read" },
       { operation: "bind", roleId: role.id, intent },
@@ -654,6 +653,8 @@ describe("recruiting contracts", () => {
       ).toBe(false);
     }
     for (const input of [
+      // No create: a role is saved when its conversation opens.
+      value,
       { ...value, expectedRevision: 0 },
       { ...value, expectedRevision: 1 },
       { ...value, operation: "revise" },
@@ -899,15 +900,6 @@ describe("recruiting contracts", () => {
       {
         schema: contracts.ReviseRecruitingRoleInput,
         value: { ...value, roleId: role.id, title: role.title, expectedRevision: 1 },
-      },
-      {
-        schema: contracts.RecruitingRoleToolInputSchema,
-        value: {
-          ...value,
-          operation: "create",
-          title: role.title,
-          intent: { basis: "direct", quote: "Create this role" },
-        },
       },
       {
         schema: contracts.RecruitingRoleToolInputSchema,

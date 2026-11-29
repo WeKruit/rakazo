@@ -106,7 +106,7 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   }),
   interviewer: Participant,
   start: z.iso
-    .datetime()
+    .datetime({ offset: true })
     .describe(
       "Start of a slot your calendar read returned (get_availability or suggest_time), inside the times the candidate offered.",
     ),
@@ -123,7 +123,8 @@ export type RecruitingSchedulingPrepareInput = z.infer<
 >;
 /** This wrapper selects an existing plan; only native action approval grants dispatch. */
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
-  z.strictObject({ operation: z.literal("read"), planId: Id }),
+  // Without planId: this conversation's plans and the free times its calendar reads returned.
+  z.strictObject({ operation: z.literal("read"), planId: Id.optional() }),
   RecruitingSchedulingPrepareInputSchema.extend({ operation: z.literal("prepare") }),
   z.strictObject({
     operation: z.literal("book"),

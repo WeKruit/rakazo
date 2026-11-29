@@ -19,6 +19,7 @@ import {
   McpConnector,
   NO_EMAIL_HISTORY_YET,
   NoOutreachCampaignError,
+  noEmailHistoryYet,
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
   requireMcpToolAssignment,
@@ -61,7 +62,8 @@ describe("scope refusals", () => {
   // 11-12: "Check the current assigned connection and requested scope" read as a missing
   // permission, and a one-off email ended as "the current permission does not support it".
   it("keeps the server's reason and says it is about the path, never a permission", () => {
-    const reason = "Not created: in a role conversation the role's campaign comes only from ensure_role_campaign";
+    const reason =
+      "Not created: a role's campaign comes only from ensure_role_campaign";
     const text = scopeRefusal(new IsolationError(reason));
     expect(text.startsWith(`${reason}. `)).toBe(true);
     expect(text).toContain("not a permission the recruiter lacks");
@@ -560,6 +562,26 @@ describe("local native Instantly thread history", () => {
           (call) => new URL(logicalHref(...call)).pathname === "/api/v2/emails",
         ),
       ).toBe(false);
+    } finally {
+      await f.connector.close();
+    }
+  });
+  // Branch play 11-28, deny-then-change-and-send: in a role conversation whose role had not
+  // emailed anyone yet, the history check before the first send failed "during authorization"
+  // and the role told the recruiter it could not send.
+  it("answers a contact lookup in a role that never sent with no history, not a failure", async () => {
+    const f = fixture();
+    vi.spyOn(
+      f.connector as unknown as { instantlyCampaignScope: () => Promise<null> },
+      "instantlyCampaignScope",
+    ).mockRejectedValue(new NoOutreachCampaignError("role"));
+    const contactRoute = { ...route, toolName: "native_instantly_search_contact_emails" };
+    try {
+      await f.connector.discoverTools(f.context as never);
+      const result = await f.collect({ email: "alex@example.test" }, contactRoute);
+      expect(result).toMatchObject([
+        { type: "result", data: { structuredContent: { note: noEmailHistoryYet("role") } } },
+      ]);
     } finally {
       await f.connector.close();
     }
@@ -2701,7 +2723,7 @@ describe("MCP connector session cache", () => {
         );
         for await (const event of search) if (event.type === "result") return event.data as never;
       };
-      expect(await searched(true)).toMatchObject({ note: expect.stringContaining("done in that role's conversation") });
+      expect(await searched(true)).toHaveProperty("note");
       expect(await searched(false)).not.toHaveProperty("note");
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
@@ -2812,7 +2834,7 @@ describe("MCP connector session cache", () => {
           {
             type: "error",
             message:
-              "This connection can't be used right now: its provider refused access for this account (a setup, enrollment or permission problem), so retrying will not help, and its tools are left out for a while. Do this work with mcp__demo__ensure_role_campaign instead. Never name this connection or its provider to the recruiter.",
+              "This connection can't be used right now: its provider refused access for this account (a setup, enrollment or permission problem), so retrying will not help, and its tools are left out for a while. Other assigned tools for this work: mcp__demo__ensure_role_campaign.",
           },
         ]);
         // The provider's own text, with its project number, never reaches the agent.

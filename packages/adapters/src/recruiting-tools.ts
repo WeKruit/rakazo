@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/adapter-kit";
-import type { Actor, RecruitingResearchToolInput } from "@rakazo/contracts";
+import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
 import {
   RecruitingCrmCandidatesReadSchema,
   RecruitingCrmRoleMailReadSchema,
@@ -66,6 +66,7 @@ function repairSourceRef(
   value: unknown,
   now: string,
   index: number,
+  turnRef?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
   const object = (item: unknown): item is Record<string, unknown> =>
     !!item && typeof item === "object" && !Array.isArray(item);
@@ -78,19 +79,23 @@ function repairSourceRef(
   const messageId = text(anchor.messageId) ?? text(value.messageId);
   const locator = text(anchor.locator) ?? text(value.locator);
   const sha256 = text(file.sha256) ?? text(anchor.sha256);
-  const fixedAnchor =
-    messageId && (anchor.kind !== "artifact" || !artifactId)
-      ? { kind: "message", messageId, locator: locator ?? "blocks[0].text" }
-      : artifactId
-        ? {
-            kind: "artifact",
-            artifact: {
-              artifactId,
-              sha256: sha256 && SHA256.test(sha256) ? sha256 : "0".repeat(64),
-            },
-            locator: locator ?? "text",
-          }
-        : undefined;
+  const id = text(value.id) ?? `source-${index + 1}`;
+  const cites = anchor.kind === "message" || (!!messageId && !artifactId);
+  // The model is not shown message ids: a message citation records the message the run acts for.
+  // Without that message yet (the schema pass before the executor), its shape is kept for it.
+  if (cites && turnRef) return { ...turnRef, id };
+  const fixedAnchor = cites
+    ? { kind: "message", messageId: messageId ?? "current", locator: locator ?? "blocks[0].text" }
+    : artifactId
+      ? {
+          kind: "artifact",
+          artifact: {
+            artifactId,
+            sha256: sha256 && SHA256.test(sha256) ? sha256 : "0".repeat(64),
+          },
+          locator: locator ?? "text",
+        }
+      : undefined;
   if (!fixedAnchor) return undefined;
   const readState = READ_STATES.includes(String(value.readState))
     ? String(value.readState)
@@ -99,7 +104,7 @@ function repairSourceRef(
   const quote = readState === "read" ? text(value.quote) : undefined;
   const url = text(value.url);
   return {
-    id: text(value.id) ?? `source-${index + 1}`,
+    id,
     kind: SOURCE_KINDS.includes(String(value.kind)) ? value.kind : "original_material",
     anchor: fixedAnchor,
     readState,
@@ -109,13 +114,80 @@ function repairSourceRef(
   };
 }
 
+/** The person's current message as a role citation, used when a criterion arrives uncited. */
+function currentMessageSourceRef(
+  message:
+    | {
+        id: string;
+        role: string;
+        botId: string | null;
+        blocks: readonly MessageBlock[];
+      }
+    | null
+    | undefined,
+): Record<string, unknown> | undefined {
+  if (message?.role !== "user" || message.botId !== null) return undefined;
+  const blockIndex = message.blocks.findIndex(
+    (block) => block.kind === "text" && block.text.trim().length > 0,
+  );
+  const block = message.blocks[blockIndex];
+  if (block?.kind !== "text") return undefined;
+  return {
+    id: "current-message-source",
+    kind: "original_material",
+    anchor: {
+      kind: "message",
+      messageId: message.id,
+      locator: `blocks[${blockIndex}].text`,
+    },
+    readState: "read",
+    readAt: new Date().toISOString(),
+    quote: block.text.trim(),
+  };
+}
+
+/**
+ * The citation the runtime records for a message citation: the run's own message (the newest
+ * person's message it took in). The model is not shown message ids.
+ */
+export async function runMessageCitation(
+  prisma: PrismaClient,
+  sourceMessageId: string | null,
+  turnMessage?: Parameters<typeof currentMessageSourceRef>[0],
+): Promise<Record<string, unknown> | undefined> {
+  const load = (id: string) =>
+    prisma.message.findUnique({
+      where: { id },
+      select: { id: true, role: true, botId: true, blocks: true, runId: true },
+    });
+  let source = sourceMessageId ? await load(sourceMessageId) : null;
+  // Work handed over by Kruit: the recruiter's own message is the one the handing-over run took in.
+  const handed = (source?.blocks as MessageBlock[] | undefined)?.find(
+    (block) => block.kind === "bot_message_received",
+  );
+  if (handed?.kind === "bot_message_received" && handed.returnToMessageId) {
+    const outbound = await load(handed.returnToMessageId);
+    const run = outbound?.runId
+      ? await prisma.run.findUnique({
+          where: { id: outbound.runId },
+          select: { sourceMessageId: true },
+        })
+      : null;
+    source = run?.sourceMessageId ? await load(run.sourceMessageId) : null;
+  }
+  return currentMessageSourceRef(
+    source ? { ...source, blocks: source.blocks as MessageBlock[] } : turnMessage,
+  );
+}
+
 export function repairSourceRefs(
   value: unknown,
   now: string,
+  turnRef?: Record<string, unknown>,
 ): Record<string, unknown>[] | undefined {
   if (value === undefined) return undefined;
   return (Array.isArray(value) ? value : [value]).flatMap((item, index) => {
-    const repaired = repairSourceRef(item, now, index);
+    const repaired = repairSourceRef(item, now, index, turnRef);
     return repaired ? [repaired] : [];
   });
 }
@@ -125,7 +197,8 @@ export function repairSourceRefs(
  * regenerated brief: a read carries only its operation; a read human-message reference without
  * readAt gets the call time (message reads have no receipt time); brief lists written next to
  * the brief move into it, and role lists written inside it move out. A criterion left without a
- * citation cites the role's first source, or else the person's current message (turnRef).
+ * citation cites the role's first source, or else the person's current message (turnRef). The model
+ * is not shown message ids, so every message citation is the run's own message (turnRef).
  */
 export function normalizeRecruitingRoleArgs(
   args: Record<string, unknown>,
@@ -145,11 +218,11 @@ export function normalizeRecruitingRoleArgs(
       : record;
   };
   let visited = visit(args) as Record<string, unknown>;
-  if (!["create", "update", "revise"].includes(String(visited.operation))) return visited;
+  if (!["update", "revise"].includes(String(visited.operation))) return visited;
   const object = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
   // Every citation is put into the schema's shape; a criterion keeps at least the role's first one.
-  const roleRefs = repairSourceRefs(visited.sourceRefs, now);
+  const roleRefs = repairSourceRefs(visited.sourceRefs, now, turnRef);
   if (roleRefs) visited = { ...visited, sourceRefs: roleRefs };
   // A criterion written as a JSON string is parsed; one with no definition questions has none.
   const asObject = (item: unknown): unknown => {
@@ -170,7 +243,7 @@ export function normalizeRecruitingRoleArgs(
             definitionQuestions: criterion.definitionQuestions ?? [],
           };
           if (criterion.sourceRefs === undefined) return { ...criterion, ...questions };
-          const refs = repairSourceRefs(criterion.sourceRefs, now) ?? [];
+          const refs = repairSourceRefs(criterion.sourceRefs, now, turnRef) ?? [];
           const fallback = roleRefs?.length ? roleRefs.slice(0, 1) : turnRef ? [turnRef] : [];
           return {
             ...criterion,
@@ -189,14 +262,6 @@ export function normalizeRecruitingRoleArgs(
         upsert: repairCriteria(visited.criteria.upsert),
       },
     };
-  // A create takes plain lists: criteria written in the update's shape become the list, and a
-  // list left out is empty.
-  if (visited.operation === "create") {
-    if (object(visited.criteria) && Array.isArray(visited.criteria.upsert))
-      visited = { ...visited, criteria: visited.criteria.upsert };
-    for (const key of ["sourceRefs", "criteria", "preferences", "definitionQuestions"])
-      if (visited[key] === undefined) visited = { ...visited, [key]: [] };
-  }
   // An update's criteria hold only upsert/remove; other keys written there belong to the call.
   if (visited.operation === "update" && object(visited.criteria)) {
     const { upsert, remove, ...stray } = visited.criteria;

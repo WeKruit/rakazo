@@ -48,8 +48,25 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         "Data Engineer",
         "Java",
       ]);
+      // Branch play 11-28 (candidate-long-conversation 8→1): a role opened without its record
+      // failed every send after one failed save. Each conversation opens with its role linked.
+      for (const role of opened) {
+        const thread = await p.thread.findUniqueOrThrow({ where: { id: role.group!.thread!.id } });
+        const saved = await p.recruitingRole.findUniqueOrThrow({
+          where: { id: thread.activeRecruitingRoleId! },
+          include: { revisions: true },
+        });
+        expect(saved).toMatchObject({ title: role.group?.name, sourceThreadId: thread.id });
+        expect(saved.revisions[0]?.sourceRefs).toMatchObject([
+          { kind: "original_material", anchor: { kind: "message" } },
+        ]);
+        expect(saved.revisions[0]?.criteria).toEqual([]);
+      }
       // Asking again for one of them finds the same role.
-      expect((await open("Java")).group?.id).toBe(opened[0]?.group?.id);
+      const repeat = await open("Java");
+      expect(repeat.group?.id).toBe(opened[0]?.group?.id);
+      expect(repeat.roleId).toBe(opened[0]?.roleId);
+      expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
       // Staging 11-26: a second message arrived while the role was opening, and a call that
       // came after it opened the same title again with only the new words.
       await p.$transaction((tx) =>
@@ -63,6 +80,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(again.group).toBeUndefined();
       expect(again.openHere?.groupId).toBe(opened[0]?.group?.id);
     } finally {
+      await p.recruitingRole.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.chatGroup.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.thread.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.bot.deleteMany({ where: { spaceId: id } }).catch(() => undefined);

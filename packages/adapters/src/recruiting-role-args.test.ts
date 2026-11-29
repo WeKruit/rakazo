@@ -1,9 +1,6 @@
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
-import {
-  normalizeRecruitingRoleArgs,
-  repairedRoleSave,
-} from "./recruiting-tools.js";
+import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
 
 const now = "2026-10-25T20:00:00.000Z";
 const messageRef = (readAt: string | null) => ({
@@ -17,22 +14,9 @@ const messageRef = (readAt: string | null) => ({
 
 describe("normalizeRecruitingRoleArgs", () => {
   it("drops extra keys from a read", () => {
-    expect(
-      normalizeRecruitingRoleArgs({ operation: "read", roleId: "r1" }, now),
-    ).toEqual({
+    expect(normalizeRecruitingRoleArgs({ operation: "read", roleId: "r1" }, now)).toEqual({
       operation: "read",
     });
-  });
-
-  // Branch play 11-26: a create written with the update's criteria shape, or without the empty
-  // lists, was refused and cost the role's first reply a second model step.
-  it("puts a create's lists into the create shape", () => {
-    expect(
-      normalizeRecruitingRoleArgs(
-        { operation: "create", title: "Data Engineer", criteria: { upsert: [], remove: [] } },
-        now,
-      ),
-    ).toMatchObject({ criteria: [], sourceRefs: [], preferences: [], definitionQuestions: [] });
   });
 
   it("fills a missing read time on references", () => {
@@ -49,9 +33,7 @@ describe("normalizeRecruitingRoleArgs", () => {
         operation: "update",
         sourceRefs: [messageRef(null), artifactRef],
         criteria: {
-          upsert: [
-            { id: "c1", sourceRefs: [messageRef("2026-10-25T19:00:00.000Z")] },
-          ],
+          upsert: [{ id: "c1", sourceRefs: [messageRef("2026-10-25T19:00:00.000Z")] }],
         },
       },
       now,
@@ -125,10 +107,7 @@ describe("normalizeRecruitingRoleArgs", () => {
       brief: { fields: [] },
     });
     expect(
-      normalizeRecruitingRoleArgs(
-        { operation: "update", criteria: { expectedRevision: 1 } },
-        now,
-      ),
+      normalizeRecruitingRoleArgs({ operation: "update", criteria: { expectedRevision: 1 } }, now),
     ).toEqual({ operation: "update", expectedRevision: 1 });
   });
 
@@ -151,11 +130,7 @@ describe("normalizeRecruitingRoleArgs", () => {
         roleId: "r1",
         expectedRevision: 6,
         criteria: {
-          upsert: [
-            criterion,
-            JSON.stringify({ ...criterion, id: "plc" }),
-            "plain",
-          ],
+          upsert: [criterion, JSON.stringify({ ...criterion, id: "plc" }), "plain"],
         },
       },
       now,
@@ -169,18 +144,8 @@ describe("normalizeRecruitingRoleArgs", () => {
 
   it("leaves a brief's omitted lists to the schema defaults and operations without a brief alone", () => {
     expect(
-      normalizeRecruitingRoleArgs(
-        { operation: "create", brief: { fields: [] } },
-        now,
-      ),
-    ).toEqual({
-      operation: "create",
-      brief: { fields: [] },
-      sourceRefs: [],
-      criteria: [],
-      preferences: [],
-      definitionQuestions: [],
-    });
+      normalizeRecruitingRoleArgs({ operation: "revise", brief: { fields: [] } }, now),
+    ).toEqual({ operation: "revise", brief: { fields: [] } });
     const archive = { operation: "archive", roleId: "r1", expectedRevision: 2 };
     expect(normalizeRecruitingRoleArgs(archive, now)).toEqual(archive);
   });
@@ -192,7 +157,7 @@ describe("source reference repair", () => {
   it("puts a malformed file citation into the schema's shape", () => {
     const result = normalizeRecruitingRoleArgs(
       {
-        operation: "create",
+        operation: "revise",
         title: "TikTok Live Commerce Operations Specialist",
         sourceRefs: [
           {
@@ -227,9 +192,7 @@ describe("source reference repair", () => {
     };
     expect(result.sourceRefs).toEqual([jd]);
     // A criterion whose only citation names nothing keeps the role's first one.
-    expect(result.criteria).toEqual([
-      { id: "c1", sourceRefs: [jd], definitionQuestions: [] },
-    ]);
+    expect(result.criteria).toEqual([{ id: "c1", sourceRefs: [jd], definitionQuestions: [] }]);
   });
 
   it("cites the current message when a pasted JD's criteria come uncited (2026-11-07 staging)", () => {
@@ -244,7 +207,7 @@ describe("source reference repair", () => {
     const criterion = { id: "c1", priority: "hard", sourceRefs: [] };
     const created = normalizeRecruitingRoleArgs(
       {
-        operation: "create",
+        operation: "revise",
         title: "Supervisor",
         sourceRefs: [],
         criteria: [criterion],
@@ -258,10 +221,44 @@ describe("source reference repair", () => {
     expect(created.sourceRefs).toEqual([]);
   });
 
+  it("cites the run's own message for every message citation (2026-11-28 branch play)", () => {
+    // The session runtime never shows the model message ids, so it wrote "unknown" and the save
+    // was refused; the runtime records the message the call acts for instead.
+    const turnRef = {
+      id: "current-message-source",
+      kind: "original_material",
+      anchor: { kind: "message", messageId: "m1", locator: "blocks[0].text" },
+      readState: "read",
+      readAt: now,
+      quote: "Senior Data Engineer, Seattle",
+    };
+    const cited = {
+      id: "request_msg",
+      kind: "original_material",
+      anchor: { kind: "message", messageId: "unknown", locator: "blocks[0].text" },
+      readState: "read",
+      readAt: now,
+    };
+    const args = {
+      operation: "revise",
+      title: "Senior Data Engineer",
+      sourceRefs: [cited, { id: "bare", anchor: { kind: "message" } }],
+      criteria: [{ id: "c1", sourceRefs: [cited] }],
+    };
+    const created = normalizeRecruitingRoleArgs(args, now, turnRef);
+    expect(created.sourceRefs).toEqual([
+      { ...turnRef, id: "request_msg" },
+      { ...turnRef, id: "bare" },
+    ]);
+    expect(created.criteria).toEqual([
+      { id: "c1", sourceRefs: [{ ...turnRef, id: "request_msg" }], definitionQuestions: [] },
+    ]);
+  });
+
   it("keeps a message citation and drops a quote on unread material", () => {
     const result = normalizeRecruitingRoleArgs(
       {
-        operation: "create",
+        operation: "revise",
         sourceRefs: [
           {
             anchor: { messageId: "m1" },
@@ -287,7 +284,7 @@ describe("source reference repair", () => {
 
 describe("repairedRoleSave", () => {
   const args = {
-    operation: "create",
+    operation: "revise",
     title: "Role",
     intent: { basis: "direct", quote: "find people" },
     sourceRefs: [{ ...messageRef(now) }],
@@ -304,17 +301,10 @@ describe("repairedRoleSave", () => {
   });
 
   it("does not repeat a conflict, a read or a save it would not change", () => {
+    expect(repairedRoleSave(args, new Error("Recruiting revision changed"))).toBeUndefined();
+    expect(repairedRoleSave({ operation: "read" }, new IsolationError())).toBeUndefined();
     expect(
-      repairedRoleSave(args, new Error("Recruiting revision changed")),
-    ).toBeUndefined();
-    expect(
-      repairedRoleSave({ operation: "read" }, new IsolationError()),
-    ).toBeUndefined();
-    expect(
-      repairedRoleSave(
-        { ...args, sourceRefs: [], criteria: [] },
-        new IsolationError(),
-      ),
+      repairedRoleSave({ ...args, sourceRefs: [], criteria: [] }, new IsolationError()),
     ).toBeUndefined();
   });
 });

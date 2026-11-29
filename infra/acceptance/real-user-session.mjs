@@ -263,10 +263,11 @@ export async function messagesOf(rpc, groupId) {
   if (state?.connected.has(groupId)) state.cache.set(groupId, { version, messages });
   return messages;
 }
+// The chat list's flag, as the sidebar shows it: a thread's activeRuns leave out runs another agent
+// started, so a role's search given by Kruit read as idle and a play ended mid-search (branch
+// play 11-29, long-search-finishes: "said nothing in 8 minutes" 60 s in, then Stop ended it).
 export const working = async (rpc, groupId) =>
-  ((await rpc("threads/get", { groupId }))?.activeRuns ?? []).some(
-    (run) => run.status !== "waiting_input",
-  );
+  (await groupsOf(rpc)).some((group) => group.id === groupId && group.working === true);
 
 /** Every watched chat, until all are idle and quiet, or a card is open when wanted. */
 export async function settle(

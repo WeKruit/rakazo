@@ -130,7 +130,7 @@ const PauseCampaignInput = z
       "The campaign to pause; with email, the campaign that emailed that person, when known.",
     ),
     email: Email.optional().describe(
-      "Stop only this person, in every campaign of this account that holds them.",
+      "Stop only this person for good: takes them out of every campaign of this account that holds them and records that they are not contacted again. A reply already ends their follow-ups.",
     ),
     allow_again: z
       .boolean()
@@ -178,7 +178,7 @@ const EnsureRoleCampaignInput = z.strictObject({
     "Change when emails may go out; a sending campaign keeps sending in the new hours.",
   ),
   recipients: Recipients.describe(
-    "Save steps (one step: the first email written for them, or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
+    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
@@ -283,7 +283,7 @@ export const nativeInstantlyWrites = [
     "create_campaign",
     CreateCampaignInput,
     false,
-    "Creates a draft (not sending) campaign from one of your connected mailboxes with stop-on-reply on, outside any role; its steps are the emails. add_leads adds people to it and activate_campaign shows the one card that sends to them.",
+    "Creates a draft (not sending) campaign from one of your connected mailboxes with stop-on-reply on; its steps are the emails. add_leads adds people to it and activate_campaign shows the one card that sends to them.",
   ),
   tool(
     "add_leads",
@@ -319,13 +319,13 @@ export const nativeInstantlyWrites = [
     "activate_campaign",
     ActivateCampaignInput,
     false,
-    "Sends the campaign's first email by activating it (also resumes a paused one); the campaign needs its email saved first (ensure_role_campaign steps). This is the only way to send a campaign email; it shows the native confirmation card — call it and let the human confirm, do not refuse or ask for a thread. When the recruiter names who gets it, pass exactly those people as recipients: the card lists only them and nobody else in the campaign is emailed. Without recipients it sends to everyone in the campaign, and the card lists them all. To add people to a campaign that is already sending, stage them with add_shortlist_leads and pass them as recipients: only they are emailed. When people are queued (for later sending hours, or behind the gap between emails) and the recruiter wants them sent now, pass send_now: its card lists who is queued, and on confirm they go out as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute. Never tell the recruiter a queue cannot be sped up; offer send_now. When the recruiter cancels this card, their next words are about the email it showed: a new 标题 or title is its subject line, not the role name (save it with ensure_role_campaign, then call this again for a new card) unless they name the role.",
+    "Sends the campaign's first email by activating it (also resumes a paused one); the campaign needs its email saved first (ensure_role_campaign steps). This is the only way to send a campaign email; it shows the native confirmation card. When the recruiter names who gets it, pass exactly those people as recipients: the card lists only them and nobody else in the campaign is emailed. Without recipients it sends to everyone in the campaign, and the card lists them all. To add people to a campaign that is already sending, stage them with add_shortlist_leads and pass them as recipients: only they are emailed. When people are queued (for later sending hours, or behind the gap between emails) and the recruiter wants them sent now, pass send_now: its card lists who is queued, and on confirm they go out as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute.",
   ),
   tool(
     "pause_campaign",
     PauseCampaignInput,
     false,
-    "Pauses a campaign; stops further sends. Only when the recruiter asks to stop or hold sending: a send they confirmed is their decision, so never pause it on your own, for example to change when it goes out; tell them when it goes out instead and offer send_now. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going. Use it when the recruiter says not to contact someone again, or when a person who replied would otherwise keep getting follow-ups; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop only when the recruiter says to contact them again.",
+    "Pauses a campaign; stops further sends. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going. Use it when the recruiter says not to contact someone again, or when a person who replied would otherwise keep getting follow-ups; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop only when the recruiter says to contact them again.",
   ),
   tool(
     "get_email",
@@ -337,7 +337,7 @@ export const nativeInstantlyWrites = [
     "reply_to_email",
     ReplyToEmailInput,
     false,
-    "Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms — call it, never refuse or say there is no approval flow. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
+    "Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
   ),
   tool(
     "ensure_role_campaign",
@@ -353,6 +353,21 @@ export const nativeInstantlyWrites = [
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
+/**
+ * Writes the Sequence page runs by route that agents are not offered: an agent has one route per
+ * capability (ensure_role_campaign, add_shortlist_leads, activate_campaign), and a branch play
+ * that used these instead left the role with no record of whom it emailed.
+ */
+export const SERVICE_ONLY_INSTANTLY_WRITES = new Set(
+  [
+    "get_role_draft",
+    "clone_role_draft",
+    "create_role_draft",
+    "update_role_draft",
+    "create_campaign",
+    "add_leads",
+  ].map((name) => `native_instantly_${name}`),
+);
 export const isNativeInstantlyWrite = (toolName: string) => TOOL_NAMES.has(toolName);
 
 export type InstantlyRest = (
@@ -1782,8 +1797,8 @@ export async function requireReplySendingMailboxReady(
     throw new MailReplySendingError("sender_unavailable");
   const campaignId = original.campaign_id;
   const key = roleId ? bindingKey(serverId, roleId) : null;
-  // A one-off campaign made outside a role (create_campaign) is recorded under its own key with
-  // no role, so a reply to its email is proven by that record wherever the recruiter asks.
+  // Older records only: a one-off campaign made before every email belonged to a role was
+  // recorded under its own key with no role, so a reply to its email is still proven by it.
   const proofs = [
     ...(key && roleId
       ? [key, historyKey(serverId, roleId), `${key}:campaign:${campaignId}`].map((k) => ({
@@ -1868,10 +1883,6 @@ async function readBinding(prisma: PrismaClient, context: AdapterContext, key: s
   if (effect.spaceId !== context.spaceId) throw new IsolationError();
   return { effect, binding: effect.result as RoleBinding };
 }
-
-/** The recruiter reviews the emails in chat, never only as a saved sequence. */
-const SHOW_SAVED_STEPS =
-  "In your reply, show the recruiter every saved email as Subject: and its full body, written out for the first person (their name and company in place of the variables); the saved sequence keeps its variables.";
 
 async function ensureRoleCampaign(
   prisma: PrismaClient,
@@ -2002,7 +2013,6 @@ async function ensureRoleCampaign(
         ...(input.send_hours ? { sendHours: input.send_hours } : {}),
         ...(pausedForHours ? { resumed: "Still sending, now in the new hours" } : {}),
         hasEmail: writeSteps || shown !== null,
-        ...(writeSteps ? { next: SHOW_SAVED_STEPS } : {}),
         ...(input.steps && !writeSteps
           ? {
               currentEmail: shown,
@@ -2067,7 +2077,6 @@ async function ensureRoleCampaign(
     created: !adopt,
     adopted: Boolean(adopt),
     ...binding,
-    ...(!adopt && input.steps ? { next: SHOW_SAVED_STEPS } : {}),
   };
 }
 
@@ -2271,7 +2280,7 @@ async function saveOwnEmail(
   const [own, ...more] = input.steps ?? [];
   if (!own || more.length)
     throw new Error(
-      "With recipients, pass one step: the first email written for them, with its subject and full body; or one step per recipient, in the same order, for each one's own email.",
+      "With recipients, pass one step: one email each of them gets exactly as written (greeting with {{firstName}}), with its subject and full body; or one step per recipient, in the same order, for each one's own email.",
     );
   const { binding } = existing;
   const leads = await allLeads(rest, binding.campaignId);
@@ -3535,14 +3544,9 @@ export async function runInstantlyWrite(
   /** Set on the shared account: the campaigns and senders this connection owns. */
   owned?: OwnedInstantly,
 ): Promise<unknown> {
-  // On the shared account a role's campaign comes only from ensure_role_campaign; outside a role,
-  // create_campaign makes this account's own campaign for an email to someone the recruiter names.
-  const direct =
-    owned && toolName === "native_instantly_create_campaign"
-      ? !(await activeRoleId(prisma, context))
-      : false;
-  if (owned && toolName === "native_instantly_create_campaign" && !direct)
-    throw new Error("Not created: in a role conversation the role's campaign comes only from ensure_role_campaign");
+  // On the shared account a role's campaign comes only from ensure_role_campaign.
+  if (owned && toolName === "native_instantly_create_campaign")
+    throw new Error("Not created: a role's campaign comes only from ensure_role_campaign");
   // Mailboxes the owner assigned become this account's on its first mail call of any kind, so a
   // reply in a thread one of them already holds works as well as a new send.
   if (owned && toolName !== "native_instantly_ensure_sender") {
@@ -3554,8 +3558,7 @@ export async function runInstantlyWrite(
     owned &&
     !owned.mailboxes.size &&
     (toolName === "native_instantly_ensure_role_campaign" ||
-      toolName === "native_instantly_add_shortlist_leads" ||
-      direct)
+      toolName === "native_instantly_add_shortlist_leads")
   ) {
     const adopted = await adoptLegacySender(prisma, accountRest, context, serverId);
     if (adopted) owned = { ...owned, mailboxes: new Set([mailboxKey(adopted)]) };
@@ -3707,39 +3710,9 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_create_campaign": {
       const input = CreateCampaignInput.parse(args);
-      if (!direct) {
-        const campaign = await createCampaign(rest, input);
-        await bindCreatedCampaign(prisma, context, serverId, campaign, input.eaccount);
-        return campaign;
-      }
-      if (!context.runId) throw new IsolationError("A run is required to create a campaign");
-      // An email to someone the recruiter names goes out when they confirm it, not next weekday.
-      const campaign = await createCampaign(rest, {
-        ...input,
-        send_hours: input.send_hours ?? "any_time",
-      });
-      if (typeof campaign.id !== "string") throw new Error("Instantly returned no campaign id");
-      await prisma.externalEffect.create({
-        data: {
-          spaceId: context.spaceId,
-          runId: context.runId,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `instantly-direct-campaign:${serverId}:${campaign.id}`,
-          status: "completed",
-          request: { serverId, direct: true },
-          result: {
-            campaignId: campaign.id,
-            campaignName: String(campaign.name ?? input.name),
-            eaccount: input.eaccount,
-            leads: {},
-          },
-        },
-      });
-      if (input.steps) await requireSavedEmail(rest, campaign.id);
-      return {
-        ...campaign,
-        next: "Draft campaign with no leads; nothing was sent.",
-      };
+      const campaign = await createCampaign(rest, input);
+      await bindCreatedCampaign(prisma, context, serverId, campaign, input.eaccount);
+      return campaign;
     }
     case "native_instantly_add_leads": {
       const input = AddLeadsInput.parse(args);
