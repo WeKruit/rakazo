@@ -549,7 +549,7 @@ export async function saveRecruitingPeopleSearch(
           request: { path: ["operation"], equals: "save_search" },
         },
         orderBy: { createdAt: "asc" },
-        select: { createdAt: true, idempotencyKey: true, result: true },
+        select: { id: true, createdAt: true, idempotencyKey: true, result: true },
       });
   // A run that searches in waves saves each wave once: calls an earlier save already took are
   // skipped, and searches the server saved as they returned are reused instead of saved again.
@@ -566,10 +566,40 @@ export async function saveRecruitingPeopleSearch(
       .filter((save) => savedRows(save.result).length)
       .map((save) => save.idempotencyKey.slice(PEOPLE_SEARCH_AUTOSAVE_KEY.length).split(":")[0]),
   );
+  // Each reused person's row is rebuilt from their saved row; the save keeps who and in which
+  // order, and whether they were new to the role.
+  const savedPeople = new Map(
+    (autoSaved.length
+      ? await deps.prisma.recruitingCandidateOccurrence.findMany({
+          where: { pageId: { in: autoSaved.map((save) => save.id) } },
+          select: {
+            pageId: true,
+            rowIndex: true,
+            name: true,
+            title: true,
+            company: true,
+            location: true,
+            reason: true,
+            email: true,
+            shown: true,
+          },
+        })
+      : []
+    ).map(({ pageId, rowIndex, shown, ...row }) => [
+      `${pageId}:${rowIndex}`,
+      { ...row, ...(shown && typeof shown === "object" ? shown : {}) },
+    ]),
+  );
   const reused = new Map<string, SavedSearchRow>();
   for (const save of autoSaved)
     for (const row of savedRows(save.result))
-      if (!reused.has(row.candidateKey)) reused.set(row.candidateKey, row);
+      if (!reused.has(row.candidateKey))
+        reused.set(row.candidateKey, {
+          rowIndex: row.rowIndex,
+          candidateKey: row.candidateKey,
+          alreadyInPool: row.alreadyInPool,
+          ...savedPeople.get(`${save.id}:${String(row.rowIndex)}`),
+        });
   // Oldest call first, so the page keeps the order the searches returned people in.
   const calls = (await listRunToolResults(deps.prisma, trusted.actor, trusted.runId)).reverse();
   for (const call of calls) {
