@@ -506,10 +506,6 @@ msgstr ""
 msgid "All time"
 msgstr ""
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Allow writing"
-msgstr ""
-
 #: src/pages/Auth.tsx
 msgid "Already have an account?"
 msgstr "पहले से खाता है?"
@@ -704,29 +700,16 @@ msgstr ""
 msgid "Balanced"
 msgstr ""
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Base URL"
-msgstr "बेस URL"
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Bcc"
 msgstr ""
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Bearer token"
-msgstr "बियरर टोकन"
-
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Best match"
 msgstr ""
 
-#: src/lib/ticket-status.ts
-msgid "Blocked"
-msgstr ""
-
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/shell/ShellSidebar.tsx
 msgid "Board"
 msgstr ""
 
@@ -771,10 +754,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Bounced"
-msgstr ""
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Brain label"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -1055,10 +1034,6 @@ msgstr "पैनल बंद करें"
 msgid "Close preview"
 msgstr "प्रीव्यू बंद करें"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Cloud"
-msgstr "क्लाउड"
-
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1171,8 +1146,6 @@ msgid "Confirm the URL is reachable from this browser session, then test again."
 msgstr "पुष्टि करें कि यह URL इस ब्राउज़र सत्र से पहुँच योग्य है, फिर फिर से परीक्षण करें।"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Connect"
 msgstr "कनेक्ट करें"
 
@@ -1189,8 +1162,6 @@ msgid "Connected"
 msgstr "कनेक्टेड"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Connecting…"
 msgstr "कनेक्ट हो रहा है…"
 
@@ -1844,7 +1815,6 @@ msgid "Don’t have an account?"
 msgstr "खाता नहीं है?"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/lib/ticket-status.ts
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/TasksTab.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
@@ -2359,10 +2329,6 @@ msgstr "ट्रांसक्रिप्ट छिपाएँ"
 msgid "High"
 msgstr "उच्च"
 
-#: src/lib/ticket-priority.ts
-msgid "High"
-msgstr "उच्च"
-
 #: src/components/teach/SkillDraftCard.tsx
 msgid "How to check"
 msgstr "जांच कैसे करें"
@@ -2411,17 +2377,12 @@ msgstr ""
 msgid "in a minute"
 msgstr ""
 
-#: src/lib/ticket-status.ts
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "In progress"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 msgid "In reply to"
-msgstr ""
-
-#: src/lib/ticket-status.ts
-msgid "In review"
 msgstr ""
 
 #: src/pages/recruiting/InboxTab.tsx
@@ -2445,10 +2406,6 @@ msgstr "इनपुट"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Insert variable"
 msgstr ""
-
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Instance API key"
-msgstr "इंस्टेंस API कुंजी"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Integration options"
@@ -2666,10 +2623,6 @@ msgstr ""
 msgid "Loading…"
 msgstr "लोड हो रहा है…"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Local"
-msgstr "लोकल"
-
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -2709,10 +2662,6 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
-msgid "Low"
-msgstr "निम्न"
-
-#: src/lib/ticket-priority.ts
 msgid "Low"
 msgstr "निम्न"
 
@@ -2763,10 +2712,6 @@ msgstr "अधिकतम"
 #: src/pages/shell/useShellMessages.ts
 msgid "Max {ATTACHMENT_MAX_COUNT} files"
 msgstr "अधिकतम {ATTACHMENT_MAX_COUNT} फ़ाइलें"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "MCP endpoint"
-msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -3007,10 +2952,6 @@ msgstr ""
 msgid "No accounts"
 msgstr ""
 
-#: src/components/integrations/IntegrationSetup.tsx
-msgid "No apps found"
-msgstr ""
-
 #: src/components/BackgroundTasks.tsx
 msgid "No background tasks."
 msgstr ""
@@ -3235,10 +3176,6 @@ msgstr ""
 msgid "No usage yet"
 msgstr ""
 
-#: src/lib/ticket-priority.ts
-msgid "Normal"
-msgstr ""
-
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr ""
@@ -3444,10 +3381,6 @@ msgstr "या"
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "OR"
 msgstr ""
-
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Organization API key"
-msgstr "संगठन API कुंजी"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Original email"
@@ -3773,14 +3706,6 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Reasoning"
-msgstr ""
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Recall and write"
-msgstr ""
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Recall only"
 msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
@@ -4189,7 +4114,7 @@ msgstr ""
 msgid "Review {count} selected candidates for {0}?"
 msgstr ""
 
-#. placeholder {0}: hideVendorNames(record.name)
+#. placeholder {0}: record.name
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Review {name}'s saved status in sequence {0} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it."
 msgstr ""
@@ -4443,7 +4368,6 @@ msgstr ""
 msgid "Schools"
 msgstr ""
 
-#: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/bot-picker.tsx
 #: src/pages/shell/command-palette.tsx
@@ -4733,10 +4657,6 @@ msgstr ""
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Sequences"
-msgstr ""
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Serenity endpoint is required."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -5384,10 +5304,6 @@ msgstr ""
 msgid "To"
 msgstr ""
 
-#: src/lib/ticket-status.ts
-msgid "To do"
-msgstr ""
-
 #: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
@@ -5601,10 +5517,6 @@ msgstr "अपडेट हो रहा है…"
 msgid "Upload"
 msgstr "अपलोड"
 
-#: src/lib/ticket-priority.ts
-msgid "Urgent"
-msgstr ""
-
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Usage"
@@ -5770,10 +5682,6 @@ msgstr "कब उपयोग करें"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Won"
-msgstr ""
-
-#: src/lib/ticket-status.ts
-msgid "Won't do"
 msgstr ""
 
 #: src/pages/recruiting/KruitWorkMenu.tsx

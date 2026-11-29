@@ -65,16 +65,6 @@ msgstr ""
 msgid "{0} connection"
 msgstr "{0} कनेक्शन"
 
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} default"
-msgstr ""
-
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} handling"
-msgstr ""
-
 #. placeholder {0}: formatWorkClock(left)
 #: src/components/LiveWork.tsx
 msgid "{0} left"
@@ -91,11 +81,6 @@ msgstr ""
 msgid "{0} people"
 msgstr ""
 
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} rollup hours"
-msgstr ""
-
 #. placeholder {0}: candidate.discoveryCount
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "{0} saved discoveries"
@@ -110,15 +95,6 @@ msgstr ""
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "{0} statuses"
 msgstr ""
-
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} will still respond to direct mentions."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
-msgstr "{commandVariable} आरक्षित है और कमांड वेरिएबल के रूप में इस्तेमाल नहीं हो सकता। दूसरा नाम चुनें।"
 
 #: src/pages/ActivityList.tsx
 msgid "{days}d ago"
@@ -192,10 +168,6 @@ msgstr ""
 msgid "A subscription credential is stored securely."
 msgstr "एक सब्सक्रिप्शन क्रेडेंशियल सुरक्षित रूप से संग्रहीत है।"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Access token (optional)"
-msgstr "एक्सेस टोकन (वैकल्पिक)"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Account"
 msgstr "खाता"
@@ -255,7 +227,6 @@ msgstr ""
 msgid "Actor not recorded"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -284,40 +255,16 @@ msgstr ""
 msgid "Add a name and prompt."
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Add a server name."
-msgstr "सर्वर का नाम दर्ज करें।"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Add a stdio command."
-msgstr "एक stdio कमांड दर्ज करें।"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Add a trigger to run this routine."
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Add an HTTPS server URL."
-msgstr "एक HTTPS सर्वर URL दर्ज करें।"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Add another"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add connected model"
-msgstr "जुड़ा मॉडल जोड़ें"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add connected models to use them as backups."
-msgstr "बैकअप के रूप में उपयोग करने के लिए जुड़े मॉडल जोड़ें।"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Add contacts"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Add credential"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -352,10 +299,6 @@ msgstr "OpenAPI जोड़ें"
 msgid "Add remote MCP server"
 msgstr "रिमोट MCP सर्वर जोड़ें"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Add server"
-msgstr "सर्वर जोड़ें"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add Treg"
 msgstr "Treg जोड़ें"
@@ -368,7 +311,6 @@ msgstr ""
 msgid "Added"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Adding…"
 msgstr "जोड़ा जा रहा है…"
@@ -382,7 +324,6 @@ msgid "Address confirmed"
 msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -392,10 +333,6 @@ msgstr ""
 #: src/pages/shell/bot-panel.tsx
 msgid "Advanced"
 msgstr "उन्नत"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Advanced OAuth"
-msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Advanced..."
@@ -409,14 +346,6 @@ msgstr ""
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Agent assessment"
 msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Agent connections"
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Agents:"
-msgstr "एजेंट:"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "AI interpretation"
@@ -466,10 +395,6 @@ msgstr ""
 msgid "All time"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "All tools"
-msgstr ""
-
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allow"
 msgstr ""
@@ -507,14 +432,6 @@ msgstr "एक बार अनुमति दी गई"
 
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allowed site"
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Allowed tools"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Always act"
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -566,7 +483,6 @@ msgstr ""
 msgid "Applying your preferences"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Approve"
 msgstr "अनुमोदित करें"
@@ -594,10 +510,6 @@ msgstr ""
 #: src/pages/BotContextMenu.tsx
 msgid "Archive"
 msgstr "आर्काइव करें"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Arguments"
-msgstr "आर्ग्युमेंट"
 
 #: src/pages/Artifacts.tsx
 msgid "Artifacts"
@@ -694,10 +606,6 @@ msgstr ""
 msgid "Authorization code or callback URL"
 msgstr "ऑथराइज़ेशन कोड या कॉलबैक URL"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Authorization parameters"
-msgstr ""
-
 #: src/pages/shell/message-cards.tsx
 msgid "Authorization timed out. Please try again."
 msgstr "ऑथराइज़ेशन का समय समाप्त हो गया। कृपया पुनः प्रयास करें।"
@@ -709,14 +617,6 @@ msgstr "ऑथराइज़ करें"
 #: src/pages/shell/message-cards.tsx
 msgid "Authorize this server so agents can use its tools. A popup opens."
 msgstr "एजेंटों को इसके टूल का उपयोग करने देने के लिए इस सर्वर को ऑथराइज़ करें। एक पॉपअप खुलता है।"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders will appear after they post here."
-msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Available"
@@ -730,10 +630,6 @@ msgstr ""
 msgid "Available time"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Available to this bot's shell commands as {commandVariable}"
-msgstr "इस बॉट के शेल कमांड के लिए {commandVariable} के रूप में उपलब्ध"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Avatars"
 msgstr ""
@@ -743,7 +639,6 @@ msgstr ""
 msgid "Awaiting feedback"
 msgstr ""
 
-#: src/pages/Board.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -763,28 +658,7 @@ msgstr ""
 msgid "Back to overview"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models"
-msgstr "बैकअप मॉडल"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models order"
-msgstr "बैकअप मॉडल का क्रम"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models saved."
-msgstr "बैकअप मॉडल सहेजे गए।"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Basic auth"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Basic auth ({username})"
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Bearer token"
 msgstr "बियरर टोकन"
 
@@ -801,10 +675,6 @@ msgstr ""
 msgid "Block {0}"
 msgstr ""
 
-#: src/pages/Board.tsx
-msgid "Board"
-msgstr ""
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Booking"
 msgstr ""
@@ -812,10 +682,6 @@ msgstr ""
 #: src/pages/IntegrationSetup.tsx
 msgid "Bot"
 msgstr "बॉट"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Bot to link"
-msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Bot's model"
@@ -901,7 +767,6 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Cancel"
 msgstr "रद्द करें"
@@ -1020,24 +885,12 @@ msgstr ""
 msgid "Changing…"
 msgstr "बदला जा रहा है…"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Channels"
-msgstr ""
-
 #: src/pages/shell/message-cards.tsx
 msgid "Chart failed to render: {error}"
 msgstr "चार्ट रेंडर नहीं हो सका: {error}"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Chat"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Chat apps"
-msgstr ""
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Chat apps, group channels, and agent connections."
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -1080,10 +933,6 @@ msgstr ""
 msgid "Check the existing booking and confirmation records. Do not rebook or resend."
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Check the OAuth client settings."
-msgstr ""
-
 #: src/components/LiveWork.tsx
 msgid "Checking availability"
 msgstr ""
@@ -1114,10 +963,6 @@ msgstr ""
 
 #: src/pages/HostComputerPrompt.tsx
 msgid "Checking…"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Choose a bot…"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -1184,14 +1029,6 @@ msgstr ""
 msgid "Client feedback"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Client ID"
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Client secret"
-msgstr ""
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Clock change; see source times"
 msgstr ""
@@ -1221,7 +1058,6 @@ msgid "Cloning…"
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
@@ -1246,19 +1082,6 @@ msgstr "छवि प्रीव्यू बंद करें"
 #: src/pages/PluginsOverlay.tsx
 msgid "Close integrations"
 msgstr "इंटीग्रेशन बंद करें"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Close MCP servers"
-msgstr "MCP सर्वर बंद करें"
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/SettingsOverlay.tsx
-msgid "Close memory settings"
-msgstr "मेमोरी सेटिंग्स बंद करें"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Close messaging settings"
-msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
@@ -1302,18 +1125,9 @@ msgstr ""
 msgid "Coming soon"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Command"
-msgstr "कमांड"
-
 #: src/components/AskCard.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Command variable"
 msgstr "कमांड वेरिएबल"
-
-#: src/pages/Board.tsx
-msgid "Comment"
-msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Compact"
@@ -1379,10 +1193,6 @@ msgstr ""
 msgid "Configured by deployment"
 msgstr "डिप्लॉयमेंट द्वारा कॉन्फ़िगर"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Configured servers"
-msgstr "कॉन्फ़िगर किए गए सर्वर"
-
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr ""
@@ -1392,7 +1202,6 @@ msgid "Confirm and send"
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 msgid "Confirm delete"
 msgstr "डिलीट की पुष्टि करें"
 
@@ -1461,10 +1270,6 @@ msgstr "{name} कनेक्ट करें"
 msgid "Connect a model"
 msgstr "एक मॉडल कनेक्ट करें"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Connect a provider to add backups."
-msgstr "बैकअप जोड़ने के लिए किसी प्रदाता को कनेक्ट करें।"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect an app"
 msgstr ""
@@ -1489,10 +1294,6 @@ msgstr ""
 msgid "Connect MCP server “{name}”"
 msgstr "MCP सर्वर “{name}” कनेक्ट करें"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Connect OAuth"
-msgstr "OAuth कनेक्ट करें"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Connect this provider to use it as your personal model."
 msgstr "इस प्रोवाइडर को अपने व्यक्तिगत मॉडल के रूप में उपयोग करने के लिए कनेक्ट करें।"
@@ -1503,7 +1304,6 @@ msgstr "Treg कनेक्ट करें"
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1531,7 +1331,6 @@ msgid "Connected. Its tools are available from your next message."
 msgstr "कनेक्टेड। इसके टूल आपके अगले संदेश से उपलब्ध हैं।"
 
 #: src/components/AskCard.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1637,10 +1436,6 @@ msgstr "जोड़ा नहीं जा सका"
 msgid "Could not add client"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not add MCP server"
-msgstr "MCP सर्वर जोड़ा नहीं जा सका"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "इस सर्वर को अनुमोदित नहीं किया जा सका"
@@ -1676,11 +1471,6 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect"
 msgstr "कनेक्ट नहीं हो सका"
-
-#. placeholder {0}: registration.name
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not connect {0}"
-msgstr "{0} कनेक्ट नहीं हो सका"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect this app. Check your account settings and try again."
@@ -1726,10 +1516,6 @@ msgstr "बॉट डिलीट नहीं किया जा सका"
 msgid "Could not delete group"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not delete MCP server"
-msgstr "MCP सर्वर डिलीट नहीं किया जा सका"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Could not delete routine"
 msgstr "रूटीन डिलीट नहीं किया जा सका"
@@ -1749,14 +1535,6 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not disconnect"
 msgstr "डिस्कनेक्ट नहीं हो सका"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not disconnect memory provider"
-msgstr "मेमोरी प्रोवाइडर डिस्कनेक्ट नहीं हो सका"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not disconnect OAuth"
-msgstr "OAuth डिस्कनेक्ट नहीं हो सका"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not disconnect this provider"
@@ -1798,10 +1576,6 @@ msgstr "अनुमोदन नियम लोड नहीं हो सक�
 msgid "Could not load artifacts."
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not load backup models"
-msgstr "बैकअप मॉडल लोड नहीं हो सके।"
-
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr ""
@@ -1829,10 +1603,6 @@ msgstr ""
 msgid "Could not load candidates"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not load credentials."
-msgstr ""
-
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Could not load feedback"
 msgstr ""
@@ -1852,10 +1622,6 @@ msgstr ""
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Could not load interviews. Try refreshing."
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not load MCP servers"
-msgstr "MCP सर्वर लोड नहीं हो सके"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not load model settings"
@@ -1978,10 +1744,6 @@ msgstr "कनेक्टर हटाया नहीं जा सका"
 msgid "Could not remove rule"
 msgstr "नियम हटाया नहीं जा सका"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not remove the credential"
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
 msgstr ""
@@ -2002,7 +1764,6 @@ msgstr "चार्ट रेंडर नहीं हो सका"
 msgid "Could not revoke connection"
 msgstr "कनेक्शन रद्द नहीं किया जा सका"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/message-cards.tsx
@@ -2012,10 +1773,6 @@ msgstr "सहेजा नहीं जा सका"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not save backup models"
-msgstr "बैकअप मॉडल सहेजे नहीं जा सके।"
 
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
@@ -2054,10 +1811,6 @@ msgstr "वह वाक् मॉडल सहेजा नहीं जा स
 msgid "Could not save that voice"
 msgstr "वह आवाज़ सहेजी नहीं जा सकी"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not save the credential"
-msgstr ""
-
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not save the reminder."
 msgstr ""
@@ -2078,10 +1831,6 @@ msgstr ""
 msgid "Could not search catalog"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not start OAuth"
-msgstr "OAuth शुरू नहीं हो सका"
-
 #: src/components/AskCard.tsx
 msgid "Could not submit this answer"
 msgstr "यह उत्तर सबमिट नहीं किया जा सका"
@@ -2090,17 +1839,9 @@ msgstr "यह उत्तर सबमिट नहीं किया जा 
 msgid "Could not update"
 msgstr "अपडेट नहीं हो सका"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not update agent access"
-msgstr "एजेंट एक्सेस अपडेट नहीं हो सका"
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Could not update shortlist. Try again."
 msgstr "चयनित उम्मीदवारों की सूची अपडेट नहीं हो सकी। फिर से कोशिश करें।"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not update the default memory scope"
-msgstr "डिफ़ॉल्ट मेमोरी स्कोप अपडेट नहीं हो सका"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Could not update this task. Try again."
@@ -2110,23 +1851,14 @@ msgstr ""
 msgid "Could not verify the cloned draft. Refresh the sequence list before trying again."
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Couldn't load messaging settings"
-msgstr ""
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update avatars"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Couldn't update messaging settings"
 msgstr ""
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Courses"
 msgstr ""
 
-#: src/pages/Board.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Create"
@@ -2173,14 +1905,9 @@ msgstr "बनाया जा रहा है…"
 msgid "Credential"
 msgstr "क्रेडेंशियल"
 
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "credential saved"
 msgstr "क्रेडेंशियल सहेजा गया"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Credentials"
-msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -2265,10 +1992,6 @@ msgstr ""
 msgid "Current totals · all dates"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Custom header"
-msgstr ""
-
 #: src/pages/shell/dialogs.tsx
 msgid "Customer support"
 msgstr ""
@@ -2303,7 +2026,6 @@ msgid "Deciding the next step"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
 msgid "Decline"
 msgstr ""
 
@@ -2330,10 +2052,6 @@ msgstr "डिफ़ॉल्ट ({0})"
 msgid "Default ({0})"
 msgstr "डिफ़ॉल्ट ({0})"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Default scope"
-msgstr "डिफ़ॉल्ट स्कोप"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Degree"
 msgstr ""
@@ -2345,7 +2063,6 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Delete"
@@ -2401,7 +2118,6 @@ msgstr "डिप्लॉयमेंट डिफ़ॉल्ट"
 msgid "Describe what this bot does"
 msgstr "बताएं कि यह बॉट क्या करता है"
 
-#: src/pages/Board.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Description"
 msgstr "विवरण"
@@ -2422,8 +2138,6 @@ msgstr ""
 msgid "Disabled tools"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -2440,7 +2154,6 @@ msgstr ""
 msgid "Disconnected {0}."
 msgstr ""
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -2665,14 +2378,6 @@ msgstr ""
 msgid "Ends {day}"
 msgstr ""
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Engage when... Ignore..."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Enter a username and password"
-msgstr ""
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -2712,7 +2417,6 @@ msgstr ""
 msgid "Events without usable start times"
 msgstr ""
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Every"
 msgstr "हर"
@@ -2786,11 +2490,6 @@ msgstr ""
 #: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "एक्सपोर्ट करें"
-
-#: src/pages/ExternalConversationSettings.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "External conversation"
-msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -2983,10 +2682,6 @@ msgstr ""
 msgid "Grade reason"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Group"
-msgstr "समूह"
-
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Group bot memory is not included"
 msgstr ""
@@ -2994,10 +2689,6 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 msgid "Group settings"
 msgstr "समूह सेटिंग्स"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Group updates"
-msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Groups"
@@ -3015,19 +2706,9 @@ msgstr ""
 msgid "header"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Header \"{header}\""
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Header name"
 msgstr "हेडर नाम"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Header value"
-msgstr "हेडर मान"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Headline"
@@ -3095,7 +2776,6 @@ msgstr ""
 msgid "hour"
 msgstr "घंटा"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "hours"
 msgstr "घंटे"
@@ -3123,10 +2803,6 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
 msgstr "अगर आपने वह सुना, तो आवाज़ तैयार है।"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Ignore"
-msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
@@ -3176,10 +2852,6 @@ msgstr ""
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Industry"
 msgstr ""
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Inherit default"
-msgstr "डिफ़ॉल्ट का पालन करें"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Initial email"
@@ -3266,11 +2938,6 @@ msgstr ""
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Introduced"
 msgstr ""
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
-msgid "Isolated"
-msgstr "पृथक"
 
 #: src/pages/Artifacts.tsx
 msgid "Isolated preview — no access to your account"
@@ -3364,20 +3031,12 @@ msgstr ""
 msgid "Latest messages"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Leave"
-msgstr ""
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Light"
 msgstr "लाइट"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Link a chat app"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -3393,14 +3052,6 @@ msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "List view"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listen"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listening"
 msgstr ""
 
 #: src/pages/Artifacts.tsx
@@ -3436,10 +3087,6 @@ msgstr ""
 msgid "Loading integrations…"
 msgstr "इंटीग्रेशन लोड हो रहे हैं…"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Loading memory settings…"
-msgstr "मेमोरी सेटिंग्स लोड हो रही हैं…"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Loading model catalog…"
 msgstr "मॉडल कैटलॉग लोड हो रहा है…"
@@ -3474,8 +3121,6 @@ msgstr "आवाज़ प्रोवाइडर्स लोड हो र�
 
 #: src/pages/Artifacts.tsx
 #: src/pages/IntegrationSetup.tsx
-#: src/pages/McpServersOverlay.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
@@ -3536,10 +3181,6 @@ msgstr ""
 msgid "Low"
 msgstr "निम्न"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Lowercase letters, numbers, hyphens and underscores, starting with a letter."
-msgstr ""
-
 #: src/components/AskCard.tsx
 msgid "Mail"
 msgstr ""
@@ -3563,18 +3204,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Manage connections"
 msgstr ""
-
-#: src/pages/PluginsOverlay.tsx
-msgid "Manage MCP servers"
-msgstr "MCP सर्वर प्रबंधित करें"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Manage messaging settings"
-msgstr ""
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Manage the Space semantic memory provider."
-msgstr "वर्कस्पेस के सिमेंटिक मेमोरी प्रोवाइडर को प्रबंधित करें।"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3627,18 +3256,10 @@ msgstr ""
 msgid "Maximum images per request"
 msgstr "प्रति अनुरोध अधिकतम इमेज"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Maximum of 10 backup models."
-msgstr "अधिकतम 10 बैकअप मॉडल।"
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Maximum output tokens"
 msgstr "अधिकतम आउटपुट टोकन"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "MCP servers"
-msgstr "MCP सर्वर"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -3658,21 +3279,11 @@ msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "सदस्य ({GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX} चुनें)"
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/SettingsOverlay.tsx
 msgid "Memory"
 msgstr "मेमोरी"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Memory changed. Close and reopen it before saving again."
-msgstr ""
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Memory scope"
-msgstr "मेमोरी स्कोप"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Mentions only"
 msgstr ""
 
 #: src/pages/recruiting/SourceDocuments.tsx
@@ -3692,11 +3303,6 @@ msgstr ""
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Messages"
-msgstr ""
-
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Messaging"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -3780,14 +3386,6 @@ msgstr ""
 msgid "More sources"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} down"
-msgstr "{full} को नीचे ले जाएँ"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} up"
-msgstr "{full} को ऊपर ले जाएँ"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Move them to your shared memory."
 msgstr "उन्हें अपनी साझा मेमोरी में ले जाएं।"
@@ -3814,7 +3412,6 @@ msgstr ""
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Name"
@@ -3907,10 +3504,6 @@ msgstr "नई स्किल"
 msgid "New space"
 msgstr ""
 
-#: src/pages/Board.tsx
-msgid "New ticket"
-msgstr ""
-
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -3954,10 +3547,6 @@ msgstr ""
 msgid "No activity recorded in the available sources."
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No agent connections yet."
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
 msgstr "आपकी खोज से कोई ऐप मेल नहीं खाता।"
@@ -3982,10 +3571,6 @@ msgstr ""
 msgid "No candidates yet"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No chat apps linked yet."
-msgstr ""
-
 #: src/pages/BotContextMenu.tsx
 msgid "No client"
 msgstr ""
@@ -4000,10 +3585,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "No conversation yet."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "No credentials saved for this bot."
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4025,10 +3606,6 @@ msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No group chats yet."
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -4082,10 +3659,6 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "No MCP or API tool sources installed yet."
 msgstr "अभी तक कोई MCP या API टूल स्रोत इंस्टॉल नहीं है।"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "No MCP servers yet."
-msgstr "अभी तक कोई MCP सर्वर नहीं।"
 
 #: src/pages/PeerMessagesOverlay.tsx
 msgid "No messages with {peerBotName} yet."
@@ -4238,14 +3811,6 @@ msgstr ""
 msgid "No supported future interval is recorded. Check availability before choosing a time."
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No team conversations yet."
-msgstr ""
-
-#: src/pages/Board.tsx
-msgid "No tickets yet"
-msgstr ""
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No timed events in this date range."
 msgstr ""
@@ -4285,10 +3850,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Not checked yet"
 msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Not connected"
-msgstr "कनेक्ट नहीं है"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Not in the plugin catalog"
@@ -4376,17 +3937,9 @@ msgstr "अब {0} उपयोग में है।"
 msgid "OAuth authorization was cancelled."
 msgstr "OAuth ऑथराइज़ेशन रद्द कर दिया गया।"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "OAuth connected"
-msgstr "OAuth कनेक्टेड"
-
 #: src/pages/McpOAuthCallback.tsx
 msgid "OAuth connection failed"
 msgstr "OAuth कनेक्शन विफल"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "OAuth expired"
-msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -4421,10 +3974,6 @@ msgstr ""
 #: src/pages/RoutineSchedule.tsx
 msgid "on the 1st at {0}"
 msgstr "1 तारीख को {0} बजे"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "One tool per line. Empty means no tools."
-msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Online"
@@ -4523,10 +4072,6 @@ msgstr ""
 msgid "Optional"
 msgstr "वैकल्पिक"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Optional header value"
-msgstr "वैकल्पिक हेडर मान"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Or connect an API key"
 msgstr "या एक API कुंजी कनेक्ट करें"
@@ -4605,10 +4150,6 @@ msgstr ""
 msgid "Overview"
 msgstr ""
 
-#: src/pages/Board.tsx
-msgid "Owner"
-msgstr ""
-
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
 msgstr ""
@@ -4623,7 +4164,6 @@ msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Password"
 msgstr "पासवर्ड"
 
@@ -4804,10 +4344,6 @@ msgstr ""
 msgid "Primary pipeline campaign"
 msgstr ""
 
-#: src/pages/Board.tsx
-msgid "Priority"
-msgstr ""
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Privacy"
 msgstr ""
@@ -4851,7 +4387,6 @@ msgstr ""
 msgid "Propose times by email"
 msgstr ""
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Provider"
 msgstr "प्रोवाइडर"
@@ -4967,10 +4502,6 @@ msgstr ""
 msgid "Reconnect Gmail"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Reconnect OAuth"
-msgstr "OAuth पुनः कनेक्ट करें"
-
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "पुनः कनेक्ट हो रहा है"
@@ -5051,10 +4582,8 @@ msgid "Release interrupted computer?"
 msgstr ""
 
 #: src/components/ApprovalRulesSettings.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Remove"
 msgstr "हटाएं"
 
@@ -5063,16 +4592,8 @@ msgstr "हटाएं"
 msgid "Remove {0}"
 msgstr "{0} हटाएं"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Remove {full}"
-msgstr "{full} हटाएँ"
-
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Remove {name} from shortlist"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Remove {secretName}? This bot will no longer be able to use it."
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -5136,10 +4657,6 @@ msgstr "API कुंजी बदलें"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Replace key"
 msgstr "कुंजी बदलें"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Replace value"
-msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Replaced"
@@ -5275,7 +4792,6 @@ msgstr ""
 msgid "Resume ready"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
@@ -5391,10 +4907,6 @@ msgstr ""
 msgid "Revision {0}"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Revoke"
-msgstr ""
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Risks"
 msgstr ""
@@ -5469,10 +4981,6 @@ msgstr ""
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Roles"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Room guidance"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -5566,11 +5074,8 @@ msgid "Salary range"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/Board.tsx
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
@@ -5578,14 +5083,6 @@ msgstr ""
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
 msgstr "सहेजें"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Save backups"
-msgstr "बैकअप सहेजें"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Save credential"
-msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Save draft"
@@ -5595,16 +5092,11 @@ msgstr ""
 msgid "Save limits"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Save new value"
-msgstr ""
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Save plan"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/ExternalConversationSettings.tsx
 msgid "Saved"
 msgstr "सहेजा गया"
 
@@ -5722,18 +5214,12 @@ msgstr ""
 msgid "Saving your workspace"
 msgstr ""
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Saving..."
-msgstr ""
-
 #: src/components/AskCard.tsx
 #: src/pages/GroupPanel.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Saving…"
 msgstr "सहेजा जा रहा है…"
@@ -5767,10 +5253,6 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Scheduling mode"
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Scopes"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -5892,10 +5374,6 @@ msgstr ""
 msgid "Searching…"
 msgstr "खोजा जा रहा है…"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Select a connected model"
-msgstr "जुड़ा मॉडल चुनें"
-
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Select a contact to read their stored details."
 msgstr ""
@@ -5926,10 +5404,6 @@ msgstr ""
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Selection basis"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -6021,11 +5495,6 @@ msgstr ""
 msgid "Server integrations"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Server name"
-msgstr "सर्वर का नाम"
-
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Server URL"
@@ -6039,7 +5508,6 @@ msgstr ""
 msgid "Setting up a routine"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Settings"
 msgstr "सेटिंग्स"
@@ -6055,11 +5523,6 @@ msgstr ""
 #: src/pages/RoutineEditor.tsx
 msgid "Share with my team"
 msgstr ""
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
-msgid "Shared"
-msgstr "साझा"
 
 #: src/pages/RoutineList.tsx
 msgid "Shared by your team"
@@ -6161,10 +5624,6 @@ msgstr "साइन अप करें"
 msgid "Single time"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Site"
-msgstr ""
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr ""
@@ -6235,21 +5694,9 @@ msgstr ""
 msgid "Sources"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to load its backup list."
-msgstr "स्पेस बदल गया। बैकअप सूची लोड करने के लिए मॉडल फिर खोलें।"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to save its backup list."
-msgstr "स्पेस बदल गया। बैकअप सूची सहेजने के लिए मॉडल फिर खोलें।"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Space default"
 msgstr "स्पेस डिफ़ॉल्ट"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Space-separated scopes"
-msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Spaces"
@@ -6306,7 +5753,6 @@ msgid "Starting…"
 msgstr "शुरू हो रहा है…"
 
 #: src/pages/ActivityList.tsx
-#: src/pages/Board.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Status"
@@ -6365,10 +5811,6 @@ msgstr ""
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Stopped"
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Stored encrypted"
-msgstr "एन्क्रिप्टेड रूप में संग्रहीत"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Stored securely. Never shown here."
@@ -6450,10 +5892,6 @@ msgstr ""
 msgid "Team"
 msgstr "टीम"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Team conversations"
-msgstr ""
-
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineList.tsx
 msgid "Teams message"
@@ -6483,10 +5921,6 @@ msgstr ""
 msgid "The selected calendar event type supplies the location. Guest additions require a separate review after booking."
 msgstr ""
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "The selected memory provider is not available in this build."
-msgstr "चयनित मेमोरी प्रोवाइडर इस बिल्ड में उपलब्ध नहीं है।"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "There may be more replies. Check inbox to load them."
 msgstr ""
@@ -6505,10 +5939,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "These replies are not linked to a specific calendar event."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "These saved settings can't be read. Remove it and add it again."
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -6576,14 +6006,6 @@ msgstr ""
 msgid "This server cannot be assigned without a bot."
 msgstr "बॉट के बिना यह सर्वर असाइन नहीं किया जा सकता।"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "This server did not request browser authorization."
-msgstr "इस सर्वर ने ब्राउज़र ऑथराइज़ेशन नहीं मांगा।"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "This server is already connected. Disconnect it first to authorize again."
-msgstr "यह सर्वर पहले से कनेक्टेड है। पुनः ऑथराइज़ करने के लिए पहले इसे डिस्कनेक्ट करें।"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "यह सब्सक्रिप्शन साइन-इन अभी WeKruit Headhunter में उपलब्ध नहीं है। किसी डिप्लॉयमेंट क्रेडेंशियल का उपयोग करें या दूसरा प्रोवाइडर चुनें।"
@@ -6616,7 +6038,6 @@ msgstr "दिन का समय"
 msgid "Timing not set"
 msgstr ""
 
-#: src/pages/Board.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Title"
@@ -6636,10 +6057,6 @@ msgstr ""
 msgid "Today"
 msgstr "आज"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Tool access"
-msgstr ""
-
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Tool name"
 msgstr ""
@@ -6654,10 +6071,6 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Total"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Treat like a person"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -6681,10 +6094,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Try again"
 msgstr "फिर से कोशिश करें"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Type"
-msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Type your answer"
@@ -6719,10 +6128,6 @@ msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Unknown tool"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Unlink"
 msgstr ""
 
 #: src/pages/recruiting/CandidateDetailDialog.tsx
@@ -6761,10 +6166,6 @@ msgstr ""
 msgid "Updated"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Updated {updated}"
-msgstr ""
-
 #: src/pages/SettingsOverlay.tsx
 msgid "Updates"
 msgstr "अपडेट"
@@ -6794,10 +6195,6 @@ msgstr "{hostLabel} का उपयोग करें"
 #: src/pages/Onboarding.tsx
 msgid "Use a found model"
 msgstr "मिला हुआ मॉडल उपयोग करें"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Use default guidance"
-msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Use the connected service to check this role. Saved results will appear here when the agent finishes."
@@ -6836,7 +6233,6 @@ msgid "User memory"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Username"
 msgstr ""
 
@@ -6847,14 +6243,6 @@ msgstr "{selectedProviderName} तक पहुँचने के लिए इ
 #: src/components/LiveWork.tsx
 msgid "Using a connected app"
 msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Value"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Values are encrypted and never shown again."
-msgstr "मान एन्क्रिप्ट किए जाते हैं और दोबारा नहीं दिखाए जाते।"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Verify and add"
@@ -6938,10 +6326,6 @@ msgstr ""
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Website"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Website login"
 msgstr ""
 
 #. placeholder {0}: week.count

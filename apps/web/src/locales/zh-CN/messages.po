@@ -65,16 +65,6 @@ msgstr "{company} 的{0}"
 msgid "{0} connection"
 msgstr "{0} 连接"
 
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} default"
-msgstr "{0} 默认"
-
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} handling"
-msgstr "{0} 处理"
-
 #. placeholder {0}: formatWorkClock(left)
 #: src/components/LiveWork.tsx
 msgid "{0} left"
@@ -91,11 +81,6 @@ msgstr "{0} 分钟"
 msgid "{0} people"
 msgstr "{0} 人"
 
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} rollup hours"
-msgstr "{0} 小时汇总"
-
 #. placeholder {0}: candidate.discoveryCount
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "{0} saved discoveries"
@@ -110,15 +95,6 @@ msgstr "{0} 行已保存的来源"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "{0} statuses"
 msgstr "{0} 种状态"
-
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} will still respond to direct mentions."
-msgstr "{0} 仍会回复直接提及。"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
-msgstr "{commandVariable} 是保留名称，不能用作命令变量。请选择其他名称。"
 
 #: src/pages/ActivityList.tsx
 msgid "{days}d ago"
@@ -192,10 +168,6 @@ msgstr "已在 <0>{0}</0> 打开登录页面。请在那里输入这个验证码
 msgid "A subscription credential is stored securely."
 msgstr "订阅凭据已安全存储。"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Access token (optional)"
-msgstr "访问令牌（可选）"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Account"
 msgstr "账户"
@@ -255,7 +227,6 @@ msgstr "部分来源无法提供活动记录。"
 msgid "Actor not recorded"
 msgstr "未记录操作人"
 
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -284,41 +255,17 @@ msgstr "请在设置中添加模型后再使用。"
 msgid "Add a name and prompt."
 msgstr "请输入名称和指令。"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Add a server name."
-msgstr "请填写服务器名称。"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Add a stdio command."
-msgstr "请填写 stdio 命令。"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Add a trigger to run this routine."
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Add an HTTPS server URL."
-msgstr "请填写 HTTPS 服务器 URL。"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Add another"
 msgstr "再添加一个"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add connected model"
-msgstr "添加已连接模型"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add connected models to use them as backups."
-msgstr "添加已连接模型作为备用模型。"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Add contacts"
 msgstr "添加联系人"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Add credential"
-msgstr "添加凭据"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Add Executor"
@@ -352,10 +299,6 @@ msgstr "添加 OpenAPI"
 msgid "Add remote MCP server"
 msgstr "添加远程 MCP 服务器"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Add server"
-msgstr "添加服务器"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add Treg"
 msgstr "添加 Treg"
@@ -368,7 +311,6 @@ msgstr "添加触发器"
 msgid "Added"
 msgstr "已添加"
 
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Adding…"
 msgstr "正在添加…"
@@ -382,7 +324,6 @@ msgid "Address confirmed"
 msgstr "地址已确认"
 
 #: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -392,10 +333,6 @@ msgstr "地址已确认"
 #: src/pages/shell/bot-panel.tsx
 msgid "Advanced"
 msgstr "高级"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Advanced OAuth"
-msgstr "高级 OAuth"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Advanced..."
@@ -409,14 +346,6 @@ msgstr "预约核实成功后，为以下受邀人分别准备原生来宾添加
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Agent assessment"
 msgstr "Agent 评估"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Agent connections"
-msgstr "Agent 连接"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Agents:"
-msgstr "Agent："
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "AI interpretation"
@@ -466,10 +395,6 @@ msgstr "全部状态"
 msgid "All time"
 msgstr "全部时间"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "All tools"
-msgstr "全部工具"
-
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allow"
 msgstr "允许"
@@ -508,14 +433,6 @@ msgstr "已允许一次"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allowed site"
 msgstr "允许的网站"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Allowed tools"
-msgstr "允许的工具"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Always act"
-msgstr "直接执行"
 
 #: src/components/AskCard.tsx
 msgid "Always allow this tool"
@@ -566,7 +483,6 @@ msgstr "按招聘手册梳理"
 msgid "Applying your preferences"
 msgstr "结合你的偏好"
 
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Approve"
 msgstr "批准"
@@ -594,10 +510,6 @@ msgstr "内部审核已通过"
 #: src/pages/BotContextMenu.tsx
 msgid "Archive"
 msgstr "归档"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Arguments"
-msgstr "参数"
 
 #: src/pages/Artifacts.tsx
 msgid "Artifacts"
@@ -694,10 +606,6 @@ msgstr "参会人"
 msgid "Authorization code or callback URL"
 msgstr "授权码或回调 URL"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Authorization parameters"
-msgstr "授权参数"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Authorization timed out. Please try again."
 msgstr "授权超时，请重试。"
@@ -709,14 +617,6 @@ msgstr "授权"
 #: src/pages/shell/message-cards.tsx
 msgid "Authorize this server so agents can use its tools. A popup opens."
 msgstr "授权此服务器后，Agent 才能使用其工具。将打开弹窗。"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders"
-msgstr "自动发送方"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders will appear after they post here."
-msgstr "自动发送方在这里发消息后会显示。"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Available"
@@ -730,10 +630,6 @@ msgstr "保存例行任务后可用"
 msgid "Available time"
 msgstr "可用时间"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Available to this bot's shell commands as {commandVariable}"
-msgstr "此机器人的 Shell 命令可通过 {commandVariable} 使用"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Avatars"
 msgstr "头像"
@@ -743,7 +639,6 @@ msgstr "头像"
 msgid "Awaiting feedback"
 msgstr "等待反馈"
 
-#: src/pages/Board.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -763,28 +658,7 @@ msgstr "返回收件箱"
 msgid "Back to overview"
 msgstr "返回概览"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models"
-msgstr "备用模型"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models order"
-msgstr "备用模型顺序"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models saved."
-msgstr "备用模型已保存。"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Basic auth"
-msgstr "基本认证"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Basic auth ({username})"
-msgstr "基本认证（{username}）"
-
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
 
@@ -801,10 +675,6 @@ msgstr "禁止"
 msgid "Block {0}"
 msgstr "禁止 {0}"
 
-#: src/pages/Board.tsx
-msgid "Board"
-msgstr "看板"
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Booking"
 msgstr "预约"
@@ -812,10 +682,6 @@ msgstr "预约"
 #: src/pages/IntegrationSetup.tsx
 msgid "Bot"
 msgstr "Bot"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Bot to link"
-msgstr "要关联的 Bot"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Bot's model"
@@ -901,7 +767,6 @@ msgstr "邮件活动未同步"
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Cancel"
 msgstr "取消"
@@ -1020,10 +885,6 @@ msgstr "无法保存更改。"
 msgid "Changing…"
 msgstr "正在修改…"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Channels"
-msgstr "频道"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Chart failed to render: {error}"
 msgstr "图表渲染失败：{error}"
@@ -1031,14 +892,6 @@ msgstr "图表渲染失败：{error}"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Chat"
 msgstr "对话"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Chat apps"
-msgstr "聊天应用"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Chat apps, group channels, and agent connections."
-msgstr "聊天应用、群组频道和 Agent 连接。"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Check actual supported calendar availability for the selected candidate and requested interviewer. Keep the existing candidate, mailbox and thread context. Record exact intervals and event type. Do not book or send anything."
@@ -1080,10 +933,6 @@ msgstr "查看已连接日历中这个岗位的面试空闲时间。列出实际
 msgid "Check the existing booking and confirmation records. Do not rebook or resend."
 msgstr "核对现有的预约和确认记录。不要重新预约或重新发送。"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Check the OAuth client settings."
-msgstr "请检查 OAuth 客户端设置。"
-
 #: src/components/LiveWork.tsx
 msgid "Checking availability"
 msgstr "正在查看空闲时间"
@@ -1115,10 +964,6 @@ msgstr "查看提醒"
 #: src/pages/HostComputerPrompt.tsx
 msgid "Checking…"
 msgstr "正在检查…"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Choose a bot…"
-msgstr "选择 Bot…"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Choose a candidate"
@@ -1184,14 +1029,6 @@ msgstr "客户"
 msgid "Client feedback"
 msgstr "客户反馈"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Client ID"
-msgstr "客户端 ID"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Client secret"
-msgstr "客户端密钥"
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Clock change; see source times"
 msgstr "时钟切换，请查看来源时间"
@@ -1221,7 +1058,6 @@ msgid "Cloning…"
 msgstr "正在复制…"
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
@@ -1246,19 +1082,6 @@ msgstr "关闭图片预览"
 #: src/pages/PluginsOverlay.tsx
 msgid "Close integrations"
 msgstr "关闭集成"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Close MCP servers"
-msgstr "关闭 MCP 服务器"
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/SettingsOverlay.tsx
-msgid "Close memory settings"
-msgstr "关闭记忆设置"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Close messaging settings"
-msgstr "关闭消息设置"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
@@ -1302,18 +1125,9 @@ msgstr "宽松"
 msgid "Coming soon"
 msgstr "即将推出"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Command"
-msgstr "命令"
-
 #: src/components/AskCard.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Command variable"
 msgstr "命令变量"
-
-#: src/pages/Board.tsx
-msgid "Comment"
-msgstr "评论"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Compact"
@@ -1379,10 +1193,6 @@ msgstr "已配置"
 msgid "Configured by deployment"
 msgstr "由部署配置"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Configured servers"
-msgstr "已配置的服务器"
-
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr "确认将候选人加入邮件活动"
@@ -1392,7 +1202,6 @@ msgid "Confirm and send"
 msgstr "确认发送"
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 msgid "Confirm delete"
 msgstr "确认删除"
 
@@ -1461,10 +1270,6 @@ msgstr "连接 {name}"
 msgid "Connect a model"
 msgstr "连接模型"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Connect a provider to add backups."
-msgstr "连接提供商后即可添加备用模型。"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect an app"
 msgstr "连接应用"
@@ -1489,10 +1294,6 @@ msgstr "连接 Gmail"
 msgid "Connect MCP server “{name}”"
 msgstr "连接 MCP 服务器“{name}”"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Connect OAuth"
-msgstr "连接 OAuth"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Connect this provider to use it as your personal model."
 msgstr "连接此提供方，作为你的个人模型。"
@@ -1503,7 +1304,6 @@ msgstr "连接 Treg"
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1531,7 +1331,6 @@ msgid "Connected. Its tools are available from your next message."
 msgstr "已连接，下一条消息起即可使用其工具。"
 
 #: src/components/AskCard.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1637,10 +1436,6 @@ msgstr "无法添加"
 msgid "Could not add client"
 msgstr "无法添加客户"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not add MCP server"
-msgstr "无法添加 MCP 服务器"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "无法批准此服务器"
@@ -1676,11 +1471,6 @@ msgstr "无法确认反馈，请重试。"
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect"
 msgstr "无法连接"
-
-#. placeholder {0}: registration.name
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not connect {0}"
-msgstr "无法连接 {0}"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect this app. Check your account settings and try again."
@@ -1726,10 +1516,6 @@ msgstr "无法删除 Bot"
 msgid "Could not delete group"
 msgstr "无法删除群组"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not delete MCP server"
-msgstr "无法删除 MCP 服务器"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Could not delete routine"
 msgstr "无法删除例行任务"
@@ -1749,14 +1535,6 @@ msgstr "无法删除这个文件。"
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not disconnect"
 msgstr "无法断开"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not disconnect memory provider"
-msgstr "无法断开记忆提供方"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not disconnect OAuth"
-msgstr "无法断开 OAuth"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not disconnect this provider"
@@ -1798,10 +1576,6 @@ msgstr "无法加载审批规则"
 msgid "Could not load artifacts."
 msgstr "无法加载文件。"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not load backup models"
-msgstr "无法加载备用模型。"
-
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "无法加载账单"
@@ -1829,10 +1603,6 @@ msgstr "无法加载候选人来源"
 msgid "Could not load candidates"
 msgstr "无法加载候选人"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not load credentials."
-msgstr "无法加载凭据。"
-
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Could not load feedback"
 msgstr "无法加载反馈"
@@ -1852,10 +1622,6 @@ msgstr "无法加载面试安排。"
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Could not load interviews. Try refreshing."
 msgstr "面试加载失败，请刷新重试。"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not load MCP servers"
-msgstr "无法加载 MCP 服务器"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not load model settings"
@@ -1978,10 +1744,6 @@ msgstr "无法移除连接器"
 msgid "Could not remove rule"
 msgstr "无法移除规则"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not remove the credential"
-msgstr "无法移除凭据"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
 msgstr "无法重命名连接"
@@ -2002,7 +1764,6 @@ msgstr "无法渲染图表"
 msgid "Could not revoke connection"
 msgstr "无法撤销连接"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/message-cards.tsx
@@ -2012,10 +1773,6 @@ msgstr "无法保存"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr "无法保存自动审核"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not save backup models"
-msgstr "无法保存备用模型。"
 
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
@@ -2054,10 +1811,6 @@ msgstr "无法保存该语音模型"
 msgid "Could not save that voice"
 msgstr "无法保存该语音"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not save the credential"
-msgstr "无法保存凭据"
-
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not save the reminder."
 msgstr "无法保存提醒。"
@@ -2078,10 +1831,6 @@ msgstr "无法保存这个安排。请刷新原对话和空闲时间后重试。
 msgid "Could not search catalog"
 msgstr "无法搜索目录"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not start OAuth"
-msgstr "无法开始 OAuth"
-
 #: src/components/AskCard.tsx
 msgid "Could not submit this answer"
 msgstr "无法提交此回答"
@@ -2090,17 +1839,9 @@ msgstr "无法提交此回答"
 msgid "Could not update"
 msgstr "无法更新"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not update agent access"
-msgstr "无法更新 Agent 权限"
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Could not update shortlist. Try again."
 msgstr "无法更新候选名单。请重试。"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not update the default memory scope"
-msgstr "无法更新默认记忆范围"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Could not update this task. Try again."
@@ -2110,23 +1851,14 @@ msgstr "无法更新此任务，请重试。"
 msgid "Could not verify the cloned draft. Refresh the sequence list before trying again."
 msgstr "无法核实复制的草稿。请先刷新邮件序列列表，再重试。"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Couldn't load messaging settings"
-msgstr "无法加载消息设置"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update avatars"
 msgstr "无法更新头像"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Couldn't update messaging settings"
-msgstr "无法更新消息设置"
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Courses"
 msgstr "课程"
 
-#: src/pages/Board.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Create"
@@ -2173,14 +1905,9 @@ msgstr "正在创建…"
 msgid "Credential"
 msgstr "凭据"
 
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "credential saved"
 msgstr "凭据已保存"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Credentials"
-msgstr "凭据"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -2265,10 +1992,6 @@ msgstr "当前职位"
 msgid "Current totals · all dates"
 msgstr "当前总计 · 所有日期"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Custom header"
-msgstr "自定义请求头"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Customer support"
 msgstr "客户支持"
@@ -2303,7 +2026,6 @@ msgid "Deciding the next step"
 msgstr "想下一步怎么做"
 
 #: src/components/AskCard.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
 msgid "Decline"
 msgstr "拒绝"
 
@@ -2330,10 +2052,6 @@ msgstr "默认（{0}）"
 msgid "Default ({0})"
 msgstr "默认（{0}）"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Default scope"
-msgstr "默认范围"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Degree"
 msgstr "学位"
@@ -2345,7 +2063,6 @@ msgstr "分派的任务"
 #: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Delete"
@@ -2401,7 +2118,6 @@ msgstr "部署默认"
 msgid "Describe what this bot does"
 msgstr "描述这个 Bot 做什么"
 
-#: src/pages/Board.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Description"
 msgstr "描述"
@@ -2422,8 +2138,6 @@ msgstr "开发者诊断"
 msgid "Disabled tools"
 msgstr "已停用的工具"
 
-#: src/pages/McpServersOverlay.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -2440,7 +2154,6 @@ msgstr "断开 {disconnectName}？"
 msgid "Disconnected {0}."
 msgstr "已断开 {0}。"
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -2665,14 +2378,6 @@ msgstr "结束时间不可用"
 msgid "Ends {day}"
 msgstr "{day} 结束"
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Engage when... Ignore..."
-msgstr "何时参与……何时忽略……"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Enter a username and password"
-msgstr "请输入用户名和密码"
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -2712,7 +2417,6 @@ msgstr "事件状态"
 msgid "Events without usable start times"
 msgstr "缺少有效开始时间的日程"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Every"
 msgstr "每"
@@ -2786,11 +2490,6 @@ msgstr "工作经历"
 #: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "导出"
-
-#: src/pages/ExternalConversationSettings.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "External conversation"
-msgstr "外部对话"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -2983,10 +2682,6 @@ msgstr "等级"
 msgid "Grade reason"
 msgstr "评级理由"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Group"
-msgstr "群组"
-
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Group bot memory is not included"
 msgstr "不包含群组成员的记忆"
@@ -2994,10 +2689,6 @@ msgstr "不包含群组成员的记忆"
 #: src/pages/GroupPanel.tsx
 msgid "Group settings"
 msgstr "群组设置"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Group updates"
-msgstr "群组动态"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Groups"
@@ -3015,19 +2706,9 @@ msgstr "交给岗位团队"
 msgid "header"
 msgstr "请求头"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Header \"{header}\""
-msgstr "请求头“{header}”"
-
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Header name"
 msgstr "请求头名称"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Header value"
-msgstr "请求头值"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Headline"
@@ -3095,7 +2776,6 @@ msgstr "历史"
 msgid "hour"
 msgstr "小时"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "hours"
 msgstr "小时"
@@ -3123,10 +2803,6 @@ msgstr "已识别的人选"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
 msgstr "如果听到了，说明语音已就绪。"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Ignore"
-msgstr "忽略"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
@@ -3177,10 +2853,6 @@ msgstr "在纯文本确认草稿中原样保留以下备注：{0}"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Industry"
 msgstr "行业"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Inherit default"
-msgstr "沿用默认"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Initial email"
@@ -3267,11 +2939,6 @@ msgstr "面试官时区"
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Introduced"
 msgstr "已引荐"
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
-msgid "Isolated"
-msgstr "隔离"
 
 #: src/pages/Artifacts.tsx
 msgid "Isolated preview — no access to your account"
@@ -3365,10 +3032,6 @@ msgstr "上次同步"
 msgid "Latest messages"
 msgstr "最新消息"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Leave"
-msgstr "退出"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Light"
 msgstr "浅色"
@@ -3376,10 +3039,6 @@ msgstr "浅色"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Linear 工单"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Link a chat app"
-msgstr "关联聊天应用"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3395,14 +3054,6 @@ msgstr "缺少 LinkedIn"
 #: src/pages/Artifacts.tsx
 msgid "List view"
 msgstr "列表视图"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listen"
-msgstr "收听"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listening"
-msgstr "正在收听"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/recruiting/AccountRecruitingView.tsx
@@ -3436,10 +3087,6 @@ msgstr "正在加载候选人记录…"
 #: src/pages/PluginsOverlay.tsx
 msgid "Loading integrations…"
 msgstr "正在加载集成…"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Loading memory settings…"
-msgstr "正在加载记忆设置…"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Loading model catalog…"
@@ -3475,8 +3122,6 @@ msgstr "正在加载语音提供方…"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/IntegrationSetup.tsx
-#: src/pages/McpServersOverlay.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
@@ -3537,10 +3182,6 @@ msgstr "没问题，开始找人"
 msgid "Low"
 msgstr "低"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Lowercase letters, numbers, hyphens and underscores, starting with a letter."
-msgstr "小写字母、数字、连字符和下划线，以字母开头。"
-
 #: src/components/AskCard.tsx
 msgid "Mail"
 msgstr "邮件"
@@ -3564,18 +3205,6 @@ msgstr "管理账单"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Manage connections"
 msgstr "管理连接"
-
-#: src/pages/PluginsOverlay.tsx
-msgid "Manage MCP servers"
-msgstr "管理 MCP 服务器"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Manage messaging settings"
-msgstr "管理消息设置"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Manage the Space semantic memory provider."
-msgstr "管理工作区语义记忆提供方。"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3628,18 +3257,10 @@ msgstr "最大化"
 msgid "Maximum images per request"
 msgstr "每次请求的最大图像数"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Maximum of 10 backup models."
-msgstr "最多可添加 10 个备用模型。"
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Maximum output tokens"
 msgstr "最大输出 token 数"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "MCP servers"
-msgstr "MCP 服务器"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -3659,22 +3280,12 @@ msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "成员（选择 {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX} 个）"
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/SettingsOverlay.tsx
 msgid "Memory"
 msgstr "记忆"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Memory changed. Close and reopen it before saving again."
 msgstr "记忆已更改。请关闭后重新打开再保存。"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Memory scope"
-msgstr "记忆范围"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Mentions only"
-msgstr "仅被提及时"
 
 #: src/pages/recruiting/SourceDocuments.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -3693,11 +3304,6 @@ msgstr "消息事件"
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Messages"
-msgstr "消息"
-
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Messaging"
 msgstr "消息"
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -3781,14 +3387,6 @@ msgstr "更多选项"
 msgid "More sources"
 msgstr "更多来源"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} down"
-msgstr "将 {full} 下移"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} up"
-msgstr "将 {full} 上移"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Move them to your shared memory."
 msgstr "把它们移到共享记忆。"
@@ -3815,7 +3413,6 @@ msgstr "必须有"
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Name"
@@ -3908,10 +3505,6 @@ msgstr "新建技能"
 msgid "New space"
 msgstr "新建工作区"
 
-#: src/pages/Board.tsx
-msgid "New ticket"
-msgstr "新任务"
-
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -3955,10 +3548,6 @@ msgstr "此日期范围内没有活动。"
 msgid "No activity recorded in the available sources."
 msgstr "可用来源中没有活动记录。"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No agent connections yet."
-msgstr "还没有 Agent 连接。"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
 msgstr "没有匹配的应用。"
@@ -3983,10 +3572,6 @@ msgstr "还没有连接日历。"
 msgid "No candidates yet"
 msgstr "还没有候选人"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No chat apps linked yet."
-msgstr "还没有关联聊天应用。"
-
 #: src/pages/BotContextMenu.tsx
 msgid "No client"
 msgstr "无客户"
@@ -4002,10 +3587,6 @@ msgstr "这个岗位还没有联系人。"
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "No conversation yet."
 msgstr "尚无对话。"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "No credentials saved for this bot."
-msgstr "这个助手没有保存凭据。"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No email sequences yet."
@@ -4027,10 +3608,6 @@ msgstr "此日期范围内没有符合这些状态的事件。"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
 msgstr "尚无反馈。"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No group chats yet."
-msgstr "还没有群聊。"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "No Important records matched this filter."
@@ -4083,10 +3660,6 @@ msgstr "没有匹配的模型"
 #: src/pages/PluginsOverlay.tsx
 msgid "No MCP or API tool sources installed yet."
 msgstr "还没有安装 MCP 或 API 工具源。"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "No MCP servers yet."
-msgstr "还没有 MCP 服务器。"
 
 #: src/pages/PeerMessagesOverlay.tsx
 msgid "No messages with {peerBotName} yet."
@@ -4239,14 +3812,6 @@ msgstr "无主题"
 msgid "No supported future interval is recorded. Check availability before choosing a time."
 msgstr "没有记录可用的未来时间段。选择时间前请先查看空闲时间。"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No team conversations yet."
-msgstr "暂无团队对话。"
-
-#: src/pages/Board.tsx
-msgid "No tickets yet"
-msgstr "暂无任务"
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No timed events in this date range."
 msgstr "此日期范围内没有定时事件。"
@@ -4286,10 +3851,6 @@ msgstr "未检查"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Not checked yet"
 msgstr "尚未检查"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Not connected"
-msgstr "未连接"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Not in the plugin catalog"
@@ -4377,17 +3938,9 @@ msgstr "正在使用 {0}。"
 msgid "OAuth authorization was cancelled."
 msgstr "OAuth 授权已取消。"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "OAuth connected"
-msgstr "OAuth 已连接"
-
 #: src/pages/McpOAuthCallback.tsx
 msgid "OAuth connection failed"
 msgstr "OAuth 连接失败"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "OAuth expired"
-msgstr "OAuth 已过期"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -4422,10 +3975,6 @@ msgstr "暂缓"
 #: src/pages/RoutineSchedule.tsx
 msgid "on the 1st at {0}"
 msgstr "每月 1 日 {0}"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "One tool per line. Empty means no tools."
-msgstr "每行一个工具。留空表示不使用工具。"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Online"
@@ -4524,10 +4073,6 @@ msgstr "打开这个岗位的记录。目标页面不会只筛出这个指标对
 msgid "Optional"
 msgstr "可选"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Optional header value"
-msgstr "可选请求头值"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Or connect an API key"
 msgstr "或连接 API 密钥"
@@ -4606,10 +4151,6 @@ msgstr "已逾期"
 msgid "Overview"
 msgstr "概览"
 
-#: src/pages/Board.tsx
-msgid "Owner"
-msgstr "所有者"
-
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
 msgstr "PagerDuty 事件"
@@ -4624,7 +4165,6 @@ msgstr "部分数据"
 
 #: src/components/AskCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Password"
 msgstr "密码"
 
@@ -4805,10 +4345,6 @@ msgstr "之前处理中"
 msgid "Primary pipeline campaign"
 msgstr "主要邮件活动"
 
-#: src/pages/Board.tsx
-msgid "Priority"
-msgstr "优先级"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Privacy"
 msgstr "隐私"
@@ -4852,7 +4388,6 @@ msgstr "项目"
 msgid "Propose times by email"
 msgstr "通过邮件提议时间"
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Provider"
 msgstr "提供方"
@@ -4968,10 +4503,6 @@ msgstr "重新连接 {expiredCalendars}"
 msgid "Reconnect Gmail"
 msgstr "重新连接 Gmail"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Reconnect OAuth"
-msgstr "重新连接 OAuth"
-
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "正在重新连接"
@@ -5052,10 +4583,8 @@ msgid "Release interrupted computer?"
 msgstr "释放中断的电脑？"
 
 #: src/components/ApprovalRulesSettings.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Remove"
 msgstr "移除"
 
@@ -5064,17 +4593,9 @@ msgstr "移除"
 msgid "Remove {0}"
 msgstr "移除 {0}"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Remove {full}"
-msgstr "移除 {full}"
-
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Remove {name} from shortlist"
 msgstr "将{name}移出候选名单"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Remove {secretName}? This bot will no longer be able to use it."
-msgstr "移除 {secretName}？这个助手将无法再使用它。"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Remove Git event"
@@ -5137,10 +4658,6 @@ msgstr "替换 API 密钥"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Replace key"
 msgstr "替换密钥"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Replace value"
-msgstr "替换值"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Replaced"
@@ -5278,7 +4795,6 @@ msgstr "缺少简历"
 msgid "Resume ready"
 msgstr "简历已就绪"
 
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
@@ -5394,10 +4910,6 @@ msgstr "在对话中修改"
 msgid "Revision {0}"
 msgstr "第 {0} 版"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Revoke"
-msgstr "撤销"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Risks"
 msgstr "风险"
@@ -5473,10 +4985,6 @@ msgstr "岗位第 {0} 版"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Roles"
 msgstr "岗位"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Room guidance"
-msgstr "群聊规则"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Rotate key"
@@ -5569,11 +5077,8 @@ msgid "Salary range"
 msgstr "薪资范围"
 
 #: src/components/AskCard.tsx
-#: src/pages/Board.tsx
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
@@ -5581,14 +5086,6 @@ msgstr "薪资范围"
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
 msgstr "保存"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Save backups"
-msgstr "保存备用模型"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Save credential"
-msgstr "保存凭据"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Save draft"
@@ -5598,16 +5095,11 @@ msgstr "保存草稿"
 msgid "Save limits"
 msgstr "保存限额"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Save new value"
-msgstr "保存新值"
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Save plan"
 msgstr "保存安排"
 
 #: src/components/AskCard.tsx
-#: src/pages/ExternalConversationSettings.tsx
 msgid "Saved"
 msgstr "已保存"
 
@@ -5725,18 +5217,12 @@ msgstr "保存这个安排不代表批准预约或发送消息。"
 msgid "Saving your workspace"
 msgstr "正在保存你的工作区"
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Saving..."
-msgstr "正在保存..."
-
 #: src/components/AskCard.tsx
 #: src/pages/GroupPanel.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Saving…"
 msgstr "正在保存…"
@@ -5771,10 +5257,6 @@ msgstr "安排面试"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Scheduling mode"
 msgstr "排期方式"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Scopes"
-msgstr "权限范围"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Score / tier not returned"
@@ -5895,10 +5377,6 @@ msgstr "正在搜索网页"
 msgid "Searching…"
 msgstr "正在搜索…"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Select a connected model"
-msgstr "选择已连接的模型"
-
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Select a contact to read their stored details."
 msgstr "选择一位联系人查看其已保存的信息。"
@@ -5930,10 +5408,6 @@ msgstr "选定邮件序列"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Selection basis"
 msgstr "选择依据"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
-msgstr "请在 10 分钟内从聊天应用向该线路发送 <0>{linkCode}</0>。关联成功后你会收到确认回复。"
 
 #: src/components/AskCard.tsx
 msgid "Send answer"
@@ -6024,11 +5498,6 @@ msgstr "邮件序列"
 msgid "Server integrations"
 msgstr "服务器集成"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Server name"
-msgstr "服务器名称"
-
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Server URL"
@@ -6042,7 +5511,6 @@ msgstr "服务连接"
 msgid "Setting up a routine"
 msgstr "设置定时任务"
 
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Settings"
 msgstr "设置"
@@ -6058,11 +5526,6 @@ msgstr "在对话中提供岗位要求，以生成这份职位需求。"
 #: src/pages/RoutineEditor.tsx
 msgid "Share with my team"
 msgstr ""
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
-msgid "Shared"
-msgstr "共享"
 
 #: src/pages/RoutineList.tsx
 msgid "Shared by your team"
@@ -6164,10 +5627,6 @@ msgstr "注册"
 msgid "Single time"
 msgstr "单个时间"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Site"
-msgstr "网站"
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr "技能"
@@ -6238,21 +5697,9 @@ msgstr "来源不可用"
 msgid "Sources"
 msgstr "来源"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to load its backup list."
-msgstr "空间已更改。重新打开“模型”以加载备用列表。"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to save its backup list."
-msgstr "空间已更改。重新打开“模型”以保存备用列表。"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Space default"
 msgstr "工作区默认"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Space-separated scopes"
-msgstr "以空格分隔的权限范围"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Spaces"
@@ -6309,7 +5756,6 @@ msgid "Starting…"
 msgstr "正在开始…"
 
 #: src/pages/ActivityList.tsx
-#: src/pages/Board.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Status"
@@ -6368,10 +5814,6 @@ msgstr "“回复即停止”已关闭，候选人回复后仍会继续发送跟
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Stopped"
 msgstr "已停止"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Stored encrypted"
-msgstr "已加密存储"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Stored securely. Never shown here."
@@ -6453,10 +5895,6 @@ msgstr "任务"
 msgid "Team"
 msgstr "团队"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Team conversations"
-msgstr "团队对话"
-
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineList.tsx
 msgid "Teams message"
@@ -6486,10 +5924,6 @@ msgstr "已保存的检查未返回匹配记录，但这不代表整个账号为
 msgid "The selected calendar event type supplies the location. Guest additions require a separate review after booking."
 msgstr "地点由选定的日历事件类型决定。预约后添加来宾须单独审核。"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "The selected memory provider is not available in this build."
-msgstr "所选记忆提供方在此构建中不可用。"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "There may be more replies. Check inbox to load them."
 msgstr "可能还有更多回复，点「查看收件箱」加载。"
@@ -6509,10 +5943,6 @@ msgstr "这些是请求的参与者时区，并非已核实的日历所有者身
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "These replies are not linked to a specific calendar event."
 msgstr "这些回复未关联到具体的日历事件。"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "These saved settings can't be read. Remove it and add it again."
-msgstr "无法读取这些已保存的设置。请移除后重新添加。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -6579,14 +6009,6 @@ msgstr "这个邮件序列还没存到这个岗位。"
 msgid "This server cannot be assigned without a bot."
 msgstr "没有 Bot 就无法分配此服务器。"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "This server did not request browser authorization."
-msgstr "此服务器未请求浏览器授权。"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "This server is already connected. Disconnect it first to authorize again."
-msgstr "此服务器已连接。请先断开再重新授权。"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "此订阅登录在 WeKruit Headhunter 中尚不可用。请使用部署凭据或选择其他提供方。"
@@ -6619,7 +6041,6 @@ msgstr "时间"
 msgid "Timing not set"
 msgstr "未设置时间"
 
-#: src/pages/Board.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Title"
@@ -6639,10 +6060,6 @@ msgstr "发送给 {0}"
 msgid "Today"
 msgstr "今天"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Tool access"
-msgstr "工具权限"
-
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Tool name"
 msgstr "工具名称"
@@ -6658,10 +6075,6 @@ msgstr "工具"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Total"
 msgstr "总计"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Treat like a person"
-msgstr "像对待真人一样"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
@@ -6684,10 +6097,6 @@ msgstr "试用期于 {day} 结束"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Try again"
 msgstr "重试"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Type"
-msgstr "类型"
 
 #: src/components/AskCard.tsx
 msgid "Type your answer"
@@ -6723,10 +6132,6 @@ msgstr "未知"
 #: src/pages/shell/bot-panel.tsx
 msgid "Unknown tool"
 msgstr "未知工具"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Unlink"
-msgstr "取消关联"
 
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -6764,10 +6169,6 @@ msgstr "更新进度"
 msgid "Updated"
 msgstr "已更新"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Updated {updated}"
-msgstr "{updated} 更新"
-
 #: src/pages/SettingsOverlay.tsx
 msgid "Updates"
 msgstr "更新"
@@ -6797,10 +6198,6 @@ msgstr "使用 {hostLabel}"
 #: src/pages/Onboarding.tsx
 msgid "Use a found model"
 msgstr "使用找到的模型"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Use default guidance"
-msgstr "使用默认指引"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Use the connected service to check this role. Saved results will appear here when the agent finishes."
@@ -6839,7 +6236,6 @@ msgid "User memory"
 msgstr "用户记忆"
 
 #: src/components/AskCard.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Username"
 msgstr "用户名"
 
@@ -6850,14 +6246,6 @@ msgstr "使用此服务器自己的 {hostCredentialSource} 凭据访问 {selecte
 #: src/components/LiveWork.tsx
 msgid "Using a connected app"
 msgstr "正在使用已连接的应用"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Value"
-msgstr "值"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Values are encrypted and never shown again."
-msgstr "值会加密保存，之后不再显示。"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Verify and add"
@@ -6942,10 +6330,6 @@ msgstr "Webhook"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Website"
 msgstr "个人网站"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Website login"
-msgstr "网站登录"
 
 #. placeholder {0}: week.count
 #: src/pages/recruiting/HomeDashboard.tsx

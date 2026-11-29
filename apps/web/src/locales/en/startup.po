@@ -506,10 +506,6 @@ msgstr "All statuses"
 msgid "All time"
 msgstr "All time"
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Allow writing"
-msgstr "Allow writing"
-
 #: src/pages/Auth.tsx
 msgid "Already have an account?"
 msgstr "Already have an account?"
@@ -704,29 +700,16 @@ msgstr "Background tasks"
 msgid "Balanced"
 msgstr "Balanced"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Base URL"
-msgstr "Base URL"
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Bcc"
 msgstr "Bcc"
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Bearer token"
-msgstr "Bearer token"
-
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Best match"
 msgstr "Best match"
 
-#: src/lib/ticket-status.ts
-msgid "Blocked"
-msgstr "Blocked"
-
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/shell/ShellSidebar.tsx
 msgid "Board"
 msgstr "Board"
 
@@ -772,10 +755,6 @@ msgstr "Bounce rate"
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Bounced"
 msgstr "Bounced"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Brain label"
-msgstr "Brain label"
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Breakdown"
@@ -1055,10 +1034,6 @@ msgstr "Close panel"
 msgid "Close preview"
 msgstr "Close preview"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Cloud"
-msgstr "Cloud"
-
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1171,8 +1146,6 @@ msgid "Confirm the URL is reachable from this browser session, then test again."
 msgstr "Confirm the URL is reachable from this browser session, then test again."
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Connect"
 msgstr "Connect"
 
@@ -1189,8 +1162,6 @@ msgid "Connected"
 msgstr "Connected"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Connecting…"
 msgstr "Connecting…"
 
@@ -1844,7 +1815,6 @@ msgid "Don’t have an account?"
 msgstr "Don’t have an account?"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/lib/ticket-status.ts
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/TasksTab.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
@@ -2359,10 +2329,6 @@ msgstr "Hide transcript"
 msgid "High"
 msgstr "High"
 
-#: src/lib/ticket-priority.ts
-msgid "High"
-msgstr "High"
-
 #: src/components/teach/SkillDraftCard.tsx
 msgid "How to check"
 msgstr "How to check"
@@ -2411,7 +2377,6 @@ msgstr "in {minutes}m"
 msgid "in a minute"
 msgstr "in a minute"
 
-#: src/lib/ticket-status.ts
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "In progress"
 msgstr "In progress"
@@ -2419,10 +2384,6 @@ msgstr "In progress"
 #: src/components/MailReplyAskContent.tsx
 msgid "In reply to"
 msgstr "In reply to"
-
-#: src/lib/ticket-status.ts
-msgid "In review"
-msgstr "In review"
 
 #: src/pages/recruiting/InboxTab.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
@@ -2445,10 +2406,6 @@ msgstr "Inputs"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Insert variable"
 msgstr "Insert variable"
-
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Instance API key"
-msgstr "Instance API key"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Integration options"
@@ -2666,10 +2623,6 @@ msgstr "Loading trace…"
 msgid "Loading…"
 msgstr "Loading…"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Local"
-msgstr "Local"
-
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -2709,10 +2662,6 @@ msgstr "Lost"
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
-msgid "Low"
-msgstr "Low"
-
-#: src/lib/ticket-priority.ts
 msgid "Low"
 msgstr "Low"
 
@@ -2763,10 +2712,6 @@ msgstr "Max"
 #: src/pages/shell/useShellMessages.ts
 msgid "Max {ATTACHMENT_MAX_COUNT} files"
 msgstr "Max {ATTACHMENT_MAX_COUNT} files"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "MCP endpoint"
-msgstr "MCP endpoint"
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -3007,10 +2952,6 @@ msgstr "No"
 msgid "No accounts"
 msgstr "No accounts"
 
-#: src/components/integrations/IntegrationSetup.tsx
-msgid "No apps found"
-msgstr "No apps found"
-
 #: src/components/BackgroundTasks.tsx
 msgid "No background tasks."
 msgstr "No background tasks."
@@ -3235,10 +3176,6 @@ msgstr "No unread conversations in loaded mail."
 msgid "No usage yet"
 msgstr "No usage yet"
 
-#: src/lib/ticket-priority.ts
-msgid "Normal"
-msgstr "Normal"
-
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr "NOT"
@@ -3444,10 +3381,6 @@ msgstr "or"
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "OR"
 msgstr "OR"
-
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Organization API key"
-msgstr "Organization API key"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Original email"
@@ -3774,14 +3707,6 @@ msgstr "Reason: {name}"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Reasoning"
 msgstr "Reasoning"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Recall and write"
-msgstr "Recall and write"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Recall only"
-msgstr "Recall only"
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -4189,7 +4114,7 @@ msgstr "Return to the original role before saving this draft."
 msgid "Review {count} selected candidates for {0}?"
 msgstr "Review {count} selected candidates for {0}?"
 
-#. placeholder {0}: hideVendorNames(record.name)
+#. placeholder {0}: record.name
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Review {name}'s saved status in sequence {0} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it."
 msgstr "Review {name}'s saved status in sequence {0} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it."
@@ -4443,7 +4368,6 @@ msgstr "School"
 msgid "Schools"
 msgstr "Schools"
 
-#: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/bot-picker.tsx
 #: src/pages/shell/command-palette.tsx
@@ -4734,10 +4658,6 @@ msgstr "Sequence time zone"
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Sequences"
 msgstr "Sequences"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Serenity endpoint is required."
-msgstr "Serenity endpoint is required."
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Server integrations"
@@ -5384,10 +5304,6 @@ msgstr "Title: {0}"
 msgid "To"
 msgstr "To"
 
-#: src/lib/ticket-status.ts
-msgid "To do"
-msgstr "To do"
-
 #: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
@@ -5601,10 +5517,6 @@ msgstr "Updating…"
 msgid "Upload"
 msgstr "Upload"
 
-#: src/lib/ticket-priority.ts
-msgid "Urgent"
-msgstr "Urgent"
-
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Usage"
@@ -5771,10 +5683,6 @@ msgstr "When to use"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Won"
 msgstr "Won"
-
-#: src/lib/ticket-status.ts
-msgid "Won't do"
-msgstr "Won't do"
 
 #: src/pages/recruiting/KruitWorkMenu.tsx
 msgid "Work"
