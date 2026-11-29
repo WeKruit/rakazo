@@ -3200,11 +3200,7 @@ describe("authenticated recruiting API", () => {
       const input = { roleId: "role", threadId: "thread" } as never;
       const deps = domain === db.listRecruitingCandidates ? { prisma, artifacts: {} } : prisma;
       expect(await wrapper(deps as never, actor, input)).toEqual(output);
-      expect(domain).toHaveBeenLastCalledWith(
-        ...(domain === db.createRecruitingRole || domain === db.reviseRecruitingRole
-          ? [prisma, actor, input, undefined]
-          : [prisma, actor, input]),
-      );
+      expect(domain).toHaveBeenLastCalledWith(prisma, actor, input);
     }
   });
   it("maps missing scoped resources to a generic not-found response", async () => {
@@ -3370,7 +3366,7 @@ describe("native recruiting RPC", () => {
       observations: [],
     });
   });
-  it("supplies native artifact storage and authenticated context for both role writes", async () => {
+  it("passes the authenticated actor to both role writes", async () => {
     const artifacts = { get: vi.fn() };
     const client = createRouterClient(
       createRouter({ prisma, artifacts } as unknown as RouterDeps),
@@ -3413,25 +3409,11 @@ describe("native recruiting RPC", () => {
     const input = { ...definition, sourceThreadId: "thread", expectedRevision: 0 as const };
     vi.mocked(db.createRecruitingRole).mockResolvedValueOnce(saved);
     await client.recruiting.createRole(input);
-    expect(db.createRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, input, {
-      artifacts,
-      context: expect.objectContaining({
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        signal: expect.any(AbortSignal),
-      }),
-    });
+    expect(db.createRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, input);
     const revision = { ...definition, roleId: "role", expectedRevision: 1 };
     vi.mocked(db.reviseRecruitingRole).mockResolvedValueOnce(saved);
     await client.recruiting.reviseRole(revision);
-    expect(db.reviseRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, revision, {
-      artifacts,
-      context: expect.objectContaining({
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        signal: expect.any(AbortSignal),
-      }),
-    });
+    expect(db.reviseRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, revision);
   });
   it("rejects unauthenticated reads and model-supplied identity before storage", async () => {
     const authenticated = createRouterClient(createRouter({ prisma } as RouterDeps), {
@@ -3471,7 +3453,7 @@ describe("native recruiting RPC", () => {
   });
 });
 
-it("uses trusted RPC identity and artifact context for closed human criterion edits", async () => {
+it("uses trusted RPC identity for closed human criterion edits", async () => {
   const artifacts = { get: vi.fn() };
   const client = createRouterClient(createRouter({ prisma, artifacts } as unknown as RouterDeps), {
     context: { actor },
@@ -3495,14 +3477,7 @@ it("uses trusted RPC identity and artifact context for closed human criterion ed
     code: "NOT_FOUND",
     message: "Resource not found",
   });
-  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, input, {
-    artifacts,
-    context: expect.objectContaining({
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      signal: expect.any(AbortSignal),
-    }),
-  });
+  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, input);
   const typedAtom = {
     atomId: "atom",
     employmentRule: {
@@ -3517,12 +3492,7 @@ it("uses trusted RPC identity and artifact context for closed human criterion ed
   await expect(client.recruiting.editCriteria(typedInput)).rejects.toMatchObject({
     code: "CONFLICT",
   });
-  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(
-    prisma,
-    actor,
-    typedInput,
-    expect.objectContaining({ artifacts }),
-  );
+  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, typedInput);
   const writesBefore = vi.mocked(db.editRecruitingCriteria).mock.calls.length;
   for (const extra of [
     { actor: { userId: "foreign" } },
