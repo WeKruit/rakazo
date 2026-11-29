@@ -85,7 +85,7 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
-import { ownMailboxSendRefusal, recordOwnMailboxSend } from "./own-mailbox-sends.js";
+import { recordOwnMailboxSend } from "./own-mailbox-sends.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import {
   lookedUpContacts,
@@ -2103,16 +2103,6 @@ export class McpConnector implements ConnectorProvider {
           `${server.name} is not connected; call request_connection with serverId "${server.id}".`,
         );
       redactions.push(token);
-      // The same checks a campaign send makes, from records, right before it goes out.
-      const refusal = await ownMailboxSendRefusal(this.prisma, context, {
-        to: input.to[0]!,
-        replyThreadId: input.replyThreadId,
-        resend: input.resend,
-      });
-      if (refusal) {
-        yield { type: "error", message: refusal };
-        return;
-      }
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(
           new URL(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`),

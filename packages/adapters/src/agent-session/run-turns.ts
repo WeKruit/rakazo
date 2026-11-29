@@ -3,6 +3,7 @@ import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import type { ToolHost } from "../pi-runtime.js";
 import { isAgentToolExecutionResult, serializeToolResult } from "../pi-runtime.js";
+import type { ToolBlock, ToolCallFacts } from "./guardrails.js";
 import { toolResultError } from "./run-projection.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 
@@ -55,6 +56,8 @@ export interface RunTurnBinding {
   signal: AbortSignal;
   /** Gives the session the operation's tools; resolves when the operation has ended. */
   serve(tools: RunTurnTools): Promise<void>;
+  /** The session's `before_tool` checks, for an approved call that replays in run setup. */
+  check(call: ToolCallFacts): Promise<ToolBlock | undefined>;
 }
 
 export type OpenRunTurn = (runId: string, binding: RunTurnBinding) => Promise<void>;
@@ -89,7 +92,11 @@ export type SessionToolHost = ToolHost & {
  * The live Pi operation of one session lane, as a run turn: started at run_start (after the run
  * row exists), ended at run_end. A session lane has at most one operation at a time.
  */
-export function createRunTurns(open: OpenRunTurn) {
+export function createRunTurns(
+  open: OpenRunTurn,
+  check: (call: ToolCallFacts) => ToolBlock | undefined | Promise<ToolBlock | undefined> = () =>
+    undefined,
+) {
   const turns = new Map<string, LiveTurn>();
   let current: LiveTurn | undefined;
 
@@ -125,6 +132,7 @@ export function createRunTurns(open: OpenRunTurn) {
           ready.resolve(tools);
           return ended.promise;
         },
+        check: async (call) => check(call),
       }).then(
         () => ready.reject(new Error("This turn's tools are not available.")),
         (error: unknown) => {

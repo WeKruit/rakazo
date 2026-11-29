@@ -277,7 +277,11 @@ export async function loadSessionConfig(
     guardrails: {
       checkTool: createToolGate({
         prisma: deps.prisma,
+        spaceId: key.spaceId,
+        userId: key.userId,
         threadId: key.threadId,
+        graphical,
+        route: (name) => assembled.connectorTools.get(name)?.route,
         disabledBuiltinTools,
         loadOwnerToolRules,
         connectedProviders: connectedComposio.map((row) => row.provider),

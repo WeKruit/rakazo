@@ -87,8 +87,6 @@ import {
   EMAIL_SEND_TOOLS,
   externalTextTriggerToolRefusal,
   findSkillByName,
-  GMAIL_MCP_ENDPOINT,
-  GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
   hideVendorNames,
   inferAttachmentMimeType,
@@ -347,10 +345,6 @@ import {
   screenLeaseIdForRun,
 } from "./computer-lifecycle.js";
 import {
-  desktopProtectionGuardMessage,
-  protectedComputerLifecycleRefusal,
-} from "./computer-lifecycle-guard.js";
-import {
   applyComputerNetworkPolicy,
   EGRESS_ALL_SITES,
   EGRESS_RULE_KIND,
@@ -386,7 +380,7 @@ import {
   emailsWithAttachments,
   saveEmailAttachments,
 } from "./email-attachments.js";
-import { newestRecruiterMessage, otherRoleWriteRefusal } from "./global-role-writes.js";
+import { newestRecruiterMessage } from "./global-role-writes.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
@@ -437,7 +431,6 @@ import {
   modelAcceptsImageInput,
 } from "./model-vision.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
-import { ownMailboxSendRefusal } from "./own-mailbox-sends.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
 import { estimateCatalogTokenCostUsd, listPiCatalog } from "./pi-models.js";
 import { isRetiredModelCredentialError } from "./pi-oauth.js";
@@ -4390,15 +4383,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           if (unattendedMemory && "refusal" in unattendedMemory)
             return { error: unattendedMemory.refusal };
           const memoryNeedsConfirmation = Boolean(unattendedMemory);
-          if (connectorCall.route?.connectorId === "mcp" && thread.activeRecruitingRoleId) {
-            const otherRole = await otherRoleWriteRefusal(
-              deps.prisma,
-              run,
-              thread.activeRecruitingRoleId,
-              { toolName: connectorCall.route.toolName, args: connectorCall.args },
-            );
-            if (otherRole) return { error: otherRole };
-          }
           const nativeCrmRoute = connectorCall.route;
           const ordinaryCrmWrite = Boolean(
             nativeCrmRoute?.connectorId === "mcp" &&
@@ -4422,31 +4406,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   )
                 ).server
               : undefined;
-          if (
-            connectorCall.route?.connectorId === "mcp" &&
-            nativeMcpWriteServer?.endpoint?.replace(/\/$/, "") === GMAIL_MCP_ENDPOINT &&
-            (GMAIL_SEND_TOOLS as readonly string[]).includes(connectorCall.route.toolName) &&
-            (await ownMailboxSendsToday(deps.prisma, run)) >= OWN_MAILBOX_DAILY_SENDS
-          )
-            return {
-              error: `This account already sent ${OWN_MAILBOX_DAILY_SENDS} emails from the recruiter's own mailbox in the last 24 hours, the daily limit that protects it from being flagged as spam; the rest can go out after 24 hours.`,
-            };
-          // The checks a campaign send makes, before a card is shown for someone it must not reach.
-          if (
-            connectorCall.route?.connectorId === "mcp" &&
-            nativeMcpWriteServer?.endpoint?.replace(/\/$/, "") === GMAIL_MCP_ENDPOINT &&
-            connectorCall.route.toolName === "send_message" &&
-            Array.isArray(args.to) &&
-            typeof args.to[0] === "string"
-          ) {
-            const refusal = await ownMailboxSendRefusal(deps.prisma, context, {
-              to: args.to[0],
-              replyThreadId:
-                typeof args.replyThreadId === "string" ? args.replyThreadId : undefined,
-              resend: args.resend === true,
-            });
-            if (refusal) return { error: refusal };
-          }
           // Every email send shows its card: the card is the recruiter's confirmation.
           const sendOperation =
             connectorCall.route?.connectorId === "mcp"
@@ -6823,10 +6782,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           }
           if (name === "shell") {
             const command = String(args.command ?? args.cmd ?? "");
-            const refusal = protectedComputerLifecycleRefusal(command);
-            if (graphical && refusal) {
-              return finish({ error: desktopProtectionGuardMessage(refusal) });
-            }
             const cwd = resolveBotWorkspaceCwd(
               computerMode,
               bot.id,
@@ -9342,6 +9297,23 @@ export function createRunExecutor(deps: ExecutorDeps) {
           approvedEffectReplays.take(approvedEffectReplays.nextToolName()!);
           approvedOutcome(effectId, { error, dispatched: false }, "", {});
         };
+        // An approved call meets the session's tool checks again before it runs: what was true
+        // when its card was shown may have changed (someone stopped, the daily limit reached).
+        const applyApproved = async (
+          name: string,
+          args: Record<string, unknown>,
+          executionId: string,
+        ): Promise<unknown> => {
+          const block = await binding.check({
+            runId,
+            toolCallId: executionId,
+            toolName: name,
+            args: args as never,
+          });
+          return block
+            ? { error: block.reason, dispatched: false }
+            : applyTool(name, args, executionId);
+        };
         while (approvedEffectReplays.nextToolName()) {
           const request = approvedEffectReplays.nextRequest();
           const direct = boundDirectApprovalDetails(request, CATALOG_APPROVAL_TOOL);
@@ -9391,7 +9363,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 (request && typeof request === "object" && !Array.isArray(request)
                   ? (request as Record<string, unknown>)
                   : {}));
-            const outcome = await applyTool(
+            const outcome = await applyApproved(
               sendName,
               sendArgs,
               operation === "native_instantly_activate_campaign"
@@ -9421,7 +9393,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // schedule-interview: left for the model, the interview was never booked).
           if (booking?.operation === "book") {
             const effect = approvedEffects.find((entry) => entry.request === request)!;
-            const outcome = await applyTool(
+            const outcome = await applyApproved(
               "recruiting_scheduling",
               { operation: "book", planId: booking.planId },
               `booking-approval:${effect.id}`,
@@ -9444,7 +9416,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           );
           const name = catalog?.toolName ?? approvedEffectReplays.nextToolName()!;
           const effect = approvedEffects.find((effect) => effect.request === request)!;
-          const outcome = await applyTool(
+          const outcome = await applyApproved(
             name,
             catalog?.args ?? direct!.args,
             `reply-approval:${effect.id}`,
@@ -10266,25 +10238,6 @@ export async function calendarChangeAlreadyWaiting(
   });
   const uid = `"bookingUid":${JSON.stringify(input.bookingUid)}`;
   return waiting.some((effect) => JSON.stringify(effect.request).includes(uid));
-}
-
-/** Emails a day from a recruiter's own mailbox: more than a person sends by hand gets it flagged. */
-export const OWN_MAILBOX_DAILY_SENDS = 50;
-
-/** Sends from this recruiter's own mailbox in the last 24 hours that were confirmed or went out. */
-async function ownMailboxSendsToday(
-  prisma: PrismaClient,
-  run: { spaceId: string; userId: string },
-): Promise<number> {
-  return prisma.externalEffect.count({
-    where: {
-      spaceId: run.spaceId,
-      run: { userId: run.userId },
-      createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
-      OR: GMAIL_SEND_TOOLS.map((tool) => ({ kind: { endsWith: `__${tool}` } })),
-      NOT: { status: { in: ["intended", "discarded", "failed"] } },
-    },
-  });
 }
 
 export async function recordEffect(

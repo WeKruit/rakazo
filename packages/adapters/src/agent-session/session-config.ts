@@ -56,6 +56,8 @@ export interface SessionConfig {
   streamOptions?: AgentHarnessStreamOptions;
   /** Supplier names are hidden from the recruiter in projected rows. */
   hideVendors?: boolean;
+  /** The `before_tool` checks, also met by an approved call that replays in run setup. */
+  checkTool?: GuardrailDeps["checkTool"];
   /** Registers hooks once the harness and its lane exist; returns their disposer. */
   install?(harness: AgentHarness<RakazoToolContext>, lane: AgentLane): () => void;
 }
@@ -121,6 +123,7 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
     systemPrompt: pieces.systemPrompt,
     tools: pieces.tools.map((tool) => toHarnessTool(tool, undefined, pieces.beforeExecute)),
     ...(pieces.hideVendors === undefined ? {} : { hideVendors: pieces.hideVendors }),
+    ...(pieces.guardrails?.checkTool ? { checkTool: pieces.guardrails.checkTool } : {}),
     compaction: SESSION_COMPACTION,
     ...(pieces.retry === undefined ? {} : { retry: pieces.retry }),
     install(harness, lane) {

@@ -41,6 +41,7 @@ import type {
   SessionInputRow,
 } from "./session-host.js";
 import { inputMessage, runSessionHost } from "./session-host.js";
+import { createToolGate } from "./tool-gate.js";
 
 const INTERRUPTED = "Tool execution was interrupted.";
 
@@ -576,6 +577,64 @@ describe("session guardrails", () => {
     const [ended] = ofType(host.events, "tool_end");
     expect(ended?.isError).toBe(true);
     expect(JSON.stringify(ended?.result.content)).toContain("Not approved.");
+  });
+
+  it("an own-mailbox send to someone stopped never reaches the connector", async () => {
+    // The refusal moved from inside the Gmail send to the before_tool checks (class 9).
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      fauxAssistantMessage(
+        fauxToolCall("gmail_send_message", { to: ["Ada@x.test"], subject: "Hi", body: "Hello" }),
+      ),
+      fauxAssistantMessage("not sent"),
+    ]);
+    const send = tool("gmail_send_message", async () => "sent");
+    const prisma = {
+      thread: { findFirst: vi.fn(async () => ({ activeRecruitingRoleId: null })) },
+      run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
+      mcpServer: { count: vi.fn(async () => 1) },
+      externalEffect: {
+        count: vi.fn(async () => 0),
+        findUnique: vi.fn(async () => ({
+          spaceId: "w1",
+          kind: "outreach_contact_stop",
+          status: "completed",
+        })),
+      },
+    };
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [send], {
+          checkTool: createToolGate({
+            prisma: prisma as never,
+            spaceId: "w1",
+            userId: "u1",
+            threadId: "t1",
+            graphical: false,
+            route: (name) =>
+              name === "gmail_send_message"
+                ? { connectorId: "mcp", resourceId: "gmail-1", toolName: "send_message" }
+                : undefined,
+            disabledBuiltinTools: new Set(),
+            loadOwnerToolRules: async () => [],
+            connectedProviders: [],
+            readOnly: () => false,
+          }),
+        }),
+      }),
+    );
+    inputs.submit("message", "email Ada");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(send.calls).toHaveLength(0);
+    const [ended] = ofType(host.events, "tool_end");
+    expect(ended?.isError).toBe(true);
+    expect(JSON.stringify(ended?.result.content)).toContain(
+      "Nothing was sent and no card was shown: ada@x.test",
+    );
   });
 
   it("card tool terminates the run and its answer is the result of the call that asked", async () => {

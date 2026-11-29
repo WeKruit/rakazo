@@ -144,9 +144,9 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     };
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
-    const turns = createRunTurns(deps.openRunTurn);
-    let lease: SessionLease | null = null;
     let config: SessionConfig | undefined;
+    const turns = createRunTurns(deps.openRunTurn, (call) => config?.checkTool?.(call));
+    let lease: SessionLease | null = null;
     let projection: ReturnType<typeof createRunProjection> | undefined;
 
     const buildConfig = async () => {

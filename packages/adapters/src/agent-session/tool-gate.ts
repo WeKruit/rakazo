@@ -1,3 +1,4 @@
+import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, RunBudgetLimit } from "@rakazo/core";
 import {
   BLOCKED_TOOL_REFUSAL,
@@ -13,6 +14,7 @@ import { builtinAgentTools } from "../builtin-tools.js";
 import type { RunLimitFact, ToolBlock, ToolCallFacts } from "./guardrails.js";
 import type { RunProjectionDeps } from "./run-projection.js";
 import { publishMessage } from "./run-projection.js";
+import { runToolChecks } from "./tool-checks.js";
 
 const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 
@@ -34,8 +36,14 @@ export async function runHasReadExternalText(
 }
 
 export interface ToolGateInput {
-  prisma: Pick<PrismaClient, "event">;
+  prisma: PrismaClient;
+  spaceId: string;
+  userId: string;
   threadId: string;
+  /** The bot's computer has a desktop and browser that keep running. */
+  graphical: boolean;
+  /** The connector route a tool's exposed name stands for. */
+  route(toolName: string): ConnectorRoute | undefined;
   /** Built-in names this bot turned off. */
   disabledBuiltinTools: ReadonlySet<string>;
   /** The owner's block and hide rules. */
@@ -48,10 +56,12 @@ export interface ToolGateInput {
 }
 
 /**
- * The checks a call meets before it runs, from the same decision functions the executor uses
- * (core action-approval): a tool the bot turned off, an owner's block rule, and memory saved by
- * a run no person started after it read outside text. Approval and send cards are not decided
- * here: the executor shows them when the call reaches it. The reason states facts only.
+ * The checks a call meets before it runs (Pi `before_tool` returning `block`, as Claude Code's
+ * PreToolUse hooks and permission rules): a tool the bot turned off, an owner's block rule,
+ * memory saved by a run no person started after it read outside text, then the call checks in
+ * tool-checks.ts. An approved call that replays in run setup meets the same checks. Approval and
+ * send cards are not decided here: the executor shows them when the call reaches it. The reason
+ * states facts only.
  */
 export function createToolGate(
   input: ToolGateInput,
@@ -79,7 +89,18 @@ export function createToolGate(
         runHasReadExternalText(input.prisma, { runId: call.runId, threadId: input.threadId }),
     });
     if (unattended && "refusal" in unattended) return { reason: unattended.refusal };
-    return undefined;
+    const refusal = await runToolChecks({
+      prisma: input.prisma,
+      spaceId: input.spaceId,
+      userId: input.userId,
+      threadId: input.threadId,
+      runId: call.runId,
+      toolName: name,
+      args: call.args,
+      route: input.route(name),
+      graphical: input.graphical,
+    });
+    return refusal ? { reason: refusal } : undefined;
   };
 }
 

@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { earlierConfirmedSends, projectRecruitingInboxMessages } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -70,9 +71,31 @@ async function earlierOwnMailboxSend(
   return sent?.updatedAt.toISOString();
 }
 
+/** Emails a day from a recruiter's own mailbox: more than a person sends by hand gets it flagged. */
+export const OWN_MAILBOX_DAILY_SENDS = 50;
+
+/** The daily limit's refusal once this recruiter's own mailbox sent that many in 24 hours. */
+export async function ownMailboxDailyLimitRefusal(
+  prisma: Pick<PrismaClient, "externalEffect">,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+): Promise<string | undefined> {
+  const sent = await prisma.externalEffect.count({
+    where: {
+      spaceId: context.spaceId,
+      run: { userId: context.userId },
+      createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
+      OR: GMAIL_SEND_TOOLS.map((tool) => ({ kind: { endsWith: `__${tool}` } })),
+      NOT: { status: { in: ["intended", "discarded", "failed"] } },
+    },
+  });
+  return sent >= OWN_MAILBOX_DAILY_SENDS
+    ? `This account already sent ${OWN_MAILBOX_DAILY_SENDS} emails from the recruiter's own mailbox in the last 24 hours, the daily limit that protects it from being flagged as spam; the rest can go out after 24 hours.`
+    : undefined;
+}
+
 /**
  * Why this own-mailbox email must not go out, or undefined. Checked before its card and again
- * before it is sent. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat.
+ * when its approved call replays, by the tool checks. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat.
  */
 export async function ownMailboxSendRefusal(
   prisma: PrismaClient,

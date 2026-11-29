@@ -1,0 +1,100 @@
+import type { ConnectorRoute } from "@rakazo/adapter-kit";
+import { GMAIL_MCP_ENDPOINT, GMAIL_SEND_TOOLS } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  desktopProtectionGuardMessage,
+  protectedComputerLifecycleRefusal,
+} from "../computer-lifecycle-guard.js";
+import { otherRoleWriteRefusal } from "../global-role-writes.js";
+import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../own-mailbox-sends.js";
+
+/** One call as the checks see it: the tool, its arguments, its connector route and its run. */
+export interface ToolCheckCall {
+  prisma: PrismaClient;
+  spaceId: string;
+  userId: string;
+  threadId: string;
+  runId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  /** The connector route the tool's name stands for; undefined for a built-in. */
+  route?: ConnectorRoute;
+  /** The bot's computer has a desktop and browser that keep running. */
+  graphical: boolean;
+}
+
+/** Why the call is not run, as facts, or undefined. */
+export type ToolCheck = (call: ToolCheckCall) => Promise<string | undefined> | string | undefined;
+
+const mcpRoute = (call: ToolCheckCall) =>
+  call.route?.connectorId === "mcp" ? call.route : undefined;
+
+/** A graphical computer's shell does not stop its own desktop or browser. */
+const protectedComputerCommand: ToolCheck = (call) => {
+  if (call.toolName !== "shell" || !call.graphical) return undefined;
+  const refusal = protectedComputerLifecycleRefusal(
+    String(call.args.command ?? call.args.cmd ?? ""),
+  );
+  return refusal ? desktopProtectionGuardMessage(refusal) : undefined;
+};
+
+/** A role's conversation changes only its own role's campaigns. */
+const otherRoleCampaignWrite: ToolCheck = async (call) => {
+  const route = mcpRoute(call);
+  if (!route) return undefined;
+  const thread = await call.prisma.thread.findFirst({
+    where: { id: call.threadId, spaceId: call.spaceId },
+    select: { activeRecruitingRoleId: true },
+  });
+  if (!thread?.activeRecruitingRoleId) return undefined;
+  return otherRoleWriteRefusal(call.prisma, call, thread.activeRecruitingRoleId, {
+    toolName: route.toolName,
+    args: call.args,
+  });
+};
+
+/** An email from the recruiter's own Gmail: the daily limit, then who it must not reach. */
+const ownMailboxSend: ToolCheck = async (call) => {
+  const route = mcpRoute(call);
+  if (!route?.resourceId || !(GMAIL_SEND_TOOLS as readonly string[]).includes(route.toolName))
+    return undefined;
+  const gmail = await call.prisma.mcpServer.count({
+    where: {
+      id: route.resourceId,
+      spaceId: call.spaceId,
+      userId: call.userId,
+      endpoint: GMAIL_MCP_ENDPOINT,
+    },
+  });
+  if (!gmail) return undefined;
+  const limit = await ownMailboxDailyLimitRefusal(call.prisma, call);
+  if (limit) return limit;
+  const to = Array.isArray(call.args.to) ? call.args.to[0] : undefined;
+  if (route.toolName !== "send_message" || typeof to !== "string") return undefined;
+  return ownMailboxSendRefusal(call.prisma, call, {
+    to,
+    replyThreadId:
+      typeof call.args.replyThreadId === "string" ? call.args.replyThreadId : undefined,
+    resend: call.args.resend === true,
+  });
+};
+
+/**
+ * The checks a call meets in Pi's `before_tool` hook, decided from the call (tool, arguments,
+ * route) and records, so the tools only do the work (Claude Code PreToolUse hooks). A check that
+ * needs the provider's live answer stays in the tool that reads it.
+ */
+export const TOOL_CHECKS: readonly ToolCheck[] = [
+  protectedComputerCommand,
+  otherRoleCampaignWrite,
+  ownMailboxSend,
+];
+
+/** The first refusal of the checks, or undefined. */
+export async function runToolChecks(call: ToolCheckCall): Promise<string | undefined> {
+  for (const check of TOOL_CHECKS) {
+    const refusal = await check(call);
+    if (refusal) return refusal;
+  }
+  return undefined;
+}
