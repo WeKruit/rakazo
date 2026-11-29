@@ -15,6 +15,7 @@ import {
   sessionTopic,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
@@ -34,6 +35,7 @@ import { loadSessionConfig } from "./session-load.js";
 import { prismaSeedSource, seedSession } from "./session-seed.js";
 import type { ToolScope, ToolServices } from "./tools/contract.js";
 import { dispatchApproved } from "./tools/factory.js";
+import { createSessionRunner } from "./tools/runner.js";
 
 /** A stopped run whose operation no lane is running ends here, as Stop asked. */
 async function endStaleRun(deps: Pick<SessionDriverDeps, "prisma" | "projection">, runId: string) {
@@ -154,6 +156,9 @@ function approvedArgs(request: unknown): Record<string, JsonValue> {
     : {};
 }
 
+/** A pressed card whose action has no send tool here (facts only). */
+export const NO_LONGER_AVAILABLE = "This action is no longer available. Nothing ran.";
+
 /**
  * A card pressed while the lane waits at its call: the approved request runs through its own
  * tool's `dispatch`, after the session's `before_tool` checks once more (what was true when the
@@ -184,6 +189,24 @@ export async function runApprovedCall(
     select: { id: true, kind: true, request: true, result: true, idempotencyKey: true },
   });
   if (!effect) return failed("The approved action was not found.");
+  const stored = {
+    kind: effect.kind,
+    request: effect.request as JsonValue,
+    result: effect.result as JsonValue | null,
+  };
+  // Only an outside send shows a card now. A card kept from before (a retired tool, one that no
+  // longer asks, or one this agent no longer has) is closed and nothing runs: its stored request
+  // is never replayed out of its turn.
+  const sends = [...toolSet.byName.values()].some(
+    (definition) => definition.effect === "send" && definition.dispatches?.(stored) === true,
+  );
+  if (!sends && toolSet.byName.get(effect.kind)?.effect !== "send") {
+    await deps.prisma.externalEffect.updateMany({
+      where: { id: effect.id, spaceId: scope.spaceId, status: { in: ["intended", "approved"] } },
+      data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
+    });
+    return failed(NO_LONGER_AVAILABLE);
+  }
   const args = approvedArgs(effect.request);
   const block = await checkTool?.({
     runId: operationId,
@@ -408,6 +431,11 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           }
           if (event.type === "run_end") {
             await turns?.end(event.runId, event.status !== "completed");
+            await runner?.operations
+              ?.end(event.runId)
+              .catch((error: unknown) =>
+                getLogger().error("session.operation.end_failed", error, { runId: event.runId }),
+              );
             // A send confirmation this run was offered and did not use closes with it.
             await closeUnusedCardConfirmations(deps.prisma, key, event.runId).catch(
               (error: unknown) =>
@@ -430,7 +458,10 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           if (event.type === "operation_abort") turns?.abort(event.operationId);
           if (event.type === "message_end") {
             const messageId = rakazoMessageId(event.message);
-            if (messageId && event.runId) turns?.consumed(event.runId, messageId);
+            if (messageId && event.runId) {
+              turns?.consumed(event.runId, messageId);
+              await runner?.operations?.steered(event.runId, messageId).catch(() => undefined);
+            }
           }
           await projection.onEvent(event);
         },
@@ -442,17 +473,19 @@ export function createSessionDriver(deps: SessionDriverDeps) {
 
 export type DriveSession = ReturnType<typeof createSessionDriver>;
 
-/** The composition roots' one binding: the executor's tools and the job handlers' bookkeeping. */
-export function bindSessionDriver(deps: {
-  executor: {
-    sessionLoadDeps: SessionDriverDeps["load"] & { prisma: PrismaClient; secrets?: string[] };
-    openRunTurn: OpenRunTurn;
-  };
+/**
+ * The composition roots' one binding (plan step 5): the session driver with each tool run by its
+ * own definition (tools/runner.ts), built from the executor's dependencies, and the job handlers'
+ * bookkeeping.
+ */
+export function bindSessionRunner(deps: {
+  executor: { sessionLoadDeps: ExecutorDeps };
   realtime: Pick<RealtimeFanout, "subscribe">;
   workerId: string;
   projection: SessionDriverDeps["projection"];
   afterRun?: SessionDriverDeps["afterRun"];
 }): DriveSession {
+  const runner = createSessionRunner(deps.executor.sessionLoadDeps);
   const { prisma, secrets, ...load } = deps.executor.sessionLoadDeps;
   return createSessionDriver({
     prisma,
@@ -460,32 +493,7 @@ export function bindSessionDriver(deps: {
     workerId: deps.workerId,
     load,
     projection: deps.projection,
-    tools: { openRunTurn: (runId, binding) => deps.executor.openRunTurn(runId, binding) },
-    ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
-    ...(secrets ? { secrets } : {}),
-  });
-}
-
-/**
- * The runner's binding (plan step 5): the same driver with each tool run by its own definition.
- * The composition root passes this instead of `bindSessionDriver`; nothing else changes.
- */
-export function bindSessionRunner(deps: {
-  load: SessionDriverDeps["load"] & { prisma: PrismaClient; secrets?: string[] };
-  runner: SessionRunnerTools;
-  realtime: Pick<RealtimeFanout, "subscribe">;
-  workerId: string;
-  projection: SessionDriverDeps["projection"];
-  afterRun?: SessionDriverDeps["afterRun"];
-}): DriveSession {
-  const { prisma, secrets, ...load } = deps.load;
-  return createSessionDriver({
-    prisma,
-    realtime: deps.realtime,
-    workerId: deps.workerId,
-    load,
-    projection: deps.projection,
-    tools: { runner: deps.runner },
+    tools: { runner },
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });

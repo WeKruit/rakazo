@@ -856,7 +856,6 @@ model Run {
   initialRecruitingRoleRevision RecruitingRoleRevision? @relation(fields: [initialRecruitingRoleRevisionId], references: [id], onDelete: SetNull)
   recruitingTasks RecruitingResearchTask[]
   recruitingActions RecruitingResearchAction[]
-  recruitingAssessments RecruitingAssessment[]
   id                   String           @id @default(cuid())
   spaceId              String
   space                Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -1743,7 +1742,6 @@ model RecruitingRole {
   candidates RecruitingCandidate[]
   sourcePages RecruitingCandidatePage[]
   researchTasks RecruitingResearchTask[]
-  assessments RecruitingAssessment[]
   reminders RecruitingReminder[]
   candidateNotes RecruitingCandidateNote[]
   calibrationRounds RecruitingCalibrationRound[]
@@ -1795,7 +1793,6 @@ model RecruitingRoleRevision {
   initialRuns Run[]
   actions RecruitingResearchAction[]
   candidatePages RecruitingCandidatePage[]
-  assessments RecruitingAssessment[]
 
   @@unique([roleId, revision])
   @@map("recruiting_role_revisions")
@@ -1861,23 +1858,24 @@ model RecruitingResearchAction {
   @@map("recruiting_research_actions")
 }
 
+/// The judge's verdicts on a person for one revision of the role's requirements (P3): one row per
+/// person per revision. A row without criteria marks the person as not checked, with why.
 model RecruitingAssessment {
   roleId String
-  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
   candidateKey String
-  version Int
-  basedOnVersion Int?
-  roleRevisionId String
-  roleRevision RecruitingRoleRevision @relation(fields: [roleRevisionId], references: [id], onDelete: NoAction)
-  facts Json
-  judgments Json
-  questions Json
-  sourceRefs Json
-  createdByRunId String
-  createdByRun Run @relation(fields: [createdByRunId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  candidate RecruitingCandidate @relation(fields: [roleId, candidateKey], references: [roleId, candidateKey], onDelete: Cascade)
+  requirementsRevision Int
+  /// [{id, statement, level, confidence, place?}]; null while the person is not checked.
+  criteria Json?
+  /// The person's "Requirements assessment" line: the verdicts, or "Not checked - why".
+  summary String
+  /// Where the person is relative to the place a requirement states.
+  locationTag String?
+  /// When a pass took this person to judge; another takes an unchecked person only after a timeout.
+  claimedAt DateTime @default(now())
+  updatedAt DateTime @default(now())
 
-  @@id([roleId, candidateKey, version])
+  @@id([roleId, candidateKey, requirementsRevision])
   @@map("recruiting_assessments")
 }
 
@@ -1900,6 +1898,7 @@ model RecruitingCandidate {
   shortlistMessageId String?
   shortlistMessage Message? @relation("RecruitingCandidateShortlist", fields: [shortlistMessageId], references: [id], onDelete: NoAction)
   occurrences RecruitingCandidateOccurrence[]
+  assessments RecruitingAssessment[]
 
   @@id([roleId, candidateKey])
   @@map("recruiting_candidates")

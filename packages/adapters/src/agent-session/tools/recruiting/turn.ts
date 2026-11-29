@@ -1,4 +1,9 @@
-import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ArtifactStore,
+  ConnectorProvider,
+  JobPublisher,
+} from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { screenLanguage } from "@rakazo/core";
@@ -23,6 +28,8 @@ export interface RecruitingToolDeps {
   artifacts?: ArtifactStore;
   connector?: Pick<ConnectorProvider, "execute" | "resolveCall">;
   events: RunProjectionDeps["events"];
+  /** Schedules the follow-up of a people search still working when its call returns. */
+  jobs?: Pick<JobPublisher, "enqueue">;
   /** The judge (P3): for people saved before a role's requirements existed, and re-checks. */
   judge?: Parameters<typeof checkUnjudgedPeople>[0];
   profileReader?: PageReader;

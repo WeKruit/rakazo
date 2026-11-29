@@ -17,6 +17,7 @@ describe("recruitingRoundListText", () => {
     const text = await recruitingRoundListText(
       {
         externalEffect: { findMany: searches },
+        recruitingAssessment: { findMany: vi.fn(async () => []) },
         recruitingCandidateOccurrence: {
           findMany: vi.fn(async () =>
             keys.map((candidateKey, i) => ({
@@ -61,18 +62,21 @@ describe("recruitingRoundListText", () => {
         ]),
       },
       recruitingCandidateOccurrence: {
+        findMany: vi.fn(async () => [{ candidateKey: "linkedin:/in/zy", name: "ZY" }]),
+      },
+      recruitingAssessment: {
         findMany: vi.fn(async () => [
           {
             candidateKey: "linkedin:/in/zy",
-            name: "ZY",
-            matchFields: {
-              criteria: [
-                { statement: "5+ years of pipelines", level: "strong" },
-                { statement: "Spark or Flink", level: "medium" },
-                { statement: "Mandarin", level: "silent" },
-                { statement: "too managerial", level: "silent", avoid: true },
-              ],
-            },
+            requirementsRevision: 1,
+            summary: "",
+            locationTag: null,
+            criteria: [
+              { statement: "5+ years of pipelines", level: "strong" },
+              { statement: "Spark or Flink", level: "medium" },
+              { statement: "Mandarin", level: "silent" },
+              { statement: "too managerial", level: "silent", avoid: true },
+            ],
           },
         ]),
       },
@@ -91,6 +95,7 @@ describe("recruitingRoundListText", () => {
   it("links each name to the LinkedIn profile its key names", async () => {
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
           { candidateKey: "linkedin:/in/runqi-guo", name: "Runqi Guo", company: "Pattern" },
@@ -110,6 +115,7 @@ describe("recruitingRoundListText", () => {
   it("lists only the saved people of a list still being written", async () => {
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-1", name: "Person 1" }]),
       },
@@ -134,6 +140,7 @@ describe("recruitingRoundListText", () => {
   it("shows the last person of a list being written once the key is whole, counting who is shown", async () => {
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
           { candidateKey: "linkedin:/in/ana", name: "Ana" },
@@ -163,6 +170,7 @@ describe("recruitingRoundListText", () => {
   it("prints the agent's own group headings where they change, numbering straight through", async () => {
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () =>
           ["a", "b", "c"].map((key) => ({ candidateKey: key, name: key.toUpperCase() })),
@@ -186,6 +194,7 @@ describe("recruitingRoundListText", () => {
     // Staging eval 11-11: "10 people this round:" headed the list in a Chinese chat.
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-1", name: "Person 1" }]),
       },
@@ -203,6 +212,7 @@ describe("recruitingRoundListText", () => {
   it("lists a role's people under a given heading with the same lines as a round", async () => {
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
           { candidateKey: "linkedin:/in/person-1", name: "Person 1", title: "Lead", company: "Co" },
@@ -224,6 +234,7 @@ describe("recruitingRoundListText", () => {
   it("numbers a later page from its place in the whole list", async () => {
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-11", name: "Person 11" }]),
       },

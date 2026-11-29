@@ -277,71 +277,45 @@ describe("checkPeopleCriteria", () => {
     expect(before[0]!.row.requirements_assessment).toBeUndefined();
   });
 
-  it("writes a later judgement only over the row as it was read, replacing its not-checked line", async () => {
-    const updateMany = vi.fn(async () => ({ count: 0 }));
-    const prisma = {
-      recruitingRole: (
-        prismaWith([hard("spark", "hands-on Spark")]) as {
-          recruitingRole: unknown;
-        }
-      ).recruitingRole,
-      recruitingCandidateOccurrence: {
-        findMany: vi.fn(async () => [
-          {
-            pageId: "page-1",
-            rowIndex: 0,
-            candidateKey: "linkedin:ann",
-            name: "Ann",
-            location: null,
-            linkedinUrl: "https://www.linkedin.com/in/ann",
-            matchFields: { match_tier: "Strong", match_score: 81 },
-            report: {
-              fields: [
-                { label: "Match tier", value: "Strong" },
-                {
-                  label: "Requirements assessment",
-                  value: "Not checked - check did not answer",
-                },
-              ],
-            },
-          },
-        ]),
-        updateMany,
-      },
-    };
+  it("judges only the people this pass took, and saves their verdicts as their assessment", async () => {
+    const saved = vi.fn(async (_query: unknown) => [{ candidateKey: "linkedin:ann" }]);
+    const row = (candidateKey: string, name: string) => ({
+      candidateKey,
+      name,
+      location: null,
+      linkedinUrl: `https://www.linkedin.com/in/${name.toLowerCase()}`,
+    });
+    const criteria = vi.fn(
+      async () => new Map([["spark", { level: "strong" as const, confidence: 0.9, against: 0 }]]),
+    );
     await checkUnjudgedPeople(
-      judgeOf({
-        criteria: async () =>
-          new Map([["spark", { level: "strong", confidence: 0.9, against: 0 }]]),
-      }),
-      prisma as never,
+      judgeOf({ criteria }),
+      {
+        recruitingRole: (
+          prismaWith([hard("spark", "hands-on Spark")]) as { recruitingRole: unknown }
+        ).recruitingRole,
+        recruitingCandidateOccurrence: {
+          findMany: vi.fn(async () => [row("linkedin:ann", "Ann"), row("linkedin:bo", "Bo")]),
+        },
+        // Bo was judged already; Ann has only a "not checked" mark.
+        recruitingAssessment: {
+          findMany: vi.fn(async () => [
+            { candidateKey: "linkedin:bo", requirementsRevision: 2, criteria: [{}], summary: "" },
+            { candidateKey: "linkedin:ann", requirementsRevision: 2, criteria: null, summary: "" },
+          ]),
+        },
+        $queryRaw: saved,
+      } as never,
       { roleId: "role-1", spaceId: "space-1" },
       async (url) => ({ url, title: "Ann", text: "Spark lead" }),
     );
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        pageId: "page-1",
-        rowIndex: 0,
-        matchFields: { equals: { match_tier: "Strong", match_score: 81 } },
-      },
-      data: {
-        matchFields: expect.objectContaining({
-          match_tier: "Strong",
-          match_score: 81,
-          requirementsRevision: 3,
-        }),
-        report: {
-          fields: [
-            { label: "Match tier", value: "Strong" },
-            {
-              label: "Requirements assessment",
-              value: "Met - hands-on Spark",
-              sourceUrls: [],
-            },
-          ],
-        },
-      },
-    });
+    const [claim, save] = saved.mock.calls.map(([query]) => query as { values: unknown[] });
+    // Only Ann is offered to take; only who the pass took is judged.
+    expect(claim!.values).toEqual(["role-1", "linkedin:ann", 3, expect.any(String), 300]);
+    expect(criteria).toHaveBeenCalledTimes(1);
+    expect(save!.values).toEqual(
+      expect.arrayContaining(["role-1", "linkedin:ann", 3, "Met - hands-on Spark", false]),
+    );
   });
 
   it("re-checks named people on the latest requirements, one request each, and says who was not", async () => {
@@ -381,7 +355,7 @@ describe("checkPeopleCriteria", () => {
         report: null,
       },
     ]);
-    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const saved = vi.fn(async () => [{ candidateKey: "linkedin:ann" }]);
     const criteria = vi.fn(
       async () => new Map([["spark", { level: "partial" as const, confidence: 0.7, against: 0 }]]),
     );
@@ -391,7 +365,8 @@ describe("checkPeopleCriteria", () => {
         recruitingRole: (
           prismaWith([hard("spark", "hands-on Spark")]) as { recruitingRole: unknown }
         ).recruitingRole,
-        recruitingCandidateOccurrence: { findMany, updateMany },
+        recruitingCandidateOccurrence: { findMany },
+        $queryRaw: saved,
       } as never,
       { roleId: "role-1", spaceId: "space-1" },
       ["linkedin:ann", "linkedin:bo", "linkedin:cy"],
@@ -406,18 +381,14 @@ describe("checkPeopleCriteria", () => {
       }),
     );
     // Ann was judged before: the re-check reads her whole profile again and replaces the old
-    // verdicts on her newest row only.
+    // verdicts with the new ones on the latest requirements.
     expect(criteria).toHaveBeenCalledTimes(1);
-    expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { pageId: "page-2", rowIndex: 0, matchFields: { equals: judgedBefore } },
-      data: {
-        matchFields: {
-          requirementsRevision: 3,
-          criteria: [expect.objectContaining({ id: "spark", level: "partial" })],
-        },
-      },
-    });
+    expect(saved).toHaveBeenCalledTimes(1);
+    const save = (saved.mock.calls[0] as unknown as [{ values: unknown[] }])[0];
+    expect(save.values).toEqual(expect.arrayContaining(["role-1", "linkedin:ann", 3, true]));
+    expect(JSON.parse(save.values[3] as string)).toEqual([
+      expect.objectContaining({ id: "spark", level: "partial" }),
+    ]);
     expect(result).toEqual({
       requirementsRevision: 3,
       checked: [{ candidateKey: "linkedin:ann", name: "Ann" }],

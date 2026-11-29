@@ -22,7 +22,7 @@ import {
   afterSessionRun,
   applyMessagingOutboundStatus,
   assertHomeStorageConfiguration,
-  bindSessionDriver,
+  bindSessionRunner,
   ChatSdkMessagingSurface,
   CodexCatalogCache,
   ComposioConnector,
@@ -601,7 +601,7 @@ export async function createApp(
     connector: stack.connector,
     artifacts,
     shutdownSignal: shutdown.signal,
-    driveSession: bindSessionDriver({
+    driveSession: bindSessionRunner({
       executor,
       realtime,
       workerId: "api",

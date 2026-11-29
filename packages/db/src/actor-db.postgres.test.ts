@@ -262,17 +262,7 @@ suite("first-batch RLS with a real restricted role", () => {
           },
         });
         await db.recruitingAssessment.create({
-          data: {
-            roleId: id,
-            candidateKey: "synthetic",
-            version: 1,
-            roleRevisionId: id,
-            facts: [],
-            judgments: [],
-            questions: [],
-            sourceRefs: [],
-            createdByRunId: id,
-          },
+          data: { roleId: id, candidateKey: "synthetic", requirementsRevision: 1, summary: "" },
         });
         await db.recruitingCandidatePage.create({
           data: {

@@ -12,7 +12,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   approveRecruitingCalibrationRoundFromMessage,
   executeNativeRecruitingCandidateDecision,
-  Prisma,
+  readRecruitingAssessments,
   readRecruitingFeedbackContext,
   recordRecruitingVerdict,
 } from "@rakazo/db";
@@ -125,21 +125,26 @@ export async function executeRecruitingFeedback(
     recorded.status === "recorded" || recorded.status === "already_recorded"
       ? { ...recorded, requirements: { changed: false as const, note: REQUIREMENTS_NOTE } }
       : recorded;
-  const judged = await args[0].prisma.recruitingCandidateOccurrence.findMany({
-    where: {
-      roleId: feedback.roleId,
-      candidateKey: { in: [...feedback.candidateKeys] },
-      matchFields: { path: ["criteria"], not: Prisma.AnyNull },
-    },
-    orderBy: { page: { observedAt: "desc" } },
-    select: { candidateKey: true, name: true, matchFields: true },
-  });
+  const keys = [...feedback.candidateKeys];
+  const [assessments, names] = await Promise.all([
+    readRecruitingAssessments(args[0].prisma, feedback.roleId, keys),
+    args[0].prisma.recruitingCandidateOccurrence.findMany({
+      where: { roleId: feedback.roleId, candidateKey: { in: keys } },
+      orderBy: { page: { observedAt: "desc" } },
+      select: { candidateKey: true, name: true },
+    }),
+  ]);
+  const nameOf = new Map<string, string>();
+  for (const row of names)
+    if (row.name && !nameOf.has(row.candidateKey)) nameOf.set(row.candidateKey, row.name);
   const profilesShow: Record<string, string> = {};
-  for (const row of judged) {
-    const criteria = (row.matchFields as { criteria?: Parameters<typeof criteriaAssessment>[0] })
-      .criteria;
-    const name = row.name ?? row.candidateKey;
-    if (Array.isArray(criteria) && criteria.length && !(name in profilesShow))
+  for (const key of keys) {
+    const criteria = assessments.get(key)?.criteria as
+      | Parameters<typeof criteriaAssessment>[0]
+      | null
+      | undefined;
+    const name = nameOf.get(key) ?? key;
+    if (criteria?.length && !(name in profilesShow))
       profilesShow[name] = criteriaAssessment(criteria);
   }
   return Object.keys(profilesShow).length

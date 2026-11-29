@@ -7,6 +7,7 @@ import type {
   AgentMessage,
   AgentTool,
   CompactionSettings,
+  HookHandler,
   ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import { compact } from "@earendil-works/pi-agent-core";
@@ -125,6 +126,8 @@ export interface SessionConfigPieces {
   toolSet?: SessionToolSet;
   toolContext?: SessionConfig["toolContext"];
   guardrails?: GuardrailDeps;
+  /** Pi `after_tool` beside the guardrails' own (hooks/before-tool-guards.ts `afterTool`). */
+  afterTool?: HookHandler<"after_tool">;
   maxImagesPerPrompt?: number;
   /** Connector tools offered once the tool search finds them, by their exposed names. */
   deferred?: ConnectorTool[];
@@ -223,6 +226,7 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
       const disposers = [
         installContextHooks(harness, pieces, retry),
         installGuardrails(harness, lane, pieces.guardrails ?? {}),
+        ...(pieces.afterTool ? [harness.hooks.on("after_tool", pieces.afterTool)] : []),
       ];
       return () => {
         for (const dispose of disposers) dispose();

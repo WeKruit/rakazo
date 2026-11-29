@@ -131,7 +131,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           });
         },
         [recruiterMessage?.text ?? "", steeredMessage?.text ?? ""].join("\n"),
-        hideVendors,
       );
       if (result) return result;
       return inputPausedToolResult();

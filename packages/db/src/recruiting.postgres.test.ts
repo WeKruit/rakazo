@@ -2771,7 +2771,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     return { ...f, role, draft, definition, server, metadata, input, lease, approveDocuments };
   }
 
-  it("atomically saves a human criterion edit and preserves old assessment versions", async () => {
+  it("atomically saves a human criterion edit and keeps earlier assessments", async () => {
     const f = await researchFixture(true);
     const cursor =
       (await prisma.thread.findUniqueOrThrow({ where: { id: f.thread.id } })).nextEventSeq - 1;
@@ -2779,17 +2779,16 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       where: { id: f.role.revision.id },
     });
     const before = await prisma.message.count({ where: { threadId: f.thread.id } });
+    await prisma.recruitingCandidate.create({
+      data: { roleId: f.role.role.id, candidateKey: "synthetic-row" },
+    });
     const assessment = await prisma.recruitingAssessment.create({
       data: {
         roleId: f.role.role.id,
-        roleRevisionId: f.role.revision.id,
         candidateKey: "synthetic-row",
-        version: 1,
-        facts: [],
-        sourceRefs: [],
-        questions: [],
-        createdByRunId: f.run.id,
-        judgments: { atoms: [], employment: [], criteria: [], hardGate: "unknown" },
+        requirementsRevision: f.role.role.revision,
+        criteria: [],
+        summary: "",
       },
     });
     const input = {
@@ -2848,10 +2847,10 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(
       await prisma.recruitingAssessment.findUniqueOrThrow({
         where: {
-          roleId_candidateKey_version: {
+          roleId_candidateKey_requirementsRevision: {
             roleId: assessment.roleId,
             candidateKey: assessment.candidateKey,
-            version: 1,
+            requirementsRevision: assessment.requirementsRevision,
           },
         },
       }),
@@ -3911,6 +3910,190 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ["linkedin:/in/graded-c", 60],
       ["linkedin:/in/graded-b", 40],
     ]);
+  });
+
+  it("keeps a person's verdicts once per requirement revision, apart from their saved rows", async () => {
+    const { f, prepared } = await mappedResearchFixture();
+    const roleId = f.role.role.id;
+    const row = (key: string) =>
+      canonicalCandidateRow(`Judged ${key}`, `https://www.linkedin.com/in/judged-${key}`);
+    await recordCandidatePage(f, prepared, "judged", [row("a"), row("b")]);
+    await prisma.$executeRaw`UPDATE "recruiting_candidate_occurrences" SET "report" = '{"fields": [], "sourceUrls": []}'
+      WHERE "roleId" = ${roleId}`;
+    const a = "linkedin:/in/judged-a";
+    const b = "linkedin:/in/judged-b";
+    // Two passes at once: each person is taken by one of them only.
+    const [first, second] = await Promise.all([
+      recruiting.claimRecruitingAssessments(prisma, roleId, 1, [a, b], "Not checked - waiting"),
+      recruiting.claimRecruitingAssessments(prisma, roleId, 1, [a, b], "Not checked - waiting"),
+    ]);
+    expect([...first, ...second].sort()).toEqual([a, b]);
+    const verdicts = (level: string) => [{ id: "spark", statement: "Spark", level, confidence: 1 }];
+    // Verdicts replace a mark; a later mark never replaces verdicts.
+    expect(
+      await recruiting.saveRecruitingAssessments(prisma, roleId, [
+        {
+          candidateKey: a,
+          requirementsRevision: 1,
+          criteria: verdicts("strong"),
+          summary: "Met - Spark",
+          locationTag: "In Atlanta",
+        },
+        {
+          candidateKey: b,
+          requirementsRevision: 1,
+          criteria: null,
+          summary: "Not checked - profile not read",
+          locationTag: null,
+        },
+      ]),
+    ).toEqual(expect.arrayContaining([a, b]));
+    expect(
+      await recruiting.saveRecruitingAssessments(
+        prisma,
+        roleId,
+        [
+          {
+            candidateKey: a,
+            requirementsRevision: 1,
+            criteria: null,
+            summary: "Not checked - again",
+            locationTag: null,
+          },
+          {
+            candidateKey: a,
+            requirementsRevision: 1,
+            criteria: verdicts("partial"),
+            summary: "Partial - Spark",
+            locationTag: null,
+          },
+        ].slice(0, 1),
+      ),
+    ).toEqual([]);
+    expect(
+      await recruiting.saveRecruitingAssessments(prisma, roleId, [
+        {
+          candidateKey: a,
+          requirementsRevision: 1,
+          criteria: verdicts("partial"),
+          summary: "Partial - Spark",
+          locationTag: null,
+        },
+      ]),
+    ).toEqual([]);
+    // The recruiter's re-check replaces them.
+    expect(
+      await recruiting.saveRecruitingAssessments(
+        prisma,
+        roleId,
+        [
+          {
+            candidateKey: a,
+            requirementsRevision: 1,
+            criteria: verdicts("partial"),
+            summary: "Partial - Spark",
+            locationTag: null,
+          },
+        ],
+        { replace: true },
+      ),
+    ).toEqual([a]);
+    // A taken person is not taken again until the pass is given up on.
+    expect(
+      await recruiting.claimRecruitingAssessments(
+        prisma,
+        roleId,
+        1,
+        [a, b],
+        "Not checked - waiting",
+      ),
+    ).toEqual([]);
+    const assessments = await recruiting.readRecruitingAssessments(prisma, roleId);
+    expect(assessments.get(a)).toMatchObject({
+      summary: "Partial - Spark",
+      criteria: verdicts("partial"),
+    });
+    expect(assessments.get(b)).toMatchObject({
+      summary: "Not checked - profile not read",
+      criteria: null,
+    });
+    // Results shows them as the person's report lines; the saved rows hold only what was returned.
+    const listed = await recruiting.listRecruitingCandidates(prisma, actor, { roleId });
+    const lines = (key: string) =>
+      listed.items
+        .find((item) => item.candidateKey === key)
+        ?.latestSource?.report?.fields.filter((field) => /assessment|tag/i.test(field.label))
+        .map((field) => field.value);
+    expect(lines(a)).toEqual(["Partial - Spark"]);
+    expect(lines(b)).toEqual(["Not checked - profile not read"]);
+  });
+
+  it("moves verdicts saved on rows into assessments and back", async () => {
+    const { f, prepared } = await mappedResearchFixture();
+    const roleId = f.role.role.id;
+    const key = "linkedin:/in/moved-a";
+    await recordCandidatePage(
+      f,
+      prepared,
+      "moved-old",
+      [canonicalCandidateRow("Moved A", "https://www.linkedin.com/in/moved-a")],
+      { observedAt: new Date("2026-10-17T00:00:00Z"), cursor: "moved-old" },
+    );
+    await recordCandidatePage(
+      f,
+      prepared,
+      "moved-new",
+      [canonicalCandidateRow("Moved A", "https://www.linkedin.com/in/moved-a")],
+      { observedAt: new Date("2026-10-18T00:00:00Z"), cursor: "moved-new" },
+    );
+    const criteria = [{ id: "spark", statement: "Spark", level: "strong", confidence: 1 }];
+    // As rows were judged before: verdicts in the match cells, lines in the report.
+    await prisma.$executeRaw`UPDATE "recruiting_candidate_occurrences"
+      SET "matchFields" = "matchFields" || ${JSON.stringify({ criteria, requirementsRevision: 1 })}::jsonb,
+        "report" = jsonb_build_object('sourceUrls', '[]'::jsonb, 'fields', ${JSON.stringify([
+          { label: "Requirements assessment", value: "Met - Spark", sourceUrls: [] },
+          { label: "Location tag", value: "In Atlanta", sourceUrls: [] },
+        ])}::jsonb)
+      WHERE "roleId" = ${roleId}`;
+    await prisma.recruitingAssessment.deleteMany({ where: { roleId } });
+    const dir = "../prisma/migrations/20261129213000_person_assessments/";
+    const run = async (file: string) => {
+      const db = createDb(databaseUrl!);
+      try {
+        await db.pool.query(await readFile(new URL(dir + file, import.meta.url), "utf8"));
+      } finally {
+        await db.prisma.$disconnect();
+        await db.pool.end();
+      }
+    };
+    const kept = await prisma.recruitingAssessment.findMany({ where: { roleId: { not: roleId } } });
+    await run("migration.sql");
+    expect(await recruiting.readRecruitingAssessments(prisma, roleId)).toEqual(
+      new Map([
+        [
+          key,
+          { requirementsRevision: 1, criteria, summary: "Met - Spark", locationTag: "In Atlanta" },
+        ],
+      ]),
+    );
+    const rows = await prisma.recruitingCandidateOccurrence.findMany({
+      where: { roleId },
+      select: { matchFields: true, report: true },
+    });
+    for (const saved of rows) {
+      expect(saved.matchFields).not.toHaveProperty("criteria");
+      expect(JSON.stringify(saved.report)).not.toContain("Requirements assessment");
+    }
+    await run("down.sql");
+    const back = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) n
+      FROM "recruiting_candidate_occurrences" WHERE "roleId" = ${roleId} AND "matchFields" ? 'criteria'`;
+    expect(back[0]!.n).toBe(1n);
+    await run("migration.sql");
+    expect((await recruiting.readRecruitingAssessments(prisma, roleId)).get(key)?.summary).toBe(
+      "Met - Spark",
+    );
+    if (kept.length)
+      await prisma.recruitingAssessment.createMany({ data: kept as never, skipDuplicates: true });
   });
 
   it("keeps the first grade a person got; a letter grade is no grade", async () => {

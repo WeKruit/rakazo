@@ -141,7 +141,6 @@ function ServiceLogo({ server }: { server: McpServer }) {
 
 export function PluginsOverlay({
   onClose,
-  onOpenMcp,
   activeBotId,
   coordinatorBotId,
   recruitingBotIds,
@@ -149,7 +148,6 @@ export function PluginsOverlay({
   developerView = false,
 }: {
   onClose: () => void;
-  onOpenMcp?: () => void;
   activeBotId?: string;
   coordinatorBotId?: string;
   recruitingBotIds?: { outreach?: string; scheduling?: string };
@@ -1529,17 +1527,6 @@ export function PluginsOverlay({
                           </Button>
                         </div>
                       ))}
-                      {onOpenMcp ? (
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="mt-2 px-0 text-muted-foreground"
-                          onClick={onOpenMcp}
-                        >
-                          <Trans>Manage MCP servers</Trans>
-                        </Button>
-                      ) : null}
                     </div>
                   </div>
                 </details>

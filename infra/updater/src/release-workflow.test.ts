@@ -75,7 +75,7 @@ describe("release workflow safety boundaries", () => {
   });
 
   it("does not promote PR artifacts or unsuccessful/foreign main runs", () => {
-    expect(Object.keys(validation.on).sort()).toEqual(["pull_request", "workflow_run"]);
+    expect(Object.keys(validation.on)).toEqual(["workflow_run"]);
     expect(validation.on.workflow_run).toEqual({ workflows: ["ci"], types: ["completed"] });
     const job = defined(validation.jobs.staging);
     expect(compact(job.if ?? "")).toBe(

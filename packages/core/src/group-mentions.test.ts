@@ -28,66 +28,18 @@ describe("hasMentionToken", () => {
 });
 
 describe("resolveGroupTargetBotIds", () => {
-  it("returns mentioned bots from text", () => {
-    expect(
-      resolveGroupTargetBotIds({
-        text: "@BotA gather sources. @BotB summarize.",
-        members,
-      }),
-    ).toEqual(["a", "b"]);
-  });
-
-  it("returns all members for @everyone", () => {
-    expect(
-      resolveGroupTargetBotIds({
-        text: "@everyone please review",
-        members,
-      }),
-    ).toEqual(["a", "b", "c"]);
-  });
-
-  it("merges explicit mentions", () => {
-    expect(
-      resolveGroupTargetBotIds({
-        text: "hello",
-        members,
-        explicitMentions: ["b"],
-      }),
-    ).toEqual(["b"]);
-  });
-
-  it("matches multi-word and Unicode names without prefix collisions", () => {
-    const namedMembers = [
-      { id: "research", name: "Research Writer" },
-      { id: "edit", name: "Éditeur" },
-      { id: "ann", name: "Ann" },
-      { id: "anna", name: "Anna" },
-    ];
-    expect(
-      resolveGroupTargetBotIds({
-        text: "@Research Writer compare this with @Éditeur and @Anna.",
-        members: namedMembers,
-      }),
-    ).toEqual(["research", "edit", "anna"]);
+  it("wakes the mention chips the sender picked", () => {
+    expect(resolveGroupTargetBotIds({ members, explicitMentions: ["b"] })).toEqual(["b"]);
   });
 
   it("ignores explicit mentions for bots that are not group members", () => {
-    expect(
-      resolveGroupTargetBotIds({
-        text: "hello",
-        members,
-        explicitMentions: ["b", "outsider"],
-      }),
-    ).toEqual(["b"]);
+    expect(resolveGroupTargetBotIds({ members, explicitMentions: ["b", "outsider"] })).toEqual([
+      "b",
+    ]);
   });
 
-  it("picks the first member when unmentioned", () => {
-    expect(
-      resolveGroupTargetBotIds({
-        text: "hello team",
-        members,
-      }),
-    ).toEqual(["a"]);
+  it("gives the message to the coordinator (first member) without chips", () => {
+    expect(resolveGroupTargetBotIds({ members })).toEqual(["a"]);
   });
 });
 

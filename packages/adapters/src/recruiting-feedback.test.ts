@@ -59,6 +59,7 @@ function fixture(roleTitle?: string) {
           })),
         },
         recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
+        recruitingAssessment: { findMany: vi.fn(async () => []) },
       } as unknown as PrismaClient,
     },
   };

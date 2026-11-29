@@ -114,7 +114,7 @@ export function recordTools(
             },
             args,
           )) as ToolOutput,
-        { atomic: true },
+        { atomic: deps.prisma },
       );
     }),
     internal("recruiting_crm_target", async (args, call) => {
@@ -148,7 +148,7 @@ export function recordTools(
             },
             input,
           )) as ToolOutput,
-        { atomic: true },
+        { atomic: deps.prisma },
       );
     }),
   ];

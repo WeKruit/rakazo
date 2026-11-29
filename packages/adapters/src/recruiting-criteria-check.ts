@@ -1,5 +1,9 @@
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import type { PrismaClient, RecruitingAssessmentWrite } from "@rakazo/db";
+import {
+  claimRecruitingAssessments,
+  readRecruitingAssessments,
+  saveRecruitingAssessments,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { CriterionQuestion, CriterionVerdict, LanguageSignal, TextJudge } from "./judge.js";
 import type { PageReader } from "./keyless-http-web.js";
@@ -9,8 +13,8 @@ import { NOT_CHECKED, roundCriteria } from "./recruiting-round-check.js";
 /**
  * Each person a search returned is checked against every requirement the role has saved: one
  * judge request per person answers them all. The verdicts are shown beside the person; they never
- * grade anyone. A person's grade comes only from the search service (the recruiter's choice,
- * 11-26), so a row it graded carries that grade with the verdicts and any other row carries none.
+ * grade anyone: a person's grade comes only from the search service (the recruiter's choice,
+ * 11-26). The verdicts are kept as the person's assessment, apart from the saved search rows.
  */
 
 /** A Worker keeps six outgoing requests open at once, so six people are judged together. */
@@ -292,14 +296,10 @@ export async function checkPeopleCriteria(
 }
 
 type SavedRow = {
-  pageId: string;
-  rowIndex: number;
   candidateKey: string;
   name: string | null;
   location: string | null;
   linkedinUrl: string | null;
-  matchFields: Prisma.JsonValue;
-  report: Prisma.JsonValue;
 };
 
 /** The role's revision and each person's newest saved row, optionally only the people named. */
@@ -309,74 +309,29 @@ async function newestRows(prisma: PrismaClient, roleId: string, candidateKeys?: 
     prisma.recruitingCandidateOccurrence.findMany({
       where: { roleId, ...(candidateKeys ? { candidateKey: { in: candidateKeys } } : {}) },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
-      select: {
-        pageId: true,
-        rowIndex: true,
-        candidateKey: true,
-        name: true,
-        location: true,
-        linkedinUrl: true,
-        matchFields: true,
-        report: true,
-      },
+      select: { candidateKey: true, name: true, location: true, linkedinUrl: true },
     }),
   ]);
   const newest = new Map<string, SavedRow>();
-  for (const row of occurrences as SavedRow[])
+  for (const row of occurrences)
     if (!newest.has(row.candidateKey)) newest.set(row.candidateKey, row);
-  return { revision: saved?.revision, newest, occurrences: occurrences as SavedRow[] };
+  return { revision: saved?.revision, newest };
 }
 
-/**
- * Writes a judgement on the person's saved row, only over the row as it was read: a save that
- * changed it meanwhile (another pass's judgement, the search's own cells) is kept, and this write
- * is dropped. Returns whether it was written.
- */
-async function writeJudgement(
-  prisma: PrismaClient,
-  saved: SavedRow,
+/** A checked entry as the person's assessment; an unmarked entry has nothing to save. */
+function assessmentOf(
+  candidateKey: string,
+  revision: number,
   { row, check }: { row: Record<string, unknown>; check?: CriteriaCheck },
-): Promise<boolean> {
-  const { pageId, rowIndex, matchFields, report } = saved;
-  const fields = (report as { fields?: Array<{ label?: unknown }> } | null)?.fields;
-  const added = [
-    ["Requirements assessment", row.requirements_assessment],
-    ["Location tag", row.location_tag],
-  ].flatMap(([label, value]) =>
-    typeof value === "string" ? [{ label, value, sourceUrls: [] }] : [],
-  );
-  if (!check && !(Array.isArray(fields) && added.length)) return false;
-  // A line this pass writes replaces the one an earlier pass wrote ("Not checked").
-  const replaced = new Set(added.map((field) => field.label));
-  const written = await prisma.recruitingCandidateOccurrence.updateMany({
-    where: {
-      pageId,
-      rowIndex,
-      matchFields:
-        matchFields === null
-          ? { equals: Prisma.DbNull }
-          : { equals: matchFields as Prisma.InputJsonValue },
-    },
-    data: {
-      ...(check
-        ? {
-            matchFields: {
-              ...(matchFields as object | null),
-              ...check,
-            } as Prisma.InputJsonObject,
-          }
-        : {}),
-      ...(Array.isArray(fields)
-        ? {
-            report: {
-              ...(report as object),
-              fields: [...fields.filter((field) => !replaced.has(field.label as string)), ...added],
-            } as Prisma.InputJsonObject,
-          }
-        : {}),
-    },
-  });
-  return written.count > 0;
+): RecruitingAssessmentWrite | undefined {
+  if (typeof row.requirements_assessment !== "string") return undefined;
+  return {
+    candidateKey,
+    requirementsRevision: check?.requirementsRevision ?? revision,
+    criteria: check?.criteria ?? null,
+    summary: row.requirements_assessment,
+    locationTag: typeof row.location_tag === "string" ? row.location_tag : null,
+  };
 }
 
 const entryOf = (row: SavedRow): { row: Record<string, unknown>; check?: CriteriaCheck } => ({
@@ -386,37 +341,39 @@ const entryOf = (row: SavedRow): { row: Record<string, unknown>; check?: Criteri
 /**
  * People saved before the role had requirements were never judged: the first quick searches run
  * before the brief is saved (play 11-26: all first ten stayed without a verdict). So each save of
- * the role judges its people who have no verdicts yet and writes them on their newest saved row.
+ * the role judges its people who have no verdicts yet. Several saves of one role land together
+ * (four within a second, 11-26): each person is taken by one pass only (their assessment row).
  */
-const judgingRoles = new Set<string>();
-
 export async function checkUnjudgedPeople(
   judgeSettings: { resolve(): Promise<TextJudge | undefined> } | undefined,
   prisma: PrismaClient,
   role: { roleId: string; spaceId: string },
   readProfile?: PageReader,
 ): Promise<void> {
-  // Several saves of one role land together (four within a second, 11-26): one pass serves them.
-  if (judgingRoles.has(role.roleId)) return;
-  judgingRoles.add(role.roleId);
   try {
-    const { revision, newest, occurrences } = await newestRows(prisma, role.roleId);
+    const [{ revision, newest }, assessed] = await Promise.all([
+      newestRows(prisma, role.roleId),
+      readRecruitingAssessments(prisma, role.roleId),
+    ]);
     if (revision === undefined) return;
-    const judged = new Set(
-      occurrences
-        .filter((row) =>
-          Array.isArray((row.matchFields as { criteria?: unknown } | null)?.criteria),
-        )
-        .map((row) => row.candidateKey),
+    const unjudged = [...newest.keys()].filter((key) => !assessed.get(key)?.criteria);
+    const taken = await claimRecruitingAssessments(
+      prisma,
+      role.roleId,
+      revision,
+      unjudged,
+      notChecked("check did not answer"),
     );
-    const unjudged = [...newest.values()].filter((row) => !judged.has(row.candidateKey));
-    const entries = unjudged.map(entryOf);
+    const people = taken.map((key) => newest.get(key)!);
+    const entries = people.map(entryOf);
     await checkPeopleCriteria(judgeSettings, prisma, { ...role, revision }, entries, readProfile);
-    await Promise.all(entries.map((entry, at) => writeJudgement(prisma, unjudged[at]!, entry)));
+    await saveRecruitingAssessments(
+      prisma,
+      role.roleId,
+      entries.flatMap((entry, at) => assessmentOf(people[at]!.candidateKey, revision, entry) ?? []),
+    );
   } catch (error) {
     getLogger().warn("recruiting.criteria.unjudged failed", { error: String(error) });
-  } finally {
-    judgingRoles.delete(role.roleId);
   }
 }
 
@@ -431,7 +388,7 @@ export type RecheckResult = {
 /**
  * The recruiter's re-check (P3): the named people's full profiles are read again and judged on
  * the role's latest requirements, one judge request per person, and the new verdicts replace the
- * old on their newest saved row. A person the check could not judge keeps the judgement they had.
+ * old. A person the check could not judge keeps the judgement they had.
  */
 export async function recheckPeople(
   judgeSettings: { resolve(): Promise<TextJudge | undefined> } | undefined,
@@ -452,21 +409,23 @@ export async function recheckPeople(
   });
   const entries = found.map(entryOf);
   await checkPeopleCriteria(judgeSettings, prisma, { ...role, revision }, entries, readProfile);
-  await Promise.all(
-    entries.map(async (entry, at) => {
-      const saved = found[at]!;
-      const person = { candidateKey: saved.candidateKey, name: saved.name };
-      if (!entry.check) {
-        const why = entry.row.requirements_assessment;
-        result.notChecked.push({
-          ...person,
-          why: typeof why === "string" ? why : "the role has no saved requirements",
-        });
-        return;
-      }
-      if (await writeJudgement(prisma, saved, entry)) result.checked.push(person);
-      else result.notChecked.push({ ...person, why: "their row changed while being checked" });
-    }),
+  const judged = entries.flatMap((entry, at) =>
+    entry.check ? (assessmentOf(found[at]!.candidateKey, revision, entry) ?? []) : [],
   );
+  const written = new Set(
+    await saveRecruitingAssessments(prisma, role.roleId, judged, { replace: true }),
+  );
+  entries.forEach((entry, at) => {
+    const saved = found[at]!;
+    const person = { candidateKey: saved.candidateKey, name: saved.name };
+    if (written.has(saved.candidateKey)) result.checked.push(person);
+    else {
+      const why = entry.row.requirements_assessment;
+      result.notChecked.push({
+        ...person,
+        why: typeof why === "string" ? why : "the role has no saved requirements",
+      });
+    }
+  });
   return result;
 }

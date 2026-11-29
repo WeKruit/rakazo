@@ -351,7 +351,6 @@ describe("sendThreadMessage", () => {
     await sendThreadMessage(deps, actor, target, {
       text: "When everything is done, tell me the total in one sentence.",
       queueMode: "follow_up",
-      addressing: "coordinator",
     });
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(sessions.inputs).toEqual([
@@ -487,51 +486,27 @@ describe("sendThreadMessage", () => {
     },
   );
   it.each([
+    { text: "Find candidates for this role.", mentions: undefined, expected: ["bot-a"] },
+    { text: "Read this exact email.", mentions: undefined, expected: ["bot-a"] },
     {
-      addressing: "coordinator",
-      text: "Find candidates for this role.",
-      mentions: undefined,
-      expected: ["bot-a"],
-    },
-    {
-      addressing: "coordinator",
-      text: "Read this exact email.",
-      mentions: undefined,
-      expected: ["bot-a"],
-    },
-    {
-      addressing: "coordinator",
-      text: "@Sourcer please review the saved evidence.",
-      mentions: ["bot-b"],
-      expected: ["bot-a"],
-    },
-    {
-      addressing: "coordinator",
-      text: "@everyone compare these candidates.",
-      mentions: undefined,
-      expected: ["bot-a"],
-    },
-    {
-      addressing: "coordinator",
-      text: "Draft a reply to recruiter@Sourcer.example, not a send.",
-      mentions: undefined,
-      expected: ["bot-a"],
-    },
-    {
-      addressing: undefined,
       text: "@Sourcer please review the saved evidence.",
       mentions: ["bot-b"],
       expected: ["bot-b"],
     },
     {
-      addressing: "mentions",
-      text: "@everyone compare these candidates.",
+      text: "@Sourcer please review the saved evidence.",
       mentions: undefined,
-      expected: ["bot-a", "bot-b"],
+      expected: ["bot-a"],
+    },
+    { text: "@everyone compare these candidates.", mentions: undefined, expected: ["bot-a"] },
+    {
+      text: "Draft a reply to recruiter@Sourcer.example, not a send.",
+      mentions: undefined,
+      expected: ["bot-a"],
     },
   ] as const)(
-    "routes a group message using $addressing while preserving $text",
-    async ({ addressing, text, mentions, expected }) => {
+    "routes a group message by its chips only while preserving $text",
+    async ({ text, mentions, expected }) => {
       const correspondenceReference =
         text === "Read this exact email."
           ? {
@@ -621,7 +596,6 @@ describe("sendThreadMessage", () => {
         {
           text,
           correspondenceReference,
-          addressing,
           mentions: mentions ? [...mentions] : undefined,
           clientNonce: "send-1",
         },
@@ -657,6 +631,13 @@ describe("sendThreadMessage", () => {
           },
         }),
       );
+      // The sender's echo settles by this nonce.
+      expect(tx.event.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: "thread.message.created",
+          payload: expect.objectContaining({ messageId: "message-1", clientNonce: "send-1" }),
+        }),
+      });
       expect(tx.task.create).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
     },
@@ -689,7 +670,7 @@ describe("sendThreadMessage", () => {
           members: [],
           memberBotIds: ["bot-a", "bot-b"],
         },
-        { text: "@everyone review the saved evidence", addressing: "coordinator" },
+        { text: "@everyone review the saved evidence" },
       ),
     ).rejects.toThrow();
     expect(tx.$queryRaw).toHaveBeenCalledWith(
@@ -2441,7 +2422,7 @@ describe("send path round trips", () => {
       deps,
       { spaceId: "space-1", userId: "user-1" } as Actor,
       { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
-      { text: "hello", clientNonce: "nonce-1", interrupt: true },
+      { text: "hello", clientNonce: "nonce-1" },
     );
     expect(result).toEqual({ runId: null, taskId: null, seq: expect.any(Number) });
     // No run lookup, task or run: the session takes the message, steering a live turn.
