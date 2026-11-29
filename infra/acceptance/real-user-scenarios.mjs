@@ -124,7 +124,12 @@ export const SCENARIOS = [
     name: "change-while-opening",
     area: "steering",
     source: "11-10 never refuse, steer mid-run messages",
-    turns: [{ say: JD_EN }, { wait: 4_000 }, { say: "对了，远程也可以，不一定要在西雅图" }],
+    turns: [
+      { say: JD_EN },
+      { wait: 4_000 },
+      { say: "对了，远程也可以，不一定要在西雅图" },
+      { answerCard: "开吧" },
+    ],
     role: true,
   },
   {
