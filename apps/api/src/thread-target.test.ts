@@ -2161,7 +2161,13 @@ describe("stopThreadRuns", () => {
     expect(messages).toEqual([
       expect.objectContaining({
         role: "system",
-        blocks: [{ kind: "meta", text: "Dana stopped the assistant", resume: true }],
+        blocks: [
+          {
+            kind: "meta",
+            text: "Dana stopped the assistant. Nothing else is running.",
+            resume: true,
+          },
+        ],
       }),
     ]);
     expect(events.map((event) => event.type)).toEqual(["run.cancelled", "thread.message.created"]);
@@ -2173,6 +2179,13 @@ describe("stopThreadRuns", () => {
     expect(stoppedNotice("  ")).toBe("The assistant was stopped");
     expect(stoppedNotice("Dana", true)).toBe("Dana 停下了助手");
     expect(stoppedNotice(null, true)).toBe("助手已停止");
+    // M8: what the stop ended and what still runs, as facts.
+    expect(stoppedNotice("Dana", false, { searchStopped: true, stillRunning: 2 })).toBe(
+      "Dana stopped the assistant. The search was stopped; the people it already found are kept. 2 other tasks are still running in the background.",
+    );
+    expect(stoppedNotice("Dana", true, { searchStopped: false, stillRunning: 0 })).toBe(
+      "Dana 停下了助手。后台没有别的在进行。",
+    );
   });
 
   it("ends reminders only for Stop everything", async () => {
