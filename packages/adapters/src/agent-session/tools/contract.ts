@@ -4,6 +4,7 @@ import type {
   JsonValue,
 } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
+import type { MailReply } from "@rakazo/contracts";
 import type { SendCardDisplay } from "../../approval-ask.js";
 
 // The runner's tool contract (plan step 5, maintainer 11-29 16:16): every tool a session offers is
@@ -109,7 +110,14 @@ export interface SendRequest {
   /** The exact persisted request the effect stores and the approval hash covers. */
   request: JsonValue;
   /** Card text, already in the recruiter's screen language and free of supplier names. */
-  card: { title: string; recipients: string[]; content: string; sendAt?: string };
+  card: {
+    title: string;
+    recipients: string[];
+    content: string;
+    sendAt?: string;
+    /** A reply to an email: the original and the exact reply, editable on its card. */
+    mailReply?: MailReply;
+  };
   /**
    * The kind the effect row and its card are stored under; the tool's stored name by default. A
    * recruiting send resolved to a connector call keeps the connector tool's name, as cards already

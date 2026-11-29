@@ -1,25 +1,29 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
-import type { ActionApprovalRule } from "@rakazo/core";
+import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
 import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
-import { parseComputerMode } from "@rakazo/db";
+import { parseComputerMode, seesOperatorSpend } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   decryptAgentEnvironment,
   formatAgentEnvironmentInstruction,
 } from "../agent-environment.js";
+import { forcedSkillInvocation } from "../agent-skills.js";
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
 import { delegateChoices, delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
+import { isSenderRead } from "../instantly-senders.js";
 import { requireMcpToolAssignment } from "../mcp-connector.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
+import { needsSenderNotice, notifyMissingSender } from "../sender-missing-notice.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
+import { effortThinkingLevel, resolveEffortMode } from "../turn-model.js";
 import { createAccountModels } from "./harness-models.js";
 import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import { runFactsFor } from "./run-facts.js";
@@ -345,7 +349,7 @@ export async function loadSessionConfig(
     ...(runnerTools ? { storedToolName } : {}),
     // A routine's pin, else the agent's setting as it is now (a change in Settings applies to the
     // next run, as Claude SDK setModel() does), each with the account's own key for it.
-    modelFor: async (pin) => {
+    modelFor: async (pin, trigger) => {
       const config = pin
         ? await resolveConnectedModelFor(
             deps,
@@ -356,7 +360,30 @@ export async function loadSessionConfig(
           )
         : await resolveBotModel(deps, botScope);
       const added = models.add(config);
-      const thinkingLevel = (pin?.thinkingLevel ?? config.thinkingLevel) as ThinkingLevel | null;
+      let thinkingLevel = (pin?.thinkingLevel ?? config.thinkingLevel) as ThinkingLevel | null;
+      // The chat's effort mode applies to the recruiter's own turns (turn-model.ts); only an
+      // operator account may pick one, and a level set in the bot's own settings is kept.
+      if (trigger === "user") {
+        const [chat, agent] = await Promise.all([
+          deps.prisma.thread.findUnique({
+            where: { id: key.threadId },
+            select: { effortMode: true },
+          }),
+          deps.prisma.bot.findUnique({
+            where: { id: key.botId },
+            select: { modelProvider: true, modelId: true, thinkingLevel: true },
+          }),
+        ]);
+        const botChosen =
+          Boolean(agent?.modelProvider && agent.modelId) || Boolean(agent?.thinkingLevel);
+        const mode = resolveEffortMode(
+          chat?.effortMode,
+          Boolean(chat?.effortMode) &&
+            (await seesOperatorSpend(deps.prisma, key.userId).catch(() => false)),
+          botChosen,
+        );
+        thinkingLevel = (effortThinkingLevel(mode, thinkingLevel) ?? null) as ThinkingLevel | null;
+      }
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
     ...(toolHost ? { beforeExecute: (operationId: string) => toolHost.ready(operationId) } : {}),
@@ -378,9 +405,12 @@ export async function loadSessionConfig(
       : {}),
     // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
     // read when each run starts (the screen language is the one their client sent with it).
-    runFacts: runFactsFor(
-      { prisma: deps.prisma, memory: deps.memory },
-      { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
+    runFacts: withForcedSkill(
+      agentSkills,
+      runFactsFor(
+        { prisma: deps.prisma, memory: deps.memory },
+        { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
+      ),
     ),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
@@ -389,7 +419,29 @@ export async function loadSessionConfig(
       .filter((tool) => (tool as ConnectorTool).deferred === true)
       .map((tool) => withExposedName(tool, exposed, runnerTools?.groups)),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
-    ...(guards ? { afterTool: guards.afterTool } : {}),
+    ...(guards
+      ? {
+          afterTool: (
+            event: Parameters<typeof guards.afterTool>[0],
+            context: Parameters<typeof guards.afterTool>[1],
+          ) => {
+            // A sender read that says no mailbox is assigned tells support once per account
+            // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
+            const name = storedName.get(event.toolName) ?? event.toolName;
+            if (
+              !event.isError &&
+              isSenderRead(name, event.args) &&
+              needsSenderNotice({ details: event.details, content: event.content })
+            )
+              void notifyMissingSender(deps, {
+                id: event.runId,
+                userId: key.userId,
+                spaceId: key.spaceId,
+              });
+            return guards.afterTool(event, context);
+          },
+        }
+      : {}),
     guardrails: {
       checkTool: guards ? guards.checkTool : createToolGate(toolGateInput),
       cardTools: CARD_TOOL_NAMES,
@@ -445,5 +497,41 @@ function withExposedName(
     ...tool,
     name: exposed.get(tool.name) ?? tool.name,
     ...(group && tool.route ? { route: { ...tool.route, catalogGroup: group } } : {}),
+  };
+}
+
+/**
+ * A person's turn that starts with a forced `/Name` of one of the agent's skills runs with that
+ * skill's instructions beside its prompt (Pi `formatSkillInvocation`, as the run path expanded it).
+ */
+function withForcedSkill(
+  skills: readonly SkillRecord[],
+  facts: (prompt: AgentMessage[], signal: AbortSignal) => Promise<AgentMessage | undefined>,
+) {
+  return async (prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage[]> => {
+    const text = prompt
+      .flatMap((message) =>
+        message.role === "user" && Array.isArray(message.content)
+          ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+          : message.role === "user" && typeof message.content === "string"
+            ? [message.content]
+            : [],
+      )
+      .join("\n")
+      .trim();
+    const skill = text ? forcedSkillInvocation(text, skills) : undefined;
+    const loaded = await facts(prompt, signal);
+    return [
+      ...(skill
+        ? [
+            {
+              role: "user" as const,
+              content: [{ type: "text" as const, text: skill }],
+              timestamp: Date.now(),
+            },
+          ]
+        : []),
+      ...(loaded ? [loaded] : []),
+    ];
   };
 }

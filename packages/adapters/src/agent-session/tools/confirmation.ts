@@ -1,6 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
-import { isApprovalAskBlock } from "@rakazo/core";
+import { boundDirectApprovalDetails, isApprovalAskBlock } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { buildApprovalAskBlock } from "../../approval-ask.js";
@@ -128,15 +128,24 @@ async function showCard(
   const { scope } = call;
   const runId = call.operationId;
   const args =
-    send.request && typeof send.request === "object" && !Array.isArray(send.request)
+    boundDirectApprovalDetails(send.request, "__rakazoCatalogTool")?.args ??
+    (send.request && typeof send.request === "object" && !Array.isArray(send.request)
       ? (send.request as Record<string, unknown>)
-      : {};
+      : {});
   const block = buildApprovalAskBlock(effectId, toolName, args, secrets, {
     oneTimeOnly: true,
     emailSend: true,
     ...send.display,
   });
   block.text = send.card.title || block.text;
+  // A reply's card shows the original email and the reply, editable before Send.
+  if (send.card.mailReply) {
+    block.mailReply = send.card.mailReply;
+    block.actions = [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ];
+  }
   const lines = [
     send.card.recipients.length ? `To: ${send.card.recipients.join(", ")}` : "",
     send.card.sendAt ? `When: ${send.card.sendAt}` : "",

@@ -21,6 +21,7 @@ import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import { activationCardChanged, prepareSendCard } from "../../../send-cards.js";
+import type { ReplySteps } from "../connector-reply.js";
 import type {
   ActionToolDefinition,
   SendOutcome,
@@ -56,6 +57,8 @@ export interface ConnectorCatalogDeps {
   secrets?: readonly string[];
   /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
   recordLog?(call: ToolCall, tool: string, logId: string): Promise<void>;
+  /** A reply to an email: its card before the send, its receipt and card after (connector-reply.ts). */
+  replies?: Pick<ReplySteps, "prepare" | "sent">;
   /** Before a read: the arguments it is called with, or a result that needs no call. */
   beforeRead?(
     call: ToolCall,
@@ -302,6 +305,8 @@ function sendDefinition(
         }
       : {}),
     async prepareSend(args, call) {
+      const reply = await deps.replies?.prepare(call, tool, args);
+      if (reply) return reply;
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
       const prepared = await prepareSendCard(
@@ -338,7 +343,12 @@ function sendDefinition(
         (args.operation === "confirm" || args.operation === "select")
           ? { senderConfirmationEffectId: effectId }
           : {};
-      return createConnectorSend(deps)(call, { tool, args }, effectId, sender);
+      // A reply's card state is saved on its effect; read it before the send replaces it.
+      const shown = deps.replies
+        ? (await deps.prisma.externalEffect.findUnique({ where: { id: effectId } }))?.result
+        : undefined;
+      const sent = await createConnectorSend(deps)(call, { tool, args }, effectId, sender);
+      return deps.replies ? deps.replies.sent(call, tool, effectId, shown, sent) : sent;
     },
   };
 }

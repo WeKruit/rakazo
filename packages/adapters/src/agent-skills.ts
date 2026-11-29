@@ -80,9 +80,7 @@ export function skillsForAgent<T extends Pick<SkillRecord, "name" | "source">>(
   if (!scope) return [...skills];
   const own = new Set(scope.skills.map((name) => name.trim().toLowerCase()));
   return skills.filter((skill) =>
-    skill.source === "user"
-      ? scope.userSkills !== false
-      : own.has(skill.name.trim().toLowerCase()),
+    skill.source === "user" ? scope.userSkills !== false : own.has(skill.name.trim().toLowerCase()),
   );
 }
 
@@ -91,6 +89,18 @@ const invoke = (skill: SkillRecord, rest?: string) => formatSkillInvocation(piSk
 /** A forced `/Name` at the start of a turn's prompt, as Pi's explicit skill invocation. */
 export function expandForcedSkill(prompt: string, skills: readonly SkillRecord[]): string {
   return expandSkillReferencesInPrompt(prompt, skills, invoke);
+}
+
+/**
+ * The skill a person's turn invokes with a forced `/Name` at its start, expanded as Pi's
+ * explicit invocation; undefined when the turn names no known skill.
+ */
+export function forcedSkillInvocation(
+  prompt: string,
+  skills: readonly SkillRecord[],
+): string | undefined {
+  const expanded = expandForcedSkill(prompt, skills);
+  return expanded === prompt ? undefined : expanded;
 }
 
 /** A routine's prompt when it fires: a forced `/Name` and its `@Name` mentions of known skills. */

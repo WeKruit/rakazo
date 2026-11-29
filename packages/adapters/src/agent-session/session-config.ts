@@ -103,10 +103,14 @@ export interface SessionConfig {
   retry: RetryPolicy;
   streamOptions: AgentHarnessStreamOptions;
   /**
-   * Read when an input starts a run: the input's pin, else the agent's current setting.
-   * Undefined keeps the lane's model.
+   * Read when an input starts a run: the input's pin, else the agent's current setting, with the
+   * input's trigger (a recruiter's own turn takes the chat's effort mode). Undefined keeps the
+   * lane's model.
    */
-  modelFor?(pin: SessionModelPin | undefined): Promise<SessionRunModel | undefined>;
+  modelFor?(
+    pin: SessionModelPin | undefined,
+    trigger: string,
+  ): Promise<SessionRunModel | undefined>;
   /** A tool's stored name from the name the model calls it by (`ToolDefinition.exposedName`). */
   storedToolName?(name: string): string;
   /** The `before_tool` checks, also met by an approved call that replays in run setup. */
@@ -139,7 +143,10 @@ export interface SessionConfigPieces {
   /** Waits until an operation's tools can execute (its run setup has finished). */
   beforeExecute?: (operationId: string) => Promise<void>;
   /** Pi `before_run`: the facts a run starts with, placed after its prompt (run-facts.ts). */
-  runFacts?(prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage | undefined>;
+  runFacts?(
+    prompt: AgentMessage[],
+    signal: AbortSignal,
+  ): Promise<AgentMessage[] | AgentMessage | undefined>;
 }
 
 function installContextHooks(
@@ -153,7 +160,8 @@ function installContextHooks(
         event.prompt,
         context.abortSignal ?? new AbortController().signal,
       );
-      return facts ? { messages: [facts] } : undefined;
+      const messages = facts === undefined ? [] : Array.isArray(facts) ? facts : [facts];
+      return messages.length ? { messages } : undefined;
     }),
     harness.hooks.on("before_request", (event) => {
       if (event.step === "assistant")
