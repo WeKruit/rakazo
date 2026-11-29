@@ -322,7 +322,10 @@ export async function loadSessionConfig(
   // The runner's per-call checks (plan step 6, Pi `before_tool` / `after_tool`). The approval
   // rules are read without the fallback so a failed read fails the call; auto review is not
   // passed, since it reviews outside sends only and a send shows its own card.
+  // The model calls a tool by its exposed name; the checks, events and stored effects use the
+  // stored one (a stored name, as an approved call replays it, maps to itself).
   const storedName = new Map([...(runnerTools?.exposed ?? [])].map(([name, as]) => [as, name]));
+  const storedToolName = (name: string) => storedName.get(name) ?? name;
   const assignmentContext = {
     operationId: `session:${key.threadId}:${key.botId}`,
     traceId: `session:${key.threadId}:${key.botId}`,
@@ -335,7 +338,8 @@ export async function loadSessionConfig(
     ? createBeforeToolGuards({
         ...toolGateInput,
         secrets: () => runSecrets,
-        toolEffect: (name) => runnerTools.set.byName.get(storedName.get(name) ?? name)?.effect,
+        storedToolName,
+        toolEffect: (name) => runnerTools.set.byName.get(name)?.effect,
         serverEndpoint: async (route) =>
           (await requireMcpToolAssignment(deps.prisma, assignmentContext, route, route.toolName))
             .server.endpoint,
@@ -350,7 +354,7 @@ export async function loadSessionConfig(
     : undefined;
   return buildSessionConfig({
     ...models,
-    hideVendors,
+    ...(runnerTools ? { storedToolName } : {}),
     // A routine's pin, else the agent's setting as it is now (a change in Settings applies to the
     // next run, as Claude SDK setModel() does), each with the account's own key for it.
     modelFor: async (pin) => {
@@ -395,7 +399,7 @@ export async function loadSessionConfig(
     tools: agentTools,
     deferred: tools
       .filter((tool) => (tool as ConnectorTool).deferred === true)
-      .map((tool) => ({ ...tool, name: exposed.get(tool.name) ?? tool.name })),
+      .map((tool) => withExposedName(tool, exposed, runnerTools?.groups)),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
     ...(guards ? { afterTool: guards.afterTool } : {}),
     guardrails: {
@@ -434,5 +438,24 @@ async function loadRunnerTools(
   const exposed = new Map(
     definitions.map((definition) => [definition.name, definition.exposedName ?? definition.name]),
   );
-  return { scope, set, exposed };
+  const groups = new Map(
+    definitions.flatMap((definition) =>
+      definition.exposedGroup ? [[definition.name, definition.exposedGroup] as const] : [],
+    ),
+  );
+  return { scope, set, exposed, groups };
+}
+
+/** A deferred tool as the tool search lists it: its exposed name, under its exposed group. */
+function withExposedName(
+  tool: ConnectorTool,
+  exposed: ReadonlyMap<string, string>,
+  groups: ReadonlyMap<string, string> | undefined,
+): ConnectorTool {
+  const group = groups?.get(tool.name);
+  return {
+    ...tool,
+    name: exposed.get(tool.name) ?? tool.name,
+    ...(group && tool.route ? { route: { ...tool.route, catalogGroup: group } } : {}),
+  };
 }

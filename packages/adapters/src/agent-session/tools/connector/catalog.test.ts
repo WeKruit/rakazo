@@ -102,6 +102,57 @@ describe("connector discovery through the runner's adapter context", () => {
   });
 });
 
+// The model sees a platform service's tools under neutral names; the stored name (effects, events,
+// open cards) stays as it was (plan step 14f).
+describe("the names the model sees", () => {
+  it("are neutral for a platform service and stored as they were", async () => {
+    const connector = {
+      async discoverTools() {
+        return [
+          tool("people-search__web_search_advanced_exa", {
+            route: { connectorId: "mcp", toolName: "web_search_advanced_exa", resourceId: "exa" },
+          }),
+          tool("gmail__send_message", {
+            route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+          }),
+        ];
+      },
+    } as unknown as ConnectorProvider;
+    const prisma = {
+      mcpServer: {
+        findMany: async () => [
+          { id: "exa", endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT },
+          { id: "gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+        ],
+      },
+    };
+    const catalog = connectorCatalog({
+      prisma: prisma as never,
+      connector,
+      effects: {} as never,
+      context: async () => ({}) as AdapterContext,
+    });
+    const definitions = await catalog.load({
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      threadId: "thread",
+      sessionId: "session",
+      hideVendors: true,
+    });
+    expect(
+      definitions.map(({ name, exposedName, exposedGroup }) => ({ name, exposedName, exposedGroup })),
+    ).toEqual([
+      {
+        name: "people-search__web_search_advanced_exa",
+        exposedName: "people_search__web_search_advanced",
+        exposedGroup: "people_search",
+      },
+      { name: "gmail__send_message", exposedName: undefined, exposedGroup: undefined },
+    ]);
+  });
+});
+
 // Every connector call is stored in the form the readers of stored calls take (saved searches,
 // looked-up profiles, creation receipts), so a read is paid for once and its result is found again.
 describe("a connector read through the runner", () => {

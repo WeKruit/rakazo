@@ -99,8 +99,6 @@ export interface BuiltinOperation {
   secrets: { readonly values: string[]; register(values: string[]): void };
   /** The bot's space variables for shell commands. */
   agentEnvironment: Record<string, string>;
-  /** Supplier names hidden from this recruiter (`ToolScope.hideVendors`). */
-  visible(text: string): string;
   computer: OperationComputer;
   /** Semantic memory, when the deployment configures one. */
   semanticMemory?: {

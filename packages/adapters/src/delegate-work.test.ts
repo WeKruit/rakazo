@@ -20,7 +20,6 @@ describe("delegateWork to an open role", () => {
     const showRoleCard = vi.fn(async () => undefined);
     const ctx = {
       groupId: "recruiting-global-1",
-      visible: (text: string) => text,
       redact: (text: string) => text,
       words: "发出了吗",
       deliveryKey: "recruiter-words:m1",

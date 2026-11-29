@@ -9,7 +9,9 @@ import {
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
   connectorToolRequiresApproval,
+  exposedConnectorToolName,
   internalMcpWriteEndpoint,
+  platformToolGroup,
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -409,14 +411,25 @@ export function connectorDefinitions(
   tools: readonly ConnectorTool[],
   endpoints: ReadonlyMap<string, string>,
 ): ToolDefinition[] {
-  const names = normalizeAgentToolNames(tools);
+  const endpointOf = (tool: ConnectorTool) =>
+    tool.route?.resourceId ? endpoints.get(tool.route.resourceId) : undefined;
+  // A platform service's tools carry neutral names for the model (plan step 14f); the stored
+  // name stays the definition's `name`.
+  const names = normalizeAgentToolNames(
+    tools.map((tool) => ({ ...tool, name: exposedConnectorToolName(tool.name, endpointOf(tool)) })),
+  );
   return tools.map((tool, index) => {
     const exposed = names[index]!;
-    const endpoint = tool.route?.resourceId ? endpoints.get(tool.route.resourceId) : undefined;
+    const endpoint = endpointOf(tool);
     const effect = connectorToolEffect(tool, endpoint);
-    if (effect === "send") return sendDefinition(deps, tool, exposed);
-    if (effect === "internal") return internalDefinition(deps, tool, exposed);
-    return readDefinition(deps, tool, exposed, endpoint);
+    const definition =
+      effect === "send"
+        ? sendDefinition(deps, tool, exposed)
+        : effect === "internal"
+          ? internalDefinition(deps, tool, exposed)
+          : readDefinition(deps, tool, exposed, endpoint);
+    const group = platformToolGroup(endpoint);
+    return group ? { ...definition, exposedGroup: group } : definition;
   });
 }
 

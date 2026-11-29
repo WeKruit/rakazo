@@ -71,7 +71,6 @@ function operation(overrides: Partial<BuiltinOperation> = {}): BuiltinOperation 
     },
     secrets: { values: ["sk-secret"], register: () => undefined },
     agentEnvironment: {},
-    visible: (text) => text,
     computer: {
       storedId: "computer",
       mode: "dedicated",

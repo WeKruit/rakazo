@@ -286,4 +286,16 @@ describe("before_tool guards: parity with the executor closure", () => {
       ),
     ).toBeUndefined();
   });
+
+  // The model calls a platform service's tool by its neutral name (plan step 14f); every check
+  // reads the stored name the tool's route, effect and rules are kept under.
+  it("checks a tool the model calls by its exposed name under its stored name", async () => {
+    const storedToolName = (name: string) =>
+      name === "people_search__agent_run" ? "search__agent_run" : name;
+    const input = guardsInput({ prisma: records({ spentUsd: 250 }), storedToolName });
+    const guards = createBeforeToolGuards(input);
+    const exposed = await guards.checkTool(call("people_search__agent_run", { query: "x" }));
+    expect(exposed?.reason).toContain("monthly spend cap is reached");
+    expect(await guards.checkTool(call("search__agent_run", { query: "x" }))).toEqual(exposed);
+  });
 });

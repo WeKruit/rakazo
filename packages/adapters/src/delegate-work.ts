@@ -47,8 +47,6 @@ export type DelegateWorkContext = {
   /** The recruiter message the words come from, else the tool call's own id. */
   deliveryKey: string;
   redact: (text: string) => string;
-  /** Recruiter-facing text with supplier names hidden (role titles). */
-  visible: (text: string) => string;
   showRoleCard: (role: { groupId: string; title: string }) => Promise<unknown>;
 };
 
@@ -102,7 +100,7 @@ export async function delegateWork(
 
 /** The account-wide conversation: a role's lead, in the role's conversation. */
 async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Given> {
-  const newRole = ctx.visible(ctx.redact(String(args.new_role ?? ""))).trim();
+  const newRole = ctx.redact(String(args.new_role ?? "")).trim();
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id

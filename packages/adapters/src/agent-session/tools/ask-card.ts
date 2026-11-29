@@ -26,17 +26,17 @@ export async function showAskCard(
   card: AskCard,
 ): Promise<boolean> {
   const { deps } = services;
-  const { run, bot, thread, secrets, visible, computer } = env;
+  const { run, bot, thread, secrets, computer } = env;
   // Schema keys and enum values are identities: reject secrets rather than redact them.
   if (card.requestedSchema && containsSecret(JSON.stringify(card.requestedSchema), secrets.values))
     throw new Error("Ask form contains protected input");
-  const safeText = visible(redactSecrets(card.text, secrets.values));
+  const safeText = redactSecrets(card.text, secrets.values);
   const safeDetail = card.detail
-    ? visible(redactSecrets(card.detail, secrets.values))
+    ? redactSecrets(card.detail, secrets.values)
     : card.detail;
   const safeActions = card.actions?.map((action) => ({
     id: action.id,
-    label: visible(redactSecrets(action.label, secrets.values)),
+    label: redactSecrets(action.label, secrets.values),
   }));
   await computer.flush();
   const paused = await deps.events.pauseRunForInput({

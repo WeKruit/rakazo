@@ -4,7 +4,6 @@ import type {
   RecruitingSequenceInput,
   RecruitingSequenceOutput,
 } from "@rakazo/contracts";
-import { hideVendorNames } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -65,7 +64,7 @@ const campaignStatus = (status: number | null) => (status === null ? "—" : Str
 
 /** Campaign names may carry an internal "[role <id>]" tag; it is not for people. */
 export const campaignName = (name: string) =>
-  hideVendorNames(name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || name);
+  name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || name;
 
 /** Instantly's own integer statuses for a campaign and for a lead. */
 export function useInstantlyStatus() {

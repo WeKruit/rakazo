@@ -71,7 +71,7 @@ export interface SessionDriverDeps {
   workerId: string;
   /** Loads a (thread, bot) session's prompt, tools and models. */
   load: Omit<SessionLoadDeps, "toolHost" | "runner" | "registerSecrets" | "trigger" | "prisma">;
-  projection: Omit<RunProjectionDeps, "prisma" | "secrets" | "hideVendors">;
+  projection: Omit<RunProjectionDeps, "prisma" | "secrets" | "storedToolName">;
   /**
    * Who runs the tools: the executor's per-operation setup on the run row (`openRunTurn`), or
    * the runner's own definitions (plan step 5). The composition root passes exactly one.
@@ -285,7 +285,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           ...deps.projection,
           prisma: deps.prisma,
           secrets,
-          hideVendors: config.hideVendors ?? false,
+          ...(config.storedToolName ? { storedToolName: config.storedToolName } : {}),
         },
         key,
       );

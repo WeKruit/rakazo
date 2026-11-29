@@ -418,7 +418,7 @@ describe("withSavedProfile", () => {
 });
 
 describe("research findings", () => {
-  it("hides provider names, links, bookkeeping and column names", () => {
+  it("drops provider links, bookkeeping and column names", () => {
     const sections = candidateSections([
       {
         label: "Company logo url",
@@ -436,9 +436,9 @@ describe("research findings", () => {
     ]);
     const findings = sections.findings.map((field) => [field.label, field.value, field.sourceUrls]);
     expect(findings).toEqual([
-      ["Fit rationale", "The search: weak on ops", []],
-      ["Review rationale", "未核实线索（人才搜索排名 #7）", []],
-      ["Selection basis", "Selected by existing search rank order", ["https://example.test/p"]],
+      ["Fit rationale", "Autumn: weak on ops", []],
+      ["Review rationale", "未核实线索（Autumn 排名 #7）", []],
+      ["Selection basis", "Selected by existing Autumn rank order", ["https://example.test/p"]],
     ]);
   });
 });

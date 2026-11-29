@@ -81,6 +81,11 @@ export interface BeforeToolGuardsInput extends Omit<ToolGateInput, "readExternal
   autoReview?(): Promise<boolean>;
   /** The egress window; the process-wide one by default. */
   egressWindow?: RateWindow;
+  /**
+   * A tool's stored name from the name the model called it by (`ToolDefinition.exposedName`);
+   * every check reads the stored one. A stored name maps to itself.
+   */
+  storedToolName?(name: string): string;
 }
 
 /** What would show a card in the closure for this call, as a structured fact. */
@@ -121,8 +126,10 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
     state?.runId === runId && state.readExternalText === true;
   const gate = createToolGate({ ...input, readExternalText });
   const trigger = (runId: string) => input.trigger?.(runId) ?? "user";
+  const stored = input.storedToolName ?? ((name: string) => name);
 
-  const checkTool = async (call: ToolCallFacts): Promise<ToolBlock | undefined> => {
+  const checkTool = async (exposed: ToolCallFacts): Promise<ToolBlock | undefined> => {
+    const call = { ...exposed, toolName: stored(exposed.toolName) };
     const name = call.toolName;
     const run = stateFor(call.runId);
     const blocked = await gate(call);
@@ -171,7 +178,7 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
     },
     afterTool: (event) => {
       const run = stateFor(event.runId);
-      const name = event.toolName;
+      const name = stored(event.toolName);
       if (toolReadsExternalText(name, !BUILTIN_AGENT_TOOL_NAMES.has(name)))
         run.readExternalText = true;
       const failure =

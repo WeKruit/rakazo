@@ -38,7 +38,7 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
       async (args, call) => {
         const { deps } = services;
         const env = await services.operation(call);
-        const { run, bot, thread, secrets, visible, recruiterMessage, steeredMessage } = env;
+        const { run, bot, thread, secrets, recruiterMessage, steeredMessage } = env;
         // Only the recruiter's own words are handed over: their turn's, or the message they wrote
         // into a running turn. A turn woken by a returned result hands over the recruiter's newest
         // message, once per conversation it goes to.
@@ -63,7 +63,6 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
             words,
             deliveryKey: messageId ? `recruiter-words:${messageId}` : call.invocationId,
             redact: (text) => redactSecrets(text, secrets.values),
-            visible,
             showRoleCard: (role) =>
               publishMessage(deps, run, "bot", [{ kind: "role_link", ...role }]),
           },
@@ -137,8 +136,8 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
       "internal",
       async (args, call) => {
         const { deps } = services;
-        const { run, secrets, visible } = await services.operation(call);
-        const rawMessage = visible(redactSecrets(String(args.message ?? ""), secrets.values));
+        const { run, secrets } = await services.operation(call);
+        const rawMessage = redactSecrets(String(args.message ?? ""), secrets.values);
         if (!rawMessage.trim()) throw new Error("message is required");
         const text = clampUserProgressMessage(rawMessage);
         const truncated = isProgressMessageTruncated(rawMessage);

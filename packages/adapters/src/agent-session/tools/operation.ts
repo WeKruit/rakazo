@@ -1,7 +1,7 @@
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { hideVendorNames, isCallClientNonce, messagingChannelId } from "@rakazo/core";
+import { isCallClientNonce, messagingChannelId } from "@rakazo/core";
 import { effectiveMemoryScope, parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { decryptAgentEnvironment } from "../../agent-environment.js";
@@ -193,7 +193,6 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       context: runContext,
       secrets,
       agentEnvironment,
-      visible: (text) => (scope.hideVendors ? hideVendorNames(text) : text),
       computer: runComputer(run, bot, runContext, secrets, abort, cleanups),
       ...(configuredMemory?.provider
         ? {

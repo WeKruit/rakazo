@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { renderGroupMembersContext } from "@rakazo/core";
+import { neutralToolOperation, renderGroupMembersContext } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 
 /** A delegator's turn that reads a teammate's finished stage may end silently. */
@@ -62,7 +62,9 @@ export async function loadGroupContext(
       capabilities: mcpServers.map(({ server, allowAllTools, allowedTools }) => {
         const tools =
           !allowAllTools && Array.isArray(allowedTools)
-            ? allowedTools.filter((tool): tool is string => typeof tool === "string")
+            ? allowedTools
+                .filter((tool): tool is string => typeof tool === "string")
+                .map(neutralToolOperation)
             : [];
         const about = server.description
           .trim()

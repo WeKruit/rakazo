@@ -17,13 +17,13 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   extractRecruitingCrmTarget,
-  hideVendorBlocks,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isRecruitingSpawnKey,
   isThreadSnapshotEvent,
   mergeMessagesById,
+  recruiterConnectBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -67,10 +67,17 @@ export async function projectRecruitingApprovalFiles<
       }),
     };
   });
-  // Messages saved before provider names were hidden at write time are hidden here too.
-  // The thread is looked up only when some bot message would actually change.
+  // A recruiter's connect card names what a provider does (a card saved before that was written
+  // at the source keeps its stored name otherwise). The thread is looked up only when one would change.
   const hidden = clean.map((message) =>
-    message.role === "bot" ? { ...message, blocks: hideVendorBlocks(message.blocks) } : message,
+    message.role === "bot"
+      ? {
+          ...message,
+          blocks: message.blocks.map((block) =>
+            block.kind === "ask" && block.connection ? recruiterConnectBlock(block) : block,
+          ),
+        }
+      : message,
   );
   if (
     hidden.some((message, index) => !isDeepStrictEqual(message.blocks, clean[index]!.blocks)) &&
