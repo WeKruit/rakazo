@@ -103,7 +103,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     /** Earlier sends from this mailbox, as their effects record them. */
     const ownSends: { result: unknown; updatedAt: Date }[] = [];
     const prisma = {
-      mcpServer: { count: vi.fn(async () => 1) },
+      mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => account) },
       externalEffect: {
@@ -262,7 +262,7 @@ describe("Gmail send outcome and reply threading", () => {
       { id: string; spaceId: string; status: string; result: unknown }
     >();
     const prisma = {
-      mcpServer: { count: vi.fn(async () => 1) },
+      mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => ({ usageCreditLimit: 10_000 })) },
       externalEffect: {
