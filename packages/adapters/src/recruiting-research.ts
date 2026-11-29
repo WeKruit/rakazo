@@ -919,7 +919,7 @@ export function createRecruitingCandidateReportReader(
       )
         throw new IsolationError();
       const row = observation.rows[source.rowIndex];
-      return { row, report: projectRecruitingCandidateReport(row, observation.rows) };
+      return { row, report: projectRecruitingCandidateReport(row) };
     } catch {
       throw new IsolationError();
     }
