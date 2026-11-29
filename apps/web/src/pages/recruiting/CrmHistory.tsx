@@ -1,5 +1,5 @@
 import type { RecruitingCrmDataInput } from "@rakazo/contracts";
-import { hideVendorNames } from "@rakazo/core";
+import { vendorNeutralServiceName } from "@rakazo/core";
 import { useEffect } from "react";
 import { withFeatureMessages } from "../../lib/i18n";
 
@@ -313,7 +313,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                       <tbody>
                         {campaigns.items.map((campaign) => (
                           <tr key={campaign.id}>
-                            <th scope="row">{hideVendorNames(campaign.name)}</th>
+                            <th scope="row">{campaign.name}</th>
                             <td>{campaign.status ?? "—"}</td>
                             <td>{new Date(campaign.syncedAt).toLocaleString()}</td>
                           </tr>
@@ -592,7 +592,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                   {details.campaignAssociations.leadCampaigns.map((association) => (
                     <p key={association.leadId}>
                       {association.campaign?.name
-                        ? hideVendorNames(association.campaign.name)
+                        ? association.campaign.name
                         : t`Campaign details unavailable`}
                       {association.campaign ? (
                         <>
@@ -698,7 +698,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
                   {inboxEmails.length ? (
                     <>
                       <p className="my-3 text-sm text-muted-foreground">
-                        {hideVendorNames(
+                        {vendorNeutralServiceName(
                           selectedNativeMail?.email?.sourceName ?? mailPage.source.name,
                         )}
                         {selectedNativeMail ? (

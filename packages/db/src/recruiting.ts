@@ -3882,6 +3882,30 @@ export async function saveRecruitingCandidatePeopleSearch(
   });
 }
 
+/** Keys of a save's row that live in their own columns or stay internal. */
+const SAVED_ROW_COLUMNS = new Set([
+  "rowIndex",
+  "candidateKey",
+  "alreadyInPool",
+  "name",
+  "title",
+  "company",
+  "location",
+  "reason",
+  "email",
+  "_profile",
+  "_profileSourceEffectId",
+]);
+
+/** What a save showed about a person beyond the occurrence's own columns. */
+function savedRowShown(entry: object): Prisma.InputJsonObject {
+  return Object.fromEntries(
+    Object.entries(entry).filter(
+      ([key, value]) => !SAVED_ROW_COLUMNS.has(key) && value !== undefined,
+    ),
+  ) as Prisma.InputJsonObject;
+}
+
 type StoredGradesInput = ReturnType<typeof RecruitingStoredGradesRequestSchema.parse>;
 
 type UnassessedPageContext = {
@@ -4013,6 +4037,7 @@ async function saveUnassessedCandidatePage(
               ? entry._profileSourceEffectId
               : null,
           email: typeof entry?.email === "string" ? entry.email : null,
+          shown: entry ? savedRowShown(entry) : Prisma.DbNull,
         };
       }),
     });

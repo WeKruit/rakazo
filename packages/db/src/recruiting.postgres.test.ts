@@ -1073,6 +1073,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         reason: null,
         profileSourceEffectId: null,
         email: null,
+        shown: PrismaSql.DbNull,
       },
     });
     const backfill = await readFile(
@@ -1082,20 +1083,55 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ),
       "utf8",
     );
-    for (const statement of backfill.split(/;\s*$/m))
+    const shownBackfill = await readFile(
+      new URL(
+        "../prisma/migrations/20261129230000_candidate_occurrence_shown/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const statement of `${backfill}\n${shownBackfill}`.split(/;\s*$/m))
       if (statement.replace(/^\s*--.*$/gm, "").trim()) await prisma.$executeRawUnsafe(statement);
     expect(
       await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
         where: { pageId: saving.id, candidateKey: `linkedin:/in/${slug}` },
-        select: { profileFacts: true, reason: true, profileSourceEffectId: true, email: true },
+        select: {
+          profileFacts: true,
+          reason: true,
+          profileSourceEffectId: true,
+          email: true,
+          shown: true,
+        },
       }),
     ).toEqual({
+      shown: occurrence.shown,
       profileFacts: occurrence.profileFacts,
       reason: occurrence.reason,
       profileSourceEffectId: occurrence.profileSourceEffectId,
       email: occurrence.email,
     });
     expect(occurrence.profileSourceEffectId).toBe(effect.id);
+    // What the save showed about the person, beyond the row's own columns.
+    expect(occurrence.shown).toEqual(
+      Object.fromEntries(
+        Object.entries(entry).filter(
+          ([key]) =>
+            ![
+              "rowIndex",
+              "candidateKey",
+              "alreadyInPool",
+              "name",
+              "title",
+              "company",
+              "location",
+              "reason",
+              "email",
+              "_profile",
+              "_profileSourceEffectId",
+            ].includes(key),
+        ),
+      ),
+    );
     const displayed = immediate.items.find((item) => item.candidateKey === `linkedin:/in/${slug}`)!;
     // The list carries the report saved with the row; it never re-reads the saved page.
     const snapshotRows = JSON.parse(Buffer.from(files[0]!).toString("utf8")).rows.map(

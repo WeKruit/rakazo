@@ -5,7 +5,7 @@ import type {
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
 import { recruitingCandidateSourceText } from "@rakazo/contracts";
-import { hideVendorNames, isVendorUrl } from "@rakazo/core";
+import { isVendorUrl } from "@rakazo/core";
 import type { TimelineEntry } from "./profileTimelineModel";
 import { storedExperienceTimeline, structuredProfileTimeline } from "./profileTimelineModel";
 import { quickOutput } from "./quickOutput";
@@ -102,7 +102,7 @@ function recruiterField(field: Field): Field[] {
   if (field.providerStatus === undefined && /^(?:true|false)$/i.test(field.value?.trim() ?? ""))
     return [];
   const text = (value: string | undefined) =>
-    value ? hideVendorNames(value.replace(PROVENANCE_NOTE, "")).trim() : value;
+    value ? value.replace(PROVENANCE_NOTE, "").trim() : value;
   return [
     {
       ...field,

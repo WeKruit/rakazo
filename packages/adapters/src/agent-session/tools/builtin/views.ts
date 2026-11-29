@@ -159,7 +159,7 @@ export function viewTools(services: BuiltinServices): ToolDefinition[] {
       const env = await services.operation(call);
       const { run } = env;
       const html = String(args.html ?? "");
-      const title = env.visible(String(args.title ?? "")).trim() || "Canvas";
+      const title = String(args.title ?? "").trim() || "Canvas";
       if (!html.trim()) return { error: "html is required" };
       if (new TextEncoder().encode(html).length > CANVAS_HTML_MAX_BYTES)
         return {
@@ -223,13 +223,11 @@ export function viewTools(services: BuiltinServices): ToolDefinition[] {
       const env = await services.operation(call);
       const { run, secrets } = env;
       const options = Array.isArray(args.options)
-        ? [...new Set(args.options.map((option) => env.visible(String(option)).trim()))].filter(
+        ? [...new Set(args.options.map((option) => String(option).trim()))].filter(
             Boolean,
           )
         : [];
-      const question = env
-        .visible(redactSecrets(String(args.question ?? ""), secrets.values))
-        .trim();
+      const question = redactSecrets(String(args.question ?? ""), secrets.values).trim();
       if (!question) return { error: "question is required" };
       if (options.length < 2 || options.length > 6)
         return { error: "Give two to six different options." };

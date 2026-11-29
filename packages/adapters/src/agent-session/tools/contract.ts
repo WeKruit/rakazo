@@ -85,6 +85,8 @@ interface ToolDefinitionBase<TArgs> {
    */
   name: string;
   exposedName?: string;
+  /** The source the tool search lists an exposed name under, when it differs from the stored one. */
+  exposedGroup?: string;
   description: string;
   parameters: TSchema;
   family: ToolFamily;

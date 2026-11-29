@@ -80,12 +80,12 @@ import {
   catalogApprovalDetails,
   connectorKindFromToolName,
   containsSecret,
+  createStreamingRedactor,
   EMAIL_SEND_TOOLS,
   externalTextTriggerToolRefusal,
   findSkillByName,
   GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
-  hideVendorNames,
   inferAttachmentMimeType,
   internalMcpWriteEndpoint,
   isApprovalAskBlock,
@@ -215,7 +215,6 @@ import { submitRoutineInput } from "./agent-session/routine-input.js";
 import {
   appendToolCompletionAudit,
   appendUsageTimingAudit,
-  createProgressRedactor,
   notifyRun,
   persistMessageInTransaction,
   publishMessage,
@@ -1560,7 +1559,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             thread.activeRecruitingRoleId ||
             (!bot.spawnKey && recruitingBotKey(bot) && recruitingBotKey(bot) !== "main"),
         );
-        const visible = (text: string) => (hideVendors ? hideVendorNames(text) : text);
         const historySearchBeforeSeq =
           contextStrategy !== "current" && run.sourceMessageId
             ? (messages.find((message) => message.id === run.sourceMessageId)?.seq ??
@@ -2412,7 +2410,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
         let steeredText: string | undefined;
         // A newer message another turn answers: this turn reports once, in its final reply.
         const movedElsewhere = false;
-        const newProgressRedactor = () => createProgressRedactor(runSecrets, hideVendors);
+        const newProgressRedactor = () => createStreamingRedactor(runSecrets);
         let progressRedactor = newProgressRedactor();
         const scripted = deps.runtime.describe().capabilities.scripted;
         const flushProgress = async () => {
@@ -2489,7 +2487,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
         const publishMidTurnNarration = async () => {
           const extracted = extractNarrationText(messageSegments, currentTextSegment);
           // What the model wrote is shown as written (11-16: wording checks cut correct answers).
-          const narration = visible(redactSecrets(extracted.text, runSecrets)).trim();
+          const narration = redactSecrets(extracted.text, runSecrets).trim();
           messageSegments = extracted.remaining;
           currentTextSegment = "";
           if (!narration || (hideVendors && handedOff) || (await teammateAnsweredHandoff())) {
@@ -8229,7 +8227,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             // own beside that answer ("我会查看更新后的工具处理说明…") says nothing to the person.
             if ((hideVendors && handedOff) || (await teammateAnsweredHandoff()))
               return finish({ ok: true, note: HANDED_OFF_NOT_SHOWN });
-            const rawMessage = visible(redactSecrets(String(args.message ?? ""), runSecrets));
+            const rawMessage = redactSecrets(String(args.message ?? ""), runSecrets);
             const text = clampUserProgressMessage(rawMessage);
             if (!rawMessage.trim()) return finish({ error: "message is required" });
             const truncated = isProgressMessageTruncated(rawMessage);
@@ -8295,7 +8293,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     (run.trigger === "user" ? (run.sourceMessageId ?? undefined) : woken?.messageId),
                 ),
                 redact: (text) => redactSecrets(text, runSecrets),
-                visible,
                 showRoleCard: (role) =>
                   publishMessage(deps, run, "bot", [{ kind: "role_link", ...role }]),
               },
@@ -8343,7 +8340,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           }
           if (name === "canvas_write") {
             const html = String(args.html ?? "");
-            const title = visible(String(args.title ?? "")).trim() || "Canvas";
+            const title = String(args.title ?? "").trim() || "Canvas";
             if (!html.trim()) return finish({ error: "html is required" });
             if (new TextEncoder().encode(html).length > CANVAS_HTML_MAX_BYTES)
               return finish({
@@ -8402,11 +8399,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
           }
           if (name === "create_poll") {
             const options = Array.isArray(args.options)
-              ? [...new Set(args.options.map((option) => visible(String(option)).trim()))].filter(
+              ? [...new Set(args.options.map((option) => String(option).trim()))].filter(
                   Boolean,
                 )
               : [];
-            const question = visible(redactSecrets(String(args.question ?? ""), runSecrets)).trim();
+            const question = redactSecrets(String(args.question ?? ""), runSecrets).trim();
             if (!question) return finish({ error: "question is required" });
             if (options.length < 2 || options.length > 6)
               return finish({ error: "Give two to six different options." });
@@ -9380,13 +9377,13 @@ export function createRunExecutor(deps: ExecutorDeps) {
             containsSecret(JSON.stringify(event.requestedSchema), runSecrets)
           )
             throw new Error("Ask form contains protected input");
-          const safeText = visible(redactSecrets(event.text, runSecrets));
+          const safeText = redactSecrets(event.text, runSecrets);
           const safeDetail = event.detail
-            ? visible(redactSecrets(event.detail, runSecrets))
+            ? redactSecrets(event.detail, runSecrets)
             : event.detail;
           const safeActions = event.actions?.map((action) => ({
             id: action.id,
-            label: visible(redactSecrets(action.label, runSecrets)),
+            label: redactSecrets(action.label, runSecrets),
           }));
           await workspaceCheckpoint.flush();
           const paused = await pauseRunForInput({

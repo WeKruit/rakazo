@@ -3,10 +3,10 @@ import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web-lazy";
 import type { AskAnswer, MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import {
-  hideVendorNames,
   isPendingUserMessage,
   isToolActivityBlock,
   specialistWorkLabel,
+  vendorNeutralServiceName,
 } from "@rakazo/core";
 import { BotAvatar, Button, buttonVariants, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Copy, MoreHorizontal, Reply, Smile } from "lucide-react";
@@ -671,7 +671,7 @@ export const MessageView = memo(function MessageView({
                     className="mt-2 border-t border-border pt-2 text-sm text-muted-foreground"
                     data-testid="message-email-reference"
                   >
-                    <span>{hideVendorNames(block.correspondenceReference.sourceName)}</span>
+                    <span>{vendorNeutralServiceName(block.correspondenceReference.sourceName)}</span>
                     {block.correspondenceReference.sender ? (
                       <span> · {block.correspondenceReference.sender}</span>
                     ) : null}

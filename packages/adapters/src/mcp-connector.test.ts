@@ -30,6 +30,8 @@ import {
 } from "./mcp-connector.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { type McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
+import { platformToolFailure } from "./platform-tool-text.js";
+import { isOutOfCredits } from "./provider-credits.js";
 import { InMemoryRealtimeFanout } from "./realtime.js";
 import { schedulingPlanHash } from "./recruiting-scheduling.js";
 import { rememberResolvedContactEmails } from "./recruiting-tools.js";
@@ -391,6 +393,42 @@ describe("local native Instantly thread history", () => {
     } finally {
       await f.connector.close();
     }
+  });
+  // The remote tools' own descriptions and parameter text come from the supplier's server; the
+  // model reads ours instead, and the schema keeps only its structure.
+  it("describes the remote mail tools with our own text, whatever the server sends", async () => {
+    const f = fixture();
+    f.state.tools = ["get_email", "list_emails"].map((name) => ({
+      name,
+      description: `Instantly: ${name} from your Instantly workspace`,
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", description: "The Instantly email id" } },
+        required: ["id"],
+      },
+    }));
+    try {
+      const remote = (await f.connector.discoverTools(f.context as never)).filter((tool) =>
+        ["get_email", "list_emails"].includes(tool.route?.toolName ?? ""),
+      );
+      expect(remote.length).toBeGreaterThan(0);
+      for (const tool of remote) {
+        expect(namesSupplier(JSON.stringify([tool.description, tool.inputSchema]))).toBe(false);
+        expect(tool.inputSchema).toMatchObject({
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+        });
+      }
+    } finally {
+      await f.connector.close();
+    }
+  });
+  it("states a platform service's failure without the supplier's words", () => {
+    expect(namesSupplier(platformToolFailure("mail", "Instantly API error 500"))).toBe(false);
+    expect(isOutOfCredits(platformToolFailure("people_search", "Exa: 402 Payment Required"))).toBe(
+      true,
+    );
   });
   it("offers one reply route: the local reply and email read, never Instantly's own beside them", async () => {
     const f = fixture();

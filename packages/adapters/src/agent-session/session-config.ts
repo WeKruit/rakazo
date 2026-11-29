@@ -107,8 +107,8 @@ export interface SessionConfig {
    * Undefined keeps the lane's model.
    */
   modelFor?(pin: SessionModelPin | undefined): Promise<SessionRunModel | undefined>;
-  /** Supplier names are hidden from the recruiter in projected rows. */
-  hideVendors?: boolean;
+  /** A tool's stored name from the name the model calls it by (`ToolDefinition.exposedName`). */
+  storedToolName?(name: string): string;
   /** The `before_tool` checks, also met by an approved call that replays in run setup. */
   checkTool?: GuardrailDeps["checkTool"];
   /** Registers hooks once the harness and its lane exist; returns their disposer. */
@@ -135,7 +135,7 @@ export interface SessionConfigPieces {
   /** Pi `before_request` for the account's models (`AccountModels.beforeRequest`). */
   beforeRequest?(request: ModelRequestAttempt): void;
   modelFor?: SessionConfig["modelFor"];
-  hideVendors?: boolean;
+  storedToolName?: SessionConfig["storedToolName"];
   /** Waits until an operation's tools can execute (its run setup has finished). */
   beforeExecute?: (operationId: string) => Promise<void>;
   /** Pi `before_run`: the facts a run starts with, placed after its prompt (run-facts.ts). */
@@ -215,7 +215,7 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
     ],
     ...(pieces.toolSet ? { toolSet: pieces.toolSet } : {}),
     ...(pieces.toolContext ? { toolContext: pieces.toolContext } : {}),
-    ...(pieces.hideVendors === undefined ? {} : { hideVendors: pieces.hideVendors }),
+    ...(pieces.storedToolName ? { storedToolName: pieces.storedToolName } : {}),
     ...(pieces.guardrails?.checkTool ? { checkTool: pieces.guardrails.checkTool } : {}),
     compaction: SESSION_COMPACTION,
     retry,
