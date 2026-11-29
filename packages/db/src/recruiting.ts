@@ -3955,10 +3955,6 @@ async function saveUnassessedCandidatePage(
         ).map((candidate) => candidate.candidateKey)
       : [],
   );
-  if (rows.length) {
-    await tx.recruitingCandidateOccurrence.createMany({ data: rows });
-    await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
-  }
   const result = {
     status: "saved",
     roleId: role.id,
@@ -3974,6 +3970,30 @@ async function saveUnassessedCandidatePage(
       })),
     }),
   };
+  if (rows.length) {
+    // Each person's saved profile facts and the search's reason live on their own row too.
+    type Described = { rowIndex?: unknown; _profile?: unknown; reason?: unknown } | null;
+    const listed = (result as { candidateRows?: unknown }).candidateRows;
+    const described = new Map(
+      (Array.isArray(listed) ? (listed as Described[]) : []).map(
+        (entry) => [entry?.rowIndex, entry] as const,
+      ),
+    );
+    await tx.recruitingCandidateOccurrence.createMany({
+      data: rows.map((row) => {
+        const entry = described.get(row.rowIndex);
+        return {
+          ...row,
+          profileFacts:
+            entry?._profile && typeof entry._profile === "object"
+              ? (entry._profile as Prisma.InputJsonObject)
+              : Prisma.DbNull,
+          reason: typeof entry?.reason === "string" ? entry.reason : null,
+        };
+      }),
+    });
+    await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
+  }
   // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
