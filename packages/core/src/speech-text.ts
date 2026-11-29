@@ -183,9 +183,7 @@ export function narrateTool(toolName: string): string | null {
     [/^spawn_bot$/, "creating a bot"],
     [/^create_space$/, "creating a space"],
     [/^(archive_bot|delete_bot)$/, "archiving a bot"],
-    [/^remember$/, "writing a memory"],
-    [/^save_shared_memory$/, "saving shared memory"],
-    [/^save_group_memory$/, "saving group notes"],
+    [/^memory$/, "writing a memory"],
     [/^attach_file$/, "attaching a file"],
     [/^request_takeover$/, "asking you to take over"],
   ];

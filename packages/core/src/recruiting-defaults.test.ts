@@ -68,7 +68,7 @@ describe("recruitingAgentScope", () => {
       "recruiting_role",
       "shell",
       "write_file",
-      "remember",
+      "memory",
     ])
       expect(kruit?.tools).not.toContain(work);
   });

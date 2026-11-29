@@ -8,8 +8,8 @@ import { expandSkillReferencesInPrompt, parseSkillMd } from "@rakazo/core";
  * harness/system-prompt.js): the agentskills.io listing of name, description and location, and
  * `formatSkillInvocation` for a skill the user invokes. Pi's listing says to read the skill file at
  * its location, so the conventional `skills/<name>/SKILL.md` is served by read_file from the
- * stored skill (skillFileFromTool), as a written SKILL.md is saved as one; skill_read loads it by
- * name too.
+ * stored skill (skillFileFromTool), as a written SKILL.md is saved as one. A skill taught by
+ * demonstration is listed and read the same way.
  */
 const SKILLS_DIR = "skills/";
 const SKILL_FILE = "/SKILL.md";
@@ -23,6 +23,15 @@ export function skillNameAtLocation(path: string): string | undefined {
   if (!relative.startsWith(SKILLS_DIR) || !relative.endsWith(SKILL_FILE)) return undefined;
   const name = relative.slice(SKILLS_DIR.length, -SKILL_FILE.length);
   return name && !name.includes("/") ? name : undefined;
+}
+
+/**
+ * Whether a tool call reads a listed skill's file. The run loaded those instructions on purpose,
+ * so the result stays whole in context, as Claude Code keeps an invoked skill's content.
+ */
+export function readsSkillFile(toolName: string, args: unknown): boolean {
+  const path = (args as { path?: unknown } | null | undefined)?.path;
+  return toolName === "read_file" && typeof path === "string" && !!skillNameAtLocation(path);
 }
 
 /**

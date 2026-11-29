@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
+import { memoryDisplayPath } from "./memory-tools.js";
 
 type Entry = { name: string; version: string };
 /**
@@ -51,8 +52,9 @@ export async function readRunContextSnapshot(
   return {
     memory: new Map(
       memory.map((doc) => {
-        const name = `${doc.scope}: ${doc.path}`;
-        return [name, { name, version: String(doc.revision) }];
+        // Keyed as the run acknowledges its own writes; named as the memory tool shows the file.
+        const name = memoryDisplayPath(doc.scope === "bot" ? "bot" : "user", doc.path);
+        return [`${doc.scope}: ${doc.path}`, { name, version: String(doc.revision) }];
       }),
     ),
     skills: new Map(
@@ -127,10 +129,10 @@ export function createRunContextWatch(
       const tools = changed("tools");
       const lines = [
         memory.added.length || memory.other.length
-          ? `Memory changed: ${names([...memory.added, ...memory.other], redact)}; read_memory for details.`
+          ? `Memory changed: ${names([...memory.added, ...memory.other], redact)}; view /memories with the memory tool for details.`
           : undefined,
         skills.added.length || skills.other.length
-          ? `Skills changed: ${names([...skills.added, ...skills.other], redact)}; skill_read for details.`
+          ? `Skills changed: ${names([...skills.added, ...skills.other], redact)}; read its listed SKILL.md for details.`
           : undefined,
         tools.added.length
           ? `New tools available: ${names(tools.added, redact)} (callable from the next run).`

@@ -37,7 +37,6 @@ import {
   pluginLineFor,
   runReplyGuidance,
   runSystemPrompt,
-  taughtSkillsLineFor,
   workspaceInstructionFor,
 } from "./system-prompt.js";
 import { createToolGate, recordRunLimit } from "./tool-gate.js";
@@ -90,7 +89,6 @@ export async function loadSessionConfig(
     thread,
     storedConnections,
     configuredMemory,
-    savedSkills,
     agentSkills,
     agentSecretRows,
     botCommandEnvironment,
@@ -113,10 +111,7 @@ export async function loadSessionConfig(
       },
     }),
     deps.memoryProviders.resolve(key.spaceId),
-    deps.prisma.taughtSkill.findMany({
-      where: { botId: key.botId, spaceId: key.spaceId, status: "saved" },
-    }),
-    listAgentSkillRecords(deps.prisma, scope),
+    listAgentSkillRecords(deps.prisma, botScope),
     deps.prisma.agentSecret.findMany({
       where: { spaceId: key.spaceId },
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
@@ -244,7 +239,6 @@ export async function loadSessionConfig(
       toolNames: tools.map((tool) => tool.name),
       secretNames: agentSecretRows.map((row) => row.name),
     }),
-    taughtSkillsLine: taughtSkillsLineFor(savedSkills),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
     recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,

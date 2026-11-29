@@ -327,14 +327,13 @@ describe("toolRequiresApproval", () => {
     expect(toolRequiresApproval("destination.write", true)).toBe(true);
     expect(toolRequiresApproval("secret_request", false)).toBe(true);
     expect(toolRequiresApproval("forget_secret", false)).toBe(true);
-    expect(toolRequiresApproval("forget_memory", false)).toBe(true);
     expect(toolRequiresApproval("list_secrets", false)).toBe(false);
     expect(toolRequiresApproval("delete_bot", false)).toBe(true);
     expect(toolRequiresApproval("archive_bot", false)).toBe(true);
     expect(toolRequiresApproval("cloud_agent_launch", false)).toBe(true);
     expect(toolRequiresApproval("create_space", false)).toBe(true);
     expect(toolRequiresExplicitApproval("create_space")).toBe(true);
-    expect(toolRequiresExplicitApproval("save_shared_memory")).toBe(false);
+    expect(toolRequiresExplicitApproval("memory")).toBe(false);
     expect(toolRequiresExplicitApproval("archive_bot")).toBe(false);
   });
 
@@ -345,8 +344,7 @@ describe("toolRequiresApproval", () => {
       "read_file",
       "write_file",
       "shell",
-      "remember",
-      "save_shared_memory",
+      "memory",
       "spawn_bot",
     ]) {
       expect(toolRequiresApproval(name, false)).toBe(false);
@@ -474,7 +472,7 @@ describe("externalTextTriggerToolRefusal", () => {
       "read_file",
       "write_file",
       "web_search",
-      "remember",
+      "memory",
     ]) {
       expect(externalTextTriggerToolRefusal("messaging", name, false)).toBeUndefined();
     }
@@ -503,24 +501,22 @@ describe("externalTextTriggerToolRefusal", () => {
 });
 
 describe("unattendedMemoryWrite", () => {
+  const write = { command: "create", path: "/memories/agent/MEMORY.md" };
   const refusal = (
     trigger: string,
     toolName: string,
     readExternalText: boolean,
-    preference = false,
-    args: Record<string, unknown> = {},
+    args: Record<string, unknown> = write,
   ) =>
     unattendedMemoryWrite({
       trigger,
       toolName,
       args,
-      preference,
       readExternalText: () => readExternalText,
     });
 
   it("keeps a teammate handoff's memory rights", async () => {
-    expect(await refusal("bot_message", "remember", true)).toBeUndefined();
-    expect(await refusal("bot_message", "recruiting_feedback", true, true)).toBeUndefined();
+    expect(await refusal("bot_message", "memory", true)).toBeUndefined();
   });
 
   it.each([
@@ -530,28 +526,23 @@ describe("unattendedMemoryWrite", () => {
     ["recruiting_research", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["cloud_agent", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
   ])(
-    "holds memory, preference and skill writes in a %s run after external text",
+    "holds memory and skill writes in a %s run after external text",
     async (trigger, held) => {
-      for (const name of [
-        "remember",
-        "save_shared_memory",
-        "save_memory",
-        "skill_create",
-        "skill_update",
-        "skill_delete",
-      ])
-        expect(await refusal(trigger, name, true)).toEqual(held);
+      for (const command of ["create", "str_replace", "insert", "delete", "rename"])
+        expect(await refusal(trigger, "memory", true, { ...write, command })).toEqual(held);
+      // Reading memory changes nothing a later run follows.
+      for (const command of ["view", "search"])
+        expect(await refusal(trigger, "memory", true, { command })).toBeUndefined();
       // A written SKILL.md is saved as a skill, so it is the same durable write.
       expect(
-        await refusal(trigger, "write_file", true, false, { path: "skills/reply/SKILL.md" }),
+        await refusal(trigger, "write_file", true, { path: "skills/reply/SKILL.md" }),
       ).toEqual(held);
-      expect(await refusal(trigger, "recruiting_feedback", true, true)).toEqual(held);
-      expect(await refusal(trigger, "remember", false)).toBeUndefined();
+      expect(await refusal(trigger, "memory", false)).toBeUndefined();
     },
   );
 
   it.each(["webhook", "messaging"])("refuses a %s prompt's memory write", async (trigger) => {
-    expect(await refusal(trigger, "remember", false)).toEqual({
+    expect(await refusal(trigger, "memory", false)).toEqual({
       refusal: UNATTENDED_MEMORY_WRITE_REFUSAL,
     });
   });
@@ -567,14 +558,13 @@ describe("unattendedMemoryWrite", () => {
     ])
       expect(await refusal("webhook", name, true)).toBeUndefined();
     for (const trigger of ["user", "follow_up", "call_end"])
-      expect(await refusal(trigger, "remember", true)).toBeUndefined();
+      expect(await refusal(trigger, "memory", true)).toBeUndefined();
   });
 
   it("counts connector results and external-text built-ins, not memory reads", () => {
     expect(toolReadsExternalText("mcp__mail__get_email", true)).toBe(true);
     expect(toolReadsExternalText("web_fetch", false)).toBe(true);
-    expect(toolReadsExternalText("read_memory", false)).toBe(false);
-    expect(toolReadsExternalText("remember", false)).toBe(false);
+    expect(toolReadsExternalText("memory", false)).toBe(false);
   });
 });
 
@@ -598,9 +588,7 @@ describe("unattendedTriggerToolRequiresApproval", () => {
       "recruiting_role",
       "recruiting_feedback",
       "recruiting_shortlist",
-      "remember",
-      "save_memory",
-      "save_shared_memory",
+      "memory",
       "write_file",
     ]) {
       expect(unattendedTriggerToolRequiresApproval("webhook", name, false)).toBe(false);

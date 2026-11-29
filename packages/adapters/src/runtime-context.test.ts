@@ -176,63 +176,60 @@ describe("runtime context policy", () => {
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
     expect(policy.getDecision()!.estimatedInputTokens).toBeLessThanOrEqual(8192 - 1024);
   });
-  it.each([
-    "skill_read",
-    "read_memory",
-    "recruiting_role",
-    "recruiting_research",
-    "recruiting_candidates",
-  ])("keeps earlier %s and other tool evidence verbatim while the budget fits", (toolName) => {
-    const { request, context } = fixture(2);
-    const call = (id: string, name: string) =>
-      ({
-        role: "assistant",
-        content: [{ type: "toolCall", id, name, arguments: {} }],
-        timestamp: 101,
-      }) as unknown as Message;
-    const result = (id: string, name: string, body: string) =>
-      ({
-        role: "toolResult",
-        toolCallId: id,
-        toolName: name,
-        content: [{ type: "text", text: body }],
-        isError: false,
-        timestamp: 102,
-      }) as Message;
-    const skill = JSON.stringify({
-      name: "daily-brief",
-      description: "Daily brief",
-      source: "user",
-      readOnly: false,
-      content: `---\nname: daily-brief\n---\n${"1. Step kept for skill_update.\n".repeat(80)}`,
-    });
-    const shellOutput = "synthetic shell output ".repeat(100);
-    context.messages.push(
-      call("read", toolName),
-      result("read", toolName, skill),
-      call("shell-1", "shell"),
-      result("shell-1", "shell", shellOutput),
-      call("shell-2", "shell"),
-      result("shell-2", "shell", shellOutput),
-    );
-    const policy = createRuntimeContextPolicy({
-      ...request,
-      contextStrategy: DEFAULT_CONTEXT_STRATEGY,
-    });
-    const prepared = policy.prepareContext(context, model);
-    const body = (id: string) => {
-      const message = prepared.messages.find(
-        (message) => message.role === "toolResult" && message.toolCallId === id,
-      ) as Extract<Message, { role: "toolResult" }>;
-      return message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-    };
-    expect(skill.length).toBeGreaterThan(2500);
-    expect(body("read")).toBe(skill);
-    expect(body("shell-1")).toBe(shellOutput);
-    expect(body("shell-2")).toBe(shellOutput);
-  });
+  it.each(["memory", "recruiting_role", "recruiting_research", "recruiting_candidates"])(
+    "keeps earlier %s and other tool evidence verbatim while the budget fits",
+    (toolName) => {
+      const { request, context } = fixture(2);
+      const call = (id: string, name: string) =>
+        ({
+          role: "assistant",
+          content: [{ type: "toolCall", id, name, arguments: {} }],
+          timestamp: 101,
+        }) as unknown as Message;
+      const result = (id: string, name: string, body: string) =>
+        ({
+          role: "toolResult",
+          toolCallId: id,
+          toolName: name,
+          content: [{ type: "text", text: body }],
+          isError: false,
+          timestamp: 102,
+        }) as Message;
+      const skill = JSON.stringify({
+        name: "daily-brief",
+        description: "Daily brief",
+        source: "user",
+        readOnly: false,
+        content: `---\nname: daily-brief\n---\n${"1. Step kept for the next edit.\n".repeat(80)}`,
+      });
+      const shellOutput = "synthetic shell output ".repeat(100);
+      context.messages.push(
+        call("read", toolName),
+        result("read", toolName, skill),
+        call("shell-1", "shell"),
+        result("shell-1", "shell", shellOutput),
+        call("shell-2", "shell"),
+        result("shell-2", "shell", shellOutput),
+      );
+      const policy = createRuntimeContextPolicy({
+        ...request,
+        contextStrategy: DEFAULT_CONTEXT_STRATEGY,
+      });
+      const prepared = policy.prepareContext(context, model);
+      const body = (id: string) => {
+        const message = prepared.messages.find(
+          (message) => message.role === "toolResult" && message.toolCallId === id,
+        ) as Extract<Message, { role: "toolResult" }>;
+        return message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+      };
+      expect(skill.length).toBeGreaterThan(2500);
+      expect(body("read")).toBe(skill);
+      expect(body("shell-1")).toBe(shellOutput);
+      expect(body("shell-2")).toBe(shellOutput);
+    },
+  );
 
-  it.each(["read_memory", "recruiting_role", "recruiting_research", "recruiting_candidates"])(
+  it.each(["memory", "recruiting_role", "recruiting_research", "recruiting_candidates"])(
     "does not silently shorten required %s data to meet a small context window",
     (toolName) => {
       const { request, context } = fixture(0);

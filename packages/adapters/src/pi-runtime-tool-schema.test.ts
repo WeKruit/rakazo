@@ -5,7 +5,6 @@ import {
   ArtifactReadInputSchema,
   AskUserInputSchema,
   RecruitingCandidatesToolInputSchema,
-  RecruitingPreferenceFeedbackSchema,
   RecruitingRoleToolInputSchema,
 } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
@@ -162,44 +161,44 @@ describe("jsonSchemaParameters", () => {
     }
   });
 
-  it.each(["recruiting_feedback", "remember", "save_shared_memory"])(
-    "preserves unique-quote preference edits through the %s native Pi wire",
-    (name) => {
-      const tool = builtinAgentTools.find((entry) => entry.name === name)!;
-      const parameters = parametersFor(tool);
-      const wire = JSON.parse(JSON.stringify(parameters));
-      for (const operation of ["replace", "revoke"] as const) {
-        const feedback = {
-          target: "preference",
-          scope: name === "remember" ? "bot" : "user",
-          path: "preferences.md",
-          expectedRevision: 2,
-          intent: { basis: "direct", quote: "Remove only the obsolete reminder." },
-          sourceRefs: [],
-          anchor: { quote: "  obsolete\r\n🙂" },
-          ...(operation === "replace" ? { operation, content: "updated" } : { operation }),
-        };
-        expect(RecruitingPreferenceFeedbackSchema.parse(feedback)).toEqual(feedback);
-        const args =
-          name === "recruiting_feedback"
-            ? feedback
-            : {
-                path: feedback.path,
-                expectedRevision: 2,
-                content: "remaining",
-                recruitingFeedback: feedback,
-              };
-        expect(parseConnectorToolArgs(tool.inputSchema, args)).toEqual(args);
-        expect(parseConnectorToolArgs(wire, args)).toEqual(args);
-        expect(
-          validateToolArguments(
-            { name, description: tool.description, parameters },
-            { type: "toolCall", id: "quote-only-edit", name, arguments: args },
-          ),
-        ).toEqual(args);
-      }
-    },
-  );
+  it("preserves every memory command's arguments through the native Pi wire", () => {
+    const tool = builtinAgentTools.find((entry) => entry.name === "memory")!;
+    const parameters = parametersFor(tool);
+    const wire = JSON.parse(JSON.stringify(parameters));
+    const calls: ToolCall["arguments"][] = [
+      { command: "view", path: "/memories" },
+      {
+        command: "str_replace",
+        path: "/memories/account/preferences/recruiting-collaboration.md",
+        old_str: "  obsolete\r\n🙂",
+        new_str: "updated",
+        expectedRevision: 2,
+      },
+      {
+        command: "insert",
+        path: "/memories/agent/work.md",
+        insert_line: 0,
+        insert_text: "- asked 10",
+        expectedRevision: 0,
+      },
+      {
+        command: "rename",
+        old_path: "/memories/agent/a.md",
+        new_path: "/memories/account/a.md",
+        expectedRevision: 1,
+      },
+    ];
+    for (const args of calls) {
+      expect(parseConnectorToolArgs(tool.inputSchema, args)).toEqual(args);
+      expect(parseConnectorToolArgs(wire, args)).toEqual(args);
+      expect(
+        validateToolArguments(
+          { name: "memory", description: tool.description, parameters },
+          { type: "toolCall", id: "memory-call", name: "memory", arguments: args },
+        ),
+      ).toEqual(args);
+    }
+  });
 
   it("explains operation-specific role inputs without inventing source identifiers", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "recruiting_role")!;
@@ -359,13 +358,6 @@ describe("jsonSchemaParameters", () => {
     }
     expect(wire.type).toBe("object");
     expect(wire).not.toHaveProperty("oneOf");
-  });
-
-  it("leaves preference feedback to recruiting_feedback instead of the memory tool schemas", () => {
-    for (const name of ["remember", "save_shared_memory", "save_memory"]) {
-      const schema = parametersFor(builtinAgentTools.find((tool) => tool.name === name)!);
-      expect(schema.properties).not.toHaveProperty("recruitingFeedback");
-    }
   });
 
   it("preserves recursive recruiting criteria through the native Pi tool schema", () => {

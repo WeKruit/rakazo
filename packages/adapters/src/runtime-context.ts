@@ -19,8 +19,7 @@ interface ProjectionEntry {
 const projections = new Map<string, ProjectionEntry[]>();
 /** Replacements need complete source text; role state is authoritative, not a summary. */
 export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set([
-  "skill_read",
-  "read_memory",
+  "memory",
   "recruiting_role",
   "recruiting_research",
   "recruiting_candidates",

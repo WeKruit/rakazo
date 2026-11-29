@@ -49,6 +49,7 @@ import { usableModelId } from "@rakazo/contracts";
 import { abortableDelay, type WorkActivity, workActivityForTool } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { toAgentTools } from "./agent-session/session-tools.js";
+import { readsSkillFile } from "./agent-skills.js";
 import { connectionIdArgument, credentialArgument } from "./bot-secrets.js";
 import { DELEGATION_TOOL_NAMES } from "./builtin-tools.js";
 import { withCloudflareGatewayAuth } from "./cloudflare-ai-gateway.js";
@@ -1063,17 +1064,12 @@ export function describeToolActivity(toolName: string, args: unknown): string {
   if (toolName === "browser_act") return "Using the page";
   if (toolName === "computer_act") return "Operating the computer";
   if (toolName === "create_space") return `Creating space: ${detail(record.name)}`;
-  if (toolName === "remember") return "Saving a note to memory";
-  if (toolName === "save_shared_memory") return `Saving shared memory: ${detail(record.path)}`;
-  if (toolName === "save_group_memory") return `Saving group notes: ${detail(record.path)}`;
+  if (toolName === "memory")
+    return record.command === "view" || record.command === "search"
+      ? "Reading memory"
+      : `Saving memory: ${detail(record.path ?? record.new_path)}`;
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
-  if (toolName === "skill_read") return `Reading skill: ${detail(record.name)}`;
-  if (toolName === "skill_create") return `Creating skill: ${detail(record.name ?? "skill")}`;
-  if (toolName === "skill_update")
-    return `Updating skill: ${detail(record.name ?? record.skillId)}`;
-  if (toolName === "skill_delete")
-    return `Deleting skill: ${detail(record.name ?? record.skillId)}`;
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
   if (mcp) return `Using ${mcp[1]}: ${mcp[2]}`;
   return `Using ${toolName}`;
@@ -1582,8 +1578,8 @@ function builtinParameters(tool: ConnectorTool) {
   if (tool.name === "ask_user") {
     return Type.Unsafe(tool.inputSchema) as unknown as ReturnType<typeof Type.Object>;
   }
-  if (tool.name === "remember") {
-    // The built-in schema carries the edit:{find,replace} mode and its descriptions.
+  if (tool.name === "memory") {
+    // The built-in schema carries every command's arguments and their descriptions.
     return Type.Unsafe(tool.inputSchema) as unknown as ReturnType<typeof Type.Object>;
   }
   if (tool.name === "shell") {
@@ -1682,8 +1678,6 @@ const STALE_TOOL_RESULT_MIN_CHARS = 4_000;
 const TOOL_RESULTS_TO_KEEP = 6;
 /** Results are cleared this many at a time, so the cached prompt prefix changes rarely. */
 const TOOL_RESULT_CLEAR_BATCH = 6;
-/** Instructions the run loaded on purpose stay for the whole run. */
-const NEVER_CLEARED_TOOLS = new Set(["skill_read"]);
 
 /**
  * Context editing for long runs: once a run holds more than TOOL_RESULTS_TO_KEEP large tool
@@ -1701,7 +1695,11 @@ export function pruneStaleToolResults(
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index];
     if (message?.role !== "toolResult") continue;
-    if (PAGE_STATE_TOOL_NAMES.has(message.toolName) || NEVER_CLEARED_TOOLS.has(message.toolName))
+    // Instructions the run loaded on purpose stay for the whole run; the result names its path.
+    if (
+      PAGE_STATE_TOOL_NAMES.has(message.toolName) ||
+      readsSkillFile(message.toolName, message.details)
+    )
       continue;
     const returnedError = (message.details as { error?: unknown } | undefined)?.error;
     if (message.isError || (returnedError !== undefined && returnedError !== null)) continue;
@@ -1995,7 +1993,8 @@ export function serializeToolResult(
     const text = JSON.stringify(result);
     if (!text) return "ok";
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
-    if (text.length <= 12_000 || VERBATIM_TOOL_RESULTS.has(name)) return text;
+    if (text.length <= 12_000 || VERBATIM_TOOL_RESULTS.has(name) || readsSkillFile(name, args))
+      return text;
     return shortenToolResultText(text, 12_000, { name, arguments: args });
   } catch {
     return "ok";
@@ -2050,7 +2049,6 @@ const STORED_DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "artifact_read",
   "read_history",
   "search_history",
-  "skill_read",
 ]);
 
 export function toolOutputStore(

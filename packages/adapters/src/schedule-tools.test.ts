@@ -8,7 +8,6 @@ import {
   compactScheduleInput,
   createScheduleFromTool,
   filterBuiltinToolsForRun,
-  filterBuiltinToolsForThread,
   isOneShotRoutineCron,
   listSchedulesFromTool,
   resolveScheduleTiming,
@@ -384,27 +383,13 @@ describe("resolveScheduleTiming", () => {
   });
 });
 
-describe("filterBuiltinToolsForThread", () => {
-  it("offers delegate_work in every conversation and group notes only in a group", () => {
-    const all = ["delegate_work", "save_group_memory", "recruiting_scheduling"].map((name) => ({
-      name,
-    }));
-    const names = (groupId: string | null) =>
-      filterBuiltinToolsForThread(all, groupId).map((t) => t.name);
-    expect(names("recruiting-global-abc")).toContain("delegate_work");
-    expect(names("role-group")).toEqual([
-      "delegate_work",
-      "save_group_memory",
-      "recruiting_scheduling",
-    ]);
-    expect(names(null)).toEqual(["delegate_work", "recruiting_scheduling"]);
-  });
+describe("filterBuiltinToolsForRun", () => {
   const tools = [
     { name: "delegate_work" },
     { name: "schedule_create" },
     { name: "schedule_list" },
     { name: "schedule_cancel" },
-    { name: "remember" },
+    { name: "memory" },
   ];
 
   it("hides schedule creation from routine runs without removing schedule management", () => {
@@ -412,33 +397,19 @@ describe("filterBuiltinToolsForThread", () => {
       "delegate_work",
       "schedule_list",
       "schedule_cancel",
-      "remember",
+      "memory",
     ]);
     expect(filterBuiltinToolsForRun(tools, "user").map((tool) => tool.name)).toContain(
       "schedule_create",
     );
   });
 
-  it("composes thread then run filters without dropping group schedule tools", () => {
-    const groupTools = filterBuiltinToolsForRun(
-      filterBuiltinToolsForThread(tools, "group-1"),
-      "routine",
-    ).map((tool) => tool.name);
-    expect(groupTools).toEqual(["delegate_work", "schedule_list", "schedule_cancel", "remember"]);
-    expect(
-      filterBuiltinToolsForRun(filterBuiltinToolsForThread(tools, "group-1"), "user").map(
-        (tool) => tool.name,
-      ),
-    ).toContain("schedule_create");
-  });
-
   it("covers every schedule tool name", () => {
-    for (const name of SCHEDULE_TOOL_NAMES) {
-      expect(filterBuiltinToolsForThread([{ name }, { name: "remember" }], "group-1")).toEqual([
+    for (const name of SCHEDULE_TOOL_NAMES)
+      expect(filterBuiltinToolsForRun([{ name }, { name: "memory" }], "user")).toEqual([
         { name },
-        { name: "remember" },
+        { name: "memory" },
       ]);
-    }
   });
 });
 

@@ -739,7 +739,7 @@ describe("managed recruiting computer policy", () => {
     const f = fixture();
     await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
     for (const bot of f.bots) {
-      bot.disabledBuiltinTools = ["save_shared_memory"];
+      bot.disabledBuiltinTools = ["memory"];
       bot.instructions = `Private instructions for ${bot.id}`;
       bot.modelId = "private-model";
     }
@@ -755,7 +755,7 @@ describe("managed recruiting computer policy", () => {
     f.tx.bot.updateMany.mockClear();
     await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, options);
     for (const bot of f.bots.slice(0, 4)) {
-      expect(bot.disabledBuiltinTools).toEqual(["save_shared_memory", ...disabled]);
+      expect(bot.disabledBuiltinTools).toEqual(["memory", ...disabled]);
       expect(bot.instructions).toBe(`Private instructions for ${bot.id}`);
       expect(bot.modelId).toBe("private-model");
     }

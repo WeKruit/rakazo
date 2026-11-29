@@ -52,47 +52,12 @@ describe("native recruiting approval tool", () => {
     }
   });
 
-  it("guides reusable preferences through one exact edit without confusing it with a full document", () => {
-    const feedback = builtinAgentTools.find((tool) => tool.name === "recruiting_feedback");
-    expect(feedback?.description).toContain(
-      'prefer one recruiting_feedback call with target:"preference"',
-    );
-    expect(feedback?.description).toContain(
-      'operation:"add" appends the full exact preference text',
-    );
-    expect(feedback?.description).toContain('operation:"replace" replaces only the anchored span');
-    expect(feedback?.description).toContain('operation:"revoke" removes only that span');
-    expect(feedback?.description).toContain("unknown write outcome");
-    expect(feedback?.description).toContain("path preferences/recruiting-collaboration.md");
-    expect(feedback?.description).toContain("never start another preference file");
-    expect(feedback?.description).toContain(
-      "A pasted job description or a new role is never a preference",
-    );
-
-    for (const name of ["remember", "save_shared_memory"]) {
-      const tool = builtinAgentTools.find((entry) => entry.name === name)!;
-      expect(tool.description).toContain("prefer edit:{find,replace}");
-      expect(tool.inputSchema.required).not.toContain("content");
-      expect((tool.inputSchema.properties as Record<string, unknown>).edit).toMatchObject({
-        required: ["find", "replace"],
-      });
-    }
+  it("keeps history search to the caller's own conversations", () => {
     const search = builtinAgentTools.find((entry) => entry.name === "search_history")!;
     expect(
       (search.inputSchema.properties as Record<string, { enum?: string[] }>).scope?.enum,
     ).toEqual(["conversation", "mine"]);
     expect(search.description).toContain("never other people's");
-    for (const name of ["remember", "save_shared_memory", "save_memory"]) {
-      const tool = builtinAgentTools.find((entry) => entry.name === name);
-      expect(tool?.description).toContain(
-        'prefer one recruiting_feedback call with target:"preference"',
-      );
-      // Preferences go through recruiting_feedback; the memory tools no longer carry its schema.
-      expect(tool?.description).not.toContain("recruitingFeedback");
-      expect(
-        (tool!.inputSchema.properties as Record<string, unknown>).recruitingFeedback,
-      ).toBeUndefined();
-    }
   });
 });
 

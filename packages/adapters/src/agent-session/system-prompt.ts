@@ -16,7 +16,6 @@ import { MODEL_CANNOT_SEE_MESSAGE } from "../model-vision.js";
 import { NO_RESPONSE } from "../silent-reply.js";
 import type { listAgentSkillRecords } from "../skill-tools.js";
 import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "../takeover-resume.js";
-import { parsePlaybook } from "../teaching-session.js";
 
 // The system prompt of an agent in a conversation: its instruction file plus the platform's tool
 // and reply guidance. Moved unchanged from executor.ts, so the run path and the session path
@@ -202,18 +201,12 @@ function secretGuidance(disabled?: ReadonlySet<string>): string[] {
 }
 
 function scratchpadClause(disabled?: ReadonlySet<string>): string | undefined {
-  const pads = ["scratchpad_add", "scratchpad_update", "scratchpad_complete"].filter((name) =>
-    builtinOffered(disabled, name),
-  );
-  if (pads.length === 0) return undefined;
+  if (!builtinOffered(disabled, "scratchpad")) return undefined;
   const schedules = ["schedule_create", "schedule_list", "schedule_update", "schedule_cancel"].some(
     (name) => builtinOffered(disabled, name),
   );
-  if (pads.length === 3 && schedules) {
-    return "Use scratchpad_add / scratchpad_update / scratchpad_complete for open work that should outlive this turn (not reminders — those are schedule_*).";
-  }
   const reminder = schedules ? " (not reminders — those are schedule_*)" : "";
-  return `Use ${pads.join(" / ")} for open work that should outlive this turn${reminder}.`;
+  return `Use scratchpad for open work that should outlive this turn${reminder}.`;
 }
 
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
@@ -239,7 +232,7 @@ function toolUsageLine(parts: {
     pageWorkClause(parts.pageBrowserAllowed, disabled),
     webLookupClause(disabled),
     ...secretGuidance(disabled),
-    builtinOffered(disabled, "remember") ? "Use remember for durable facts." : undefined,
+    builtinOffered(disabled, "memory") ? "Use memory for durable facts." : undefined,
     scratchpadClause(disabled),
     builtinOffered(disabled, "request_takeover")
       ? "Use request_takeover when the user must provide protected input or human judgment."
@@ -263,7 +256,6 @@ export function userTurnInstructions(parts: {
   botDirectory: string | undefined;
   pluginLine: string | undefined;
   agentSkillsLine: string | undefined;
-  taughtSkillsLine: string | undefined;
   replyGuidance: string;
   disabledBuiltinTools?: ReadonlySet<string>;
   /** Recruiting runs: the recruiter-language rule, delivered in code so customized bots get it. */
@@ -298,7 +290,6 @@ export function userTurnInstructions(parts: {
     ),
     parts.pluginLine,
     parts.agentSkillsLine,
-    parts.taughtSkillsLine,
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "render_plot",
@@ -429,23 +420,6 @@ export function pluginLineFor(
   return connectedPlugins.length > 0
     ? `Connected plugins: ${connectedPlugins.map((row) => `${row.displayName} (${row.connectorId}:${row.provider})`).join(", ")}. Prefer those plugin tools over the computer browser or web search when reading app data (repos, releases, mail, calendar, and similar).`
     : "No plugins are connected yet.";
-}
-
-export function taughtSkillsLineFor(
-  savedSkills: ReadonlyArray<{ name: string; goal: string; playbook: unknown }>,
-): string | undefined {
-  const taughtSkillIndex = savedSkills.slice(0, 20);
-  return taughtSkillIndex.length > 0
-    ? `Saved taught skills:\n${taughtSkillIndex
-        .map((skill) => {
-          const playbook = parsePlaybook(skill.playbook);
-          const name = skill.name || skill.goal.slice(0, 80);
-          return `- ${name}: ${playbook.whenToUse || skill.goal}`;
-        })
-        .join(
-          "\n",
-        )}\nWhen the user asks to run a taught skill by name, follow that skill's playbook exactly. The full playbook is included in the user task when they invoke it.`
-    : undefined;
 }
 
 export function agentSkillsLineFor(input: {

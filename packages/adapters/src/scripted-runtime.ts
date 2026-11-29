@@ -482,10 +482,11 @@ code-b
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
+            name: "memory",
             args: {
-              path,
-              content,
+              command: "create",
+              path: `/memories/account/${path}`,
+              file_text: content,
               expectedRevision:
                 loadedMemory.find((doc) => doc.scope === "user" && doc.path === path)?.revision ??
                 0,

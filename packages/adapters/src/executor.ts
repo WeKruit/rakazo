@@ -30,7 +30,6 @@ import type {
 import {
   ByteLimitError,
   DEFAULT_CONTEXT_STRATEGY,
-  MemoryRevisionConflictError,
   pollCloseJob,
   recruitingAgentRunWaitJob,
   routineJobKey,
@@ -39,7 +38,6 @@ import {
 import type {
   ComputerCommand,
   MessageBlock,
-  RecruitingPreferenceFeedbackInput,
   RunStatus,
 } from "@rakazo/contracts";
 import {
@@ -61,7 +59,6 @@ import {
   RecruitingCrmTargetToolInputSchema,
   RecruitingFeedbackInputSchema,
   RecruitingNotesToolInputSchema,
-  RecruitingPreferenceFeedbackSchema,
   RecruitingProfilesToolInputSchema,
   RecruitingRemindersToolInputSchema,
   RecruitingReplyInputSchema,
@@ -318,7 +315,7 @@ import {
   browserNavigateFromTool,
   browserSnapshotFromTool,
 } from "./browser-tools.js";
-import { builtinAgentTools, sharedMemorySaveError } from "./builtin-tools.js";
+import { builtinAgentTools } from "./builtin-tools.js";
 import {
   CalendarApprovalEvidenceSchema,
   calendarApprovalRoute,
@@ -427,7 +424,7 @@ import {
 } from "./mcp-server-tool.js";
 import { loadAgentMemoryContext } from "./memory-context.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
-import { applyMemoryEdit, nativeMemorySaveError } from "./memory-tools.js";
+import { memoryCallReadsOnly, runMemoryCommand } from "./memory-tools.js";
 import {
   pinnedModelCredentialError,
   runModelChoice,
@@ -454,7 +451,7 @@ import {
   searchChartCatalog,
 } from "./plot-tool.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
-import { createCreditGuard, retryWhileOutOfCredits } from "./provider-credits.js";
+import { createCreditGuard, retryWhileOutOfCredits, withCreditNote } from "./provider-credits.js";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
 import { RECRUITING_AGENT_RUN_WAIT_MS, runningAgentRunId } from "./recruiting-agent-run-wait.js";
 import type { RecruiterListItem } from "./recruiting-candidates-tool.js";
@@ -509,7 +506,6 @@ import {
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
   repairedRoleSave,
-  repairSourceRefs,
   runMessageCitation,
   saveRecruitingPeopleSearch,
 } from "./recruiting-tools.js";
@@ -549,11 +545,7 @@ import {
   updateScheduleFromTool,
 } from "./schedule-tools.js";
 import {
-  addScratchpadItemFromTool,
-  completeScratchpadItemFromTool,
-  listScratchpadItemsFromTool,
-  removeScratchpadItemFromTool,
-  updateScratchpadItemFromTool,
+  writeScratchpadFromTool,
 } from "./scratchpad-tools.js";
 import { needsSenderNotice, notifyMissingSender } from "./sender-missing-notice.js";
 import {
@@ -565,9 +557,7 @@ import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./silent-r
 import {
   listAgentSkillRecords,
   skillCreateFromTool,
-  skillDeleteFromTool,
   skillFileFromTool,
-  skillReadFromTool,
   skillUpdateFromTool,
 } from "./skill-tools.js";
 import { stopConversationWork } from "./stop-work.js";
@@ -588,7 +578,6 @@ import {
   listBoardTickets,
   updateTicket,
 } from "./ticket-tools.js";
-import { createToolFixMemory, withKnownFix } from "./tool-fixes.js";
 import { textContentArg } from "./tool-text.js";
 import { recruitingRoundListText } from "./turn-end-guard.js";
 import { chooseTurnModel, effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
@@ -1105,8 +1094,7 @@ const SAYS_NOTHING = new Set([
 // then posted it again as its own reply.
 // A progress update is talk, not work: after a handoff the teammate answers (gate ab68f06d).
 const AFTER_HANDOFF_QUIET = new Set([
-  "read_memory",
-  "save_memory",
+  "memory",
   "wait_for_work",
   "message_user",
 ]);
@@ -1139,17 +1127,14 @@ const READ_ONLY_AGENT_TOOLS = new Set([
   "list_files",
   "read_file",
   "artifact_read",
-  "read_memory",
   "read_history",
   "search_history",
   "request_takeover",
   "task_catalog",
   "recall_memory",
   "schedule_list",
-  "scratchpad_list",
   "board_tickets",
   "ticket_get",
-  "skill_read",
   "web_search",
   "web_fetch",
   "browser_snapshot",
@@ -1563,7 +1548,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           defaultCredential,
           settings,
           configuredMemory,
-          savedSkills,
           agentSkills,
           agentSecretRows,
           initialBotCommandEnvironment,
@@ -1615,12 +1599,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
             where: { id: "default" },
           }),
           deps.memoryProviders.resolve(run.spaceId),
-          deps.prisma.taughtSkill.findMany({
-            where: { botId: run.botId, spaceId: run.spaceId, status: "saved" },
-          }),
           listAgentSkillRecords(deps.prisma, {
             spaceId: run.spaceId,
             userId: run.userId,
+            botId: run.botId,
           }),
           deps.prisma.agentSecret.findMany({
             where: { spaceId: run.spaceId },
@@ -3069,7 +3051,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             filePath: string,
             text: string,
           ): Promise<Record<string, unknown>> => {
-            const owner = { spaceId: run.spaceId, userId: run.userId };
+            const owner = { spaceId: run.spaceId, userId: run.userId, botId: bot.id };
             if (isSkillFilePath(filePath)) {
               contextWatch?.acknowledge("skills");
               const parsed = parseSkillMd(text);
@@ -3161,21 +3143,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       currentTurnMessage,
                     ),
                   )
-                : name === "recruiting_feedback" && rawArgs.target === "preference"
-                  ? {
-                      ...rawArgs,
-                      sourceRefs:
-                        repairSourceRefs(
-                          rawArgs.sourceRefs,
-                          new Date().toISOString(),
-                          await runMessageCitation(
-                            deps.prisma,
-                            recruitingSourceMessageId,
-                            currentTurnMessage,
-                          ),
-                        ) ?? rawArgs.sourceRefs,
-                    }
-                  : rawArgs;
+                : rawArgs;
           // A lookup for the first N people of the role: the server picks the next batch in Results
           // order, so the agent never pages the list or decides the order itself.
           // The estimate the agent tells the recruiter about, said once with the tool's result.
@@ -3327,7 +3295,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // mentioned by their saved key, so feedback saves on the first call.
           let feedbackArgsError: string | undefined;
           const feedbackRoleId =
-            name === "recruiting_feedback" && args.target !== "preference"
+            name === "recruiting_feedback"
               ? await recruitingFeedbackRole(deps.prisma, {
                   activeRoleId: thread.activeRecruitingRoleId,
                   spaceId: run.spaceId,
@@ -4406,45 +4374,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
             }
           }
           const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
-          const memoryWrite = ["remember", "save_shared_memory", "save_memory"].includes(name);
-          const currentMemoryThread = memoryWrite
-            ? await deps.prisma.thread.findUniqueOrThrow({
-                where: { id: thread.id },
-                select: { activeRecruitingRoleId: true },
-              })
-            : undefined;
-          const guardedMemory =
-            memoryWrite &&
-            (args.recruitingFeedback !== undefined ||
-              (name !== "remember" &&
-                !(name === "save_memory" && memoryScope === "isolated") &&
-                Boolean(currentMemoryThread?.activeRecruitingRoleId)));
-          let recruitingPreference: RecruitingPreferenceFeedbackInput | undefined;
-          if (guardedMemory || (name === "recruiting_feedback" && args.target === "preference")) {
-            // The memory tools no longer advertise recruitingFeedback: in a role conversation a
-            // preference goes through recruiting_feedback, and the error says so.
-            if (name !== "recruiting_feedback" && args.recruitingFeedback === undefined)
-              return {
-                error:
-                  'In a role conversation, save a recruiter preference with recruiting_feedback target "preference" (it writes this memory), not with this tool.',
-              };
-            const parsed = RecruitingPreferenceFeedbackSchema.safeParse(
-              name === "recruiting_feedback" ? args : args.recruitingFeedback,
-            );
-            if (!parsed.success)
-              return {
-                error: sanitizeConnectorError(parsed.error, runSecrets),
-              };
-            recruitingPreference = parsed.data;
-          }
           const policyToolName =
             name === "recruiting_crm_target" && args.operation === "bind"
               ? "recruiting_crm_bind"
-              : recruitingPreference
-                ? recruitingPreference.scope === "user"
-                  ? "save_shared_memory"
-                  : "remember"
-                : name;
+              : name;
           if (disabledBuiltinTools.has(policyToolName))
             return { error: "This tool is disabled for this bot." };
           // After outside text, a run no person started saves memory only on the user's card.
@@ -4452,7 +4385,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             trigger: run.trigger,
             toolName: name,
             args,
-            preference: Boolean(recruitingPreference),
             readExternalText: runReadExternalText,
           });
           if (unattendedMemory && "refusal" in unattendedMemory)
@@ -4991,7 +4923,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             replyAdmission?.effect ?? crmImportAdmission?.effect ?? approvedReplyEffect;
           const applied = domainEffect
             ? { duplicate: true, effect: domainEffect }
-            : READ_ONLY_AGENT_TOOLS.has(name)
+            : READ_ONLY_AGENT_TOOLS.has(name) || (name === "memory" && memoryCallReadsOnly(args))
               ? undefined
               : await recordEffect(
                   deps,
@@ -5668,7 +5600,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 )
                   return replayRole();
                 if (
-                  (name === "recruiting_feedback" || guardedMemory) &&
+                  name === "recruiting_feedback" &&
                   retryGate.result &&
                   typeof retryGate.result === "object" &&
                   "source" in retryGate.result
@@ -6333,7 +6265,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               ) {
                 return replayRole();
               } else if (
-                (name === "recruiting_feedback" || guardedMemory) &&
+                name === "recruiting_feedback" &&
                 gate.result &&
                 typeof gate.result === "object" &&
                 "source" in gate.result
@@ -6642,7 +6574,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             const filePath = String(args.path ?? "");
             const listedSkill = await skillFileFromTool(
               deps.prisma,
-              { spaceId: run.spaceId, userId: run.userId },
+              { spaceId: run.spaceId, userId: run.userId, botId: bot.id },
               filePath,
             );
             if (listedSkill) return listedSkill;
@@ -7111,25 +7043,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
             }, finish);
           }
-          if (name === "recruiting_feedback" || guardedMemory) {
+          if (name === "recruiting_feedback") {
             if (feedbackArgsError) return finish({ error: feedbackArgsError });
-            if (guardedMemory) {
-              const invalid =
-                name === "save_memory"
-                  ? typeof args.content !== "string"
-                    ? "content must be a string"
-                    : undefined
-                  : ((name === "save_shared_memory" ? sharedMemorySaveError(args) : undefined) ??
-                    nativeMemorySaveError(args));
-              if (invalid) return finish({ error: invalid });
-            }
             if (applied && !claimedEffect) {
               const early = await claimOrReturn("intended");
               if (early !== undefined) return early;
             }
             try {
               const result = await executeRecruitingFeedback(
-                { prisma: deps.prisma, memory: deps.memory },
+                { prisma: deps.prisma },
                 {
                   actor: {
                     spaceId: run.spaceId,
@@ -7140,45 +7062,18 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   runId,
                   sourceMessageId: recruitingSourceMessageId,
                 },
-                guardedMemory ? recruitingPreference : args,
+                args,
                 context,
-                guardedMemory
+                applied && candidateDecision
                   ? {
-                      expectedMemory: {
-                        scope:
-                          name === "save_memory"
-                            ? recruitingPreference!.scope
-                            : name === "save_shared_memory"
-                              ? "user"
-                              : "bot",
-                        path:
-                          name === "save_memory"
-                            ? recruitingPreference!.path
-                            : typeof args.path === "string"
-                              ? args.path.trim()
-                              : "MEMORY.md",
-                        expectedRevision:
-                          name === "save_memory"
-                            ? recruitingPreference!.expectedRevision
-                            : (args.expectedRevision as number),
-                        content: args.content as string,
+                      mutation: {
+                        effectId: applied.effect.id,
+                        effectRequest: applied.effect.request,
+                        threadId: run.threadId,
                       },
                     }
-                  : applied && candidateDecision
-                    ? {
-                        mutation: {
-                          effectId: applied.effect.id,
-                          effectRequest: applied.effect.request,
-                          threadId: run.threadId,
-                        },
-                      }
-                    : undefined,
+                  : undefined,
               );
-              if (result.status === "saved")
-                contextWatch?.acknowledge(
-                  "memory",
-                  `${result.document.scope}: ${result.document.path}`,
-                );
               const delivered = await deliverRecruitingFeedbackResult(result);
               return candidateDecision ? delivered : finish(delivered);
             } catch (error) {
@@ -7201,21 +7096,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     ? {}
                     : { currentRevision: error.currentRevision }),
                 });
-              if (error instanceof MemoryRevisionConflictError && recruitingPreference) {
-                const current = await deps.memory.read(
-                  {
-                    scope: recruitingPreference.scope,
-                    path: recruitingPreference.path,
-                    ...(recruitingPreference.scope === "bot" ? { botId: bot.id } : {}),
-                  },
-                  context,
-                );
-                return finish({
-                  error: error.message,
-                  code: "CONFLICT",
-                  currentRevision: current.documents[0]?.revision ?? 0,
-                });
-              }
               if (error instanceof Error && error.name === "ZodError")
                 return finish({
                   error: recruitingFeedbackInputError(
@@ -7674,101 +7554,21 @@ export function createRunExecutor(deps: ExecutorDeps) {
               );
             return deliverRecruitingRoleResult(result, args.operation === "read");
           }
-          if (name === "read_memory") {
-            if (args.scope !== "bot" && args.scope !== "user" && args.scope !== "group") {
-              return finish({ error: "scope must be bot, user or group" });
-            }
-            if (args.scope === "group" && !thread.groupId) {
-              return finish({
-                error: "Group memory exists only in a group conversation.",
-              });
-            }
-            if (typeof args.path !== "string" || !args.path.trim()) {
-              return finish({ error: "path is required" });
-            }
-            const path = args.path.trim();
-            const snapshot = await deps.memory.read(
-              {
-                scope: args.scope,
-                botId: args.scope === "bot" ? bot.id : undefined,
-                groupId: args.scope === "group" ? (thread.groupId ?? undefined) : undefined,
-                path,
-              },
-              context,
-            );
-            const document = snapshot.documents[0];
-            return finish({
-              scope: args.scope,
-              path,
-              content: document?.content ?? "",
-              revision: document?.revision ?? 0,
-            });
-          }
-          if (
-            name === "remember" ||
-            name === "save_shared_memory" ||
-            name === "save_group_memory"
-          ) {
-            const shared = name !== "remember";
-            const groupId =
-              name === "save_group_memory" ? (thread.groupId ?? undefined) : undefined;
-            if (name === "save_group_memory" && !groupId)
-              return finish({
-                error: "Group memory exists only in a group conversation.",
-              });
-            const invalid =
-              (shared ? sharedMemorySaveError(args) : undefined) ?? nativeMemorySaveError(args);
-            if (invalid) return finish({ error: invalid });
-            const path = typeof args.path === "string" ? args.path.trim() : "MEMORY.md";
-            const scope = groupId ? "group" : shared ? "user" : "bot";
-            const botId = shared ? undefined : bot.id;
-            let content = args.content as string;
-            if (args.edit !== undefined) {
-              // Partial edit: merge into the loaded document; commit still checks expectedRevision.
-              const current = await deps.memory.read({ scope, botId, groupId, path }, context);
-              const merged = applyMemoryEdit(
-                current.documents[0]?.content ?? "",
-                args.edit as { find: string; replace: string },
-              );
-              if ("error" in merged)
-                return finish({
-                  error: merged.error,
-                  currentRevision: current.documents[0]?.revision ?? 0,
-                });
-              const tooLong = shared
-                ? sharedMemorySaveError({ path, content: merged.content })
-                : undefined;
-              if (tooLong) return finish({ error: tooLong });
-              content = merged.content;
-            }
-            try {
-              const saved = await deps.memory.commit(
+          if (name === "memory") {
+            return finish(
+              await runMemoryCommand(
+                deps.memory,
                 {
-                  scope,
-                  ...(botId ? { botId } : {}),
-                  ...(groupId ? { groupId } : {}),
-                  path,
-                  content,
-                  expectedRevision: args.expectedRevision as number,
-                  sourceRunId: runId,
-                  sourceThreadId: thread.id,
+                  botId: bot.id,
+                  ...(thread.groupId ? { groupId: thread.groupId } : {}),
+                  runId,
+                  threadId: thread.id,
                 },
+                args,
                 context,
-              );
-              contextWatch?.acknowledge("memory", `${scope}: ${saved.path}`);
-              return finish({
-                ok: true,
-                path: saved.path,
-                revision: saved.revision,
-              });
-            } catch (error) {
-              if (!(error instanceof MemoryRevisionConflictError)) throw error;
-              const current = await deps.memory.read({ scope, botId, groupId, path }, context);
-              return finish({
-                error: error.message,
-                currentRevision: current.documents[0]?.revision ?? 0,
-              });
-            }
+                (target) => contextWatch?.acknowledge("memory", `${target.scope}: ${target.path}`),
+              ),
+            );
           }
           if (name === "web_search") {
             return finish(await webSearchFromTool(web, context, args));
@@ -7897,53 +7697,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
               tools,
             });
           }
-          if (name === "scratchpad_list") {
-            return listScratchpadItemsFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              includeDone: Boolean(args.includeDone),
-            });
-          }
-          if (name === "scratchpad_add") {
-            const created = await addScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              title: String(args.title ?? ""),
-              status: args.status ? String(args.status) : undefined,
-              notes: args.notes !== undefined ? String(args.notes) : undefined,
-            });
-            return finish(created);
-          }
-          if (name === "scratchpad_update") {
-            const updated = await updateScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              itemId: String(args.itemId ?? ""),
-              title: args.title !== undefined ? String(args.title) : undefined,
-              status: args.status !== undefined ? String(args.status) : undefined,
-              notes: args.notes !== undefined ? String(args.notes) : undefined,
-            });
-            return finish(updated);
-          }
-          if (name === "scratchpad_complete") {
-            const completed = await completeScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              itemId: String(args.itemId ?? ""),
-            });
-            return finish(completed);
-          }
-          if (name === "scratchpad_remove") {
-            const removed = await removeScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              itemId: String(args.itemId ?? ""),
-            });
-            return finish(removed);
+          if (name === "scratchpad") {
+            return finish(
+              await writeScratchpadFromTool(deps, {
+                spaceId: run.spaceId,
+                botId: bot.id,
+                userId: run.userId,
+                items: args.items,
+              }),
+            );
           }
           if (name === "board_tickets") {
             return finish(
@@ -8068,74 +7830,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               ),
             );
           }
-          if (name === "skill_read") {
-            return skillReadFromTool(
-              deps.prisma,
-              {
-                spaceId: run.spaceId,
-                userId: run.userId,
-              },
-              {
-                name: args.name ? String(args.name) : undefined,
-                skillId: args.skillId ? String(args.skillId) : undefined,
-              },
-            );
-          }
-          if (name === "skill_create") {
-            contextWatch?.acknowledge("skills");
-            return finish(
-              await skillCreateFromTool(
-                deps.prisma,
-                {
-                  spaceId: run.spaceId,
-                  userId: run.userId,
-                },
-                {
-                  name: args.name ? String(args.name) : undefined,
-                  description: args.description ? String(args.description) : undefined,
-                  body: args.body ? String(args.body) : undefined,
-                  content: args.content ? String(args.content) : undefined,
-                },
-              ),
-            );
-          }
-          if (name === "skill_update") {
-            contextWatch?.acknowledge("skills");
-            return finish(
-              await skillUpdateFromTool(
-                deps.prisma,
-                {
-                  spaceId: run.spaceId,
-                  userId: run.userId,
-                },
-                {
-                  name: args.name ? String(args.name) : undefined,
-                  skillId: args.skillId ? String(args.skillId) : undefined,
-                  newName: args.newName ? String(args.newName) : undefined,
-                  description:
-                    args.description !== undefined ? String(args.description) : undefined,
-                  body: args.body !== undefined ? String(args.body) : undefined,
-                  content: args.content ? String(args.content) : undefined,
-                },
-              ),
-            );
-          }
-          if (name === "skill_delete") {
-            contextWatch?.acknowledge("skills");
-            return finish(
-              await skillDeleteFromTool(
-                deps.prisma,
-                {
-                  spaceId: run.spaceId,
-                  userId: run.userId,
-                },
-                {
-                  name: args.name ? String(args.name) : undefined,
-                  skillId: args.skillId ? String(args.skillId) : undefined,
-                },
-              ),
-            );
-          }
           if (name === "add_mcp_server") return finish(await addMcpServer(args));
           if (name === "recall_memory") {
             return semanticMemory!.recall(
@@ -8224,40 +7918,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               });
             }
             return finish(redacted);
-          }
-          if (name === "save_memory") {
-            return finish(
-              await semanticMemory!.save(
-                {
-                  content: String(args.content ?? ""),
-                  scope: memoryScope!,
-                  botId: bot.id,
-                  source: { kind: "durable" },
-                },
-                context,
-              ),
-            );
-          }
-          if (name === "forget_memory") {
-            if (!semanticMemory?.forget) {
-              return finish({
-                error: "This memory provider does not support forgetting individual facts.",
-              });
-            }
-            return finish(
-              await semanticMemory.forget(
-                {
-                  id: String(args.id ?? ""),
-                  ...(typeof args.entity === "string" && args.entity.trim()
-                    ? { entity: args.entity.trim() }
-                    : {}),
-                  ...(typeof args.reason === "string" && args.reason.trim()
-                    ? { reason: args.reason.trim() }
-                    : {}),
-                },
-                context,
-              ),
-            );
           }
           if (name === "end_call") {
             const callId = callIdFromClientNonce(callClientNonceForRun);
@@ -9360,14 +9020,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
         // A role save still running when a question card pauses the turn would find its run no
         // longer running and be refused; the card waits for it instead.
         const savesInFlight = new Set<Promise<unknown>>();
-        const toolFixes = createToolFixMemory({
-          memory: deps.memory,
-          context,
-          botId: bot.id,
-          runId,
-          threadId: thread.id,
-          onSaved: (path) => contextWatch?.acknowledge("memory", `bot: ${path}`),
-        });
         const credits = createCreditGuard();
         const applyTool = (...call: Parameters<typeof applyToolNow>) => {
           const [name, rawArgs, executionId] = call;
@@ -9391,10 +9043,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               const failure = toolResultError(result);
               if (failure === undefined && isSenderRead(name, rawArgs) && needsSenderNotice(result))
                 void notifyMissingSender(deps, run);
-              if (failure === undefined) {
-                await toolFixes.succeeded(name, rawArgs);
-                return result;
-              }
+              if (failure === undefined) return result;
               await retractRoundPreview(executionId).catch((error) =>
                 getLogger().warn("round preview not retracted", { error: String(error) }),
               );
@@ -9408,22 +9057,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   runId,
                   tool: name,
                 });
-                return withKnownFix(result, creditNote);
+                return withCreditNote(result, creditNote);
               }
-              const note = await toolFixes.failed(name, rawArgs, errorText);
-              return note ? withKnownFix(result, note) : result;
+              return result;
             },
             async (error: unknown) => {
               await retractRoundPreview(executionId).catch(() => undefined);
-              // Only plain errors carry a message meant for the model; typed ones are control flow.
-              if (error instanceof Error && error.constructor === Error) {
-                const note = await toolFixes.failed(
-                  name,
-                  rawArgs,
-                  redactSecrets(error.message, runSecrets),
-                );
-                if (note) error.message = `${error.message}\n\n${note}`;
-              }
               throw error;
             },
           );

@@ -754,47 +754,6 @@ export const RecruitingHumanIntentSchema = z.strictObject({
 });
 export type RecruitingHumanIntent = z.infer<typeof RecruitingHumanIntentSchema>;
 
-const PreferenceAnchor = z.union([
-  z
-    .strictObject({
-      start: z.number().int().nonnegative(),
-      end: z.number().int().positive(),
-      quote: z.string().min(1),
-    })
-    .refine((anchor) => anchor.end > anchor.start, { message: "Anchor end must follow its start" }),
-  z.strictObject({ quote: z.string().min(1) }),
-]);
-const PreferenceContent = z.string().refine((content) => content.trim().length > 0, {
-  message: "Preference content must not be blank",
-});
-const PreferenceFeedback = {
-  target: z.literal("preference"),
-  scope: z.enum(["bot", "user"]),
-  path: Text,
-  expectedRevision: z.number().int().nonnegative(),
-  intent: RecruitingHumanIntentSchema,
-  sourceRefs: SourceRefs,
-};
-export const RecruitingPreferenceFeedbackSchema = z.discriminatedUnion("operation", [
-  z.strictObject({
-    ...PreferenceFeedback,
-    operation: z.literal("add"),
-    content: PreferenceContent,
-  }),
-  z.strictObject({
-    ...PreferenceFeedback,
-    operation: z.literal("replace"),
-    anchor: PreferenceAnchor,
-    content: PreferenceContent,
-  }),
-  z.strictObject({
-    ...PreferenceFeedback,
-    operation: z.literal("revoke"),
-    anchor: PreferenceAnchor,
-  }),
-]);
-export type RecruitingPreferenceFeedbackInput = z.infer<typeof RecruitingPreferenceFeedbackSchema>;
-
 const ScopedFeedback = {
   roleId: RecruitingId,
   expectedRoleRevision: Revision,
@@ -862,7 +821,6 @@ export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
       if (input.fit && input.operation !== "review")
         ctx.addIssue({ code: "custom", path: ["fit"], message: "fit belongs to review feedback" });
     }),
-  RecruitingPreferenceFeedbackSchema,
 ]);
 export type RecruitingFeedbackInput = z.infer<typeof RecruitingFeedbackInputSchema>;
 

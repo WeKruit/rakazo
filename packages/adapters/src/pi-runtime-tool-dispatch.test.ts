@@ -445,24 +445,15 @@ describe("Pi connector tool dispatch", () => {
     delete process.env.MAX_TOOL_CALLS_PER_TURN;
   });
 
-  it("passes native memory revision and recruiting feedback through Pi argument preparation", async () => {
-    const recruitingFeedback = {
-      target: "preference",
-      operation: "add",
-      scope: "bot",
-      path: "MEMORY.md",
-      expectedRevision: 2,
-      intent: { basis: "direct", quote: "Remember to show the complete prompt" },
-      sourceRefs: [],
-      content: "Show the complete prompt",
-    };
+  it("passes a memory edit and its revision through Pi argument preparation unchanged", async () => {
     const args = {
-      path: "MEMORY.md",
-      content: "Prepared text",
+      command: "str_replace",
+      path: "/memories/agent/MEMORY.md",
+      old_str: "Reply in English",
+      new_str: "Reply in Chinese",
       expectedRevision: 2,
-      recruitingFeedback,
     };
-    fakeAgentState.invoke = { name: "remember", args };
+    fakeAgentState.invoke = { name: "memory", args };
     const executeTool = vi.fn(async () => ({ ok: true, revision: 3 }));
     for await (const _event of new PiAgentRuntime().run(
       {
@@ -472,7 +463,7 @@ describe("Pi connector tool dispatch", () => {
         prompt: "save",
         history: [],
         instructions: "Save memory",
-        tools: [builtinAgentTools.find((tool) => tool.name === "remember")!],
+        tools: [builtinAgentTools.find((tool) => tool.name === "memory")!],
         model: { provider: "test", id: "dispatch-test-model" },
         executeTool,
       },
@@ -480,80 +471,7 @@ describe("Pi connector tool dispatch", () => {
     )) {
       /* Exhaust the runtime. */
     }
-    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual(["remember", args]);
-  });
-
-  it("passes a partial memory edit through to the save", async () => {
-    fakeAgentState.mode = "empty";
-    for await (const _event of new PiAgentRuntime().run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "r",
-        prompt: "remember",
-        history: [],
-        instructions: "Remember",
-        tools: [builtinAgentTools.find((tool) => tool.name === "remember")!],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool: vi.fn(async () => ({ ok: true })),
-      },
-      { signal: new AbortController().signal },
-    )) {
-      /* Exhaust the runtime. */
-    }
-    const remember = fakeAgentState.tools.find((tool) => tool.name === "remember")!;
-    const edit = { find: "Reply in English", replace: "Reply in Chinese" };
-    const prepared = remember.prepareArguments!({ edit, expectedRevision: 2 });
-    expect(prepared).toMatchObject({ edit, path: "MEMORY.md", expectedRevision: 2 });
-    // Branch plays 11-24: an undefined content made the save's key fail, so every edit failed.
-    expect("content" in prepared).toBe(false);
-  });
-
-  it("rewrites a preference citation written in another tool's shape", async () => {
-    fakeAgentState.mode = "empty";
-    for await (const _event of new PiAgentRuntime().run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "r",
-        prompt: "save",
-        history: [],
-        instructions: "Save",
-        tools: [builtinAgentTools.find((tool) => tool.name === "recruiting_feedback")!],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool: vi.fn(async () => ({ ok: true })),
-      },
-      { signal: new AbortController().signal },
-    )) {
-      /* Exhaust the runtime. */
-    }
-    const feedback = fakeAgentState.tools.find((tool) => tool.name === "recruiting_feedback")!;
-    const prepared = feedback.prepareArguments!({
-      target: "preference",
-      text: "Chinese is preferred",
-      sourceRefs: [
-        {
-          id: "jd",
-          kind: "original_material",
-          anchor: { kind: "message", messageId: "m1", locator: "blocks[0].text" },
-          readState: "read",
-          readAt: "2026-11-01T00:00:00.000Z",
-          quote: "Chinese preferred",
-          selection: { kind: "message_text", blockIndex: 0, start: 0, end: 17 },
-        },
-      ],
-    });
-    expect(prepared.sourceRefs).toEqual([
-      {
-        id: "jd",
-        kind: "original_material",
-        anchor: { kind: "message", messageId: "m1", locator: "blocks[0].text" },
-        readState: "read",
-        readAt: "2026-11-01T00:00:00.000Z",
-        quote: "Chinese preferred",
-      },
-    ]);
-    expect(prepared.text).toBe("Chinese is preferred");
+    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual(["memory", args]);
   });
 
   it("shortens an over-long question option instead of failing the card", async () => {
@@ -1751,33 +1669,15 @@ describe("Pi connector tool dispatch", () => {
     expect(result.content[2]).toEqual({ type: "text", text: "bbbbb…" });
   });
 
-  it.each(["skill_read"])(
-    "delivers a %s read larger than the tool result bound verbatim",
+  it.each(["read_file"])(
+    "delivers a %s read of a listed skill larger than the tool result bound verbatim",
     async (toolName) => {
-      const skill = {
-        name: "large-skill",
-        description: "Large skill",
-        source: "user",
-        readOnly: false,
-        content: `---\nname: large-skill\n---\n${"1. Step kept for skill_update.\n".repeat(600)}`,
+      const path = "skills/large-skill/SKILL.md";
+      const payload = {
+        path,
+        content: `---\nname: large-skill\n---\n${"1. Step kept for the next edit.\n".repeat(600)}`,
       };
-      const args =
-        toolName === "skill_read"
-          ? { name: skill.name }
-          : { operation: "read", candidateKey: "candidate" };
-      const payload =
-        toolName === "skill_read"
-          ? skill
-          : {
-              assessment: {
-                sourceRefs: [
-                  {
-                    quote: skill.content,
-                    selection: { kind: "artifact_text", start: 0, end: skill.content.length },
-                  },
-                ],
-              },
-            };
+      const args = { path };
       fakeAgentState.invoke = { name: toolName, args };
       const runtime = new PiAgentRuntime();
 

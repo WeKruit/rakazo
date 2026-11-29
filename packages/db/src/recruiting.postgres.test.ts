@@ -523,7 +523,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     const authorize = (groupId: string, extra: Partial<MemoryCommitRequest> = {}) =>
       prisma.$transaction((tx) =>
-        recruiting.authorizeRecruitingMemoryCommit(
+        recruiting.authorizeRunMemoryCommit(
           tx,
           {
             scope: "group",
@@ -544,7 +544,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
             runId: f.run.id,
             signal: new AbortController().signal,
           },
-          null,
         ),
       );
     await expect(authorize(f.group.id)).resolves.toBeUndefined();
@@ -2486,43 +2485,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           })
         ).source.anchor,
       ).toEqual(created.source?.anchor);
-      const admission = await prisma.$transaction((tx) =>
-        recruiting.authorizeRecruitingMemoryCommit(
-          tx,
-          {
-            scope: "user",
-            path: "MEMORY.md",
-            content: "Show complete prompts",
-            expectedRevision: 0,
-            sourceRunId: f.run.id,
-            sourceThreadId: f.thread.id,
-            recruiting: {
-              sourceMessageId: answerMessage.id,
-              feedback: {
-                target: "preference",
-                operation: "add",
-                scope: "user",
-                path: "MEMORY.md",
-                expectedRevision: 0,
-                intent: { basis: "direct", quote },
-                sourceRefs: [],
-                content: "Show complete prompts",
-              },
-            },
-          },
-          {
-            operationId: "native-answer",
-            traceId: "native-answer",
-            spaceId,
-            userId,
-            botId,
-            runId: f.run.id,
-            signal: new AbortController().signal,
-          },
-          null,
-        ),
-      );
-      expect(admission?.source.anchor).toEqual(created.source?.anchor);
     },
   );
 

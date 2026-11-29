@@ -1,4 +1,5 @@
 import type { BackgroundWorkTiming, MessageBlock } from "@rakazo/contracts";
+import { isSkillFilePath } from "./agent-skill.js";
 import { recruitingBotKey, screenLanguage } from "./recruiting-defaults.js";
 import { hideVendorNames } from "./vendor-names.js";
 
@@ -91,15 +92,10 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   web_fetch: "page",
   browser_navigate: "page",
   browser_snapshot: "page",
-  skill_read: "playbook",
-  read_memory: "recall",
   recall_memory: "recall",
   read_history: "history",
   search_history: "history",
-  remember: "memory",
-  save_memory: "memory",
-  save_shared_memory: "memory",
-  save_group_memory: "memory",
+  memory: "memory",
   mcp_list_tools: "connections",
   mcp_search: "connections",
   mcp_execute_tool: "connected_action",
@@ -146,6 +142,7 @@ const OPERATION_ACTIVITIES: Record<string, Record<string, WorkActivity>> = {
     resolve: "candidate_lookup",
   },
   recruiting_profiles: { save: "profiles_save", save_many: "profiles_save" },
+  memory: { view: "recall", search: "recall" },
 };
 
 /**
@@ -177,8 +174,12 @@ const CONNECTED_OPERATIONS: Record<string, WorkActivity> = {
  */
 export function workActivityForTool(name: string, args?: unknown): WorkActivity {
   const key = name.trim().toLowerCase().replaceAll(" ", "_");
-  const operation =
-    args && typeof args === "object" ? (args as { operation?: unknown }).operation : undefined;
+  const record = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  // The memory tool names its read commands by `command`, a closed value like `operation`.
+  const operation = key === "memory" ? record.command : record.operation;
+  // A skill is read as its SKILL.md file, the location the skill listing gives.
+  if (key === "read_file" && typeof record.path === "string" && isSkillFilePath(record.path))
+    return "playbook";
   const refined =
     typeof operation === "string" ? OPERATION_ACTIVITIES[key]?.[operation] : undefined;
   if (refined) return refined;

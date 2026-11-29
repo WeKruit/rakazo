@@ -6,7 +6,7 @@ describe("after a handoff", () => {
     // Staging 11-13: Main waited for Outreach's template, then posted it a second time.
     expect(takesBackHandoff("wait_for_work", { mode: "all" }, undefined)).toBe(false);
     expect(takesBackHandoff("read_history", {}, undefined)).toBe(false);
-    expect(takesBackHandoff("save_memory", {}, undefined)).toBe(false);
+    expect(takesBackHandoff("memory", { command: "create" }, undefined)).toBe(false);
   });
 
   it("new work takes the request back", () => {

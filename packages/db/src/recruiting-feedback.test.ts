@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import {
   authorizeRecruitingFeedbackMessage,
-  authorizeRecruitingMemoryCommit,
+  authorizeRunMemoryCommit,
   executeNativeRecruitingCandidateDecision,
   listRecruitingFeedback,
   prepareNativeRecruitingCandidateDecision,
@@ -324,7 +324,7 @@ describe("role work delegated by the global agent", () => {
   );
 });
 
-describe("native recruiting memory admission", () => {
+describe("run memory admission", () => {
   const context: AdapterContext = {
     ...actor,
     botId: "bot",
@@ -343,162 +343,40 @@ describe("native recruiting memory admission", () => {
     sourceThreadId: "thread",
   };
 
-  it("allows a new native bot note in an active recruiting role", async () => {
-    const f = fixture();
-    await expect(
-      authorizeRecruitingMemoryCommit(f.tx as never, request, context, null),
-    ).resolves.toBeUndefined();
-  });
-
-  it("records resolved quote-only revocation coordinates while retaining current-human and CAS checks", async () => {
-    const f = fixture();
-    f.source.blocks = [{ kind: "text", text: `${quote}\nRemove only old.` }];
-    Object.assign(f.tx, { memoryRevision: { findUnique: vi.fn(async () => null) } });
-    const content = "🙂 keep\r\nold\nKeep this.";
-    const start = content.indexOf("old");
-    const edit: MemoryCommitRequest = {
-      ...request,
-      scope: "user",
-      botId: undefined,
-      expectedRevision: 2,
-      content: content.slice(0, start) + content.slice(start + 3),
-      recruiting: {
-        sourceMessageId: f.source.id,
-        feedback: {
-          target: "preference",
-          scope: "user",
-          path: request.path,
-          expectedRevision: 2,
-          operation: "revoke",
-          anchor: { quote: "old" },
-          intent: { basis: "direct", quote: "Remove only old." },
-          sourceRefs: [],
-        },
-      },
-    };
-    const existing = { id: "document", content, revision: 2 };
-    await expect(
-      authorizeRecruitingMemoryCommit(f.tx as never, edit, context, existing),
-    ).resolves.toMatchObject({
-      operation: "revoke",
-      previousAnchor: { start, end: start + 3, quote: "old" },
-      anchor: null,
-      source: { anchor: { messageId: f.source.id } },
-    });
-    await expect(
-      authorizeRecruitingMemoryCommit(f.tx as never, edit, context, { ...existing, revision: 3 }),
-    ).rejects.toThrow();
-  });
-
-  it("allows CAS edits to an ordinary private note without a preference receipt", async () => {
-    const f = fixture();
-    const findFirst = vi.fn(async () => null);
-    Object.assign(f.tx.event, { findFirst });
-    await expect(
-      authorizeRecruitingMemoryCommit(f.tx as never, { ...request, expectedRevision: 2 }, context, {
-        id: "note-document",
-        content: "Previous task state.",
-        revision: 2,
-      }),
-    ).resolves.toBeUndefined();
-    expect(findFirst).toHaveBeenCalledWith({
-      where: {
-        spaceId: actor.spaceId,
-        runId: { in: ["earlier-run"] },
-        type: "memory.revised",
-        AND: [
-          { payload: { path: ["kind"], equals: "recruiting_preference" } },
-          { payload: { path: ["documentId"], equals: "note-document" } },
-          { payload: { path: ["scope"], equals: "bot" } },
-          { payload: { path: ["path"], equals: request.path } },
-        ],
-      },
-      select: { id: true },
-    });
-  });
-
   it.each([
-    { scope: "bot" as const, activeRole: true },
-    { scope: "bot" as const, activeRole: false },
-    { scope: "user" as const, activeRole: true },
-    { scope: "user" as const, activeRole: false },
-  ])(
-    "requires exact preference feedback for a marked $scope document (active role: $activeRole)",
-    async ({ scope, activeRole }) => {
-      const f = fixture();
-      if (!activeRole)
-        f.tx.thread.findFirst.mockResolvedValue({
-          ...actor,
-          id: "thread",
-          botId: "bot",
-          activeRecruitingRoleId: null,
-        } as never);
-      const findFirst = vi.fn(async (_query: unknown) => ({
-        botId: scope === "user" ? "another-bot" : "bot",
-        payload: { kind: "recruiting_preference" },
-      }));
-      Object.assign(f.tx.event, { findFirst });
-      await expect(
-        authorizeRecruitingMemoryCommit(
-          f.tx as never,
-          { ...request, scope, botId: scope === "bot" ? "bot" : undefined, expectedRevision: 2 },
-          context,
-          { id: "preference-document", content: "Original preference.", revision: 2 },
-        ),
-      ).rejects.toThrow(IsolationError);
-      expect(findFirst).toHaveBeenCalled();
-      if (scope === "user") expect(findFirst.mock.calls[0]?.[0]).not.toHaveProperty("where.botId");
-    },
-  );
-
-  it("keeps an unmarked shared document on the native path when no role is active", async () => {
+    { scope: "bot" as const, botId: "bot" },
+    // Account memory is written from any role conversation, as every role reads it.
+    { scope: "user" as const, botId: undefined },
+  ])("admits a run's own $scope memory in an active recruiting role", async (patch) => {
     const f = fixture();
-    f.tx.thread.findFirst.mockResolvedValue({
-      ...actor,
-      id: "thread",
-      botId: "bot",
-      activeRecruitingRoleId: null,
-    } as never);
-    Object.assign(f.tx.event, { findFirst: vi.fn(async () => null) });
     await expect(
-      authorizeRecruitingMemoryCommit(
-        f.tx as never,
-        { ...request, scope: "user", botId: undefined, expectedRevision: 2 },
-        context,
-        { id: "shared-note", content: "Previous task state.", revision: 2 },
-      ),
+      authorizeRunMemoryCommit(f.tx as never, { ...request, ...patch }, context),
     ).resolves.toBeUndefined();
   });
 
   it.each([
-    { scope: "user", botId: undefined },
     { botId: "another-bot" },
     { sourceRunId: "another-run" },
     { sourceThreadId: "another-thread" },
-    { recruiting: { sourceMessageId: "human", feedback: {} } },
-  ])("keeps shared, foreign and explicit preference requests guarded: %j", async (patch) => {
+    { scope: "group", groupId: "another-group", botId: undefined },
+  ])("refuses a save outside the run's own bot, run, thread or group: %j", async (patch) => {
     const f = fixture();
     await expect(
-      authorizeRecruitingMemoryCommit(
-        f.tx as never,
-        { ...request, ...patch } as MemoryCommitRequest,
-        context,
-        null,
-      ),
-    ).rejects.toThrow();
+      authorizeRunMemoryCommit(f.tx as never, { ...request, ...patch } as MemoryCommitRequest, context),
+    ).rejects.toThrow(IsolationError);
   });
 
   it.each([{ userId: "another-user" }, { spaceId: "another-space" }, { botId: "another-bot" }])(
-    "validates live run ownership before admitting a bot note: %j",
+    "validates live run ownership before admitting a save: %j",
     async (patch) => {
       const f = fixture();
       await expect(
-        authorizeRecruitingMemoryCommit(f.tx as never, request, { ...context, ...patch }, null),
+        authorizeRunMemoryCommit(f.tx as never, request, { ...context, ...patch }),
       ).rejects.toThrow(IsolationError);
     },
   );
 
-  it("rejects a bot note from a stopped run", async () => {
+  it("rejects a save from a stopped run", async () => {
     const f = fixture();
     f.tx.run.findFirst.mockResolvedValue({
       ...actor,
@@ -510,9 +388,9 @@ describe("native recruiting memory admission", () => {
       trigger: "follow_up",
       status: "cancelled",
     });
-    await expect(
-      authorizeRecruitingMemoryCommit(f.tx as never, request, context, null),
-    ).rejects.toThrow(IsolationError);
+    await expect(authorizeRunMemoryCommit(f.tx as never, request, context)).rejects.toThrow(
+      IsolationError,
+    );
   });
 });
 

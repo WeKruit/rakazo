@@ -797,7 +797,11 @@ it("places each teammate's stage on the turn's timeline and keeps a running one 
 describe("specific step labels", () => {
   it("names what a call does from its tool and closed operation", () => {
     expect(workActivityForTool("search_history", { query: "SWE" })).toBe("history");
-    expect(workActivityForTool("skill_read", { name: "playbook" })).toBe("playbook");
+    expect(workActivityForTool("read_file", { path: "skills/Find more people/SKILL.md" })).toBe(
+      "playbook",
+    );
+    expect(workActivityForTool("memory", { command: "view" })).toBe("recall");
+    expect(workActivityForTool("memory", { command: "create" })).toBe("memory");
     expect(workActivityForTool("recall_memory")).toBe("recall");
     expect(workActivityForTool("recruiting_candidates", { operation: "roles" })).toBe("roles");
     expect(workActivityForTool("recruiting_candidates", { operation: "list" })).toBe("candidates");

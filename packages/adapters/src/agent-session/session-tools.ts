@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readsSkillFile } from "../agent-skills.js";
 import { isToolPauseResult } from "../approval-effect.js";
 import { agentConnectionTools, builtinAgentTools } from "../builtin-tools.js";
 import { selectCloudAgentTools } from "../cloud-agent-tools-select.js";
@@ -50,9 +51,9 @@ import {
   spillRequiredResult,
   withoutUndeclaredArguments,
 } from "../pi-runtime-limits.js";
-import { normalizeRecruitingRoleArgs, repairSourceRefs } from "../recruiting-tools.js";
+import { normalizeRecruitingRoleArgs } from "../recruiting-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../runtime-context.js";
-import { filterBuiltinToolsForRun, filterBuiltinToolsForThread } from "../schedule-tools.js";
+import { filterBuiltinToolsForRun } from "../schedule-tools.js";
 import { textContentArg } from "../tool-text.js";
 
 // The tools an agent has in a conversation: which ones it is offered, and how each call reaches
@@ -128,12 +129,9 @@ export function selectBuiltinToolsForRun(options: {
   return selectCloudAgentTools(
     selectMemoryTools(
       filterBuiltinToolsForRun(
-        filterBuiltinToolsForThread(
-          filterPageBrowserTools(
-            filterImageReturningComputerTools(builtinAgentTools, options.graphicalToolsAllowed),
-            options.pageBrowserAllowed ?? options.graphicalToolsAllowed,
-          ),
-          options.groupId,
+        filterPageBrowserTools(
+          filterImageReturningComputerTools(builtinAgentTools, options.graphicalToolsAllowed),
+          options.pageBrowserAllowed ?? options.graphicalToolsAllowed,
         ),
         options.trigger,
       ),
@@ -162,7 +160,7 @@ export function selectBuiltinToolsForRun(options: {
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.messagingChannelRun ||
         (![
-          "remember",
+          "memory",
           "recruiting_role",
           "recruiting_candidates",
           "recruiting_shortlist",
@@ -170,12 +168,7 @@ export function selectBuiltinToolsForRun(options: {
           "recruiting_research",
           "recruiting_crm_target",
           "recruiting_crm_import",
-          "read_memory",
-          "save_shared_memory",
-          "save_group_memory",
-          "save_memory",
           "recall_memory",
-          "forget_memory",
           "task_catalog",
           "board_tickets",
           "create_poll",
@@ -183,8 +176,8 @@ export function selectBuiltinToolsForRun(options: {
           "render_view",
           "canvas_write",
           "canvas_read",
+          "scratchpad",
         ].includes(tool.name) &&
-          !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
   );
 }
@@ -503,30 +496,11 @@ function toAgentTool(
           body: String(raw.body ?? ""),
         };
       }
-      if (tool.name === "remember") {
-        return {
-          // An edit carries no content; an undefined value here failed every edit-mode save.
-          ...(raw.content === undefined ? {} : { content: raw.content }),
-          path: String(raw.path ?? "MEMORY.md"),
-          expectedRevision: raw.expectedRevision,
-          // The schema offers a partial edit; dropping it here failed every edit-mode save.
-          ...(raw.edit === undefined ? {} : { edit: raw.edit }),
-          ...(raw.recruitingFeedback === undefined
-            ? {}
-            : { recruitingFeedback: raw.recruitingFeedback }),
-        };
-      }
       // Repair slips before the schema check so they never reject a regenerated brief.
       if (tool.name === "recruiting_role")
         return normalizeRecruitingRoleArgs(raw, new Date().toISOString());
-      // A preference cites the recruiter's words; a citation written in another tool's shape is
-      // rewritten to this one instead of failing the save.
-      if (tool.name === "recruiting_feedback" && raw.target === "preference") {
-        const sourceRefs = repairSourceRefs(raw.sourceRefs, new Date().toISOString());
-        return sourceRefs ? { ...raw, sourceRefs } : raw;
-      }
       // The server fills sources and names the people; an empty list reaches it for a precise error.
-      if (tool.name === "recruiting_feedback" && raw.target !== "preference") {
+      if (tool.name === "recruiting_feedback") {
         const { candidateKeys, ...rest } = raw;
         return {
           ...rest,
@@ -632,6 +606,7 @@ function toAgentTool(
       const signal = options.perCallSignal && callSignal ? callSignal : host.signal;
       signal.throwIfAborted();
       const args = (params ?? {}) as Record<string, unknown>;
+      const verbatim = VERBATIM_TOOL_RESULTS.has(tool.name) || readsSkillFile(tool.name, args);
       const rawCallId =
         toolCallId || `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
       // Backend idempotency keys on this id; Pi wire IDs remain untouched.
@@ -759,10 +734,8 @@ function toAgentTool(
                     toolResultJson(result),
                     (full) =>
                       shortenToolResultText(full, 12_000, { name: tool.name, arguments: args }),
-                    VERBATIM_TOOL_RESULTS.has(tool.name)
-                      ? undefined
-                      : toolOutputStore(host, tool.name, executionId),
-                    VERBATIM_TOOL_RESULTS.has(tool.name) ? Number.POSITIVE_INFINITY : 12_000,
+                    verbatim ? undefined : toolOutputStore(host, tool.name, executionId),
+                    verbatim ? Number.POSITIVE_INFINITY : 12_000,
                   ),
                 },
               ],
@@ -779,7 +752,7 @@ function toAgentTool(
             details: { error: "no executor" },
           };
         })();
-        if (VERBATIM_TOOL_RESULTS.has(tool.name))
+        if (verbatim)
           return spillRequiredResult(
             result as AgentToolResult<unknown>,
             toolOutputStore(host, tool.name, executionId),

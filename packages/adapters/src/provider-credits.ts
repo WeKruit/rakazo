@@ -42,6 +42,15 @@ export function createCreditGuard() {
   };
 }
 
+/** The failed result with the credit note beside the error, in the shape the model reads. */
+export function withCreditNote(result: unknown, note: string): unknown {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+  const object = result as Record<string, unknown>;
+  if (object.kind === "agent_tool_result" && Array.isArray(object.content))
+    return { ...object, content: [...object.content, { type: "text", text: note }] };
+  return { ...object, note };
+}
+
 /** Waits between tries of a refused call: about eight minutes in all, enough for auto top-up. */
 export const OUT_OF_CREDITS_RETRY_MS = [15_000, 30_000, 60_000, 120_000, 120_000, 120_000];
 

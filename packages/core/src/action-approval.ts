@@ -17,7 +17,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "shell",
   "open_path",
   "launch_app",
-  "remember",
+  "memory",
   "request_takeover",
   "request_secret",
   "spawn_bot",
@@ -33,7 +33,6 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "secret_request",
   "forget_secret",
   "allow_computer_site",
-  "forget_memory",
   "cloud_agent_launch",
   "cloud_agent_reply",
   "cloud_agent_cancel",
@@ -154,10 +153,7 @@ const UNATTENDED_SAFE_BUILTIN_TOOLS = new Set([
   "recruiting_profiles",
   "recruiting_shortlist",
   "recruiting_research",
-  "remember",
-  "save_memory",
-  "save_shared_memory",
-  "save_group_memory",
+  "memory",
   "write_file",
   "browser_snapshot",
   "cloud_agent_status",
@@ -167,13 +163,10 @@ const UNATTENDED_SAFE_BUILTIN_TOOLS = new Set([
   "read_file",
   "artifact_read",
   "recall_memory",
-  "read_memory",
   "request_takeover",
   "task_catalog",
   "wait_for_work",
   "schedule_list",
-  "scratchpad_list",
-  "skill_read",
   "web_fetch",
   "web_search",
 ]);
@@ -349,26 +342,16 @@ const EXTERNAL_TEXT_BUILTIN_TOOLS = new Set([
   "recruiting_scheduling",
   "cloud_agent_status",
 ]);
-// Durable memory and skills a later run follows. Recruiting preference saves also count.
-const DURABLE_MEMORY_TOOLS = new Set([
-  "remember",
-  "save_shared_memory",
-  "save_group_memory",
-  "save_memory",
-  "skill_create",
-  "skill_update",
-  "skill_delete",
-]);
 
 export const UNATTENDED_MEMORY_WRITE_REFUSAL =
   "Nothing was saved. This run was started by an outside message or webhook, so it cannot change memory, preferences or skills.";
 
 /**
- * Whether a call writes durable memory or a skill, by its effect rather than its name: a new
- * SKILL.md written with write_file is saved as a skill, as skill_create saves one.
+ * Whether a call writes durable memory or a skill, which a later run follows: any memory command
+ * but view and search, and a SKILL.md written with write_file, which is saved as a skill.
  */
 function writesDurableMemory(toolName: string, args: Record<string, unknown>): boolean {
-  if (DURABLE_MEMORY_TOOLS.has(toolName)) return true;
+  if (toolName === "memory") return args.command !== "view" && args.command !== "search";
   return (
     toolName === "write_file" &&
     typeof args.path === "string" &&
@@ -393,7 +376,6 @@ export async function unattendedMemoryWrite(input: {
   trigger: string;
   toolName: string;
   args: Record<string, unknown>;
-  preference: boolean;
   readExternalText: () => boolean | Promise<boolean>;
 }): Promise<{ refusal: string } | { confirm: true } | undefined> {
   if (!isAutomationRunTrigger(input.trigger) && !EXTERNAL_TEXT_TRIGGERS.has(input.trigger))
@@ -401,7 +383,7 @@ export async function unattendedMemoryWrite(input: {
   // A teammate handoff carries a person's request on (e.g. Sourcer saving the recruiter's
   // stated preference after reading results), so it keeps the attended run's memory rights.
   if (input.trigger === "bot_message") return undefined;
-  if (!input.preference && !writesDurableMemory(input.toolName, input.args)) return undefined;
+  if (!writesDurableMemory(input.toolName, input.args)) return undefined;
   if (EXTERNAL_PROMPT_TRIGGERS.has(input.trigger))
     return { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
   if (!(await input.readExternalText())) return undefined;

@@ -6,6 +6,7 @@ import {
   estimateTextTokens,
 } from "@earendil-works/pi-ai/utils/estimate";
 import type { AgentContextStrategy, CacheCapabilities } from "@rakazo/adapter-kit";
+import { readsSkillFile } from "./agent-skills.js";
 
 export type ContextStrategy = AgentContextStrategy;
 export interface ContextMessage {
@@ -459,7 +460,10 @@ export function selectContext<T extends ContextMessage>(
               (part) => part?.type === "toolCall" && part.id === message.toolCallId,
             )
           : undefined;
-        if (options.verbatimToolResults?.has(nativeCall?.name ?? message.toolName ?? ""))
+        if (
+          options.verbatimToolResults?.has(nativeCall?.name ?? message.toolName ?? "") ||
+          (nativeCall && readsSkillFile(nativeCall.name, nativeCall.arguments))
+        )
           return message;
         const text = shortenToolResultText(
           serialized,

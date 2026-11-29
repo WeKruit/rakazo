@@ -928,9 +928,7 @@ export function AccountRecruitingView({
                     <ul className="space-y-2">
                       {item.feedback?.feedback.map((feedback) => (
                         <li key={feedback.id} className="whitespace-pre-wrap text-sm">
-                          {"summary" in feedback.feedback
-                            ? feedback.feedback.summary
-                            : feedback.feedback.intent.quote}
+                          {feedback.feedback.summary}
                         </li>
                       ))}
                     </ul>

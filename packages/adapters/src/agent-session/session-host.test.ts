@@ -494,11 +494,11 @@ describe("session host", () => {
   it("safe tool replays after crash", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
-      fauxAssistantMessage(fauxToolCall("read_memory", {})),
+      fauxAssistantMessage(fauxToolCall("artifact_read", {})),
       fauxAssistantMessage("done"),
     ]);
     let attempt = 0;
-    const read = tool("read_memory", async () => {
+    const read = tool("artifact_read", async () => {
       attempt += 1;
       if (attempt === 1) return never();
       return "memory contents";

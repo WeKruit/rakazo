@@ -22,7 +22,6 @@ import type {
   RecruitingFeedbackRecord,
   RecruitingHumanIntent,
   RecruitingMaterialReadPayload,
-  RecruitingPreferenceFeedbackInput,
   RecruitingReadPayload,
   RecruitingReplyTarget,
   RecruitingResearchToolInput,
@@ -62,7 +61,6 @@ import {
   RecruitingFeedbackRecordSchema,
   RecruitingHumanIntentSchema,
   RecruitingMaterialReadPayloadSchema,
-  RecruitingPreferenceFeedbackSchema,
   RecruitingProfileActivityInput,
   RecruitingProfileViewedPayloadSchema,
   RecruitingReplyTargetSchema,
@@ -83,7 +81,6 @@ import {
   SetRecruitingCandidateShortlistInput,
 } from "@rakazo/contracts";
 import {
-  applyRecruitingPreferenceEdit,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
   catalogApprovalDetails,
@@ -2569,26 +2566,17 @@ export async function listRecruitingFeedback(
   });
 }
 
-export type RecruitingMemoryAdmission = {
-  source: RecruitingSourceRef;
-  operation: RecruitingPreferenceFeedbackInput["operation"];
-  previousAnchor: { start: number; end: number; quote: string } | null;
-  anchor: { start: number; end: number; quote: string } | null;
-  runId: string;
-  threadId: string;
-  botId: string;
-};
-
-export async function authorizeRecruitingMemoryCommit(
+/**
+ * A memory save a run makes belongs to that run: its run and thread, its own bot for agent memory
+ * and its own group for conversation memory. A save outside a run (the API, an import) keeps its
+ * own authenticated boundary.
+ */
+export async function authorizeRunMemoryCommit(
   tx: Tx,
   request: MemoryCommitRequest,
   context: AdapterContext,
-  existing: { id: string; content: string; revision: number } | null,
-): Promise<RecruitingMemoryAdmission | undefined> {
-  if (!context.runId) {
-    if (request.recruiting) throw new IsolationError();
-    return;
-  }
+): Promise<void> {
+  if (!context.runId) return;
   const actor: Actor = {
     spaceId: context.spaceId,
     userId: context.userId,
@@ -2602,83 +2590,9 @@ export async function authorizeRecruitingMemoryCommit(
     (context.botId !== undefined && context.botId !== run.botId) ||
     (request.scope === "bot" && request.botId !== run.botId) ||
     (request.scope === "group" &&
-      (request.recruiting !== undefined ||
-        request.botId !== undefined ||
-        !thread.groupId ||
-        request.groupId !== thread.groupId))
+      (request.botId !== undefined || !thread.groupId || request.groupId !== thread.groupId))
   )
     throw new IsolationError();
-  if (!request.recruiting) {
-    // A group note stays inside this conversation; preferences still go through feedback.
-    const botNote =
-      (request.scope === "bot" && request.botId === run.botId) || request.scope === "group";
-    // A preference's receipt is written by the run that saved the revision, so the lookup goes
-    // through those runs' events instead of every event in the account (3.5 s on a staging
-    // account with 300k events, inside the serializable save; notes took 13 s there).
-    const sourceRunIds = existing
-      ? (
-          await tx.memoryRevision.findMany({
-            where: { documentId: existing.id, sourceRunId: { not: null } },
-            select: { sourceRunId: true },
-            distinct: ["sourceRunId"],
-          })
-        ).flatMap((revision) => (revision.sourceRunId ? [revision.sourceRunId] : []))
-      : [];
-    const preferenceDocument =
-      existing &&
-      sourceRunIds.length > 0 &&
-      (await tx.event.findFirst({
-        where: {
-          spaceId: actor.spaceId,
-          runId: { in: sourceRunIds },
-          type: "memory.revised",
-          AND: [
-            { payload: { path: ["kind"], equals: "recruiting_preference" } },
-            { payload: { path: ["documentId"], equals: existing.id } },
-            { payload: { path: ["scope"], equals: request.scope } },
-            { payload: { path: ["path"], equals: request.path } },
-          ],
-        },
-        select: { id: true },
-      }));
-    if ((!thread.activeRecruitingRoleId || botNote) && !preferenceDocument) return;
-    throw new IsolationError();
-  }
-  const feedback = RecruitingPreferenceFeedbackSchema.parse(request.recruiting.feedback);
-  if (
-    feedback.intent.basis !== "direct" ||
-    feedback.scope !== request.scope ||
-    feedback.path !== request.path ||
-    feedback.expectedRevision !== request.expectedRevision ||
-    (feedback.scope === "bot" ? request.botId !== run.botId : request.botId !== undefined)
-  )
-    throw new IsolationError();
-  const cited = await runProvenance(tx, run, request.recruiting.sourceMessageId);
-  if (!cited) throw new IsolationError();
-  await validateSources(tx, actor, feedback.sourceRefs);
-  if (thread.activeRecruitingRoleId)
-    await roleSnapshot(
-      tx,
-      actor,
-      await requireRole(tx, actor, thread.activeRecruitingRoleId, true),
-    );
-  const current = existing?.revision ?? 0;
-  if (current !== feedback.expectedRevision)
-    throw new RecruitingConflictError(
-      `The preference document is at revision ${current}; this call named revision ${feedback.expectedRevision}.`,
-      current,
-    );
-  const edit = applyRecruitingPreferenceEdit(existing?.content ?? "", feedback);
-  if (edit.content !== request.content) throw new RecruitingConflictError();
-  return {
-    source: cited.source,
-    operation: feedback.operation,
-    previousAnchor: edit.previousAnchor,
-    anchor: edit.anchor,
-    runId: run.id,
-    threadId: run.threadId,
-    botId: run.botId,
-  };
 }
 
 /** Runtime-only receipt identity. Direct human API writes keep their own authenticated boundary. */

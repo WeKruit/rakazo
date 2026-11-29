@@ -24,6 +24,7 @@ import {
 } from "@rakazo/contracts";
 import { z } from "zod";
 import { allowPrivateHttpSecretOrigins } from "./bot-secrets.js";
+import { MEMORY_TOOL } from "./memory-tools.js";
 import { RECRUITING_ROLE_TOOL_DESCRIPTION } from "./recruiting-role-tool.js";
 
 // The owner flag can land in process.env after static imports run (loadRootEnv
@@ -156,10 +157,6 @@ const scheduleCreateInputSchema = {
     scheduleCreateBranch(["delaySeconds"]),
   ],
 };
-
-/** recruiting_feedback's text on cross-role preferences, the one part the main chat is offered. */
-export const RECRUITING_PREFERENCE_TEXT =
-  'For explicit reusable recruiting preferences, prefer one recruiting_feedback call with target:"preference". A pasted job description or a new role is never a preference: open the role first (delegate_work with new_role) and keep its requirements there. Keep this human\'s cross-role preferences in one user-scope document at path preferences/recruiting-collaboration.md: read it with read_memory first and use its expectedRevision, or 0 when it does not exist yet; never start another preference file. When a preference is withdrawn, also revoke it from any older preference document in memory. Bot-private notes use their own loaded scope and path. operation:"add" appends the full exact preference text in content, separated from existing text by two newlines; never substitute a summary. operation:"replace" replaces only the anchored span with content; operation:"revoke" removes only that span. Both preserve all other text. For a quote occurring exactly once in the loaded document, use anchor:{quote:<exact text>} without counting offsets. Missing or repeated quotes are rejected; for repeated text provide the intended exact UTF-16 start, end and quote. Supplied offsets must match exactly and are never corrected automatically. User scope is this user\'s bots in this Space, not the organization. Correct deterministic pre-write validation errors using the loaded document and actual error, then resubmit only the originally authorized edit; required approvals still apply. Inspect the original receipt before retrying an unknown write outcome.';
 
 export const builtinAgentTools: ConnectorTool[] = [
   {
@@ -297,7 +294,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "write_file",
     description:
-      "Write a UTF-8 file with path and content, or copy the verified original bytes of one saved artifact version with artifactId. Supply exactly one of content or artifactId. Use the exact version ID from native attachment/history references or artifact_read; never substitute a family ID or infer one from a filename. For artifactId, path is optional and defaults to attachments/<artifactId> with the original MIME extension. Attachments are saved originals, not automatic computer copies; use this before a workspace tool needs their bytes. On a Team Computer, relative paths use the bot folder; use shared/... only for intentionally shared work. Writing a SKILL.md also saves it as a skill right away; writing .mcp.json adds its mcpServers as MCP servers, each through the usual approval card.",
+      "Write a UTF-8 file with path and content, or copy the verified original bytes of one saved artifact version with artifactId. Supply exactly one of content or artifactId. Use the exact version ID from native attachment/history references or artifact_read; never substitute a family ID or infer one from a filename. For artifactId, path is optional and defaults to attachments/<artifactId> with the original MIME extension. Attachments are saved originals, not automatic computer copies; use this before a workspace tool needs their bytes. On a Team Computer, relative paths use the bot folder; use shared/... only for intentionally shared work. Writing skills/<name>/SKILL.md saves or updates that skill right away, and read_file at a listed skill location reads it; writing .mcp.json adds its mcpServers as MCP servers, each through the usual approval card.",
     inputSchema: {
       oneOf: [
         {
@@ -672,20 +669,7 @@ export const builtinAgentTools: ConnectorTool[] = [
       required: ["name", "transport"],
     },
   },
-  {
-    name: "read_memory",
-    description:
-      "Read a native Markdown memory document and its revision before preparing a full replacement. User scope is shared across this user's bots in this Space; group scope is shared by the assistants in this group conversation.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        scope: { type: "string", enum: ["bot", "user", "group"] },
-        path: { type: "string" },
-      },
-      required: ["scope", "path"],
-    },
-    readOnly: true,
-  },
+  MEMORY_TOOL,
   {
     name: "recruiting_role",
     description: RECRUITING_ROLE_TOOL_DESCRIPTION,
@@ -758,72 +742,8 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_feedback",
     description:
-      'Record human recruiting feedback on a selected candidate subset or this round\'s general direction, or a reusable preference. It never changes the role\'s requirements: a requirement the recruiter states or changes, including a reason for turning people down that later people must also meet, is saved with recruiting_role (update, criteria.upsert). For role, round or candidate feedback, read the current role and include both roleId and expectedRoleRevision; both are required. Direct round and candidate feedback is durably recorded in this native effect, not locally assessed. For an explicit human decision on the current role, use candidate operation:"hold", "pass", or "resume" with each selected candidate current candidateKey and expectedRevision in candidateRevisions from a fresh bounded recruiting_candidates read. These mean pause, stop, or resume consideration only for this role; they never change CRM/global contact restrictions, qualification, scores, ranks or send messages. Never infer them from not_fit, skip, review feedback or shortlist. Resume removes only this role-local decision. When the recruiter accepts the current calibration round (picks the find-more option on a card, or asks in their own words to find more or similar people, scale up or go ahead without confirming, e.g. "find 100", "widen the search", "just search"), record it with target:"round", operation:"approve" and their words. Never infer acceptance from feedback on individual people. For candidate review, resolve the human\'s references using actual current-role context and exact candidateKeys from native candidate/source reads; preserve authenticated form selections and ask only about genuine ambiguity. Any one or more people is valid; never require ten people or expand targeted feedback to the full pool. Recorded means saved input, not provider adoption. An error result means nothing was saved; only recorded, already_recorded or saved means it was. The server fills roleId, expectedRoleRevision and sourceRefs from the conversation\'s role when they are left out, and accepts a person\'s saved key, profile link or full name in candidateKeys. Ordinary continuation does not require a saved-workspace action. This tool never performs a search or turns round-only feedback into memory. Use direct human wording; inferred or ambiguous intent needs ask_user. ' +
-      RECRUITING_PREFERENCE_TEXT,
+      'Record human recruiting feedback on a selected candidate subset or this round\'s general direction. It never changes the role\'s requirements: a requirement the recruiter states or changes, including a reason for turning people down that later people must also meet, is saved with recruiting_role (update, criteria.upsert). For role, round or candidate feedback, read the current role and include both roleId and expectedRoleRevision; both are required. Direct round and candidate feedback is durably recorded in this native effect, not locally assessed. For an explicit human decision on the current role, use candidate operation:"hold", "pass", or "resume" with each selected candidate current candidateKey and expectedRevision in candidateRevisions from a fresh bounded recruiting_candidates read. These mean pause, stop, or resume consideration only for this role; they never change CRM/global contact restrictions, qualification, scores, ranks or send messages. Never infer them from not_fit, skip, review feedback or shortlist. Resume removes only this role-local decision. When the recruiter accepts the current calibration round (picks the find-more option on a card, or asks in their own words to find more or similar people, scale up or go ahead without confirming, e.g. "find 100", "widen the search", "just search"), record it with target:"round", operation:"approve" and their words. Never infer acceptance from feedback on individual people. For candidate review, resolve the human\'s references using actual current-role context and exact candidateKeys from native candidate/source reads; preserve authenticated form selections and ask only about genuine ambiguity. Any one or more people is valid; never require ten people or expand targeted feedback to the full pool. Recorded means saved input, not provider adoption. An error result means nothing was saved; only recorded, already_recorded or saved means it was. The server fills roleId, expectedRoleRevision and sourceRefs from the conversation\'s role when they are left out, and accepts a person\'s saved key, profile link or full name in candidateKeys. Ordinary continuation does not require a saved-workspace action. This tool never performs a search or turns round-only feedback into memory. Use direct human wording; inferred or ambiguous intent needs ask_user. A standing preference for every role is kept in account memory with the memory tool.',
     inputSchema: z.toJSONSchema(RecruitingFeedbackInputSchema, { io: "input" }),
-  },
-  {
-    name: "remember",
-    description:
-      'Save this bot\'s native memory document. Read it with read_memory first and use the loaded expectedRevision, or 0 for a new document. For a small change, prefer edit:{find,replace}: find must match the loaded document exactly once (include surrounding lines to disambiguate) and only that span changes; do not resend the whole document. Use content only to replace the whole document, preserving other facts. For reusable recruiting preferences, prefer one recruiting_feedback call with target:"preference". New role requirements belong in recruiting_role; round scope changes and candidate decisions belong in recruiting_feedback. An explicitly requested private working note may summarize existing saved role state without becoming a reusable preference. Memory rules: one home per fact, so update the existing line instead of adding a duplicate; say where a fact came from; keep what the user said as theirs and mark what you only inferred as observed, not verified; date each preference (YYYY-MM-DD) when it is said or confirmed; an observed preference is a hint for your next choice, never a rule; one last confirmed more than a year ago has expired, so ask before applying it again and remove it if the user does not confirm it; when the user corrects a fact, change it in place and add "not X, per the user"; when they ask you to forget something, remove it everywhere it appears, add the topic and date only (never the content) under a "## Forgotten" heading, and never bring that topic up again; work information only.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        content: { type: "string", description: "The document's complete new content." },
-        path: { type: "string" },
-        expectedRevision: { type: "integer", minimum: 0 },
-        edit: {
-          type: "object",
-          description:
-            "Partial edit: replace the single exact occurrence of find with replace. Mutually exclusive with content.",
-          properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" } },
-          required: ["find", "replace"],
-        },
-      },
-      required: ["expectedRevision"],
-    },
-  },
-  {
-    name: "save_shared_memory",
-    description:
-      'Save a native memory document shared across this user\'s bots in this Space. Read it with read_memory first and use the loaded expectedRevision, or 0 for a new document. For a small change, prefer edit:{find,replace}: find must match the loaded document exactly once and only that span changes. Use content only to replace the whole document, preserving other facts. For reusable recruiting preferences, prefer one recruiting_feedback call with target:"preference". Other recruiting feedback belongs in recruiting_feedback. Memory rules: one home per fact, so update the existing line instead of adding a duplicate; say where a fact came from; keep what the user said as theirs and mark what you only inferred as observed, not verified; date each preference (YYYY-MM-DD) when it is said or confirmed; an observed preference is a hint for your next choice, never a rule; one last confirmed more than a year ago has expired, so ask before applying it again and remove it if the user does not confirm it; when the user corrects a fact, change it in place and add "not X, per the user"; when they ask you to forget something, remove it everywhere it appears, add the topic and date only (never the content) under a "## Forgotten" heading, and never bring that topic up again; work information only.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "Document name, for example MEMORY.md." },
-        content: { type: "string", description: "The document's complete new content." },
-        expectedRevision: { type: "integer", minimum: 0 },
-        edit: {
-          type: "object",
-          description:
-            "Partial edit: replace the single exact occurrence of find with replace. Mutually exclusive with content.",
-          properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" } },
-          required: ["find", "replace"],
-        },
-      },
-      required: ["path", "expectedRevision"],
-    },
-  },
-  {
-    name: "save_group_memory",
-    description:
-      "Save a note shared by the assistants in this group conversation, such as who is doing what, open questions and decisions made here. Other conversations do not see it. When the recruiter asks you to remember something about this role or project only, save it here; something meant for every role, or a standing preference, goes to their account-wide memory instead (user scope; recruiting_feedback target preference). Tell them in a few words which one you saved it to. Read it with read_memory scope group first and use the loaded expectedRevision, or 0 for a new document. For a small change, prefer edit:{find,replace}. Recruiting preferences belong in recruiting_feedback, not here.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "Document name, for example NOTES.md." },
-        content: { type: "string", description: "The document's complete new content." },
-        expectedRevision: { type: "integer", minimum: 0 },
-        edit: {
-          type: "object",
-          description:
-            "Partial edit: replace the single exact occurrence of find with replace. Mutually exclusive with content.",
-          properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" } },
-          required: ["find", "replace"],
-        },
-      },
-      required: ["path", "expectedRevision"],
-    },
   },
   {
     name: "web_search",
@@ -1033,23 +953,12 @@ export const builtinAgentTools: ConnectorTool[] = [
       required: ["messageId"],
     },
   },
-  // Semantic-memory tools: exposed by selectMemoryTools() only when a
-  // A Space memory provider is configured (which hides `remember`).
-  {
-    name: "save_memory",
-    description:
-      'Store a durable fact in this bot\'s semantic memory (preferences, decisions, recurring context). For reusable recruiting preferences, prefer one recruiting_feedback call with target:"preference". New role requirements belong in recruiting_role; round scope changes and candidate decisions belong in recruiting_feedback. In isolated scope, an explicitly requested private working note may summarize existing saved role state without becoming a reusable preference. Memory rules: one home per fact, so update the existing line instead of adding a duplicate; say where a fact came from; keep what the user said as theirs and mark what you only inferred as observed, not verified; date each preference (YYYY-MM-DD) when it is said or confirmed; an observed preference is a hint for your next choice, never a rule; one last confirmed more than a year ago has expired, so ask before applying it again and remove it if the user does not confirm it; when the user corrects a fact, change it in place and add "not X, per the user"; when they ask you to forget something, remove it everywhere it appears, add the topic and date only (never the content) under a "## Forgotten" heading, and never bring that topic up again; work information only.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        content: { type: "string" },
-      },
-      required: ["content"],
-    },
-  },
+  // Offered by selectMemoryTools() only when the Space has a semantic memory provider. It reads
+  // facts saved there before the memory tool replaced save_memory; nothing new is saved to it.
   {
     name: "recall_memory",
-    description: "Semantically search this bot's durable memory for facts relevant to a query.",
+    description:
+      "Semantically search the facts this bot saved to its semantic memory before the memory tool, for ones relevant to a query. Read-only; current memory is in /memories.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1059,96 +968,34 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   {
-    name: "forget_memory",
-    description:
-      "Forget a durable semantic memory by id (from recall citations). Providers without forget support return an error.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Memory id from a prior recall citation." },
-        entity: {
-          type: "string",
-          description:
-            "Optional entity/namespace from the recall citation when the provider scopes deletes.",
-        },
-        reason: { type: "string", description: "Optional reason recorded with the forget." },
-      },
-      required: ["id"],
-    },
-  },
-  {
     name: "task_catalog",
     description:
-      "Read-only inventory and source of truth for this bot's real open tasks, saved routines, taught skills, reusable skills, and currently exposed tools. Call it before claiming a task or skill exists. Use the returned ids and exact names; do not infer capabilities from memory or conversation text.",
+      "Read-only inventory and source of truth for this bot's real open tasks, saved routines, skills, and currently exposed tools. Call it before claiming a task or skill exists. Use the returned ids and exact names; do not infer capabilities from memory or conversation text.",
     inputSchema: { type: "object", properties: {} },
     readOnly: true,
   },
   {
-    name: "scratchpad_list",
+    name: "scratchpad",
     description:
-      "List this bot's scratchpad / open-work items (todos and parked work). By default omits completed items.",
+      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. The current open items are in your context; send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
     inputSchema: {
       type: "object",
       properties: {
-        includeDone: {
-          type: "boolean",
-          description: "When true, include completed items.",
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "The item's id; leave out for a new item." },
+              title: { type: "string", description: "Short title." },
+              status: { type: "string", enum: ["open", "parked", "done"] },
+              notes: { type: "string", description: "Optional notes." },
+            },
+            required: ["title", "status"],
+          },
         },
       },
-    },
-  },
-  {
-    name: "scratchpad_add",
-    description:
-      "Add an open-work item to this bot's scratchpad. Use for todos or parked work that should outlive this turn. Not a reminder or schedule.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "Short title for the item." },
-        status: {
-          type: "string",
-          enum: ["open", "parked", "done"],
-          description: "Defaults to open.",
-        },
-        notes: { type: "string", description: "Optional notes." },
-      },
-      required: ["title"],
-    },
-  },
-  {
-    name: "scratchpad_update",
-    description: "Update a scratchpad item's title, status, or notes.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
-        title: { type: "string" },
-        status: { type: "string", enum: ["open", "parked", "done"] },
-        notes: { type: "string" },
-      },
-      required: ["itemId"],
-    },
-  },
-  {
-    name: "scratchpad_complete",
-    description: "Mark a scratchpad item done.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
-      },
-      required: ["itemId"],
-    },
-  },
-  {
-    name: "scratchpad_remove",
-    description: "Permanently remove a scratchpad item.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
-      },
-      required: ["itemId"],
+      required: ["items"],
     },
   },
   {
@@ -1277,70 +1124,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   {
-    name: "skill_read",
-    description:
-      "Load a Claude Agent Skill (SKILL.md recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Exact skill name from the catalog." },
-      },
-      required: ["name"],
-    },
-  },
-  {
-    name: "skill_create",
-    description:
-      "Create a reusable Claude Agent Skill (generic how-to SKILL.md) shared across assistants. The Pi runtime already understands this format; we persist and inject them. Use when a multi-step task is worth repeating or the user asks to save a skill. Do not include account names, channels, or inboxes — those belong in a routine.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Short skill name." },
-        description: {
-          type: "string",
-          description: "When to use this skill (shown in the / picker and used for auto-use).",
-        },
-        body: {
-          type: "string",
-          description: "Markdown steps and guidance after the frontmatter.",
-        },
-        content: {
-          type: "string",
-          description:
-            "Optional full SKILL.md (frontmatter + body) instead of name/description/body.",
-        },
-      },
-    },
-  },
-  {
-    name: "skill_update",
-    description:
-      "Update a user-created skill by name or id. Builtin and plugin skills are read-only.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Current exact skill name." },
-        skillId: { type: "string" },
-        newName: { type: "string" },
-        description: { type: "string" },
-        body: { type: "string" },
-        content: { type: "string", description: "Optional full replacement SKILL.md." },
-      },
-    },
-  },
-  {
-    name: "skill_delete",
-    description:
-      "Delete a user-created skill by name or id. Builtin and plugin skills cannot be deleted.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string" },
-        skillId: { type: "string" },
-      },
-    },
-  },
-  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. This always shows the user a confirmation card before creation. Creating the space is the whole action; do not create bots in it unless the user asks later.",
@@ -1457,8 +1240,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         },
         group_id: {
           type: "string",
-          description:
-            "The role conversation's groupId. Use instead of role_id.",
+          description: "The role conversation's groupId. Use instead of role_id.",
         },
         new_role: {
           type: "string",
@@ -1549,16 +1331,3 @@ export const agentConnectionTools: ConnectorTool[] = [
     },
   },
 ];
-
-/** Shared documents are read by every bot, so a single save stays bounded. */
-export const MAX_SHARED_MEMORY_CHARS = 4_000;
-
-export function sharedMemorySaveError(args: Record<string, unknown>): string | undefined {
-  const path = String(args.path ?? "").trim();
-  if (!path) return "path is required";
-  const content = String(args.content ?? "");
-  if (content.length > MAX_SHARED_MEMORY_CHARS) {
-    return `content exceeds ${MAX_SHARED_MEMORY_CHARS} characters`;
-  }
-  return undefined;
-}

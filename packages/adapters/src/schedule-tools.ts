@@ -34,14 +34,6 @@ export function filterBuiltinToolsForRun<T extends { name: string }>(
   return runTrigger === "routine" ? tools.filter((tool) => tool.name !== "schedule_create") : tools;
 }
 
-/** Group notes exist only in a group; schedules are exposed in DMs and groups. */
-export function filterBuiltinToolsForThread<T extends { name: string }>(
-  tools: T[],
-  groupId: string | null | undefined,
-): T[] {
-  return tools.filter((tool) => groupId || tool.name !== "save_group_memory");
-}
-
 type ScheduleUnit = "minutes" | "hours" | "days" | "seconds";
 
 export type ResolvedSchedule =
