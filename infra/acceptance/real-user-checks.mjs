@@ -379,7 +379,8 @@ export function recipientsOf(title, detail) {
 
 /** Turns the recruiter's typed answer into what the card takes: a button's id when the answer is
  * one of its labels, a filled form for a form card, otherwise the typed text as a custom answer.
- * Null when a form's choices hold none of the answer: the recruiter writes it in the chat instead. */
+ * Null when a form's choices, or an approval's buttons, hold none of the answer: the recruiter
+ * writes it in the chat instead. */
 export function cardAnswer(card, text) {
   const typed = String(text ?? "").trim();
   if (card.schema) {
@@ -413,5 +414,6 @@ export function cardAnswer(card, text) {
     return { action: "accept", content };
   }
   const button = card.actions.find((action) => action.label === typed || action.id === typed);
-  return button ? button.id : typed;
+  // An approval card takes only its buttons: other words are typed under it, as on the page.
+  return button ? button.id : card.approval ? null : typed;
 }

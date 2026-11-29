@@ -335,6 +335,44 @@ async function cardAnswerPrompt(
   );
 }
 
+/**
+ * The recruiter's message typed while the agent's cards wait answers them (Claude Code: a reply
+ * typed at a permission prompt rejects the call with those words; AskUserQuestion takes typed
+ * text as the answer): each waiting call's result is the message, an approval's as not approved
+ * and not run. Undefined when no card waits or a run is live.
+ */
+async function messageAnswersCards(
+  lane: AgentLane,
+  input: SessionInputRow,
+  context: Context,
+): Promise<AgentMessage[] | undefined> {
+  if (input.trigger !== "user") return undefined;
+  if ((await lane.inspectExecution(context)).current) return undefined;
+  const tip = await tipResults(lane, context);
+  if (!tip?.results.some(isCardPlaceholder)) return undefined;
+  const text = inputText(input.payload);
+  const moved = await lane.navigateTree(tip.parentId, undefined, context);
+  if (!moved.ok) throw moved.error;
+  const source = {
+    rakazoInputId: input.id,
+    ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
+  };
+  return tip.results.map((entry) => {
+    if (!isCardPlaceholder(entry)) return (entry as LaneEntry & { message: AgentMessage }).message;
+    const approval = approvalPlaceholder(entry.message);
+    return {
+      ...entry.message,
+      content: jsonResult(
+        approval ? { approved: false, answer: text, ran: false } : { answer: text },
+      ),
+      details: approval ? { approval: "denied" } : { card: "answered" },
+      isError: false,
+      timestamp: Date.now(),
+      ...source,
+    } as AgentMessage;
+  });
+}
+
 export interface InputDelivery extends SessionInputDelivery {
   /** An operation this delivery admitted; the caller drives it. */
   started?: string;
@@ -371,10 +409,8 @@ export async function deliverInput(
     }
     case "message": {
       const message = inputMessage(input);
-      const accepted = await lane.accept(
-        { kind: "prompt", operationId, prompt: [message] },
-        context,
-      );
+      const prompt = (await messageAnswersCards(lane, input, context)) ?? [message];
+      const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
       if (accepted.ok) return { operationId, started: operationId };
       if (accepted.error._tag !== "LaneBusy") throw accepted.error;
       const busyOperation = accepted.error.operationId;

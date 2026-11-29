@@ -553,6 +553,9 @@ test("cardAnswer sends a button id, a filled form, or the typed text", () => {
   };
   assert.equal(cardAnswer(buttons, "开始找人"), "a1");
   assert.equal(cardAnswer(buttons, "远程也行"), "远程也行");
+  const approval = { approval: true, actions: [{ id: "deny", label: "Not now" }] };
+  assert.equal(cardAnswer(approval, "Not now"), "deny");
+  assert.equal(cardAnswer(approval, "暂不"), null);
   const form = {
     actions: [],
     schema: {

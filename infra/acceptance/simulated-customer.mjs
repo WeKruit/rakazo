@@ -287,6 +287,7 @@ async function cardsOpen(rpc) {
             !(block.actions ?? []).some(
               (action) => action.id === "allow" && action.outcome === "created",
             ),
+          approval: Boolean(block.approvalEffectId),
           connect: Boolean(block.connection),
           serverId: block.connection?.serverId,
           text,

@@ -919,6 +919,64 @@ describe("session guardrails", () => {
     expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: "Question shown." }]);
   });
 
+  it("a message typed while cards wait answers them, an approval as not run", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage([
+        fauxToolCall("send", {}, { id: "send-1" }),
+        fauxToolCall("ask_user", {}, { id: "ask-1" }),
+      ]),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("ok, not sent");
+      },
+    ]);
+    const send: AgentTool = {
+      name: "send",
+      label: "send",
+      description: "Test send.",
+      parameters: Type.Object({}),
+      async execute() {
+        return {
+          content: [{ type: "text", text: "Waiting for approval." }],
+          details: { approval: "paused" },
+          terminate: true,
+        };
+      },
+    };
+    const ran: string[] = [];
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(
+          models,
+          model,
+          [send, tool("ask_user", async () => "Question shown.")],
+          { cardTools: new Set(["send", "ask_user"]) },
+        ),
+        async runApproved(_operationId, _input, effectId) {
+          ran.push(effectId);
+          return { content: [{ type: "text", text: '{"sent":1}' }], isError: false };
+        },
+      }),
+    );
+    inputs.submit("message", "send it");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("message", "no, don't send it", "user");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(ran).toEqual([]);
+    expect(toolResults(seen[0]!)).toEqual([
+      { id: "send-1", text: '{"approved":false,"answer":"no, don\'t send it","ran":false}' },
+      { id: "ask-1", text: '{"answer":"no, don\'t send it"}' },
+    ]);
+    expect(userTexts(seen[0]!)).toEqual(["send it"]);
+  });
+
   it("spend over limit aborts the lane", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
