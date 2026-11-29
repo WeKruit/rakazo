@@ -23,6 +23,8 @@ export interface SessionInputPayload {
   wakeKey?: string;
   /** For a recruiting check-in: the replies it reports. */
   checkinReplyIds?: string[];
+  /** For a recruiting check-in: the reads that did not cover the whole window ("crm", "mailbox"). */
+  checkinUnread?: string[];
 }
 
 /** Realtime topic the owner of a session listens on. */
