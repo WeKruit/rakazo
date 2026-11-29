@@ -39,7 +39,6 @@ import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-qu
 import type { PrismaClient, QueuedMessageChange, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  cancelRunsInTransaction,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
@@ -54,8 +53,8 @@ import {
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   STOPPED_TURN,
   seesOperatorSpend,
+  stopRunsInTransaction,
   submitConversationInput,
-  submitStopInputsInTransaction,
   threadStopRunWhere,
   touchGroupUpdatedAt,
   updateQueuedMessage,
@@ -1228,29 +1227,19 @@ export async function stopThreadRuns(
 ) {
   const stopped = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    // A started run of an agent's session is stopped by its owner: Stop is one input to that
-    // session. A run not yet started, or one no session owns, is cancelled here. With nothing
-    // running, Stop changes nothing.
-    const live = await tx.run.findMany({
-      where: threadStopRunWhere(target.threadId, runId, scope),
-      select: { id: true, threadId: true, botId: true, status: true },
-    });
-    const started = live.filter((run) => run.status !== "queued");
-    const stops = await submitStopInputsInTransaction(tx, started, "stop");
-    const owned = new Set(started.map((run) => run.id).filter((id) => !stops.unowned.includes(id)));
-    const cancelled = await tx.run.updateManyAndReturn({
-      where: {
-        ...threadStopRunWhere(target.threadId, runId, scope),
-        id: { in: live.filter((run) => !owned.has(run.id)).map((run) => run.id) },
-      },
-      data: {
-        status: "cancelled",
-        completedAt: new Date(),
+    // A session's run is stopped by its owner; only a run no session owns ends here. With
+    // nothing running, Stop changes nothing.
+    const stops = await stopRunsInTransaction(
+      tx,
+      threadStopRunWhere(target.threadId, runId, scope),
+      {
+        spaceId: actor.spaceId,
+        stoppedByUserId: actor.userId,
         error: runId === undefined && scope === "turn" ? STOPPED_TURN : null,
       },
-      select: { id: true, botId: true, taskId: true },
-    });
-    await cancelRunsInTransaction(tx, cancelled, new Date());
+    );
+    const { cancelled } = stops;
+    let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
     if (runId === undefined && scope === "all")
       await endThreadWorkInTransaction(tx, {
@@ -1258,19 +1247,6 @@ export async function stopThreadRuns(
         userId: actor.userId,
         threadId: target.threadId,
       });
-    if (ids.length && !(runId === undefined && scope === "all")) {
-      // Steering the stopped run already claimed went into its context and ends with it.
-      // Unclaimed rows (steered but not yet read, or a queued continuation's input) survive
-      // as pending input: the next run in this thread claims them. Stop cancels the run,
-      // not what the user said while it ran.
-      await tx.steeringMessage.deleteMany({
-        where: { runId: { in: ids }, claimedAt: { not: null } },
-      });
-      await tx.steeringMessage.updateMany({
-        where: { runId: { in: ids } },
-        data: { runId: null },
-      });
-    }
     // Snapshot teardown coordinates before commit. Once cancellation becomes
     // visible, a worker can release its lease / execution columns immediately; a
     // later lookup would then miss the sandbox work this request must stop.
@@ -1301,24 +1277,7 @@ export async function stopThreadRuns(
           },
         })
       : [];
-    // One terminal event per cancelled run, in the same commit as the status
-    // flip and the progress purge below. Other clients learn the run ended, and
-    // the fresh seq keeps max(seq) above every deleted progress row so a client
-    // whose cursor pointed at one never discards later refreshes as stale.
-    let eventSeq: number | null = null;
-    for (const run of cancelled) {
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: target.threadId,
-        botId: run.botId,
-        type: "run.cancelled",
-        runId: run.id,
-        payload: { stoppedByUserId: actor.userId },
-      });
-      eventSeq = event.seq;
-    }
-    const stoppedBotId =
-      cancelled[0]?.botId ?? started.find((run) => owned.has(run.id))?.botId ?? null;
+    const stoppedBotId = cancelled[0]?.botId ?? stops.owned[0]?.botId ?? null;
     if (announce && stoppedBotId) {
       // Everyone in the conversation sees who stopped the work, as a line in the transcript.
       const user = await tx.user.findUnique({
@@ -1358,14 +1317,6 @@ export async function stopThreadRuns(
         payload: { messageId: message.id, role: "system", blocks },
       });
       eventSeq = event.seq;
-    }
-    if (ids.length) {
-      await tx.event.deleteMany({
-        where: {
-          type: "thread.progress",
-          runId: { in: ids },
-        },
-      });
     }
     return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds };
   });

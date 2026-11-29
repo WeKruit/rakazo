@@ -54,6 +54,7 @@ export * from "./session-admission.js";
 export * from "./session-inputs.js";
 export * from "./sessions.js";
 export * from "./spaces.js";
+export * from "./stop-runs.js";
 export * from "./transaction-retry.js";
 export * from "./usage.js";
 export * from "./voice-credentials.js";
