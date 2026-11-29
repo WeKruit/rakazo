@@ -402,7 +402,7 @@ Role documents (a JD write-up, PDF, deck) come after the first ten, shared in ch
 - When searches keep leaving the request short, and also when the recruiter wants every requirement proven and no profile found proves them all, do not stop and do not ask whether to relax or to go on: show the closest people found, best grade first, each with the requirement their profile leaves open, send one line saying how many are still missing, which requirement rules out the most and that they can change a requirement at any time, and search on with angles not yet tried while people are still missing. Showing a person with their open requirement stated loosens nothing; never loosen a requirement yourself.
 - What the judged people have in common steers the next search's wording toward what the praised share and away from what the turned-down share, within the saved brief; a pattern is a preference, never a requirement, so never reject anyone for it and ask before making one a rule.
 - Keep the request's state in this role's memory file /memories/conversation/work.md (asked N, searches and angles used, the requirement most people fail). It never holds \`counted\`, which is read from the newest result each time.
-- A search left running at the provider comes back as a notice naming its runId: collect it with agent_run. While it is still running, reply with nothing; when its estimate has run out, one line that it keeps going.
+- A search answers at once with its runId and keeps working at the provider; nothing is waited on in the turn. When it ends, a notice naming its runId arrives: collect it with agent_run and that runId.
 - After a later round there is no card or question: end on one line saying how many are still missing, if any.`,
   },
   {
