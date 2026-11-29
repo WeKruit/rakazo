@@ -4330,7 +4330,7 @@ export async function indexSavedRecruitingInbox(
   await prisma.$executeRaw`UPDATE recruiting_inbox_index_progress SET native_cursor=NULL WHERE user_id=${actor.userId} AND space_id=${actor.spaceId}`;
 }
 
-export function isRecruitingInboxRead(route: ConnectorRoute | undefined): boolean {
+function isRecruitingInboxRead(route: ConnectorRoute | undefined): boolean {
   return Boolean(
     route?.connectorId === "mcp" &&
       route.resourceId &&
