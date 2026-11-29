@@ -304,7 +304,6 @@ export async function messageBot(
                   botId: target.id,
                   trigger: "bot_message",
                   status: "queued",
-                  leaseFence: 0,
                   sourceMessage: {
                     is: {
                       blocks: {

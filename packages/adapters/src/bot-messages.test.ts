@@ -552,7 +552,6 @@ describe("delegating to a role team in another conversation", () => {
         threadId: "thread-role",
         botId: "bot-main",
         status: "queued",
-        leaseFence: 0,
         sourceMessage: {
           is: {
             blocks: {

@@ -59,7 +59,7 @@ export async function skipRateLimitedRun(
   now: Date,
 ): Promise<boolean> {
   const skipped = await tx.run.updateMany({
-    where: { id: run.id, status: "queued", leaseFence: 0 },
+    where: { id: run.id, status: "queued" },
     data: { status: "cancelled", error: AUTOMATION_RATE_LIMITED_ERROR, completedAt: now },
   });
   if (skipped.count !== 1) return false;

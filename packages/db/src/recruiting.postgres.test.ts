@@ -85,9 +85,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       where: { id: scope.runId },
       data: {
         status: "running",
-        leaseOwner: "role-worker",
-        leaseFence: 1,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
       },
     });
     const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: input.roleId } });
@@ -135,8 +132,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         runId: run.id,
         threadId: scope.threadId,
         botId: run.botId,
-        leaseOwner: "role-worker",
-        leaseFence: 1,
         contextArtifact: { artifactId: adopted.artifact.id, sha256: hash },
         effectId: effect.id,
         effectRequest,
@@ -209,9 +204,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const run = await prisma.run.update({
       where: { id: context.runId },
       data: {
-        leaseOwner: "native-role-worker",
-        leaseFence: 1,
-        leaseExpiresAt: new Date(Date.now() + 60000),
       },
     });
     const effect = await prisma.externalEffect.create({
@@ -231,8 +223,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         ...context,
         threadId: run.threadId,
         botId: run.botId,
-        leaseOwner: "native-role-worker",
-        leaseFence: 1,
         effectId: effect.id,
         effectRequest: input,
       },
@@ -613,7 +603,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       });
       await prisma.run.update({
         where: { id: f.run.id },
-        data: { status: "completed", leaseOwner: null, leaseExpiresAt: null },
+        data: { status: "completed" },
       });
       const roleCount = await prisma.recruitingRole.count({
         where: { sourceThreadId: f.thread.id },
@@ -718,7 +708,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       });
       await prisma.run.update({
         where: { id: f.run.id },
-        data: { status: "completed", leaseOwner: null, leaseExpiresAt: null },
+        data: { status: "completed" },
       });
       expect(
         await recruiting.executeRecruitingRoleMutation(prisma, actor, context, input, f.reader),
@@ -783,14 +773,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     },
   );
 
-  it("rejects native role identity, request and lease mismatches and revalidates completed source ACL", async () => {
+  it("rejects native role identity and request mismatches and revalidates completed source ACL", async () => {
     const f = await roleMutationFixture();
     for (const change of [
       { effectId: "missing-effect" },
       { threadId: "other-thread" },
       { botId: "other-bot" },
-      { leaseOwner: "other-worker" },
-      { leaseFence: 2 },
       { effectRequest: { ...f.input, title: "Changed request" } },
     ])
       await expect(
@@ -811,13 +799,13 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         f.reader,
       ),
     ).rejects.toThrow(IsolationError);
-    await prisma.run.update({ where: { id: f.run.id }, data: { leaseExpiresAt: new Date(0) } });
+    await prisma.run.update({ where: { id: f.run.id }, data: { status: "cancelled" } });
     await expect(
       recruiting.executeRecruitingRoleMutation(prisma, actor, f.context, f.input, f.reader),
     ).rejects.toThrow(IsolationError);
     await prisma.run.update({
       where: { id: f.run.id },
-      data: { leaseExpiresAt: new Date(Date.now() + 60000) },
+      data: { status: "running" },
     });
     const saved = await recruiting.executeRecruitingRoleMutation(
       prisma,
@@ -834,7 +822,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
   async function pauseFixture() {
     const f = await roleRunFixture();
     const attempt = await prisma.attempt.create({
-      data: { runId: f.run.id, fence: 1, status: "running" },
+      data: { runId: f.run.id, status: "running" },
     });
     const actions = ["Employment history", "Personal code"].map((label, index) => ({
       id: `choice-${index + 1}`,
@@ -846,8 +834,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       botId,
       runId: f.run.id,
       attemptId: attempt.id,
-      leaseOwner: f.context.leaseOwner,
-      leaseFence: 1,
       blocks: [
         { kind: "ask", text: "Which evidence should be verified?", actions, status: "pending" },
       ],
@@ -912,9 +898,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         status: "running",
         trigger: "user",
         initialRecruitingRoleRevisionId: role.revision.id,
-        leaseOwner: "media-worker",
-        leaseFence: 1,
-        leaseExpiresAt: new Date(Date.now() + 60000),
       },
     });
     const server = await prisma.mcpServer.create({
@@ -1042,8 +1025,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         actor,
         sourceMessageId: message.id,
         runId: run.id,
-        leaseOwner: "media-worker",
-        leaseFence: 1,
         effectId: saving.id,
         effectRequest: input,
       },
@@ -2934,9 +2915,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       where: { id: f.run.id },
       data: {
         status: "running",
-        leaseOwner: "research-worker",
-        leaseFence: 1,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
       },
     });
     const ref: RecruitingSourceRef = {
@@ -3012,9 +2990,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           taskId: f.run.taskId,
           status: "completed",
           trigger: "user",
-          leaseOwner: "gate-worker",
-          leaseFence: 1,
-          leaseExpiresAt: new Date(Date.now() + 60_000),
         },
       });
       const docs = [];
@@ -3125,7 +3100,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       frozenRequest,
       effectKind: "mcp_research",
     };
-    const lease = { runId: f.run.id, leaseOwner: "research-worker", leaseFence: 1 };
+    const lease = { runId: f.run.id };
     return { ...f, role, draft, definition, server, metadata, input, lease, approveDocuments };
   }
 

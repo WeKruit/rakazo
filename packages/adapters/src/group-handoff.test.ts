@@ -26,7 +26,7 @@ function harness(
   const messageCreate = vi.fn(async () => ({ id: "message-1" }));
   const tx = {
     $queryRaw: vi.fn(async () => [
-      { id: "group-1", seq: 1, threadId: "thread-1", botId: "bot-2", leaseFence: 0 },
+      { id: "group-1", seq: 1, threadId: "thread-1", botId: "bot-2" },
     ]),
     conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
     chatGroup: {

@@ -361,8 +361,6 @@ const CSV_EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 export async function importRecruitingCandidateCsv(
   deps: ResearchDeps,
   trusted: ResearchActor & {
-    leaseOwner: string;
-    leaseFence: number;
     effectId: string;
     effectRequest: unknown;
   },
@@ -494,8 +492,6 @@ function savedRows(result: unknown): SavedSearchRow[] {
 export async function saveRecruitingPeopleSearch(
   deps: ResearchDeps,
   trusted: ResearchActor & {
-    leaseOwner: string;
-    leaseFence: number;
     effectId: string;
     effectRequest: unknown;
   },

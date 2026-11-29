@@ -808,9 +808,6 @@ describe("native recruiting feedback records", () => {
       const run = await f.tx.run.findFirst({});
       f.tx.run.findFirst.mockResolvedValue({
         ...run,
-        leaseOwner: "worker",
-        leaseFence: 2,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
       } as never);
       let revision = mode === "authored form" ? 1 : 0;
       let consideration: unknown =
@@ -856,8 +853,6 @@ describe("native recruiting feedback records", () => {
         threadId: "thread",
         botId: "bot",
         sourceMessageId: "human",
-        leaseOwner: "worker",
-        leaseFence: 2,
         effectId: effect.id,
         effectRequest: feedback,
       };
@@ -904,9 +899,6 @@ describe("native recruiting feedback records", () => {
       const run = await f.tx.run.findFirst({});
       f.tx.run.findFirst.mockResolvedValue({
         ...run,
-        leaseOwner: "worker",
-        leaseFence: 2,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
       } as never);
       f.tx.recruitingCandidate.findMany.mockResolvedValue([
         { candidateKey: "avery", consideration: null, revision: 0 },
@@ -930,8 +922,6 @@ describe("native recruiting feedback records", () => {
           threadId: "thread",
           botId: "bot",
           sourceMessageId: "human",
-          leaseOwner: "worker",
-          leaseFence: 2,
         },
         feedback,
       );
@@ -946,7 +936,7 @@ describe("native recruiting feedback records", () => {
     },
   );
 
-  it.each(["cancelled", "expired", "foreign-bot", "foreign-role", "stale", "race", "inferred"])(
+  it.each(["cancelled", "foreign-bot", "foreign-role", "stale", "race", "inferred"])(
     "rejects native decision boundary %s",
     async (boundary) => {
       const f = fixture();
@@ -967,9 +957,6 @@ describe("native recruiting feedback records", () => {
       f.tx.run.findFirst.mockResolvedValue({
         ...run,
         status: boundary === "cancelled" ? "cancelled" : "running",
-        leaseOwner: "worker",
-        leaseFence: 2,
-        leaseExpiresAt: new Date(Date.now() + (boundary === "expired" ? -60_000 : 60_000)),
       } as never);
       f.tx.recruitingCandidate.findMany.mockResolvedValue([
         { candidateKey: "avery", consideration: null, revision: 0 },
@@ -990,8 +977,6 @@ describe("native recruiting feedback records", () => {
             threadId: "thread",
             botId: boundary === "foreign-bot" ? "foreign" : "bot",
             sourceMessageId: "human",
-            leaseOwner: "worker",
-            leaseFence: 2,
             effectId: "effect",
             effectRequest: feedback,
           },

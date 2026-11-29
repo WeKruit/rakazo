@@ -105,8 +105,6 @@ describe("recruiting feedback", () => {
     const mutation = {
       effectId: "effect",
       effectRequest: feedback,
-      leaseOwner: "worker",
-      leaseFence: 2,
       threadId: "thread",
     };
     db.decision.mockResolvedValue({ feedback, source, workspace, status: "recorded" });

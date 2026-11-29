@@ -173,8 +173,6 @@ async function recordRecruitingFeedback(
     mutation?: {
       effectId: string;
       effectRequest: unknown;
-      leaseOwner: string;
-      leaseFence: number;
       threadId: string;
     };
     expectedMemory?: {

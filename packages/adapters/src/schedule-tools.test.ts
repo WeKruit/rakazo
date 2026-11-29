@@ -44,8 +44,7 @@ describe("native routine updates", () => {
     "armed replacement",
     "foreign bot",
     "foreign group",
-    "expired lease",
-    "lease expired while waiting",
+    "run ended while waiting",
     "cancelled run",
     "wrong run bot",
     "removed group member",
@@ -92,8 +91,6 @@ describe("native routine updates", () => {
       threadId: "group-thread",
       groupId: "group",
       runId: "run",
-      leaseOwner: "worker",
-      leaseFence: 1,
     };
     const run = {
       ...actor,
@@ -101,9 +98,6 @@ describe("native routine updates", () => {
       botId: "bot",
       threadId: "group-thread",
       status: "running",
-      leaseOwner: "worker",
-      leaseFence: 1,
-      leaseExpiresAt: new Date(boundary === "expired lease" ? 0 : Date.now() + 60_000),
       thread: { ...actor, id: "group-thread", botId: null, groupId: "group" },
     };
     if (boundary === "cancelled run") run.status = "cancelled";
@@ -122,10 +116,10 @@ describe("native routine updates", () => {
     const tx = {
       $queryRaw: vi.fn(async (query?: unknown) => {
         if (
-          boundary === "lease expired while waiting" &&
+          boundary === "run ended while waiting" &&
           (query as { sql: string }).sql.includes('FROM "routines"')
         )
-          run.leaseExpiresAt = new Date(0);
+          run.status = "cancelled";
         return [{ id: "group-thread" }];
       }),
       run: { findFirst: vi.fn(async () => run) },
@@ -198,8 +192,7 @@ describe("native routine updates", () => {
       [
         "foreign bot",
         "foreign group",
-        "expired lease",
-        "cancelled run",
+            "cancelled run",
         "wrong run bot",
         "removed group member",
         "missing approval target",
@@ -246,8 +239,7 @@ describe("native routine updates", () => {
         "armed replacement",
         "foreign bot",
         "foreign group",
-        "expired lease",
-        "lease expired while waiting",
+            "run ended while waiting",
         "cancelled run",
         "wrong run bot",
         "removed group member",

@@ -42,7 +42,7 @@ postgres("resident run history (PostgreSQL)", () => {
     await pool.query(`
       INSERT INTO messages VALUES ('m-301','synthetic-thread',301,'bot',NULL,NULL,'m-299',NULL,NULL,
         now(), now(), '[{"kind":"text","text":"reply"}]');
-      DELETE FROM messages WHERE id = 'm-298';
+      DELETE FROM messages WHERE id IN ('m-298', 'm-297');
     `);
     const read = vi.spyOn(prisma.message, "findMany");
     const cached = await cache.load(prisma, run, 100);

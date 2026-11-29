@@ -105,7 +105,6 @@ import {
   isSkillFilePath,
   isTerminal,
   messagingChannelId,
-  nextFence,
   nextRoutineWakeAt,
   oneTimeMcpWriteEndpoint,
   PLACEHOLDER_NOTE,
@@ -579,7 +578,6 @@ import {
   observeShellCommand,
   SHELL_STILL_RUNNING_NOTICE,
 } from "./shell-command-stream.js";
-import { createSilenceWatch, SILENT_RUN_STOP_TEXT } from "./silence-watch.js";
 import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./silent-reply.js";
 import {
   listAgentSkillRecords,
@@ -1491,7 +1489,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
      * Sets up one Pi operation's tools on its run row (created by the session projection at
      * run_start) and hands them to the session through `binding`; returns when the operation ends.
      */
-    async openRunTurn(runId: string, workerId: string, binding: RunTurnBinding) {
+    async openRunTurn(runId: string, binding: RunTurnBinding) {
       const run = await deps.prisma.run.findUnique({ where: { id: runId } });
       // Cumulative ms from pickup to each setup milestone, logged once before the model runtime starts.
       const setupStartedAt = performance.now();
@@ -1516,29 +1514,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
       const previouslyClaimed = false;
       let { resumeCheckpoint, heldForTakeover, resumeHeldLease, takeoverResume } =
         takeoverContinuePlan(run);
-      // The session owner drives this operation. Its run row is claimed for this worker so card
-      // and effect writes stay bound to this one turn.
-      const fence = nextFence(run.leaseFence);
-      const claimed = await deps.prisma.run.updateMany({
-        where: { id: runId, status: "running", leaseFence: run.leaseFence },
-        data: {
-          leaseOwner: workerId,
-          leaseFence: fence,
-          leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
-        },
-      });
-      if (claimed.count !== 1) return;
-      const current = await deps.prisma.run.findUniqueOrThrow({ where: { id: runId } });
+      // The session owner drives this operation; its lease and lane are the only ownership.
       let computerLease: ComputerExecutionLease | null = null;
-      const attempt = await deps.prisma.attempt.create({
-        data: { runId, fence, status: "running" },
-      });
+      const attempt = await deps.prisma.attempt.create({ data: { runId, status: "running" } });
 
       // A run that already had startedAt before this attempt is resuming after a restart.
       const attemptStartedAt = (attempt.startedAt ?? new Date()).toISOString();
       const runTiming: RunTiming = {
         activeSince: attemptStartedAt,
-        resumedAt: current.startedAt ? attemptStartedAt : null,
+        resumedAt: run.startedAt ? attemptStartedAt : null,
       };
       // Model calls retried after a stalled stream, kept on the run's end event so a slow step
       // can be told apart from a stall in replays.
@@ -1556,7 +1540,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           );
         return paused;
       };
-      setupMark("lease");
+      setupMark("attempt");
       let leaseValid = true;
       /** Why this run's computer would not start, if it did not. */
       let computerStartFailure: unknown;
@@ -1564,13 +1548,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
       let screenRelease: { computer: ComputerRef; context: AdapterContext } | undefined;
       let runAbortController: AbortController | null = null;
       let detachShutdown: (() => void) | undefined;
+      // The computer's own execution lease, held while this operation uses the computer.
       const heartbeat = setInterval(() => {
-        void Promise.all([
-          renewRunLease(deps, runId, workerId, fence),
-          renewComputerExecutionLease(deps.prisma, computerLease),
-        ])
-          .then(([runRenewed, computerRenewed]) => {
-            if (!runRenewed || !computerRenewed) {
+        void renewComputerExecutionLease(deps.prisma, computerLease)
+          .then((renewed) => {
+            if (!renewed) {
               leaseValid = false;
               runAbortController?.abort();
             }
@@ -1581,14 +1563,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           });
       }, 60_000);
       heartbeat.unref?.();
-      // Stuck detection: a runtime that sends nothing for 20 minutes is stopped, so the run fails
-      // with a visible notice (and a role thread's idle sweep picks it up) instead of hanging.
-      const silenceWatch = createSilenceWatch({
-        onSilent: (silentMs) => {
-          getLogger().warn("run.silent", { runId, silentMs });
-          runAbortController?.abort(new Error(SILENT_RUN_STOP_TEXT));
-        },
-      });
 
       const runSecrets = [...deps.secrets];
       try {
@@ -1752,7 +1726,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           botId: bot.id,
           runId,
           accountWideConversation: Boolean(thread.groupId?.startsWith("recruiting-global-")),
-          screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
+          screenLeaseId: screenLeaseIdForRun(computerLease, runId),
           signal: runAbortController.signal,
           connectedConnections: connectedPlugins.map((row) => ({
             id: row.id,
@@ -2198,8 +2172,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             runId,
             taskId: run.taskId,
             attemptId: attempt.id,
-            leaseOwner: workerId,
-            leaseFence: fence,
             outcome: "failed",
             error: message,
           });
@@ -2275,8 +2247,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             where: {
               id: runId,
               status: "running",
-              leaseOwner: workerId,
-              leaseFence: fence,
             },
             data: { modelProvider: runModelProvider, modelId: runModelId },
           });
@@ -2314,10 +2284,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
         const runComputer = lazyRunComputer(
           async () => {
             context.signal.throwIfAborted();
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
-              leaseValid = false;
-              throw new Error("Run lease was lost before computer use");
-            }
+            if (!(await runIsLive(deps, runId))) throw new Error("This run has ended.");
             if (!computerAdmissionRetained) {
               const target = await deps.prisma.bot.findUniqueOrThrow({
                 where: { id: bot.id },
@@ -2330,12 +2297,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 runId,
                 botId: bot.id,
               });
-              context.screenLeaseId = screenLeaseIdForRun(computerLease, runId, fence);
+              context.screenLeaseId = screenLeaseIdForRun(computerLease, runId);
             }
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
-              leaseValid = false;
-              throw new Error("Run lease was lost during computer admission");
-            }
+            if (!(await runIsLive(deps, runId))) throw new Error("This run has ended.");
             context.signal.throwIfAborted();
             const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
             screenRelease = { computer, context };
@@ -2797,7 +2761,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             args,
             async (requested) => {
               const block = hideVendors ? recruiterConnectBlock(requested) : requested;
-              if (!(await renewRunLease(deps, runId, workerId, fence))) {
+              if (!(await runIsLive(deps, runId))) {
                 leaseLost = true;
                 return;
               }
@@ -2809,8 +2773,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 botId: run.botId,
                 runId,
                 attemptId: attempt.id,
-                leaseOwner: workerId,
-                leaseFence: fence,
                 blocks: [block],
               });
               if (!paused) throw new Error("Could not pause this run for a connection; try again.");
@@ -3507,8 +3469,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             runId,
             threadId: thread.id,
             botId: bot.id,
-            leaseOwner: workerId,
-            leaseFence: fence,
             approvedEffectId: approvedEffects.find(
               (effect) => effect.request === approvedEffectReplays.nextRequest(),
             )?.id,
@@ -5408,8 +5368,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       mutation: {
                         threadId: thread.id,
                         botId: bot.id,
-                        leaseOwner: workerId,
-                        leaseFence: fence,
                         effectId: applied.effect.id,
                         effectRequest: applied.effect.request,
                       },
@@ -5550,8 +5508,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   botId: bot.id,
                   runId,
                   attemptId: attempt.id,
-                  leaseOwner: workerId,
-                  leaseFence: fence,
                   blocks: [],
                   existingApprovalEffectId: applied.effect.id,
                 });
@@ -5789,7 +5745,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               if (retryGate.action === "uncertain") {
                 if (atomicRecruitingMutation && current.status === "executing") {
-                  if (!(await renewRunLease(deps, runId, workerId, fence)))
+                  if (!(await runIsLive(deps, runId)))
                     return pauseForApproval();
                   // Local projection and receipt commit atomically; no provider call is replayed.
                   claimedEffect = true;
@@ -5802,10 +5758,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
           };
 
           const requestApproval = async () => {
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
-              // Another worker owns the run now; exit without leaving a local pause card.
-              return pauseForApproval();
-            }
+            // A run that has ended leaves no pause card.
+            if (!(await runIsLive(deps, runId))) return pauseForApproval();
             if (
               applied &&
               (await deniedEarlierThisTurn(deps.prisma, {
@@ -6191,8 +6145,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     threadId: thread.id,
                     groupId: thread.groupId,
                     runId,
-                    leaseOwner: workerId,
-                    leaseFence: fence,
                   },
                   args,
                 );
@@ -6390,8 +6342,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               botId: run.botId,
               runId,
               attemptId: attempt.id,
-              leaseOwner: workerId,
-              leaseFence: fence,
               blocks: [approvalBlock],
             });
             // pauseRunForInput returning false after a successful renew means the run row no
@@ -6585,8 +6535,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     { prisma: deps.prisma, artifacts: deps.artifacts },
                     {
                       ...researchActor,
-                      leaseOwner: workerId,
-                      leaseFence: fence,
                       effectId: saving.effect.id,
                       effectRequest: saving.effect.request,
                     },
@@ -7286,8 +7234,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                         mutation: {
                           effectId: applied.effect.id,
                           effectRequest: applied.effect.request,
-                          leaseOwner: workerId,
-                          leaseFence: fence,
                           threadId: run.threadId,
                         },
                       }
@@ -7383,8 +7329,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   researchActor.actor,
                   {
                     runId,
-                    leaseOwner: workerId,
-                    leaseFence: fence,
                     effectId: applied.effect.id,
                     effectRequest: applied.effect.request,
                   },
@@ -7484,8 +7428,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   { prisma: deps.prisma, artifacts: deps.artifacts },
                   {
                     ...researchActor,
-                    leaseOwner: workerId,
-                    leaseFence: fence,
                     effectId: applied.effect.id,
                     effectRequest: applied.effect.request,
                   },
@@ -7505,8 +7447,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 { prisma: deps.prisma, artifacts: deps.artifacts },
                 {
                   ...researchActor,
-                  leaseOwner: workerId,
-                  leaseFence: fence,
                   effectId: applied.effect.id,
                   effectRequest: applied.effect.request,
                 },
@@ -7915,8 +7855,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 runId,
                 threadId: thread.id,
                 botId: bot.id,
-                leaseOwner: workerId,
-                leaseFence: fence,
               },
               result,
               context,
@@ -8166,8 +8104,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   threadId: thread.id,
                   groupId: thread.groupId,
                   runId,
-                  leaseOwner: workerId,
-                  leaseFence: fence,
                 },
                 args,
               ),
@@ -8727,7 +8663,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               return settleUncertainEffect(deps.prisma, recordedForAsk.effect.id, "request_secret");
             }
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
+            if (!(await runIsLive(deps, runId))) {
               return pauseForSecret();
             }
             await workspaceCheckpoint.flush();
@@ -8737,8 +8673,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               botId: run.botId,
               runId,
               attemptId: attempt.id,
-              leaseOwner: workerId,
-              leaseFence: fence,
               blocks: [
                 {
                   kind: "ask",
@@ -10099,23 +10033,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
         }
         if (sentReplyDirectly && !replyAnswersToSave) probeFoundNothing = true;
 
-        // Stop during setup must not still open the model. A reclaimed lease can
-        // leave status "running" under a new owner, and the stream loop only
-        // notices cancellation after the provider request has started.
-        const beforeModel = await deps.prisma.run.findUnique({
-          where: { id: runId },
-          select: { status: true, leaseOwner: true, leaseFence: true },
-        });
-        if (
-          !mayOpenModelStream(
-            beforeModel,
-            workerId,
-            fence,
-            !leaseValid || Boolean(runAbortController?.signal.aborted),
-          )
-        ) {
+        // A stop during setup ends the operation before its tools are handed over.
+        if (!leaseValid || runAbortController?.signal.aborted || !(await runIsLive(deps, runId)))
           return;
-        }
 
         const fallbackModels = scripted ? [] : await loadBackupModels(deps.prisma, run);
         const fallbackModelKeys = new Set(
@@ -10281,8 +10201,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             botId: run.botId,
             runId,
             attemptId: attempt.id,
-            leaseOwner: workerId,
-            leaseFence: fence,
             blocks: [
               {
                 kind: "ask",
@@ -10396,7 +10314,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
       } finally {
         detachShutdown?.();
         clearInterval(heartbeat);
-        silenceWatch.stop();
         if (!retainComputerLease) {
           if (screenRelease) {
             await deps.sandbox
@@ -10489,22 +10406,11 @@ export function parseUpdateBotPatch(
   return { patch };
 }
 
-async function renewRunLease(
-  deps: ExecutorDeps,
-  runId: string,
-  workerId: string,
-  fence: number,
-): Promise<boolean> {
-  const renewed = await deps.prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    },
-    data: { leaseExpiresAt: new Date(Date.now() + 5 * 60_000) },
-  });
-  return renewed.count === 1;
+/** Whether the run is still running: a stop or another end may have closed it meanwhile. */
+async function runIsLive(deps: ExecutorDeps, runId: string): Promise<boolean> {
+  return (
+    (await deps.prisma.run.count({ where: { id: runId, status: "running" } })) === 1
+  );
 }
 
 /** Desktop, browser and login-takeover tools; managed recruiting bots disable all of them. */
@@ -10661,22 +10567,6 @@ export function setupRetryNoticeText(chinese: boolean): string {
   return chinese
     ? "启动遇到问题，正在自动重试，不用重发。"
     : "Starting is taking longer than usual. It keeps retrying on its own, so there is no need to send again.";
-}
-
-/** Open the model only while this worker still owns the running lease. */
-export function mayOpenModelStream(
-  run: {
-    status: string;
-    leaseOwner: string | null;
-    leaseFence: number | null;
-  } | null,
-  workerId: string,
-  fence: number,
-  aborted: boolean,
-): boolean {
-  return (
-    run?.status === "running" && run.leaseOwner === workerId && run.leaseFence === fence && !aborted
-  );
 }
 
 export { isExactNoResponse, NO_RESPONSE, stripNoResponseReply };

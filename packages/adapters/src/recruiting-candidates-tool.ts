@@ -743,7 +743,7 @@ export async function executeRecruitingCandidatesTool(
 /** The existing native reader supplies actual fetched content, never model-authored proof. */
 export async function retainRecruitingWebMaterial(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
-  trusted: RecruitingRunContext & { leaseOwner: string; leaseFence: number },
+  trusted: RecruitingRunContext,
   result: WebFetchResult,
   context: AdapterContext,
 ) {
@@ -763,11 +763,11 @@ export async function retainRecruitingWebMaterial(
   // ponytail: retain failed/repeated uploads; ArtifactStore.put may reuse a content-addressed blob.
   // Delete only through an exclusive-put or native garbage-collection contract.
   context.signal.throwIfAborted();
-  const { actor, runId, threadId, botId, leaseOwner, leaseFence } = trusted;
+  const { actor, runId, threadId, botId } = trusted;
   const saved = await recordRecruitingWebMaterial(
     deps.prisma,
     actor,
-    { runId, threadId, botId, leaseOwner, leaseFence },
+    { runId, threadId, botId },
     {
       artifact: {
         name,

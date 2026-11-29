@@ -364,8 +364,6 @@ type NativeScheduleContext = {
   threadId: string;
   groupId: string | null;
   runId: string;
-  leaseOwner: string;
-  leaseFence: number;
 };
 
 async function assertScheduleRun(client: Prisma.TransactionClient, native: NativeScheduleContext) {
@@ -381,10 +379,6 @@ async function assertScheduleRun(client: Prisma.TransactionClient, native: Nativ
     run.botId !== native.botId ||
     run.threadId !== native.threadId ||
     run.status !== "running" ||
-    run.leaseOwner !== native.leaseOwner ||
-    run.leaseFence !== native.leaseFence ||
-    !run.leaseExpiresAt ||
-    run.leaseExpiresAt.getTime() <= Date.now() ||
     run.thread.groupId !== native.groupId ||
     (run.thread.botId && run.thread.botId !== native.botId)
   )

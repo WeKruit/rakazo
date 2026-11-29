@@ -401,8 +401,6 @@ describe("destroyBot", () => {
       data: {
         status: "cancelled",
         completedAt: expect.any(Date),
-        leaseOwner: null,
-        leaseExpiresAt: null,
       },
     });
     expect(cancelAttempts).toHaveBeenCalledWith({

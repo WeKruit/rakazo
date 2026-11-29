@@ -90,12 +90,7 @@ export async function cancelRunsInTransaction(
   const runIds = runs.map((run) => run.id);
   await tx.run.updateMany({
     where: { id: { in: runIds } },
-    data: {
-      status: "cancelled",
-      completedAt: cancelledAt,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-    },
+    data: { status: "cancelled", completedAt: cancelledAt },
   });
   await tx.attempt.updateMany({
     where: { runId: { in: runIds }, status: "running" },
