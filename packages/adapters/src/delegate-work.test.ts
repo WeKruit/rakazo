@@ -39,29 +39,6 @@ describe("delegateWork new_role", () => {
         }),
       ).resolves.toMatchObject({ error: expect.stringContaining("recruiter_words") });
   });
-
-  // Branch play 11-28 (send-which-role): the card answer 「只新建岗位」 was cited the way the card
-  // reads in history, "<question>\nAnswer: 只新建岗位", and refused, so the role never opened.
-  it("takes a card answer cited as history shows it", async () => {
-    const opening = vi.fn(async () => {
-      throw new Error("opening");
-    });
-    const ctx = {
-      groupId: "recruiting-global-1",
-      visible: (text: string) => text,
-      redact: (text: string) => text,
-      words: "",
-      run: { threadId: "t-global" },
-      deps: { prisma: { chatGroupMember: { findMany: opening } } },
-    } as unknown as DelegateWorkContext;
-    await expect(
-      delegateWork(ctx, {
-        new_role: "Senior Go Backend Engineer",
-        opens_because: "recruiter_confirmed",
-        recruiter_words: "新建岗位并发送，还是只新建岗位？\nAnswer: 只新建岗位",
-      }),
-    ).rejects.toThrow("opening");
-  });
 });
 
 vi.mock("./bot-messages.js", () => ({ messageBot: vi.fn(async () => ({ ok: true, replayed: true })) }));
@@ -70,7 +47,6 @@ vi.mock("./role-start.js", async (actual) => ({
   roleOpenedFromLatestMessage: vi.fn(async () => false),
   latestRecruiterFiles: vi.fn(async () => []),
   earlierRecruiterWords: vi.fn(async () => []),
-  recentRecruiterWords: vi.fn(async () => ["只新建岗位"]),
 }));
 
 describe("delegateWork to an open role", () => {

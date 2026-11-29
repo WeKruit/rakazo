@@ -8,7 +8,6 @@ import {
   earlierRecruiterWords,
   latestRecruiterFiles,
   openRoleGroup,
-  recentRecruiterWords,
   roleAlreadyOpenNote,
   roleOpenedFromLatestMessage,
 } from "./role-start.js";
@@ -186,12 +185,9 @@ export async function delegateWork(
 const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
 
 async function citesRecruiter(ctx: DelegateWorkContext, words: unknown): Promise<boolean> {
-  // A card answer reads "<question>\nAnswer: <answer>" in history (attachments.ts); its answer is theirs.
-  const given = typeof words === "string" ? words : "";
-  const answer = given.lastIndexOf("Answer:");
-  const cited = spaced(answer < 0 ? given : given.slice(answer + "Answer:".length));
+  const cited = spaced(typeof words === "string" ? words : "");
   if (!cited) return false;
-  const theirs = [ctx.words, ...(await recentRecruiterWords(ctx.deps.prisma, ctx.run.threadId, 10))];
+  const theirs = [ctx.words, ...(await earlierRecruiterWords(ctx.deps.prisma, ctx.run.threadId, 10))];
   return theirs.some((text) => spaced(text).includes(cited));
 }
 

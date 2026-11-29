@@ -92,34 +92,6 @@ export async function earlierRecruiterWords(
 }
 
 /**
- * What the recruiter wrote lately in a conversation, newest first: their own messages and their
- * answers on cards (a chosen option's label, or the words typed on the card).
- */
-export async function recentRecruiterWords(
-  prisma: Pick<PrismaClient, "message">,
-  threadId: string,
-  count: number,
-): Promise<string[]> {
-  const typed = (await recruiterMessages(prisma, threadId, count)).map((message) =>
-    message.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n"),
-  );
-  const asked = await prisma.message.findMany({
-    where: { threadId, role: "assistant" },
-    orderBy: { seq: "desc" },
-    take: count,
-    select: { blocks: true },
-  });
-  const answers = asked.flatMap((message) =>
-    (Array.isArray(message.blocks) ? (message.blocks as MessageBlock[]) : []).flatMap((block) => {
-      if (block.kind !== "ask" || block.status !== "answered" || !block.answer) return [];
-      const choice = block.actions?.find((action) => action.id === block.answer);
-      return [choice?.label ?? block.answer];
-    }),
-  );
-  return [...typed, ...answers].filter((text) => text.trim());
-}
-
-/**
  * The files of the recruiter's latest own message, by saved id: a child job receives only what its
  * request holds (Claude Code subagents: "include any file paths ... directly in that prompt").
  */
