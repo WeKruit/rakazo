@@ -30,8 +30,13 @@ export const SESSION_HOST_TIMING = {
    * after this long. Short: a later message reopens the session from storage in a second or two.
    */
   idleEvictMs: 30_000,
-  /** Deploy drain: how long a live turn may take to finish before the lease is released. */
-  quiesceMs: 45_000,
+  /**
+   * Deploy drain: how long a live turn may take to finish before the lease is released; an
+   * unfinished run resumes from storage on the next owner. Fits Modal's documented 30 s for exit
+   * handlers with room to release, as Workloop's drain quiesces, then stops in-flight work and
+   * keeps 5 s for the hand-off (PRD §1.11).
+   */
+  quiesceMs: 20_000,
 };
 
 export type SessionInputKind = "message" | "followUp" | "stop" | "cardAnswer";

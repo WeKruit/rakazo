@@ -12,6 +12,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { pendingSessionInputs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sendRunNotification } from "./agent-session/run-projection.js";
 import { cutoverToSessions } from "./agent-session/session-cutover.js";
@@ -178,9 +179,16 @@ export function createBackgroundJobHandlers(deps: {
       );
     },
     "session.drive": async (payload) => {
-      // Returns when the session is idle and released, or when another worker owns it (that
-      // owner hears the notify). A deploy drain aborts the signal: the live turn may finish first.
-      await deps.driveSession(payload.sessionId, deps.sessionHostSignal);
+      // The session lease is the one guard that a session runs in one place (Workloop's per-session
+      // lease, PRD §1.11). Another worker's lease: that owner hears the notify. An input that came
+      // in while this worker was releasing an idle session is driven here, so none waits for the
+      // reconciler. A deploy drain aborts the signal.
+      const signal = deps.sessionHostSignal;
+      while (
+        (await deps.driveSession(payload.sessionId, signal)) === "released" &&
+        !signal.aborted &&
+        (await pendingSessionInputs(deps.prisma, payload.sessionId)).length > 0
+      );
     },
     "session.cutover": async () => {
       await cutoverToSessions({ prisma: deps.prisma, events: deps.events });

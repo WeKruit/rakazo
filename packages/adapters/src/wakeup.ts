@@ -33,7 +33,6 @@ export class GraphileJobPublisher implements JobPublisher {
       runAt: job.availableAt,
       jobKey: job.replaceKey,
       maxAttempts: job.maxAttempts,
-      ...(job.serialKey ? { queueName: job.serialKey } : {}),
       ...(jobKeyMode ? { jobKeyMode } : {}),
       ...(priority ? { priority } : {}),
     });
@@ -235,8 +234,8 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
 }
 
 /**
- * Graphile's open-source worker holds a killed worker's jobs and queues locked for four hours, so
- * a worker killed mid-job leaves every serial queue it held stuck that long. Its documented remedy
+ * Graphile's open-source worker holds a killed worker's jobs (and any named queue) locked for four
+ * hours, so a worker killed mid-job leaves those jobs unretried that long. Its documented remedy
  * is forceUnlockWorkers for workers known to be dead (Worker Pro finds them by heartbeat). A sole
  * worker that has not started yet knows every lock holder is dead.
  */
@@ -274,8 +273,6 @@ interface QueuedJob {
   payload: unknown;
   availableAt?: Date;
   replaceKey?: string;
-  /** Jobs with one serial key run one at a time, like Graphile's named queue. */
-  serialKey?: string;
   attempts: number;
   maxAttempts: number;
 }
@@ -286,7 +283,6 @@ function toQueuedJob(job: BackgroundJob): QueuedJob {
     payload: wrapJobPayload(job.payload),
     availableAt: job.availableAt,
     replaceKey: job.replaceKey,
-    ...(job.serialKey ? { serialKey: job.serialKey } : {}),
     attempts: 0,
     maxAttempts: job.maxAttempts ?? DEFAULT_JOB_MAX_ATTEMPTS,
   };
@@ -299,7 +295,6 @@ export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
   private readonly keyed = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly active = new Set<Promise<void>>();
   /** The last started job of each serial key; the next one waits for it. */
-  private readonly serialTails = new Map<string, Promise<void>>();
   private readonly failures = new Map<BackgroundJob["name"], number>();
   private readonly closingJobs: QueuedJob[] = [];
   private draining: Promise<void> | undefined;
@@ -432,15 +427,7 @@ export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
       }).catch(() => {
         this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
       });
-    const key = job.serialKey;
-    const previous = key ? this.serialTails.get(key) : undefined;
-    const active = previous ? previous.then(run) : run();
-    if (key) {
-      this.serialTails.set(key, active);
-      void active.finally(() => {
-        if (this.serialTails.get(key) === active) this.serialTails.delete(key);
-      });
-    }
+    const active = run();
     this.active.add(active);
     void active.finally(() => this.active.delete(active));
     return active;
