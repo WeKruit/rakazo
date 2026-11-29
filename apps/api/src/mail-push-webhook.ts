@@ -2,12 +2,13 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { McpOAuthBroker, RemoteConnectorDependencies } from "@rakazo/adapters";
 import {
   createSafeRemoteFetch,
-  ensureInstantlyReplyWebhook,
   GMAIL_PUSH_PATH,
   INSTANTLY_PUSH_PATH,
   isInstantlyPush,
   receiveGmailPush,
   receiveInstantlyPush,
+  recentInstantlyCampaigns,
+  syncInstantlyReplyWebhooks,
   watchGmailMailboxes,
 } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
@@ -50,8 +51,8 @@ async function jsonBody(c: Context): Promise<unknown | Response> {
 
 /**
  * Mail services' reply notices. Each one starts the reply check-in of the conversations it names,
- * and the services are kept pointed at this deployment: Instantly's reply webhook, and a Gmail
- * watch on each connected recruiter mailbox when the deployment has a Pub/Sub topic.
+ * and the services are kept pointed at this deployment: one Instantly reply webhook per campaign of
+ * its own, and a Gmail watch on each connected recruiter mailbox when it has a Pub/Sub topic.
  */
 export function mountMailPush(app: Hono, deps: Deps): void {
   const gmailVerifier = new OAuth2Client();
@@ -110,13 +111,15 @@ export function mountMailPush(app: Hono, deps: Deps): void {
     const apiKey = instantlyKey();
     if (!apiKey) return;
     try {
-      const outcome = await ensureInstantlyReplyWebhook({
+      const outcome = await syncInstantlyReplyWebhooks({
         fetch: (url, init) => fetch(url, init),
         apiKey,
         apiUrl: deps.apiUrl,
-        signal: AbortSignal.any([deps.signal, AbortSignal.timeout(30_000)]),
+        campaignIds: await recentInstantlyCampaigns(deps.prisma, new Date()),
+        signal: AbortSignal.any([deps.signal, AbortSignal.timeout(60_000)]),
       });
-      if (outcome !== "present") getLogger().info("mail_push.instantly.webhook", { outcome });
+      if (!("added" in outcome) || outcome.added || outcome.removed)
+        getLogger().info("mail_push.instantly.webhooks", outcome);
     } catch (error) {
       getLogger().warn("mail_push.instantly.webhook_failed", { reason: String(error) });
     }

@@ -4,7 +4,7 @@ import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { sweepRecruitingCheckins } from "./recruiting-checkin.js";
+import { CHECKIN_ACTIVE_WITHIN_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 
 /**
  * Reply push: the mail service says a candidate answered, and that conversation's reply check-in
@@ -73,18 +73,42 @@ export async function receiveInstantlyPush(
   return threads.length;
 }
 
+/** Campaigns this deployment set up that a reply check-in still reads (as the sweep counts them). */
+export async function recentInstantlyCampaigns(prisma: PrismaClient, now: Date): Promise<string[]> {
+  const effects = await prisma.externalEffect.findMany({
+    where: {
+      kind: "instantly_role_campaign",
+      status: "completed",
+      updatedAt: { gte: new Date(now.getTime() - CHECKIN_ACTIVE_WITHIN_MS) },
+    },
+    select: { result: true },
+  });
+  return [
+    ...new Set(
+      effects.flatMap((effect) => {
+        const id = (effect.result as { campaignId?: unknown } | null)?.campaignId;
+        return typeof id === "string" ? [id] : [];
+      }),
+    ),
+  ];
+}
+
 /**
- * Makes sure the deployment's Instantly workspace sends reply notices to this deployment, adding
- * the webhook once. Other webhooks in the workspace are left as they are.
+ * Keeps one reply webhook per campaign of this deployment, pointed at this deployment, and removes
+ * its webhooks for campaigns no longer read. The workspace can be shared with another deployment,
+ * so a webhook is always scoped to a campaign: replies to other deployments' campaigns never reach
+ * this one. Webhooks pointed elsewhere are left as they are.
  */
-export async function ensureInstantlyReplyWebhook(input: {
+export async function syncInstantlyReplyWebhooks(input: {
   fetch: (url: URL, init: RequestInit) => Promise<Response>;
   apiKey: string;
   apiUrl: string;
+  campaignIds: readonly string[];
   signal?: AbortSignal;
-}): Promise<"present" | "created" | { refused: number }> {
+}): Promise<{ added: number; removed: number } | { refused: number }> {
   const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
   const headers = { authorization: `Bearer ${input.apiKey}`, "content-type": "application/json" };
+  const ours: { id: string; campaign: unknown; event_type: unknown }[] = [];
   let after: string | undefined;
   do {
     const url = new URL(INSTANTLY_WEBHOOKS);
@@ -93,32 +117,58 @@ export async function ensureInstantlyReplyWebhook(input: {
     const listed = await input.fetch(url, { method: "GET", headers, signal: input.signal });
     if (!listed.ok) return { refused: listed.status };
     const page = (await listed.json()) as {
-      items?: { target_hook_url?: unknown; event_type?: unknown; campaign?: unknown }[];
+      items?: {
+        id?: unknown;
+        target_hook_url?: unknown;
+        event_type?: unknown;
+        campaign?: unknown;
+      }[];
       next_starting_after?: unknown;
     };
-    if (
-      page.items?.some(
-        (hook) =>
-          hook.target_hook_url === target &&
-          (hook.event_type === REPLY_EVENT || hook.event_type === "all_events") &&
-          !hook.campaign,
-      )
-    )
-      return "present";
+    for (const hook of page.items ?? [])
+      if (hook.target_hook_url === target && typeof hook.id === "string")
+        ours.push({ id: hook.id, campaign: hook.campaign, event_type: hook.event_type });
     after = typeof page.next_starting_after === "string" ? page.next_starting_after : undefined;
   } while (after);
-  const created = await input.fetch(new URL(INSTANTLY_WEBHOOKS), {
-    method: "POST",
-    headers,
-    signal: input.signal,
-    body: JSON.stringify({
-      name: "Rakazo candidate replies",
-      target_hook_url: target,
-      event_type: REPLY_EVENT,
-      headers: { authorization: `Bearer ${instantlyPushToken(input.apiKey)}` },
-    }),
-  });
-  return created.ok ? "created" : { refused: created.status };
+  const wanted = new Set(input.campaignIds);
+  const kept = new Set<string>();
+  let removed = 0;
+  for (const hook of ours) {
+    const keep =
+      typeof hook.campaign === "string" &&
+      wanted.has(hook.campaign) &&
+      hook.event_type === REPLY_EVENT &&
+      !kept.has(hook.campaign);
+    if (keep) {
+      kept.add(hook.campaign as string);
+      continue;
+    }
+    const gone = await input.fetch(new URL(`${INSTANTLY_WEBHOOKS}/${hook.id}`), {
+      method: "DELETE",
+      headers: { authorization: headers.authorization },
+      signal: input.signal,
+    });
+    if (gone.ok) removed++;
+  }
+  let added = 0;
+  for (const campaign of wanted) {
+    if (kept.has(campaign)) continue;
+    const created = await input.fetch(new URL(INSTANTLY_WEBHOOKS), {
+      method: "POST",
+      headers,
+      signal: input.signal,
+      body: JSON.stringify({
+        name: "Rakazo candidate replies",
+        target_hook_url: target,
+        event_type: REPLY_EVENT,
+        campaign,
+        headers: { authorization: `Bearer ${instantlyPushToken(input.apiKey)}` },
+      }),
+    });
+    if (!created.ok) return { refused: created.status };
+    added++;
+  }
+  return { added, removed };
 }
 
 export const GMAIL_PUSH_PATH = "/api/v1/mail-push/gmail";

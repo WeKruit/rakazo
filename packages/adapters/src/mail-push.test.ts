@@ -2,12 +2,12 @@ import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InstantlyEmulator } from "./instantly-emulator.js";
 import {
-  ensureInstantlyReplyWebhook,
   INSTANTLY_PUSH_PATH,
   instantlyPushToken,
   isInstantlyPush,
   receiveGmailPush,
   receiveInstantlyPush,
+  syncInstantlyReplyWebhooks,
   watchGmailMailboxes,
 } from "./mail-push.js";
 
@@ -16,38 +16,45 @@ const API_URL = "https://deploy.example.test";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Instantly reply push", () => {
-  it("adds the reply webhook once, and the service then delivers each reply to it", async () => {
+  it("keeps one webhook per own campaign, and only that campaign's replies are delivered", async () => {
     const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => new Date(), true);
     const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
-    expect(await ensureInstantlyReplyWebhook({ fetch, apiKey: "key-1", apiUrl: API_URL })).toBe(
-      "created",
-    );
-    expect(await ensureInstantlyReplyWebhook({ fetch, apiKey: "key-1", apiUrl: API_URL })).toBe(
-      "present",
-    );
-
-    const delivered: { url: string; init: RequestInit }[] = [];
-    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      delivered.push({ url, init });
-      return new Response(null, { status: 200 });
-    });
-    const json = (path: string, body: unknown) =>
+    const json = (path: string, body: unknown, method = "POST") =>
       mail
         .fetch(new URL(`https://api.instantly.ai/api/v2${path}`), {
-          method: "POST",
+          method,
           body: JSON.stringify(body),
         })
         .then((response) => response.json() as Promise<Record<string, unknown>>);
-    const campaign = await json("/campaigns", {
-      name: "Role",
-      email_list: ["me@mail.test"],
-      sequences: [{ steps: [{ variants: [{ subject: "Data role", body: "Hi" }] }] }],
+    const campaign = async (lead: string) => {
+      const made = await json("/campaigns", {
+        name: lead,
+        email_list: ["me@mail.test"],
+        sequences: [{ steps: [{ variants: [{ subject: "Data role", body: "Hi" }] }] }],
+      });
+      await json("/leads/add", { campaign_id: made.id, leads: [{ email: lead }] });
+      await json(`/campaigns/${made.id}/activate`, {});
+      return String(made.id);
+    };
+    const ours = await campaign("ada@x.test");
+    const theirs = await campaign("bo@x.test");
+    // Another deployment's webhook in the shared workspace stays.
+    await json("/webhooks", {
+      target_hook_url: "https://other.test/hook",
+      event_type: "reply_received",
     });
-    await json("/leads/add", { campaign_id: campaign.id, leads: [{ email: "ada@x.test" }] });
-    await json(`/campaigns/${campaign.id}/activate`, {});
-    const [sent] = mail.outbox();
-    mail.receive({ replyTo: String(sent!.id), text: "Interested" });
+    const sync = (campaignIds: string[]) =>
+      syncInstantlyReplyWebhooks({ fetch, apiKey: "key-1", apiUrl: API_URL, campaignIds });
+    expect(await sync([ours])).toEqual({ added: 1, removed: 0 });
+    expect(await sync([ours])).toEqual({ added: 0, removed: 0 });
 
+    const delivered: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.startsWith(API_URL)) delivered.push({ url, init });
+      return new Response(null, { status: 200 });
+    });
+    for (const sent of mail.outbox())
+      mail.receive({ replyTo: String(sent.id), text: "Interested" });
     expect(delivered).toHaveLength(1);
     expect(delivered[0]!.url).toBe(`${API_URL}${INSTANTLY_PUSH_PATH}`);
     const headers = delivered[0]!.init.headers as Record<string, string>;
@@ -55,16 +62,22 @@ describe("Instantly reply push", () => {
     expect(isInstantlyPush(headers.authorization, "another-key")).toBe(false);
     expect(JSON.parse(String(delivered[0]!.init.body))).toMatchObject({
       event_type: "reply_received",
-      campaign_id: campaign.id,
+      campaign_id: ours,
       lead_email: "ada@x.test",
     });
+    expect(theirs).not.toBe(ours);
+
+    // A campaign no longer read loses its webhook; the other deployment's is untouched.
+    expect(await sync([])).toEqual({ added: 0, removed: 1 });
+    const left = await json("/webhooks", undefined, "GET");
+    expect(left.items).toMatchObject([{ target_hook_url: "https://other.test/hook" }]);
   });
 
   it("says when the service refuses webhooks instead of reporting them set up", async () => {
     const fetch = async () => new Response("{}", { status: 402 });
-    expect(await ensureInstantlyReplyWebhook({ fetch, apiKey: "k", apiUrl: API_URL })).toEqual({
-      refused: 402,
-    });
+    expect(
+      await syncInstantlyReplyWebhooks({ fetch, apiKey: "k", apiUrl: API_URL, campaignIds: ["c"] }),
+    ).toEqual({ refused: 402 });
   });
 
   it("refuses a delivery without this deployment's bearer", () => {
