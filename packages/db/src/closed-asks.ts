@@ -1,12 +1,7 @@
 import type { AskAnswer, MessageBlock } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import type { ClosedAskAnswer } from "@rakazo/core";
-import {
-  ACTIVE_RUN_STATUSES,
-  closedAskAnswer,
-  connectCardOpen,
-  isOpenAskBlock,
-} from "@rakazo/core";
+import { closedAskAnswer, connectCardOpen, isOpenAskBlock } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { syncMirroredAsksInTransaction } from "./mirrored-asks.js";
@@ -92,40 +87,24 @@ export interface ClosedAskInput {
 export type ClosedAskTarget = ClosedAskAnswer & { botId: string };
 
 /**
- * The answer a person gave on a card whose run already ended (an expired or stopped wait).
- * Null while the run can still take the answer itself, or when the card is not one an
- * ordinary message can answer.
+ * The words of a press the card's paused call could not take, and the agent they go to. Null
+ * only for a card that never takes chat text (a secret).
  */
 export async function findClosedAskAnswer(
-  prisma: Pick<PrismaClient, "run" | "message">,
+  prisma: Pick<PrismaClient, "message">,
   input: ClosedAskInput,
 ): Promise<ClosedAskTarget | null> {
-  const run = await prisma.run.findFirst({
-    where: { id: input.runId, spaceId: input.spaceId, threadId: input.threadId },
-    select: { botId: true, status: true },
-  });
-  if (!run || (ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)) return null;
   const card = await prisma.message.findFirst({
-    where: {
-      id: input.messageId,
-      threadId: input.threadId,
-      runId: input.runId,
-      botId: run.botId,
-      role: "bot",
-    },
-    select: { blocks: true },
+    where: { id: input.messageId, threadId: input.threadId, role: "bot" },
+    select: { botId: true, blocks: true },
   });
   const parsed = MessageBlockSchema.array().safeParse(card?.blocks);
-  const ask = parsed.success ? closedCardAsk(parsed.data) : null;
-  if (!ask) return null;
+  const ask = parsed.success
+    ? (closedCardAsk(parsed.data) ?? parsed.data.find((block) => block.kind === "ask"))
+    : undefined;
+  if (!card?.botId || ask?.kind !== "ask") return null;
   const answer = closedAskAnswer(ask, input.answer);
-  if (!answer) return null;
-  // A newer card from the same agent is the one waiting; an old answer must not fill it in.
-  const waiting = await prisma.run.findFirst({
-    where: { threadId: input.threadId, botId: run.botId, status: "waiting_input" },
-    select: { id: true },
-  });
-  return waiting ? null : { ...answer, botId: run.botId };
+  return answer ? { ...answer, botId: card.botId } : null;
 }
 
 /** Record the answer on the closed card, as a live answer records it. Returns the event seq. */

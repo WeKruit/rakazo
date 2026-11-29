@@ -64,26 +64,30 @@ export function closedAskClientNonce(messageId: string): string {
 }
 
 /**
- * A press on a card whose run already ended becomes an ordinary message, so the work starts
- * the way any message starts it. Approvals and secrets stay on their own gates: a stale consent
- * is never replayed, and a secret is never message text. A connect card only reports success.
+ * A press the card's paused call can no longer take (its run ended or moved on, or it was
+ * already answered) becomes an ordinary message: the press is information for the agent,
+ * never refused. A stale consent is never replayed: a pressed approval reaches the agent as its
+ * button's words, and a real send still needs its own card. A secret is never message text.
  */
 export function closedAskAnswer(block: AskBlock, answer: AskAnswer): ClosedAskAnswer | null {
-  // The sign-in itself happened in the person's browser; only its success becomes a message.
-  if (block.connection)
-    return answer === "connected" && connectCardOpen(block)
+  if (block.input === "secret" || block.credential) return null;
+  // The sign-in itself happened in the person's browser; its success is what is reported.
+  if (block.connection && answer === "connected")
+    return connectCardOpen(block)
       ? { text: `Connected ${block.connection.name}.`, recorded: "connected" }
       : null;
-  if (block.status === "answered") return null;
-  if (block.approvalEffectId || block.input === "secret" || block.credential) return null;
-  if (block.requestedSchema) {
+  if (block.connection)
+    return { text: `Not connected ${block.connection.name}.`, recorded: "not_connected" };
+  // A reply draft's Send carries the draft; pressed late, it is the button's words.
+  if (block.mailReply && typeof answer === "object" && answer && "action" in answer)
+    answer = answer.action === "send" ? "allow" : "deny";
+  if (block.requestedSchema && typeof answer !== "string") {
     let formResponse: AskFormResponse;
     try {
       formResponse = parseAskFormResponse(block.requestedSchema, answer);
     } catch {
       return null;
     }
-    if (formResponse.action !== "accept") return null;
     const text = askFormAnswerText(block.requestedSchema, formResponse);
     return { text, recorded: text, formResponse };
   }
