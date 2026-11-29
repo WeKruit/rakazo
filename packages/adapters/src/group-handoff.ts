@@ -1,7 +1,5 @@
-import { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import {
-  botMessageHopExhausted,
-  nextBotMessageHop,
   recruitingBotKey,
   renderGroupMembersContext,
   waitingApprovalCards,
@@ -19,7 +17,12 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { CHILD_JOB_REQUEST_NONCE } from "./child-jobs.js";
+import {
+  CHILD_JOB_REQUEST_NONCE,
+  jobOfMessage,
+  prepareChildJob,
+  recordChildJob,
+} from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
 
 export const NO_ROLE_HANDOFF =
@@ -27,8 +30,8 @@ export const NO_ROLE_HANDOFF =
 
 /**
  * Gives a child job to a teammate in this same conversation (delegate_work in a group): a visible
- * hand-off, and the teammate's session gets the work. Its result comes back once through
- * child-jobs.ts, when nothing more runs here.
+ * hand-off, and the teammate's session gets the work. The job's end and output come back once
+ * through child-jobs.ts.
  */
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
@@ -47,7 +50,10 @@ export async function handoffToGroupBot(
     /** One delivery per request and teammate, whichever turn gives it. */
     deliveryKey: string;
   },
-): Promise<{ error: string } | { ok: true; botId: string; given: string; alreadyGiven?: true }> {
+): Promise<
+  | { error: string }
+  | { ok: true; botId: string; given: string; jobId?: string; steered?: true; alreadyGiven?: true }
+> {
   const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
       try {
@@ -77,7 +83,7 @@ export async function handoffToGroupBot(
             userId: run.userId,
             status: "running",
           },
-          select: { id: true, sourceMessage: { select: { blocks: true } } },
+          select: { id: true },
         }),
       ]);
       if (!group || !activeSource) return { error: "source run is no longer active" } as const;
@@ -106,6 +112,7 @@ export async function handoffToGroupBot(
           botId: targetId,
           name: target.bot.name,
           replayed: true as const,
+          jobId: (await jobOfMessage(tx, existing.id))?.id,
         };
       const targetKey = recruitingBotKey(target.bot);
       // A search stage saves people into the conversation's role; without one the sourcing
@@ -119,31 +126,10 @@ export async function handoffToGroupBot(
         if (!thread?.activeRecruitingRoleId) return { error: NO_ROLE_HANDOFF } as const;
       }
 
-      let sourceBlocks: MessageBlock[] = [];
-      if (activeSource.sourceMessage) {
-        const parsedSource = MessageBlock.array().safeParse(activeSource.sourceMessage.blocks);
-        if (!parsedSource.success) {
-          return { error: "cannot verify the group handoff chain" } as const;
-        }
-        sourceBlocks = parsedSource.data;
-      }
-      const sourceHandoff = sourceBlocks.find(
-        (block): block is Extract<MessageBlock, { kind: "handoff" }> => block.kind === "handoff",
-      );
-      // A returned stage may go back to its owner as a correction; anything else is a bounce.
-      if (sourceHandoff?.fromBotId === targetId && !sourceHandoff.report) {
-        return {
-          error:
-            "Not handed off: this stage came from that teammate, and a stage is not handed back to its sender.",
-        } as const;
-      }
-      const hop = nextBotMessageHop(sourceHandoff?.hop);
-      if (botMessageHopExhausted(hop)) {
-        return {
-          error:
-            "group handoff limit reached for this chain; finish the current stage in the shared thread instead",
-        } as const;
-      }
+      const parent = { threadId: run.threadId, botId: run.botId };
+      const child = { threadId: run.threadId, botId: targetId };
+      const prepared = await prepareChildJob(tx, { parent, child, childName: target.bot.name });
+      if ("error" in prepared) return { error: prepared.error } as const;
 
       // The sender's words about a card are not its state: the next bot reads the cards' own record.
       const approvalNote = waitingApprovalNote(
@@ -155,7 +141,6 @@ export async function handoffToGroupBot(
         fromBotId: run.botId,
         toBotId: targetId,
         text,
-        hop,
         // Every child job returns to the agent that gave it.
         reportBack: true,
       };
@@ -166,6 +151,13 @@ export async function handoffToGroupBot(
         botId: run.botId,
         runId: run.id,
         clientNonce: deliveryKey,
+      });
+      const jobId = await recordChildJob(tx, prepared, {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        parent,
+        child,
+        message,
       });
       const submitted = await submitConversationInput(
         tx,
@@ -197,6 +189,8 @@ export async function handoffToGroupBot(
         name: target.bot.name,
         sessionId: submitted.sessionId,
         eventSeq: event.seq,
+        jobId,
+        steered: "steer" in prepared,
       };
     }),
   );
@@ -211,6 +205,8 @@ export async function handoffToGroupBot(
     ok: true as const,
     botId: committed.botId,
     given: committed.name,
+    ...(committed.jobId ? { jobId: committed.jobId } : {}),
+    ...(!committed.replayed && committed.steered ? { steered: true as const } : {}),
     ...(committed.replayed ? { alreadyGiven: true as const } : {}),
   };
 }

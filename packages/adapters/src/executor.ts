@@ -284,7 +284,7 @@ import {
 import { createAutoReviewProvider } from "./auto-review-factory.js";
 import { waitForBackgroundWork } from "./background-wait.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "./bot-avatar.js";
-import { loadBotMessageContext, teamProgress } from "./bot-messages.js";
+import { loadBotMessageContext } from "./bot-messages.js";
 import {
   allowPrivateHttpSecretOrigins,
   botSecretToolView,
@@ -2721,18 +2721,25 @@ export function createRunExecutor(deps: ExecutorDeps) {
         let globalListSort: string | undefined;
         // People this turn already listed in Kruit's chat: a later page never lists them again.
         const globalListed = new Set<string>();
-        /** The role team's live progress on this conversation's request, for a named role. */
-        const globalTeamProgress = async (roleId: string) => {
+        /** The open job this conversation gave a named role, as facts (Workloop job_list). */
+        const globalOpenJob = async (roleId: string) => {
           const role = await deps.prisma.recruitingRole.findFirst({
             where: { id: roleId, spaceId: run.spaceId, userId: run.userId },
             select: { sourceThreadId: true },
           });
-          return role
-            ? teamProgress(deps.prisma, {
-                threadId: role.sourceThreadId,
-                returnThreadId: thread.id,
-                roleId,
+          const job = role
+            ? await deps.prisma.childJob.findFirst({
+                where: {
+                  parentThreadId: thread.id,
+                  childThreadId: role.sourceThreadId,
+                  endedAt: null,
+                },
+                orderBy: { createdAt: "desc" },
+                select: { id: true, status: true, createdAt: true },
               })
+            : null;
+          return job
+            ? { id: job.id, status: job.status, startedAt: job.createdAt.toISOString() }
             : null;
         };
         // A plain list of one role's people in Kruit's conversation. A name or
@@ -2765,12 +2772,13 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // Results, then the round came with different people. While the team works, Kruit
           // gets no rows to list, only the team's progress; asked to see people meanwhile, it
           // once declined with no time at all, so it says when the round comes.
-          const working = await globalTeamProgress(args.roleId);
-          if (working)
+          const openJob = await globalOpenJob(args.roleId);
+          if (openJob)
             return {
               items: [],
               total: page?.total,
-              teamWorking: `${working.note} The next round is shown here once, already checked, when it comes.`,
+              openJob,
+              note: `The role's rows are listed here after job ${openJob.id} ends.`,
             };
           // The agent says when a page is for the recruiter: asked whether the people they turned
           // down are marked, a keyword match posted a page that leaves out every round's people.
@@ -7312,7 +7320,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 args.operation === "round" &&
                 typeof args.roleId === "string" &&
                 thread.groupId?.startsWith("recruiting-global-")
-                  ? await globalTeamProgress(args.roleId)
+                  ? await globalOpenJob(args.roleId)
                   : null;
               // A list page carries the role's checked counts: asked how many fit, Kruit paged
               // 112 rows and could not say (big-ask play, 11-25).
@@ -7333,7 +7341,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 redactConnectorPayload(
                   shown ??
                     (progress
-                      ? { ...(result as object), teamWorking: progress.note }
+                      ? { ...(result as object), openJob: progress }
                       : { ...(result as object), ...counts, ...roleCards }),
                   runSecrets,
                 ),

@@ -71,7 +71,7 @@ export type ConversationWork = {
   running: ConversationWorkItem[];
   /** Live turns in this conversation, waiting ones included, newest first. */
   turns: ConversationTurn[];
-  /** Runs and provider jobs in conversations this one handed work to, waiting runs included. */
+  /** Runs and provider jobs of the open jobs this one gave elsewhere, waiting runs included. */
   elsewhere: Array<ConversationWorkItem & { status: string }>;
   /** The Background tasks panel: what can be watched and cancelled from this conversation. */
   background: ThreadBackgroundTask[];
@@ -149,8 +149,8 @@ export async function conversationWorkFor(
       WHERE e."spaceId" = o."spaceId" AND e.kind = 'work_estimate' AND e.status = 'running'
         AND starts_with(e."idempotencyKey", 'work_estimate:agent_run_')
     `,
-    // Live work is a handful of rows account-wide, so this starts from it and keeps the
-    // conversations that sent a request into its conversation.
+    // Live work is a handful of rows account-wide, so this starts from it and keeps the turns
+    // that belong to an open job a conversation gave (child_jobs).
     db.$queryRaw<
       {
         forThreadId: string;
@@ -164,14 +164,15 @@ export async function conversationWorkFor(
       WITH owned AS (
         SELECT id, "spaceId", "userId" FROM threads WHERE id = ANY(${ids}::text[])
       ), live AS (
-        SELECT r.id, 'run' AS kind, r."threadId", r."botId", r.status, r."spaceId", r."userId"
+        SELECT r.id, 'run' AS kind, r."threadId", r."botId", r.status, r."spaceId", r."userId",
+          r."sourceMessageId"
         FROM runs r
         WHERE (r.status IN (${Prisma.join([...BUSY_RUN_STATUSES])})
             AND r.trigger NOT IN (${Prisma.join([...BACKGROUND_RUN_TRIGGERS])}))
           OR r.status IN (${Prisma.join([...WAITING_RUN_STATUSES])})
         UNION ALL
         SELECT e.id, 'agent_run' AS kind, r."threadId", r."botId", 'running' AS status,
-          r."spaceId", r."userId"
+          r."spaceId", r."userId", r."sourceMessageId"
         FROM external_effects e
         JOIN runs r ON r.id = e."runId"
         WHERE e.kind = 'work_estimate' AND e.status = 'running' AND e."spaceId" = r."spaceId"
@@ -181,10 +182,9 @@ export async function conversationWorkFor(
       FROM live l
       JOIN owned o ON l."spaceId" = o."spaceId" AND l."userId" = o."userId" AND l."threadId" <> o.id
       WHERE EXISTS (
-        SELECT 1 FROM messages m
-        WHERE m."threadId" = l."threadId" AND m.role = 'user'
-          AND m.blocks @> jsonb_build_array(
-            jsonb_build_object('kind', 'bot_message_received', 'returnThreadId', o.id))
+        SELECT 1 FROM child_jobs j
+        WHERE j."parentThreadId" = o.id AND j."childThreadId" = l."threadId"
+          AND j."endedAt" IS NULL AND l."sourceMessageId" = ANY(j."messageIds")
       )
       ORDER BY l.kind, l.id
     `,

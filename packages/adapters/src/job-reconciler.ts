@@ -13,7 +13,7 @@ import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { PoolClient } from "pg";
-import { returnChildJob } from "./child-jobs.js";
+import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
@@ -29,9 +29,8 @@ const ROUTINE_LOOKAHEAD_MS = 60_000;
 const CONTROL_LOOKAHEAD_MS = 60_000;
 /** Searches still running at the provider get their follow-up re-armed this often. */
 const SEARCH_WAIT_REARM_MS = 2 * 60_000;
-/** A child job's run end is first left to its own hook; the sweep picks up one it missed. */
+/** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
 const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
-const CHILD_JOB_SWEEP_WINDOW_MS = 24 * 60 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
 // with an application using the one-key advisory-lock API.
 const RECONCILIATION_LOCK_NAMESPACE = 1_380_019_075;
@@ -339,30 +338,28 @@ export function createJobReconciler(
 
       const events = deps.events;
       if (events) {
-        // A child job's end is returned by the hook after its run (child-jobs.ts); a run whose
+        // A child job's end is returned by the hook after its run (child-jobs.ts); a job whose
         // hook never ran (its worker died) is handed to the same return path here, once.
-        const ended = await deps.prisma.run.findMany({
+        const open = await deps.prisma.childJob.findMany({
           where: {
-            trigger: "bot_message",
-            botOutcomeReturnedAt: null,
-            status: { in: ["completed", "failed", "cancelled"] },
-            createdAt: { gte: new Date(now.getTime() - CHILD_JOB_SWEEP_WINDOW_MS) },
-            updatedAt: { lte: new Date(now.getTime() - CHILD_JOB_HOOK_GRACE_MS) },
+            endedAt: null,
+            createdAt: {
+              gte: new Date(now.getTime() - CHILD_JOB_WINDOW_MS),
+              lte: new Date(now.getTime() - CHILD_JOB_HOOK_GRACE_MS),
+            },
           },
-          orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+          distinct: ["childThreadId"],
+          orderBy: [{ childThreadId: "asc" }],
           take: batchSize,
-          select: { id: true },
+          select: { childThreadId: true },
         });
         await Promise.all(
-          ended.map(async (run) => {
-            await returnChildJob({ prisma: deps.prisma, jobs: deps.jobs, events }, run.id).catch(
-              (error) => getLogger().error("child job return reconciliation", error),
-            );
-            await deps.prisma.run.updateMany({
-              where: { id: run.id, botOutcomeReturnedAt: null },
-              data: { botOutcomeReturnedAt: now },
-            });
-          }),
+          open.map((job) =>
+            returnChildJobs(
+              { prisma: deps.prisma, jobs: deps.jobs, events },
+              job.childThreadId,
+            ).catch((error) => getLogger().error("child job return reconciliation", error)),
+          ),
         );
       }
 

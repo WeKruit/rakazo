@@ -19,9 +19,7 @@ function harness(
   const runCreate = vi.fn(async () => ({ id: "run-b" }));
   const messageCreate = vi.fn(async () => ({ id: "message-1" }));
   const tx = {
-    $queryRaw: vi.fn(async () => [
-      { id: "group-1", seq: 1, threadId: "thread-1", botId: "bot-2" },
-    ]),
+    $queryRaw: vi.fn(async () => [{ id: "group-1", seq: 1, threadId: "thread-1", botId: "bot-2" }]),
     conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
     chatGroup: {
       findFirst: vi.fn(async () => ({
@@ -59,6 +57,12 @@ function harness(
       ),
     },
     task: { create: vi.fn(async () => ({ id: "task-b" })) },
+    // No open job here: each hand-off starts one (the job tree is tested on PostgreSQL).
+    childJob: {
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+    },
     event: {
       findFirst: vi.fn(async () => ({ seq: 1 })),
       create: vi.fn(async () => ({ seq: 1 })),
@@ -80,57 +84,6 @@ function harness(
     tx,
   };
 }
-
-describe("group handoff ownership", () => {
-  it("refuses to bounce a handed-off stage straight back to its sender", async () => {
-    const { deps, runCreate } = harness([
-      { kind: "handoff", fromBotId: "bot-b", toBotId: "bot-a", text: "Investigate", hop: 1 },
-    ]);
-
-    await expect(
-      handoffToGroupBot(deps as never, run, "group-1", {
-        agent: "bot-b",
-        message: "You investigate it",
-        deliveryKey: "call-1",
-      }),
-    ).resolves.toEqual({
-      error:
-        "Not handed off: this stage came from that teammate, and a stage is not handed back to its sender.",
-    });
-    expect(runCreate).not.toHaveBeenCalled();
-  });
-
-  it("caps longer multi-agent handoff chains", async () => {
-    const { deps, runCreate } = harness([
-      { kind: "handoff", fromBotId: "bot-b", toBotId: "bot-a", text: "Stage six", hop: 6 },
-    ]);
-
-    await expect(
-      handoffToGroupBot(deps as never, run, "group-1", {
-        agent: "bot-c",
-        message: "Stage seven",
-        deliveryKey: "call-1",
-      }),
-    ).resolves.toEqual({
-      error:
-        "group handoff limit reached for this chain; finish the current stage in the shared thread instead",
-    });
-    expect(runCreate).not.toHaveBeenCalled();
-  });
-
-  it("rejects malformed source ancestry instead of restarting its hop count", async () => {
-    const { deps, runCreate } = harness({ kind: "not-an-array" });
-
-    await expect(
-      handoffToGroupBot(deps as never, run, "group-1", {
-        agent: "bot-b",
-        message: "Continue",
-        deliveryKey: "call-1",
-      }),
-    ).resolves.toEqual({ error: "cannot verify the group handoff chain" });
-    expect(runCreate).not.toHaveBeenCalled();
-  });
-});
 
 describe("approval state on a handoff", () => {
   const bookingCard = {
@@ -256,7 +209,12 @@ describe("group handoff report back", () => {
       message: "Goal: find ten people. Done when: ten saved profiles.",
       deliveryKey: "call-1",
     });
-    expect(result).toEqual({ ok: true, botId: "bot-b", given: "BOT-B" });
+    expect(result).toEqual({
+      ok: true,
+      botId: "bot-b",
+      given: "BOT-B",
+      jobId: expect.any(String),
+    });
     expect(messageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
