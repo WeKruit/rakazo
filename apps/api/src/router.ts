@@ -323,6 +323,11 @@ import {
   resolveBusyBotName,
   toComputerStatus,
 } from "./computer-status.js";
+import {
+  assertRecruiterBotUpdate,
+  assertUserConnection,
+  requireDeploymentOwner,
+} from "./developer-access.js";
 import { searchIntegrationCatalog } from "./integration-catalog.js";
 import { paginateListOutput } from "./list-pagination.js";
 import {
@@ -1152,6 +1157,11 @@ export function createRouter(deps: RouterDeps) {
     });
   });
 
+  const ownerOnly = authed.use(({ context, next }) => {
+    requireDeploymentOwner(context.actor);
+    return next();
+  });
+
   const boardEnabled = os
     .use(async ({ next }) => {
       if (!deps.env?.ticketBoardEnabled) throw new ORPCError("NOT_FOUND");
@@ -1265,7 +1275,7 @@ export function createRouter(deps: RouterDeps) {
           void follow.return(undefined).catch(() => {});
         }
       }),
-      create: authed.spaces.create.handler(async ({ context, input }) => {
+      create: ownerOnly.spaces.create.handler(async ({ context, input }) => {
         let space: { id: string; name: string };
         try {
           space = await (
@@ -1294,7 +1304,7 @@ export function createRouter(deps: RouterDeps) {
           botSections: [],
         };
       }),
-      rename: authed.spaces.rename.handler(async ({ context, input }) => {
+      rename: ownerOnly.spaces.rename.handler(async ({ context, input }) => {
         try {
           return await renameSpaceForMember(deps.prisma, {
             currentSpaceId: context.actor.spaceId,
@@ -1318,7 +1328,7 @@ export function createRouter(deps: RouterDeps) {
           throw error;
         }
       }),
-      remove: authed.spaces.remove.handler(async ({ context, input }) => {
+      remove: ownerOnly.spaces.remove.handler(async ({ context, input }) => {
         let claimId: string | null = null;
         let claimActive = false;
         let claimHealthy = true;
@@ -2150,7 +2160,7 @@ export function createRouter(deps: RouterDeps) {
         if (!found) throw new IsolationError();
         return found;
       }),
-      create: authed.bots.create.handler(async ({ context, input }) => {
+      create: ownerOnly.bots.create.handler(async ({ context, input }) => {
         let bot: Bot;
         try {
           bot = await repos.createBot(context.actor, input);
@@ -2162,7 +2172,7 @@ export function createRouter(deps: RouterDeps) {
         });
         return bot;
       }),
-      duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
+      duplicate: ownerOnly.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
         const duplicate = await repos
           .createBot(context.actor, {
@@ -2207,6 +2217,7 @@ export function createRouter(deps: RouterDeps) {
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
+        assertRecruiterBotUpdate(context.actor, input);
         const existing = await repos.getBot(context.actor, input.botId);
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
@@ -2351,7 +2362,7 @@ export function createRouter(deps: RouterDeps) {
         if (!bot) throw new IsolationError();
         return bot;
       }),
-      setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
+      setComputer: ownerOnly.bots.setComputer.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
@@ -2433,7 +2444,7 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
-      archive: authed.bots.archive.handler(async ({ context, input }) => {
+      archive: ownerOnly.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await archiveBot(
           {
@@ -2449,7 +2460,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return { ok: true as const };
       }),
-      restore: authed.bots.restore.handler(async ({ context, input }) => {
+      restore: ownerOnly.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         if (!bot.archivedAt) return { ok: true as const };
         try {
@@ -2467,7 +2478,7 @@ export function createRouter(deps: RouterDeps) {
         }
         return { ok: true as const };
       }),
-      remove: authed.bots.remove.handler(async ({ context, input }) => {
+      remove: ownerOnly.bots.remove.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await destroyBot(
           {
@@ -3292,7 +3303,7 @@ export function createRouter(deps: RouterDeps) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
-      boot: authed.computer.boot.handler(async ({ context, input }) => {
+      boot: ownerOnly.computer.boot.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         if (bot.computer.state === "running" && bot.computer.providerRef) {
@@ -3341,7 +3352,7 @@ export function createRouter(deps: RouterDeps) {
         }
         return computerStatus(deps, context.actor, input.botId);
       }),
-      stop: authed.computer.stop.handler(async ({ context, input }) => {
+      stop: ownerOnly.computer.stop.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const controlLeaseId = bot.computer.controlLeaseId;
@@ -3396,7 +3407,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return computerStatus(deps, context.actor, input.botId);
       }),
-      recover: authed.computer.recover.handler(async ({ context, input }) => {
+      recover: ownerOnly.computer.recover.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         try {
@@ -3407,10 +3418,10 @@ export function createRouter(deps: RouterDeps) {
           throw error;
         }
       }),
-      reset: authed.computer.reset.handler(async ({ context, input }) =>
+      reset: ownerOnly.computer.reset.handler(async ({ context, input }) =>
         runComputerReplace(deps, context, input.botId, "reset", "reset"),
       ),
-      update: authed.computer.update.handler(async ({ context, input }) => {
+      update: ownerOnly.computer.update.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         if (!computerSupportsUpdate(bot.computer.kind))
@@ -3524,7 +3535,7 @@ export function createRouter(deps: RouterDeps) {
         });
         return { ok: true as const };
       }),
-      takeover: authed.computer.takeover.handler(async ({ context, input }) => {
+      takeover: ownerOnly.computer.takeover.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer?.providerRef || bot.computer.state !== "running") {
           throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
@@ -3683,7 +3694,7 @@ export function createRouter(deps: RouterDeps) {
         await releaseComputerControl(deps, context.actor, input.botId, input.reason);
         return { ok: true as const };
       }),
-      input: authed.computer.input.handler(async ({ context, input }) => {
+      input: ownerOnly.computer.input.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const computer = bot.computer;
         if (!computer || !hasActiveComputerControl(computer) || computer.controlBotId !== bot.id) {
@@ -3827,7 +3838,7 @@ export function createRouter(deps: RouterDeps) {
           });
         return { path: input.path, contentBase64: Buffer.from(bytes).toString("base64") };
       }),
-      uploadFile: authed.computer.uploadFile.handler(async ({ context, input }) => {
+      uploadFile: ownerOnly.computer.uploadFile.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
           bot = await repos.getBot(context.actor, input.botId);
@@ -3861,7 +3872,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return { ok: true as const };
       }),
-      commands: authed.computer.commands.handler(async ({ context, input }) => {
+      commands: ownerOnly.computer.commands.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const events = await deps.prisma.event.findMany({
           where: { spaceId: context.actor.spaceId, botId: bot.id, type: "computer.command" },
@@ -3878,7 +3889,7 @@ export function createRouter(deps: RouterDeps) {
           }),
         );
       }),
-      terminalUrl: authed.computer.terminalUrl.handler(async ({ context, input }) => {
+      terminalUrl: ownerOnly.computer.terminalUrl.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
           bot = await repos.getBot(context.actor, input.botId);
@@ -4990,7 +5001,7 @@ export function createRouter(deps: RouterDeps) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
+      catalogSearch: ownerOnly.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
           deps.env.integrationsCatalogUrl ??
           (input.usePublicCatalog ? "https://integrations.sh" : undefined);
@@ -5009,7 +5020,7 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
-      install: authed.capabilities.install.handler(async ({ context, input }) => {
+      install: ownerOnly.capabilities.install.handler(async ({ context, input }) => {
         let source = input.source.trim();
         let config = input.config;
         const credential = input.credential?.trim() || undefined;
@@ -5205,6 +5216,7 @@ export function createRouter(deps: RouterDeps) {
           );
         }),
         create: authed.mcp.servers.create.handler(async ({ context, input }) => {
+          assertUserConnection(context.actor, input);
           await assertMcpRemoteEndpoint(
             "endpoint" in input ? input.endpoint : null,
             context.actor,
@@ -5253,7 +5265,7 @@ export function createRouter(deps: RouterDeps) {
           });
           return mcpServerForActor(row, context.actor);
         }),
-        update: authed.mcp.servers.update.handler(async ({ context, input }) => {
+        update: ownerOnly.mcp.servers.update.handler(async ({ context, input }) => {
           for (let attempt = 0; attempt < 5; attempt++) {
             const { existing, existingSecret } = await deps.prisma.$transaction(async (tx) => {
               const existing = await tx.mcpServer.findFirst({
@@ -6866,14 +6878,14 @@ export function createRouter(deps: RouterDeps) {
       ),
     },
     agentSecrets: {
-      list: authed.agentSecrets.list.handler(async ({ context, input }) =>
+      list: ownerOnly.agentSecrets.list.handler(async ({ context, input }) =>
         listAgentSecrets(
           { prisma: deps.prisma, secrets: deps.secrets },
           context.actor,
           input?.offset ?? 0,
         ),
       ),
-      put: authed.agentSecrets.put.handler(async ({ context, input, signal }) =>
+      put: ownerOnly.agentSecrets.put.handler(async ({ context, input, signal }) =>
         putAgentSecret(
           { prisma: deps.prisma, secrets: deps.secrets },
           context.actor,
@@ -6881,12 +6893,12 @@ export function createRouter(deps: RouterDeps) {
           signal,
         ),
       ),
-      remove: authed.agentSecrets.remove.handler(async ({ context, input }) =>
+      remove: ownerOnly.agentSecrets.remove.handler(async ({ context, input }) =>
         deleteAgentSecret({ prisma: deps.prisma, secrets: deps.secrets }, context.actor, input.id),
       ),
     },
     botSecrets: {
-      list: authed.botSecrets.list.handler(async ({ context, input }) => {
+      list: ownerOnly.botSecrets.list.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const rows = await listBotSecretMetadata(
           deps.prisma,
@@ -6894,7 +6906,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return rows.map(botSecretMetadataDto);
       }),
-      put: authed.botSecrets.put.handler(async ({ context, input }) => {
+      put: ownerOnly.botSecrets.put.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const scope = botSecretScope(context.actor, bot.id);
         let row: Awaited<ReturnType<typeof getBotSecretMetadata>>;
@@ -6912,7 +6924,7 @@ export function createRouter(deps: RouterDeps) {
         if (!row) throw new ORPCError("CONFLICT", { message: "Credential was not saved" });
         return botSecretMetadataDto(row);
       }),
-      remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
+      remove: ownerOnly.botSecrets.remove.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         await forgetBotSecret(deps.prisma, botSecretScope(context.actor, bot.id), input.name);
         return { ok: true as const };
