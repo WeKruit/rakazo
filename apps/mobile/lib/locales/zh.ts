@@ -37,6 +37,7 @@ export const ZH_MESSAGES: Record<string, string> = {
   "Not provided": "未提供",
   "All roles": "所有职位",
   "Connect calendar": "连接日历",
+  "Open role chat": "打开职位聊天",
   "Could not load calendar records.": "无法加载日历记录。",
   "Could not read this campaign.": "无法读取此邮件序列。",
   Interview: "面试",
