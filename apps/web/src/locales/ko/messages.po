@@ -3866,6 +3866,10 @@ msgid "Name this routine"
 msgstr "이 루틴의 이름을 정하세요"
 
 #: src/components/AskCard.tsx
+msgid "Open role"
+msgstr "포지션 열기"
+
+#: src/components/AskCard.tsx
 msgid "Needs changes"
 msgstr ""
 

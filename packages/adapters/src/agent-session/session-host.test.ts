@@ -875,13 +875,13 @@ describe("session guardrails", () => {
     inputs.submit("message", "send again");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(3));
-    inputs.submit("cardAnswer", "deny", "person", { effectId: "effect-2", approved: false });
+    inputs.submit("cardAnswer", "Not now", "person", { effectId: "effect-2", approved: false });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(4));
     expect(ran).toEqual(["effect-1"]);
     expect(toolResults(seen[1]!)).toEqual([
       { id: "send-1", text: '{"sent":1}' },
-      { id: "send-2", text: '{"approved":false}' },
+      { id: "send-2", text: '{"approved":false,"answer":"Not now","ran":false}' },
     ]);
     expect(userTexts(seen[1]!)).toEqual(["send it", "send again"]);
   });
