@@ -30,6 +30,7 @@ import type {
 import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
+import { gmailBatchDefinition, isOwnGmailSend } from "./gmail-batch.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
 // Gmail, Google Calendar, Composio, Pipedream, Instantly) becomes one definition through this one
@@ -37,10 +38,9 @@ import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
 // `executionId` (the provider's idempotency key). The effect class is a structured fact from the
 // approval lists in core/action-approval.ts (P9); a write no list classifies is `send`.
 
-type Store = Pick<PrismaClient, "mcpServer" | "externalEffect">;
-
 export interface ConnectorCatalogDeps {
-  prisma: Store;
+  /** The privileged client: own-mailbox checks read the account's sends and outreach stops. */
+  prisma: PrismaClient;
   connector: ConnectorProvider;
   effects: Ledger;
   /** The adapter context of a call, built by the composition root from the call's scope. */
@@ -414,6 +414,15 @@ export function connectorDefinitions(
     const exposed = names[index]!;
     const endpoint = tool.route?.resourceId ? endpoints.get(tool.route.resourceId) : undefined;
     const effect = connectorToolEffect(tool, endpoint);
+    if (effect === "send" && isOwnGmailSend(tool, endpoint))
+      return gmailBatchDefinition(
+        deps,
+        tool,
+        exposed,
+        (call, args, effectId, key) =>
+          dispatchOnce(deps, tool, args, call, effectId, key, "intended"),
+        (call, args, effectId) => createConnectorSend(deps)(call, { tool, args }, effectId),
+      );
     if (effect === "send") return sendDefinition(deps, tool, exposed);
     if (effect === "internal") return internalDefinition(deps, tool, exposed);
     return readDefinition(deps, tool, exposed, endpoint);
