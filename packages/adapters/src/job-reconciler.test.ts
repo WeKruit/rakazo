@@ -1,7 +1,7 @@
 import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
 import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { returnChildJob } from "./child-jobs.js";
+import { returnChildJobs } from "./child-jobs.js";
 import {
   createJobReconciler,
   createPostgresReconciliationLeadership,
@@ -12,7 +12,10 @@ vi.mock("./recruiting-question-nudge.js", () => ({
   reconcileRecruitingQuestions: vi.fn(async () => undefined),
 }));
 
-vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));
+vi.mock("./child-jobs.js", () => ({
+  CHILD_JOB_WINDOW_MS: 24 * 60 * 60 * 1000,
+  returnChildJobs: vi.fn(async () => undefined),
+}));
 
 function publisher() {
   const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
@@ -336,12 +339,11 @@ describe("createJobReconciler", () => {
     expect(leadership.release).toHaveBeenCalledOnce();
   });
 
-  it("hands a child job whose hook never ran to the one return path, once", async () => {
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) =>
-      args.where?.trigger === "bot_message" ? [{ id: "run-ended" }] : [],
-    );
+  it("hands an open child job whose hook never ran to the one return path", async () => {
+    const childJobs = vi.fn(async () => [{ childThreadId: "thread-role" }]);
     const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
+      run: { findMany: vi.fn(async () => []) },
+      childJob: { findMany: childJobs },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       messagingOutbound: { findFirst: vi.fn(async () => null) },
@@ -351,20 +353,13 @@ describe("createJobReconciler", () => {
 
     await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
 
-    expect(runFindMany).toHaveBeenCalledWith(
+    expect(childJobs).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          trigger: "bot_message",
-          botOutcomeReturnedAt: null,
-          status: { in: ["completed", "failed", "cancelled"] },
-        }),
+        where: expect.objectContaining({ endedAt: null }),
+        distinct: ["childThreadId"],
       }),
     );
-    expect(returnChildJob).toHaveBeenCalledWith({ prisma, jobs, events }, "run-ended");
-    expect(prisma.run.updateMany).toHaveBeenCalledWith({
-      where: { id: "run-ended", botOutcomeReturnedAt: null },
-      data: { botOutcomeReturnedAt: expect.any(Date) },
-    });
+    expect(returnChildJobs).toHaveBeenCalledWith({ prisma, jobs, events }, "thread-role");
   });
 });
 

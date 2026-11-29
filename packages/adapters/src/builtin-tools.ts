@@ -807,7 +807,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "wait_for_work",
     description:
-      'Wait, without spending tokens, for what is running for this conversation: teammates\' turns, handed-off work, work in conversations it sent a request to, cloud agents and automations. A people-search agent run is not waited on here: collect it with agent_run and its runId. mode "all" (default) returns when all of it is done, "any" when the first finishes. Returns done and still running, with ids, kinds and seconds waited. Use it instead of checking again and again. On a long job, wait up to 30 minutes, tell the user the progress, and wait again. A new message from the user ends the wait early so you can answer it.',
+      'Wait, without spending tokens, for what is running for this conversation: teammates\' turns, the jobs it gave with delegate_work (by jobId), cloud agents and automations. A people-search agent run is not waited on here: collect it with agent_run and its runId. mode "all" (default) returns when all of it is done, "any" when the first finishes. Returns done and still running, with ids, kinds and seconds waited. Use it instead of checking again and again. On a long job, wait up to 30 minutes, tell the user the progress, and wait again. A new message from the user ends the wait early so you can answer it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -821,7 +821,8 @@ export const builtinAgentTools: ConnectorTool[] = [
         ids: {
           type: "array",
           items: { type: "string" },
-          description: "Wait only for these ids from an earlier result; default all.",
+          description:
+            "Wait only for these ids from an earlier result (job ids from delegate_work too); default all.",
         },
       },
     },
@@ -1225,7 +1226,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it on the card the call shows, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown where the recruiter is. The turn ends with the call.",
+      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it on the card the call shows, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The result names the job (jobId, status). When the job ends, how it ended and the agent's last reply in it come back here once; a card it waits on stays in its conversation. Giving the same agent more while its job from you is open adds it to that job. The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1272,7 +1273,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "stop_work",
     description:
-      "When the person asks you to stop, stop the work running for them: every other turn in this conversation and the people searches still running for it, with their follow-ups. In the account-wide conversation it also stops the work you handed to role teams. Call it before you answer, then say in one line that it stopped. Reminders they set stay.",
+      "When the person asks you to stop, stop the work running for them: every other turn in this conversation and the people searches still running for it, with their follow-ups. It also stops the jobs this conversation gave with delegate_work, and the jobs those gave in turn. Call it before you answer, then say in one line that it stopped. Reminders they set stay.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
 ];

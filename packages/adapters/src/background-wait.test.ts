@@ -8,21 +8,45 @@ const research = { id: "research-1", kind: "run", threadId: "thread-1", botId: "
 const search = { id: "effect-1", kind: "agent_run", threadId: "thread-1" };
 const self = { id: "run-self", kind: "run", threadId: "thread-1", botId: "bot-self" };
 
-/** Each call of the one list returns the next of these `running` lists, then the last again. */
-function prisma(...lists: unknown[][]) {
-  const work = (running: unknown[]) => ({
+/** The jobs this conversation gave that are still open. */
+let openJobs: Array<{ id: string; childThreadId: string }> = [];
+
+/**
+ * Each call of the one list returns the next of these `running` lists, then the last again; work
+ * in another conversation is the job's child work there.
+ */
+function prisma(...lists: Array<Array<{ threadId: string }>>) {
+  const work = (running: Array<{ threadId: string }>) => ({
     running,
     turns: [{ id: "run-self", botId: "bot-self" }],
+    elsewhere: running
+      .filter((item) => item.threadId !== "thread-1")
+      .map((item) => ({ ...item, status: "running" })),
   });
   for (const list of lists) conversationWork.mockResolvedValueOnce(work(list));
   conversationWork.mockResolvedValue(work(lists.at(-1) ?? []));
-  return {} as never;
+  return { childJob: { findMany: vi.fn(async () => openJobs) } } as never;
 }
 
 const base = { threadId: "thread-1", selfRunId: "run-self", pollMs: 1 };
 
 describe("waitForBackgroundWork", () => {
-  beforeEach(() => conversationWork.mockReset());
+  beforeEach(() => {
+    conversationWork.mockReset();
+    openJobs = [];
+  });
+
+  // Audit 11-29 row 9 (Workloop wait{job_ids}): a job given to a role is waited on by its id.
+  it("waits on a job this conversation gave until its child's work there is done", async () => {
+    openJobs = [{ id: "job-1", childThreadId: "thread-role" }];
+    const child = { id: "run-role", kind: "run", threadId: "thread-role", botId: "bot-lead" };
+    const result = await waitForBackgroundWork(prisma([child], [child], []), {
+      ...base,
+      ids: ["job-1"],
+      signal: new AbortController().signal,
+    });
+    expect(result).toMatchObject({ done: [{ id: "job-1", kind: "job" }], running: [] });
+  });
 
   // Its own agent's next turn runs on the same lane only after this one ends.
   it("never waits on its own agent's other turns in the conversation", async () => {

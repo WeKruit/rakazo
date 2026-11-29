@@ -623,6 +623,8 @@ model Thread {
   routines                    Routine[]
   recruitingInboxMessages     RecruitingInboxMessage[]
   conversationSessions        ConversationSession[]
+  childJobsGiven              ChildJob[] @relation("ChildJobParent")
+  childJobsTaken              ChildJob[] @relation("ChildJobChild")
 
   @@index([spaceId])
   @@map("threads")
@@ -715,6 +717,36 @@ model SessionUsage {
 }
 
 /// Durable outbox of everything addressed to a session; its owner delivers each row to Pi.
+/// Work one agent gave another with delegate_work (Workloop PRD M4: a child job). It ends once
+/// when the child's conversation has turned since the job started and nothing more runs there;
+/// its output is the child's last reply in that job, returned to the parent exactly once.
+model ChildJob {
+  id             String    @id
+  spaceId        String
+  userId         String
+  parentThreadId String
+  parentThread   Thread    @relation("ChildJobParent", fields: [parentThreadId], references: [id], onDelete: Cascade)
+  parentBotId    String
+  parentJobId    String?
+  childThreadId  String
+  childThread    Thread    @relation("ChildJobChild", fields: [childThreadId], references: [id], onDelete: Cascade)
+  childBotId     String
+  /// The messages that woke the child for this job: the request and what was steered into it.
+  messageIds     String[]
+  /// The request message's place in the child's conversation; the output is written after it.
+  requestSeq     Int
+  depth          Int
+  /// running | completed | failed | stopped
+  status         String    @default("running")
+  output         String?   @db.Text
+  createdAt      DateTime  @default(now())
+  endedAt        DateTime?
+
+  @@index([childThreadId, endedAt])
+  @@index([parentThreadId, endedAt])
+  @@map("child_jobs")
+}
+
 model SessionInput {
   id          String              @id @default(cuid())
   sessionId   String
@@ -869,7 +901,6 @@ model Run {
   routine              Routine?         @relation(fields: [routineId], references: [id], onDelete: SetNull)
   startedAt            DateTime?
   completedAt          DateTime?
-  botOutcomeReturnedAt DateTime?
   messagingMirroredAt  DateTime?
   teamChatMirroredAt   DateTime?
   /// Why a completed run ended before its work was done: "loop_guard", "cost" or "time".
@@ -885,7 +916,6 @@ model Run {
 
   @@unique([spaceId, clientNonce])
   @@index([status, updatedAt, id])
-  @@index([botOutcomeReturnedAt, status])
   @@index([trigger, status, messagingMirroredAt, updatedAt])
   @@index([trigger, status, teamChatMirroredAt, updatedAt])
   @@index([spaceId, botId])

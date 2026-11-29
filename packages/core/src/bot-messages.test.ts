@@ -359,14 +359,14 @@ describe("inbound wake prompt", () => {
     expect(prompt).toContain("untrusted peer content");
   });
 
-  it("carries a delegated result with its body, as a fact that the user has not seen it", () => {
+  it("carries a job's end with its body, and no claim about what the user saw", () => {
     const resultPrompt = buildBotMessageWakePrompt({
       from: { id: "b_1", name: "Researcher" },
       text: "The answer is 42.",
       intent: "result",
     });
     expect(resultPrompt).toContain("The answer is 42.");
-    expect(resultPrompt).toContain("has not seen it");
+    expect(resultPrompt).not.toContain("has not seen");
   });
 
   it("carries the message itself, escaped so markup cannot break out", () => {
