@@ -6,7 +6,6 @@ import {
   createScheduleFromTool,
   DesktopSandboxProvider,
   FakeSandboxProvider,
-  handoffToGroupBot,
   ManagedSandboxEmulator,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -17,22 +16,48 @@ import {
   createThreadMessage,
   RunHistoryWriteError,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
 import type { BotIntroHarness } from "./bot-intro.js";
-import { waitForBotIntroFromCreate } from "./bot-intro.js";
+import { waitForBotIntro, waitForBotIntroFromCreate } from "./bot-intro.js";
 import type { DeploymentOwnerHarness } from "./deployment-owner.js";
 import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
+import {
+  askCity,
+  byProgress,
+  call,
+  callId,
+  cityAsk,
+  crmAsk,
+  DESTINATION_WRITE,
+  destinationNote,
+  keepWorking,
+  keepWorkingAsk,
+  lastToolResult,
+  loginSkipped,
+  reply,
+  sees,
+  signInAsk,
+  signInTakeover,
+  writes,
+  wroteNote,
+} from "./journey-steps.js";
+import type { ModelEmulatorStep } from "./model-emulator.js";
+import { startModelEmulator } from "./model-emulator.js";
+import type { ThreadSent } from "./sent-run.js";
+import { runOfSend } from "./sent-run.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
 process.env.WAKEUP_DRIVER = "memory";
 process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeJourneys = hasDb ? describe : describe.skip;
 let botIntroHarness: (BotIntroHarness & DeploymentOwnerHarness) | undefined;
+type Model = Awaited<ReturnType<typeof startModelEmulator>>;
+/** Each account's model: a model emulator holding the turns its scenario scripts (pi-offline). */
+const models = new Map<string, Model>();
 
 describeJourneys("required product journeys", () => {
   let app: App;
@@ -46,7 +71,7 @@ describeJourneys("required product journeys", () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-journey-"));
 
   async function sendAndWait(app: App, cookie: string, botId: string, text: string) {
-    const { runId } = await rpc<{ runId: string }>(app, cookie, "threads/send", { botId, text });
+    const runId = await sendRun(app, cookie, botId, { text });
     let terminal: { status: string; error: string | null } | null = null;
     await waitForDatabase(async () => {
       terminal = await prisma.run.findUnique({
@@ -67,50 +92,73 @@ describeJourneys("required product journeys", () => {
     };
   }
 
+  /** Sends to a group and waits until each member's session has taken it and its run is over. */
   async function sendGroupAndWait(
     app: App,
     cookie: string,
     groupId: string,
     text: string,
-    waitForBotId?: string,
+    mentioned: string[] = [],
   ) {
-    const { runIds, runId } = await rpc<{ runId: string; runIds?: string[] }>(
-      app,
-      cookie,
-      "threads/send",
-      {
-        groupId,
-        text,
-      },
-    );
-    let targets = runIds ?? [runId];
-    if (waitForBotId) {
-      const runs = await prisma.run.findMany({
-        where: { id: { in: targets }, botId: waitForBotId },
+    const sent = await rpc<ThreadSent>(app, cookie, "threads/send", {
+      groupId,
+      text,
+      ...(mentioned.length ? { mentions: chips(mentioned) } : {}),
+    });
+    await settledGroup(groupId);
+    return { sent, snap: await rpc<Snap>(app, cookie, "threads/get", { groupId }) };
+  }
+
+  async function settledGroup(groupId: string) {
+    const members = await prisma.chatGroupMember.findMany({
+      where: { groupId },
+      select: { botId: true },
+    });
+    for (const member of members) await settled(member.botId);
+  }
+
+  /** The run a bot's session started for a message sent to a group. */
+  async function groupRunOf(groupId: string, sent: ThreadSent, botId: string) {
+    let runId: string | undefined;
+    await waitForDatabase(async () => {
+      const message = await prisma.message.findFirst({
+        where: { thread: { groupId }, seq: sent.seq, role: "user" },
         select: { id: true },
       });
-      targets = runs.map((run) => run.id);
-      if (targets.length === 0) {
-        throw new Error(`no run scheduled for bot ${waitForBotId}`);
-      }
-    }
-    for (const runId of targets) {
-      let terminal: { status: string; error: string | null } | null = null;
-      await waitForDatabase(async () => {
-        terminal = await prisma.run.findUnique({
-          where: { id: runId },
-          select: { status: true, error: true },
-        });
-        return Boolean(terminal && ["completed", "failed", "cancelled"].includes(terminal.status));
+      if (!message) return false;
+      runId = (
+        await prisma.run.findFirst({
+          where: { sourceMessageId: message.id, botId },
+          select: { id: true },
+        })
+      )?.id;
+      return Boolean(runId);
+    });
+    return runId!;
+  }
+
+  /** The run a routine wake started for this bot in this thread. */
+  async function routineRunIn(botId: string, threadId: string) {
+    let run: { id: string; threadId: string; routineId: string | null } | null = null;
+    await waitForDatabase(async () => {
+      run = await prisma.run.findFirst({
+        where: { botId, threadId, trigger: "routine" },
+        select: { id: true, threadId: true, routineId: true },
       });
-      if (!terminal) throw new Error(`run ${runId} was not found after completion`);
-      if (terminal.status !== "completed") {
-        throw new Error(
-          `run ${runId} ended ${terminal.status}: ${terminal.error ?? "unknown error"}`,
-        );
-      }
-    }
-    return rpc<Snap>(app, cookie, "threads/get", { groupId });
+      return Boolean(run);
+    });
+    return run!;
+  }
+
+  /** How many times this routine's firing was recorded in this thread. */
+  async function firedIn(threadId: string, routineId: string) {
+    return prisma.event.count({
+      where: {
+        threadId,
+        type: "routine.fired",
+        payload: { path: ["routineId"], equals: routineId },
+      },
+    });
   }
 
   beforeAll(async () => {
@@ -119,7 +167,7 @@ describeJourneys("required product journeys", () => {
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
       sandboxProvider: "fake",
-      agentRuntime: "scripted",
+      agentRuntime: "pi",
       composio: new ComposioEmulator(),
     });
     app = handles.app;
@@ -132,6 +180,19 @@ describeJourneys("required product journeys", () => {
     botIntroHarness = handles;
   });
 
+  afterEach(async () => {
+    // Every scripted model turn was taken, and no request went unanswered.
+    const opened = [...models.values()];
+    models.clear();
+    try {
+      for (const model of opened) {
+        model.assertComplete();
+      }
+    } finally {
+      await Promise.all(opened.map((model) => model.close()));
+    }
+  });
+
   afterAll(async () => {
     await stop?.();
   });
@@ -139,6 +200,7 @@ describeJourneys("required product journeys", () => {
   it("computer updates preserve the workspace and reserve the shared computer until completion", async () => {
     const cookie = await signup(app, `maintenance-${stamp}@rakazo.test`, "Maintenance");
     const outsider = await signup(app, `maintenance-other-${stamp}@rakazo.test`, "Other workspace");
+    await owner(`maintenance-${stamp}@rakazo.test`);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Writer",
       title: "Writer",
@@ -317,7 +379,9 @@ describeJourneys("required product journeys", () => {
   });
 
   it("maintenance leaves a run waiting on control", async () => {
-    const cookie = await signup(app, `maintenance-waiting-${stamp}@rakazo.test`, "Maintenance");
+    const cookie = await signup(app, `maintenance-waiting-${stamp}@rakazo.test`, "Maintenance", [
+      signInTakeover,
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -327,7 +391,7 @@ describeJourneys("required product journeys", () => {
     });
     await rpc(app, cookie, "threads/send", {
       botId: bot.id,
-      text: "install the gsc cli and sign in",
+      text: signInAsk,
     });
     const waiting = await waitFor(
       app,
@@ -367,8 +431,26 @@ describeJourneys("required product journeys", () => {
   });
 
   it("1+2: users are isolated and workspace bots share the Team Computer", async () => {
-    const ada = await signup(app, `ada-j-${stamp}@rakazo.test`, "Ada Journey");
+    const isolationAsk = "write a file in your home called notes/result.txt that says isolation-ok";
+    const rememberAsk = "remember that coder prefers rust";
+    const ada = await signup(app, `ada-j-${stamp}@rakazo.test`, "Ada Journey", [
+      ...writes("notes/result.txt", "isolation-ok\n", isolationAsk),
+      call(
+        "memory",
+        {
+          command: "create",
+          path: "/memories/agent/preferences.md",
+          file_text: "- coder prefers rust\n",
+          expectedRevision: 0,
+        },
+        sees(rememberAsk),
+      ),
+      reply("Noted: you prefer Rust.", (request) =>
+        expect(lastToolResult(request)).toMatchObject({ ok: true }),
+      ),
+    ]);
     const bob = await signup(app, `bob-j-${stamp}@rakazo.test`, "Bob Journey");
+    await owner(`ada-j-${stamp}@rakazo.test`);
 
     const adaMe = await rpc<Me>(app, ada, "me");
     const bobMe = await rpc<Me>(app, bob, "me");
@@ -388,6 +470,7 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
+    await owner(`bob-j-${stamp}@rakazo.test`);
     const bobBot = await rpc<Bot>(app, bob, "bots/create", {
       name: "Chief",
       title: "Chief of staff",
@@ -395,6 +478,7 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
+    await owner(`ada-j-${stamp}@rakazo.test`);
     const [chiefRecord, coderRecord, bobRecord] = await Promise.all(
       [chief.id, coder.id, bobBot.id].map((id) =>
         prisma.bot.findUniqueOrThrow({ where: { id }, include: { computer: true } }),
@@ -479,12 +563,7 @@ describeJourneys("required product journeys", () => {
     expect(duplicate.id).not.toBe(chief.id);
     expect((await rpc<Bot[]>(app, ada, "bots/list"))[0]?.id).toBe(coder.id);
 
-    await sendAndWait(
-      app,
-      ada,
-      chief.id,
-      "write a file in your home called notes/result.txt that says isolation-ok",
-    );
+    await sendAndWait(app, ada, chief.id, isolationAsk);
     expect(
       (await rpc<Bot[]>(app, ada, "bots/list")).find((bot) => bot.id === chief.id)?.unread,
     ).toBe(true);
@@ -496,7 +575,7 @@ describeJourneys("required product journeys", () => {
     expect(
       (await rpc<Bot[]>(app, ada, "bots/list")).find((bot) => bot.id === chief.id)?.unread,
     ).toBe(true);
-    await sendAndWait(app, ada, coder.id, "remember that coder prefers rust");
+    await sendAndWait(app, ada, coder.id, rememberAsk);
 
     const chiefFile = await rpc<{ path: string; content: string }>(app, ada, "computer/readFile", {
       botId: chief.id,
@@ -535,7 +614,13 @@ describeJourneys("required product journeys", () => {
   });
 
   it("clears a conversation without removing the bot, computer, memory, or routines", async () => {
-    const cookie = await signup(app, `clear-j-${stamp}@rakazo.test`, "Clear Journey");
+    const keptAsk = "write a file in your home called notes/result.txt that says kept-after-clear";
+    const afterAsk =
+      "write a file in your home called notes/after-clear.txt that says hello-after-clear";
+    const cookie = await signup(app, `clear-j-${stamp}@rakazo.test`, "Clear Journey", [
+      ...writes("notes/result.txt", "kept-after-clear\n", keptAsk),
+      ...writes("notes/after-clear.txt", "hello-after-clear\n", afterAsk),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Keeper",
       title: "Keeps its setup",
@@ -543,12 +628,7 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
-    await sendAndWait(
-      app,
-      cookie,
-      bot.id,
-      "write a file in your home called notes/result.txt that says kept-after-clear",
-    );
+    await sendAndWait(app, cookie, bot.id, keptAsk);
     const memories = await rpc<Array<{ id: string; revision: number }>>(
       app,
       cookie,
@@ -664,18 +744,31 @@ describeJourneys("required product journeys", () => {
       { type: "thread.cleared" },
     ]);
 
-    const after = await sendAndWait(
-      app,
-      cookie,
-      bot.id,
-      "write a file in your home called notes/after-clear.txt that says hello-after-clear",
-    );
+    const after = await sendAndWait(app, cookie, bot.id, afterAsk);
     expect(after.messages.length).toBeGreaterThan(0);
     expect(await prisma.message.count({ where: { threadId: thread.id } })).toBeGreaterThan(0);
   });
 
   it("2b: two Team bots send at once on distinct screens", async () => {
-    const cookie = await signup(app, `parallel-j-${stamp}@rakazo.test`, "Parallel");
+    // Both bots run the same turn at once, so each request is answered by how far its own turn
+    // has come rather than by arrival order.
+    const screenTurn = () =>
+      byProgress(
+        () => ({ name: "computer_observe", arguments: {} }),
+        () => ({
+          name: "computer_act",
+          arguments: { actions: [{ kind: "type", text: "desk" }], observe: true },
+        }),
+        "Typed on my screen.",
+      );
+    const cookie = await signup(app, `parallel-j-${stamp}@rakazo.test`, "Parallel", [
+      ...Array.from({ length: 6 }, screenTurn),
+    ]);
+    // A model that sees images is offered the screen tools (models/connect supportsImages).
+    await rpc(app, cookie, "models/connect", {
+      ...models.get(cookie)!.connection,
+      supportsImages: true,
+    });
     const writer = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Writer",
       title: "",
@@ -690,6 +783,8 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
+    // The Team Computer is running before both turns start; a cold boot is one bot's at a time.
+    await rpc(app, cookie, "computer/boot", { botId: writer.id });
     const [writerSnap, researcherSnap] = await Promise.all([
       sendAndWait(app, cookie, writer.id, "observe your screen and type writer-desk"),
       sendAndWait(app, cookie, researcher.id, "observe your screen and type researcher-desk"),
@@ -722,7 +817,10 @@ describeJourneys("required product journeys", () => {
   });
 
   it("3: disconnect and reconnect from a cursor reconstructs the thread", async () => {
-    const cookie = await signup(app, `cursor-j-${stamp}@rakazo.test`, "Cursor");
+    const ask = "write a file in your home called notes/result.txt that says reconnect-ok";
+    const cookie = await signup(app, `cursor-j-${stamp}@rakazo.test`, "Cursor", [
+      ...writes("notes/result.txt", "reconnect-ok\n", ask),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -730,12 +828,7 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
-    await sendAndWait(
-      app,
-      cookie,
-      bot.id,
-      "write a file in your home called notes/result.txt that says reconnect-ok",
-    );
+    await sendAndWait(app, cookie, bot.id, ask);
     const snap = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
     expect(snap.messages.map((m) => m.seq)).toEqual(
       [...snap.messages].map((m) => m.seq).sort((a, b) => a - b),
@@ -746,7 +839,10 @@ describeJourneys("required product journeys", () => {
   });
 
   it("4: takeover login then resume without exposing credentials", async () => {
-    const cookie = await signup(app, `takeover-j-${stamp}@rakazo.test`, "Takeover");
+    const cookie = await signup(app, `takeover-j-${stamp}@rakazo.test`, "Takeover", [
+      signInTakeover,
+      reply("Signed in. The session stays on this computer.", sees("The user finished the login")),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -756,7 +852,7 @@ describeJourneys("required product journeys", () => {
     });
     await rpc(app, cookie, "threads/send", {
       botId: bot.id,
-      text: "install the gsc cli and sign in",
+      text: signInAsk,
     });
     const waiting = await waitFor(
       app,
@@ -789,7 +885,10 @@ describeJourneys("required product journeys", () => {
   });
 
   it("4d: skipping takeover resumes without treating login as done", async () => {
-    const cookie = await signup(app, `takeover-skip-j-${stamp}@rakazo.test`, "Skip Takeover");
+    const cookie = await signup(app, `takeover-skip-j-${stamp}@rakazo.test`, "Skip Takeover", [
+      signInTakeover,
+      loginSkipped,
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -799,7 +898,7 @@ describeJourneys("required product journeys", () => {
     });
     await rpc(app, cookie, "threads/send", {
       botId: bot.id,
-      text: "install the gsc cli and sign in",
+      text: signInAsk,
     });
     const waiting = await waitFor(
       app,
@@ -833,7 +932,10 @@ describeJourneys("required product journeys", () => {
     const previousTakeoverTtl = process.env.COMPUTER_TAKEOVER_TTL_MS;
     process.env.COMPUTER_TAKEOVER_TTL_MS = "1000";
     try {
-      const cookie = await signup(app, `takeover-expiry-j-${stamp}@rakazo.test`, "Expiry");
+      const cookie = await signup(app, `takeover-expiry-j-${stamp}@rakazo.test`, "Expiry", [
+        signInTakeover,
+        loginSkipped,
+      ]);
       const bot = await rpc<Bot>(app, cookie, "bots/create", {
         name: "Chief",
         title: "",
@@ -843,7 +945,7 @@ describeJourneys("required product journeys", () => {
       });
       await rpc(app, cookie, "threads/send", {
         botId: bot.id,
-        text: "install the gsc cli and sign in",
+        text: signInAsk,
       });
       const waiting = await waitFor(
         app,
@@ -952,6 +1054,13 @@ describeJourneys("required product journeys", () => {
       app,
       `takeover-release-fence-j-${stamp}@rakazo.test`,
       "Release Fence",
+      [
+        signInTakeover,
+        reply(
+          "Signed in. The session stays on this computer.",
+          sees("The user finished the login"),
+        ),
+      ],
     );
     const writer = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Writer",
@@ -971,7 +1080,7 @@ describeJourneys("required product journeys", () => {
     await rpc(app, cookie, "computer/boot", { botId: writer.id });
     await rpc(app, cookie, "threads/send", {
       botId: researcher.id,
-      text: "install the gsc cli and sign in",
+      text: signInAsk,
     });
     await waitFor(app, cookie, researcher.id, (snap) => snap.run?.status === "waiting_takeover");
 
@@ -1174,7 +1283,11 @@ describeJourneys("required product journeys", () => {
   });
 
   it("5: a routine wakes the bot and posts into the existing thread", async () => {
-    const cookie = await signup(app, `routine-j-${stamp}@rakazo.test`, "Routine");
+    const routineAsk = "write a file in your home called notes/result.txt that says routine-ok";
+    const cookie = await signup(app, `routine-j-${stamp}@rakazo.test`, "Routine", [
+      ...writes("notes/result.txt", "routine-ok\n", routineAsk),
+      reply("Ran the legacy schedule.", sees("Run the legacy schedule once")),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1189,7 +1302,7 @@ describeJourneys("required product journeys", () => {
       {
         botId: bot.id,
         name: "Monday briefing",
-        prompt: "write a file in your home called notes/result.txt that says routine-ok",
+        prompt: routineAsk,
         crons: ["0 9 * * 1"],
         timezone: "UTC",
         notify: true,
@@ -1210,14 +1323,17 @@ describeJourneys("required product journeys", () => {
       name: "routine.wakeup",
       payload: { routineId: routine.id, scheduledFor: dueAt.toISOString() },
     });
+    // The routine's prompt is the run's input, not a chat message; its reply lands in the thread.
     const snap = await waitFor(app, cookie, bot.id, (s) =>
-      s.messages.some(
-        (m) =>
-          JSON.stringify(m.blocks).includes("routine-ok") ||
-          JSON.stringify(m.blocks).includes("writing"),
-      ),
+      s.messages.some((m) => JSON.stringify(m.blocks).includes("Saved notes/result.txt.")),
     );
     expect(snap.messages.length).toBeGreaterThan(0);
+    expect(
+      await rpc<{ content: string }>(app, cookie, "computer/readFile", {
+        botId: bot.id,
+        path: "notes/result.txt",
+      }),
+    ).toMatchObject({ content: "routine-ok\n" });
     const routineRuns = await prisma.run.count({
       where: { botId: bot.id, trigger: "routine" },
     });
@@ -1251,13 +1367,20 @@ describeJourneys("required product journeys", () => {
       const stored = await prisma.routine.findUnique({ where: { id: legacy.id } });
       return stored?.active === false && stored.nextRunAt === null;
     });
-    expect(await prisma.run.count({ where: { botId: bot.id, trigger: "routine" } })).toBe(
-      legacyRunsBefore + 1,
+    // The wake is a session input; the bot's session starts its run.
+    await waitForDatabase(
+      async () =>
+        (await prisma.run.count({ where: { botId: bot.id, trigger: "routine" } })) ===
+        legacyRunsBefore + 1,
     );
+    await settled(bot.id);
   });
 
   it("5b: tool-created schedules wake in the creating group or 1:1 thread", async () => {
-    const cookie = await signup(app, `schedule-dest-j-${stamp}@rakazo.test`, "Schedule Dest");
+    const cookie = await signup(app, `schedule-dest-j-${stamp}@rakazo.test`, "Schedule Dest", [
+      reply("group-reminder-ok", sees("say group-reminder-ok")),
+      reply("dm-reminder-ok", sees("say dm-reminder-ok")),
+    ]);
     const me = await rpc<Me>(app, cookie, "me");
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Scheduler",
@@ -1305,35 +1428,21 @@ describeJourneys("required product journeys", () => {
       data: { nextRunAt: groupDueAt },
     });
     await executor.wakeRoutine(groupRoutine.id, groupDueAt.toISOString());
-    await waitForDatabase(async () => {
-      const run = await prisma.run.findFirst({
-        where: { routineId: groupRoutine.id, trigger: "routine" },
-      });
-      return run?.threadId === group.threadId;
-    });
-    const groupRun = await prisma.run.findFirstOrThrow({
-      where: { routineId: groupRoutine.id, trigger: "routine" },
-    });
+    // The wake is an input of the bot's session in the routine's thread (routine-input.ts); the
+    // session starts the routine's run there.
+    const groupRun = await routineRunIn(bot.id, group.threadId);
+    await settled(bot.id);
     expect(groupRun.threadId).toBe(group.threadId);
     expect(groupRun.threadId).not.toBe(dmThread.id);
+    expect(groupRun.routineId).toBe(groupRoutine.id);
+    expect(await firedIn(group.threadId, groupRoutine.id)).toBe(1);
+    expect(await firedIn(dmThread.id, groupRoutine.id)).toBe(0);
+    // The firing names the run it started.
     expect(
       await prisma.event.count({
-        where: {
-          threadId: group.threadId,
-          type: "routine.fired",
-          runId: groupRun.id,
-        },
+        where: { threadId: group.threadId, type: "routine.fired", runId: groupRun.id },
       }),
     ).toBe(1);
-    expect(
-      await prisma.event.count({
-        where: {
-          threadId: dmThread.id,
-          type: "routine.fired",
-          runId: groupRun.id,
-        },
-      }),
-    ).toBe(0);
 
     const dmCreated = await createScheduleFromTool(scheduleDeps, {
       spaceId: me.spaceId,
@@ -1357,25 +1466,17 @@ describeJourneys("required product journeys", () => {
       data: { nextRunAt: dmDueAt },
     });
     await executor.wakeRoutine(dmRoutine.id, dmDueAt.toISOString());
-    await waitForDatabase(async () => {
-      const run = await prisma.run.findFirst({
-        where: { routineId: dmRoutine.id, trigger: "routine" },
-      });
-      return run?.threadId === dmThread.id;
-    });
-    const dmRun = await prisma.run.findFirstOrThrow({
-      where: { routineId: dmRoutine.id, trigger: "routine" },
-    });
+    const dmRun = await routineRunIn(bot.id, dmThread.id);
+    await settled(bot.id);
     expect(dmRun.threadId).toBe(dmThread.id);
+    expect(dmRun.routineId).toBe(dmRoutine.id);
     expect(
       await prisma.event.count({
-        where: {
-          threadId: dmThread.id,
-          type: "routine.fired",
-          runId: dmRun.id,
-        },
+        where: { threadId: dmThread.id, type: "routine.fired", runId: dmRun.id },
       }),
     ).toBe(1);
+    expect(await firedIn(dmThread.id, dmRoutine.id)).toBe(1);
+    expect(await firedIn(group.threadId, dmRoutine.id)).toBe(0);
   });
 
   it("allocates event and message cursors atomically under concurrent writes", async () => {
@@ -1415,8 +1516,11 @@ describeJourneys("required product journeys", () => {
       prisma.event.findMany({ where: { threadId: thread.id }, orderBy: { seq: "asc" } }),
       prisma.message.findMany({ where: { threadId: thread.id }, orderBy: { seq: "asc" } }),
     ]);
-    expect(events.map((row) => row.seq)).toEqual(Array.from({ length: 40 }, (_, i) => i));
-    expect(messages.map((row) => row.seq)).toEqual(Array.from({ length: 40 }, (_, i) => i));
+    // The bot's creation intro wrote to the thread first; every cursor stays gapless and unique.
+    expect(events.map((row) => row.seq)).toEqual(Array.from(events, (_, i) => i));
+    expect(messages.map((row) => row.seq)).toEqual(Array.from(messages, (_, i) => i));
+    expect(events.filter((row) => row.type === "thread.progress")).toHaveLength(40);
+    expect(messages.filter((row) => row.role === "system")).toHaveLength(40);
   });
 
   it("6: fake, managed-sandbox emulator, and desktop executor run the same graphical task", async () => {
@@ -1448,7 +1552,9 @@ describeJourneys("required product journeys", () => {
   });
 
   it("7: destination write is independently inspectable and credentials stay out of the thread", async () => {
-    const cookie = await signup(app, `dest-j-${stamp}@rakazo.test`, "Dest");
+    const cookie = await signup(app, `dest-j-${stamp}@rakazo.test`, "Dest", [
+      ...destinationNote(crmAsk),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1462,9 +1568,13 @@ describeJourneys("required product journeys", () => {
       provider: "openrouter",
       apiKey: secret,
       label: "test",
-      modelId: "scripted",
+      modelId: "openrouter/auto",
     });
-    await sendAndWait(app, cookie, bot.id, "write this to the destination crm as a note");
+    await pinModel(app, cookie, bot.id);
+    const shown = await sendAndWait(app, cookie, bot.id, crmAsk);
+    // An outside write shows its card first and writes nothing until it is confirmed (P17).
+    expect(connector.records.length).toBe(before);
+    await pressCard(app, cookie, bot.id, shown, "allow");
     expect(connector.records.length).toBeGreaterThan(before);
     const snap = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
     expect(JSON.stringify(snap)).not.toContain(secret);
@@ -1474,7 +1584,17 @@ describeJourneys("required product journeys", () => {
   });
 
   it("8: retrying a completed effect does not duplicate the destination write", async () => {
-    const cookie = await signup(app, `crash-j-${stamp}@rakazo.test`, "Crash");
+    // The write lands, then the model stream drops; the session retries the model turn
+    // (SESSION_RETRY), which must not run the completed write again.
+    const [write, written] = destinationNote(crmAsk);
+    const cookie = await signup(app, `crash-j-${stamp}@rakazo.test`, "Crash", [
+      write!,
+      {
+        expect: wroteNote,
+        response: { type: "disconnect" },
+      },
+      written!,
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1483,28 +1603,23 @@ describeJourneys("required product journeys", () => {
       notifyOnFinish: true,
     });
     const before = connector.records.length;
-    const sent = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "write this to the destination crm as a note",
+    const shown = await sendAndWait(app, cookie, bot.id, crmAsk);
+    await pressCard(app, cookie, bot.id, shown, "allow");
+    expect(connector.records.length).toBe(before + 1);
+    const answered = await prisma.run.findFirstOrThrow({
+      where: { botId: bot.id, trigger: { not: "user" } },
+      orderBy: { createdAt: "desc" },
     });
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (s) => !s.run || ["completed", "failed", "cancelled"].includes(s.run.status),
-    );
-    const afterFirst = connector.records.length;
-    expect(afterFirst).toBeGreaterThan(before);
-    await prisma.run.update({
-      where: { id: sent.runId },
-      data: { status: "running", completedAt: null },
-    });
-    await executor.continueRun(sent.runId, "retry");
-    expect(connector.records.length).toBe(afterFirst);
+    expect(answered.status).toBe("completed");
   });
 
   it("9: export includes memory and the bot's own files but not secrets or browser sessions", async () => {
-    const cookie = await signup(app, `export-j-${stamp}@rakazo.test`, "Export");
+    const exportAsk = "write a file in your home called notes/result.txt that says export-ok";
+    const otherAsk = "write a file in your home called notes/other.txt that says other-bot-private";
+    const cookie = await signup(app, `export-j-${stamp}@rakazo.test`, "Export", [
+      ...writes("notes/result.txt", "export-ok\n", exportAsk),
+      ...writes("notes/other.txt", "other-bot-private\n", otherAsk),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1517,14 +1632,10 @@ describeJourneys("required product journeys", () => {
       provider: "openrouter",
       apiKey: secret,
       label: "hidden",
-      modelId: "scripted",
+      modelId: "openrouter/auto",
     });
-    await sendAndWait(
-      app,
-      cookie,
-      bot.id,
-      "write a file in your home called notes/result.txt that says export-ok",
-    );
+    await pinModel(app, cookie, bot.id);
+    await sendAndWait(app, cookie, bot.id, exportAsk);
     const other = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Other",
       title: "",
@@ -1532,12 +1643,10 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
-    await sendAndWait(
-      app,
-      cookie,
-      other.id,
-      "write a file in your home called notes/other.txt that says other-bot-private",
-    );
+    await pinModel(app, cookie, other.id);
+    await sendAndWait(app, cookie, other.id, otherAsk);
+    // Export reads the saved home; stopping the Team Computer saves what the bots wrote on it.
+    await rpc(app, cookie, "computer/stop", { botId: bot.id });
     const manifest = await rpc<{ files: Array<{ path: string }> }>(app, cookie, "export/bot", {
       botId: bot.id,
     });
@@ -1551,8 +1660,12 @@ describeJourneys("required product journeys", () => {
   });
 
   it("10: bots can be archived safely and deleted with or without their memories", async () => {
-    const ada = await signup(app, `delete-j-${stamp}@rakazo.test`, "Delete Ada");
+    const deleteAsk = "write a file in your home called notes/result.txt that says delete-ok";
+    const ada = await signup(app, `delete-j-${stamp}@rakazo.test`, "Delete Ada", [
+      ...writes("notes/result.txt", "delete-ok\n", deleteAsk),
+    ]);
     const bob = await signup(app, `delete-bob-j-${stamp}@rakazo.test`, "Delete Bob");
+    await owner(`delete-j-${stamp}@rakazo.test`);
     const keep = await rpc<Bot>(app, ada, "bots/create", {
       name: "Keep",
       title: "",
@@ -1583,12 +1696,7 @@ describeJourneys("required product journeys", () => {
       where: { id: goneMemory.id },
       data: { content: "important retained context" },
     });
-    await sendAndWait(
-      app,
-      ada,
-      gone.id,
-      "write a file in your home called notes/result.txt that says delete-ok",
-    );
+    await sendAndWait(app, ada, gone.id, deleteAsk);
     const goneArtifact = await rpc<{ id: string }>(app, ada, "artifacts/create", {
       botId: gone.id,
       name: "delete-me.txt",
@@ -1597,8 +1705,8 @@ describeJourneys("required product journeys", () => {
     });
     const home = path.join(dataDir, "homes", gone.id);
     expect(existsSync(home)).toBe(true);
-    // Spend that really happened. The scripted runtime emits no usage event, so the row is
-    // written directly, the same way this file creates runs and tasks elsewhere.
+    // Spend that really happened, written directly with known numbers, the same way this file
+    // creates runs and tasks elsewhere.
     const goneBotRow = await prisma.bot.findUniqueOrThrow({
       where: { id: gone.id },
       select: { spaceId: true, userId: true },
@@ -1692,7 +1800,32 @@ describeJourneys("required product journeys", () => {
   });
 
   it("12: a bot can spawn a regular bot and must confirm the name to delete it", async () => {
-    const cookie = await signup(app, `spawn-j-${stamp}@rakazo.test`, "Spawn");
+    const spawn = (name: string, asked: string) => [
+      call(
+        "spawn_bot",
+        { name, title: `${name} specialist`, instructions: `You are ${name}.` },
+        sees(asked),
+      ),
+      reply(`Created ${name}.`, (request) =>
+        expect(lastToolResult(request)).not.toMatchObject({ error: expect.anything() }),
+      ),
+    ];
+    const archive = (name: string, outcome: (result: unknown) => void) => [
+      call("archive_bot", { confirm_name: name }, sees(`delete the bot named ${name}`)),
+      reply(`Handled ${name}.`, (request) => outcome(lastToolResult(request))),
+    ];
+    // A builtin's failure is thrown, so the model reads its words, never a result object.
+    const refused = (result: unknown) => expect(result).toEqual(expect.any(String));
+    const cookie = await signup(app, `spawn-j-${stamp}@rakazo.test`, "Spawn", [
+      ...spawn("Scout", "spawn a bot named Scout to research venues"),
+      ...spawn("Nested", "spawn a bot named Nested"),
+      // Nested was created by Scout, so Chief cannot archive it; no bot has the wrong name.
+      ...archive("Nested", refused),
+      ...archive("WrongName", refused),
+      ...archive("Scout", (result) =>
+        expect(result).not.toMatchObject({ error: expect.anything() }),
+      ),
+    ]);
     const parent = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1746,7 +1879,12 @@ describeJourneys("required product journeys", () => {
   });
 
   it("12b: a bot can silence and resume its own finish notifications", async () => {
-    const cookie = await signup(app, `notify-finish-j-${stamp}@rakazo.test`, "Notify");
+    const cookie = await signup(app, `notify-finish-j-${stamp}@rakazo.test`, "Notify", [
+      call("update_bot", { notifyOnFinish: false }, sees("silence finish notifications")),
+      reply("Finish notifications are off."),
+      call("update_bot", { notifyOnFinish: true }, sees("resume finish notifications")),
+      reply("Finish notifications are on."),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1769,7 +1907,10 @@ describeJourneys("required product journeys", () => {
   });
 
   it("13: a subagent shows up in the parent thread without creating a bot", async () => {
-    const cookie = await signup(app, `subagent-j-${stamp}@rakazo.test`, "Subagent");
+    const ask = "run a subagent to summarize the notes";
+    const cookie = await signup(app, `subagent-j-${stamp}@rakazo.test`, "Subagent", [
+      reply("Summary of the notes: nothing is open.", sees(ask)),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1778,8 +1919,9 @@ describeJourneys("required product journeys", () => {
       notifyOnFinish: true,
     });
     const before = (await rpc<Bot[]>(app, cookie, "bots/list")).length;
-    const snap = await sendAndWait(app, cookie, bot.id, "run a subagent to summarize the notes");
-    expect(JSON.stringify(snap.messages)).toMatch(/subagent|helper/);
+    // The work is answered in the parent's own thread; no bot is created for it.
+    const snap = await sendAndWait(app, cookie, bot.id, ask);
+    expect(JSON.stringify(snap.messages)).toContain("Summary of the notes");
     expect(await rpc<Bot[]>(app, cookie, "bots/list")).toHaveLength(before);
   });
 
@@ -1808,7 +1950,15 @@ describeJourneys("required product journeys", () => {
   });
 
   it("15: ask, answer, stop, follow-up, and clientNonce stay consistent", async () => {
-    const cookie = await signup(app, `ask-j-${stamp}@rakazo.test`, "Ask");
+    const followUpAsk = "write a file in your home called notes/result.txt that says followup-ok";
+    const nonceAsk = "write a file in your home called notes/result.txt that says nonce-ok";
+    const cookie = await signup(app, `ask-j-${stamp}@rakazo.test`, "Ask", [
+      askCity,
+      reply("Using Paris.", sees("Paris")),
+      keepWorking,
+      ...writes("notes/result.txt", "followup-ok\n", followUpAsk),
+      ...writes("notes/result.txt", "nonce-ok\n", nonceAsk),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1821,10 +1971,7 @@ describeJourneys("required product journeys", () => {
       "Updated chief",
     );
 
-    const asked = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "ask me which city to use",
-    });
+    const asked = { runId: await sendRun(app, cookie, bot.id, { text: cityAsk }) };
     const waiting = await waitFor(
       app,
       cookie,
@@ -1850,10 +1997,7 @@ describeJourneys("required product journeys", () => {
     );
     expect(answered.run?.status ?? "completed").toBe("completed");
 
-    await rpc(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "keep working until I stop you",
-    });
+    await rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
     await waitFor(app, cookie, bot.id, (snap) =>
       ["queued", "leased", "running"].includes(snap.run?.status ?? ""),
     );
@@ -1869,14 +2013,9 @@ describeJourneys("required product journeys", () => {
 
     await rpc(app, cookie, "threads/followUp", {
       botId: bot.id,
-      text: "write a file in your home called notes/result.txt that says followup-ok",
+      text: followUpAsk,
     });
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (s) => !s.run || ["completed", "failed", "cancelled"].includes(s.run.status),
-    );
+    await settled(bot.id);
     expect(
       (
         await rpc<{ content: string }>(app, cookie, "computer/readFile", {
@@ -1886,23 +2025,19 @@ describeJourneys("required product journeys", () => {
       ).content,
     ).toContain("followup-ok");
 
-    const first = await rpc<{ runId: string }>(app, cookie, "threads/send", {
+    const first = await rpc<ThreadSent>(app, cookie, "threads/send", {
       botId: bot.id,
-      text: "write a file in your home called notes/result.txt that says nonce-ok",
+      text: nonceAsk,
       clientNonce: `nonce-${stamp}`,
     });
-    const second = await rpc<{ runId: string }>(app, cookie, "threads/send", {
+    const second = await rpc<ThreadSent>(app, cookie, "threads/send", {
       botId: bot.id,
       text: "write a file in your home called notes/result.txt that says nonce-dup",
       clientNonce: `nonce-${stamp}`,
     });
-    expect(second.runId).toBe(first.runId);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (s) => !s.run || ["completed", "failed", "cancelled"].includes(s.run.status),
-    );
+    // The replay is the same message, not a second one.
+    expect(second.seq).toBe(first.seq);
+    await settled(bot.id);
     const file = await rpc<{ content: string }>(app, cookie, "computer/readFile", {
       botId: bot.id,
       path: "notes/result.txt",
@@ -1912,7 +2047,12 @@ describeJourneys("required product journeys", () => {
   });
 
   it("15b: a free-text chat message answers a waiting ask", async () => {
-    const cookie = await signup(app, `ask-freetext-j-${stamp}@rakazo.test`, "Ask Free");
+    const cookie = await signup(app, `ask-freetext-j-${stamp}@rakazo.test`, "Ask Free", [
+      askCity,
+      reply("Using Paris.", (request) =>
+        expect(lastToolResult(request)).toMatchObject({ answer: "Paris" }),
+      ),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -1921,10 +2061,7 @@ describeJourneys("required product journeys", () => {
       notifyOnFinish: true,
     });
 
-    const asked = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "ask me which city to use",
-    });
+    const asked = { runId: await sendRun(app, cookie, bot.id, { text: cityAsk }) };
     const waiting = await waitFor(
       app,
       cookie,
@@ -1942,17 +2079,14 @@ describeJourneys("required product journeys", () => {
       text: "Paris",
       clientNonce: `ask-freetext-${stamp}`,
     });
-    const answered = await waitFor(app, cookie, bot.id, (snap) =>
-      snap.messages.some((message) =>
-        message.blocks.some(
-          (block) =>
-            block.kind === "ask" && block.status === "answered" && block.answer === "Paris",
-        ),
-      ),
-    );
+    // The typed message is the card call's answer (session-host.ts `messageAnswersCards`): the
+    // card stops waiting and the bot's next request carries { answer } as the call's result.
+    await settled(bot.id);
+    const answered = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
+    // The card records the typed words as its answer, so it reads answered, not expired.
     expect(
       answered.messages.flatMap((message) => message.blocks).find((block) => block.kind === "ask"),
-    ).toMatchObject({ status: "answered", answer: "Paris" });
+    ).toMatchObject({ status: "answered", answer: "Paris", answeredInChat: true });
     await waitForDatabase(async () => {
       const run = await prisma.run.findUnique({ where: { id: asked.runId } });
       return run?.status === "completed";
@@ -1963,8 +2097,12 @@ describeJourneys("required product journeys", () => {
   });
 
   it("16: routine test-run and plugin connect/revoke", async () => {
-    const ada = await signup(app, `plug-j-${stamp}@rakazo.test`, "Plug Ada");
+    const testRunAsk = "write a file in your home called notes/result.txt that says testrun-ok";
+    const ada = await signup(app, `plug-j-${stamp}@rakazo.test`, "Plug Ada", [
+      ...writes("notes/result.txt", "testrun-ok\n", testRunAsk),
+    ]);
     const bob = await signup(app, `plug-bob-j-${stamp}@rakazo.test`, "Plug Bob");
+    await owner(`plug-j-${stamp}@rakazo.test`);
     const bot = await rpc<Bot>(app, ada, "bots/create", {
       name: "Chief",
       title: "",
@@ -1975,22 +2113,17 @@ describeJourneys("required product journeys", () => {
     const routine = await rpc<{ id: string }>(app, ada, "routines/create", {
       botId: bot.id,
       name: "Test now",
-      prompt: "write a file in your home called notes/result.txt that says testrun-ok",
+      prompt: testRunAsk,
       crons: ["0 9 * * 1"],
       timezone: "UTC",
       notify: false,
       active: false,
     });
-    const tested = await rpc<{ runId: string }>(app, ada, "routines/testRun", {
-      routineId: routine.id,
+    // A test run is an input of the bot's session; the session runs it.
+    expect(await rpc(app, ada, "routines/testRun", { routineId: routine.id })).toEqual({
+      ok: true,
     });
-    expect(tested.runId).toBeTruthy();
-    await waitFor(
-      app,
-      ada,
-      bot.id,
-      (s) => !s.run || ["completed", "failed", "cancelled"].includes(s.run.status),
-    );
+    await settled(bot.id);
     const file = await rpc<{ content: string }>(app, ada, "computer/readFile", {
       botId: bot.id,
       path: "notes/result.txt",
@@ -2023,7 +2156,41 @@ describeJourneys("required product journeys", () => {
   });
 
   it("54: group chats share one transcript with mentions and handoffs", async () => {
-    const ada = await signup(app, `ada-g-${stamp}@rakazo.test`, "Ada Groups");
+    // Several of the group's bots answer at once, so the model answers each request by whose
+    // turn it is and what the person asked of it, as a model would; any other turn is a reply.
+    const groupModel: ModelEmulatorStep = {
+      expect() {},
+      response: (request) => {
+        const lastUser = JSON.stringify(
+          request.messages.filter((m) => m.role === "user").at(-2)?.content ?? "",
+        );
+        const self = String(request.messages[0]?.content ?? "").split(":")[0];
+        const lastIsTool = request.messages.at(-1)?.role === "tool";
+        if (!lastIsTool && self === "BotA" && lastUser.includes("hand this to Writer"))
+          return {
+            type: "tool",
+            id: callId("delegate_work"),
+            name: "delegate_work",
+            arguments: { agent: "Writer" },
+          };
+        if (!lastIsTool && lastUser.includes("ask me which city"))
+          return {
+            type: "tool",
+            id: callId("ask_user"),
+            name: "ask_user",
+            arguments: {
+              question: "Which city should I use?",
+              options: ["Berlin", "Seoul", "Toronto", "Lisbon"],
+            },
+          };
+        return { type: "text", text: `${self} is on it.` };
+      },
+    };
+    const ada = await signup(app, `ada-g-${stamp}@rakazo.test`, "Ada Groups", [
+      // Two mentioned, one coordinator, BotA's handoff, the job and its result, the ask and its
+      // answer, two mentioned again, the 1:1 message and the attachment.
+      ...Array.from({ length: 12 }, () => groupModel),
+    ]);
     const adaMe = await rpc<Me>(app, ada, "me");
     const botA = await rpc<Bot>(app, ada, "bots/create", {
       name: "BotA",
@@ -2065,7 +2232,11 @@ describeJourneys("required product journeys", () => {
       expect.arrayContaining([botA.id, botB.id, botC.id, botD.id]),
     );
 
-    await sendGroupAndWait(app, ada, group.id, "@BotA gather sources. @BotB summarize.");
+    // Mention chips pick members; the words alone go to the coordinator (thread-target.ts).
+    await sendGroupAndWait(app, ada, group.id, "@BotA gather sources. @BotB summarize.", [
+      botA.id,
+      botB.id,
+    ]);
     const mentioned = await rpc<Snap & { threadId: string }>(app, ada, "threads/get", {
       groupId: group.id,
     });
@@ -2094,7 +2265,9 @@ describeJourneys("required product journeys", () => {
         (await countUserRuns(botD.id)),
     ).toBe(botABefore + botBBefore + botCBefore + botDBefore + 1);
 
-    await sendGroupAndWait(app, ada, group.id, "@BotA hand this to Writer for the draft", botA.id);
+    await sendGroupAndWait(app, ada, group.id, "@BotA hand this to Writer for the draft", [
+      botA.id,
+    ]);
     const handoffSnap = await rpc<Snap>(app, ada, "threads/get", { groupId: group.id });
     expect(
       handoffSnap.messages.some((message) =>
@@ -2102,10 +2275,12 @@ describeJourneys("required product journeys", () => {
       ),
     ).toBe(true);
 
-    const groupAsk = await rpc<{ runId: string }>(app, ada, "threads/send", {
+    const groupAskSent = await rpc<ThreadSent>(app, ada, "threads/send", {
       groupId: group.id,
       text: "@Research Writer ask me which city to use",
+      mentions: chips([botD.id]),
     });
+    const groupAsk = { runId: await groupRunOf(group.id, groupAskSent, botD.id) };
     await waitForDatabase(async () => {
       const run = await prisma.run.findUnique({ where: { id: groupAsk.runId } });
       return run?.status === "waiting_input";
@@ -2206,9 +2381,10 @@ describeJourneys("required product journeys", () => {
       },
     });
     const replayNonce = `group-replay-${stamp}`;
-    const firstSend = await rpc<{ runId: string; runIds?: string[] }>(app, ada, "threads/send", {
+    const firstSend = await rpc<ThreadSent>(app, ada, "threads/send", {
       groupId: group.id,
       text: "@BotA gather updates. @BotB compare them.",
+      mentions: chips([botA.id, botB.id]),
       clientNonce: replayNonce,
     });
     await rpc(app, ada, "groups/update", {
@@ -2218,23 +2394,29 @@ describeJourneys("required product journeys", () => {
     expect((await prisma.run.findUniqueOrThrow({ where: { id: staleRun.id } })).status).toBe(
       "cancelled",
     );
-    const replayedSend = await rpc<{ runId: string; runIds?: string[] }>(app, ada, "threads/send", {
+    const sentMessage = await prisma.message.findUniqueOrThrow({
+      where: { threadId_clientNonce: { threadId: group.threadId, clientNonce: replayNonce } },
+      select: { id: true },
+    });
+    await settledGroup(group.id);
+    const runsOfSend = await prisma.run.count({ where: { sourceMessageId: sentMessage.id } });
+    const replayedSend = await rpc<ThreadSent>(app, ada, "threads/send", {
       groupId: group.id,
       text: "this changed text must not create another message",
       clientNonce: replayNonce,
     });
-    expect(replayedSend.runId).toBe(firstSend.runId);
-    expect(replayedSend.runIds).toEqual(firstSend.runIds);
+    // The replay is the same message, not a second one.
+    expect(replayedSend.seq).toBe(firstSend.seq);
     const replayMessage = await prisma.message.findUniqueOrThrow({
       where: { threadId_clientNonce: { threadId: group.threadId, clientNonce: replayNonce } },
       include: { sourceRuns: true },
     });
-    expect(replayMessage.sourceRuns).toHaveLength(1);
-    await expect(
-      prisma.steeringMessage.findUniqueOrThrow({
-        where: { messageId_botId: { messageId: replayMessage.id, botId: botB.id } },
-      }),
-    ).resolves.toMatchObject({ runId: staleRun.id, claimedAt: null });
+    // The message reached each chosen member's session once; the replay starts no other run.
+    expect(replayMessage.id).toBe(sentMessage.id);
+    expect(replayMessage.sourceRuns).toHaveLength(runsOfSend);
+    expect(replayMessage.sourceRuns.every((run) => [botA.id, botB.id].includes(run.botId))).toBe(
+      true,
+    );
     expect(
       await prisma.message.count({ where: { threadId: group.threadId, clientNonce: replayNonce } }),
     ).toBe(1);
@@ -2248,26 +2430,16 @@ describeJourneys("required product journeys", () => {
       ),
     ).toHaveLength(1);
 
-    const staleHandoff = await handoffToGroupBot(
-      { prisma, events: createThreadEvents(prisma), jobs },
-      {
-        id: staleRun.id,
-        spaceId: botB.spaceId,
-        threadId: group.threadId,
-        botId: botB.id,
-        userId: staleTask.userId,
-      },
-      group.id,
-      { bot_id: botC.id, message: "should be rejected" },
-    );
-    expect(staleHandoff).toEqual({ error: "source run is no longer active" });
-
-    const crossThread = await rpc<{ runId: string }>(app, ada, "threads/send", {
+    const crossThread = await rpc<ThreadSent>(app, ada, "threads/send", {
       botId: botC.id,
       text: "the same nonce is valid in a different thread",
       clientNonce: replayNonce,
     });
-    expect(crossThread.runId).not.toBe(firstSend.runId);
+    expect(
+      await prisma.message.count({
+        where: { thread: { botId: botC.id }, clientNonce: replayNonce, seq: crossThread.seq },
+      }),
+    ).toBe(1);
 
     const attachmentText = "group attachment content";
     const artifact = await rpc<{ id: string }>(app, ada, "artifacts/create", {
@@ -2276,11 +2448,13 @@ describeJourneys("required product journeys", () => {
       mimeType: "text/plain",
       contentBase64: Buffer.from(attachmentText).toString("base64"),
     });
-    const attached = await rpc<{ runId: string }>(app, ada, "threads/send", {
+    const attachedSent = await rpc<ThreadSent>(app, ada, "threads/send", {
       groupId: group.id,
       text: "@Research Writer inspect the attachment",
+      mentions: chips([botD.id]),
       artifactIds: [artifact.id],
     });
+    const attached = { runId: await groupRunOf(group.id, attachedSent, botD.id) };
     await waitForDatabase(async () => {
       const run = await prisma.run.findUnique({ where: { id: attached.runId } });
       return Boolean(run && ["completed", "failed", "cancelled"].includes(run.status));
@@ -2447,7 +2621,14 @@ describeJourneys("required product journeys", () => {
   });
 
   it("17: teach a task end to end", async () => {
-    const cookie = await signup(app, `teach-j-${stamp}@rakazo.test`, "Teach Ada");
+    const cookie = await signup(app, `teach-j-${stamp}@rakazo.test`, "Teach Ada", [
+      keepWorking,
+      reply("Running the taught skill with its saved playbook.", sees("Export weekly CRM list")),
+      reply(
+        "Running the taught skill Export weekly CRM list with its saved playbook.",
+        sees("run Export weekly CRM list"),
+      ),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Teacher",
       title: "",
@@ -2457,11 +2638,9 @@ describeJourneys("required product journeys", () => {
     });
     await rpc(app, cookie, "computer/boot", { botId: bot.id });
     await rpc(app, cookie, "computer/takeover", { botId: bot.id });
-    void rpc(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "keep working until I stop you",
-    });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    void rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
+    // Teaching starts while the bot's run is live; starting it stops that run.
+    const working = await waitFor(app, cookie, bot.id, (snap) => snap.run?.status === "running");
     const skill = await rpc<{
       id: string;
       status: string;
@@ -2472,6 +2651,9 @@ describeJourneys("required product journeys", () => {
       goal: "Export weekly CRM list",
     });
     expect(skill.status).toBe("recording");
+    expect((await prisma.run.findUniqueOrThrow({ where: { id: working.run!.id } })).status).toBe(
+      "cancelled",
+    );
     await rpc(app, cookie, "computer/input", {
       botId: bot.id,
       kind: "pointer",
@@ -2518,16 +2700,9 @@ describeJourneys("required product journeys", () => {
       botId: bot.id,
     });
     expect(listed.some((row) => row.id === skill.id)).toBe(true);
-    const testRun = await rpc<{ runId: string }>(app, cookie, "skills/testRun", {
-      skillId: skill.id,
-    });
-    expect(testRun.runId).toBeTruthy();
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
+    // A test run is an input of the bot's session, as the skill's prompt.
+    expect(await rpc(app, cookie, "skills/testRun", { skillId: skill.id })).toEqual({ ok: true });
+    await settled(bot.id);
     await sendAndWait(app, cookie, bot.id, "run Export weekly CRM list");
     const messages = (await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id })).messages;
     const botText = JSON.stringify(messages);
@@ -2564,7 +2739,18 @@ describeJourneys("required product journeys", () => {
   });
 
   it("19: destination writes pause for approval before side effects", async () => {
-    const cookie = await signup(app, `approval-j-${stamp}@rakazo.test`, "Approval");
+    const againAsk = "write this to the destination crm as a note again";
+    const cookie = await signup(app, `approval-j-${stamp}@rakazo.test`, "Approval", [
+      ...destinationNote(crmAsk),
+      call(
+        DESTINATION_WRITE,
+        { collection: "notes", title: "Rakazo result", body: againAsk },
+        sees(againAsk),
+      ),
+      reply("Not written.", (request) =>
+        expect(JSON.stringify(lastToolResult(request))).not.toContain("rec-"),
+      ),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -2579,60 +2765,33 @@ describeJourneys("required product journeys", () => {
       matchValue: "destination.write",
     });
 
-    const sent = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "write this to the destination crm as a note",
-    });
-    const waiting = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.status === "waiting_input",
-    );
-    expect(JSON.stringify(waiting.messages)).toMatch(/allow once|review before/i);
+    const shown = await sendAndWait(app, cookie, bot.id, crmAsk);
+    expect(JSON.stringify(shown.messages)).toMatch(/review before/i);
     expect(connector.records).toHaveLength(recordsBefore);
-    await answerPendingApproval(app, cookie, bot.id, sent.runId, "allow", waiting);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
+    await pressCard(app, cookie, bot.id, shown, "allow");
     expect(connector.records.length).toBeGreaterThan(recordsBefore);
-
     const task = await prisma.task.findFirstOrThrow({
-      where: { runs: { some: { id: sent.runId } } },
+      where: { runs: { some: { id: shown.run.id } } },
     });
-    expect(task.prompt).toBe("write this to the destination crm as a note");
+    expect(task.prompt).toBe(crmAsk);
 
     const recordsAfterAllow = connector.records.length;
-    const second = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "write this to the destination crm as a note again",
-    });
-    const waitingAgain = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.status === "waiting_input",
-    );
-    await answerPendingApproval(app, cookie, bot.id, second.runId, "deny", waitingAgain);
-    const denied = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
+    const second = await sendAndWait(app, cookie, bot.id, againAsk);
+    await pressCard(app, cookie, bot.id, second, "deny");
     expect(connector.records).toHaveLength(recordsAfterAllow);
-    expect(denied.run?.status ?? "completed").toBe("completed");
     const deniedEffect = await prisma.externalEffect.findFirst({
-      where: { runId: second.runId, kind: "destination.write" },
+      where: { runId: second.run.id, kind: "destination.write" },
     });
     expect(deniedEffect?.status).toBe("denied");
   });
 
-  it("20: actions run by default and specific exceptions override broad review rules", async () => {
-    const cookie = await signup(app, `always-j-${stamp}@rakazo.test`, "Always");
+  // Every outside write shows its card and runs only once confirmed (P17): an always-allow rule
+  // and a broad review rule both leave the one card in place (hooks/before-tool-guards.ts).
+  it("20: approval rules never skip a write's card, and each confirmed card writes once", async () => {
+    const cookie = await signup(app, `always-j-${stamp}@rakazo.test`, "Always", [
+      ...destinationNote(crmAsk),
+      ...destinationNote(crmAsk),
+    ]);
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -2640,68 +2799,41 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
-    const prompt = "write this to the destination crm as a note";
     const recordsBefore = connector.records.length;
-
-    await sendAndWait(app, cookie, bot.id, prompt);
-    expect(connector.records.length).toBeGreaterThan(recordsBefore);
-    const recordsAfterDefault = connector.records.length;
+    await rpc(app, cookie, "approvalRules/set", {
+      effect: "always_allow",
+      matchKind: "tool",
+      matchValue: "destination.write",
+    });
+    const first = await sendAndWait(app, cookie, bot.id, crmAsk);
+    expect(connector.records).toHaveLength(recordsBefore);
+    await pressCard(app, cookie, bot.id, first, "allow");
+    expect(connector.records).toHaveLength(recordsBefore + 1);
 
     await rpc(app, cookie, "approvalRules/set", {
       effect: "require_approval",
       matchKind: "connector",
       matchValue: "destination.write",
     });
-    const second = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "write this to the destination crm as a note again",
-    });
-    const waiting = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.status === "waiting_input",
+    const second = await sendAndWait(app, cookie, bot.id, crmAsk);
+    expect(connector.records).toHaveLength(recordsBefore + 1);
+    const cards = second.messages.filter(
+      (message) =>
+        message.runId === second.run.id &&
+        message.blocks.some((block) => block.kind === "ask" && "approvalEffectId" in block),
     );
-    await answerPendingApproval(app, cookie, bot.id, second.runId, "always", waiting);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
-    expect(connector.records.length).toBe(recordsAfterDefault + 1);
-
-    await sendAndWait(app, cookie, bot.id, "write this to the destination crm once more");
-    expect(connector.records.length).toBe(recordsAfterDefault + 2);
-
-    await rpc(app, cookie, "approvalRules/set", {
-      effect: "require_approval",
-      matchKind: "tool",
-      matchValue: "destination.write",
-    });
-    const fourth = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "write this to the destination crm one final time",
-    });
-    const waitingAgain = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.status === "waiting_input",
-    );
-    expect(connector.records.length).toBe(recordsAfterDefault + 2);
-    await answerPendingApproval(app, cookie, bot.id, fourth.runId, "allow", waitingAgain);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
-    expect(connector.records.length).toBe(recordsAfterDefault + 3);
+    expect(cards).toHaveLength(1);
+    await pressCard(app, cookie, bot.id, second, "allow");
+    expect(connector.records).toHaveLength(recordsBefore + 2);
   });
 
   it("21: routine destination writes pause on the same approval card", async () => {
-    const cookie = await signup(app, `routine-approval-j-${stamp}@rakazo.test`, "Routine Approval");
+    const cookie = await signup(
+      app,
+      `routine-approval-j-${stamp}@rakazo.test`,
+      "Routine Approval",
+      [...destinationNote(crmAsk)],
+    );
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -2717,30 +2849,18 @@ describeJourneys("required product journeys", () => {
     const routine = await rpc<{ id: string }>(app, cookie, "routines/create", {
       botId: bot.id,
       name: "Send note",
-      prompt: "write this to the destination crm as a note",
+      prompt: crmAsk,
       crons: ["0 9 * * 1"],
       timezone: "UTC",
       notify: false,
       active: false,
     });
     const recordsBefore = connector.records.length;
-    const tested = await rpc<{ runId: string }>(app, cookie, "routines/testRun", {
-      routineId: routine.id,
-    });
-    const waiting = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.status === "waiting_input",
-    );
+    await rpc(app, cookie, "routines/testRun", { routineId: routine.id });
+    await settled(bot.id);
+    const waiting = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
     expect(connector.records).toHaveLength(recordsBefore);
-    await answerPendingApproval(app, cookie, bot.id, tested.runId, "allow", waiting);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
+    await pressCard(app, cookie, bot.id, waiting, "allow");
     expect(connector.records.length).toBeGreaterThan(recordsBefore);
   });
 
@@ -2859,8 +2979,16 @@ describeJourneys("required product journeys", () => {
     await expect(prisma.run.count({ where: { routineId: routine.id } })).resolves.toBe(0);
   });
 
-  it("24: chat creates a space only after explicit approval", async () => {
-    const cookie = await signup(app, `space-chat-j-${stamp}@rakazo.test`, "Space Chat");
+  // Creating a space is an internal action: a built-in's one-time decision runs without a card
+  // (hooks/before-tool-guards.ts `cardlessOutsideSends`; P17 cards are for outside sends).
+  it("24: chat creates a space when asked, without a card", async () => {
+    const spaceAsk = "create a space named Customer support";
+    const cookie = await signup(app, `space-chat-j-${stamp}@rakazo.test`, "Space Chat", [
+      call("create_space", { name: "Customer support" }, sees(spaceAsk)),
+      reply("Created the Customer support space.", (request) =>
+        expect(lastToolResult(request)).toMatchObject({ ok: true, name: "Customer support" }),
+      ),
+    ]);
     const me = await rpc<Me>(app, cookie, "me");
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
@@ -2870,55 +2998,12 @@ describeJourneys("required product journeys", () => {
       notifyOnFinish: true,
     });
     const membershipsBefore = await prisma.spaceMember.count({ where: { userId: me.userId } });
-    const sent = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "create a space named Customer support",
-    });
-    const waiting = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.id === sent.runId && snap.run.status === "waiting_input",
-    );
-    const approval = JSON.stringify(waiting.messages);
-    expect(approval).toContain("Create space");
-    expect(approval).toContain("Customer support");
-    expect(approval).toContain("Cancel");
-    expect(approval).not.toContain("Always allow this tool");
-    expect(await prisma.spaceMember.count({ where: { userId: me.userId } })).toBe(
-      membershipsBefore,
-    );
-
-    await answerPendingApproval(app, cookie, bot.id, sent.runId, "allow", waiting);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
+    const snap = await sendAndWait(app, cookie, bot.id, spaceAsk);
+    expect(snap.messages.flatMap((message) => message.blocks).some((b) => b.kind === "ask")).toBe(
+      false,
     );
     const navigation = await rpc<{ spaces: Array<{ name: string }> }>(app, cookie, "spaces/list");
     expect(navigation.spaces.map((space) => space.name)).toContain("Customer support");
-    expect(await prisma.spaceMember.count({ where: { userId: me.userId } })).toBe(
-      membershipsBefore + 1,
-    );
-
-    const denied = await rpc<{ runId: string }>(app, cookie, "threads/send", {
-      botId: bot.id,
-      text: "create a space named Finance",
-    });
-    const deniedWaiting = await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => snap.run?.id === denied.runId && snap.run.status === "waiting_input",
-    );
-    await answerPendingApproval(app, cookie, bot.id, denied.runId, "deny", deniedWaiting);
-    await waitFor(
-      app,
-      cookie,
-      bot.id,
-      (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-    );
     expect(await prisma.spaceMember.count({ where: { userId: me.userId } })).toBe(
       membershipsBefore + 1,
     );
@@ -2959,7 +3044,11 @@ type Snap = {
   activeRuns?: Array<{ id: string; status: string }>;
 };
 
-async function signup(app: App, email: string, name: string) {
+/**
+ * Signs an account up, hands it the deployment owner's seat (it builds its own bots) and connects
+ * its model: an emulator answering each bot's creation intro and then `steps`, in order.
+ */
+async function signup(app: App, email: string, name: string, steps: ModelEmulatorStep[] = []) {
   const res = await app.request("/api/auth/sign-up/email", {
     method: "POST",
     headers: {
@@ -2973,7 +3062,54 @@ async function signup(app: App, email: string, name: string) {
   }
   // The new account is the one the scenario builds bots and spaces with.
   if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
-  return sessionCookieHeader(res);
+  const cookie = sessionCookieHeader(res);
+  const model = await startModelEmulator({
+    apiKey: `journey-model-${email}`,
+    introReply: "Ready.",
+    steps,
+  });
+  models.set(cookie, model);
+  await rpc(app, cookie, "models/connect", model.connection);
+  return cookie;
+}
+
+/** Keeps a bot on the account's emulator after another model connection is saved. */
+async function pinModel(app: App, cookie: string, botId: string) {
+  const model = models.get(cookie);
+  if (!model) throw new Error("account has no model");
+  await rpc(app, cookie, "bots/update", {
+    botId,
+    modelProvider: model.model.provider,
+    modelId: model.model.id,
+  });
+}
+
+/** Waits until the bot's session has taken every input and none of its runs is live. */
+async function settled(botId: string) {
+  if (!botIntroHarness) throw new Error("app not started");
+  await waitForBotIntro(botIntroHarness, botId);
+}
+
+/** Hands the deployment owner's seat back to an account that builds after another signed up. */
+async function owner(email: string) {
+  if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
+}
+
+/** Mention chips for these bots, as the composer sends them. */
+function chips(botIds: string[]) {
+  return botIds.map((id) => ({ kind: "bot" as const, id }));
+}
+
+/** Sends a chat message and returns the run its bot's session started for it. */
+async function sendRun(
+  app: App,
+  cookie: string,
+  botId: string,
+  input: { text: string; clientNonce?: string },
+): Promise<string> {
+  const sent = await rpc<ThreadSent>(app, cookie, "threads/send", { botId, ...input });
+  if (!botIntroHarness) throw new Error("app not started");
+  return runOfSend(botIntroHarness as never, sent, { botId });
 }
 
 async function raw(app: App, cookie: string, proc: string, body: unknown = {}) {
@@ -3003,46 +3139,31 @@ async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}
   return waitForBotIntroFromCreate(botIntroHarness, proc, parsed.json as T);
 }
 
-async function answerPendingApproval(
+/** Presses the newest send card in a bot's thread and waits for the bot to take the press. */
+async function pressCard(
   app: App,
   cookie: string,
   botId: string,
-  runId: string,
-  answer: "allow" | "always" | "deny",
-  current?: Snap,
+  snap: Snap,
+  answer: "allow" | "deny",
 ) {
-  const waiting =
-    current ??
-    (await waitFor(
-      app,
-      cookie,
-      botId,
-      (snap) => snap.run?.id === runId && snap.run.status === "waiting_input",
-    ));
-  const message = [...waiting.messages]
+  const card = [...snap.messages]
     .reverse()
-    .find(
-      (candidate) =>
-        candidate.runId === runId &&
-        candidate.blocks.some(
-          (block) =>
-            typeof block === "object" &&
-            block !== null &&
-            "kind" in block &&
-            block.kind === "ask" &&
-            "approvalEffectId" in block &&
-            typeof block.approvalEffectId === "string" &&
-            "actions" in block &&
-            Array.isArray(block.actions),
-        ),
+    .find((message) =>
+      message.blocks.some(
+        (block) =>
+          block.kind === "ask" &&
+          typeof (block as { approvalEffectId?: unknown }).approvalEffectId === "string",
+      ),
     );
-  if (!message) throw new Error(`run ${runId} did not expose an approval card`);
+  if (!card?.runId) throw new Error("no send card in the thread");
   await rpc(app, cookie, "threads/answer", {
     botId,
-    runId,
-    messageId: message.id,
+    runId: card.runId,
+    messageId: card.id,
     answer,
   });
+  await settled(botId);
 }
 
 async function waitFor(app: App, cookie: string, botId: string, pred: (snap: Snap) => boolean) {
