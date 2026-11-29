@@ -971,7 +971,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "scratchpad",
     description:
-      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. The current open items are in your context; send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
+      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. Send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
     inputSchema: {
       type: "object",
       properties: {

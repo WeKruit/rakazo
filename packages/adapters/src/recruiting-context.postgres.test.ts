@@ -220,7 +220,7 @@ describePostgres("native recruiting context adoption (PostgreSQL)", () => {
     const manifest = JSON.parse(Buffer.from(bytes).toString("utf8"));
     expect(
       manifest.memory.documents.map((doc: { disposition: string }) => doc.disposition).sort(),
-    ).toEqual(["budget", "empty"]);
+    ).toEqual(["empty", "listed"]);
     expect(Buffer.from(bytes).toString("utf8")).not.toContain("private body omitted by budget");
     expect(f.blobs.size).toBe(3);
     expect(f.deps.events.notify).toHaveBeenCalledTimes(1);
