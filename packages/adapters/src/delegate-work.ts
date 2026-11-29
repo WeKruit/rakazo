@@ -22,8 +22,8 @@ import {
  * (free play 11-28, candidate-question-memory: an answer the lead sent was unknown to the Outreach
  * teammate the next reply went to). In a role's conversation (or any group) the job goes to the
  * named teammate there; elsewhere to the named agent, in its own conversation. The recruiter's own
- * words go verbatim. The child's final answer comes back once, when its conversation is idle, and a
- * card it waits on is shown in the asking conversation (child-jobs.ts).
+ * words go verbatim. The result names the job; its end and the child's last reply in it come back
+ * once, and a card it waits on stays in the child's conversation (child-jobs.ts).
  */
 export type DelegateWorkArgs = {
   agent?: unknown;
@@ -129,6 +129,8 @@ async function teammateJob(
     ok: true,
     given: given.given,
     botId: given.botId,
+    ...(given.jobId ? { jobId: given.jobId, status: "running" } : {}),
+    ...(given.steered ? { steered: true } : {}),
     ...(given.alreadyGiven ? { alreadyGiven: true } : {}),
     ...(own.unknown.length ? { notSavedPeople: own.unknown } : {}),
   };
@@ -159,6 +161,7 @@ async function agentJob(ctx: DelegateWorkContext, agent: string): Promise<Given>
     ok: true,
     given: sent.name,
     botId: sent.botId,
+    ...jobFacts(sent),
     ...("replayed" in sent && sent.replayed ? { alreadyGiven: true } : {}),
   };
 }
@@ -240,6 +243,7 @@ async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promis
       given: target.title,
       roleId: target.roleId,
       groupId: target.groupId,
+      ...jobFacts(sent),
       alreadyGiven: true,
       note: "Already given: the role received this message before; nothing more was sent.",
     };
@@ -254,9 +258,16 @@ async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promis
     given: target.title,
     roleId: target.roleId,
     groupId: target.groupId,
+    ...jobFacts(sent),
     ...(referents.unknown.length ? { notSavedPeople: referents.unknown } : {}),
   };
 }
+
+/** The job's id and status, as Workloop's `agent` returns {id, status}. */
+const jobFacts = (sent: { jobId?: string; status?: string; steered?: true }) => ({
+  ...(sent.jobId ? { jobId: sent.jobId, status: sent.status ?? "running" } : {}),
+  ...(sent.steered ? { steered: true } : {}),
+});
 
 const earlierCount = (args: DelegateWorkArgs) =>
   Math.min(10, Math.max(0, Math.trunc(Number(args.earlier_messages) || 0)));

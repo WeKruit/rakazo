@@ -72,14 +72,43 @@ describePostgres("conversationWork (PostgreSQL)", () => {
       trigger: "bot_message",
       sourceMessageId: request.id,
     });
+    // The recruiter's own turn in the role is not work of the conversation that gave the job.
+    const recruiter = await conversation("Recruiter turn");
+    const own = await userMessage(role.threadId, [{ kind: "text", text: "Also Munich" }]);
+    await startRun(
+      { ...recruiter, threadId: role.threadId },
+      {
+        status: "running",
+        trigger: "user",
+        sourceMessageId: own.id,
+      },
+    );
+    await prisma.childJob.create({
+      data: {
+        id: `job-${suffix}`,
+        spaceId,
+        userId,
+        parentThreadId: main.threadId,
+        parentBotId: main.botId,
+        childThreadId: role.threadId,
+        childBotId: role.botId,
+        messageIds: [request.id],
+        requestSeq: request.seq,
+        depth: 1,
+      },
+    });
     const work = await conversationWorkFor(prisma, [main.threadId, role.threadId]);
     expect(work.get(role.threadId)).toMatchObject({
       working: true,
       waitingInput: false,
-      running: [{ id: teammate.id, kind: "run", threadId: role.threadId }],
-      turns: [{ id: teammate.id, returnThreadId: main.threadId, handoff: false }],
+      running: expect.arrayContaining([
+        { id: teammate.id, kind: "run", threadId: role.threadId, botId: role.botId },
+      ]),
+      turns: expect.arrayContaining([
+        expect.objectContaining({ id: teammate.id, returnThreadId: main.threadId, handoff: false }),
+      ]),
     });
-    // The conversation that asked sees the team's work as its own, and its stop reaches it.
+    // The conversation that gave the job sees the job's work as its own, and its stop reaches it.
     expect(work.get(main.threadId)).toMatchObject({
       working: true,
       turns: [],
