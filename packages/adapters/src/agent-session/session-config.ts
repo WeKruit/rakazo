@@ -4,6 +4,7 @@ import type {
   AgentHarnessStreamOptions,
   AgentHarnessTool,
   AgentLane,
+  AgentMessage,
   AgentTool,
   CompactionSettings,
   ThinkingLevel,
@@ -126,6 +127,8 @@ export interface SessionConfigPieces {
   hideVendors?: boolean;
   /** Waits until an operation's tools can execute (its run setup has finished). */
   beforeExecute?: (operationId: string) => Promise<void>;
+  /** Pi `before_run`: the facts a run starts with, placed after its prompt (run-facts.ts). */
+  runFacts?(prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage | undefined>;
 }
 
 function installContextHooks(
@@ -134,6 +137,13 @@ function installContextHooks(
   retry: RetryPolicy,
 ): () => void {
   const disposers = [
+    harness.hooks.on("before_run", async (event, context) => {
+      const facts = await pieces.runFacts?.(
+        event.prompt,
+        context.abortSignal ?? new AbortController().signal,
+      );
+      return facts ? { messages: [facts] } : undefined;
+    }),
     harness.hooks.on("before_request", (event) => {
       if (event.step === "assistant")
         pieces.beforeRequest?.({

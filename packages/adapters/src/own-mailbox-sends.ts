@@ -127,7 +127,7 @@ export async function ownMailboxSendRefusal(
   const fromCampaign = (await earlierConfirmedSends(prisma, context.spaceId, "", [to])).get(to);
   const at = [fromCampaign, fromMailbox?.at].filter(Boolean).sort().at(-1);
   if (!at) return undefined;
-  return `Nothing was sent and no card was shown: this account already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter). A follow-up goes in that thread with replyThreadId; resend: true sends a new separate email.`;
+  return `Nothing was sent and no card was shown: this account already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter).`;
 }
 
 /**

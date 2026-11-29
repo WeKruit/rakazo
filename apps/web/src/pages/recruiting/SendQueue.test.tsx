@@ -68,3 +68,16 @@ it("stays out of the way when nothing waits or contact times are unknown", () =>
   unknown.leads = unknown.leads.map(({ contactedAt: _, ...rest }) => rest);
   expect(renderToStaticMarkup(<SendQueue campaign={unknown} />)).toBe("");
 });
+
+// E12: pausing is an internal action, one press with no card; resuming still asks in the chat.
+it("offers to pause a sending campaign in one press, and not a paused one", () => {
+  const sending = renderToStaticMarkup(
+    <SendQueue campaign={read(1)} onAskChat={() => {}} onPause={async () => {}} />,
+  );
+  expect(sending).toContain("Pause sending");
+  const paused = renderToStaticMarkup(
+    <SendQueue campaign={read(2)} onAskChat={() => {}} onPause={async () => {}} />,
+  );
+  expect(paused).not.toContain("Pause sending");
+  expect(paused).toContain("Resume sending");
+});
