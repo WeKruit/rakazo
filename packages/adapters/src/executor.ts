@@ -73,6 +73,8 @@ import {
   ACTIVE_RUN_STATUSES,
   applyJudgeDecision,
   attachmentExtensionForMimeType,
+  BLOCKED_TOOL_REFUSAL,
+  blockedToolEffect,
   blocksToAgentHistoryText,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
@@ -3067,6 +3069,17 @@ export function createRunExecutor(deps: ExecutorDeps) {
             return {};
           };
           if (
+            blockedToolEffect({
+              toolName: name,
+              connectorKind: connectorKindFromToolName(
+                name,
+                connectedPlugins.map((plugin) => plugin.provider),
+              ),
+              rules: await loadOwnerToolRules(),
+            })
+          )
+            return { error: BLOCKED_TOOL_REFUSAL };
+          if (
             (!BUILTIN_AGENT_TOOL_NAMES.has(name) || EGRESS_BUILTIN_TOOLS.has(name)) &&
             !runEgressWindow.take(run.id)
           ) {
@@ -4471,6 +4484,21 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   policyToolName,
                   connectedPlugins.map((plugin) => plugin.provider),
                 );
+          // The owner's "off" rule beats every other gate, including a recruiter's "send".
+          const ownerRules = await loadOwnerToolRules();
+          if (
+            [
+              { toolName: policyToolName, connectorKind: policyConnectorKind },
+              { toolName: name, connectorKind },
+            ].some((target) =>
+              blockedToolEffect({
+                ...target,
+                readOnly: declaredReadOnly,
+                rules: ownerRules,
+              }),
+            )
+          )
+            return { error: BLOCKED_TOOL_REFUSAL };
           let approvalResolved = requiresMandatoryApproval
             ? {
                 decision: "ask" as const,

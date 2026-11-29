@@ -125,9 +125,9 @@ function isFailedToolResult(value: unknown): value is { error: unknown } {
 }
 
 /**
- * Tools can return an `error` or MCP `isError: true` instead of throwing. Pi keeps that result
- * in `details`; the guardrails' `after_tool` hook reads it here to mark the result an error, and
- * the audit reads the failure's own message.
+ * Tools can return an `error` or MCP `isError: true` instead of throwing. Pi keeps that
+ * result in `details` without populating `completion.error`. Read the failure for auditing
+ * without changing the result that reaches the model and lets it react to the failure.
  */
 export function toolResultError(result: unknown): unknown {
   const payload = (result as { details?: unknown } | null)?.details ?? result;
@@ -858,11 +858,9 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       executionId: event.toolCallId,
       durationMs: Date.now() - startedAt,
     };
-    // A returned error keeps its own message in the audit; a thrown one is the result text.
-    const completion =
-      event.isError && toolResultError(event.result) === undefined
-        ? { ...base, error: resultText(event.result) || "tool reported an error result" }
-        : toolCompletionFromResult(base, event.result);
+    const completion = event.isError
+      ? { ...base, error: resultText(event.result) || "tool reported an error result" }
+      : toolCompletionFromResult(base, event.result);
     await appendToolCompletionAudit(deps, target(run), completion, secrets, (payload) => {
       run.steps = completeToolStep(run.steps, payload);
     });

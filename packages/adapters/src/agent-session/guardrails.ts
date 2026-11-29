@@ -3,7 +3,6 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import type { RunBudgetLimit } from "@rakazo/core";
 import { RUN_COST_LIMIT_USD, RUN_WALL_CLOCK_LIMIT_MS, runBudgetExceeded } from "@rakazo/core";
 import type { RakazoToolContext } from "./harness-tools.js";
-import { toolResultError } from "./run-projection.js";
 
 export interface ToolCallFacts {
   runId: string;
@@ -97,15 +96,9 @@ export function installGuardrails(
       });
       return block ? { block: { reason: block.reason } } : undefined;
     }),
-    // A tool that returns `{error}` or an MCP `isError: true` result failed: Pi marks only thrown
-    // errors, so the flag is set here for every tool (Pi `after_tool` may patch `isError`).
-    harness.hooks.on("after_tool", (event) => {
-      if (!event.isError && toolResultError({ details: event.details }) !== undefined)
-        return { isError: true };
-      return !event.isError && deps.cardTools?.has(event.toolName)
-        ? { terminate: true }
-        : undefined;
-    }),
+    harness.hooks.on("after_tool", (event) =>
+      !event.isError && deps.cardTools?.has(event.toolName) ? { terminate: true } : undefined,
+    ),
     harness.events.on("run_start", (event) => {
       if (event.lane === lane.name) track(event.runId, event.startedAt);
     }),

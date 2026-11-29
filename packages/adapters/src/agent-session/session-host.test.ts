@@ -681,56 +681,6 @@ describe("session guardrails", () => {
     expect(JSON.stringify(ended?.result.content)).toContain("Not approved.");
   });
 
-  it("a returned error or MCP isError result reaches the model as an error result", async () => {
-    const { faux, models, model } = fauxModels();
-    const seen: { id: string; isError: boolean }[] = [];
-    await settle(faux, [
-      fauxAssistantMessage([
-        fauxToolCall("returns_error", {}, { id: "returned" }),
-        fauxToolCall("mcp_error", {}, { id: "mcp" }),
-        fauxToolCall("succeeds", {}, { id: "ok" }),
-      ]),
-      (context) => {
-        for (const message of context.messages)
-          if (message.role === "toolResult")
-            seen.push({ id: message.toolCallId, isError: message.isError });
-        return fauxAssistantMessage("done");
-      },
-    ]);
-    const returning = (name: string, details: unknown): AgentTool => ({
-      name,
-      label: name,
-      description: `Test tool ${name}.`,
-      parameters: Type.Object({}),
-      async execute() {
-        return { content: [{ type: "text", text: JSON.stringify(details) }], details };
-      },
-    });
-    const inputs = memoryInputs();
-    const host = track(
-      startHost({
-        openSession: memorySessions(),
-        inputs,
-        config: simpleConfig(models, model, [
-          returning("returns_error", { error: "Mailbox not connected." }),
-          returning("mcp_error", {
-            isError: true,
-            content: [{ type: "text", text: "Rate limit" }],
-          }),
-          returning("succeeds", { status: "saved" }),
-        ]),
-      }),
-    );
-    inputs.submit("message", "go");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    expect(seen).toEqual([
-      { id: "returned", isError: true },
-      { id: "mcp", isError: true },
-      { id: "ok", isError: false },
-    ]);
-  });
-
   it("an own-mailbox send to someone stopped never reaches the connector", async () => {
     // The refusal moved from inside the Gmail send to the before_tool checks (class 9).
     const { faux, models, model } = fauxModels();

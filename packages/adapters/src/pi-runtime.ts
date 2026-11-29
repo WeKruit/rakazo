@@ -1716,7 +1716,7 @@ export function pruneStaleToolResults(
       content: [
         {
           type: "text",
-          text: `[Earlier ${message.toolName} result cleared to save context.]`,
+          text: `[Earlier ${message.toolName} result cleared to save context. What you said about it stands; to use its details again, call the tool again rather than recalling them.]`,
         },
       ],
     };
