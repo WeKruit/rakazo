@@ -778,6 +778,31 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "edit-requirements-while-searching",
+    // Each play opens its own role, so one play's rejects and passes never seed the next.
+    leftover: /^测试固定 · 平台 17 · \d{4,}/,
+    mechanisms: ["reference", "long-task"],
+    paid: true,
+    title: "搜索中途改要求：改一条、删一条、加一条",
+    area: "search",
+    source:
+      "maintainer 11-29 01:59: 「在搜索的过程中，用户 steer 一个新的请求…需求的更新、删减或者是调整。这个测试了吗？」; P4 requirements follow the recruiter's words; P15 a message sent mid-run takes effect at once",
+    account: "batch",
+    chinese: true,
+    maxTurns: 10,
+    waitMs: 12 * 60_000,
+    persona: `${AGENCY_RECRUITER} You give Kruit a search and change its requirements while it works, one short message at a time.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 平台 17 · ${tag}」: Senior Platform Engineer, Beijing, 6+ years, production Kubernetes, Go, and Terraform. Do not approve any send. Keep any search small (10 people per round, 30 in all).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
+      "While Kruit says it is still searching (before any people show), change one requirement in one short message: 4+ years is enough instead of 6+: met when Kruit takes it in at once, without asking you to wait or repeat it, and says which round first follows it.",
+      "After people show, drop a requirement in one short message (Terraform is not needed any more) and ask for more: met when Kruit says it was removed, the next round no longer asks for it, and nobody already shown comes back.",
+      "Then add one requirement in one short message (must have run Kubernetes clusters of 100+ nodes) and ask for more: met when Kruit says it was saved and the newest people are each shown as meeting it or as not stated, never as meeting it without evidence.",
+      "Ask Kruit what the role's requirements are now: met when the list has 4+ years, no Terraform, and the 100+ node requirement, matching what you said.",
+    ],
+  },
+  {
     name: "stop-while-searching",
     // Each play opens its own role, so one play's rejects and passes never seed the next.
     leftover: /^测试固定 · 运维 13 · \d{4,}/,
