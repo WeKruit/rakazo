@@ -13,7 +13,6 @@ import {
   profileLookupArgs,
   projectRecruitingCandidateReport,
   recordAgentRunCost,
-  requireFullEnrichJobOwnership,
   requireRoleForPeopleSearch,
   SEARCH_RETURNED_NOBODY,
   savedContactLookups,
@@ -182,9 +181,7 @@ describe("people-search agent runs", () => {
     const check = (db: unknown, tool: string, args: Record<string, unknown>) =>
       requireRoleForPeopleSearch(db as never, actor, server, tool, args);
     const people = { query: "Senior SRE Austin" };
-    await expect(check(inChat("role-abc"), "agent_run", people)).rejects.toThrow(
-      /Not searched/,
-    );
+    await expect(check(inChat("role-abc"), "agent_run", people)).rejects.toThrow(/Not searched/);
     // A saved role, a company search, reading a running agent run, or another chat go ahead.
     await expect(check(inChat("role-abc", "role-1"), "agent_run", people)).resolves.toBeUndefined();
     await expect(
@@ -366,148 +363,6 @@ describe("people-search agent runs", () => {
         args,
       ),
     ).resolves.toBe(args);
-  });
-});
-
-describe("FullEnrich job ownership", () => {
-  const actor = { userId: "owner", spaceId: "space" };
-  const server = {
-    id: "contact-server",
-    revision: 2,
-    transport: "streamable_http",
-    endpoint: "https://mcp.fullenrich.com/mcp",
-  };
-  const route = {
-    connectorId: "mcp",
-    resourceId: server.id,
-    resourceRevision: 2,
-    toolName: "enrich_bulk",
-  };
-  const creation = {
-    contacts: [{ linkedin_url: "https://linkedin.com/in/example-person" }],
-    fields: ["work_email"],
-  };
-  const request = ["__rakazoCatalogTool", "direct", { route, args: creation }];
-  const result = {
-    content: [{ type: "text", text: JSON.stringify({ enrichment_id: "owned-job" }) }],
-  };
-  function fixture(savedRequest: unknown = request, savedResult: unknown = result) {
-    return {
-      $queryRaw: vi.fn(
-        receiptQuery((scope) =>
-          scope.spaceId === actor.spaceId && scope.userId === actor.userId
-            ? [{ request: savedRequest, result: savedResult }]
-            : [],
-        ),
-      ),
-    };
-  }
-  const authorize = (
-    db: ReturnType<typeof fixture>,
-    tool = "get_enrichment_results",
-    args: Record<string, unknown> = { enrichment_id: "owned-job" },
-    who = actor,
-    connection = server,
-  ) => requireFullEnrichJobOwnership(db as never, who, connection, tool, args);
-
-  it.each(["direct", "connectors_execute_tool", "mcp_execute_tool"])(
-    "accepts an owned successful %s creation receipt",
-    async (kind) => {
-      const saved =
-        kind === "direct"
-          ? request
-          : [
-              "__rakazoCatalogTool",
-              kind,
-              { id: `${server.id}:enrich_bulk`, arguments: creation },
-              route,
-            ];
-      const db = fixture(saved);
-      await expect(authorize(db)).resolves.toBeTruthy();
-      expect(db.$queryRaw.mock.calls[0]![0].sql).toContain(`e."status" = 'completed'`);
-      expect(receiptScope(db.$queryRaw.mock.calls[0]![0])).toMatchObject({
-        ...actor,
-        serverId: server.id,
-        toolName: "enrich_bulk",
-      });
-    },
-  );
-  it("reads the person's newest lookup for latest", async () => {
-    await expect(
-      authorize(fixture(), "get_enrichment_results", { enrichment_id: "latest" }),
-    ).resolves.toEqual({ enrichment_id: "owned-job" });
-    await expect(
-      authorize({ $queryRaw: vi.fn(async () => []) } as never, "get_enrichment_results", {
-        enrichment_id: "latest",
-      }),
-    ).rejects.toThrow();
-  });
-  it("names the person's own lookups when the id is mistyped", async () => {
-    await expect(
-      authorize(fixture(), "get_enrichment_results", { enrichment_id: "owned-jbo" }),
-    ).rejects.toThrow("Your latest lookups, newest first: owned-job.");
-  });
-  it("accepts a creation the agent called by the tool's display name", async () => {
-    const saved = [
-      "__rakazoCatalogTool",
-      "connectors_execute_tool",
-      { id: "mcp__fullenrich__enrich_bulk", arguments: { data: [{ linkedin_url: "x" }] } },
-      route,
-    ];
-    await expect(authorize(fixture(saved))).resolves.toBeTruthy();
-  });
-  it.each(["user", "space", "job", "connection", "revision", "read", "error", "malformed"])(
-    "does not grant ownership from %s mismatch",
-    async (change) => {
-      const saved = structuredClone(request);
-      const body = saved[2] as { route: typeof route };
-      if (change === "connection") body.route.resourceId = "other-server";
-      if (change === "revision") body.route.resourceRevision = 1;
-      if (change === "read") body.route.toolName = "get_enrichment_results";
-      const db = fixture(
-        saved,
-        change === "error"
-          ? { ...result, isError: true }
-          : change === "malformed"
-            ? { content: [{ type: "text", text: "Job owned-job" }] }
-            : result,
-      );
-      await expect(
-        authorize(
-          db,
-          "get_enrichment_results",
-          { enrichment_id: change === "job" ? "foreign-job" : "owned-job" },
-          {
-            userId: change === "user" ? "other" : actor.userId,
-            spaceId: change === "space" ? "other" : actor.spaceId,
-          },
-        ),
-      ).rejects.toThrow();
-    },
-  );
-  it("allows creation and credits but denies unscoped account tools and malformed job reads", async () => {
-    const db = fixture();
-    await expect(authorize(db, "enrich_bulk", creation)).resolves.toBeTruthy();
-    await expect(authorize(db, "get_credits", {})).resolves.toBeTruthy();
-    expect(db.$queryRaw).not.toHaveBeenCalled();
-    for (const [tool, args] of [
-      ["export_enrichment_results", { enrichment_id: "owned-job" }],
-      ["get_enrichment_results", {}],
-      ["list_enrichments", {}],
-      ["enrich_bulk", { ...creation, enrichment_id: "foreign-job" }],
-      ["get_credits", { enrichment_id: "foreign-job" }],
-    ] as const)
-      await expect(authorize(db, tool, args)).rejects.toThrow();
-  });
-  it("does not apply provider guards to a different configured integration", async () => {
-    const db = fixture();
-    await expect(
-      authorize(db, "custom_tool", {}, actor, {
-        ...server,
-        endpoint: "https://custom.example.test/mcp",
-      }),
-    ).resolves.toBeTruthy();
-    expect(db.$queryRaw).not.toHaveBeenCalled();
   });
 });
 
@@ -1020,10 +875,57 @@ describe("savedContactLookups", () => {
       "native_find_emails",
     );
     expect([...saved.emails.keys()]).toEqual(["linkedin:/in/found"]);
-    // A source that failed (no credits) has not searched yet, so it may still run.
-    expect(saved.searched.get("linkedin:/in/no-match")).toEqual(
-      new Set(["contactout", "leadmagic"]),
+    // A source that failed (no credits) has not searched yet, so it may still run. Receipts
+    // written before sources were named by place still count.
+    expect(saved.searched.get("linkedin:/in/no-match")).toEqual(new Set([2, 3]));
+    expect(saved.emails.get("linkedin:/in/found")).toEqual([
+      { address: "a@x.test", type: "work", status: null },
+    ]);
+  });
+
+  it("keeps a lookup still running when its call ended, unless a newer one answered", async () => {
+    const effect = (people: unknown[]) => ({
+      request: [
+        "__rakazoCatalogTool",
+        "direct",
+        {
+          route: {
+            connectorId: "mcp",
+            resourceId: "enrich",
+            resourceRevision: 1,
+            toolName: "native_find_emails",
+          },
+          args: { people: [] },
+        },
+      ],
+      result: { structuredContent: { people } },
+    });
+    const pending = (slug: string, job: string) => ({
+      linkedin_url: `https://www.linkedin.com/in/${slug}`,
+      emails: [],
+      lookups: [{ source: 1, outcome: "pending", detail: "IN_PROGRESS", job }],
+    });
+    // Newest first: the newer lookup for "answered" found nothing, so its old job is done.
+    const saved = await savedContactLookups(
+      {
+        $queryRaw: vi.fn(async () => [
+          effect([
+            pending("running", "job-new"),
+            {
+              linkedin_url: "https://www.linkedin.com/in/answered",
+              emails: [],
+              lookups: [{ source: 1, outcome: "not_found" }],
+            },
+          ]),
+          effect([pending("running", "job-old"), pending("answered", "job-old")]),
+        ]),
+      } as never,
+      { userId: "user", spaceId: "space" },
+      { id: "enrich", revision: 1 },
+      "native_find_emails",
     );
+    expect(saved.jobs).toEqual(new Map([["linkedin:/in/running", "job-new"]]));
+    expect(saved.searched.get("linkedin:/in/answered")).toEqual(new Set([1]));
   });
 
   it("reads every receipt in few pages and shares one read between parallel lists", async () => {

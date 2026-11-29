@@ -16,8 +16,12 @@ import type { McpServer, PrismaClient } from "@rakazo/db";
 import { IsolationError, listRecruitingResearch, listRunToolResults, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
-import type { ContactProvider, FoundEmail } from "./contact-lookup.js";
-import { isPeopleSearchEndpoint, linkedinPersonKey, peopleFromSearch } from "./recruiting-profiles.js";
+import type { ContactSource, FoundEmail } from "./contact-lookup.js";
+import {
+  isPeopleSearchEndpoint,
+  linkedinPersonKey,
+  peopleFromSearch,
+} from "./recruiting-profiles.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";
 export { mcpObject } from "@rakazo/core/node/approval-effect-key";
@@ -234,8 +238,7 @@ export function profileLookupArgs(
  * verified people, each returned nobody, and the recruiter waited up to twelve minutes for an
  * empty answer. The recruiter chose (2026-11-27) to see the closest people with their gaps.
  */
-export const SEARCH_RETURNED_NOBODY =
-  "This search returned no one, so nothing was saved.";
+export const SEARCH_RETURNED_NOBODY = "This search returned no one, so nothing was saved.";
 
 /** A completed people search with nobody in it, as the agent reads it; null for any other. */
 export function searchThatFoundNobody(
@@ -494,53 +497,25 @@ export async function recordAgentRunCost(
     );
 }
 
-/**
- * Shared contact-enrichment funding does not share another person's job history. Returns the
- * arguments to send: enrichment_id "latest" reads this person's newest lookup, so a later turn
- * need not recover the id from history.
- */
-export async function requireFullEnrichJobOwnership(
-  prisma: PrismaClient,
-  actor: Pick<AdapterContext, "userId" | "spaceId">,
-  server: Pick<McpServer, "id" | "revision" | "transport" | "endpoint">,
-  toolName: string,
-  args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  if (
-    server.transport !== "streamable_http" ||
-    server.endpoint !== "https://mcp.fullenrich.com/mcp"
-  )
-    return args;
-  if (toolName === "get_credits" && Object.keys(args).length === 0) return args;
-  if (toolName === "enrich_bulk" && args.enrichment_id === undefined) return args;
-  if (toolName === "get_enrichment_results") {
-    const owned: string[] = [];
-    for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, "enrich_bulk")) {
-      if (receipt.args.enrichment_id !== undefined || record(receipt.result)?.isError === true)
-        continue;
-      const body = mcpObject(receipt.result);
-      if (body?.error !== undefined || !nonblank(body?.enrichment_id)) continue;
-      if (body.enrichment_id === args.enrichment_id) return args;
-      owned.push(String(body.enrichment_id));
-    }
-    if (args.enrichment_id === "latest" && owned[0]) return { ...args, enrichment_id: owned[0] };
-    // A mistyped id must not lead to a second paid lookup: name the ones this person started.
-    if (owned.length)
-      throw new IsolationError(
-        `No lookup with that id. Your latest lookups, newest first: ${owned.slice(0, 3).join(", ")}. "latest" reads the newest.`,
-      );
-  }
-  throw new IsolationError(
-    "This contact lookup is not available in your workspace. Start a new lookup in this conversation.",
-  );
-}
-
 /** What this account's earlier contact lookups did, by LinkedIn key. */
 export type SavedContactLookups = {
   /** Emails already found. */
   emails: Map<string, FoundEmail[]>;
   /** Sources that already searched for a person and found nothing; never charged again. */
-  searched: Map<string, Set<ContactProvider>>;
+  searched: Map<string, Set<ContactSource>>;
+  /** Lookups still running when their call ended, read again instead of paid again. */
+  jobs: Map<string, string>;
+};
+const emptyLookups = (): SavedContactLookups => ({
+  emails: new Map(),
+  searched: new Map(),
+  jobs: new Map(),
+});
+/** Receipts written before results named sources by place named them by supplier. */
+const EARLIER_SOURCE_NAMES: Record<string, ContactSource> = {
+  fullenrich: 1,
+  contactout: 2,
+  leadmagic: 3,
 };
 
 /** What this account's earlier contact lookups on this connection found, by LinkedIn key. */
@@ -549,8 +524,10 @@ export async function savedContactLookups(
   actor: Pick<AdapterContext, "userId" | "spaceId">,
   server: Pick<McpServer, "id" | "revision">,
   toolName: string,
-  into: SavedContactLookups = { emails: new Map(), searched: new Map() },
+  into: SavedContactLookups = emptyLookups(),
 ): Promise<SavedContactLookups> {
+  // People whose newest receipt already said what the first source did; older ones say less.
+  const firstSourceRead = new Set<string>();
   // Every receipt is read, so read them in few pages: each page scans the effects table.
   for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, toolName, {
     pageSize: LOOKUP_RECEIPT_PAGE,
@@ -560,16 +537,27 @@ export async function savedContactLookups(
       const entry = record(person);
       const key = linkedinPersonKey(entry?.linkedin_url);
       if (!key) continue;
-      const emails = Array.isArray(entry?.emails) ? (entry.emails as FoundEmail[]) : [];
+      const emails = Array.isArray(entry?.emails)
+        ? (entry.emails as FoundEmail[]).map(({ address, type, status }) => ({
+            address,
+            type,
+            status,
+          }))
+        : [];
       if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
       for (const lookup of Array.isArray(entry?.lookups) ? entry.lookups : []) {
         const attempt = record(lookup);
-        const provider = attempt?.provider;
-        if (
-          attempt?.outcome === "not_found" &&
-          (provider === "fullenrich" || provider === "contactout" || provider === "leadmagic")
-        )
-          into.searched.set(key, (into.searched.get(key) ?? new Set()).add(provider));
+        const source =
+          attempt?.source === 1 || attempt?.source === 2 || attempt?.source === 3
+            ? attempt.source
+            : EARLIER_SOURCE_NAMES[String(attempt?.provider)];
+        if (!source) continue;
+        if (attempt?.outcome === "not_found")
+          into.searched.set(key, (into.searched.get(key) ?? new Set()).add(source));
+        if (source !== 1 || attempt?.detail === "searched before; nothing found") continue;
+        if (!firstSourceRead.has(key) && attempt?.outcome === "pending" && nonblank(attempt.job))
+          into.jobs.set(key, String(attempt.job));
+        firstSourceRead.add(key);
       }
     }
   }
@@ -591,9 +579,10 @@ export function lookedUpContacts(
     lookupsInFlight.set(key, read);
   }
   // Callers add to what they get, so each one gets its own copy.
-  return read.then(({ emails, searched }) => ({
+  return read.then(({ emails, searched, jobs }) => ({
     emails: new Map(emails),
-    searched: new Map([...searched].map(([person, providers]) => [person, new Set(providers)])),
+    searched: new Map([...searched].map(([person, sources]) => [person, new Set(sources)])),
+    jobs: new Map(jobs),
   }));
 }
 
@@ -610,7 +599,7 @@ async function readLookedUpContacts(
     },
     select: { id: true, revision: true },
   });
-  const saved: SavedContactLookups = { emails: new Map(), searched: new Map() };
+  const saved = emptyLookups();
   for (const server of servers)
     await savedContactLookups(prisma, actor, server, "native_find_emails", saved);
   await importedContactEmails(prisma, actor, saved.emails);
@@ -646,7 +635,7 @@ async function importedContactEmails(
       const address = typeof entry?.email === "string" ? entry.email : undefined;
       const key = linkedinPersonKey(entry?.linkedinUrl) ?? entry?.candidateKey;
       if (!address || typeof key !== "string" || into.has(key)) continue;
-      into.set(key, [{ address, type: "personal", status: null, provider: "import" }]);
+      into.set(key, [{ address, type: "personal", status: null }]);
     }
   }
 }
