@@ -285,6 +285,9 @@ async function main() {
     new GraphileJobWorkerHost(sessionPool, {
       concurrency: workerConcurrency,
       noHandleSignals: true,
+      // One container runs the worker (infra/modal/app.py max_containers=1, deployed with
+      // --strategy recreate, which ends the old container before the new one starts).
+      soleWorker: true,
     });
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();

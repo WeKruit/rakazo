@@ -105,7 +105,8 @@ class ServiceRuntime:
             if process.poll() is None:
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGTERM)
-        deadline = time.monotonic() + 8
+        # Inside app.py's exit_grace_period: room for the worker's 45 s turn quiesce.
+        deadline = time.monotonic() + 55
         for process in self.processes:
             try:
                 process.wait(timeout=max(0, deadline - time.monotonic()))

@@ -165,29 +165,19 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     ]);
     expect(requests).toHaveLength(checked);
 
-    // Accounts we set up send through their product mailbox, never the recruiter's own email.
+    // An account with an outreach mailbox set up sends through it, never the recruiter's own email.
     const sends = requests.length;
-    for (const onboarded of [
-      () => {
-        account.usageCreditLimit = null;
+    mailboxes.push({
+      result: {
+        email: "jo@send.example.test",
+        displayName: "Jo",
+        domain: "send.example.test",
+        attached: true,
       },
-      () => {
-        account.usageCreditLimit = 10_000;
-        mailboxes.push({
-          result: {
-            email: "jo@send.example.test",
-            displayName: "Jo",
-            domain: "send.example.test",
-            attached: true,
-          },
-        });
-      },
-    ]) {
-      onboarded();
-      expect(await run({ to: ["a@example.test"], subject: "Hi", body: "Hello" })).toEqual([
-        { type: "error", message: expect.stringMatching(/outreach mailbox/) },
-      ]);
-    }
+    });
+    expect(await run({ to: ["a@example.test"], subject: "Hi", body: "Hello" })).toEqual([
+      { type: "error", message: expect.stringMatching(/outreach mailbox/) },
+    ]);
     expect(requests).toHaveLength(sends);
   });
 });

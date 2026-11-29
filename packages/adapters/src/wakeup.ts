@@ -109,6 +109,11 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       concurrency?: number;
       pollInterval?: number;
       noHandleSignals?: boolean;
+      /**
+       * This is the only process running jobs against the database, so before it starts no live
+       * worker holds a lock: any lock left is a killed worker's, and start releases it.
+       */
+      soleWorker?: boolean;
       /** Test seam: delay between 53300 restart attempts. */
       sleep?: (ms: number) => Promise<void>;
     } = {},
@@ -118,6 +123,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     if (this.runner || this.superviseTask) return;
     this.stopping = false;
     this.handlers = handlers;
+    if (this.options.soleWorker) await releaseDeadWorkerLocks(this.pgPool);
     await this.launchRunner();
     // run() resolves once the runner is up; runner.promise can still reject later
     // (e.g. Postgres 53300). Observe it so a dead runner cannot leave the worker
@@ -225,6 +231,28 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
         }
       }
     }
+  }
+}
+
+/**
+ * Graphile's open-source worker holds a killed worker's jobs and queues locked for four hours, so
+ * a worker killed mid-job leaves every serial queue it held stuck that long. Its documented remedy
+ * is forceUnlockWorkers for workers known to be dead (Worker Pro finds them by heartbeat). A sole
+ * worker that has not started yet knows every lock holder is dead.
+ */
+export async function releaseDeadWorkerLocks(pgPool: Pool): Promise<void> {
+  const utils = await makeWorkerUtils({ pgPool });
+  try {
+    await utils.migrate();
+    const { rows } = await pgPool.query<{ locked_by: string }>(
+      `SELECT locked_by FROM graphile_worker._private_jobs WHERE locked_by IS NOT NULL
+       UNION SELECT locked_by FROM graphile_worker._private_job_queues WHERE locked_by IS NOT NULL`,
+    );
+    if (rows.length === 0) return;
+    await utils.forceUnlockWorkers(rows.map((row) => row.locked_by));
+    getLogger().warn("jobs.dead_worker_locks_released", { "worker.count": rows.length });
+  } finally {
+    await utils.release();
   }
 }
 
