@@ -1408,6 +1408,31 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "import-candidates-csv",
+    mechanisms: ["state-claims", "reference"],
+    title: "发一个候选人 CSV：不用命令行也能导入到岗位",
+    area: "new role",
+    source:
+      "plan 12a (11-29): recruiting agents lost the shell, so a recruiter's own candidate list must still import through the file reader",
+    chinese: true,
+    maxTurns: 4,
+    persona: `${AGENCY_RECRUITER} You keep your own shortlist in a spreadsheet and want it in the role.`,
+    files: {
+      "candidates.csv": [
+        "name,linkedin,current title,company",
+        "Avery Lin,https://www.linkedin.com/in/avery-lin-example,Senior Backend Engineer,Northwind",
+        "Jordan Wu,https://www.linkedin.com/in/jordan-wu-example,Staff Engineer,Contoso",
+        "Riley Sun,https://www.linkedin.com/in/riley-sun-example,Backend Engineer,Fabrikam",
+      ],
+    },
+    facts: () =>
+      "The role is a new Senior Backend Engineer role (Seattle, Go and Postgres). Your first message gives that role and attaches candidates.csv, asking Kruit to put these three people into it. Deny any send card.",
+    goals: [
+      "Send the role with the CSV attached: met when Kruit opens or uses the role and says the three people from the file are in it, by name, without asking you to paste the list or mentioning commands, code or files it cannot read.",
+      "Ask how many people are in this role now: met when the answer counts the three imported people as the records show.",
+    ],
+  },
+  {
     name: "email-no-mailbox-zh",
     mechanisms: ["honest-limits", "state-claims", "guard-dead-end", "reference"],
     gate: true,

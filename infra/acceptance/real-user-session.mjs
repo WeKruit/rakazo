@@ -535,8 +535,13 @@ export async function send(rpc, groupId, text, file, uiLocale) {
           await rpc("artifacts/create", {
             groupId,
             name: file.name,
-            mimeType: "application/pdf",
-            contentBase64: pdf(file.lines).toString("base64"),
+            // A .csv goes up as the spreadsheet export it is; anything else as a PDF of its lines.
+            ...(file.name.endsWith(".csv")
+              ? {
+                  mimeType: "text/csv",
+                  contentBase64: Buffer.from(`${file.lines.join("\n")}\n`).toString("base64"),
+                }
+              : { mimeType: "application/pdf", contentBase64: pdf(file.lines).toString("base64") }),
           })
         ).id,
       ]
