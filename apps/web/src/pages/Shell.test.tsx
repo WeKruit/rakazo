@@ -2571,6 +2571,7 @@ it.each(["success", "error"] as const)(
       id: expect.any(String),
       name: "New role",
       botIds: view.members.map((member) => member.botId),
+      role: true,
     });
     await act(async () => {
       if (firstOutcome === "success") resolveFirst(view.navigation);
@@ -2842,6 +2843,7 @@ it("creates a fresh role only from an explicitly selected archived role's exact 
     id: expect.any(String),
     name: "New role",
     botIds: view.archivedGroup.members.map((member) => member.botId),
+    role: true,
   });
   expect(shellApi.restoreGroup).not.toHaveBeenCalled();
   expect(shellApi.archiveBot).not.toHaveBeenCalled();
@@ -2951,6 +2953,7 @@ it("resets an archived source's draft and error, then keeps its team fixed durin
     id: expect.any(String),
     name: "New role",
     botIds: second.members.map((member) => member.botId),
+    role: true,
   });
   await act(async () => finish());
   expect(container?.querySelector(".hire-brief-role")?.textContent).toBe(fresh.name);
@@ -4146,6 +4149,7 @@ it("retries an exact natural role request in its confirmed native group with the
     id: expect.any(String),
     name: "New role",
     botIds: view.members.map((member) => member.botId),
+    role: true,
   });
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
     groupId: fresh.id,
