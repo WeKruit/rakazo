@@ -6,7 +6,6 @@ import {
   McpConnector,
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-  resetPeopleSearchSpacing,
 } from "./mcp-connector.js";
 
 vi.mock("./recruiting-research.js", async (actual) => ({
@@ -119,7 +118,6 @@ beforeEach(() => {
   vi.setSystemTime(0);
   // No jitter, so each wait is exactly the backoff step.
   vi.spyOn(Math, "random").mockReturnValue(0.5);
-  resetPeopleSearchSpacing();
 });
 
 afterEach(() => {

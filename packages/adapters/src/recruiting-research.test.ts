@@ -147,6 +147,21 @@ describe("people-search agent runs", () => {
     ).resolves.toEqual({ query: "Find", outputSchema: AGENT_RUN_PEOPLE_SCHEMA });
   });
 
+  it("excludes everyone already saved for the role, however many", async () => {
+    const db = fixture();
+    const saved = Array.from({ length: 600 }, (_, index) => ({
+      candidateKey: `linkedin:/in/person-${index}`,
+    }));
+    db.recruitingCandidate.findMany.mockResolvedValue(saved);
+    const prepared = (await prepare(db, { query: "Find 10 people" })) as {
+      input: { exclusion: unknown[] };
+    };
+    expect(prepared.input.exclusion).toHaveLength(600);
+    expect(db.recruitingCandidate.findMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ take: expect.anything() }),
+    );
+  });
+
   it("keeps every search a small try: 20 people, two dollars, never ultra", async () => {
     const db = fixture(null);
     expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.maxItems).toBe(20);
