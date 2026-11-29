@@ -84,14 +84,14 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       if (!deps.artifacts) throw new Error("Recruiting context requires artifact storage");
       const turn = await loadTurn(deps, call);
       const args = await filledRoleArgs(deps, turn, given);
-      if (args.operation === "read")
-        return withEffect(call, name, asRequest(args), async () => {
-          try {
-            return result(await execute(call, turn, args));
-          } catch (error) {
-            throw recruitingToolError(name, call, args.operation, error);
-          }
-        });
+      // A read keeps no effect row: its result in the Pi session is its record (class D).
+      if (args.operation === "read") {
+        try {
+          return result(await execute(call, turn, args));
+        } catch (error) {
+          throw recruitingToolError(name, call, args.operation, error);
+        }
+      }
       const save = (saveArgs: Record<string, unknown>, idempotencyKey?: string) =>
         withEffect(
           call,

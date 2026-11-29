@@ -1,10 +1,11 @@
 import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
-import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
-import { connectorCatalog, connectorToolEffect } from "./catalog.js";
+import { connectorCatalog, connectorDefinitions, connectorToolEffect } from "./catalog.js";
 
 const tool = (toolName: string, extra: Partial<ConnectorTool> = {}): ConnectorTool => ({
   name: toolName,
@@ -44,6 +45,33 @@ describe("connectorToolEffect", () => {
     ["an agent run elsewhere", tool("agent_run"), "https://example.test/mcp", "send"],
   ] as const)("%s", (_, connectorTool, endpoint, effect) => {
     expect(connectorToolEffect(connectorTool, endpoint)).toBe(effect);
+  });
+});
+
+describe("the recruiter's own Gmail send", () => {
+  it("takes one list of emails, each with the single send's fields", () => {
+    const gmail = tool("mcp__gmail__send_message", {
+      readOnly: false,
+      inputSchema: z.toJSONSchema(
+        z.strictObject({ to: z.array(z.email()).length(1), subject: z.string(), body: z.string() }),
+        { io: "input" },
+      ),
+      route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+    });
+    const [definition] = connectorDefinitions(
+      {} as never,
+      [gmail],
+      new Map([["gmail", GMAIL_MCP_ENDPOINT]]),
+    );
+    expect(definition?.effect).toBe("send");
+    const schema = JSON.parse(JSON.stringify(definition?.parameters));
+    expect(schema.required).toEqual(["emails"]);
+    expect(schema.properties.emails.items.properties.to).toMatchObject({ type: "array" });
+    expect(Object.keys(schema.properties.emails.items.properties)).toEqual([
+      "to",
+      "subject",
+      "body",
+    ]);
   });
 });
 
