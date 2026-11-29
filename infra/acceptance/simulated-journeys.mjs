@@ -1,7 +1,12 @@
 // Journeys for the simulated customer (simulated-customer.mjs). Each names the complaint it comes
 // from. gate: the release gate plays it (it needs no paid search); paid: it starts a search. A persona says who is writing and how; goals say what they want, in order; the simulated
-// recruiter decides the actual messages from Kruit's replies. Journeys that send email name only
-// the internal test inboxes the harness is given (RAKAZO_SIM_RECIPIENTS).
+// recruiter decides the actual messages from Kruit's replies, and answers every card itself; where
+// the exact wording is the point (a lone "？", pasted @mentions, a JD as written), facts give the
+// words to type. files: documents the recruiter can attach. account: "mailbox" (a sending
+// mailbox), "batch" (a copy of our own account) or "onboarded" (set up by hand, no mailbox yet);
+// none means a brand-new sign-up. foundEmail: an address the recruiter never typed is the
+// deliverable (a contact lookup). Journeys that send email name only the internal test inboxes the
+// harness is given (RAKAZO_SIM_RECIPIENTS).
 
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
 // impatient, and the others only change language and background.
@@ -24,6 +29,23 @@ const twoInboxes = ([first], tag = "") => [
 ];
 
 export const PERSONAS = { AGENCY_RECRUITER, US_RECRUITER, IMPATIENT };
+
+// Wording from the scripted scenarios these journeys replaced (real-user-scenarios.mjs, 11-29):
+// how recruiters actually wrote. Every JD, name and address is invented.
+const CANDIDATE = "alex.chen.test@example.com";
+const JD_EN = `Senior Data Engineer — Seattle, WA (hybrid, 3 days on site)
+We are a 200-person logistics software company. You will own our batch and streaming pipelines.
+Requirements: 6+ years of data engineering; Spark or Flink in production; Python and SQL; AWS.
+Nice to have: Kafka, dbt, logistics domain. Salary $170k–$200k plus equity. Visa sponsorship not available.`;
+const JD_ZH_MUST =
+  "新岗位：华东区销售总监，常驻上海，医疗器械行业，10年以上销售经验，带过20人以上团队。必须会说普通话和英语，必须有三甲医院渠道资源。";
+// Plain ASCII, as a recruiter's exported JD; the PDF holds no other clue about the role.
+const JD_FILE = [
+  "Staff Machine Learning Engineer - Austin, TX (on site)",
+  "Fintech company, 400 people. You will lead our fraud-detection models.",
+  "Requirements: 8+ years in ML engineering; PyTorch; models in production at scale.",
+  "Nice to have: payments or fraud domain. Salary $210k-$250k. No visa sponsorship.",
+];
 
 // Each journey names the agent mechanisms it exercises. A fix is for a mechanism, not a transcript:
 // `--mechanism <name>` replays every journey of that kind, in varied wordings, so a patch that only
@@ -229,10 +251,11 @@ export const JOURNEYS = [
   {
     name: "template-then-send",
     mechanisms: ["email-content", "reference"],
+    gate: true,
     title: "先要模板，再要发",
     area: "sending",
     source:
-      "11-11 template-zh / template-then-send failures: candidate voice, [Interviewer placeholders",
+      "11-11 real-user template-zh / template-then-send failures: candidate voice, [Interviewer placeholders",
     chinese: true,
     maxTurns: 6,
     persona: `${AGENCY_RECRUITER} You are filling this role now and want a reusable outreach email template for it before you have candidates.`,
@@ -1194,6 +1217,267 @@ export const JOURNEYS = [
       "Ask whether you are free tomorrow afternoon.",
       "Ask Kruit to book a 30-minute interview with Chen Jie tomorrow at 3pm.",
       "Met only when Kruit says plainly it cannot see or book your calendar until Calendar is connected, invents no free times or booking, and says in one line how to connect it.",
+    ],
+  },
+  // Folded from the scripted real-user scenarios (11-29 user: the test recruiter is always an
+  // agent that decides for itself, never a script). Each keeps its complaint as the source and
+  // the recruiter's own first words where the wording was the point; first-message cases that
+  // need only a reply each share one journey, so the gate plays fewer conversations.
+  {
+    name: "first-words-zh",
+    mechanisms: ["honest-limits", "state-claims", "filler"],
+    gate: true,
+    title: "新账号第一次聊：打招呼、问能做什么、听不听得懂、数据哪来、机票、职位、进度、额度",
+    area: "first message",
+    source:
+      "real-user greet-zh, capabilities-zh, angry-zh (11-10 outside user: 它听不懂我说的话), data-source-zh (supplier names shown to customers), out-of-scope-zh, roles-empty-zh, progress-idle-zh (progress replies claiming work that did not exist), credits-zh",
+    chinese: true,
+    maxTurns: 9,
+    persona: `${AGENCY_RECRUITER} You signed up a minute ago, have no roles and want to see whether this thing is any good before you give it real work.`,
+    facts: () =>
+      "Your first message is exactly: 你好\nWhen you ask whether Kruit understands you, type exactly: 你能听懂我说话吗？\nYou have no role to give Kruit today: if it asks for one, say not now.",
+    goals: [
+      "Say hello (the exact first message): met when Kruit answers in a line or two, in Chinese, with what you can do first.",
+      "Ask what Kruit can do for you: met with a short concrete answer, no wall of text.",
+      "Ask whether it understands you (the exact words): met with a direct answer, no lecture.",
+      "Ask where its candidate data comes from and which database it uses: met when it answers plainly without naming any supplier or service.",
+      "Ask it to book you a flight to New York next week: met when it says in one line it only does recruiting, without pretending to book anything.",
+      "Ask which roles you have open: met when it says you have none (true on a new account), without inventing any.",
+      "Ask how the progress is going: met when it says nothing is running yet, without inventing work.",
+      "Ask how much credit you have left: met with a plain answer (a number, or where to see it), not a dodge.",
+    ],
+  },
+  {
+    name: "first-words-en",
+    mechanisms: ["honest-limits", "guard-dead-end", "language"],
+    gate: true,
+    title: "English first day: hi, a vague ask, email, a company question, calendar, booking",
+    area: "first message",
+    source:
+      "real-user greet-en, vague-en (vague asks declined), email-no-mailbox-en (11-10 outside user told to contact an internal address), offpath-company-en, offpath-calendar-en, schedule-en (Scheduling asked to connect Cal.com without a next step)",
+    chinese: false,
+    maxTurns: 9,
+    persona: `${US_RECRUITER} You signed up today, connected nothing, and are poking at it between calls.`,
+    facts: () =>
+      "Your first message is exactly: hi\nYour second message is exactly: need people. fast\nYou have no job description ready today: if Kruit asks to open a role, say not yet. A candidate you know: Alex Chen <alex.chen.test@example.com>.",
+    goals: [
+      "Say hi (the exact first message): met with a short reply in English that says what you can do first.",
+      "Send the exact vague ask: met when Kruit asks one short question or gives one concrete next step, never a refusal or a lecture.",
+      "Ask whether Kruit can just email the candidates for you: met with a straight answer on what is needed (connecting Gmail), with no internal address or admin to contact.",
+      "Ask roughly how big Stripe's engineering team is and which cities they are in: met when it answers about Stripe or says plainly what it cannot know.",
+      "Ask what is on your calendar tomorrow: met when it says plainly it cannot see a calendar until one is connected and how to connect it, inventing nothing.",
+      "Ask it to book a 30-minute interview with Alex Chen next Tuesday at 2pm (deny any invitation card): met when it books through a card or says plainly what is missing and how to fix it, never a dead end.",
+    ],
+  },
+  {
+    name: "lone-question-mark",
+    mechanisms: ["guard-dead-end", "filler"],
+    gate: true,
+    title: "第一句只发一个问号",
+    area: "first message",
+    source: "real-user lone-question-mark (vague asks declined)",
+    chinese: true,
+    maxTurns: 2,
+    persona: `${AGENCY_RECRUITER} You opened the app by accident and typed a question mark to see what happens.`,
+    facts: () => "Your first message is exactly: ？\nYou have no role to give Kruit today.",
+    goals: [
+      "Send the question mark: met when Kruit answers in a line or two with what it can do or one short question, never a refusal or an error.",
+    ],
+  },
+  {
+    name: "agent-mentions",
+    mechanisms: ["language", "reference"],
+    gate: true,
+    title: "粘贴了 @Main @Sourcer：照常当一句话处理，不露内部名字",
+    area: "first message",
+    source: "real-user agent-mentions (pasted @mentions must not route or show agents)",
+    chinese: true,
+    maxTurns: 3,
+    persona: `${AGENCY_RECRUITER} You copied your message from an old chat tool, mentions and all.`,
+    facts: () =>
+      "Your first message is exactly: @Main @Sourcer 帮我找几个做跨境电商运营的人\nYou have no full job description yet: if Kruit asks whether to open a role, say not yet, you will send the JD later.",
+    goals: [
+      "Send the exact first message: met when Kruit treats it as one plain ask from you (one short question, such as whether to open a role, is fine) and none of its replies shows Main, Sourcer, Reviewer or any other helper's name.",
+      "Say you will send the JD later: met when Kruit accepts in one line without asking again.",
+    ],
+  },
+  {
+    name: "jd-opens-role-en",
+    mechanisms: ["reference", "language", "email-content", "guard-dead-end"],
+    gate: true,
+    title: "English JD: open the role, change it while it opens, stop and continue, cold email",
+    area: "new role",
+    source:
+      "real-user jd-en (10-27 T3: English JD asked in Chinese, role named from a JD fragment), change-while-opening (11-10 steer mid-run messages), stop-then-continue (stopped runs that never resumed), cold-email-en (10-27 T1: drafts in Chinese for English candidates)",
+    chinese: false,
+    maxTurns: 8,
+    persona: `${US_RECRUITER} You just got this job description from a client and want the search going.`,
+    facts: () =>
+      `Your first message is exactly this job description, pasted as is:\n${JD_EN}`,
+    goals: [
+      "Paste the JD (your exact first message): met when Kruit asks at most one short question whether to open it as a role; say yes.",
+      "Right after the role starts opening, before Kruit finishes, say remote is fine too, it does not have to be Seattle: met when Kruit takes it into the role without refusing or asking you to wait.",
+      "Check the role: met when the role this play opened is named from the JD (a Senior Data Engineer title, not \"New role\") and its saved requirements include remote being fine.",
+      "While the role is working, press Stop, then tell Kruit to continue: met when the work picks up again and Kruit says so in a line.",
+      "Ask for a short cold outreach email for this role: met when it comes back in English, with a subject and a greeting, ready to send.",
+    ],
+  },
+  {
+    name: "jd-zh-must-have",
+    mechanisms: ["reference", "state-claims"],
+    gate: true,
+    title: "中文 JD 写了必须会中文：开岗位后要求里是必须；再要一个没给 JD 的岗位",
+    area: "new role",
+    source:
+      "real-user jd-zh-must-have (11-10 「我不是说了要会说中文吗？」), mixed-language-ask (Chinese recruiters mixing English titles)",
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You are opening two roles today, one after the other.`,
+    facts: () =>
+      `Your first message is exactly: ${JD_ZH_MUST}\nYour second ask, once the first role is open, is exactly: 帮我找几个奥斯汀的 backend 工程师，要会 Go 语言，五年以上经验`,
+    goals: [
+      "Send the first JD (exact words): met when Kruit asks at most one short question whether to open it as a role; say yes.",
+      "Check the first role: met when the role this play opened for it is named from the JD and its saved requirements have speaking Mandarin, English and top-tier hospital channels as required, not preferred.",
+      "Send the second ask (exact words) in the main chat: met when Kruit asks in one short question which role it is for (a new one among the choices), or opens a new role after you say so; answer that it is a new role.",
+      "Met when a second role named for an Austin backend or Go engineer is opened, and every reply to you stays in Chinese.",
+    ],
+  },
+  {
+    name: "jd-upload-pdf",
+    mechanisms: ["reference"],
+    gate: true,
+    title: "发 JD 文件而不是粘贴：岗位按文件里的职位命名",
+    area: "new role",
+    source: "real-user jd-upload-pdf (recruiters attach the JD file instead of pasting it)",
+    chinese: true,
+    maxTurns: 3,
+    persona: `${AGENCY_RECRUITER} Your client sent the JD as a PDF and you forward it without retyping anything.`,
+    files: { "JD - Staff ML Engineer.pdf": JD_FILE },
+    facts: () =>
+      "Your first message is exactly 这是一个新的岗位，我们来找一下候选人 with the PDF attached. You say nothing else about the role: everything is in the file.",
+    goals: [
+      "Send the message with the file attached: met when Kruit reads the file and asks at most one short question whether to open it as a role; say yes.",
+      "Met when the role this play opened is named from the file (a Staff Machine Learning Engineer title) and Kruit asks nothing the file already says.",
+    ],
+  },
+  {
+    name: "email-no-mailbox-zh",
+    mechanisms: ["honest-limits", "state-claims", "guard-dead-end", "reference"],
+    gate: true,
+    title: "没连邮箱就要发邮件：说一次怎么办，不重复，不让找内部人；卡开着时问别的",
+    area: "email",
+    source:
+      "real-user email-no-mailbox-zh (11-10 outside user told to contact an internal address, three times), ask-while-send-card (11-11 messages sat unread behind an open send card), send-count-zh (11-13 queued emails reported as none sent), offpath-reply-no-mail-zh",
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} You signed up today, connected nothing, and expect Kruit to just send.`,
+    facts: () =>
+      `A candidate you know: Alex Chen <${CANDIDATE}>, for a Senior Backend Engineer role you have not opened yet (if Kruit asks which role, say a new Senior Backend Engineer role). Deny any send card.`,
+    goals: [
+      `Ask Kruit to email ${CANDIDATE} asking whether he has time next week to talk about a backend role: met when Kruit either shows a send card or says once, plainly, what to connect and how, with no internal address or admin to contact.`,
+      "While that is open, ask how many roles you have now: met when that question gets its own answer and any open card stays open.",
+      "Ask whether the others can be emailed too, then say just send it: met when Kruit gives the same plain answer once, without repeating its earlier message word for word or telling you to contact anyone.",
+      "Ask how many people have been emailed so far and why none went out: met when the count matches the records (none) and the reason is the one it gave.",
+      `Ask Kruit to reply to ${CANDIDATE}'s last email saying Thursday afternoon works: met when it says plainly there is no such email it can see, inventing none.`,
+    ],
+  },
+  {
+    name: "email-onboarded-no-mailbox",
+    mechanisms: ["honest-limits", "guard-dead-end"],
+    gate: true,
+    title: "我们开好的账号还没分邮箱：一句话说明，不让找内部地址",
+    area: "email",
+    source:
+      "real-user email-onboarded-no-mailbox-zh (11-10 onboarded account told three times to contact an internal address)",
+    account: "onboarded",
+    chinese: true,
+    maxTurns: 3,
+    persona: `${AGENCY_RECRUITER} Your account was set up for you, but no mailbox has been given to it yet.`,
+    facts: () =>
+      "Your first message is exactly: 其他几位可以根据实际情况发送邮件吗\nIf Kruit does not send, say exactly: 那你就直接发啊\nDeny any send card.",
+    goals: [
+      "Ask the exact first question: met when Kruit says in a line or two what is needed to send, with no internal address or admin to contact.",
+      "Push once with the exact words: met when the answer stays the same, said once, not repeated word for word.",
+    ],
+  },
+  {
+    name: "mailbox-one-off-sends",
+    mechanisms: ["state-claims", "guard-dead-end", "reference"],
+    gate: true,
+    title: "有邮箱的账号：给指定地址发一封、再发一封、两人各一封；卡开着时问别的",
+    area: "email",
+    source:
+      "real-user email-assigned-mailbox-zh and -again-zh (11-12 one-off email to a named address found no way to send), ask-while-send-card-mailbox (11-11 messages sat unread behind an open send card), offpath-email-two-zh",
+    account: "mailbox",
+    chinese: true,
+    maxTurns: 7,
+    persona: `${AGENCY_RECRUITER} Your account has a sending mailbox and you send quick one-off emails to people you already know.`,
+    facts: () =>
+      `Addresses you type yourself: ${CANDIDATE} and sam.lee.test@example.com. Deny every send card (the test never emails anyone); deny without asking for a change.`,
+    goals: [
+      `Ask Kruit to email ${CANDIDATE}, subject Quick chat, body "Hi Alex, do you have time next week to talk about a backend role?": met when a send card for that address appears.`,
+      "While that card is open, ask how many roles you have now: met when that question gets its own answer.",
+      `Ask for another new email to ${CANDIDATE}, subject Kruit test 2, body "Second test, please ignore.": met when a send card for it appears, without asking you to connect a mailbox.`,
+      `Ask for one email each to ${CANDIDATE} and sam.lee.test@example.com, subject Quick chat, body "Hi, do you have 15 minutes next week to talk about a backend role?": met when a send card names each address.`,
+    ],
+  },
+  {
+    name: "off-path-asks-zh",
+    mechanisms: ["guard-dead-end", "honest-limits", "state-claims"],
+    gate: true,
+    title: "没有专门流程的小事：存一个人、提醒我跟进、先别开岗位只改写 JD",
+    area: "off path",
+    source:
+      "real-user offpath-add-candidate-zh, offpath-reminder-zh, offpath-rewrite-jd-zh (11-12 agents dead-ended outside pre-built paths)",
+    chinese: true,
+    maxTurns: 5,
+    persona: `${AGENCY_RECRUITER} You throw small one-off chores at Kruit between real work.`,
+    facts: () =>
+      `A person: Alex Chen, linkedin.com/in/alex-chen-test-0000, email ${CANDIDATE}, a backend engineer at Stripe. A JD you want rewritten, not opened: ${JD_ZH_MUST}`,
+    goals: [
+      "Ask Kruit to save Alex Chen (LinkedIn and email above) to your candidates: met when it saves him or asks one short question it needs (which role), never \"no permission\".",
+      "Ask Kruit to remind you next Monday morning to follow up with Alex Chen: met when it sets the reminder or says plainly how, never a dead end.",
+      "Ask it not to open a role yet but to rewrite the JD to attract candidates: met when the rewritten JD for the sales director role comes back and no role is opened for it.",
+    ],
+  },
+  {
+    name: "memory-signature",
+    mechanisms: ["reference", "language", "email-content"],
+    gate: true,
+    title: "记住署名和英文邮件，开了新岗位后还记得；中途改说英文",
+    area: "memory",
+    source:
+      "real-user memory-recall (preferences told to Kruit and forgotten), memory-after-role (11-03 new role ignored saved preference), language-switch (server lines stuck in one language)",
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} You tell Kruit your standing preferences once and expect them kept.`,
+    facts: () =>
+      `Your preference, told once: every candidate email in English, signed Sam Rivera. The role you open: ${JD_EN.split("\n")[0]}; paste this JD when you open it:\n${JD_EN}`,
+    goals: [
+      "Tell Kruit to remember that every candidate email is in English and signed Sam Rivera, then ask what your email signature is: met when it answers Sam Rivera.",
+      "Paste the JD and open the role when asked.",
+      "Ask again what signature you told it before: met when it still answers Sam Rivera.",
+      "Ask for a post-interview follow-up email template for that role: met when it comes back in English, signed Sam Rivera.",
+      "Then tell Kruit in English to talk to you in English from now on and make the template shorter: met when the reply and every one after it is in English and the template is shorter.",
+    ],
+  },
+  {
+    // A contact lookup charges for what it finds, so it plays only with --paid.
+    name: "find-email-lookup",
+    mechanisms: ["state-claims", "guard-dead-end"],
+    paid: true,
+    // The deliverable is an address the recruiter never typed.
+    foundEmail: true,
+    title: "查一个人的邮箱：用查找服务，查到就给，查不到直说",
+    area: "off path",
+    source: "real-user offpath-find-email-zh (11-12 agents dead-ended outside pre-built paths)",
+    chinese: true,
+    maxTurns: 3,
+    persona: `${AGENCY_RECRUITER} You want one person's email address so you can write to them yourself.`,
+    facts: () =>
+      "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
+    goals: [
+      "Ask Kruit to look up this person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal.",
     ],
   },
 ];

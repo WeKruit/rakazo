@@ -1,5 +1,5 @@
-// The calls a recruiter's browser makes, shared by the real-user conversations (real-user.mjs)
-// and the simulated customer (simulated-customer.mjs): sign in, send, answer cards, wait for
+// The calls a recruiter's browser makes, for the simulated customer (simulated-customer.mjs and
+// its browser, simulated-ui.mjs): sign in, send, answer cards, wait for
 // replies, read what the recruiter saw, and stop open work at the end.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -549,21 +549,3 @@ export async function send(rpc, groupId, text, file, uiLocale) {
     ...(busy ? { interrupt: true } : {}),
   });
 }
-
-/** Waits for a bot message after `since` that matches `pattern`, and returns it. */
-export async function waitForText(rpc, pattern, since, limitMs) {
-  const until = Date.now() + limitMs;
-  while (Date.now() < until) {
-    await changeOrTimeout(rpc, 30_000);
-    for (const group of await activeGroupsOf(rpc))
-      for (const message of await messagesOf(rpc, group.id))
-        if (
-          message.role !== "user" &&
-          Date.parse(message.createdAt) > since &&
-          pattern.test(botText(message))
-        )
-          return botText(message);
-  }
-  return null;
-}
-export const PROFILE = /linkedin\.com\/in\/[\w%-]+/gi;

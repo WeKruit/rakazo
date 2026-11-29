@@ -8,7 +8,6 @@ import {
   mostlyChinese,
   questionsIn,
   recipientsOf,
-  requirementSaved,
 } from "./real-user-checks.mjs";
 
 const user = (text) => ({ role: "user", text, card: false });
@@ -89,15 +88,6 @@ test("the same sentence in consecutive replies fails", () => {
     ),
   ]);
   assert(failures.some((failure) => failure.startsWith("repeats itself")));
-});
-
-test("a must-have reaches the saved role", () => {
-  const chinese = /中文|mandarin|chinese/;
-  assert.deepEqual(requirementSaved('{"mustHave":["Mandarin: required"]}', chinese), []);
-  assert.deepEqual(requirementSaved("必须会说中文", chinese), []);
-  assert.equal(requirementSaved("Mandarin a plus", chinese).length, 1);
-  assert.equal(requirementSaved("中文口语不是硬性条件", chinese).length, 1);
-  assert.equal(requirementSaved("Bay Area, 5 years", chinese).length, 1);
 });
 
 test("per-person evidence lines and addresses are not repeats", () => {

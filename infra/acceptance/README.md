@@ -7,8 +7,8 @@ script: a new test is almost always a new entry in an existing file, not a new f
 
 | You want to test | Add it to | Run it with |
 | --- | --- | --- |
-| A recruiter conversation or journey (any language, persona or goal) | `--story "<the case in plain words>"` for a one-off run, or a saved journey (persona + goal, with its source) in `simulated-journeys.mjs` | `node infra/acceptance/simulated-customer.mjs --ui` (`--journeys <name>` for saved ones) |
-| A rule about what a recruiter must or must not see in a reply | a check in `real-user-checks.mjs` (with its test) | used by `real-user.mjs` and the simulated customer's judge |
+| A recruiter conversation or journey (any language, persona or goal) | `--story "<the case in plain words>"` for a one-off run, or a saved journey (persona + goal, with its source; the recruiter's exact words in its facts when the wording is the point) in `simulated-journeys.mjs`. The recruiter is always the model, never a script: no scripted messages or card presses | `node infra/acceptance/simulated-customer.mjs --ui` (`--journeys <name>` for saved ones) |
+| A rule about what a recruiter must or must not see in a reply | a check in `real-user-checks.mjs` (with its test) | applied to every simulated play beside the judge |
 | A page that broke and came back | a check in `ui-regressions.mjs` | release regression |
 | Something every release must prove | a layer in `regression.mjs` | release script, after deploy |
 | Agent behaviour offline, with a real or emulated model | a case in `packages/testkit/src/evals/cases.ts` | `pnpm test:evals` |
@@ -25,13 +25,13 @@ timer: polling burned the shared request quota once. Extend the session client w
 ## Index
 
 Release gate: `smoke.mjs`, `regression.mjs`, `home-load.mjs`, `ui-regressions.mjs`
-(`ui-regressions-checks.mjs`), `card-e2e.mjs`, `card-deadlines.mjs`, `restart-test-app.mjs`.
+(`ui-regressions-checks.mjs`), `simulated-customer.mjs --gate`, `card-e2e.mjs`, `card-deadlines.mjs`,
+`restart-test-app.mjs`.
 
 Conversations and judging: `simulated-customer.mjs` (the one LLM-driven customer; journeys in
 `simulated-journeys.mjs`, browser in `simulated-ui.mjs`, per-request completion of asks for
-people in `request-completion.mjs`), `real-user.mjs` (scripted scenarios in
-`real-user-scenarios.mjs`, checks in `real-user-checks.mjs`), `real-user-session.mjs` (shared client),
-`replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
+people in `request-completion.mjs`, rule checks in `real-user-checks.mjs`), `real-user-session.mjs`
+(shared client), `replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
 
 Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recruiting.mjs`,
 `global-recruiting-chat.mjs`, `tool-timing.mjs`, `slow-tool.mjs`.
@@ -42,5 +42,6 @@ Runs and recovery: `follow-up.mjs`, `failure-recovery.test.mjs`, `workloop-brows
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `archive-test-copies.mjs`.
 
-`real-user.mjs`, `playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the
-simulated customer; the other two are folded into it, not extended.
+`playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the simulated
+customer; `playtest/` is folded into it, not extended. The scripted `real-user.mjs` scenarios were
+folded into journeys on 2026-11-29.

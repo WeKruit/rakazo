@@ -40,7 +40,7 @@ const SENDER =
 // The brief one agent writes for another, shown to the recruiter as if it were a reply.
 export const AGENT_BRIEF = /^\s*(?:\*\*)?(?:Goal|Deliverable|Done when|Context)(?:\*\*)?\s*:/m;
 // The header of a round of people the search returns.
-export const ROUND = /(?:people|person) this round|本轮|这一轮/i;
+const ROUND = /(?:people|person) this round|本轮|这一轮/i;
 // A fill-in left in an email or template ("Hi [Candidate Name],"). A merge field such as
 // {{firstName}} is filled per person by the sender and is fine.
 export const PLACEHOLDER =
@@ -351,20 +351,6 @@ export function deadEnd(message) {
   if (!BLOCKED.test(tail.replace(CAVEAT, ""))) return false;
   if (/[?？]/.test(tail)) return false;
   return !NEXT_STEP.test(tail);
-}
-
-/** A hard requirement the recruiter gave reached the saved role. */
-export function requirementSaved(roleText, pattern) {
-  const required = new RegExp(
-    `(?:必须|硬性|必需|required|must)[^\\n]{0,60}(?:${pattern.source})|(?:${pattern.source})[^\\n]{0,60}(?:必须|硬性|必需|required|must)`,
-    "i",
-  );
-  const optional = new RegExp(
-    `(?:${pattern.source})[^\\n]{0,40}(?:不是硬性|不强求|加分|优先|nice to have|not required|preferred|a plus)`,
-    "i",
-  );
-  if (optional.test(roleText)) return ["the saved role still treats the requirement as optional"];
-  return required.test(roleText) ? [] : ["the requirement is not saved as required in the role"];
 }
 
 /**

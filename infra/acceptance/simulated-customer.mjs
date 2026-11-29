@@ -3,8 +3,9 @@
 // the test environment through a whole journey, choosing each next message from what Kruit
 // actually said. A second model then judges the experience turn by turn, checking every claim
 // Kruit made about sends against the role's campaign records, and writes a short report. The
-// scripted conversations in real-user.mjs ask one thing each; this follows state that builds over
-// a journey and a recruiter who pushes back. Journeys live in simulated-journeys.mjs.
+// recruiter is always this model, never a script: where a complaint's exact wording matters, the
+// journey gives the model those words to type, and the model answers every card itself. Journeys
+// live in simulated-journeys.mjs.
 //
 // Usage (the deployment owner's sign-in creates the throwaway accounts):
 //   RAKAZO_URL=<direct backend> RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
@@ -17,7 +18,8 @@
 // RAKAZO_SIM_RECIPIENTS lists the internal test inboxes a journey may email (comma separated). A
 // send card is approved only when every address on it is in that list; any other card is denied,
 // so the simulation never emails a real person. Journeys that send need it and an account with a
-// sending mailbox: RAKAZO_MAILBOX_EMAIL/PASSWORD, as in real-user.mjs.
+// sending mailbox: RAKAZO_MAILBOX_EMAIL/PASSWORD. RAKAZO_ONBOARDED_EMAIL/PASSWORD name the hand-onboarded
+// account (no credit limit, no mailbox) for account: "onboarded" journeys.
 // The two models are called through RAKAZO_SIM_MODEL_COMMAND, a command that reads a prompt on
 // stdin and prints the reply; by default the Claude Code CLI (`claude -p`).
 // Exit code 0 when every journey passes, 1 when the product failed one, 2 when only the
@@ -44,6 +46,7 @@ import {
   openCards,
   requestCount,
   retireRoutines,
+  roleChats,
   send,
   settle,
   sleep,
@@ -91,6 +94,11 @@ const MAILBOXES = ["", ..."23456789".split("").map((n) => `_${n}`)]
 // The staging copy of our own account (account: "batch"), whose every address was rewritten to a
 // plus-alias of an internal test inbox, so a batch send from it reaches only our inbox.
 const BATCH = [process.env.RAKAZO_BATCH_EMAIL, process.env.RAKAZO_BATCH_PASSWORD];
+// An account we onboarded by hand (no credit limit, no mailbox assigned yet), as customers were
+// before their mailbox came (account: "onboarded").
+const ONBOARDED = [process.env.RAKAZO_ONBOARDED_EMAIL, process.env.RAKAZO_ONBOARDED_PASSWORD];
+/** Fixture accounts one play at a time: side by side, each judge would read the other plays' replies. */
+const SHARED = { batch: BATCH, onboarded: ONBOARDED };
 // A backend of its own (pnpm sim:branch) gives every mailbox play a new account with the next
 // emulated mailbox ("sender{n}@…"), so no play reads another's roles or sends.
 const FRESH_SENDER = process.env.RAKAZO_FRESH_SENDER;
@@ -104,6 +112,9 @@ const missing = (journey) => [
     : []),
   ...(journey.account === "batch" && !BATCH.every(Boolean)
     ? ["RAKAZO_BATCH_EMAIL", "RAKAZO_BATCH_PASSWORD"]
+    : []),
+  ...(journey.account === "onboarded" && !ONBOARDED.every(Boolean)
+    ? ["RAKAZO_ONBOARDED_EMAIL", "RAKAZO_ONBOARDED_PASSWORD"]
     : []),
   ...(journey.sends && !RECIPIENTS.length ? ["RAKAZO_SIM_RECIPIENTS"] : []),
 ];
@@ -478,8 +489,8 @@ async function replyAfter(journey, rpc, since, quick = false) {
 }
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Answer with one JSON object and nothing else:
-{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a reply draft, where a text is your edited reply as it should go out (the whole email); for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; Kruit by default>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
-Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
+{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a reply draft, where a text is your edited reply as it should go out (the whole email); for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; Kruit by default>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
+Use "stop" only when a goal tells you to press Stop: it presses the Stop button of every chat that is working and writes nothing. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
@@ -511,7 +522,7 @@ const MOODS = [
 function variationFor(seed) {
   const mood = MOODS[seed % MOODS.length];
   const combine = seed % 2 ? "You may combine two asks in one message." : "One ask per message.";
-  return `Today you are ${mood}. ${combine} Say everything in your own words: never copy the wording of the goals, and do not follow them in the listed order where the order does not matter.`;
+  return `Today you are ${mood}. ${combine} Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.`;
 }
 
 // Without this the customer reopened a page it had just seen and ran out of moves before its goals.
@@ -549,7 +560,7 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
   const signedUp = journey.account
     ? ""
     : `\nYou signed up for Kruit as ${ACCOUNT_NAME}; unless "What you know" gives you another name, that is your name.`;
-  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}The conversation so far (times are UTC):\n${view || "(nothing yet: you open the conversation)"}\n\nOpen cards you can act on:\n${describeCards(cards)}${
+  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}${journey.files ? `Files you have (attach one with "attach"):\n${Object.entries(journey.files).map(([name, lines]) => `- ${name}: ${lines.join(" / ")}`).join("\n")}\n\n` : ""}The conversation so far (times are UTC):\n${view || "(nothing yet: you open the conversation)"}\n\nOpen cards you can act on:\n${describeCards(cards)}${
     screen
       ? `\n\nYour screen (${screen.url}):\n${screen.text}\n\nButtons and links on it: ${screen.buttons.join(" | ") || "(none)"}${screen.fields?.length ? `\nText boxes on it: ${screen.fields.join(" | ")}` : ""}`
       : ""
@@ -728,7 +739,7 @@ let playsStarted = 0;
 async function play(journey, label, owner, mailbox, out) {
   const user = client();
   let credentials = mailbox;
-  if (journey.account === "batch") credentials = BATCH;
+  if (SHARED[journey.account]) credentials = SHARED[journey.account];
   if (journey.account) {
     await user.auth(...credentials);
     if (journey.account === "batch") await withoutContactLookups(user.rpc);
@@ -894,11 +905,21 @@ async function play(journey, label, owner, mailbox, out) {
         log(
           `${label}:   Kruit ${wrote ? `wrote first after ${turn.firstReplySeconds} s` : `said nothing in ${minutes} minutes`}`,
         );
+      } else if (move.action === "stop") {
+        log(`${label}: recruiter presses Stop`);
+        for (const group of await activeGroupsOf(rpc))
+          if (await working(rpc, group.id))
+            await rpc("threads/stop", { groupId: group.id }).catch(() => {});
+        waitForKruit = false;
+        await sleep(3_000);
       } else if (move.action === "say") {
         const chat = await chatNamed(move.chat);
-        log(`${label}: recruiter: ${move.text}`);
+        // A file the journey gives the recruiter goes with the message, uploaded as the composer does.
+        const file = move.attach && journey.files?.[move.attach];
+        if (move.attach && !file) problems.push(`no file called "${move.attach}"`);
+        log(`${label}: recruiter: ${move.text}${file ? ` (attaches ${move.attach})` : ""}`);
         let typed = false;
-        if (ui) {
+        if (ui && !file) {
           await ui.openChat(chat.id);
           typed = await ui.say(move.text);
           if (!typed)
@@ -907,7 +928,14 @@ async function play(journey, label, owner, mailbox, out) {
           else if (!(await landed(rpc, chat.id, move.text)))
             problems.push(`"${move.text.slice(0, 40)}" was sent but did not appear in the chat`);
         }
-        if (!typed) await send(rpc, chat.id, move.text, undefined, screenLocale);
+        if (!typed)
+          await send(
+            rpc,
+            chat.id,
+            move.text,
+            file ? { name: move.attach, lines: file } : undefined,
+            screenLocale,
+          );
       } else if (ui && move.action === "look") {
         waitForKruit = false;
         const chat = move.chat ? await chatNamed(move.chat) : null;
@@ -1057,6 +1085,7 @@ async function play(journey, label, owner, mailbox, out) {
       accountName: journey.account ? await user.name().catch(() => null) : ACCOUNT_NAME,
       chats: await transcripts(rpc, startedAt, journey.chinese),
       records: await records(rpc, startedAt, before),
+      roles: await rolesOpened(rpc, groupsBefore),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
       ...(journey.candidates ? { mail: await outreachMail() } : {}),
       variation: journey.variation,
@@ -1085,6 +1114,30 @@ async function play(journey, label, owner, mailbox, out) {
         log(`${label}: routines not stopped: ${error.message}`),
       );
   }
+}
+/**
+ * The roles a play opened as the product saved them: name, requirements at their priority and
+ * the brief, so the judge checks "opened", "named from the JD" and "kept as a must-have" against
+ * the record rather than Kruit's word.
+ */
+async function rolesOpened(rpc, groupsBefore) {
+  const opened = (await roleChats(rpc)).filter((group) => !groupsBefore.has(group.id));
+  return Promise.all(
+    opened.map(async (group) => {
+      const workspace = await rpc("recruiting/getWorkspace", {
+        threadId: group.threadId ?? group.id,
+      }).catch(() => null);
+      const revision = workspace?.revision ?? {};
+      return {
+        name: group.name,
+        requirements: (revision.criteria ?? []).map(
+          (criterion) =>
+            `${criterion.priority === "hard" ? "required" : "preferred"}: ${JSON.stringify(criterion.expression ?? "")}`,
+        ),
+        brief: (revision.brief?.fields ?? []).map((field) => `${field.key}: ${field.value}`),
+      };
+    }),
+  );
 }
 /**
  * Closes the cards earlier plays left waiting on a reused account (over an hour old), without
@@ -1218,7 +1271,7 @@ async function judge(journey, result, requests = []) {
         `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action}${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first reply after: ${turn.firstReplySeconds ?? "none"} s${turn.doneSeconds ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
-  const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats)}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${result.mail.map((email) => `${String(email.timestamp_created).slice(11, 19)} ${email.ue_type === 2 ? `from ${email.lead}` : `to ${email.lead}`}: "${email.subject}" ${String(email.body?.text ?? "").slice(0, 600)}`).join("\n")}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
+  const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats)}${result.roles?.length ? `\n\nRoles this play opened, as the product saved them (a role's name, its requirements at their priority, its brief):\n${result.roles.map((role) => `- "${role.name}": ${[...role.requirements, ...role.brief].join("; ") || "(nothing saved)"}`).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${result.mail.map((email) => `${String(email.timestamp_created).slice(11, 19)} ${email.ue_type === 2 ? `from ${email.lead}` : `to ${email.lead}`}: "${email.subject}" ${String(email.body?.text ?? "").slice(0, 600)}`).join("\n")}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
   const readings = (
@@ -1300,14 +1353,17 @@ function latencyLine(turns) {
 
 /** Plays one journey, has it judged, and writes its report; returns its scoreboard row. */
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
-function strictBar(verdict, result) {
-  // Rule checks the scripted conversations use apply here too.
+function strictBar(journey, verdict, result) {
+  // The rule checks in real-user-checks.mjs apply to every play.
   const recruiter = (result?.chats ?? []).flatMap(({ messages }) =>
     messages.filter((m) => m.role === "user"),
   );
   const checks = [
     ...visible(result?.chats ?? []).flatMap(({ group, messages }) =>
-      conversationChecks(messages, { recruiter }).map((failure) => `${group.name}: ${failure}`),
+      conversationChecks(messages, { recruiter })
+        // A contact lookup's deliverable is an address the recruiter never typed.
+        .filter((failure) => !(journey.foundEmail && failure.startsWith("shows an address")))
+        .map((failure) => `${group.name}: ${failure}`),
     ),
     ...(result?.turns ?? [])
       .filter((turn) => turn.placeholder)
@@ -1358,6 +1414,7 @@ async function runOne(journey, sample, owner, mailbox) {
     result ??= caught.partial;
   }
   const { checks, falseClaims, missed, blocking, notRun, pass, slowStart } = strictBar(
+    journey,
     verdict,
     result,
   );
@@ -1571,7 +1628,7 @@ if (CALIBRATE) {
       continue;
     }
     const verdict = await judge(journey, played.result).catch(() => null);
-    const bar = strictBar(verdict, played.result);
+    const bar = strictBar(journey, verdict, played.result);
     graded.push({
       ...item,
       judge: bar.notRun ? "not run" : bar.pass ? "pass" : "fail",
@@ -1628,9 +1685,10 @@ for (const journey of JOURNEYS.filter(
   log(`skipping ${journey.name}: set ${missing(journey).join(", ")}`);
 const SAMPLES = Number(option("--samples", "2"));
 const CONCURRENCY = Number(option("--concurrency", "6"));
-// Mailbox samples take turns on the fixture; the batch copy plays once, since each play sends.
+// Mailbox samples take turns on the fixture; a shared fixture account (the batch copy, the
+// onboarded account) plays once, since its plays cannot run side by side.
 const plays = selected.flatMap((journey) =>
-  Array.from({ length: journey.account === "batch" ? 1 : SAMPLES }, (_, index) => ({
+  Array.from({ length: SHARED[journey.account] ? 1 : SAMPLES }, (_, index) => ({
     journey,
     sample: index + 1,
   })),
@@ -1664,18 +1722,19 @@ const giveBack = (mailbox) =>
     : waiting.length
       ? waiting.shift()(mailbox)
       : freeMailboxes.push(mailbox);
-// The batch copy is one account with one main chat, so its journeys play one after another:
-// side by side, each judge would read the other plays' replies.
-let batchTurn = Promise.resolve();
+// A shared fixture account has one main chat, so its journeys play one after another.
+const turnOf = {};
 const rows = [];
 let next = 0;
 await Promise.all(
   Array.from({ length: Math.min(CONCURRENCY, plays.length) }, async () => {
     while (next < plays.length) {
       const { journey, sample } = plays[next++];
-      if (journey.account === "batch") {
-        const play = batchTurn.then(() => runOne(journey, sample, owner));
-        batchTurn = play.catch(() => undefined);
+      if (SHARED[journey.account]) {
+        const play = (turnOf[journey.account] ?? Promise.resolve()).then(() =>
+          runOne(journey, sample, owner),
+        );
+        turnOf[journey.account] = play.catch(() => undefined);
         rows.push(await play);
         continue;
       }
