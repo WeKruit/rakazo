@@ -59,14 +59,12 @@ import {
   McpConnector,
   McpOAuthBroker,
   messagingPlatformsFromEnv,
-  PiAgentRuntime,
+  PiCompletionRuntime,
   PipedreamConnector,
   PostgresRealtimeFanout,
   pipedreamConfigFromEnv,
-  piSessionsRoot,
   reconcileCloudAgents,
   reconcileComputerUpdates,
-  removePiUserSessions,
   ScriptedAgentRuntime,
   SmtpEmailProvider,
   SpaceMemoryProviderResolver,
@@ -443,11 +441,7 @@ export async function createApp(
   integrationSettings.warmDirectories();
   const runtime =
     runtimeOverride ??
-    (env.agentRuntime === "scripted"
-      ? new ScriptedAgentRuntime()
-      : new PiAgentRuntime({
-          sessionRoot: env.piSessionRecording ? piSessionsRoot(env.dataDir) : undefined,
-        }));
+    (env.agentRuntime === "scripted" ? new ScriptedAgentRuntime() : new PiCompletionRuntime());
   const notifications = new ExpoPushProvider(prisma, (sessionId) =>
     pushSessionExpiresAt(prisma, sessionId),
   );
@@ -512,7 +506,6 @@ export async function createApp(
           ),
         ),
       );
-      await removePiUserSessions(env.dataDir, userId);
       await deletePushToken(prisma, userId).catch((error) =>
         getLogger().error("push token removal failed", error),
       );
