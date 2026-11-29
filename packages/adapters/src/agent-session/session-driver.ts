@@ -10,6 +10,7 @@ import {
   cancelRunsInTransaction,
   markSessionInputDelivered,
   pendingSessionInputs,
+  recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
   sessionTopic,
@@ -134,11 +135,17 @@ async function seedBeforeSeq(prisma: PrismaClient, sessionId: string, threadId: 
 
 function runInputOf(input: SessionInputRow | undefined): RunInput {
   if (!input) return { trigger: "user" };
-  const payload = input.payload as { text?: unknown } | null;
+  const payload = input.payload as {
+    text?: unknown;
+    routineId?: unknown;
+    scheduledFor?: unknown;
+  } | null;
   return {
     trigger: input.trigger,
     sourceMessageId: input.messageId ?? null,
     ...(typeof payload?.text === "string" ? { prompt: payload.text } : {}),
+    ...(typeof payload?.routineId === "string" ? { routineId: payload.routineId } : {}),
+    ...(typeof payload?.scheduledFor === "string" ? { scheduledFor: payload.scheduledFor } : {}),
     ...(input.kind === "cardAnswer" ? { cardAnswer: true } : {}),
   };
 }
@@ -418,6 +425,13 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           return turns.approvedCall(operationId, effectId);
         },
         offerConfirmation: (offer) => offerCardConfirmation(deps.prisma, key, offer),
+        async answeredInChat(answer) {
+          const seq = await recordTypedCardAnswers(deps.prisma, key, answer);
+          if (seq !== null)
+            await deps.projection.events.notify(key.threadId, seq).catch((error: unknown) => {
+              getLogger().error("typed card answer realtime notification", error);
+            });
+        },
         // Stop pressed while that approved tool runs: it hears the stop before reaching out.
         abortRun: (runId) =>
           turns ? turns.abort(runId) : approvedStops.get(runId)?.abort(new Error("Stopped")),

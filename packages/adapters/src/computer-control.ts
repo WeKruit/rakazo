@@ -9,6 +9,7 @@ import { submitConversationWakeOnce, wakeSessions } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toComputerRef } from "./computer-support.js";
 import { isSandboxGoneError } from "./e2b-sandbox.js";
+import { takeoverCheckpointOf, takeoverResumeFromRelease } from "./takeover-resume.js";
 
 export const DEFAULT_TAKEOVER_LEASE_MS = 15 * 60 * 1000;
 
@@ -76,7 +77,7 @@ export async function enqueueTakeoverContinuation(
     const sessionId = await deps.prisma.$transaction(async (tx) => {
       const run = await tx.run.findUnique({
         where: { id: runId },
-        select: { spaceId: true, userId: true, threadId: true, botId: true },
+        select: { spaceId: true, userId: true, threadId: true, botId: true, checkpoint: true },
       });
       if (!run) return null;
       // The run that asked for the computer has ended; its card is closed.
@@ -84,11 +85,21 @@ export async function enqueueTakeoverContinuation(
         where: { id: runId, status: { in: ["queued", "waiting_takeover"] } },
         data: { status: "completed", completedAt: new Date() },
       });
+      // The release stamped how the takeover ended; that outcome is the request_takeover
+      // call's result (session-host.ts `cardAnswerPrompt`), like a card's answer.
+      const outcome = takeoverResumeFromRelease(
+        takeoverCheckpointOf(run.checkpoint) === "takeover-skipped" ? "skipped" : "done",
+      );
+      const result = {
+        takeover: outcome.checkpoint === "takeover-skipped" ? "skipped" : "done",
+        outcome: outcome.promptNote,
+      };
       const submitted = await submitConversationWakeOnce(tx, run, {
-        kind: "message",
+        kind: "cardAnswer",
         trigger: "takeover",
         payload: {
-          text: "The person handed the computer back.",
+          result,
+          text: outcome.promptNote,
           internal: true,
           wakeKey: `takeover-release:${runId}`,
         },

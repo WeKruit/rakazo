@@ -70,6 +70,10 @@ export interface RunInput {
   prompt?: string;
   /** The answer to the card the agent's waiting run showed: this run continues that one. */
   cardAnswer?: boolean;
+  /** The routine whose prompt starts this run. */
+  routineId?: string;
+  /** A routine's scheduled occurrence this run fired for. */
+  scheduledFor?: string;
 }
 
 /** `input` is required on `run_start`; other events need nothing. */
@@ -770,9 +774,17 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             status: "running",
             trigger: input.trigger,
             sourceMessageId: sourceMessageId ?? undefined,
+            ...(input.routineId ? { routineId: input.routineId } : {}),
             startedAt: run.startedAt,
           },
         });
+        // A scheduled routine's firing names the run it started.
+        if (input.routineId && input.scheduledFor)
+          await appendEventInTransaction(tx, {
+            ...target(run),
+            type: "routine.fired",
+            payload: { routineId: input.routineId, scheduledFor: input.scheduledFor },
+          });
         // The approvals the card gave move with it, in the same commit, so this run replays them
         // (branch play 11-28, schedule-interview: an approved booking stayed with the card's run,
         // the answer's run booked again and was refused, and the interview was never booked).
@@ -888,12 +900,17 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
           where: { id: event.runId },
           select: { status: true, startedAt: true, taskId: true, trigger: true },
         });
-        if (!row || !["running", "queued", "leased", "waiting_input"].includes(row.status))
+        if (
+          !row ||
+          !["running", "queued", "leased", "waiting_input", "waiting_takeover"].includes(row.status)
+        )
           return null;
         const now = new Date();
-        // An operation that ended on its card leaves the row waiting for the answer; the next
-        // run of this agent completes it.
-        const waits = row.status === "waiting_input" && status === "completed";
+        // An operation that ended on its card or takeover leaves the row waiting for the answer
+        // or the hand-back; the next run of this agent completes it.
+        const waits =
+          (row.status === "waiting_input" || row.status === "waiting_takeover") &&
+          status === "completed";
         const events: AppendEventInput[] = [];
         if (leftover.length > 0 && !isBackgroundRunTrigger(row.trigger)) {
           const message = await createThreadMessageInTransaction(tx, {

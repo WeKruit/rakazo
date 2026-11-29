@@ -18,9 +18,15 @@ export async function submitRoutineInput(
     model: { modelProvider: string | null; modelId: string | null; thinkingLevel: string | null };
     /** A retried request with the same key submits nothing. */
     wakeKey?: string;
+    /** A scheduled wake's occurrence; the run it starts records the firing (`routine.fired`). */
+    scheduledFor?: string;
   },
 ): Promise<{ sessionId: string } | null> {
-  const payload: SessionInputPayload = { text: fired.prompt, routineId: fired.routineId };
+  const payload: SessionInputPayload = {
+    text: fired.prompt,
+    routineId: fired.routineId,
+    ...(fired.scheduledFor ? { scheduledFor: fired.scheduledFor } : {}),
+  };
   if (fired.model.modelProvider && fired.model.modelId)
     payload.modelPin = {
       modelProvider: fired.model.modelProvider,
