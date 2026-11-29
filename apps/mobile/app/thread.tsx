@@ -50,7 +50,6 @@ import {
   runRecoveryAction,
   selectedAskActionLabel,
   specialistWorkLabel,
-  stuckWorkExpiresAt,
   threadTailPhase,
   threadWindowMessages,
   timeSeparatorIds,
@@ -109,7 +108,6 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppConnectCard } from "../components/AppConnectCard";
 import { AskActions } from "../components/AskActions";
-import { AskDeadline } from "../components/ask-deadline";
 import { BotAvatar } from "../components/bot-avatar";
 import { ChoiceCard } from "../components/ChoiceCard";
 import { ComputerCard } from "../components/ComputerCard";
@@ -2297,12 +2295,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           readOnly={readOnly}
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.includes(message.id)}
-          askExpiresAt={(() => {
-            const run = (snap?.activeRuns ?? (snap?.run ? [snap.run] : [])).find(
-              (run) => run.id === message.runId,
-            );
-            return run ? stuckWorkExpiresAt(run.status, run.updatedAt) : null;
-          })()}
           highlighted={highlightedMessageId === message.id}
           separator={separatorIds.has(message.id)}
           replyAuthor={replyAuthor}
@@ -3117,7 +3109,6 @@ type MessageRowProps = {
   readOnly: boolean;
   onCall: boolean;
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   highlighted: boolean;
   separator: boolean;
   replyAuthor: string;
@@ -3144,7 +3135,6 @@ const MessageRow = memo(function MessageRow({
   readOnly,
   onCall,
   canAnswer,
-  askExpiresAt,
   highlighted,
   separator,
   replyAuthor,
@@ -3357,7 +3347,6 @@ const MessageRow = memo(function MessageRow({
                 bots={bots}
                 members={members}
                 canAnswer={canAnswer}
-                askExpiresAt={askExpiresAt}
                 onAnswer={actions.answer}
                 onOpenBot={actions.openBot}
                 onOpenComputer={actions.openComputer}
@@ -3412,7 +3401,6 @@ const MessageBubble = memo(function MessageBubble({
   message,
   members,
   canAnswer,
-  askExpiresAt,
   onAnswer,
   onOpenBot,
   onOpenComputer,
@@ -3428,7 +3416,6 @@ const MessageBubble = memo(function MessageBubble({
   message: MobileMessage;
   members?: MobileSnapshot["members"];
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   onAnswer: (message: MobileMessage, answer: AskAnswer, username?: string) => Promise<void>;
   onOpenBot: (botId: string, name: string) => void;
   onOpenComputer: (botId: string, name: string) => void;
@@ -3574,7 +3561,6 @@ const MessageBubble = memo(function MessageBubble({
           ask={ask}
           actionProps={actionProps}
           canAnswer={canAnswer}
-          askExpiresAt={askExpiresAt}
           onAnswer={(answer, username) => onAnswer(message, answer, username)}
         />
         {appConnectBlocks.map((block, index) => (
@@ -3851,8 +3837,6 @@ const MessageBubble = memo(function MessageBubble({
                 >
                   {t("We can't continue without your answer.")}
                 </Text>
-              ) : canAnswer && askBlock.status !== "answered" && askExpiresAt ? (
-                <AskDeadline expiresAt={askExpiresAt} />
               ) : null}
               <MailReplyAskContent
                 reply={askBlock.mailReply}
@@ -3875,9 +3859,6 @@ const MessageBubble = memo(function MessageBubble({
                     ? t(askBlock.text)
                     : askBlock.text}
                 </Text>
-              ) : null}
-              {canAnswer && askBlock.status !== "answered" && askExpiresAt ? (
-                <AskDeadline expiresAt={askExpiresAt} />
               ) : null}
               {askBlock.detail ? (
                 <Text
@@ -4135,13 +4116,11 @@ function MessageTextCard({
 function AskBlock({
   ask,
   canAnswer,
-  askExpiresAt,
   onAnswer,
   actionProps,
 }: {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   onAnswer: (answer: AskAnswer, username?: string) => Promise<void>;
   actionProps: MessageActionProps;
 }) {
@@ -4227,7 +4206,6 @@ function AskBlock({
           ? t(ask.text)
           : ask.text}
       </Text>
-      {canAnswer && !answered && askExpiresAt ? <AskDeadline expiresAt={askExpiresAt} /> : null}
       {secretInput && ask.credential ? (
         <Text style={{ color: tokens.mutedForeground, fontSize: 13.5 }}>
           {secretDestinationLabel(ask.credential)}
