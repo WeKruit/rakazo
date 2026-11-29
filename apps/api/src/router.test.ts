@@ -5326,6 +5326,9 @@ describe("groups.archive", () => {
     };
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      // No run was live when the archive stopped the group's runs through their sessions; the
+      // archive's own teardown covers one that started after.
+      run: { findMany: vi.fn().mockResolvedValue([]) },
       computerExecutionLease: {
         updateMany: vi.fn(async () => {
           calls.push("expire lease");
