@@ -5,6 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { buildApprovalAskBlock } from "../../approval-ask.js";
 import { approvalPausedToolResult } from "../../approval-effect.js";
+import { calendarEvidenceHash } from "../../calendar-approval.js";
 import {
   adoptCardConfirmation,
   confirmedByParameter,
@@ -45,7 +46,10 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
     parameter: confirmedByParameter,
     split: takeCardConfirmation,
 
-    async decide({ call, toolName, send, confirmation }): Promise<ConfirmationDecision> {
+    async decide({ call, toolName: name, send, confirmation }): Promise<ConfirmationDecision> {
+      // The effect and its card are stored under the send's own kind (a recruiting send keeps
+      // the connector tool's name, as open cards do), the tool's name otherwise.
+      const toolName = send.kind ?? name;
       const { scope } = call;
       const lane = {
         spaceId: scope.spaceId,
@@ -138,7 +142,14 @@ async function showCard(
     send.card.content,
   ].filter(Boolean);
   if (lines.length) block.detail = lines.join("\n\n");
-  block.approvalEvidenceHash = sendRequestHash(send.request);
+  // A card with scheduling or calendar evidence saves that evidence's hash, which holds the
+  // request hash; every other card saves the request hash itself (R1 `cardRequestHash`).
+  const evidence =
+    send.evidence && typeof send.evidence === "object" && !Array.isArray(send.evidence)
+      ? (send.evidence.schedulingApprovalEvidence ?? send.evidence.calendarApprovalEvidence)
+      : undefined;
+  block.approvalEvidenceHash =
+    evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
 
   const shown = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR UPDATE`;
@@ -163,6 +174,11 @@ async function showCard(
       await tx.externalEffect.deleteMany({ where: { id: effectId, runId, status: "intended" } });
       return false;
     }
+    if (send.evidence !== undefined)
+      await tx.externalEffect.updateMany({
+        where: { id: effectId, status: "intended" },
+        data: { result: send.evidence as never },
+      });
     const message = await createThreadMessageInTransaction(tx, {
       threadId: scope.threadId,
       role: "bot",

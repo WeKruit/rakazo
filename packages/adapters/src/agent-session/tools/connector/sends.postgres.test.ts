@@ -8,10 +8,12 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
+import { Type } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
 import { createSendConfirmation } from "../confirmation.js";
-import type { ToolCall, ToolScope, ToolServices } from "../contract.js";
+import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
 import { createEffectLedger, effectKey } from "../effects.js";
 import { buildToolSet, dispatchApproved } from "../factory.js";
 import { connectorDefinitions } from "./catalog.js";
@@ -277,5 +279,45 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context),
     ).rejects.toThrow("outcome is unknown");
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+  it("a send's evidence is saved with its card, under the send's own kind", async () => {
+    const { services } = harness(() => []);
+    const evidence = { schedulingApprovalEvidence: { requestHash: sendRequestHash(REQUEST) } };
+    const booking: SendToolDefinition = {
+      name: "recruiting_scheduling",
+      description: "Books an interview.",
+      parameters: Type.Object({}),
+      family: "recruiting",
+      effect: "send",
+      prepareSend: async () => ({
+        request: REQUEST,
+        card: { title: "Book this interview?", recipients: [REQUEST.to], content: "Tue 10:00" },
+        kind: "create_event",
+        evidence,
+      }),
+      dispatch: vi.fn(),
+    };
+    const current = await run();
+    const set = buildToolSet([booking], { services });
+    const result = await set.tools[0]!.execute(
+      "call",
+      {},
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(result.terminate).toBe(true);
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect).toMatchObject({ kind: "create_event", status: "intended", result: evidence });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    expect(card.blocks).toEqual([
+      expect.objectContaining({
+        approvalEffectId: effect.id,
+        approvalEvidenceHash: calendarEvidenceHash(evidence.schedulingApprovalEvidence),
+      }),
+    ]);
   });
 });
