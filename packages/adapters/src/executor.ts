@@ -79,7 +79,6 @@ import {
   BLOCKED_TOOL_REFUSAL,
   blockedToolEffect,
   blocksToAgentHistoryText,
-  botMessageAllowsSilence,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
   CALL_CLIENT_NONCE_PREFIX,
@@ -612,7 +611,7 @@ import { createToolFixMemory, withKnownFix } from "./tool-fixes.js";
 import { textContentArg } from "./tool-text.js";
 import { recruitingRoundListText } from "./turn-end-guard.js";
 import { chooseTurnModel, effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
-import { readsOnly, TurnReportLedger } from "./turn-report.js";
+import { readsOnly } from "./turn-report.js";
 import {
   clampUserProgressMessage,
   extractNarrationText,
@@ -1999,10 +1998,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             // Without the lookup the answer is posted as its own message.
           }
         }
-        const allowSilentPeerMessage = botMessageAllowsSilence(
-          peerMessage?.intent,
-          peerMessage?.repliesToRequest,
-        );
         // Reading a teammate's finished stage stays quiet unless the user needs to know.
         const quietRun =
           runAllowsSilentEmpty(run.trigger) ||
@@ -2012,10 +2007,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             historyMessages.find((message) => message.id === run.sourceMessageId)?.blocks,
             bot.id,
           );
-        // Someone waits on this turn: its consequential work ends with a visible report.
-        const turnReport = new TurnReportLedger(
-          !quietRun && !allowSilentPeerMessage && !isBackgroundRunTrigger(run.trigger),
-        );
         const memoryContextPromise = ownTime(
           "memoryContext",
           messagingChannelRun
@@ -2840,8 +2831,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
         };
 
         const mutatingEffectOccurrences = new Map<string, number>();
-        // Declared read-only flag of each dispatched connector call, joined to its completion audit.
-        const connectorReadOnly = new Map<string, boolean>();
         const consumedEffectIds = new Set<string>();
         const nextMutatingEffectOccurrence = (toolName: string, args: Record<string, unknown>) => {
           const fingerprint = toolEffectIdempotencyKey(runId, toolName, args);
@@ -9368,7 +9357,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 });
               }
             }
-            if (viaConnector) connectorReadOnly.set(executionId, declaredReadOnly === true);
             // A drained balance that auto top-up refills soon is waited out with the same call,
             // which the provider refused without doing or charging anything.
             const connector = deps.connector;
@@ -9594,11 +9582,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               const failure = toolResultError(result);
               if (failure === undefined && isSenderRead(name, rawArgs) && needsSenderNotice(result))
                 void notifyMissingSender(deps, run);
-              turnReport.settle(executionId, {
-                ok: failure === undefined,
-                result,
-                readOnly: connectorReadOnly.get(executionId),
-              });
               if (failure === undefined) {
                 await toolFixes.succeeded(name, rawArgs);
                 return result;
@@ -9622,7 +9605,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               return note ? withKnownFix(result, note) : result;
             },
             async (error: unknown) => {
-              turnReport.settle(executionId, { ok: false });
               await retractRoundPreview(executionId).catch(() => undefined);
               // Only plain errors carry a message meant for the model; typed ones are control flow.
               if (error instanceof Error && error.constructor === Error) {

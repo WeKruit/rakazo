@@ -104,7 +104,6 @@ import {
   waitForSubagents,
 } from "./subagent-delivery.js";
 import { sanitizeThought } from "./thought.js";
-import { REPORT_BEFORE_END } from "./turn-report.js";
 
 const running = new Map<string, { controller: AbortController; work: Promise<void> }>();
 interface ToolCallBudget {
@@ -113,7 +112,7 @@ interface ToolCallBudget {
   limit: number;
   inFlight: number;
 }
-// Optional fuse is process-local. continueRun on another worker starts at zero.
+// Optional fuse is process-local. A run resumed on another worker starts at zero.
 const toolCallBudgetsByRun = new Map<string, ToolCallBudget>();
 // Built on first use, not at module load: entry points call loadRootEnv() after
 // their imports, and ESM hoists those imports, so module-level env reads here
@@ -722,24 +721,17 @@ export class PiAgentRuntime implements AgentRuntime {
                 // another model turn that would hide the error.
                 !providerFailureText(event.message) &&
                 !host.pausePending &&
-                // A run that may end silent with nothing owed is asked once: a second empty
-                // reply is its answer (each grading batch spent three more model calls, s50).
+                // A run that may end silent is asked once: a second empty reply is its answer
+                // (each grading batch spent three more model calls, s50).
                 silentToolContinuations <
-                  (request.allowSilentEmpty && !(request.reportOwed?.() ?? false)
-                    ? 1
-                    : MAX_SILENT_TOOL_CONTINUATIONS)
+                  (request.allowSilentEmpty ? 1 : MAX_SILENT_TOOL_CONTINUATIONS)
               ) {
                 silentToolContinuations += 1;
-                // Unreported work: the last continuation asks for the report itself.
-                const owed = request.reportOwed?.() ?? false;
                 agent.followUp({
                   role: "user",
-                  content:
-                    owed && silentToolContinuations === MAX_SILENT_TOOL_CONTINUATIONS
-                      ? REPORT_BEFORE_END
-                      : request.allowSilentEmpty && !owed
-                        ? SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT
-                        : SILENT_TOOL_CONTINUATION_PROMPT,
+                  content: request.allowSilentEmpty
+                    ? SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT
+                    : SILENT_TOOL_CONTINUATION_PROMPT,
                   timestamp: Date.now(),
                 });
               }
@@ -848,9 +840,8 @@ export class PiAgentRuntime implements AgentRuntime {
             streamed = budgetMessage;
           }
         } else if (!host.pausePending && toolWorkPendingFinal && !toolEnded) {
-          // Scheduled/FYI runs may finish after tools with no user-visible text; unreported work
-          // ends empty too, and the host posts the report from its own records.
-          if (request.allowSilentEmpty || request.reportOwed?.()) {
+          // Scheduled/FYI runs may finish after tools with no user-visible text.
+          if (request.allowSilentEmpty) {
             streamed = "";
           } else {
             throw new Error(MISSING_TOOL_FINAL_RESPONSE_ERROR);

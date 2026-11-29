@@ -58,8 +58,7 @@ import { filterBuiltinToolsForRun, filterBuiltinToolsForThread } from "../schedu
 import { textContentArg } from "../tool-text.js";
 
 // The tools an agent has in a conversation: which ones it is offered, and how each call reaches
-// the executor. Moved from executor.ts (continueRun) and pi-runtime.ts so the run path and the
-// session path offer the same list from one source.
+// the executor, from one source.
 
 async function loadLivePluginSlugs(
   listConnectedPluginSlugs: ((userId: string) => Promise<string[]>) | undefined,
@@ -294,7 +293,7 @@ export interface RunToolsInput {
   connectedPlugins: ReadonlyArray<{ provider: string }>;
 }
 
-/** The tools a bot is offered in a thread, as continueRun has always listed them. */
+/** The tools a bot is offered in a thread. */
 export async function assembleRunTools(input: RunToolsInput) {
   const {
     prisma,
