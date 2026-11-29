@@ -18,6 +18,7 @@ import {
   RecruitingSequenceOutputSchema,
 } from "@rakazo/contracts";
 import {
+  AUTOMATIC_REPLY_HEADERS,
   abortableDelay,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
@@ -50,7 +51,13 @@ import {
 } from "./connector-safety.js";
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
-import { GmailAnswerError, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
+import {
+  GMAIL_THREAD_SIGNALS,
+  GmailAnswerError,
+  gmailRawMessage,
+  gmailReplyHeaders,
+  gmailSignalHeaders,
+} from "./gmail-message.js";
 import { GMAIL_REPLY_HEADERS, savedGmailReplyHeaders } from "./gmail-reply-approval.js";
 import {
   InstantlyRestError,
@@ -58,11 +65,11 @@ import {
   isNativeInstantlyWrite,
   MailReplySendingError,
   nativeInstantlyWrites,
-  SERVICE_ONLY_INSTANTLY_WRITES,
   ownedInstantly,
   requireReplySendingMailboxReady,
   roleCampaignIds,
   runInstantlyWrite,
+  SERVICE_ONLY_INSTANTLY_WRITES,
 } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
@@ -1280,7 +1287,9 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       if (
-        (call.route.toolName === GMAIL_SEND || call.route.toolName === GMAIL_REPLY_HEADERS) &&
+        (call.route.toolName === GMAIL_SEND ||
+          call.route.toolName === GMAIL_REPLY_HEADERS ||
+          call.route.toolName === GMAIL_THREAD_SIGNALS) &&
         (await this.prisma.mcpServer.count({
           where: {
             id: call.route.resourceId,
@@ -1291,7 +1300,9 @@ export class McpConnector implements ConnectorProvider {
           },
         }))
       ) {
-        yield* this.sendGmail(call, context);
+        yield* call.route.toolName === GMAIL_THREAD_SIGNALS
+          ? this.readGmailThreadSignals(call, context)
+          : this.sendGmail(call, context);
         return;
       }
       const localInstantlyServer =
@@ -1389,10 +1400,7 @@ export class McpConnector implements ConnectorProvider {
       } catch (error) {
         // Simulated 11-16: "was it sent?" read this as a failure and Kruit could not say. An
         // account with no campaign has sent nothing, so its mail list is an empty answer.
-        if (
-          call.route.toolName !== "list_emails" ||
-          !(error instanceof NoOutreachCampaignError)
-        )
+        if (call.route.toolName !== "list_emails" || !(error instanceof NoOutreachCampaignError))
           throw error;
         yield {
           type: "result",
@@ -2126,6 +2134,50 @@ export class McpConnector implements ConnectorProvider {
             outcome: "uncertain",
           }
         : { type: "error", message: `Email not sent.${detail}` };
+    } finally {
+      await safeFetch.close().catch(() => undefined);
+    }
+  }
+
+  /** A thread's automatic-mail headers, read with the connection's token like a reply's headers. */
+  private async *readGmailThreadSignals(
+    call: ConnectorCall,
+    context: AdapterContext,
+  ): AsyncIterable<ConnectorEvent> {
+    const redactions: string[] = [];
+    const safeFetch = createSafeRemoteFetch(
+      this.options.network?.fetch,
+      this.options.network?.resolveHostname,
+    );
+    try {
+      const { threadId } = z.object({ threadId: z.string().min(1) }).parse(call.args);
+      const { server } = await requireMcpToolAssignment(
+        this.prisma,
+        context,
+        call.route!,
+        "get_thread",
+      );
+      const token = (await (await this.oauth?.providerFor(server, context))?.tokens())
+        ?.access_token;
+      if (!token) throw new Error(`${server.name} is not connected.`);
+      redactions.push(token);
+      const url = new URL(
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`,
+      );
+      url.searchParams.set("format", "metadata");
+      for (const name of AUTOMATIC_REPLY_HEADERS) url.searchParams.append("metadataHeaders", name);
+      const response = await safeFetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(REMOTE_READ_MS)]),
+      });
+      const { text } = await readBoundedText(response, 1_000_000);
+      if (!response.ok) throw new GmailAnswerError(response.status, text);
+      yield { type: "result", data: gmailSignalHeaders(JSON.parse(text)) };
+    } catch (error) {
+      yield {
+        type: "error",
+        message: `Gmail thread not read. ${error instanceof Error ? sanitizeConnectorError(error, redactions) : ""}`,
+      };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }
