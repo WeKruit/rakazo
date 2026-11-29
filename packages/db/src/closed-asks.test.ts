@@ -1,7 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma, PrismaClient } from "./client.js";
-import { findClosedAskAnswer, recordClosedAskAnswer } from "./closed-asks.js";
+import {
+  findClosedAskAnswer,
+  recordClosedAskAnswer,
+  recordTypedCardAnswers,
+} from "./closed-asks.js";
 
 const card = {
   kind: "ask",
@@ -132,5 +136,58 @@ describe("closed cards", () => {
         payload: { messageId: "ask-1", role: "bot", blocks: blocks() },
       }),
     ]);
+  });
+});
+
+describe("a typed message beside waiting cards", () => {
+  function waitingClient(cards: Array<{ id: string; blocks: unknown[] }>) {
+    const updates = new Map<string, unknown[]>();
+    const events: Array<Record<string, unknown>> = [];
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        findMany: vi.fn(async () => [{ id: "run-1" }]),
+        findUnique: vi.fn(async () => ({ status: "waiting_input", startedAt: null })),
+      },
+      message: {
+        findMany: vi.fn(async () => cards.map((card) => ({ ...card, runId: "run-1" }))),
+        update: vi.fn(async (args: { where: { id: string }; data: { blocks: unknown[] } }) => {
+          updates.set(args.where.id, args.data.blocks);
+          return {};
+        }),
+      },
+      thread: { update: vi.fn(async () => ({ nextEventSeq: 7, userId: "user-1" })) },
+      event: {
+        create: vi.fn(async (args: { data: Record<string, unknown> }) => {
+          events.push(args.data);
+          return { threadId: "thread-1", ...args.data };
+        }),
+      },
+    };
+    const prisma = { $transaction: vi.fn(async (work: (inner: typeof tx) => unknown) => work(tx)) };
+    return { prisma: prisma as unknown as PrismaClient, updates, events };
+  }
+  const key = { spaceId: "space-1", threadId: "thread-1", botId: "sourcer" };
+
+  it("records the words as the answer of a waiting question, so it reads answered", async () => {
+    const { prisma, updates, events } = waitingClient([
+      { id: "ask-1", blocks: [{ ...card, status: "pending" }] },
+    ]);
+    await expect(recordTypedCardAnswers(prisma, key, { text: "Onsite only" })).resolves.toEqual(expect.any(Number));
+    expect(updates.get("ask-1")).toEqual([
+      { ...card, status: "answered", answer: "onsite", answeredInChat: true },
+    ]);
+    expect(events).toEqual([expect.objectContaining({ type: "thread.message.updated" })]);
+  });
+
+  it("leaves a send card waiting for its press and a secret card closed to chat text", async () => {
+    const send = { ...card, status: "pending", approvalEffectId: "effect-1" };
+    const secret = { kind: "ask", text: "Code", input: "secret", status: "pending" };
+    const { prisma, updates } = waitingClient([
+      { id: "send-1", blocks: [send] },
+      { id: "secret-1", blocks: [secret] },
+    ]);
+    await expect(recordTypedCardAnswers(prisma, key, { text: "go ahead" })).resolves.toBeNull();
+    expect(updates.size).toBe(0);
   });
 });

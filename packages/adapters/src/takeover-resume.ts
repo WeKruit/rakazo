@@ -23,13 +23,13 @@ export function takeoverResumeFromRelease(reason: unknown): {
     return {
       checkpoint: "takeover-skipped",
       promptNote:
-        "The user skipped the login. Continue without treating the login as complete. Do not request takeover again unless you still cannot proceed.",
+        "The user skipped the login; it is not complete.",
     };
   }
   return {
     checkpoint: "takeover",
     promptNote:
-      "The user finished the login. Continue from where you left off. Do not request takeover again.",
+      "The user finished the login and handed the computer back.",
   };
 }
 

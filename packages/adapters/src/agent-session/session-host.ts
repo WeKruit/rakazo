@@ -109,6 +109,8 @@ export interface SessionHostDeps {
   runApproved?: RunApprovedCall;
   /** Records which run may confirm a send card answered by words (send-confirmation.ts). */
   offerConfirmation?: OfferConfirmation;
+  /** Records a typed message as the answer of the cards it answered (`messageAnswersCards`). */
+  answeredInChat?: AnsweredInChat;
   /**
    * Stop named a run whose approved tool is still running before the run starts: its tools hear
    * the stop now, as a live operation's do through Pi's abort.
@@ -233,6 +235,8 @@ interface CardAnswerPayload {
   effectId?: string;
   approved?: boolean;
   text?: string;
+  /** The hand-back of a takeover (computer-control.ts `enqueueTakeoverContinuation`). */
+  takeover?: boolean;
 }
 
 /** What an allowed approval's own tool returned, run before its result is placed. */
@@ -251,17 +255,26 @@ export type RunApprovedCall = (
   effectId: string,
 ) => Promise<ApprovedCallOutcome>;
 
-function isCardPlaceholder(entry: LaneEntry): entry is LaneEntry & {
-  type: "message";
-  message: ToolResult;
-} {
+type PausedCall = LaneEntry & { type: "message"; message: ToolResult };
+
+/** A call that ended its run to wait for the person. */
+function isPausedCall(entry: LaneEntry): entry is PausedCall {
   return (
     entry.type === "message" &&
     entry.message.role === "toolResult" &&
     "terminate" in entry &&
-    entry.terminate === true &&
-    entry.message.toolName !== "request_takeover"
+    entry.terminate === true
   );
+}
+
+/** A card's paused call: its answer, or the person's typed words, is its result. */
+function isCardPlaceholder(entry: LaneEntry): entry is PausedCall {
+  return isPausedCall(entry) && entry.message.toolName !== "request_takeover";
+}
+
+/** A takeover's paused call: the hand-back is its result, never typed words. */
+function isTakeoverPlaceholder(entry: LaneEntry): entry is PausedCall {
+  return isPausedCall(entry) && entry.message.toolName === "request_takeover";
 }
 
 function approvalPlaceholder(message: ToolResult): boolean {
@@ -348,14 +361,16 @@ async function cardAnswerPrompt(
   const payload = (input.payload ?? {}) as CardAnswerPayload;
   const tip = await tipResults(lane, context);
   const approval = typeof payload.effectId === "string";
+  const takeover = payload.takeover === true;
   const index =
-    tip?.results.findIndex(
-      (entry) =>
-        isCardPlaceholder(entry) &&
-        approvalPlaceholder(entry.message) === approval &&
-        (!approval ||
-          placeholderCard(entry.message) === undefined ||
-          placeholderCard(entry.message) === payload.effectId),
+    tip?.results.findIndex((entry) =>
+      takeover
+        ? isTakeoverPlaceholder(entry)
+        : isCardPlaceholder(entry) &&
+          approvalPlaceholder(entry.message) === approval &&
+          (!approval ||
+            placeholderCard(entry.message) === undefined ||
+            placeholderCard(entry.message) === payload.effectId),
     ) ?? -1;
   if (!tip || index < 0) {
     // The conversation moved on past the card (another run started while it waited): the
@@ -475,7 +490,11 @@ export interface InputDelivery extends SessionInputDelivery {
 export interface DeliveryHooks {
   runApproved?: RunApprovedCall;
   offerConfirmation?: OfferConfirmation;
+  answeredInChat?: AnsweredInChat;
 }
+
+/** The person's words that answered the agent's waiting cards, before the run they start. */
+export type AnsweredInChat = (answer: { text: string }) => Promise<void>;
 
 export async function deliverInput(
   lane: AgentLane,
@@ -509,6 +528,7 @@ export async function deliverInput(
     case "message": {
       const message = inputMessage(input);
       const answered = await messageAnswersCards(lane, input, context);
+      if (answered) await hooks.answeredInChat?.({ text: inputText(input.payload) });
       if (answered?.cards.length && input.messageId)
         await hooks.offerConfirmation?.({
           runId: operationId,
@@ -758,6 +778,7 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       const result = await deliverInput(lane, input, context, operationId, {
         ...(runApproved ? { runApproved } : {}),
         ...(deps.offerConfirmation ? { offerConfirmation: deps.offerConfirmation } : {}),
+        ...(deps.answeredInChat ? { answeredInChat: deps.answeredInChat } : {}),
       });
       if (result.started !== operationId) runInputs.delete(operationId);
       delivered.add(input.id);

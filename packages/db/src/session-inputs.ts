@@ -15,12 +15,18 @@ export interface SessionInputPayload {
   internal?: true;
   /** The routine whose saved prompt this is. */
   routineId?: string;
+  /** For a routine's scheduled wake: the occurrence it fired for (ISO time). */
+  scheduledFor?: string;
   /** Model chosen by the sender (a routine or a native inbound sender). */
   modelPin?: { modelProvider: string; modelId: string; thinkingLevel: string | null };
   /** For `stop`: the run the person stopped, when they stopped one in particular. */
   runId?: string;
   /** A wake that reaches the session once: the source it was started for. */
   wakeKey?: string;
+  /** For a card answer: the paused call's result (a takeover's hand-back outcome). */
+  result?: Record<string, unknown>;
+  /** For a card answer: the person handed back the computer a takeover asked for. */
+  takeover?: true;
   /** For a recruiting check-in: the replies it reports. */
   checkinReplyIds?: string[];
   /** For a recruiting check-in: the reads that did not cover the whole window ("crm", "mailbox"). */

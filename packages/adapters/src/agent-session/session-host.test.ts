@@ -206,6 +206,7 @@ function startHost(options: {
   endStaleRun?: (runId: string) => Promise<void>;
   runApproved?: SessionHostDeps["runApproved"];
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
+  answeredInChat?: SessionHostDeps["answeredInChat"];
   abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
   /** How the lease before this owner's ended. */
@@ -245,6 +246,7 @@ function startHost(options: {
     ...(options.endStaleRun ? { endStaleRun: options.endStaleRun } : {}),
     ...(options.runApproved ? { runApproved: options.runApproved } : {}),
     ...(options.offerConfirmation ? { offerConfirmation: options.offerConfirmation } : {}),
+    ...(options.answeredInChat ? { answeredInChat: options.answeredInChat } : {}),
     ...(options.abortRun ? { abortRun: options.abortRun } : {}),
     ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
@@ -1040,6 +1042,44 @@ describe("session guardrails", () => {
     expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: '{"answer":"Berlin"}' }]);
   });
 
+  it("a takeover's hand-back is the result of the call that asked", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("request_takeover", {}, { id: "takeover-1" })),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("signed in");
+      },
+    ]);
+    const takeover = tool("request_takeover", async () => "Takeover requested.");
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [takeover], {
+          cardTools: new Set(["request_takeover"]),
+        }),
+      }),
+    );
+    inputs.submit("message", "sign in");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("cardAnswer", "The user finished the login.", "user", {
+      takeover: true,
+      result: { takeover: "done", outcome: "The user finished the login." },
+    });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(toolResults(seen[0]!)).toEqual([
+      {
+        id: "takeover-1",
+        text: '{"takeover":"done","outcome":"The user finished the login."}',
+      },
+    ]);
+  });
+
   it("runs an allowed approval before its result is placed, and a denied one says so", async () => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];
@@ -1217,6 +1257,7 @@ describe("session guardrails", () => {
       },
     };
     const ran: string[] = [];
+    const typed: string[] = [];
     const inputs = memoryInputs();
     const host = track(
       startHost({
@@ -1232,6 +1273,9 @@ describe("session guardrails", () => {
           ran.push(effectId);
           return { content: [{ type: "text", text: '{"sent":1}' }], isError: false };
         },
+        async answeredInChat(answer) {
+          typed.push(answer.text);
+        },
       }),
     );
     inputs.submit("message", "send it");
@@ -1241,6 +1285,8 @@ describe("session guardrails", () => {
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(ran).toEqual([]);
+    // The cards record the typed words as their answer, so they read answered, not expired.
+    expect(typed).toEqual(["no, don't send it"]);
     expect(toolResults(seen[0]!)).toEqual([
       { id: "send-1", text: '{"approved":false,"answer":"no, don\'t send it","ran":false}' },
       { id: "ask-1", text: '{"answer":"no, don\'t send it"}' },
