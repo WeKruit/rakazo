@@ -10,7 +10,7 @@ export const DELEGATED_FROM_ANOTHER_CONVERSATION = {
   blocks: { path: ["0", "returnThreadId"], string_starts_with: "" },
 } satisfies Prisma.MessageWhereInput;
 
-/** A cancelled turn may finish registering research that the provider already accepted. */
+/** The run row's mark for a turn the person stopped (Stop with no run named). */
 export const STOPPED_TURN = "turn_stopped";
 
 export function threadStopRunWhere(
@@ -128,11 +128,6 @@ export async function endThreadWorkInTransaction(
       run: { threadId: scope.threadId, userId: scope.userId },
     },
     data: { status: "cancelled" },
-  });
-  // An earlier stopped turn no longer keeps what its searches bring back.
-  await tx.run.updateMany({
-    where: { threadId: scope.threadId, status: "cancelled", error: STOPPED_TURN },
-    data: { error: null },
   });
   // Pending one-shot reminders are disarmed, not deleted.
   if (!scope.keepReminders)

@@ -4727,7 +4727,9 @@ function nativeCandidateFixture() {
     externalEffect: {
       findMany: vi.fn(async () => [f.effect]),
       findFirst: vi.fn(async ({ where }) => (where.id === "save" ? saveEffect : f.effect)),
-      updateMany: vi.fn(async ({ data }) => {
+      updateMany: vi.fn(async ({ where, data }) => {
+        // The row's own filters, as the database applies them.
+        if (where?.run?.status && where.run.status !== f.run.status) return { count: 0 };
         Object.assign(saveEffect, data);
         return { count: 1 };
       }),
@@ -6554,15 +6556,18 @@ describe("people search candidate save", () => {
     const f = peopleSearchFixture();
     // Stop ends the run; the provider still answers the search it already accepted.
     Object.assign(f.run, { status: "cancelled", error: STOPPED_TURN });
-    await f.save();
+    const result = await f.save();
     expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledOnce();
+    expect(f.saveEffect).toMatchObject({ status: "completed", result });
   });
 
-  it("saves nothing after Stop everything or a cancel that is not a stopped turn", async () => {
+  it("keeps the people a paid search returned after Stop everything too", async () => {
     const f = peopleSearchFixture();
+    // Paid people are the account's and the role's, whatever became of the run (plan R2).
     Object.assign(f.run, { status: "cancelled", error: null });
-    await expect(f.save()).rejects.toThrow(IsolationError);
-    expect(f.tx.recruitingCandidatePage.create).not.toHaveBeenCalled();
+    const result = await f.save();
+    expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledOnce();
+    expect(f.saveEffect).toMatchObject({ status: "completed", result });
   });
 
   it.each(["foreign-source", "receipt-hash", "stale-role"])("refuses %s", async (boundary) => {
