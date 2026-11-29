@@ -12,7 +12,6 @@ export const actorPreferenceRlsTables = [
   "ai_data_consents",
   "action_auto_review_preferences",
   "notification_preferences",
-  "space_backup_models",
 ] as const;
 export const actorRlsTables = [
   ...actorPreferenceRlsTables,

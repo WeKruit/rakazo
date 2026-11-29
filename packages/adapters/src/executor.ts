@@ -229,7 +229,6 @@ import type { RunTurnBinding } from "./agent-session/run-turns.js";
 import { approvedCallOutcome } from "./agent-session/run-turns.js";
 import type { ApprovedCallOutcome } from "./agent-session/session-host.js";
 import {
-  loadBackupModels,
   MISSING_MODEL_MESSAGE,
   resolveBotModel,
   resolveConnectedModelFor,
@@ -1257,9 +1256,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
     provider: string,
     modelId: string,
     registerSecrets?: (values: string[]) => void,
-    requireStoredSecret = false,
-  ) =>
-    resolveConnectedModelFor(deps, scope, provider, modelId, registerSecrets, requireStoredSecret);
+  ) => resolveConnectedModelFor(deps, scope, provider, modelId, registerSecrets);
   return {
     resolveConnectedModel,
     contextStrategy,
@@ -9368,7 +9365,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
         if (!leaseValid || runAbortController?.signal.aborted || !(await runIsLive(deps, runId)))
           return;
 
-        const fallbackModels = scripted ? [] : await loadBackupModels(deps.prisma, run);
         const configuredRunModel = runModelFromResolved(
           runModelProvider,
           runModelId,
@@ -9387,10 +9383,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           botChosen,
         );
         let runModel = configuredRunModel;
-        const runFallbackModels = fallbackModels.map(({ provider, modelId }) => ({
-          provider,
-          id: modelId,
-        }));
         if (!scripted && run.trigger === "user")
           runModel = {
             ...runModel,
@@ -9471,7 +9463,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             contextStrategy,
             tools,
             model: runModel,
-            fallbackModels: runFallbackModels,
             executeTool: scripted ? undefined : applyTool,
             storeToolOutput:
               scripted || !deps.artifacts

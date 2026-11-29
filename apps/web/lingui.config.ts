@@ -48,7 +48,6 @@ const deferredPages = [
   "src/pages/McpServersOverlay.tsx",
   "src/pages/MemorySettingsOverlay.tsx",
   "src/pages/MessagingSettingsOverlay.tsx",
-  "src/pages/ModelBackupsSettings.tsx",
   "src/pages/ModelSettingsControls.tsx",
   "src/pages/ModelSettingsOverlay.tsx",
   "src/pages/Onboarding.tsx",

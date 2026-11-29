@@ -964,16 +964,6 @@ suite("first-batch RLS with a real restricted role", () => {
           return db.aiDataConsent.create({
             data: { userId, spaceId, recipientKey: "synthetic", version: "1" },
           });
-        if (table === "space_backup_models")
-          return db.spaceBackupModel.create({
-            data: {
-              userId,
-              spaceId,
-              provider: "synthetic",
-              modelId: "synthetic",
-              position: 0,
-            },
-          });
         if (table === "action_auto_review_preferences")
           return db.actionAutoReviewPreference.create({
             data: { userId, spaceId },

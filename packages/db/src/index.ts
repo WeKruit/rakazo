@@ -26,7 +26,6 @@ export * from "./message-thinking.js";
 export * from "./messages.js";
 export * from "./conversation-locks.js";
 export * from "./messaging.js";
-export * from "./model-backups.js";
 export * from "./model-credentials.js";
 export * from "./notifications.js";
 export * from "./polls.js";
