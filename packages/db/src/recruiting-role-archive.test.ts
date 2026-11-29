@@ -92,13 +92,12 @@ describe("recruiting role archive", () => {
   it("contract accepts archive and unarchive", () => {
     for (const input of [
       { operation: "archive", roleId: "role", expectedRevision: 2, intent },
-      { operation: "archive", roleId: "role", expectedRevision: 2, intent, force: true },
       { operation: "unarchive", roleId: "role", expectedRevision: 2, intent },
     ])
       expect(RecruitingRoleToolInputSchema.safeParse(input).success).toBe(true);
     expect(
       RecruitingRoleToolInputSchema.safeParse({
-        operation: "unarchive",
+        operation: "archive",
         roleId: "r",
         expectedRevision: 2,
         intent,
@@ -122,7 +121,7 @@ describe("recruiting role archive", () => {
     expect(await listRecruitingRoles(prisma, actor)).toHaveLength(1);
   });
 
-  it("refuses foreign users, stale revisions and non-empty roles without force", async () => {
+  it("refuses foreign users and stale revisions", async () => {
     const { role, prisma } = fake();
     const input = { operation: "archive" as const, roleId: "role", expectedRevision: 2 };
     await expect(
@@ -133,10 +132,16 @@ describe("recruiting role archive", () => {
     ).rejects.toThrow("The role is at revision 2; this call named revision 1.");
     expect(role.archivedAt).toBeNull();
 
-    const busy = fake({ candidates: 3, tasks: 0 });
-    await expect(setRecruitingRoleArchived(busy.prisma, actor, input)).rejects.toThrow(/force/);
-    expect(busy.role.archivedAt).toBeNull();
-    await setRecruitingRoleArchived(busy.prisma, actor, { ...input, force: true });
+  });
+
+  // Archiving is a reversible internal action (P17): a role with people archives and restores
+  // with them, with no extra flag for the agent to ask the recruiter about.
+  it("archives and restores a role that has people and research", async () => {
+    const busy = fake({ candidates: 3, tasks: 1 });
+    const input = { operation: "archive" as const, roleId: "role", expectedRevision: 2 };
+    await setRecruitingRoleArchived(busy.prisma, actor, input);
     expect(busy.role.archivedAt).toBeInstanceOf(Date);
+    await setRecruitingRoleArchived(busy.prisma, actor, { ...input, operation: "unarchive" });
+    expect(busy.role.archivedAt).toBeNull();
   });
 });

@@ -1527,7 +1527,7 @@ type RecruitingRoleDefinitionInput = Exclude<
   { operation: "update" | "archive" | "unarchive" }
 >;
 
-/** Reversible hide: CAS on revision, no new revision. A role with candidates or research needs force. */
+/** Reversible hide: CAS on revision, no new revision; the role's people and research stay. */
 async function archiveRoleInTransaction(
   tx: Tx,
   actor: Actor,
@@ -1537,14 +1537,6 @@ async function archiveRoleInTransaction(
   if (role.revision !== input.expectedRevision)
     throw staleRoleRevision(role.revision, input.expectedRevision);
   const archiving = input.operation === "archive";
-  if (archiving && !input.force) {
-    const [candidates, tasks] = await Promise.all([
-      tx.recruitingCandidate.count({ where: { roleId: role.id } }),
-      tx.recruitingResearchTask.count({ where: { roleId: role.id } }),
-    ]);
-    if (candidates > 0 || tasks > 0)
-      throw new RecruitingConflictError("Role has candidates or research; pass force to archive");
-  }
   const changed = await tx.recruitingRole.updateMany({
     where: {
       id: role.id,

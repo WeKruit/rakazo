@@ -911,13 +911,12 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
     preferences: RoleToolDefinition.preferences.optional(),
     definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
   }),
-  // Reversible hide: sets/clears archivedAt without a new revision. Non-empty roles need force.
+  // Reversible hide: sets/clears archivedAt without a new revision; people and research stay.
   z.strictObject({
     operation: z.literal("archive"),
     roleId: RecruitingId,
     expectedRevision: Revision,
     intent: RecruitingHumanIntentSchema,
-    force: z.boolean().optional(),
   }),
   z.strictObject({
     operation: z.literal("unarchive"),
@@ -989,7 +988,6 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
     roleId: RecruitingId,
     expectedRevision: Revision,
     intent: AgentIntent,
-    force: z.boolean().optional(),
   }),
   z.strictObject({
     operation: z.literal("unarchive"),
