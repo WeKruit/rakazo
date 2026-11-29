@@ -65,6 +65,8 @@ export async function sweepRecruitingCheckins(deps: {
   jobs: Pick<JobPublisher, "enqueue">;
   now: Date;
   batchSize: number;
+  /** Only these recruiters' conversations, when a mail notice names whose mailbox changed. */
+  owners?: readonly { spaceId: string; userId: string }[];
 }): Promise<number> {
   const recent = new Date(deps.now.getTime() - ACTIVE_WITHIN_MS);
   // Campaigns that are set up: their candidates' replies land in the role's mailbox, or, for an
@@ -87,6 +89,7 @@ export async function sweepRecruitingCheckins(deps: {
     direct.add(threadId);
   const threads = await deps.prisma.thread.findMany({
     where: {
+      ...(deps.owners ? { AND: [{ OR: [...deps.owners] }] } : {}),
       OR: [
         {
           activeRecruitingRole: {

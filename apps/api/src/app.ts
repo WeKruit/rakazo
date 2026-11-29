@@ -129,6 +129,7 @@ import type { AppEnv } from "./env.js";
 import { loadEnv } from "./env.js";
 import { healthRoutes } from "./health.js";
 import { mountLocalSettings } from "./local-settings.js";
+import { mountMailPush } from "./mail-push-webhook.js";
 import {
   createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
@@ -869,6 +870,14 @@ export async function createApp(
     return actor;
   });
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountMailPush(app, {
+    prisma,
+    jobs,
+    oauth: mcpOAuth,
+    apiUrl: env.apiUrl,
+    remote: remoteConnectors,
+    signal: shutdown.signal,
+  });
   if (billing && billingProvider) {
     mountBillingRoutes(app, {
       billing,
