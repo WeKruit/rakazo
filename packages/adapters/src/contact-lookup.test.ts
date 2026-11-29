@@ -34,14 +34,20 @@ describe("findEmails", () => {
           status: "FINISHED",
           datas: [
             {
-              custom: { person: "0" },
+              custom: { person: "linkedin:/in/ada-example" },
               contact: {
                 emails: [{ email: "ada@acme.com", status: "DELIVERABLE" }],
                 personal_emails: [{ email: "Ada.Example@gmail.com", status: "DELIVERABLE" }],
               },
             },
-            { custom: { person: "1" }, contact: { emails: [], personal_emails: [] } },
-            { custom: { person: "2" }, contact: { emails: [], personal_emails: [] } },
+            {
+              custom: { person: "linkedin:/in/bo-sample" },
+              contact: { emails: [], personal_emails: [] },
+            },
+            {
+              custom: { person: "linkedin:/in/cy-nobody" },
+              contact: { emails: [], personal_emails: [] },
+            },
           ],
         }),
       "https://app.fullenrich.com/api/v1/contact/enrich/bulk": () => ok({ enrichment_id: "job-1" }),
@@ -61,17 +67,16 @@ describe("findEmails", () => {
         address: "ada.example@gmail.com",
         type: "personal",
         status: "DELIVERABLE",
-        provider: "fullenrich",
       },
-      { address: "ada@acme.com", type: "work", status: "DELIVERABLE", provider: "fullenrich" },
+      { address: "ada@acme.com", type: "work", status: "DELIVERABLE" },
     ]);
     expect(result.people[1]!.emails).toEqual([
-      { address: "bo@example.org", type: "personal", status: null, provider: "contactout" },
+      { address: "bo@example.org", type: "personal", status: null },
     ]);
     expect(result.people[2]!.lookups).toEqual([
-      { provider: "fullenrich", outcome: "not_found" },
-      { provider: "contactout", outcome: "not_found" },
-      { provider: "leadmagic", outcome: "failed", detail: "leadmagic has no credits left" },
+      { source: 1, outcome: "not_found" },
+      { source: 2, outcome: "not_found" },
+      { source: 3, outcome: "failed", detail: "no credits left" },
     ]);
     // Ada was found first, so only Bo and Cy reach the next source; only Cy reaches the last.
     expect(calls.filter((call) => call.includes("contactout"))).toHaveLength(2);
@@ -98,18 +103,17 @@ describe("findEmails", () => {
                 address: "ada@acme.com",
                 type: "work" as const,
                 status: "DELIVERABLE",
-                provider: "fullenrich" as const,
               },
             ],
           ],
         ]),
       },
     );
-    expect(result.people[0]!.lookups).toEqual([{ provider: "saved", outcome: "found" }]);
+    expect(result.people[0]!.lookups).toEqual([{ source: "saved", outcome: "found" }]);
     expect(result.people[1]!.lookups).toEqual([
-      { provider: "fullenrich", outcome: "failed", detail: "request failed" },
-      { provider: "contactout", outcome: "skipped", detail: "not configured" },
-      { provider: "leadmagic", outcome: "skipped", detail: "not configured" },
+      { source: 1, outcome: "failed", detail: "request failed" },
+      { source: 2, outcome: "skipped", detail: "not configured" },
+      { source: 3, outcome: "skipped", detail: "not configured" },
     ]);
     expect(calls).toEqual(["POST app.fullenrich.com/api/v1/contact/enrich/bulk"]);
   });
@@ -128,8 +132,8 @@ describe("findEmails", () => {
 
   it("never charges a source again for someone it already found nothing for", async () => {
     const searched = new Map([
-      ["linkedin:/in/bo-sample", new Set(["fullenrich", "contactout", "leadmagic"] as const)],
-      ["linkedin:/in/cy-nobody", new Set(["fullenrich", "contactout"] as const)],
+      ["linkedin:/in/bo-sample", new Set([1, 2, 3] as const)],
+      ["linkedin:/in/cy-nobody", new Set([1, 2] as const)],
     ]);
     const keys = { fullenrich: "k1", contactout: "k2", leadmagic: "k3" };
     const { fetch, calls } = provider({
@@ -148,11 +152,7 @@ describe("findEmails", () => {
       already_looked_up: 1,
       paid_lookups: 1,
     });
-    expect(result.people[0]!.lookups.map((lookup) => lookup.provider)).toEqual([
-      "fullenrich",
-      "contactout",
-      "leadmagic",
-    ]);
+    expect(result.people[0]!.lookups.map((lookup) => lookup.source)).toEqual([1, 2, 3]);
     expect(result.people[0]!.lookups.every((lookup) => lookup.outcome === "not_found")).toBe(true);
 
     const again = provider({
@@ -178,12 +178,105 @@ describe("findEmails", () => {
       { people: people.slice(1, 2) },
       { ...options, fetch, keys: { fullenrich: "k1" }, waitMs: 0 },
     );
-    expect(result.people[0]!.lookups[0]).toEqual({
-      provider: "fullenrich",
-      outcome: "pending",
-      detail: "IN_PROGRESS",
-    });
+    expect(result.people[0]!.lookups).toEqual([
+      { source: 1, outcome: "pending", detail: "IN_PROGRESS", job: "job-2" },
+    ]);
+    expect(result.summary).toMatchObject({ paid_lookups: 1, still_looking: 1 });
   });
+
+  // E48: a lookup that outlived its call was paid for again when the recruiter asked again.
+  it("reads a lookup an earlier call left running instead of paying again", async () => {
+    const { fetch, calls } = provider({
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk/job-2": () =>
+        ok({
+          status: "FINISHED",
+          datas: [
+            {
+              custom: { person: "linkedin:/in/bo-sample" },
+              contact: { personal_emails: [{ email: "bo@example.org", status: "DELIVERABLE" }] },
+            },
+          ],
+        }),
+    });
+    const result = await findEmails(
+      { people: people.slice(1, 2) },
+      {
+        ...options,
+        fetch,
+        keys: { fullenrich: "k1", contactout: "k2" },
+        jobs: new Map([["linkedin:/in/bo-sample", "job-2"]]),
+      },
+    );
+    expect(calls).toEqual(["GET app.fullenrich.com/api/v1/contact/enrich/bulk/job-2"]);
+    expect(result.people[0]!.emails).toEqual([
+      { address: "bo@example.org", type: "personal", status: "DELIVERABLE" },
+    ]);
+    expect(result.summary.paid_lookups).toBe(0);
+  });
+
+  it("says still looking, and pays no later source, while an earlier lookup runs on", async () => {
+    const { fetch, calls } = provider({
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk/job-2": () =>
+        ok({ status: "IN_PROGRESS" }),
+    });
+    const result = await findEmails(
+      { people: people.slice(1, 2) },
+      {
+        ...options,
+        fetch,
+        waitMs: 0,
+        keys: { fullenrich: "k1", contactout: "k2", leadmagic: "k3" },
+        jobs: new Map([["linkedin:/in/bo-sample", "job-2"]]),
+      },
+    );
+    expect(calls).toEqual(["GET app.fullenrich.com/api/v1/contact/enrich/bulk/job-2"]);
+    expect(result.summary).toMatchObject({ paid_lookups: 0, still_looking: 1 });
+  });
+
+  it("makes no second paid lookup when asked again while the first is running", async () => {
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let polls = 0;
+    const { fetch, calls } = provider({
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () => {
+        polls += 1;
+        return ok(
+          polls < 2
+            ? { status: "IN_PROGRESS" }
+            : {
+                status: "FINISHED",
+                datas: [
+                  {
+                    custom: { person: "linkedin:/in/ada-example" },
+                    contact: { emails: [{ email: "ada@acme.com", status: "DELIVERABLE" }] },
+                  },
+                ],
+              },
+        );
+      },
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk": () => ok({ enrichment_id: "job-3" }),
+    });
+    // Every poll waits until the second ask has started.
+    const shared = {
+      ...options,
+      sleep: () => started,
+      fetch,
+      account: "space-user",
+      keys: { fullenrich: "k1" },
+    };
+    // The second ask comes before the first one's paid request has answered.
+    const first = findEmails({ people: people.slice(0, 1) }, shared);
+    const second = findEmails({ people: people.slice(0, 1) }, shared);
+    finish();
+    const [a, b] = await Promise.all([first, second]);
+    expect(calls.filter((call) => call.startsWith("POST"))).toHaveLength(1);
+    expect(a.people[0]!.emails[0]!.address).toBe("ada@acme.com");
+    expect(b.people[0]!.emails[0]!.address).toBe("ada@acme.com");
+    expect([a.summary.paid_lookups, b.summary.paid_lookups]).toEqual([1, 0]);
+  });
+
   it("looks up the first 50 of a longer list and names who is left", async () => {
     const many = Array.from({ length: 81 }, (_, index) => ({
       name: `Person ${index}`,
@@ -218,12 +311,12 @@ describe("findEmails", () => {
       },
     );
     expect(result.people[0]!.lookups).toEqual([
-      { provider: "fullenrich", outcome: "failed", detail: "no answer in time" },
-      { provider: "contactout", outcome: "failed", detail: "no answer in time" },
-      { provider: "leadmagic", outcome: "failed", detail: "no answer in time" },
+      { source: 1, outcome: "failed", detail: "no answer in time" },
+      { source: 2, outcome: "failed", detail: "no answer in time" },
+      { source: 3, outcome: "failed", detail: "no answer in time" },
     ]);
     expect(result.people[2]!.lookups.at(-1)).toEqual({
-      provider: "leadmagic",
+      source: 3,
       outcome: "skipped",
       detail: "source not answering",
     });
@@ -245,7 +338,12 @@ describe("findEmails", () => {
       return Promise.resolve(
         ok({
           status: "FINISHED",
-          datas: [{ custom: { person: "0" }, contact: { emails: [{ email: "ada@acme.com" }] } }],
+          datas: [
+            {
+              custom: { person: "linkedin:/in/ada-example" },
+              contact: { emails: [{ email: "ada@acme.com" }] },
+            },
+          ],
         }),
       );
     };

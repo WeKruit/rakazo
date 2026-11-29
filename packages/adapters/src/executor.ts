@@ -586,7 +586,6 @@ import {
 } from "./work-estimate.js";
 
 /** Built-in tools that reach the outside network for the run. */
-const CAL_COM_ENDPOINT = "https://mcp.cal.com/mcp";
 const EGRESS_BUILTIN_TOOLS = new Set(["web_fetch", "web_search", "browser_navigate"]);
 const runEgressWindow = new RateWindow(RUN_EGRESS_PER_MINUTE, 60_000);
 const SECRET_IN_OUTBOUND_ARGS_REFUSAL =
@@ -3339,15 +3338,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 spaceId: run.spaceId,
                 userId: run.userId,
                 enabled: true,
-                endpoint: { in: [GOOGLE_CALENDAR_ENDPOINT, CAL_COM_ENDPOINT] },
+                endpoint: GOOGLE_CALENDAR_ENDPOINT,
                 OR: [{ secretId: { not: null } }, { transport: "stdio" }],
               },
-              select: { id: true },
+              select: { id: true, revision: true },
             });
             if (!calendar)
               return {
                 error:
-                  "No calendar is connected to this account (Google Calendar or Cal.com), so no free times can be read and nothing can be booked.",
+                  "No calendar is connected to this account, so no free times can be read and nothing can be booked.",
                 calendarConnected: false,
               };
             try {
@@ -3357,6 +3356,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 return await prepareRecruitingSchedulingPlan(deps.prisma, researchActor.actor, {
                   ...prepare,
                   threadId: thread.id,
+                  runId,
+                  calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
                 });
               }
               if (input.operation === "read" && !input.planId) {
@@ -3414,8 +3415,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               if (!deps.connector?.resolveCall)
                 throw new Error("Native scheduling tools are unavailable");
-              // One booking path for either calendar: the plan's own calendar takes the booking.
-              const google = plan.calendar.provider === "google_calendar";
               const original = plan.originalEmail;
               if (
                 input.operation === "confirm" &&
@@ -3430,7 +3429,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       connectorId: "mcp",
                       resourceId: plan.calendar.sourceId,
                       resourceRevision: plan.calendar.sourceRevision,
-                      toolName: google ? "create_event" : "create_booking",
+                      toolName: "create_event",
                     }
                   : {
                       connectorId: "mcp",
@@ -3457,9 +3456,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               const url = assigned.server.endpoint ? URL.parse(assigned.server.endpoint) : null;
               const expected =
                 input.operation === "book"
-                  ? google
-                    ? GOOGLE_CALENDAR_ENDPOINT
-                    : CAL_COM_ENDPOINT
+                  ? GOOGLE_CALENDAR_ENDPOINT
                   : "https://mcp.instantly.ai/mcp";
               if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
                 throw new IsolationError();

@@ -241,10 +241,6 @@ msgstr "{name} terminou"
 msgid "{name} stopped"
 msgstr "{name} foi interrompido"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "{peopleAdded, plural, one {# person added} other {# people added}}"
-msgstr "{peopleAdded, plural, one {# pessoa adicionada} other {# pessoas adicionadas}}"
-
 #. placeholder {0}: waiting.length
 #: src/pages/shell/KruitDock.tsx
 msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"

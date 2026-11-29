@@ -1018,7 +1018,7 @@ export async function mockRecruitingApp(
               {
                 sourceId: "fixture-calendar",
                 sourceRevision: 1,
-                eventTypeId: 42,
+                provider: "google_calendar",
                 availabilityEffectId: "fixture-availability",
                 start: "2026-11-01T05:30:00Z",
                 end: "2026-11-01T06:00:00Z",

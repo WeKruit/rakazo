@@ -1084,7 +1084,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       .max(10_000)
       .optional()
       .describe(
-        'Only on the first round of a request: the number of people the recruiter\'s words ask for, exactly as they said it ("3 more": 3; "find 100": 100; a role\'s first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list how many are still to come and returns stillMissing.',
+        'Only on the first round of a request: the number of people the recruiter\'s words ask for, exactly as they said it ("3 more": 3; "find 100": 100; a role\'s first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list whether the search goes on and returns stillMissing.',
       ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.
@@ -1750,7 +1750,7 @@ export const RecruitingCandidateHistorySchema = z.strictObject({
 });
 
 /**
- * An interview's state as the recruiter sees it, whichever calendar holds it: a saved plan not yet
+ * An interview's state as the recruiter sees it: a saved plan not yet
  * booked, a booking waiting on the host, booked, moved to another time, cancelled, or a booking
  * whose outcome failed or is unknown.
  */
@@ -1769,14 +1769,8 @@ const PROVIDER_INTERVIEW_STATUS: Record<string, RecruitingInterviewStatus> = {
   confirmed: "booked",
   tentative: "booked",
   cancelled: "cancelled",
-  // Cal.com booking status
-  accepted: "booked",
-  pending: "pending",
-  awaiting_host: "pending",
-  rejected: "cancelled",
-  canceled: "cancelled",
 };
-/** A calendar's own status code for an event or booking, in the product's interview states. */
+/** Google Calendar's own status code for an event, in the product's interview states. */
 export function recruitingInterviewStatus(value: unknown): RecruitingInterviewStatus | null {
   if (typeof value !== "string") return null;
   const status = value.toLowerCase();
