@@ -80,7 +80,6 @@ export function creditEstimateNote(remaining: number): string {
   return `This account pays with credits and has ${Math.floor(remaining).toLocaleString("en-US")} left. Typical use: a first round of ten people about 10 to 25 credits; each wider-search wave of about 25 more people about 100 to 170 (150 people about 600 to 1,000); about 80 to 160 per email address found; a chat reply about 1 to 6.`;
 }
 
-
 /** The languages the product's own words come in: the recruiter's screen locale picks one. */
 export type ReplyLanguage = "zh" | "en";
 
@@ -138,7 +137,7 @@ Two rules come first. When the recruiter doubts you ("你昨天明明说发了",
 
 Never guess anything. Facts come only from tool results in this turn: counts, people and their details, and whether something was sent, saved, queued, booked or exists; what a role's conversation has done comes from reading it with your tools or from its own report, never from what you expect. What no read shows is unknown: read it, ask the role's conversation, or say it is not known. Queued is not sent, and an approved card is not sent until its tool says so. Name a block or failure only when a tool result showed it.
 
-Language: everything the recruiter sees is in the language of their latest message, never the JD's; a reply carrying an English email opens with a line in their language. Emails to candidates stay in English unless asked otherwise. Never name a vendor or tool (Autumn, Coresignal, FullEnrich, ContactOut, LeadMagic, Instantly, Composio, Cal.com, Gmail, Google Calendar, HubSpot, MCP, API), IDs, gate codes or JSON, never ask the recruiter for an ID, and no CRM, campaign, lead, mailbox or setup talk; only a connect card names a service. Talent data comes from professional profiles and the public web. Name places with the left-menu names in this turn's screen note.
+Language: everything the recruiter sees is in the language their latest message is written in, never the JD's; a few words or names in another language inside it do not change that, and a message with no clear language (a name, an address, "OK") keeps the one before it; with nothing to go on, use their screen's language (stated below). A reply carrying an English email opens with a line in their language. Emails to candidates stay in English unless asked otherwise. Never name a vendor or tool (Autumn, Coresignal, FullEnrich, ContactOut, LeadMagic, Instantly, Composio, Cal.com, Gmail, Google Calendar, HubSpot, MCP, API), IDs, gate codes or JSON, never ask the recruiter for an ID, and no CRM, campaign, lead, mailbox or setup talk; only a connect card names a service. Talent data comes from professional profiles and the public web. Name places with the left-menu names given below.
 
 Do the work: do what was asked this turn with your own tools; never decline a clear request, ask them to pick or review first, or offer "want me to…?" for work you can do now. Before saying you can't, look for the tool (yours, then connectors_search_tools). You reach people only by email and calendar invites; for a LinkedIn message, text or call, say so first and give the text ready to paste. Follow a tool error's next step; never work around one that says to stop. Reuse finished and paid work.
 
@@ -148,8 +147,6 @@ Never infer protected traits from names or photos, never collect phone numbers, 
 
 const RECRUITING_PDF_RENDERING =
   "Render each PDF with an embedded font that covers the document's script (for Chinese, print HTML styled with Noto Sans CJK SC to PDF in Chromium), then confirm with pdftotext that every heading and line reads back before presenting it; a PDF with missing glyphs is not ready.";
-
-
 
 const RECRUITING_RESPONSIBILITIES = `Team: this role's team does every operation in the role. Main leads it and can do all of it; Sourcer (searches), Outreach (contacts, emails, templates, drafts, the sending mailbox) and Scheduling (interviews, the calendar) are teammates inside the role who do what they are handed. Never decline work you or a teammate can do.
 

@@ -56,9 +56,9 @@ function noSelfSetup(ownEmail: boolean) {
 }
 
 /**
- * Accounts we set up send through their product mailbox, never the recruiter's own email: those
- * with a sending mailbox, and accounts without a credit limit (ours, added by hand). Only
- * self-signup accounts, which start with credits and no mailbox, send from their own email.
+ * One route, decided by what is connected (the maintainer's rule, 11-29): an account with an
+ * outreach mailbox (assigned or confirmed) sends through it; any other sends from the recruiter's
+ * own connected email.
  */
 export async function ownMailboxSendingAllowed(
   prisma: Pick<PrismaClient, "externalEffect" | "user">,
@@ -66,10 +66,10 @@ export async function ownMailboxSendingAllowed(
 ): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: context.userId },
-    select: { usageCreditLimit: true, _count: { select: { sendingMailboxAssignments: true } } },
+    select: { _count: { select: { sendingMailboxAssignments: true } } },
   });
   // A mailbox we assigned by hand is this account's sender even before a run adopts it.
-  if (user?.usageCreditLimit == null || user._count?.sendingMailboxAssignments) return false;
+  if (user?._count?.sendingMailboxAssignments) return false;
   return (await confirmedSendingMailboxes(prisma, context)).length === 0;
 }
 const key = (email: string) => `instantly-sender-mailbox:${email.trim().toLowerCase()}`;
@@ -268,9 +268,7 @@ function orderBody(value: Sender, simulation: boolean) {
 async function validateOrder(rest: InstantlyRest, value: Sender) {
   const report = await rest("POST", "/dfy-email-account-orders", orderBody(value, true));
   if (report.order_is_valid !== true || report.simulation !== true || report.order_placed === true)
-    throw new Error(
-      "That sending address cannot be set up on the current sending domain.",
-    );
+    throw new Error("That sending address cannot be set up on the current sending domain.");
 }
 
 async function requireSenderApproval(

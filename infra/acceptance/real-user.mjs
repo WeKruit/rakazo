@@ -21,7 +21,7 @@
 // given a mailbox by the owner (assignSendingMailbox) for the mailbox scenarios; without them those
 // are skipped. A mailbox is held by one account, so that account is reused, never made per run.
 // Replies vary from run to run, so the nightly benchmark plays each free scenario --samples 3
-// times; the release gate plays each once, and a failed one once more before it blocks. Rows go to <out>/results.jsonl and, with --bench, are
+// times; the release gate plays each once, and a failed one blocks. Rows go to <out>/results.jsonl and, with --bench, are
 // appended to the shared benchmark folder for the scoreboard.
 // Node 20+, no dependencies. Prints no credentials. Exit code 0 when every scenario passes, 1 on a
 // product failure, 2 when only the test environment failed (server errors, refused sign-ins).
