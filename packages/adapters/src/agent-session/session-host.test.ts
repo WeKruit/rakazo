@@ -44,7 +44,7 @@ import type {
   SessionInputKind,
   SessionInputRow,
 } from "./session-host.js";
-import { inputMessage, runSessionHost } from "./session-host.js";
+import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
 import { createToolGate } from "./tool-gate.js";
 
 const INTERRUPTED = "Tool execution was interrupted.";
@@ -202,6 +202,7 @@ function startHost(options: {
   endStaleRun?: (runId: string) => Promise<void>;
   runApproved?: SessionHostDeps["runApproved"];
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
+  abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
   idleEvictMs?: number;
 }): HostHandle {
@@ -237,6 +238,7 @@ function startHost(options: {
     ...(options.endStaleRun ? { endStaleRun: options.endStaleRun } : {}),
     ...(options.runApproved ? { runApproved: options.runApproved } : {}),
     ...(options.offerConfirmation ? { offerConfirmation: options.offerConfirmation } : {}),
+    ...(options.abortRun ? { abortRun: options.abortRun } : {}),
     ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
       renewMs: 5,
@@ -484,7 +486,7 @@ describe("session host", () => {
     expect(userTexts(seen[0]!).filter((text) => text === "one more thing")).toHaveLength(1);
   });
 
-  it("stop aborts the running operation and queued inputs stay queued", async () => {
+  it("stop aborts the running operation and the message it kept starts the next run", async () => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];
     await settle(faux, [
@@ -508,17 +510,80 @@ describe("session host", () => {
     inputs.submit("stop");
     host.notify();
 
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    // The message the stop pulled out of the inbox was never read: it reaches the model once the
+    // stopped run ends (Claude Agent SDK interrupt()), with the stop as a fact before it.
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(ofType(host.events, "run_end")[0]?.status).toBe("aborted");
-    // The steer the stop pulled out of the inbox waits for the next run instead of starting one.
+    expect(userTexts(seen[0]!)).toEqual(["long search", STOPPED_FACT, "also check Munich"]);
+  });
+
+  it("a message typed after stop goes into the next run at once", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("agent_run", {})),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("searching for A instead");
+      },
+    ]);
+    // A search call slow to honour the stop keeps the lane stopping while the person types.
+    const gate = deferred();
+    const search = tool("agent_run", async () => {
+      await gate.promise;
+      return "stopped";
+    });
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [search]),
+      }),
+    );
+    inputs.submit("message", "find ten engineers");
+    host.notify();
+    await vi.waitFor(() => expect(search.calls).toHaveLength(1));
+    const stop = inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
+    // Pressed twice while stopping: still one stop.
+    const again = inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(again.id)).toBe(true));
+    const typed = inputs.submit("message", "change it to find A");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(typed.id)).toBe(true));
+    gate.resolve();
+
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(ofType(host.events, "run_end").map((event) => event.status)).toEqual([
+      "aborted",
+      "completed",
+    ]);
+    expect(userTexts(seen[0]!)).toEqual(["find ten engineers", STOPPED_FACT, "change it to find A"]);
+  });
+
+  it("a stop with nothing waiting starts no run", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      async (_context, options) => {
+        await new Promise((resolve) => options?.signal?.addEventListener("abort", resolve));
+        return fauxAssistantMessage("never seen");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({ openSession: memorySessions(), inputs, config: simpleConfig(models, model) }),
+    );
+    inputs.submit("message", "find ten engineers");
+    host.notify();
+    await vi.waitFor(() => expect(faux.state.callCount).toBe(1));
+    inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ofType(host.events, "run_start")).toHaveLength(1);
-    expect(inputs.rows.every((row) => inputs.delivered.has(row.id))).toBe(true);
-
-    inputs.submit("message", "go on");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
-    expect(userTexts(seen[0]!)).toEqual(["long search", "also check Munich", "go on"]);
   });
 
   it("stop aborts only the run it names and ends a row no lane runs", async () => {
@@ -1010,6 +1075,61 @@ describe("session guardrails", () => {
       { id: "send-2", text: '{"approved":false,"answer":"Not now","ran":false}' },
     ]);
     expect(userTexts(seen[1]!)).toEqual(["send it", "send again"]);
+  });
+
+  // E14: Stop right after Approve reaches the approved send while it is still being set up, so
+  // what has not gone out does not go out.
+  it("stop pressed while an approved send is starting reaches that send", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("send", {}, { id: "send-1" })),
+      fauxAssistantMessage("stopped before sending"),
+    ]);
+    const send: AgentTool = {
+      name: "send",
+      label: "send",
+      description: "Test send.",
+      parameters: Type.Object({}),
+      async execute() {
+        return {
+          content: [{ type: "text", text: "Waiting for approval." }],
+          details: { approval: "paused" },
+          terminate: true,
+        };
+      },
+    };
+    const setup: { operationId?: string } = {};
+    const aborted = deferred();
+    const abortedRuns: string[] = [];
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [send], { cardTools: new Set(["send"]) }),
+        async runApproved(operationId) {
+          setup.operationId = operationId;
+          // The send's own signal: it waits to hear the stop before reaching the provider.
+          await aborted.promise;
+          return { content: [{ type: "text", text: '{"sent":0}' }], isError: true };
+        },
+        abortRun(runId) {
+          abortedRuns.push(runId);
+          aborted.resolve();
+        },
+      }),
+    );
+    inputs.submit("message", "send it");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("cardAnswer", "allow", "person", { effectId: "effect-1", approved: true });
+    host.notify();
+    await vi.waitFor(() => expect(setup.operationId).toBeDefined());
+    const stop = inputs.submit("stop");
+    stop.payload = { text: "", runId: setup.operationId };
+    host.notify();
+    await vi.waitFor(() => expect(abortedRuns).toEqual([setup.operationId]));
+    await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
   });
 
   it("an answer after the conversation moved on is the recruiter's words", async () => {
