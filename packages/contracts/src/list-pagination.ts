@@ -23,8 +23,6 @@ export const ARRAY_LIST_RPC_PATHS = [
   "voice/catalog",
   "voice/credentials",
   "voice/voices",
-  "agentSecrets/list",
-  "botSecrets/list",
 ] as const;
 
 export const STRUCTURED_LIST_RPC_FIELDS: Readonly<Record<string, readonly string[]>> = {
@@ -44,7 +42,6 @@ export const DATABASE_PAGED_LIST_RPC_PATHS = [
   "artifacts/listVersions",
   "runs/list",
   "scratchpad/list",
-  "agentSecrets/list",
   "models/credentials",
   "memory/list",
   "capabilities/list",
