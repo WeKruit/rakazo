@@ -3,12 +3,7 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
-import {
-  isRecruitingSpawnKey,
-  RECRUITER_LANGUAGE,
-  recruitingBotKey,
-  screenNote,
-} from "@rakazo/core";
+import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
 import { parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -22,10 +17,10 @@ import { delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
-import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { createAccountModels } from "./harness-models.js";
+import { runFactsFor } from "./run-facts.js";
 import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
@@ -53,6 +48,10 @@ import {
   workspaceInstructionFor,
 } from "./system-prompt.js";
 import { createToolGate, recordRunLimit } from "./tool-gate.js";
+import { loadAssignedTools } from "./tools/catalog.js";
+import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
+import type { ToolFactoryOptions } from "./tools/factory.js";
+import { buildToolSet } from "./tools/factory.js";
 
 export type SessionLoadDeps = ModelDeps &
   Pick<
@@ -62,6 +61,7 @@ export type SessionLoadDeps = ModelDeps &
     | "sandbox"
     | "browser"
     | "connector"
+    | "memory"
     | "memoryProviders"
     | "cloudAgent"
     | "messaging"
@@ -71,18 +71,31 @@ export type SessionLoadDeps = ModelDeps &
     | "listConnectedPluginSlugs"
   > & {
     /** Executes the session's tools: the run path's executor behind a ToolHost. */
-    toolHost(models: { models: Models; model: Model<Api> }): SessionToolHost;
+    toolHost?(models: { models: Models; model: Model<Api> }): SessionToolHost;
+    /**
+     * The runner's tools instead (plan step 5): each family's catalog, run by its own
+     * definition through the one factory. Exactly one of `toolHost` and `runner` is given.
+     */
+    runner?: SessionRunnerTools;
     /** Receives secret values that must never reach a projected row. */
     registerSecrets?(values: string[]): void;
     /** What started a run: a person's message unless the caller knows otherwise. */
     trigger?(runId: string): string;
   };
 
+export interface SessionRunnerTools {
+  catalogs: readonly ToolCatalog[];
+  services: ToolServices;
+  bound?: ToolFactoryOptions["bound"];
+}
+
 export interface SessionKey {
   spaceId: string;
   userId: string;
   threadId: string;
   botId: string;
+  /** The `conversation_sessions` row; the runner's tool scope carries it. */
+  sessionId?: string;
 }
 
 const SESSION_TRIGGER = "user";
@@ -234,16 +247,11 @@ export async function loadSessionConfig(
       (!bot.spawnKey && recruitingBotKey(bot) && recruitingBotKey(bot) !== "main") ||
       assembled.recruitingSearch,
   );
-  const [groupContext, botDirectory, screen] = await Promise.all([
+  const [groupContext, botDirectory] = await Promise.all([
     thread.groupId
       ? loadGroupContext(deps.prisma, thread.groupId, { id: bot.id, name: bot.name })
       : undefined,
     loadBotDirectory(deps.prisma, { ...botScope, groupId: thread.groupId }),
-    // The language the recruiter's screen shows, from the UI locale their client sends: the
-    // default when their words give none (Claude Code's language setting is a fact in its prompt).
-    hideVendors
-      ? recruiterScreenLanguage(deps.prisma, scope).catch(() => undefined)
-      : Promise.resolve(undefined),
   ]);
   const systemPrompt = runSystemPrompt({
     botInstructions: botInstructionsFor(thread.groupId, bot, SESSION_TRIGGER),
@@ -277,16 +285,20 @@ export async function loadSessionConfig(
     }),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
-    recruiterLanguage: hideVendors
-      ? `${RECRUITER_LANGUAGE}\n\nThe recruiter's screen is in ${(screen ?? "en") === "zh" ? "Chinese" : "English"}. ${screenNote(screen ?? "en")}`
-      : undefined,
+    recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
     accountName: owner?.name,
   });
   const models = createAccountModels({ ...model, tools });
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
-  const toolHost = deps.toolHost(models);
-  const agentTools = toAgentTools(tools, toolHost, { perCallSignal: true });
-  const exposed = new Map(agentTools.map((tool) => [tool.label, tool.name]));
+  const runnerTools = deps.runner
+    ? await loadRunnerTools(deps.runner, key, hideVendors, tools)
+    : undefined;
+  if (!runnerTools && !deps.toolHost) throw new Error("A session needs a tool host or the runner");
+  const toolHost = runnerTools ? undefined : deps.toolHost!(models);
+  const agentTools = toolHost ? toAgentTools(tools, toolHost, { perCallSignal: true }) : [];
+  const exposed = runnerTools
+    ? runnerTools.exposed
+    : new Map(agentTools.map((tool) => [tool.label, tool.name]));
   return buildSessionConfig({
     ...models,
     hideVendors,
@@ -306,7 +318,29 @@ export async function loadSessionConfig(
       const thinkingLevel = (pin?.thinkingLevel ?? config.thinkingLevel) as ThinkingLevel | null;
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
-    beforeExecute: (operationId) => toolHost.ready(operationId),
+    ...(toolHost ? { beforeExecute: (operationId: string) => toolHost.ready(operationId) } : {}),
+    ...(runnerTools
+      ? {
+          toolSet: runnerTools.set,
+          // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
+          toolContext: async () => ({
+            ...runnerTools.scope,
+            roleId:
+              (
+                await deps.prisma.thread.findUnique({
+                  where: { id: key.threadId },
+                  select: { activeRecruitingRoleId: true },
+                })
+              )?.activeRecruitingRoleId ?? null,
+          }),
+        }
+      : {}),
+    // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
+    // read when each run starts (the screen language is the one their client sent with it).
+    runFacts: runFactsFor(
+      { prisma: deps.prisma, memory: deps.memory },
+      { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
+    ),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
     tools: agentTools,
@@ -332,4 +366,35 @@ export async function loadSessionConfig(
       onRunLimit: recordRunLimit(deps, key),
     },
   });
+}
+
+/** The runner's tool set for the names this agent is assigned today. */
+async function loadRunnerTools(
+  runner: SessionRunnerTools,
+  key: SessionKey,
+  hideVendors: boolean,
+  assigned: readonly ConnectorTool[],
+) {
+  if (!key.sessionId) throw new Error("The runner's tools need the session id");
+  const scope: Omit<ToolScope, "roleId"> = {
+    spaceId: key.spaceId,
+    userId: key.userId,
+    botId: key.botId,
+    threadId: key.threadId,
+    sessionId: key.sessionId,
+    hideVendors,
+  };
+  const definitions = await loadAssignedTools(
+    runner.catalogs,
+    scope,
+    assigned.map((tool) => tool.name),
+  );
+  const set = buildToolSet(definitions, {
+    services: runner.services,
+    ...(runner.bound ? { bound: runner.bound } : {}),
+  });
+  const exposed = new Map(
+    definitions.map((definition) => [definition.name, definition.exposedName ?? definition.name]),
+  );
+  return { scope, set, exposed };
 }

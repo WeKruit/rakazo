@@ -3,25 +3,33 @@ import { recruitingAgentScope } from "@rakazo/core";
 import { isDeploymentOwnerUser } from "@rakazo/db";
 import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { candidatesTool } from "./candidates.js";
+import { crmImportTool } from "./crm-import.js";
 import { feedbackTool } from "./feedback.js";
 import { recordTools } from "./records.js";
 import { roleTool } from "./role.js";
+import { schedulingTool } from "./scheduling.js";
+import type { ConnectorSend } from "./sends.js";
 import type { RecruitingToolDeps } from "./turn.js";
 
 // The recruiting family (runner workstream B): each recruiting case of the executor's
 // `applyToolNow` as a definition the contract factory turns into a Pi tool. The search
-// (`recruiting_research`) is the search thread's and joins through `extra` once it exists; the
-// send tools (scheduling, reply, CRM import) follow in their own change, on R1's confirmation.
+// (`recruiting_research`) is the search thread's and joins through `extra` once it exists. The
+// booking and CRM import call the connector through workstream C's one connector send.
 
 export function recruitingCatalog(
   deps: RecruitingToolDeps,
-  extra: (deps: RecruitingToolDeps) => ToolDefinition[] = () => [],
+  options: {
+    send?: ConnectorSend;
+    extra?: (deps: RecruitingToolDeps) => ToolDefinition[];
+  } = {},
 ): ToolCatalog {
   // Built once per worker: the definitions hold no per-session state.
   const candidates = candidatesTool(deps);
   const feedback = feedbackTool(deps);
   const role = roleTool(deps);
-  const added = extra(deps);
+  const scheduling = schedulingTool(deps, options.send);
+  const crmImport = crmImportTool(deps, options.send);
+  const added = options.extra?.(deps) ?? [];
   return {
     family: "recruiting",
     async load(scope: Omit<ToolScope, "roleId">) {
@@ -41,7 +49,15 @@ export function recruitingCatalog(
       // ones its owner turned off; any other bot outside the owner's account, the recruiting base.
       const allowed = recruitingAgentScope(bot, thread.groupId, { deploymentOwner })?.tools;
       const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
-      return [role, candidates, feedback, ...recordTools(deps, disabled), ...added].filter(
+      return [
+        role,
+        candidates,
+        feedback,
+        scheduling,
+        crmImport,
+        ...recordTools(deps, disabled),
+        ...added,
+      ].filter(
         (definition) =>
           !disabled.has(definition.name) && (!allowed || allowed.includes(definition.name)),
       );

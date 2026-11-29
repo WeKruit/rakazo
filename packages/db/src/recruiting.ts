@@ -94,7 +94,6 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { getLogger } from "@rakazo/logging";
-import { STOPPED_TURN } from "./cancel-runs.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
@@ -1786,6 +1785,25 @@ function compareHumanMessages(
     : left.createdAt.getTime() - right.createdAt.getTime();
 }
 
+/**
+ * The message a decision on people or a round cites: the newest recruiter answer the run holds
+ * (a card's answer is the paused call's result), else the run's own message. The runtime's hint
+ * must be one of those; who wrote the cited message is recorded, never re-proved.
+ */
+async function citedRunSource(
+  tx: Tx,
+  actor: Actor,
+  run: { id: string; botId: string; threadId: string; sourceMessageId: string | null },
+  sourceMessageId: string | null,
+): Promise<{ source: RecruitingSourceRef; message: SourceMessage }> {
+  const { source: hint, answers } = await requireRunSource(tx, actor, run, sourceMessageId);
+  const latest = answers.reduce(
+    (current, answer) => (answer.seq > current.seq ? answer : current),
+    hint,
+  );
+  return { source: humanMessageSource(latest), message: latest };
+}
+
 /** A message as a source: where it is, never what it says. */
 function humanMessageSource(message: SourceMessage): RecruitingSourceRef {
   const text = (message.blocks as { kind: string }[]).findIndex((block) => block.kind === "text");
@@ -2044,7 +2062,7 @@ async function feedbackContextInTransaction(
   const intent = RecruitingHumanIntentSchema.parse(input.intent);
   const sourceRefs = RecruitingSourceRefSchema.array().parse(input.sourceRefs);
   const { run, thread } = authorized ?? (await lockLiveRecruitingRun(tx, actor, input.runId));
-  const cited = await runProvenance(tx, run, input.sourceMessageId);
+  const cited = await citedRunSource(tx, actor, run, input.sourceMessageId);
   if (!cited) throw new IsolationError();
   const { source, message } = cited;
   const workspace = thread.activeRecruitingRoleId
@@ -4097,10 +4115,8 @@ export async function saveRecruitingCandidatePeopleSearch(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    // Stop clears the lease, but a search the provider already answered was paid for: keep its
-    // people. Stop everything and other cancels still save nothing.
-    if (!(run.status === "cancelled" && run.error === STOPPED_TURN))
-      requireLiveRun(run);
+    // A search the provider answered was paid for: its people are the account's and the role's,
+    // whatever became of the run that asked (a stop, a lost lease), so the run's state is not read.
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     if (!role.currentRevisionId || role.revision !== input.expectedRoleRevision)
@@ -4291,7 +4307,7 @@ async function saveUnassessedCandidatePage(
       })),
     }),
   };
-  // The caller checked the run under its lock: a stopped turn still keeps the people it paid for.
+  // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
     data: { status: "completed", result },

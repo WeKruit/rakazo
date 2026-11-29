@@ -38,14 +38,17 @@ import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
+import { runApprovedCall } from "./session-driver.js";
 import type {
   SessionHostDeps,
   SessionHostOutcome,
   SessionInputKind,
   SessionInputRow,
 } from "./session-host.js";
-import { inputMessage, runSessionHost } from "./session-host.js";
+import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
 import { createToolGate } from "./tool-gate.js";
+import type { SendToolDefinition, ToolScope, ToolServices } from "./tools/contract.js";
+import { buildToolSet } from "./tools/factory.js";
 
 const INTERRUPTED = "Tool execution was interrupted.";
 
@@ -202,6 +205,7 @@ function startHost(options: {
   endStaleRun?: (runId: string) => Promise<void>;
   runApproved?: SessionHostDeps["runApproved"];
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
+  abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
   idleEvictMs?: number;
 }): HostHandle {
@@ -237,6 +241,7 @@ function startHost(options: {
     ...(options.endStaleRun ? { endStaleRun: options.endStaleRun } : {}),
     ...(options.runApproved ? { runApproved: options.runApproved } : {}),
     ...(options.offerConfirmation ? { offerConfirmation: options.offerConfirmation } : {}),
+    ...(options.abortRun ? { abortRun: options.abortRun } : {}),
     ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
       renewMs: 5,
@@ -306,6 +311,48 @@ describe("session host", () => {
       { type: "text", text: "Tuesday 2:30" },
       { type: "text", text: expect.stringContaining("Tuesday 2026-12-01") },
     ]);
+  });
+  it("places each run's facts after its prompt, where the model reads them", async () => {
+    const { faux, models, model } = fauxModels();
+    const read: string[][] = [];
+    await settle(faux, [
+      (context: TranscriptContext) => {
+        read.push(userTexts(context));
+        return fauxAssistantMessage("ok");
+      },
+    ]);
+    const prompts: string[][] = [];
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models,
+            model,
+            systemPrompt: "Test agent.",
+            tools: [],
+            runFacts: async (prompt) => {
+              prompts.push(
+                prompt.map((message) =>
+                  String((message as { rakazoInputId?: unknown }).rakazoInputId),
+                ),
+              );
+              return {
+                role: "user",
+                content: [{ type: "text", text: "<run_facts>facts</run_facts>" }],
+                timestamp: 0,
+              };
+            },
+          }),
+      }),
+    );
+    const input = inputs.submit("message", "find ten");
+    host.notify();
+    await vi.waitFor(() => expect(read).toHaveLength(1));
+    expect(prompts).toEqual([[input.id]]);
+    expect(read[0]).toEqual(["find ten", "<run_facts>facts</run_facts>"]);
   });
   it("releases an idle session once its run has ended", async () => {
     const { faux, models, model } = fauxModels();
@@ -442,7 +489,7 @@ describe("session host", () => {
     expect(userTexts(seen[0]!).filter((text) => text === "one more thing")).toHaveLength(1);
   });
 
-  it("stop aborts the running operation and queued inputs stay queued", async () => {
+  it("stop aborts the running operation and the message it kept starts the next run", async () => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];
     await settle(faux, [
@@ -466,17 +513,84 @@ describe("session host", () => {
     inputs.submit("stop");
     host.notify();
 
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    // The message the stop pulled out of the inbox was never read: it reaches the model once the
+    // stopped run ends (Claude Agent SDK interrupt()), with the stop as a fact before it.
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(ofType(host.events, "run_end")[0]?.status).toBe("aborted");
-    // The steer the stop pulled out of the inbox waits for the next run instead of starting one.
+    expect(userTexts(seen[0]!)).toEqual(["long search", STOPPED_FACT, "also check Munich"]);
+  });
+
+  it("a message typed after stop goes into the next run at once", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("agent_run", {})),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("searching for A instead");
+      },
+    ]);
+    // A search call slow to honour the stop keeps the lane stopping while the person types.
+    const gate = deferred();
+    const search = tool("agent_run", async () => {
+      await gate.promise;
+      return "stopped";
+    });
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [search]),
+      }),
+    );
+    inputs.submit("message", "find ten engineers");
+    host.notify();
+    await vi.waitFor(() => expect(search.calls).toHaveLength(1));
+    const stop = inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
+    // Pressed twice while stopping: still one stop.
+    const again = inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(again.id)).toBe(true));
+    const typed = inputs.submit("message", "change it to find A");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(typed.id)).toBe(true));
+    gate.resolve();
+
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(ofType(host.events, "run_end").map((event) => event.status)).toEqual([
+      "aborted",
+      "completed",
+    ]);
+    expect(userTexts(seen[0]!)).toEqual([
+      "find ten engineers",
+      STOPPED_FACT,
+      "change it to find A",
+    ]);
+  });
+
+  it("a stop with nothing waiting starts no run", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      async (_context, options) => {
+        await new Promise((resolve) => options?.signal?.addEventListener("abort", resolve));
+        return fauxAssistantMessage("never seen");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({ openSession: memorySessions(), inputs, config: simpleConfig(models, model) }),
+    );
+    inputs.submit("message", "find ten engineers");
+    host.notify();
+    await vi.waitFor(() => expect(faux.state.callCount).toBe(1));
+    inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ofType(host.events, "run_start")).toHaveLength(1);
-    expect(inputs.rows.every((row) => inputs.delivered.has(row.id))).toBe(true);
-
-    inputs.submit("message", "go on");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
-    expect(userTexts(seen[0]!)).toEqual(["long search", "also check Munich", "go on"]);
   });
 
   it("stop aborts only the run it names and ends a row no lane runs", async () => {
@@ -968,6 +1082,61 @@ describe("session guardrails", () => {
       { id: "send-2", text: '{"approved":false,"answer":"Not now","ran":false}' },
     ]);
     expect(userTexts(seen[1]!)).toEqual(["send it", "send again"]);
+  });
+
+  // E14: Stop right after Approve reaches the approved send while it is still being set up, so
+  // what has not gone out does not go out.
+  it("stop pressed while an approved send is starting reaches that send", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("send", {}, { id: "send-1" })),
+      fauxAssistantMessage("stopped before sending"),
+    ]);
+    const send: AgentTool = {
+      name: "send",
+      label: "send",
+      description: "Test send.",
+      parameters: Type.Object({}),
+      async execute() {
+        return {
+          content: [{ type: "text", text: "Waiting for approval." }],
+          details: { approval: "paused" },
+          terminate: true,
+        };
+      },
+    };
+    const setup: { operationId?: string } = {};
+    const aborted = deferred();
+    const abortedRuns: string[] = [];
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [send], { cardTools: new Set(["send"]) }),
+        async runApproved(operationId) {
+          setup.operationId = operationId;
+          // The send's own signal: it waits to hear the stop before reaching the provider.
+          await aborted.promise;
+          return { content: [{ type: "text", text: '{"sent":0}' }], isError: true };
+        },
+        abortRun(runId) {
+          abortedRuns.push(runId);
+          aborted.resolve();
+        },
+      }),
+    );
+    inputs.submit("message", "send it");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("cardAnswer", "allow", "person", { effectId: "effect-1", approved: true });
+    host.notify();
+    await vi.waitFor(() => expect(setup.operationId).toBeDefined());
+    const stop = inputs.submit("stop");
+    stop.payload = { text: "", runId: setup.operationId };
+    host.notify();
+    await vi.waitFor(() => expect(abortedRuns).toEqual([setup.operationId]));
+    await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
   });
 
   it("an answer after the conversation moved on is the recruiter's words", async () => {
@@ -1481,5 +1650,143 @@ describe("account models", () => {
     expect(primary.state.callCount).toBe(2);
     expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
     expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+  });
+});
+
+describe("the runner's card press", () => {
+  const scope: ToolScope = {
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    sessionId: "session-1",
+    roleId: "role",
+    hideVendors: true,
+  };
+
+  function pressed(options: { blocked?: string; failed?: string } = {}) {
+    const { faux, models, model } = fauxModels();
+    const dispatched: { request: unknown; effectId: string; invocationId: string }[] = [];
+    const send: SendToolDefinition = {
+      name: "send_email",
+      description: "Sends one email.",
+      parameters: Type.Object({ to: Type.String() }),
+      family: "connector",
+      effect: "send",
+      prepareSend: async (args) => ({
+        request: { to: String(args.to) },
+        card: { title: "Email", recipients: [String(args.to)], content: "Hi" },
+      }),
+      async dispatch(request, call, effectId) {
+        dispatched.push({ request, effectId, invocationId: call.invocationId });
+        if (options.failed) return { status: "unknown", result: { error: options.failed } };
+        return { status: "sent", result: { sent: 1, to: (request as { to: string }).to } };
+      },
+    };
+    const services: ToolServices = {
+      effects: { claim: vi.fn(), complete: vi.fn() },
+      confirmation: {
+        parameter: { type: "object" },
+        split: (args) => ({ args }),
+        decide: async () => ({
+          kind: "card",
+          effectId: "effect-1",
+          result: {
+            content: [{ type: "text", text: "Waiting for the recruiter's confirmation." }],
+            details: { approval: "paused" },
+          },
+        }),
+      },
+    };
+    const config = buildSessionConfig({
+      models,
+      model,
+      systemPrompt: "Test agent.",
+      tools: [],
+      toolSet: buildToolSet([send], { services }),
+      toolContext: async () => scope,
+      guardrails: {
+        cardTools: new Set(["send_email"]),
+        ...(options.blocked ? { checkTool: () => ({ reason: options.blocked! }) } : {}),
+      },
+    });
+    const prisma = {
+      externalEffect: {
+        findFirst: async ({ where }: { where: { id: string; spaceId: string } }) =>
+          where.id === "effect-1" && where.spaceId === scope.spaceId
+            ? {
+                id: "effect-1",
+                kind: "send_email",
+                request: { to: "ada@x.test" },
+                idempotencyKey: '["pi-tool","main","send-1"]',
+              }
+            : null,
+      },
+    } as never;
+    return { faux, config, dispatched, services, prisma };
+  }
+
+  async function press(options: { blocked?: string; failed?: string } = {}) {
+    const { faux, config, dispatched, services, prisma } = pressed(options);
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("send_email", { to: "ada@x.test" }, { id: "send-1" })),
+      (context: TranscriptContext) => {
+        seen.push(context);
+        return fauxAssistantMessage("done");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const controller = new AbortController();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () => config,
+        runApproved: (operationId, input, effectId) =>
+          runApprovedCall(
+            { prisma, services, config, signal: controller.signal },
+            operationId,
+            input,
+            effectId,
+          ),
+      }),
+    );
+    inputs.submit("message", "send it");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(dispatched).toEqual([]);
+    inputs.submit("cardAnswer", "Send", "person", { effectId: "effect-1", approved: true });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    const errors = seen[0]!.messages.flatMap((message) =>
+      message.role === "toolResult" ? [message.isError] : [],
+    );
+    return { dispatched, results: toolResults(seen[0]!), errors };
+  }
+
+  it("runs the tool's own dispatch once and its result replaces the card's placeholder", async () => {
+    const { dispatched, results } = await press();
+    expect(dispatched).toEqual([
+      {
+        request: { to: "ada@x.test" },
+        effectId: "effect-1",
+        invocationId: '["pi-tool","main","send-1"]',
+      },
+    ]);
+    expect(results).toEqual([{ id: "send-1", text: '{"sent":1,"to":"ada@x.test"}' }]);
+  });
+
+  it("meets the session's checks again, and a refused press sends nothing and says why", async () => {
+    const { dispatched, results } = await press({ blocked: "The daily send limit is reached." });
+    expect(dispatched).toEqual([]);
+    expect(results).toEqual([{ id: "send-1", text: "The daily send limit is reached." }]);
+  });
+
+  it("a dispatch that reports a failure is the card call's error result", async () => {
+    const { dispatched, results, errors } = await press({ failed: "Mailbox rejected the send." });
+    expect(dispatched).toHaveLength(1);
+    expect(results).toEqual([{ id: "send-1", text: '{"error":"Mailbox rejected the send."}' }]);
+    expect(errors).toEqual([true]);
   });
 });
