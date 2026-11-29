@@ -680,6 +680,8 @@ export type AgentRuntimeEvent =
       actions?: Array<{ id: string; label: string }>;
       /** The person may pick several of the actions. */
       multiple?: boolean;
+      /** The card asks whether to open this new role; its first action opens it. */
+      opensRole?: string;
       requestedSchema?: AskRequestedSchema;
     }
   | { type: "takeover"; reason: string }

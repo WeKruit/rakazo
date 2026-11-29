@@ -1547,7 +1547,7 @@ export const builtinAgentTools: ConnectorTool[] = [
           type: "string",
           enum: ["recruiter_confirmed", "recruiter_asked_to_open"],
           description:
-            "Required with new_role: the recruiter answered yes when asked whether to open a role for the JD or job link they gave (or chose a new role when asked which one), or their own words asked to open a role. Nothing else opens a role.",
+            "Required with new_role: recruiter_confirmed when they picked the opening option (or typed yes) on your ask_user card with opens_role, asked about the JD or job link they gave or which role it is; recruiter_asked_to_open when their own words asked to open a role. Nothing else opens a role.",
         },
         earlier_messages: {
           type: "integer",

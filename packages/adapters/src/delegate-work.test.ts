@@ -18,6 +18,51 @@ describe("delegateWork new_role", () => {
       delegateWork(ctx, { new_role: "机会洽谈", opens_because: "a guess" }),
     ).resolves.toMatchObject({ error: expect.stringContaining("Not opened") });
   });
+
+  // Free play 11-28 (one-off-email): 「先不新建岗位」 was picked on the card, and a role opened.
+  it("opens a confirmed role only from the card's opening option", async () => {
+    const card = (answer?: string) => ({
+      kind: "ask",
+      text: "要为纽约 fintech 开一个岗位吗？",
+      opensRole: "纽约 fintech",
+      status: answer ? "answered" : "pending",
+      answer,
+      actions: [
+        { id: "choice-1", label: "开这个岗位" },
+        { id: "choice-2", label: "先不新建岗位" },
+      ],
+    });
+    const ctxWith = (blocks: unknown[]) =>
+      ({
+        groupId: "recruiting-global-1",
+        visible: (text: string) => text,
+        redact: (text: string) => text,
+        run: { threadId: "t-global" },
+        deps: {
+          prisma: {
+            message: { findMany: vi.fn(async () => [{ blocks }]) },
+            chatGroupMember: {
+              findMany: vi.fn(async () => {
+                throw new Error("opening");
+              }),
+            },
+          },
+        },
+      }) as unknown as DelegateWorkContext;
+    const open = { new_role: "纽约 fintech", opens_because: "recruiter_confirmed" };
+    await expect(delegateWork(ctxWith([card("choice-2")]), open)).resolves.toEqual({
+      error: "Not opened: on the card the recruiter chose 「先不新建岗位」, not to open the role.",
+    });
+    await expect(delegateWork(ctxWith([card()]), open)).resolves.toMatchObject({
+      error: expect.stringContaining("not answered"),
+    });
+    await expect(delegateWork(ctxWith([]), open)).resolves.toMatchObject({
+      error: expect.stringContaining("opens_role"),
+    });
+    await expect(delegateWork(ctxWith([card("choice-1")]), open)).rejects.toThrow("opening");
+    // Words typed on the card are the model's to read.
+    await expect(delegateWork(ctxWith([card("好的，开吧")]), open)).rejects.toThrow("opening");
+  });
 });
 
 vi.mock("./bot-messages.js", () => ({ messageBot: vi.fn(async () => ({ ok: true, replayed: true })) }));
