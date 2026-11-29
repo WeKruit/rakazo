@@ -1,6 +1,5 @@
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
-import { filterPageBrowserTools, PAGE_BROWSER_TOOL_NAMES } from "./agent-session/session-tools.js";
 import {
   browserActFromTool,
   browserNavigateFromTool,
@@ -407,14 +406,5 @@ describe("browser tools", () => {
       fallback: "computer_act",
       note: expect.stringMatching(/computer_act/i),
     });
-  });
-
-  it("hides page browser tools when the computer is not graphical", () => {
-    const tools = [...PAGE_BROWSER_TOOL_NAMES].map((name) => ({ name }));
-    expect(filterPageBrowserTools(tools, true)).toHaveLength(3);
-    expect(filterPageBrowserTools(tools, false)).toEqual([]);
-    expect(filterPageBrowserTools([{ name: "computer_act" }, ...tools], false)).toEqual([
-      { name: "computer_act" },
-    ]);
   });
 });

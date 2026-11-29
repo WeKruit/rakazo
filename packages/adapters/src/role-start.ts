@@ -13,7 +13,7 @@ import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
 
 /** The message a new role's conversation opens with: a copy of the recruiter's words elsewhere. */
-export const ROLE_START_NONCE = "start-role:";
+const ROLE_START_NONCE = "start-role:";
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {

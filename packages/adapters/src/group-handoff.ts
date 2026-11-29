@@ -1,23 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
 import { renderGroupMembersContext } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-
-/** A delegator's turn that reads a teammate's finished stage may end silently. */
-export function isQuietStageReport(
-  trigger: string,
-  blocks: readonly MessageBlock[] | undefined,
-  botId: string,
-): boolean {
-  return (
-    trigger === "follow_up" &&
-    Boolean(
-      blocks?.some(
-        (block) =>
-          block.kind === "handoff" && block.toBotId === botId && block.report === "completed",
-      ),
-    )
-  );
-}
 
 export async function loadGroupContext(
   prisma: PrismaClient,

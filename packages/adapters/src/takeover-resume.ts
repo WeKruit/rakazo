@@ -55,13 +55,3 @@ export function takeoverContinuePlan(run: {
       : null,
   };
 }
-
-/** If release stamped a checkpoint while this continue was held, rebuild the plan from it. */
-export function refreshTakeoverContinuePlan(
-  plan: TakeoverContinuePlan,
-  current: { status: string; checkpoint: string | null },
-): TakeoverContinuePlan {
-  if (!plan.heldForTakeover) return plan;
-  if (!takeoverCheckpointOf(current.checkpoint)) return plan;
-  return takeoverContinuePlan(current);
-}

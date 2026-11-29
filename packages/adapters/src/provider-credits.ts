@@ -19,7 +19,7 @@ export function connectorOf(toolName: string): string | null {
 
 /** Model-facing: what to tell the recruiter and where to go instead. */
 export const OUT_OF_CREDITS_NOTE =
-  "This service is still out of credits after waiting several minutes for a top-up, so every further call fails until the account is topped up. Its empty result is not \"nobody found\".";
+  'This service is still out of credits after waiting several minutes for a top-up, so every further call fails until the account is topped up. Its empty result is not "nobody found".';
 
 /** Per run: services that ran out of credits, so later calls return at once instead of failing again. */
 export function createCreditGuard() {
@@ -40,15 +40,6 @@ export function createCreditGuard() {
       return OUT_OF_CREDITS_NOTE;
     },
   };
-}
-
-/** The failed result with the credit note beside the error, in the shape the model reads. */
-export function withCreditNote(result: unknown, note: string): unknown {
-  if (!result || typeof result !== "object" || Array.isArray(result)) return result;
-  const object = result as Record<string, unknown>;
-  if (object.kind === "agent_tool_result" && Array.isArray(object.content))
-    return { ...object, content: [...object.content, { type: "text", text: note }] };
-  return { ...object, note };
 }
 
 /** Waits between tries of a refused call: about eight minutes in all, enough for auto top-up. */

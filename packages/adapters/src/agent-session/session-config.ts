@@ -120,7 +120,7 @@ export interface SessionConfigPieces {
   model: Model<Api>;
   thinkingLevel?: ThinkingLevel;
   systemPrompt: SessionConfig["systemPrompt"];
-  /** The executor-bridged tools; empty when `toolSet` gives the runner's own. */
+  /** Plain Pi tools beside the runner's `toolSet` (the tool search adds its own). */
   tools: AgentTool[];
   /** The runner's Pi tools (tools/factory.ts `buildToolSet`), each running its own definition. */
   toolSet?: SessionToolSet;
@@ -136,8 +136,6 @@ export interface SessionConfigPieces {
   beforeRequest?(request: ModelRequestAttempt): void;
   modelFor?: SessionConfig["modelFor"];
   hideVendors?: boolean;
-  /** Waits until an operation's tools can execute (its run setup has finished). */
-  beforeExecute?: (operationId: string) => Promise<void>;
   /** Pi `before_run`: the facts a run starts with, placed after its prompt (run-facts.ts). */
   runFacts?(prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage | undefined>;
 }
@@ -202,7 +200,7 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
   const search = deferred.size ? createToolSearch(pieces.deferred ?? []) : undefined;
   const tools = [...pieces.tools, ...(search ? [search.tool] : [])];
   const retry = pieces.retry ?? SESSION_RETRY;
-  const bridged = tools.map((tool) => toHarnessTool(tool, undefined, pieces.beforeExecute));
+  const bridged = tools.map((tool) => toHarnessTool(tool));
   return {
     models: pieces.models,
     model: pieces.model,

@@ -42,8 +42,7 @@ import { normalizePiUsage, PI_PRICING_VERSION } from "../pi-usage.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
- * and `usage_records`. The runtime-event writers the run loop in executor.ts uses live here too,
- * so both paths write the same shapes.
+ * and `usage_records`.
  */
 
 export interface RunProjectionDeps {
@@ -100,7 +99,7 @@ export interface ToolStepStart {
 }
 
 /** The topic a step may show beside its label, as a payload field. */
-export function stepDetail(name: string, args: unknown): { detail?: string } {
+function stepDetail(name: string, args: unknown): { detail?: string } {
   const detail = workStepDetail(name, args);
   return detail ? { detail } : {};
 }
@@ -220,7 +219,7 @@ export function toolCompletionAuditPayload(
 }
 
 /** Timing shares the existing audit log; a missing diagnostic must never fail paid work. */
-export async function appendUsageTimingAudit(
+async function appendUsageTimingAudit(
   deps: { events: Pick<ThreadEvents, "append"> },
   target: { spaceId: string; threadId: string; botId: string; runId: string },
   event: Extract<AgentRuntimeEvent, { type: "usage" }>,
@@ -384,7 +383,7 @@ export function sendRunNotification(
 const ARGS_SUMMARY_SECRET_KEY = /secret|token|password|credential|authorization|api[_-]?key/i;
 
 /** One bounded line of top-level scalar arguments for audit; secret-like keys and payloads stay out. */
-export function toolArgsSummary(args: unknown, secrets: string[] = []): string | undefined {
+function toolArgsSummary(args: unknown, secrets: string[] = []): string | undefined {
   if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
   const parts: string[] = [];
   for (const [key, value] of Object.entries(args)) {
@@ -554,7 +553,7 @@ export async function recordRunUsage(
 }
 
 /** Streamed text with secrets, and for recruiters supplier names, held back until safe. */
-export function createProgressRedactor(secrets: string[], hideVendors: boolean) {
+function createProgressRedactor(secrets: string[], hideVendors: boolean) {
   const redactor = createStreamingRedactor(secrets);
   if (!hideVendors) return redactor;
   const vendors = createVendorNameStream();

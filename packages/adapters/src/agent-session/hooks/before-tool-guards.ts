@@ -30,30 +30,28 @@ import type { ToolGateInput } from "../tool-gate.js";
 import { createToolGate, runHasReadExternalText } from "../tool-gate.js";
 import type { ToolEffect } from "../tools/contract.js";
 
-// Plan step 6: the per-call checks the executor's tool closure (`applyTool` / `applyToolNow`)
-// makes before a call runs, as Pi hooks for the runner (Pi 0.87.1 `before_tool` may only block,
-// with the reason as the call's error result; `after_tool` sees each result that ran; Claude
-// Code PreToolUse / PostToolUse hooks). Same checks, same order, same refusal text as on the
-// session path today, where `createToolGate` runs in `before_tool` and the closure after it.
-// A check that would show a card cannot pause the call here: a send tool shows its card in its
+// Plan step 6: the per-call checks before a call runs, as Pi hooks for the runner (Pi 0.87.1
+// `before_tool` may only block, with the reason as the call's error result; `after_tool` sees
+// each result that ran; Claude Code PreToolUse / PostToolUse hooks). `createToolGate` runs
+// first, then the egress, secret, credit and approval checks. A check that would show a card cannot pause the call here: a send tool shows its card in its
 // own `execute` (tools/confirmation.ts). Auto review and a built-in's one-time decision
 // (create_space) apply to sends only; any other call that needs a card is not run.
 
-/** Built-ins that reach the outside network (executor.ts `EGRESS_BUILTIN_TOOLS`). */
+/** Built-ins that reach the outside network. */
 export const EGRESS_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   "web_fetch",
   "web_search",
   "browser_navigate",
 ]);
-/** executor.ts `SECRET_IN_OUTBOUND_ARGS_REFUSAL`. */
+/** The refusal of a call whose arguments hold a saved credential (facts only). */
 export const SECRET_IN_OUTBOUND_ARGS_REFUSAL =
   "Not run: this call would send a saved credential to an outside service. Credentials are never passed in tool arguments; continue without it.";
-/** A call the closure would have shown a card for, on a tool that shows none (facts only). */
+/** A call that needs the person's card, on a tool that shows none (facts only). */
 export const CARD_NOT_AVAILABLE_REFUSAL =
   "Not run: this call needs the person's confirmation on a card, and this tool cannot show one.";
 
 const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
-/** One window per process for every lane, as the executor's `runEgressWindow`. */
+/** One window per process for every lane. */
 const runEgressWindow = new RateWindow(RUN_EGRESS_PER_MINUTE, 60_000);
 
 const ORDINARY_CRM_WRITES = new Set([
@@ -69,13 +67,13 @@ const sameEndpoint = (endpoint: string | null | undefined, expected: string | un
 };
 
 export interface BeforeToolGuardsInput extends Omit<ToolGateInput, "readExternalText"> {
-  /** Secret values this run must not send out (the executor's `runSecrets`). */
+  /** Secret values this run must not send out. */
   secrets?(): readonly string[];
   /** The runner definition's effect for a name; a `send` shows its own card in `execute`. */
   toolEffect?(toolName: string): ToolEffect | undefined;
-  /** The assigned MCP server's endpoint (the closure's `requireMcpToolAssignment`). */
+  /** The assigned MCP server's endpoint (`requireMcpToolAssignment`). */
   serverEndpoint?(route: ConnectorRoute): Promise<string | null | undefined>;
-  /** The owner's approval rules; a failed read fails the call, as the closure's does. */
+  /** The owner's approval rules; a failed read fails the call. */
   loadApprovalRules?(): Promise<ActionApprovalRule[]>;
   /** Auto review is on for this account and its checker is configured. */
   autoReview?(): Promise<boolean>;
@@ -83,7 +81,7 @@ export interface BeforeToolGuardsInput extends Omit<ToolGateInput, "readExternal
   egressWindow?: RateWindow;
 }
 
-/** What would show a card in the closure for this call, as a structured fact. */
+/** What would need a card for this call, as a structured fact. */
 export type CardRequirement =
   | "unattended_trigger"
   | "explicit_approval"
@@ -201,7 +199,7 @@ function cardlessOutsideSends(card: CardRequirement, name: string): boolean {
   );
 }
 
-/** The name the approval policy reads (executor.ts `policyToolName`). */
+/** The name the approval policy reads. */
 function policyName(name: string, args: Record<string, unknown>): string {
   return name === "recruiting_crm_target" && args.operation === "bind"
     ? "recruiting_crm_bind"
@@ -209,10 +207,9 @@ function policyName(name: string, args: Record<string, unknown>): string {
 }
 
 /**
- * The closure's approval decision for one call before it runs (executor.ts, from
- * `requiresExplicitApproval` to `planActionGate`): the messaging refusal, or what would show a
- * card, or undefined when the call runs. A recruiting tool the closure resolves to a connector
- * call is decided here under its own name: its resolution happens in its own `execute`.
+ * The approval decision for one call before it runs: the messaging refusal, or what would show
+ * a card, or undefined when the call runs. A recruiting tool that resolves to a connector call
+ * is decided here under its own name: its resolution happens in its own `execute`.
  */
 export async function cardRequirement(
   input: Pick<

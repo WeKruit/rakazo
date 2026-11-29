@@ -1,5 +1,4 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -23,17 +22,11 @@ import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { createAccountModels } from "./harness-models.js";
 import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import { runFactsFor } from "./run-facts.js";
-import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
 import { resolveBotModel, resolveConnectedModelFor } from "./session-models.js";
-import {
-  assembleRunTools,
-  CARD_TOOL_NAMES,
-  loadRunConnections,
-  toAgentTools,
-} from "./session-tools.js";
+import { assembleRunTools, CARD_TOOL_NAMES, loadRunConnections } from "./session-tools.js";
 import {
   agentSkillsLineFor,
   botInstructionsFor,
@@ -45,7 +38,7 @@ import {
   runSystemPrompt,
   workspaceInstructionFor,
 } from "./system-prompt.js";
-import { createToolGate, recordRunLimit } from "./tool-gate.js";
+import { recordRunLimit } from "./tool-gate.js";
 import { loadAssignedTools } from "./tools/catalog.js";
 import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
 import type { ToolFactoryOptions } from "./tools/factory.js";
@@ -69,13 +62,8 @@ export type SessionLoadDeps = ModelDeps &
     | "contextStrategy"
     | "listConnectedPluginSlugs"
   > & {
-    /** Executes the session's tools: the run path's executor behind a ToolHost. */
-    toolHost?(models: { models: Models; model: Model<Api> }): SessionToolHost;
-    /**
-     * The runner's tools instead (plan step 5): each family's catalog, run by its own
-     * definition through the one factory. Exactly one of `toolHost` and `runner` is given.
-     */
-    runner?: SessionRunnerTools;
+    /** The runner's tools (plan step 5): each family's catalog, run by its own definition. */
+    runner: SessionRunnerTools;
     /** Receives secret values that must never reach a projected row. */
     registerSecrets?(values: string[]): void;
     /** What started a run: a person's message unless the caller knows otherwise. */
@@ -284,20 +272,13 @@ export async function loadSessionConfig(
   });
   const models = createAccountModels({ ...model, tools });
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
-  const runnerTools = deps.runner
-    ? await loadRunnerTools(deps.runner, key, hideVendors, tools)
-    : undefined;
-  if (runnerTools && key.sessionId)
-    deps.runner?.operations?.session(key.sessionId, {
+  const runnerTools = await loadRunnerTools(deps.runner, key, hideVendors, tools);
+  if (key.sessionId)
+    deps.runner.operations?.session(key.sessionId, {
       tools,
       contextWindow: models.model.contextWindow,
     });
-  if (!runnerTools && !deps.toolHost) throw new Error("A session needs a tool host or the runner");
-  const toolHost = runnerTools ? undefined : deps.toolHost!(models);
-  const agentTools = toolHost ? toAgentTools(tools, toolHost, { perCallSignal: true }) : [];
-  const exposed = runnerTools
-    ? runnerTools.exposed
-    : new Map(agentTools.map((tool) => [tool.label, tool.name]));
+  const { exposed } = runnerTools;
   const toolGateInput = {
     prisma: deps.prisma,
     spaceId: key.spaceId,
@@ -314,7 +295,7 @@ export async function loadSessionConfig(
   // The runner's per-call checks (plan step 6, Pi `before_tool` / `after_tool`). The approval
   // rules are read without the fallback so a failed read fails the call; auto review is not
   // passed, since it reviews outside sends only and a send shows its own card.
-  const storedName = new Map([...(runnerTools?.exposed ?? [])].map(([name, as]) => [as, name]));
+  const storedName = new Map([...exposed].map(([name, as]) => [as, name]));
   const assignmentContext = {
     operationId: `session:${key.threadId}:${key.botId}`,
     traceId: `session:${key.threadId}:${key.botId}`,
@@ -323,23 +304,21 @@ export async function loadSessionConfig(
     botId: key.botId,
     signal: new AbortController().signal,
   };
-  const guards = runnerTools
-    ? createBeforeToolGuards({
-        ...toolGateInput,
-        secrets: () => runSecrets,
-        toolEffect: (name) => runnerTools.set.byName.get(storedName.get(name) ?? name)?.effect,
-        serverEndpoint: async (route) =>
-          (await requireMcpToolAssignment(deps.prisma, assignmentContext, route, route.toolName))
-            .server.endpoint,
-        loadApprovalRules: () =>
-          deps.prisma.actionApprovalRule
-            .findMany({
-              where: { spaceId: key.spaceId, createdByUserId: key.userId },
-              select: { effect: true, matchKind: true, matchValue: true },
-            })
-            .then((rules) => rules as ActionApprovalRule[]),
-      })
-    : undefined;
+  const guards = createBeforeToolGuards({
+    ...toolGateInput,
+    secrets: () => runSecrets,
+    toolEffect: (name) => runnerTools.set.byName.get(storedName.get(name) ?? name)?.effect,
+    serverEndpoint: async (route) =>
+      (await requireMcpToolAssignment(deps.prisma, assignmentContext, route, route.toolName)).server
+        .endpoint,
+    loadApprovalRules: () =>
+      deps.prisma.actionApprovalRule
+        .findMany({
+          where: { spaceId: key.spaceId, createdByUserId: key.userId },
+          select: { effect: true, matchKind: true, matchValue: true },
+        })
+        .then((rules) => rules as ActionApprovalRule[]),
+  });
   return buildSessionConfig({
     ...models,
     hideVendors,
@@ -359,23 +338,18 @@ export async function loadSessionConfig(
       const thinkingLevel = (pin?.thinkingLevel ?? config.thinkingLevel) as ThinkingLevel | null;
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
-    ...(toolHost ? { beforeExecute: (operationId: string) => toolHost.ready(operationId) } : {}),
-    ...(runnerTools
-      ? {
-          toolSet: runnerTools.set,
-          // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
-          toolContext: async () => ({
-            ...runnerTools.scope,
-            roleId:
-              (
-                await deps.prisma.thread.findUnique({
-                  where: { id: key.threadId },
-                  select: { activeRecruitingRoleId: true },
-                })
-              )?.activeRecruitingRoleId ?? null,
-          }),
-        }
-      : {}),
+    toolSet: runnerTools.set,
+    // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
+    toolContext: async () => ({
+      ...runnerTools.scope,
+      roleId:
+        (
+          await deps.prisma.thread.findUnique({
+            where: { id: key.threadId },
+            select: { activeRecruitingRoleId: true },
+          })
+        )?.activeRecruitingRoleId ?? null,
+    }),
     // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
     // read when each run starts (the screen language is the one their client sent with it).
     runFacts: runFactsFor(
@@ -384,14 +358,14 @@ export async function loadSessionConfig(
     ),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
-    tools: agentTools,
+    tools: [],
     deferred: tools
       .filter((tool) => (tool as ConnectorTool).deferred === true)
       .map((tool) => ({ ...tool, name: exposed.get(tool.name) ?? tool.name })),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
-    ...(guards ? { afterTool: guards.afterTool } : {}),
+    afterTool: guards.afterTool,
     guardrails: {
-      checkTool: guards ? guards.checkTool : createToolGate(toolGateInput),
+      checkTool: guards.checkTool,
       cardTools: CARD_TOOL_NAMES,
       onRunLimit: recordRunLimit(deps, key),
     },
