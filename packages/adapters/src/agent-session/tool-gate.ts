@@ -53,6 +53,8 @@ export interface ToolGateInput {
   readOnly(toolName: string): boolean | undefined;
   /** What started the run: a person's message unless the caller knows otherwise. */
   trigger?(runId: string): string;
+  /** This run read outside text earlier in this process (set by an `after_tool` hook). */
+  readExternalText?(runId: string): boolean;
 }
 
 /**
@@ -85,7 +87,8 @@ export function createToolGate(
       trigger: input.trigger?.(call.runId) ?? "user",
       toolName: name,
       args: call.args,
-      readExternalText: () =>
+      readExternalText: async () =>
+        input.readExternalText?.(call.runId) === true ||
         runHasReadExternalText(input.prisma, { runId: call.runId, threadId: input.threadId }),
     });
     if (unattended && "refusal" in unattended) return { reason: unattended.refusal };
