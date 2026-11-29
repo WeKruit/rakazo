@@ -139,11 +139,11 @@ describeJourneys("required product journeys", () => {
 
   /** The run a routine wake started for this bot in this thread. */
   async function routineRunIn(botId: string, threadId: string) {
-    let run: { id: string; threadId: string } | null = null;
+    let run: { id: string; threadId: string; routineId: string | null } | null = null;
     await waitForDatabase(async () => {
       run = await prisma.run.findFirst({
         where: { botId, threadId, trigger: "routine" },
-        select: { id: true, threadId: true },
+        select: { id: true, threadId: true, routineId: true },
       });
       return Boolean(run);
     });
@@ -1434,8 +1434,15 @@ describeJourneys("required product journeys", () => {
     await settled(bot.id);
     expect(groupRun.threadId).toBe(group.threadId);
     expect(groupRun.threadId).not.toBe(dmThread.id);
+    expect(groupRun.routineId).toBe(groupRoutine.id);
     expect(await firedIn(group.threadId, groupRoutine.id)).toBe(1);
     expect(await firedIn(dmThread.id, groupRoutine.id)).toBe(0);
+    // The firing names the run it started.
+    expect(
+      await prisma.event.count({
+        where: { threadId: group.threadId, type: "routine.fired", runId: groupRun.id },
+      }),
+    ).toBe(1);
 
     const dmCreated = await createScheduleFromTool(scheduleDeps, {
       spaceId: me.spaceId,
@@ -1462,6 +1469,12 @@ describeJourneys("required product journeys", () => {
     const dmRun = await routineRunIn(bot.id, dmThread.id);
     await settled(bot.id);
     expect(dmRun.threadId).toBe(dmThread.id);
+    expect(dmRun.routineId).toBe(dmRoutine.id);
+    expect(
+      await prisma.event.count({
+        where: { threadId: dmThread.id, type: "routine.fired", runId: dmRun.id },
+      }),
+    ).toBe(1);
     expect(await firedIn(dmThread.id, dmRoutine.id)).toBe(1);
     expect(await firedIn(group.threadId, dmRoutine.id)).toBe(0);
   });
@@ -1801,8 +1814,8 @@ describeJourneys("required product journeys", () => {
       call("archive_bot", { confirm_name: name }, sees(`delete the bot named ${name}`)),
       reply(`Handled ${name}.`, (request) => outcome(lastToolResult(request))),
     ];
-    const refused = (result: unknown) =>
-      expect(result).toMatchObject({ error: expect.any(String) });
+    // A builtin's failure is thrown, so the model reads its words, never a result object.
+    const refused = (result: unknown) => expect(result).toEqual(expect.any(String));
     const cookie = await signup(app, `spawn-j-${stamp}@rakazo.test`, "Spawn", [
       ...spawn("Scout", "spawn a bot named Scout to research venues"),
       ...spawn("Nested", "spawn a bot named Nested"),
@@ -2070,11 +2083,10 @@ describeJourneys("required product journeys", () => {
     // card stops waiting and the bot's next request carries { answer } as the call's result.
     await settled(bot.id);
     const answered = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
+    // The card records the typed words as its answer, so it reads answered, not expired.
     expect(
-      answered.messages
-        .flatMap((message) => message.blocks)
-        .some((block) => block.kind === "ask" && block.status === "pending"),
-    ).toBe(false);
+      answered.messages.flatMap((message) => message.blocks).find((block) => block.kind === "ask"),
+    ).toMatchObject({ status: "answered", answer: "Paris", answeredInChat: true });
     await waitForDatabase(async () => {
       const run = await prisma.run.findUnique({ where: { id: asked.runId } });
       return run?.status === "completed";
@@ -2627,7 +2639,8 @@ describeJourneys("required product journeys", () => {
     await rpc(app, cookie, "computer/boot", { botId: bot.id });
     await rpc(app, cookie, "computer/takeover", { botId: bot.id });
     void rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Teaching starts while the bot's run is live; starting it stops that run.
+    const working = await waitFor(app, cookie, bot.id, (snap) => snap.run?.status === "running");
     const skill = await rpc<{
       id: string;
       status: string;
@@ -2638,6 +2651,9 @@ describeJourneys("required product journeys", () => {
       goal: "Export weekly CRM list",
     });
     expect(skill.status).toBe("recording");
+    expect((await prisma.run.findUniqueOrThrow({ where: { id: working.run!.id } })).status).toBe(
+      "cancelled",
+    );
     await rpc(app, cookie, "computer/input", {
       botId: bot.id,
       kind: "pointer",
