@@ -1755,7 +1755,7 @@ function mcpFetch(
   });
 }
 
-it("denies an unowned FullEnrich job before connecting or loading credentials", async () => {
+it("refuses a direct contact-lookup service call before connecting or loading credentials", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const load = vi.fn();
@@ -1797,7 +1797,7 @@ it("denies an unowned FullEnrich job before connecting or loading credentials", 
     expect(events).toEqual([
       expect.objectContaining({
         type: "error",
-        message: expect.stringMatching(/not available in your workspace/i),
+        message: expect.stringMatching(/go through find_emails/),
       }),
     ]);
     expect(fetch).not.toHaveBeenCalled();
@@ -3845,8 +3845,7 @@ describe.each([
       // The failed discovery is memoised for DISCOVERY_FAILURE_TTL_MS.
       vi.setSystemTime(Date.now() + DISCOVERY_FAILURE_TTL_MS);
       await expect(connector.discoverTools(scoped as never)).resolves.toEqual([
-        expect.objectContaining({ name: `mcp__${name.toLowerCase()}__echo` }),
-        // The contact lookup rides on the enrichment connection.
+        // The contact lookup is the enrichment connection's only tool.
         expect.objectContaining({
           route: expect.objectContaining({ toolName: "native_find_emails" }),
         }),
