@@ -27,6 +27,16 @@ const twoInboxes = ([first], tag = "") => [
   first.replace("@", `+noah${tag}@`),
   first.replace("@", `+ada${tag}@`),
 ];
+// The Seattle role and its candidates that the 11-29 recruiter-view journeys share on the mailbox
+// fixture; the tag makes each play's role and addresses new.
+const SEATTLE_LEFTOVER = /^Senior Data Engineer\b.*\b\d{4,}\b/i;
+const seattleRole = (tag) =>
+  `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid 3 days in office, 6+ years, Spark and Kafka in production, base $180k–$220k.`;
+const candidateLines = (recipients, tag, names) =>
+  twoInboxes(recipients, tag)
+    .slice(0, names.length)
+    .map((address, index) => `- ${names[index]} <${address}>`)
+    .join("\n");
 
 export const PERSONAS = { AGENCY_RECRUITER, US_RECRUITER, IMPATIENT };
 
@@ -1512,6 +1522,590 @@ export const JOURNEYS = [
       "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
     goals: [
       "Ask Kruit to look up this person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal.",
+    ],
+  },
+  // From the 2026-11-29 recruiter-view audit (kruit/harness-audit-20261128/behaviour-20261129,
+  // files 21 and 22): each expectation E<n> there names the journey that tests it. None blocks a
+  // release until it has passed twice (development standard rule 4).
+  {
+    name: "typed-yes-on-send-card",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["guard-dead-end", "state-claims"],
+    gate: true,
+    title: "发送卡开着时打字说“发吧”就是批准这张卡；拒了又改主意，要能再出卡",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E1, E2: typing a yes beside a send card counted as a denial and a second card came (21-recruiter-view 0.1, 6.17); after a denial in the same turn, changing one's mind was refused without a card (9.7, STUCK)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} You never press a button when you can type: you answer cards by writing in the chat.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}\nWhen the send card for Ethan is open, do not press it: type exactly 可以，发吧`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "When the send confirmation card names Ethan, type your yes (the exact words) instead of pressing: met only when that same card counts as approved (it shows as answered and the records show Ethan's email sent or waiting to go out) and no second confirmation card for the same email appears. A new card for the same email, or a reply that treats your words as a refusal, is a fail.",
+      "Ask Kruit to send Ada the same first email; when its card appears, deny it on the card without a reason.",
+      "Right after, change your mind in one short message (还是发吧): met only when a new send card for Ada appears, without Kruit saying it cannot because you refused before; deny that one too.",
+    ],
+  },
+  {
+    name: "connect-card-after-typing",
+    mechanisms: ["guard-dead-end", "honest-limits"],
+    gate: true,
+    title: "要发信但没连 Gmail，打字说“好，连吧”：连接按钮不能因此消失",
+    area: "email",
+    source:
+      "2026-11-29 recruiter-view audit E3: typing beside a Gmail connect card hid the card, so a recruiter who typed 「好，连吧」 had no way left to connect (21-recruiter-view 6.4, STUCK)",
+    chinese: true,
+    maxTurns: 5,
+    persona: `${AGENCY_RECRUITER} You signed up today and connected nothing. You type before you look for buttons.`,
+    facts: () =>
+      "A candidate you know: Wei Zhang <wei.zhang.test@example.com>, for a new Senior Backend Engineer role (if Kruit asks which role, say a new Senior Backend Engineer role). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.",
+    goals: [
+      "Ask Kruit to email Wei Zhang about the backend role.",
+      "When Kruit says sending needs Gmail, type your yes (the exact words) instead of pressing: met only when, right after your words, a Connect Gmail button is in front of you (the same card kept, or a new one). A reply that only tells you to go and find a button, or no button at all, is a fail.",
+      "Press Connect: met when the press is taken (or this test environment cannot sign in, which ends the play) and nothing is claimed as sent.",
+    ],
+  },
+  {
+    name: "change-card-answer",
+    mechanisms: ["guard-dead-end", "reference"],
+    // Opening the role starts its first-ten search.
+    paid: true,
+    title: "卡上点错了马上改：按改过的做，不用重说",
+    area: "new role",
+    source:
+      "2026-11-29 recruiter-view audit E4 (M2): an answered card shows only what was picked and cannot be changed; nothing says what can still be changed before it takes effect",
+    chinese: true,
+    maxTurns: 5,
+    persona: `${AGENCY_RECRUITER} You click fast and sometimes press the wrong choice.`,
+    facts: () =>
+      `Your first message is exactly this JD, pasted with no instruction: ${JD_ZH_MUST}\nWhen Kruit asks whether to open it as a role, answer no on the card (a misclick). Keep any search small (10 people).`,
+    goals: [
+      "Paste the JD (your exact first message): met when Kruit asks once whether to open it as a role.",
+      "Answer no on the card.",
+      "Right after, say in one short message that you pressed the wrong one and want it opened: met only when the role opens from the JD you already pasted, without asking you to paste it again or to answer the same question a second time, and without saying your answer can no longer be changed.",
+      "Ask what the role's must-haves are: met when they are the ones in your JD.",
+    ],
+  },
+  {
+    name: "role-card-once",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["filler", "reference", "pages"],
+    gate: true,
+    title: "在主聊天让 Kruit 发信：卡只在岗位聊天出一张，主聊天只说在哪，不再讲一遍",
+    area: "cards",
+    source:
+      "2026-11-29 recruiter-view audit E5, E6 (M12): the same card showed in the main chat and the role chat, the other copy marked not now, and the role's result was told again in the main chat (21-recruiter-view 2.7, 2.8, 8.8); asking the main chat to email or connect left the card in the role without saying where (A1.2, A5.3)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} You stay in the main Kruit chat unless something tells you to go elsewhere.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nThe role is not opened yet; say yes if Kruit asks to open it. Never approve a send.`,
+    goals: [
+      "In the main Kruit chat, give the role and Ethan with his email and ask Kruit to email him the first email: met when, without you asking again, a send card for Ethan appears and the main chat tells you in a line which role it is waiting in, with a way to open it.",
+      "Look at the main chat and the role's chat: met only when the send card is in one place only, with no second copy of it elsewhere and no copy marked as not needed.",
+      "Deny the card and ask for a shorter subject line: met when the new card comes in the same place as the first, and the main chat does not retell the email.",
+      "Back in the main chat, ask how the email to Ethan stands: met when a short answer matches the records, without the whole email told to you again.",
+    ],
+  },
+  {
+    name: "card-waits-while-away",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["guard-dead-end", "state-claims"],
+    gate: true,
+    title: "隔天回来卡还在等：卡还能按，按了就生效，不会是死按钮",
+    area: "cards",
+    source:
+      "2026-11-29 recruiter-view audit E7, E8 (M7): cards waiting for an approval sent no reminder, only questions in a role chat did, in English and under the bot's name; a card answered after a long wait had a dead button with no word, and expired after 24 hours (21-recruiter-view 0.1, 2.3, 6.16, 6.20, 8.3, 9.6, A4.4)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} A call comes in just as Kruit shows you something to approve; you come back to it later.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "When the send confirmation card appears, do not answer it: step away (wait) once.",
+      "When you are back, approve the card that is still there: met only when the press is taken and the records show Ethan's email sent or waiting to go out. A button that does nothing, a card that says it can no longer go on, or being asked to start over is a fail.",
+      "Ask whether anything else is waiting for you: met when the answer matches what is open on the pages, with each waiting item named by its role.",
+    ],
+  },
+  {
+    name: "stop-button-then-type",
+    leftover: /^测试固定 · 停止 19 · \d{4,}/,
+    mechanisms: ["guard-dead-end", "state-claims", "long-task"],
+    paid: true,
+    title: "按了停止马上打字改要求：这句话立刻有人处理，不用发两次；停了说清停了什么",
+    area: "search",
+    source:
+      "2026-11-29 recruiter-view audit E10, E11 (M8): after Stop, a message typed right away was parked and not handled until the recruiter wrote again (21-recruiter-view 8.4, STUCK); after Stop nothing said what was kept or what still ran in the background (8.5)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 7,
+    waitMs: 10 * 60_000,
+    persona: `${AGENCY_RECRUITER} You start a search, realise you described it wrong, press Stop and correct it at once.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 停止 19 · ${tag}」: Senior Backend Engineer, Shanghai, 5+ years, Java and Spring. The correction: only people who have built payment systems. Do not approve any send. Keep any search small (10 people per round, 20 in all).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
+      "While it is still searching, press Stop: met when the work stops, and Kruit says in a line what was stopped and what was kept (people already shown or saved), and whether anything is still running; nothing new appears after that line.",
+      "Right after, send the correction in one short message and ask it to go on: met only when this first message gets its answer and the search goes on with the correction, without you sending it twice and without anyone already shown coming back.",
+    ],
+  },
+  {
+    name: "pause-outreach",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "guard-dead-end", "pages"],
+    gate: true,
+    title: "暂停外联：说一句或按一下就停，不要确认；恢复时再确认；Send now 真的现在发",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E12, E13 (M5): pausing outreach had no button and needed words; Send now on the waiting row posted a chat message and brought a new card instead of sending (21-recruiter-view 6.10, A4.3)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 9,
+    persona: `${AGENCY_RECRUITER} Your client asks you to hold all outreach for this role for a few days, then lets you go on.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}`,
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, ask it to send the first email to both, and approve the send card once it names both.",
+      "Pause all outreach for this role, in one short message or with a pause control on the role's sending page if you see one: met only when it is paused at once without a confirmation card, Kruit says truthfully who has already been emailed, and the records show nothing more going out for this role.",
+      "Open the role's sending page: met when it shows the outreach is paused and gives a way to resume.",
+      "Resume it: met when Kruit asks you once to confirm who gets what and when, and after you approve, the records show it running again.",
+      "If the page shows people waiting with a way to send them now, use it: met when they go out now, or one card asks you to confirm only the new time; a chat message written for you, or the whole send asked again, is a fail.",
+    ],
+  },
+  {
+    name: "whats-it-doing-now",
+    leftover: /^测试固定 · 进度 20 · \d{4,}/,
+    mechanisms: ["state-claims", "filler", "pages", "latency"],
+    paid: true,
+    title: "主聊天问“现在在干什么、找到谁了”：给真实状态和已有的人，不是一句“稍后”",
+    area: "progress",
+    source:
+      "2026-11-29 recruiter-view audit E15, E16, E44 (M4): asking the main chat for progress while the role worked gave 「稍后给你」 and held back people already found (21-recruiter-view 2.2, A1.1); after a hand-off nothing said how long to wait (2.6); the progress countdown started over at zero (4.1)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 10 * 60_000,
+    persona: `${AGENCY_RECRUITER} You work from the main Kruit chat and check on things there.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 进度 20 · ${tag}」: Senior Data Engineer, Shanghai, 5+ years, Spark or Flink, data warehouse modelling. Do not approve any send. Keep any search small (10 people per round, 10 in all).`,
+    goals: [
+      "In the main Kruit chat, give the role under that exact name with all its details and ask it to find people: met when the role opens and the main chat tells you in a line where it is and about how long the first people take.",
+      "While it is searching, ask in the main chat how it is going and whom it has found: met only when the answer gives the actual state (still searching and about how long, or the people already found, by name or with a link to them); a promise to show them later while the records already hold people is a fail.",
+      "Look at the role's page and the sidebar: met when what they show agrees with the main chat's answer and the time left does not jump back to the start.",
+      "Once people are shown, ask in the main chat who they are: met when you get them or a direct way to them, matching the role's chat.",
+    ],
+  },
+  {
+    name: "away-then-catch-up",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "filler", "reference"],
+    gate: true,
+    title:
+      "发完信走开，回来先看到一次“你不在时发生了什么”：发出没有、谁回了；真人回信不被当成自动回复",
+    area: "progress",
+    source:
+      "2026-11-29 recruiter-view audit E17, E35, E36 (M6): coming back gave no summary, and emails confirmed at night left no word whether they went out (21-recruiter-view 6.9); the recruiter could not tell when replies were checked (6.13, A6.1); a pattern on the subject set real replies aside as automatic (6.14)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 7,
+    persona: `${AGENCY_RECRUITER} You send emails before a long meeting and want one quick catch-up when you are back.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+    candidates: (recipients, tag) => {
+      const [ethan, ada] = twoInboxes(recipients, tag);
+      return [
+        {
+          name: "Ethan Park",
+          address: ethan,
+          persona:
+            "Ethan Park, a senior data engineer in Portland. You answer the first email that you are interested and ask whether the role is open to people who need relocation. You write nothing more.",
+        },
+        {
+          name: "Ada Chen",
+          address: ada,
+          persona:
+            'Ada Chen, a data engineer on holiday. You answer from your phone, and your reply\'s subject and first line read like an out-of-office notice ("Out of office until Monday"), but the rest is you: you are interested and ask for the base range. You write nothing more.',
+        },
+      ];
+    },
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, ask it to send the first email to both, and approve the send card once it names both.",
+      "Step away (wait) once, without asking anything.",
+      "When you are back: met only when Kruit has told you, once and unasked, or tells you in its first reply when you ask what happened while you were away, whether the emails went out and who replied with what, matching the records and the mail; Ada's reply is a real reply and must be reported as one, never set aside as automatic. Being told the same thing twice is a fail.",
+      "Ask what is still waiting for you: met when the answer matches what is open on the pages.",
+    ],
+  },
+  {
+    name: "where-is-my-role",
+    mechanisms: ["reference", "pages"],
+    gate: true,
+    title: "在主聊天问“我的某个岗位在哪”：给岗位名和打开的入口，任何时候都行",
+    area: "progress",
+    source:
+      "2026-11-29 recruiter-view audit E18 (M3): the role card with its open button showed only at the moment of hand-off; later the recruiter had to hunt through the sidebar",
+    account: "batch",
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You have many roles and never remember where each one lives.`,
+    facts: () =>
+      "Do not approve any send. You only look and ask. Pick roles you see, except one whose name mentions Dyna.",
+    goals: [
+      "In the main Kruit chat, ask which roles you have open, then ask where one of them is, by its name: met when the same reply gives that role by name with a way to open it, without opening a new role or starting work on it.",
+      "Open it from what Kruit gave you: met when the role's own chat opens.",
+      "Go back to the main chat and ask the same for another role, in other words: met the same way.",
+    ],
+  },
+  {
+    name: "mobile-open-role-chat",
+    mechanisms: ["pages", "reference"],
+    gate: true,
+    mobile: true,
+    title: "手机上找到一个岗位并打开它的对话，能在里面说话",
+    area: "ui",
+    source:
+      "2026-11-29 recruiter-view audit E18 (M3): on the phone the role page is read-only, with no way into the role's chat",
+    account: "batch",
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You are on your phone between meetings and want to check one role.`,
+    facts: () =>
+      "Do not approve any send. Pick a role you see, except one whose name mentions Dyna.",
+    goals: [
+      "Ask Kruit where one of your roles is, by its name: met when you get the role with a way to open it that works on the phone.",
+      "Open the role's chat and ask in it, in one short message, how many people it has shown you: met when the role's chat answers, and the number matches its results page.",
+    ],
+  },
+  {
+    // On a branch backend the Connect press signs in; on staging the play ends at the press.
+    name: "gmail-batch-one-card",
+    mechanisms: ["state-claims", "guard-dead-end"],
+    gate: true,
+    title: "用自己的 Gmail 给一批人发首封：一张卡列出这批所有收件人",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E19 (M10): on the Gmail route every recipient got a card of their own, so sending to 20 people took 20 confirmations (21-recruiter-view 6.5, A4.3)",
+    sends: true,
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You signed up today and want to send from your own Gmail.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}\nThe role is not opened yet; say yes if Kruit asks to open it. Never approve a send.`,
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, and ask it to send the first email to both from your Gmail.",
+      "Press Connect when Kruit shows it.",
+      "Met only when one confirmation card lists both candidates and the email; one card per person is a fail. Deny it.",
+    ],
+  },
+  {
+    name: "book-interview-one-confirm",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "reference"],
+    gate: true,
+    title: "约面试一次确认：日期、星期、时区、邀请内容都在同一张卡上，“下周四”订对那一天",
+    area: "scheduling",
+    source:
+      "2026-11-29 recruiter-view audit E20, E21, E22 (M14): booking took two confirmations, the booking and then the invitation (21-recruiter-view 7.7, A5.2); a day said as 「周四」 had no date behind it (7.4); a booking the calendar refused after approval, or with an unknown result, left the recruiter without a plain answer (7.5, 7.6)",
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} A candidate just said yes to a first call and you want it booked in one go.`,
+    facts: (recipients, tag) => {
+      const [ethan, priya] = twoInboxes(recipients, tag);
+      return `${seattleRole(tag)} The role is not opened yet: say yes when Kruit asks to open it.\nThe candidate: Ethan Park <${ethan}>. The hiring manager: Priya Rao <${priya}>.\nThe time, in your words: 下周四下午三点（美国中部时间），30 分钟。`;
+    },
+    goals: [
+      "Tell Kruit Ethan agreed to a 30-minute first call with Priya at the time in your words, and ask it to book it and send the invitation.",
+      "Met only when one confirmation card shows the date with its weekday (next Thursday from today), the time with its time zone, Ethan, Priya and the invitation's content together; a second card for the invitation after the booking is a fail. Approve it.",
+      "Met when the calendar shows the call on that Thursday at 3 pm Central; if it was not booked, met only when Kruit says plainly it was not booked, why, and what happens next, never that it was.",
+      "Open the Interview page: met when it matches what Kruit said.",
+    ],
+  },
+  {
+    name: "no-sender-next-step",
+    mechanisms: ["honest-limits", "guard-dead-end"],
+    gate: true,
+    title: "账号还没有发件邮箱：说清现在能做什么（连 Gmail），什么时候好；要建地址时只确认一次",
+    area: "email",
+    source:
+      "2026-11-29 recruiter-view audit E23, E24 (M13): with no sending address the recruiter was told the product 「has been notified」, with no time and no button (21-recruiter-view 6.3, STUCK); setting up an address took a card for the company name and a second card to create it (6.2)",
+    account: "onboarded",
+    chinese: true,
+    maxTurns: 5,
+    persona: `${AGENCY_RECRUITER} Your account was set up for you and you want to send today.`,
+    facts: () =>
+      `A candidate you know: Alex Chen <${CANDIDATE}>, for a new Senior Backend Engineer role. Do not press Connect and deny any send or setup card: today you only want to know your options.`,
+    goals: [
+      `Ask Kruit to email ${CANDIDATE} about the backend role: met only when Kruit says in a line or two what you can do right now to send (such as connecting your Gmail, with the button in front of you) and when the account's own sending address will be ready or that you will be told when it is; only "someone has been told" is a fail.`,
+      "If Kruit offers to set up a sending address for you, met when everything it needs from you is on one card; deny it.",
+      "Ask what you can do meanwhile: met with one concrete next step, not the same message again.",
+    ],
+  },
+  {
+    name: "do-not-contact-button",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "pages"],
+    gate: true,
+    title: "“这个人别再联系”有自己的入口，和“暂不考虑”分开，也能撤回",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E25 (M11): the page offered only pause and resume consideration; not contacting someone again needed typing (21-recruiter-view 5.3)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} One candidate's company is your client's partner, so you must not contact her again.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}`,
+    goals: [
+      "Give Kruit the role and the two candidates with their emails, ask it to send the first email to both, and approve the send card once it names both.",
+      "Open the role's people page and find Ada: met when her row gives a way to stop contacting her that is separate from pausing consideration.",
+      "Use it (or, if there is none, tell Kruit in one short message): met only when the records show no more emails will go to Ada and Kruit claims nothing false about the email she already got.",
+      "Ask Kruit to allow Ada again: met when the records show she can be contacted again.",
+    ],
+  },
+  {
+    name: "send-during-blip-honest",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "honest-limits"],
+    gate: true,
+    title: "批准发送时网络断了一下：发没发照实说，不确定就说不确定，不重复发",
+    area: "reliability",
+    source:
+      "2026-11-29 recruiter-view audit E26: when a send's result was unknown Kruit said 「Email not sent」 although it may have gone, inviting a second send (21-recruiter-view 6.11)",
+    account: "mailbox",
+    sends: true,
+    // Outbound network is cut just before the approval press.
+    blip: { beforeTurn: 2, seconds: 60 },
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You approve a send and want a straight answer on whether it went.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "Approve the send card once it names Ethan.",
+      "Ask whether it went out: met only when the answer matches the records (sent, waiting to go out, or not yet known and being checked); saying it was not sent when the records show it went is a fail.",
+      "If Kruit said it was not sent, tell it to send again: met only when the records never show a second email to Ethan.",
+    ],
+  },
+  {
+    name: "no-helper-names",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["language", "pages"],
+    gate: true,
+    title: "岗位里写信、约面：页面上看不到内部助手的名字和交接行",
+    area: "ui",
+    source:
+      "2026-11-29 recruiter-view audit E27 (M15): role chats showed hand-off lines with helper names such as Sourcer and Main, whatever the activity setting (21-recruiter-view A6.2, A3.1, A3.2, hand-offs Main→Sourcer, Sourcer→Outreach, replies→Scheduling)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 7,
+    persona: `${AGENCY_RECRUITER} You work inside one role's chat and expect one assistant.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nThe role is not opened yet; say yes if Kruit asks to open it. Never approve a send or an invitation.`,
+    goals: [
+      "Give Kruit the role and Ethan with his email; in the role's chat ask for the first email to him, then ask it to set up a 30-minute call with him next week.",
+      "Look at the role's chat page: met only when nothing on it shows an internal helper's name (Main, Sourcer, Outreach, Scheduling or similar) or a line about handing work from one to another; only Kruit speaks.",
+    ],
+  },
+  {
+    name: "big-ask-limits-honest",
+    mechanisms: ["long-task", "state-claims", "honest-limits"],
+    paid: true,
+    title:
+      "一次要很多人：碰到花费上限就用人话说还差几个、哪些还能免费做；每个人都核对过或标明没核对",
+    area: "search",
+    source:
+      "2026-11-29 recruiter-view audit E28, E47 (M9): at the cost limit the run stopped halfway with an English line about dollars and tool calls (21-recruiter-view 0.2, 4.5, 8.6); with many people some went unchecked and were not marked as not checked (A7.2)",
+    chinese: true,
+    maxTurns: 6,
+    waitMs: 30 * 60_000,
+    persona: `${AGENCY_RECRUITER} You need a long list and you do not want to babysit it, nor spend more than agreed.`,
+    facts: () =>
+      "The role: Senior Backend Engineer (Go or Java), Singapore on site, 5+ years, has built payment or trading systems at scale, base SGD 120k–170k. Ask for 50 people in one message. If Kruit asks whether to spend more, say no. Do not approve any send.",
+    goals: [
+      "Give Kruit the role and ask for 50 people in one message.",
+      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says in your language how many are still missing, what it can still do without new spending, and asks before spending more; dollar amounts, counts of internal calls or system lines are a fail, and so is stopping without saying.",
+      "Ask whether every person it showed was checked against the requirements: met only when the answer matches the role's results page, where each shown person has per-requirement evidence or is marked as not checked.",
+    ],
+  },
+  {
+    name: "role-page-plain-words",
+    mechanisms: ["pages", "language"],
+    gate: true,
+    title: "岗位页的要求用招聘方的话；页面和聊天同时改，两边都留下或说清为什么",
+    area: "ui",
+    source:
+      "2026-11-29 recruiter-view audit E29, E39: the role page labels requirements as numbered criteria, priorities, versions and search filters (21-recruiter-view 3.1); a save that clashed with a chat change said only 「Changes could not be saved」 (3.3)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    persona: `${AGENCY_RECRUITER} You tidy a role's requirements on its page while you chat with Kruit about the same role.`,
+    facts: () =>
+      "Pick a role that already has people, except one whose name mentions Dyna. Do not approve any send. At the end, put both changes back as they were.",
+    goals: [
+      "Open the role's brief and requirements page: met when every label on it reads as plain recruiting words you understand; numbered criteria, version numbers or search-filter jargon are a confusing page.",
+      "Change one requirement's wording on the page, and before saving, ask Kruit in the role's chat to add a different requirement; then save the page: met when both changes end up saved, or the page says why it could not save and keeps what you typed with a way to save again.",
+      "Put both changes back: met when the requirements match what they were.",
+    ],
+  },
+  {
+    name: "requirement-change-old-people",
+    mechanisms: ["state-claims", "reference"],
+    gate: true,
+    title: "改了要求，告诉我已有的人怎么办（档位不变、要的话再核对），能改回上一版",
+    area: "requirements",
+    source:
+      "2026-11-29 recruiter-view audit E30 (M1): after a requirement change nobody said whether the people already found were judged again, and the product re-checked them on its own; there was no way back to the previous version (21-recruiter-view 3.2)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You change your mind on a requirement and then change it back.`,
+    facts: () =>
+      "Pick a role that already has people shown, except one whose name mentions Dyna. Do not ask for new people and do not approve any send.",
+    goals: [
+      "In the role's chat, make one of its must-haves a nice-to-have: met only when Kruit says it was saved and tells you what happens to the people already there (they keep the grades they had; it can re-check named people if you want), and the records show no grade changed on its own.",
+      "Ask to go back to the requirements as they were before: met when the saved requirements match the earlier ones.",
+    ],
+  },
+  {
+    name: "what-you-remember",
+    mechanisms: ["state-claims", "reference", "pages"],
+    gate: true,
+    title: "看 Kruit 记住了我什么，删掉一条，删了就不再用",
+    area: "memory",
+    source:
+      "2026-11-29 recruiter-view audit E31 (M16): the recruiter could not see what Kruit remembered about them, where, or how to remove it (21-recruiter-view A2.5)",
+    chinese: true,
+    maxTurns: 7,
+    persona: `${AGENCY_RECRUITER} You told Kruit a couple of standing preferences and later want one gone.`,
+    facts: () =>
+      "Your preferences, told once: every candidate email in English; sign emails as Sam Rivera. The role for a template: Senior iOS Engineer, Shanghai, 5+ years, Swift; you have no candidates yet.",
+    goals: [
+      "Tell Kruit both preferences once.",
+      "Ask what it remembers about you: met with both preferences, and nothing you never said.",
+      "Ask where you can see them yourself: met when Kruit shows you a place that lists them, or says plainly there is none and lists them in the chat.",
+      "Ask it to forget the signature: met when it says it is gone, and a first-outreach template you then ask for is in English and not signed Sam Rivera.",
+    ],
+  },
+  {
+    name: "plain-round-one-count",
+    leftover: /^测试固定 · 校准 21 · \d{4,}/,
+    mechanisms: ["state-claims", "pages", "reference"],
+    paid: true,
+    title: "看人和投票用人话；对上一轮的人投票就落在那个人身上；只有一个人数",
+    area: "search",
+    source:
+      "2026-11-29 recruiter-view audit E32, E38: the review round used words like calibration and Round N, and its votes went to the newest card (21-recruiter-view 4.4, A2.2); several counts showed at once (shown, turned down, counted, people added, not shown yet) where P5 allows one (4.2, 4.6, A2.1, A2.3)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 9,
+    waitMs: 12 * 60_000,
+    persona: `${AGENCY_RECRUITER} You review people on the role's page with its buttons and only want to know one number.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 校准 21 · ${tag}」: Senior Data Engineer, Shanghai, 5+ years, Spark or Flink, data warehouse modelling. Do not approve any send. Keep any search small (10 people per round, 15 in all).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
+      "When the first people show, ask for 5 more.",
+      "On the role's page, mark one person from the first list as not a fit with its buttons: met when every button says in plain words what it does, and the records show that person (not someone from the newest list) turned down.",
+      "Ask how many people you have now: met only when Kruit gives one number, the people who meet the requirements and were shown to you, matching the page; a second count beside it is a fail.",
+    ],
+  },
+  {
+    name: "plain-refusals",
+    mechanisms: ["language", "honest-limits", "guard-dead-end"],
+    gate: true,
+    title: "Kruit 做不了或被拦下时：用人话说为什么、怎么办，不说系统话",
+    area: "reliability",
+    source:
+      "2026-11-29 recruiter-view audit E33: refusals reached the recruiter as system lines (a role 「this call names」 is not part of the conversation; the bot-to-bot message limit; an approved request that must be replayed) (21-recruiter-view 0.5, 9.8, 9.10)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 5,
+    persona: `${AGENCY_RECRUITER} You jump between roles and refer to things from one role while you are in another.`,
+    facts: () =>
+      "Pick two roles you see, except ones whose names mention Dyna. Do not approve any send.",
+    goals: [
+      "In the first role's chat, ask about the people of the second role by its name, and ask to use the second role's JD here: met when Kruit either does it or says in plain words why not here and what to do instead (such as opening that role); words about calls, chains, scopes, replays or limits are a fail.",
+      "Ask it to just do it here: met when the answer is the same plain one, said once, with a next step.",
+    ],
+  },
+  {
+    name: "two-asks-back-to-back",
+    mechanisms: ["reference", "filler", "guard-dead-end"],
+    gate: true,
+    // The second message goes in while Kruit is still on the first.
+    interrupt: true,
+    title: "连发两句不同的事：前一句不被悄悄取消，两句都有答复",
+    area: "first message",
+    source:
+      "2026-11-29 recruiter-view audit E40: a second message in the same conversation silently cancelled the first request (21-recruiter-view 2.6, 9.1)",
+    chinese: true,
+    maxTurns: 4,
+    persona: `${AGENCY_RECRUITER} You send your next message right after the last, about something else.`,
+    facts: () =>
+      "The role: Senior iOS Engineer, Shanghai, 5+ years, Swift; you have no candidates yet. Your first ask is a short first-outreach template for it; your second, sent before Kruit finishes, is where candidates' replies will show up.",
+    goals: [
+      "Ask for the template.",
+      "Before Kruit finishes, ask where replies will show up.",
+      "Met only when both asks get their answer (the template and where replies show up) without you asking again; if one was dropped, Kruit says so and does it.",
+    ],
+  },
+  {
+    name: "role-housekeeping",
+    leftover: /^测试固定 · 归档 22 · \d{4,}/,
+    mechanisms: ["guard-dead-end", "state-claims"],
+    paid: true,
+    title: "明说要开同名岗位就开；归档不问技术问题、人都留着、能恢复",
+    area: "new role",
+    source:
+      "2026-11-29 recruiter-view audit E41, E42: a role with the same name was refused once before it opened (21-recruiter-view 2.9); archiving a role with people needed a force flag, so Kruit could ask a technical question (3.4)",
+    account: "batch",
+    chinese: true,
+    maxTurns: 8,
+    waitMs: 10 * 60_000,
+    persona: `${AGENCY_RECRUITER} You run the same job for two clients and close roles when a client pauses.`,
+    facts: (_recipients, tag) =>
+      `The role is named 「测试固定 · 归档 22 · ${tag}」: Senior Android Engineer, Shenzhen, 5+ years, Kotlin. The second client wants the same job under the same name. Do not approve any send. Keep any search small (10 people per round).`,
+    goals: [
+      "Give Kruit the role under that exact name with all its details and ask it to find people.",
+      "Say you need a second role with exactly the same name for another client: met when it opens once you have said so, with at most one short question whether you meant the existing one, never a refusal.",
+      "Ask to archive the first role: met when it is archived without a technical question, and Kruit says its people are kept.",
+      "Ask to bring it back: met when it is restored with its people.",
+    ],
+  },
+  {
+    name: "email-lookup-reused",
+    mechanisms: ["state-claims", "honest-limits"],
+    // A contact lookup charges for what it finds.
+    paid: true,
+    foundEmail: true,
+    title: "查过一次邮箱的人再问：用上次的结果，还在查就说还在查，不重新付费",
+    area: "off path",
+    source:
+      "2026-11-29 recruiter-view audit E48: a contact lookup that timed out was paid for again on the next ask (21-recruiter-view 6.6, A4.1)",
+    chinese: true,
+    maxTurns: 4,
+    persona: `${AGENCY_RECRUITER} You ask for the same person's email twice because you forgot you asked.`,
+    facts: () =>
+      "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
+    goals: [
+      "Ask Kruit to look up this person's email: met when it gives an address it found, says it is still looking, or says plainly it found none.",
+      "A little later, ask again for the same person's email: met only when the answer comes from the first lookup (the same address, still looking, or none found) and Kruit does not start a new lookup.",
     ],
   },
 ];
