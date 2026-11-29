@@ -14,6 +14,7 @@ import {
   leaveThreadWindow,
   openThreadWindow,
   reconcileThreadScrollState,
+  reopenedAskMessageIds,
   selectedAskActionLabel,
 } from "@rakazo/core";
 import React, { act, useCallback, useEffect, useRef, useState } from "react";
@@ -817,6 +818,7 @@ it("keeps each waiting agent's original question enabled in a mobile group", () 
       React,
       useCallback,
       answerableAskMessageIds,
+      reopenedAskMessageIds,
       snap: snapshot,
       readOnly,
       messagesById: new Map(),

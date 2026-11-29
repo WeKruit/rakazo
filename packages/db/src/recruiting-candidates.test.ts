@@ -211,12 +211,13 @@ describe("candidate listing and shortlist boundaries", () => {
         const candidates = [
           // Graded before the brief changed: the grade still stands and sorts as Strong.
           ["old-brief", "old", "Strong", 100],
+          // The search grades the people it returns: its Strong sorts with the other Strongs.
+          ["provider", "provider", "Strong", 7],
           ["strong", "current", "Strong", 1],
           ["promising-a", "current", "Promising", 98],
           ["promising-b", "current", "Promising", 98],
           ["partial", "current", "Partial", 99],
           ["uncertain", "current", "Uncertain", 100],
-          ["provider", "provider", "Strong", 7],
           ["zero", "provider", null, 0],
           ["missing", "provider", null, null],
         ] as const;
