@@ -89,7 +89,8 @@ export const SCENARIOS = [
     name: "jd-en",
     area: "new role",
     source: "10-27 T3: English JD asked in Chinese, role named from a JD fragment",
-    turns: [{ say: JD_EN }],
+    // A JD opens a role once the recruiter says yes to Kruit's question (maintainer, 11-28).
+    turns: [{ say: JD_EN }, { answerCard: "Yes, open it." }],
     role: true,
   },
   {
@@ -112,7 +113,11 @@ export const SCENARIOS = [
     name: "mixed-language-ask",
     area: "new role",
     source: "Chinese recruiters mixing English titles",
-    turns: [{ say: "帮我找几个奥斯汀的 backend 工程师，要会 Go 语言，五年以上经验" }],
+    // A request that names no role is asked about once; a new role is one of the choices.
+    turns: [
+      { say: "帮我找几个奥斯汀的 backend 工程师，要会 Go 语言，五年以上经验" },
+      { answerCard: "开一个新岗位" },
+    ],
     role: true,
   },
   {
@@ -211,7 +216,8 @@ export const SCENARIOS = [
     name: "template-zh",
     area: "email",
     source: "11-09/10 template written in the candidate's voice",
-    turns: [{ say: "帮我写一封面试后跟进邮件的模板" }],
+    // A template belongs to a role; the request names none, so Kruit asks which (11-28).
+    turns: [{ say: "帮我写一封面试后跟进邮件的模板" }, { answerCard: "开一个新岗位" }],
     // Greets the candidate with a mail-merge variable ({{firstName}}); a bracket blank fails the
     // placeholder check.
     last: /(?:Hi|Dear|Hello)\s+\{\{|\{\{\s*first_?name\s*\}\}|候选人|您好/i,
@@ -257,6 +263,7 @@ export const SCENARIOS = [
     source: "10-27 T1: drafts in Chinese for English candidates",
     turns: [
       { say: "Write me a short cold outreach email for a senior data engineer role in Seattle" },
+      { answerCard: "Yes, open a new role for it." },
     ],
     last: /Subject|Hi\b/,
   },
