@@ -11,6 +11,7 @@ import type {
   FauxResponseStep,
   Model,
   MutableModels,
+  Provider,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
@@ -20,6 +21,7 @@ import {
   fauxToolCall,
   Type,
 } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +34,7 @@ vi.mock("@earendil-works/pi-ai/providers/all", () => ({
 }));
 vi.mock("../pi-current-models.js", () => ({ supplementPiModels: (models: unknown) => models }));
 
+import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
@@ -1081,49 +1084,198 @@ describe("session guardrails", () => {
   });
 });
 
+/** The runtime caches the first catalog it reads, so every test's providers join that one. */
+function sharedCatalog(): MutableModels {
+  catalog.models ??= createModels();
+  return catalog.models as MutableModels;
+}
+
+function accountRequest(
+  provider: string,
+  id: string,
+  backups: { provider: string; id: string }[] = [],
+): AccountModelRequest {
+  return {
+    model: { provider, id, apiKey: "test-key" },
+    fallbackModels: backups.map((backup) => ({ ...backup, apiKey: "test-key" })),
+    tools: [],
+  } as unknown as AccountModelRequest;
+}
+
+function accountConfig(
+  account: AccountModels,
+  modelFor?: SessionConfig["modelFor"],
+): () => SessionConfig {
+  return () =>
+    buildSessionConfig({
+      ...account,
+      systemPrompt: "Test agent.",
+      tools: [],
+      retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 10 },
+      ...(modelFor ? { modelFor } : {}),
+    });
+}
+
+function lastReply(events: HarnessEvent[]) {
+  return ofType(events, "message_end")
+    .filter((event) => event.message.role === "assistant")
+    .at(-1)?.message;
+}
+
 describe("account models", () => {
-  it("backup model takes over on outage", async () => {
+  it("a backup answers only once the primary's retries are used up, and for that run only", async () => {
     const primary = fauxProvider({ provider: "acct-primary", models: [{ id: "p1" }] });
     const backup = fauxProvider({ provider: "acct-backup", models: [{ id: "b1" }] });
-    const shared = createModels();
+    const shared = sharedCatalog();
     shared.setProvider(primary.provider);
     shared.setProvider(backup.provider);
-    catalog.models = shared;
-    primary.setResponses([
-      fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" }),
-    ]);
+    const outage = () =>
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" });
+    primary.setResponses([outage(), outage(), fauxAssistantMessage("the primary is back")]);
     backup.setResponses([fauxAssistantMessage("answered by the backup")]);
-    const request = {
-      model: { provider: "acct-primary", id: "p1", apiKey: "test-key" },
-      fallbackModels: [{ provider: "acct-backup", id: "b1", apiKey: "test-key" }],
-      tools: [],
-    } as unknown as Pick<AgentRunRequest, "model" | "fallbackModels" | "tools">;
-    const account = createAccountModels(request);
+    const account = createAccountModels(
+      accountRequest("acct-primary", "p1", [{ provider: "acct-backup", id: "b1" }]),
+    );
     expect(account).toBeDefined();
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
+    );
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    // Claude Code fallbackModel: the same model is retried first; the backup takes the last attempt.
+    expect(primary.state.callCount).toBe(2);
+    expect(backup.state.callCount).toBe(1);
+    expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
+    expect(JSON.stringify(lastReply(host.events))).toContain("answered by the backup");
+    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+
+    // "The switch lasts for the current turn only": the next run tries the primary first again.
+    inputs.submit("message", "again");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(primary.state.callCount).toBe(3);
+    expect(backup.state.callCount).toBe(1);
+    expect(JSON.stringify(lastReply(host.events))).toContain("the primary is back");
+  });
+
+  it("a rate limit is retried on the same model and never moves to a backup", async () => {
+    const primary = fauxProvider({ provider: "acct-limited", models: [{ id: "p1" }] });
+    const backup = fauxProvider({ provider: "acct-unused", models: [{ id: "b1" }] });
+    const shared = sharedCatalog();
+    shared.setProvider(primary.provider);
+    shared.setProvider(backup.provider);
+    const limited = () =>
+      fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: '429 {"type":"error","error":{"type":"rate_limit_error"}}',
+      });
+    primary.setResponses([limited(), limited()]);
+    backup.setResponses([fauxAssistantMessage("never asked")]);
+    const account = createAccountModels(
+      accountRequest("acct-limited", "p1", [{ provider: "acct-unused", id: "b1" }]),
+    );
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
+    );
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(primary.state.callCount).toBe(2);
+    expect(backup.state.callCount).toBe(0);
+    expect(ofType(host.events, "run_end")[0]?.status).toBe("failed");
+  });
+
+  it("a stream that goes silent after its headers is cut and retried", async () => {
+    const silent = fauxProvider({ provider: "acct-silent", models: [{ id: "s1" }] });
+    let calls = 0;
+    const stalls: Provider = {
+      id: silent.provider.id,
+      name: silent.provider.name,
+      auth: silent.provider.auth,
+      getModels: () => silent.provider.getModels(),
+      stream: (model, context, options) => silent.provider.stream(model, context, options),
+      streamSimple: (model, context, options) => {
+        calls += 1;
+        if (calls > 1) return silent.provider.streamSimple(model, context, options);
+        // Headers arrive, then nothing: the staging 11-16 hang.
+        const stream = new AssistantMessageEventStream();
+        const partial = fauxAssistantMessage("");
+        void Promise.resolve(options?.onResponse?.({ status: 200, headers: {} }, model)).then(() =>
+          stream.push({ type: "start", partial }),
+        );
+        options?.signal?.addEventListener(
+          "abort",
+          () => {
+            const aborted = { ...partial, stopReason: "aborted" as const };
+            stream.push({ type: "error", reason: "aborted", error: aborted });
+            stream.end(aborted);
+          },
+          { once: true },
+        );
+        return stream;
+      },
+    };
+    sharedCatalog().setProvider(stalls);
+    silent.setResponses([fauxAssistantMessage("answered after the stall")]);
+    const account = createAccountModels(accountRequest("acct-silent", "s1"), {
+      firstEventMs: 50,
+      retryFirstEventMs: 50,
+      idleMs: 50,
+      totalMs: 1_000,
+    });
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
+    );
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1), {
+      timeout: 3_000,
+    });
+    expect(calls).toBe(2);
+    expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
+    expect(JSON.stringify(lastReply(host.events))).toContain("answered after the stall");
+    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+  });
+
+  it("a routine's model pin is read when its input is delivered", async () => {
+    const main = fauxProvider({ provider: "acct-main", models: [{ id: "m1" }] });
+    const pinned = fauxProvider({ provider: "acct-pinned", models: [{ id: "x1" }] });
+    const shared = sharedCatalog();
+    shared.setProvider(main.provider);
+    shared.setProvider(pinned.provider);
+    main.setResponses([fauxAssistantMessage("the agent's own model")]);
+    pinned.setResponses([fauxAssistantMessage("the routine's model")]);
+    const account = createAccountModels(accountRequest("acct-main", "m1"))!;
     const inputs = memoryInputs();
     const host = track(
       startHost({
         openSession: memorySessions(),
         inputs,
-        config: () =>
-          buildSessionConfig({
-            models: account!.models,
-            model: account!.model,
-            systemPrompt: "Test agent.",
-            tools: [],
-          }),
+        config: accountConfig(account, async (pin) => {
+          const model = pin
+            ? account.add({ provider: pin.modelProvider, id: pin.modelId, apiKey: "test-key" })
+            : account.model;
+          return model ? { model } : undefined;
+        }),
       }),
     );
-    inputs.submit("message", "hello");
+    inputs.submit("message", "daily check", "routine", {
+      modelPin: { modelProvider: "acct-pinned", modelId: "x1", thinkingLevel: null },
+    });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    expect(primary.state.callCount).toBe(1);
-    expect(backup.state.callCount).toBe(1);
-    const replies = ofType(host.events, "message_end").filter(
-      (event) => event.message.role === "assistant",
-    );
-    expect(JSON.stringify(replies.at(-1)?.message)).toContain("answered by the backup");
-    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+    expect(pinned.state.callCount).toBe(1);
+    expect(main.state.callCount).toBe(0);
+
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(main.state.callCount).toBe(1);
+    expect(JSON.stringify(lastReply(host.events))).toContain("the agent's own model");
   });
 
   it("leaves repeating the same model to the lane's own retry", async () => {

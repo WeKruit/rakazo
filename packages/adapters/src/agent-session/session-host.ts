@@ -7,6 +7,7 @@ import type {
   HarnessEventType,
   OpenOperation,
   Session,
+  ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import {
   AgentHarness,
@@ -19,7 +20,7 @@ import type { UserMessage } from "@earendil-works/pi-ai";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
 import type { RakazoToolContext } from "./harness-tools.js";
-import type { SessionConfig } from "./session-config.js";
+import type { SessionConfig, SessionModelPin } from "./session-config.js";
 
 /** The one lane each agent has in each conversation. */
 export const SESSION_LANE = "main";
@@ -450,16 +451,35 @@ export async function deliverInput(
   }
 }
 
-async function syncLaneConfiguration(lane: AgentLane, config: SessionConfig, context: Context) {
-  const execution = await lane.inspectExecution(context);
-  const configured = execution.configuredModel;
-  if (configured.provider !== config.model.provider || configured.modelId !== config.model.id) {
-    await lane.setModel({ provider: config.model.provider, modelId: config.model.id }, context);
+/** The routine's model choice an input carries (`routine-input.ts`, `session-cutover.ts`). */
+function modelPinOf(payload: unknown): SessionModelPin | undefined {
+  const pin = (payload as { modelPin?: Partial<SessionModelPin> } | null)?.modelPin;
+  if (typeof pin?.modelProvider !== "string" || typeof pin.modelId !== "string") return undefined;
+  return {
+    modelProvider: pin.modelProvider,
+    modelId: pin.modelId,
+    thinkingLevel: typeof pin.thinkingLevel === "string" ? pin.thinkingLevel : null,
+  };
+}
+
+/** Pi `lane.setModel` applies from the lane's next generation, as Claude SDK `setModel()` does. */
+async function syncLaneModel(
+  lane: AgentLane,
+  model: SessionConfig["model"],
+  thinkingLevel: ThinkingLevel,
+  context: Context,
+) {
+  const configured = (await lane.inspectExecution(context)).configuredModel;
+  if (configured.provider !== model.provider || configured.modelId !== model.id) {
+    await lane.setModel({ provider: model.provider, modelId: model.id }, context);
   }
-  const thinkingLevel = config.thinkingLevel ?? "off";
   if ((await lane.getThinkingLevel(context)) !== thinkingLevel) {
     await lane.setThinkingLevel(thinkingLevel, context);
   }
+}
+
+async function syncLaneConfiguration(lane: AgentLane, config: SessionConfig, context: Context) {
+  await syncLaneModel(lane, config.model, config.thinkingLevel ?? "off", context);
   // The tools offered from the start, then those an earlier search found that still exist. A
   // lane that offers every tool has never been narrowed (Pi starts a lane with all of them).
   const offered = new Set(config.tools.map((tool) => tool.name));
@@ -504,8 +524,8 @@ export async function runSessionHost(
         ...(config.toolContext === undefined ? {} : { toolContext: config.toolContext }),
         systemPrompt: config.systemPrompt,
         compaction: config.compaction,
-        ...(config.retry === undefined ? {} : { retry: config.retry }),
-        ...(config.streamOptions === undefined ? {} : { streamOptions: config.streamOptions }),
+        retry: config.retry,
+        streamOptions: config.streamOptions,
       },
       context,
     );
@@ -584,6 +604,22 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     }, failed);
   };
 
+  // An input that starts a run sets its model first: a routine's pin, else the agent's current
+  // setting. One steered into a live run leaves that run's model alone.
+  const chooseRunModel = async (input: SessionInputRow) => {
+    const { modelFor } = own.config;
+    if (!modelFor || (await lane.inspectExecution(context)).current) return;
+    const pin = modelPinOf(input.payload);
+    const chosen = await modelFor(pin).catch((error: unknown) => {
+      logger.warn("session.run_model.unavailable", {
+        error,
+        ...(pin ? { provider: pin.modelProvider, modelId: pin.modelId } : {}),
+      });
+      return undefined;
+    });
+    if (chosen) await syncLaneModel(lane, chosen.model, chosen.thinkingLevel ?? "off", context);
+  };
+
   const deliverPending = async () => {
     for (const input of await deps.inputs.pending()) {
       if (finished || quiescing) return;
@@ -592,6 +628,7 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         await deps.inputs.markDelivered(input.id, {});
         continue;
       }
+      if (input.kind !== "stop") await chooseRunModel(input);
       const operationId = uuidv7();
       runInputs.set(operationId, input);
       const result = await deliverInput(lane, input, context, operationId, deps.runApproved);

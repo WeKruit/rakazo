@@ -1,3 +1,4 @@
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
@@ -29,7 +30,11 @@ import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
-import { loadSessionModelRequest } from "./session-models.js";
+import {
+  loadSessionModelRequest,
+  resolveBotModel,
+  resolveConnectedModelFor,
+} from "./session-models.js";
 import {
   assembleRunTools,
   CARD_TOOL_NAMES,
@@ -285,6 +290,22 @@ export async function loadSessionConfig(
   return buildSessionConfig({
     ...models,
     hideVendors,
+    // A routine's pin, else the agent's setting as it is now (a change in Settings applies to the
+    // next run, as Claude SDK setModel() does), each with the account's own key for it.
+    modelFor: async (pin) => {
+      const config = pin
+        ? await resolveConnectedModelFor(
+            deps,
+            scope,
+            pin.modelProvider,
+            pin.modelId,
+            deps.registerSecrets,
+          )
+        : await resolveBotModel(deps, botScope);
+      const added = models.add(config);
+      const thinkingLevel = (pin?.thinkingLevel ?? config.thinkingLevel) as ThinkingLevel | null;
+      return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
+    },
     beforeExecute: (operationId) => toolHost.ready(operationId),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
