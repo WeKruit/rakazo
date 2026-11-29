@@ -101,6 +101,11 @@ export interface SessionHostDeps {
   resumeRun?(runId: string): Promise<void>;
   /** Runs an allowed approval's tool for the answer's run, before the run starts. */
   runApproved?: RunApprovedCall;
+  /**
+   * Stop named a run whose approved tool is still running before the run starts: its tools hear
+   * the stop now, as a live operation's do through Pi's abort.
+   */
+  abortRun?(runId: string): void;
   timing?: Partial<typeof SESSION_HOST_TIMING>;
 }
 
@@ -139,6 +144,13 @@ const HARNESS_EVENT_TYPES: readonly HarnessEventType[] = [
   "lane_created",
   "usage",
 ];
+
+/**
+ * What the model reads after a stop, as Claude Code writes an interrupt into the transcript: the
+ * stopped answer is dropped from its context (pi-ai transform-messages), so without it the next
+ * turn has no sign that the person stopped it. A fact only; what to do next is the instructions'.
+ */
+export const STOPPED_FACT = "[The person stopped your previous run here.]";
 
 /** Recent branch entries searched for inputs already handed to Pi before a crash. */
 const DELIVERED_SCAN_ENTRIES = 50;
@@ -386,16 +398,15 @@ async function messageAnswersCards(
 export interface InputDelivery extends SessionInputDelivery {
   /** An operation this delivery admitted; the caller drives it. */
   started?: string;
-  /** Stop aborted a live operation. */
-  aborted?: boolean;
   /** Stop named a run that is not this lane's live operation. */
   stale?: string;
 }
 
 /**
  * Hands one input to the lane. A message starts a run when the lane is idle and is steered into
- * the live run otherwise; Stop aborts only the live operation it names, and the steers it pulls
- * out of the inbox are kept for the next run.
+ * the live run otherwise; Stop aborts only the live operation it names, records the stop for the
+ * model, and the unread messages it pulls out of the inbox start the next run once the stopped
+ * one ends (Claude Agent SDK interrupt(): messages sent before it still reach Claude).
  */
 export async function deliverInput(
   lane: AgentLane,
@@ -442,11 +453,16 @@ export async function deliverInput(
         if (requested.error._tag === "OperationMismatch") return {};
         throw requested.error;
       }
+      // A write, not a prompt: it joins the transcript at the next run and starts none itself.
+      await lane.appendMessage(
+        { role: "user", content: [{ type: "text", text: STOPPED_FACT }], timestamp: Date.now() },
+        context,
+      );
       for (const message of [...requested.value.steer, ...requested.value.followUp]) {
         const kept = await lane.nextRun(message, undefined, context);
         if (!kept.ok) throw kept.error;
       }
-      return { operationId: current.id, aborted: true };
+      return { operationId: current.id };
     }
   }
 }
@@ -571,8 +587,6 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   let lastActivity = Date.now();
   let finished = false;
   let quiescing = false;
-  // After Stop, the steers it kept wait for the next input instead of starting a run.
-  let parked = false;
   let resolveOutcome!: (outcome: SessionHostOutcome) => void;
   const outcome = new Promise<SessionHostOutcome>((resolve) => {
     resolveOutcome = resolve;
@@ -595,6 +609,27 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       return;
     }
     logger.error("Session host delivery failed", { error });
+  };
+
+  // The answer's run whose approved tool is running, before the run starts. Deliveries go one
+  // at a time, so a stop for it waits behind it in the outbox; it is heard here instead.
+  let settingUp: string | undefined;
+  const runApproved: RunApprovedCall | undefined = deps.runApproved
+    ? async (operationId, input, effectId) => {
+        settingUp = operationId;
+        try {
+          return await deps.runApproved!(operationId, input, effectId);
+        } finally {
+          settingUp = undefined;
+        }
+      }
+    : undefined;
+  const stopsSetup = async () => {
+    const runId = settingUp;
+    if (!runId || !deps.abortRun) return;
+    const pending = await deps.inputs.pending();
+    if (pending.some((input) => input.kind === "stop" && stopRunId(input.payload) === runId))
+      deps.abortRun(runId);
   };
 
   const drive = (operationId: string) => {
@@ -631,11 +666,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       if (input.kind !== "stop") await chooseRunModel(input);
       const operationId = uuidv7();
       runInputs.set(operationId, input);
-      const result = await deliverInput(lane, input, context, operationId, deps.runApproved);
+      const result = await deliverInput(lane, input, context, operationId, runApproved);
       if (result.started !== operationId) runInputs.delete(operationId);
       delivered.add(input.id);
-      if (input.kind !== "stop") parked = false;
-      if (result.aborted) parked = true;
       if (result.stale) await deps.endStaleRun?.(result.stale);
       await deps.inputs.markDelivered(input.id, {
         ...(result.piEntryId === undefined ? {} : { piEntryId: result.piEntryId }),
@@ -645,10 +678,10 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     }
   };
 
-  // Input that reached Pi's inbox after its run's last boundary waits there; an idle lane takes it
-  // into a new run (lane.js:420-430).
+  // Input that reached Pi's inbox after its run's last boundary, or that a stop kept, waits there;
+  // an idle lane takes it into a new run (lane.js:420-430).
   const drainInbox = async () => {
-    if (finished || quiescing || parked) return;
+    if (finished || quiescing) return;
     const operationId = uuidv7();
     const accepted = await lane.accept({ kind: "prompt", operationId, prompt: [] }, context);
     if (accepted.ok) drive(operationId);
@@ -665,7 +698,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   };
   const schedule = () => {
     wanted = true;
-    if (pumping || finished) return;
+    if (finished) return;
+    if (settingUp) void stopsSetup().catch(failed);
+    if (pumping) return;
     pumping = pump()
       .catch(failed)
       .finally(() => {
