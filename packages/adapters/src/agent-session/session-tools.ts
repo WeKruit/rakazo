@@ -182,11 +182,7 @@ export function selectBuiltinToolsForRun(options: {
   );
 }
 
-export const PAGE_BROWSER_TOOL_NAMES = new Set([
-  "browser_navigate",
-  "browser_snapshot",
-  "browser_act",
-]);
+const PAGE_BROWSER_TOOL_NAMES = new Set(["browser_navigate", "browser_snapshot", "browser_act"]);
 
 export function filterPageBrowserTools<T extends { name: string }>(
   tools: T[],

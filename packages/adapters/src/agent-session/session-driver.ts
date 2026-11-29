@@ -21,8 +21,6 @@ import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-con
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
 import { createRunProjection, rakazoMessageId, toolResultError } from "./run-projection.js";
-import type { OpenRunTurn } from "./run-turns.js";
-import { createRunTurns } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import type {
   ApprovedCallOutcome,
@@ -73,11 +71,8 @@ export interface SessionDriverDeps {
   /** Loads a (thread, bot) session's prompt, tools and models. */
   load: Omit<SessionLoadDeps, "toolHost" | "runner" | "registerSecrets" | "trigger" | "prisma">;
   projection: Omit<RunProjectionDeps, "prisma" | "secrets" | "storedToolName">;
-  /**
-   * Who runs the tools: the executor's per-operation setup on the run row (`openRunTurn`), or
-   * the runner's own definitions (plan step 5). The composition root passes exactly one.
-   */
-  tools: { openRunTurn: OpenRunTurn } | { runner: SessionRunnerTools };
+  /** The runner's tools: each family's catalog, run by its own definition (plan step 5). */
+  runner: SessionRunnerTools;
   /** After a run's terminal row is written: routine bookkeeping and the messaging mirror. */
   afterRun?(runId: string): Promise<void>;
   /** Deployment-wide secret values never written to a projected row. */
@@ -244,7 +239,7 @@ export async function runApprovedCall(
 /**
  * `session.drive`: owns one conversation session while it has work. Binds the session host to
  * the database lease and outbox, the realtime notify, Postgres storage, the run projection and
- * the executor's tool setup.
+ * the runner's tools.
  */
 export function createSessionDriver(deps: SessionDriverDeps) {
   return async (sessionId: string, signal: AbortSignal): Promise<SessionHostOutcome> => {
@@ -259,11 +254,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
     let config: SessionConfig | undefined;
-    const runner = "runner" in deps.tools ? deps.tools.runner : undefined;
-    const turns =
-      "openRunTurn" in deps.tools
-        ? createRunTurns(deps.tools.openRunTurn, (call) => config?.checkTool?.(call))
-        : undefined;
+    const { runner } = deps;
     let lease: SessionLease | null = null;
     /** Stop for an approved tool the runner is dispatching, by its operation. */
     const approvedStops = new Map<string, AbortController>();
@@ -274,8 +265,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         {
           ...deps.load,
           prisma: deps.prisma,
-          ...(turns ? { toolHost: (models) => turns.host(models) } : {}),
-          ...(runner ? { runner } : {}),
+          runner,
           registerSecrets: (values) => secrets.push(...values),
           trigger: (runId) => triggers.get(runId) ?? "user",
         },
@@ -375,7 +365,6 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             trigger: run.trigger,
             sourceMessageId: run.sourceMessageId,
           });
-          turns?.start(runId);
         },
         // An allowed approval's run starts first, so its setup runs the approved tool and the
         // outcome becomes the card call's result.
@@ -395,44 +384,37 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             },
             data: { runId: operationId },
           });
-          if (!turns) {
-            const stop = new AbortController();
-            approvedStops.set(operationId, stop);
-            try {
-              return await runApprovedCall(
-                {
-                  prisma: deps.prisma,
-                  services: runner!.services,
-                  config: loaded,
-                  signal: AbortSignal.any([signal, stop.signal]),
-                },
-                operationId,
-                input,
-                effectId,
-              );
-            } finally {
-              approvedStops.delete(operationId);
-            }
+          const stop = new AbortController();
+          approvedStops.set(operationId, stop);
+          try {
+            return await runApprovedCall(
+              {
+                prisma: deps.prisma,
+                services: runner.services,
+                config: loaded,
+                signal: AbortSignal.any([signal, stop.signal]),
+              },
+              operationId,
+              input,
+              effectId,
+            );
+          } finally {
+            approvedStops.delete(operationId);
           }
-          turns.start(operationId);
-          return turns.approvedCall(operationId, effectId);
         },
         offerConfirmation: (offer) => offerCardConfirmation(deps.prisma, key, offer),
         // Stop pressed while that approved tool runs: it hears the stop before reaching out.
-        abortRun: (runId) =>
-          turns ? turns.abort(runId) : approvedStops.get(runId)?.abort(new Error("Stopped")),
+        abortRun: (runId) => approvedStops.get(runId)?.abort(new Error("Stopped")),
         async onEvent(event, context) {
           if (!projection) return;
           if (event.type === "run_start") {
             const input = runInputOf(context.input);
             triggers.set(event.runId, input.trigger);
             await projection.onEvent(event, { input });
-            turns?.start(event.runId);
             return;
           }
           if (event.type === "run_end") {
-            await turns?.end(event.runId, event.status !== "completed");
-            await runner?.operations
+            await runner.operations
               ?.end(event.runId)
               .catch((error: unknown) =>
                 getLogger().error("session.operation.end_failed", error, { runId: event.runId }),
@@ -456,12 +438,10 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             }
             return;
           }
-          if (event.type === "operation_abort") turns?.abort(event.operationId);
           if (event.type === "message_end") {
             const messageId = rakazoMessageId(event.message);
             if (messageId && event.runId) {
-              turns?.consumed(event.runId, messageId);
-              await runner?.operations?.steered(event.runId, messageId).catch(() => undefined);
+              await runner.operations?.steered(event.runId, messageId).catch(() => undefined);
             }
           }
           await projection.onEvent(event);
@@ -504,7 +484,7 @@ export function bindSessionRunner(deps: {
     workerId: deps.workerId,
     load,
     projection: deps.projection,
-    tools: { runner },
+    runner,
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });

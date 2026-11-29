@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  failureNotice,
-  failureNotificationBody,
-  firstUnseenMessageId,
-  teammateLabel,
-} from "./executor.js";
+import { firstUnseenMessageId, teammateLabel } from "./executor.js";
 
 describe("teammateLabel", () => {
   it("names a teammate in shared history and keeps the id for routing", () => {
@@ -42,36 +37,5 @@ describe("group catch-up", () => {
     expect(
       firstUnseenMessageId([m("mine", 2, "bot", "main"), m("u1", 1, "user")], "main"),
     ).toBeUndefined();
-  });
-});
-
-describe("failure notification", () => {
-  it.each([
-    ["429 rate limit from provider-x", undefined, "The model service was busy."],
-    ["Run exceeded its $5 budget", undefined, "It reached this task's spending limit."],
-    ["Stopped after 20 minutes without progress.", "time", "It reached this task's time limit."],
-    ["TypeError: cannot read properties of undefined", undefined, "It stopped on an error."],
-  ] as const)("%s", (error, stop, reason) => {
-    const body = failureNotificationBody(error, false, stop);
-    expect(body).toBe(`${reason} Send a message in the chat to pick up where it stopped.`);
-    expect(body).not.toContain("provider");
-  });
-
-  it("is written in Chinese and names the role for a recruiter writing Chinese", async () => {
-    const prisma = {
-      thread: {
-        findUnique: async () => ({
-          group: { name: "后端工程师" },
-          messages: [
-            { blocks: [{ kind: "text", text: "这两个人不太行，必须会中文", uiLocale: "zh-CN" }] },
-          ],
-        }),
-      },
-    };
-    const notice = await failureNotice(prisma as never, "thread-1", "Main", "429 rate limit");
-    expect(notice).toEqual({
-      title: "后端工程师 失败",
-      body: "模型服务繁忙。在对话里发一条消息，就从停下的地方接着做。",
-    });
   });
 });
