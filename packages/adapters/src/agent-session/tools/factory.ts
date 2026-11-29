@@ -1,0 +1,155 @@
+import type { AgentHarnessTool, AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
+import type { TSchema } from "@earendil-works/pi-ai";
+import { Type } from "@earendil-works/pi-ai";
+import type {
+  SendToolDefinition,
+  ToolCall,
+  ToolDefinition,
+  ToolOutput,
+  ToolScope,
+  ToolServices,
+} from "./contract.js";
+
+// The one factory from our tool definitions to Pi tools (plan step 5). Pi runs the call: hooks
+// (`before_tool` guardrails, `after_tool` isError, guardrails.ts), abort, replay and the result
+// entry; this file only binds a definition to the call. Pi references: `AgentHarnessTool.execute`
+// (harness/types.d.ts), `replay` and "throw on failure" (dist/types.d.ts AgentTool).
+
+/** A tool's result as Pi stores it: our own result shape, or the output as JSON text. */
+export function toToolResult(output: ToolOutput): AgentToolResult<unknown> {
+  if (
+    output &&
+    typeof output === "object" &&
+    !Array.isArray(output) &&
+    Array.isArray((output as { content?: unknown }).content)
+  )
+    return output as AgentToolResult<unknown>;
+  return { content: [{ type: "text", text: JSON.stringify(output) }], details: output };
+}
+
+export interface ToolFactoryOptions {
+  services: ToolServices;
+  /**
+   * Bounds a long result for the model and keeps the full output (today's `boundAgentToolResult`
+   * and `clipWithFullOutput` in session-tools.ts, moved by workstream 1). Identity by default.
+   */
+  bound?(
+    result: AgentToolResult<unknown>,
+    name: string,
+    call: ToolCall,
+  ): Promise<AgentToolResult<unknown>>;
+}
+
+/** A send tool's schema: its own arguments plus the optional `confirmed_by` of R1. */
+function sendParameters(
+  definition: SendToolDefinition,
+  confirmedBy: Record<string, unknown>,
+): TSchema {
+  const schema = definition.parameters as unknown as {
+    properties?: Record<string, unknown>;
+  };
+  return Type.Unsafe({
+    ...schema,
+    properties: { ...schema.properties, confirmed_by: confirmedBy },
+  }) as unknown as TSchema;
+}
+
+/** The send step inside `execute`: confirmation decides, then the tool dispatches once. */
+async function runSend(
+  definition: SendToolDefinition,
+  params: Record<string, unknown>,
+  call: ToolCall,
+): Promise<ToolOutput> {
+  const { args, confirmation } = call.services.confirmation.split(params);
+  const send = await definition.prepareSend(args, call);
+  const decision = await call.services.confirmation.decide({
+    call,
+    toolName: definition.name,
+    send,
+    ...(confirmation ? { confirmation } : {}),
+  });
+  if (decision.kind === "card") return { ...decision.result, terminate: true };
+  if (decision.kind === "settled") return decision.result;
+  return (await definition.dispatch(decision.request, call, decision.effectId)).result;
+}
+
+/** Builds the Pi tool of one definition. */
+export function toHarnessTool(
+  definition: ToolDefinition,
+  options: ToolFactoryOptions,
+): AgentHarnessTool<ToolScope> {
+  const send = definition.effect === "send" ? definition : undefined;
+  return {
+    name: definition.exposedName ?? definition.name,
+    label: definition.name,
+    description: definition.description,
+    parameters: send
+      ? sendParameters(send, options.services.confirmation.parameter)
+      : definition.parameters,
+    ...(definition.prepareArguments ? { prepareArguments: definition.prepareArguments } : {}),
+    ...(definition.executionMode ? { executionMode: definition.executionMode } : {}),
+    // Only a read may run again after a crash; anything else comes back as Pi's interruption.
+    replay: definition.effect === "read" ? "safe" : "never",
+    async execute(_toolCallId, params, onUpdate, scope, invocation, context) {
+      const signal = context.abortSignal ?? AbortSignal.abort(new Error("No operation signal"));
+      signal.throwIfAborted();
+      const call: ToolCall = {
+        scope,
+        invocationId: invocation.invocationId,
+        operationId: invocation.operationId,
+        signal,
+        progress: (partial, update) => onUpdate(partial, update),
+        memo: { getMemo: invocation.getMemo, setMemo: invocation.setMemo },
+        services: options.services,
+      };
+      const args = (params ?? {}) as Record<string, unknown>;
+      const output =
+        definition.effect === "send"
+          ? await runSend(definition, args, call)
+          : await definition.run(args, call);
+      const result = toToolResult(output);
+      return options.bound ? options.bound(result, definition.name, call) : result;
+    },
+  };
+}
+
+/** A session's tools as Pi takes them, and its definitions by stored name. */
+export interface SessionToolSet {
+  tools: AgentHarnessTool<ToolScope>[];
+  /** Offered from the start; deferred ones are found with the tool search. */
+  activeTools: string[];
+  byName: ReadonlyMap<string, ToolDefinition>;
+}
+
+export function buildToolSet(
+  definitions: readonly ToolDefinition[],
+  options: ToolFactoryOptions,
+): SessionToolSet {
+  const byName = new Map<string, ToolDefinition>();
+  for (const definition of definitions) {
+    if (byName.has(definition.name)) throw new Error(`Tool ${definition.name} is defined twice`);
+    byName.set(definition.name, definition);
+  }
+  return {
+    tools: definitions.map((definition) => toHarnessTool(definition, options)),
+    activeTools: definitions
+      .filter((definition) => !definition.deferred)
+      .map((definition) => definition.exposedName ?? definition.name),
+    byName,
+  };
+}
+
+/**
+ * A card answered with a press while the lane's tip is that card's paused call (R1 ⑨(a)): the
+ * approved request runs through its tool's own `dispatch`, so the outcome is that call's result.
+ * Replaces the executor's run-setup replay (`openRunTurn` approved effects).
+ */
+export async function dispatchApproved(
+  set: SessionToolSet,
+  effect: { id: string; kind: string; request: JsonValue },
+  call: ToolCall,
+): Promise<AgentToolResult<unknown>> {
+  const definition = set.byName.get(effect.kind);
+  if (definition?.effect !== "send") throw new Error(`No send tool ${effect.kind} for this card.`);
+  return toToolResult((await definition.dispatch(effect.request, call, effect.id)).result);
+}

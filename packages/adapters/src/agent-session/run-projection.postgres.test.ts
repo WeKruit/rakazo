@@ -135,7 +135,7 @@ describePostgres("run projection (PostgreSQL)", () => {
       await projected;
       expect(errors).toEqual([]);
     };
-    return { thread, lane, run, userMessage, settle, harness, starts, on: listeners };
+    return { thread, lane, run, userMessage, settle, harness, starts, on: listeners, projection };
   }
 
   it("one run row per Pi operation", async () => {
@@ -427,6 +427,38 @@ describePostgres("run projection (PostgreSQL)", () => {
     expect(
       (await prisma.externalEffect.findUniqueOrThrow({ where: { id: "effect-src-1" } })).runId,
     ).toBe("op-src-2");
+    await t.harness.close(C);
+  });
+
+  it("usage that lands after its run ended is recorded on that run", async () => {
+    const t = await setup([fauxAssistantMessage("Done.")]);
+    const answers: { runId: string; entryId: string }[] = [];
+    t.on.push((event) => {
+      if (event.type === "message_end" && event.message.role === "assistant" && event.entryId)
+        answers.push({ runId: event.runId!, entryId: event.entryId });
+    });
+    await (await t.run("op-late-1", "hello")).driven;
+    await t.settle();
+    expect(answers).toEqual([expect.objectContaining({ runId: "op-late-1" })]);
+    const usage = {
+      input: 100,
+      output: 20,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 120,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    // A second usage row for the same answer (a late adjustment) arrives with no run live.
+    await t.projection.onEvent({
+      type: "usage",
+      lane: "main",
+      row: { id: "late-usage-1", seq: 999, usage, entryId: answers[0]!.entryId, adjustment: true },
+      totals: usage,
+    });
+    const rows = await prisma.usageRecord.findMany({ where: { callId: "late-usage-1" } });
+    expect(rows.map((row) => [row.runId, row.provider, row.inputTokens])).toEqual([
+      ["op-late-1", "faux", 100],
+    ]);
     await t.harness.close(C);
   });
 });
