@@ -933,6 +933,77 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
 ]);
 export type RecruitingRoleToolInput = z.infer<typeof RecruitingRoleToolInputSchema>;
 
+/**
+ * A requirement as the agent writes it: its id, priority and the requirement word for word. The
+ * runtime adds the atom, the citation of the message the call acts for and empty definition
+ * questions (normalizeRecruitingRoleArgs), so the model never writes bookkeeping it is not shown.
+ * A requirement built from parts (all/any/not) is written as a full criterion.
+ */
+const RecruitingAgentCriterionSchema = z.union([
+  z.strictObject({
+    id: RecruitingId,
+    priority: z.enum(["hard", "preferred"]),
+    statement: Text,
+    employmentRule: RecruitingEmploymentRuleSchema.optional(),
+  }),
+  RecruitingCriterionSchema.unwrap().extend({
+    sourceRefs: SourceRefs,
+    definitionQuestions: Questions.optional(),
+  }),
+]);
+const AgentIntent = RecruitingHumanIntentSchema.optional().describe(
+  "Left out, it is the recruiter's message this call acts for.",
+);
+
+/** recruiting_role as the agent is offered it; the runtime completes it into the tool input. */
+export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("read") }),
+  z.strictObject({
+    operation: z.literal("revise"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    title: Text,
+    ...RoleToolDefinition,
+    criteria: z.array(RecruitingAgentCriterionSchema).readonly(),
+    intent: AgentIntent,
+  }),
+  z.strictObject({
+    operation: z.literal("update"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    intent: AgentIntent,
+    title: Text.optional(),
+    brief: RoleToolDefinition.brief,
+    sourceRefs: SourceRefs.optional(),
+    criteria: z
+      .strictObject({
+        upsert: z.array(RecruitingAgentCriterionSchema).readonly().optional(),
+        remove: z.array(RecruitingId).readonly().optional(),
+      })
+      .optional(),
+    preferences: RoleToolDefinition.preferences.optional(),
+    definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
+  }),
+  z.strictObject({
+    operation: z.literal("archive"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    intent: AgentIntent,
+    force: z.boolean().optional(),
+  }),
+  z.strictObject({
+    operation: z.literal("unarchive"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    intent: AgentIntent,
+  }),
+  z.strictObject({
+    operation: z.literal("bind"),
+    roleId: RecruitingId.nullable(),
+    intent: AgentIntent,
+  }),
+]);
+
 const ResearchText = z.string().regex(/\S/, "Text must not be blank");
 const GradeText = (max: number) => ResearchText.max(max);
 /**
