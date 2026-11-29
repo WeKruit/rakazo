@@ -38,6 +38,7 @@ import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
+import { runApprovedCall } from "./session-driver.js";
 import type {
   SessionHostDeps,
   SessionHostOutcome,
@@ -46,6 +47,8 @@ import type {
 } from "./session-host.js";
 import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
 import { createToolGate } from "./tool-gate.js";
+import type { SendToolDefinition, ToolScope, ToolServices } from "./tools/contract.js";
+import { buildToolSet } from "./tools/factory.js";
 
 const INTERRUPTED = "Tool execution was interrupted.";
 
@@ -561,7 +564,11 @@ describe("session host", () => {
       "aborted",
       "completed",
     ]);
-    expect(userTexts(seen[0]!)).toEqual(["find ten engineers", STOPPED_FACT, "change it to find A"]);
+    expect(userTexts(seen[0]!)).toEqual([
+      "find ten engineers",
+      STOPPED_FACT,
+      "change it to find A",
+    ]);
   });
 
   it("a stop with nothing waiting starts no run", async () => {
@@ -1643,5 +1650,143 @@ describe("account models", () => {
     expect(primary.state.callCount).toBe(2);
     expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
     expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+  });
+});
+
+describe("the runner's card press", () => {
+  const scope: ToolScope = {
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    sessionId: "session-1",
+    roleId: "role",
+    hideVendors: true,
+  };
+
+  function pressed(options: { blocked?: string; failed?: string } = {}) {
+    const { faux, models, model } = fauxModels();
+    const dispatched: { request: unknown; effectId: string; invocationId: string }[] = [];
+    const send: SendToolDefinition = {
+      name: "send_email",
+      description: "Sends one email.",
+      parameters: Type.Object({ to: Type.String() }),
+      family: "connector",
+      effect: "send",
+      prepareSend: async (args) => ({
+        request: { to: String(args.to) },
+        card: { title: "Email", recipients: [String(args.to)], content: "Hi" },
+      }),
+      async dispatch(request, call, effectId) {
+        dispatched.push({ request, effectId, invocationId: call.invocationId });
+        if (options.failed) return { status: "unknown", result: { error: options.failed } };
+        return { status: "sent", result: { sent: 1, to: (request as { to: string }).to } };
+      },
+    };
+    const services: ToolServices = {
+      effects: { claim: vi.fn(), complete: vi.fn() },
+      confirmation: {
+        parameter: { type: "object" },
+        split: (args) => ({ args }),
+        decide: async () => ({
+          kind: "card",
+          effectId: "effect-1",
+          result: {
+            content: [{ type: "text", text: "Waiting for the recruiter's confirmation." }],
+            details: { approval: "paused" },
+          },
+        }),
+      },
+    };
+    const config = buildSessionConfig({
+      models,
+      model,
+      systemPrompt: "Test agent.",
+      tools: [],
+      toolSet: buildToolSet([send], { services }),
+      toolContext: async () => scope,
+      guardrails: {
+        cardTools: new Set(["send_email"]),
+        ...(options.blocked ? { checkTool: () => ({ reason: options.blocked! }) } : {}),
+      },
+    });
+    const prisma = {
+      externalEffect: {
+        findFirst: async ({ where }: { where: { id: string; spaceId: string } }) =>
+          where.id === "effect-1" && where.spaceId === scope.spaceId
+            ? {
+                id: "effect-1",
+                kind: "send_email",
+                request: { to: "ada@x.test" },
+                idempotencyKey: '["pi-tool","main","send-1"]',
+              }
+            : null,
+      },
+    } as never;
+    return { faux, config, dispatched, services, prisma };
+  }
+
+  async function press(options: { blocked?: string; failed?: string } = {}) {
+    const { faux, config, dispatched, services, prisma } = pressed(options);
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("send_email", { to: "ada@x.test" }, { id: "send-1" })),
+      (context: TranscriptContext) => {
+        seen.push(context);
+        return fauxAssistantMessage("done");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const controller = new AbortController();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () => config,
+        runApproved: (operationId, input, effectId) =>
+          runApprovedCall(
+            { prisma, services, config, signal: controller.signal },
+            operationId,
+            input,
+            effectId,
+          ),
+      }),
+    );
+    inputs.submit("message", "send it");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(dispatched).toEqual([]);
+    inputs.submit("cardAnswer", "Send", "person", { effectId: "effect-1", approved: true });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    const errors = seen[0]!.messages.flatMap((message) =>
+      message.role === "toolResult" ? [message.isError] : [],
+    );
+    return { dispatched, results: toolResults(seen[0]!), errors };
+  }
+
+  it("runs the tool's own dispatch once and its result replaces the card's placeholder", async () => {
+    const { dispatched, results } = await press();
+    expect(dispatched).toEqual([
+      {
+        request: { to: "ada@x.test" },
+        effectId: "effect-1",
+        invocationId: '["pi-tool","main","send-1"]',
+      },
+    ]);
+    expect(results).toEqual([{ id: "send-1", text: '{"sent":1,"to":"ada@x.test"}' }]);
+  });
+
+  it("meets the session's checks again, and a refused press sends nothing and says why", async () => {
+    const { dispatched, results } = await press({ blocked: "The daily send limit is reached." });
+    expect(dispatched).toEqual([]);
+    expect(results).toEqual([{ id: "send-1", text: "The daily send limit is reached." }]);
+  });
+
+  it("a dispatch that reports a failure is the card call's error result", async () => {
+    const { dispatched, results, errors } = await press({ failed: "Mailbox rejected the send." });
+    expect(dispatched).toHaveLength(1);
+    expect(results).toEqual([{ id: "send-1", text: '{"error":"Mailbox rejected the send."}' }]);
+    expect(errors).toEqual([true]);
   });
 });
