@@ -210,7 +210,7 @@ export function gmailBatchDefinition(
     const emails: Email[] = [];
     const notSent: NotSent[] = [];
     const listed = new Set<string>();
-    const limit = await ownMailboxDailyLimitRefusal(deps.prisma, context(call));
+    const limit = await ownMailboxDailyLimitRefusal(deps.prisma, await context(call));
     for (const email of Array.isArray(args.emails) ? args.emails : []) {
       const fields = object(email);
       const to = fields && address(fields);
@@ -227,8 +227,8 @@ export function gmailBatchDefinition(
     return { emails, notSent };
   }
 
-  function refusalFor(email: Record<string, unknown>, to: string, call: ToolCall) {
-    return ownMailboxSendRefusal(deps.prisma, context(call), {
+  async function refusalFor(email: Record<string, unknown>, to: string, call: ToolCall) {
+    return ownMailboxSendRefusal(deps.prisma, await context(call), {
       to,
       replyThreadId: typeof email.replyThreadId === "string" ? email.replyThreadId : undefined,
       resend: email.resend === true,
@@ -253,7 +253,7 @@ export function gmailBatchDefinition(
       // Checked again as it goes: the day's limit and the people it must not reach can change
       // between the card and the press.
       const refusal =
-        (await ownMailboxDailyLimitRefusal(deps.prisma, context(call))) ??
+        (await ownMailboxDailyLimitRefusal(deps.prisma, await context(call))) ??
         (await refusalFor(email, to, call));
       if (refusal) return { to, status: "not_sent", reason: refusal };
     }

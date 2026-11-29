@@ -183,6 +183,8 @@ export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
             artifacts: deps.artifacts,
             ...(deps.connector ? { connector: deps.connector } : {}),
             ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
+            ...(deps.judge ? { judge: deps.judge } : {}),
+            ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
           },
           {
             actor: turn.actor,

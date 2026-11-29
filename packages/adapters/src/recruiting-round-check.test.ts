@@ -163,12 +163,11 @@ describe("requestTarget", () => {
 });
 
 describe("roundCountLine", () => {
-  it("says how many are still to come when the round leaves the request short", () => {
-    expect(roundCountLine({ counted: 9, turnedDown: 3 }, 2, true, 17)).toBe(
-      "累计展示 12 人，你淘汰了 3 人，计入 9 人。还差 8 人，继续找。",
-    );
-    expect(roundCountLine({ counted: 13, turnedDown: 0 }, 3, false, 13)).toBe("13 shown so far.");
-    expect(roundCountLine({ counted: 6, turnedDown: 0 }, 6, false, 10)).toBe("4 still to come.");
+  it("carries the one count, and says the search goes on while the request is short", () => {
+    expect(roundCountLine({ counted: 9 }, 2, true, 17)).toBe("目前共 9 人，继续找。");
+    expect(roundCountLine({ counted: 13 }, 3, false, 13)).toBe("13 so far.");
+    expect(roundCountLine({ counted: 6 }, 6, false, 10)).toBe("6 so far, still searching.");
+    expect(roundCountLine({ counted: 6 }, 6, false, 6)).toBe("");
     expect(roundStillMissing(9, 17).stillMissing).toBe(8);
     expect(roundStillMissing(13, 13)).toEqual({});
   });

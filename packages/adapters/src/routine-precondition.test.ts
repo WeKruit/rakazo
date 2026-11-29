@@ -25,15 +25,15 @@ function fakePrisma(input: {
   claimCount?: number;
   routine?: Record<string, unknown>;
   pages?: number;
-  credits?: { limit: number; spent: number };
   /** This month's spend against the deployment's account cap. */
   spend?: { capUsd: number; ledgerUsd: number };
+  owner?: boolean;
 }) {
   const counts = { messages: 0, inbound: 0, recruiting: 0, ...input.counts };
   const updateMany = vi.fn(async () => ({ count: input.claimCount ?? 1 }));
   const prisma = {
     $queryRaw: vi.fn(async () =>
-      input.credits || input.spend ? [{ owner: false, ...input.credits, ...input.spend }] : [],
+      input.spend ? [{ owner: input.owner ?? false, ...input.spend }] : [],
     ),
     user: { findUnique: vi.fn(async () => ({ email: "user@example.test", emailVerified: true })) },
     routine: {
@@ -241,20 +241,27 @@ describe("routine.wakeup precondition", () => {
     });
   });
 
-  it("skips scheduled work once the account's credits are used up", async () => {
+  it("keeps scheduled work going for an account above $50 this month but under its cap", async () => {
     const { prisma, updateMany } = fakePrisma({
       prompt: "Triage.",
-      credits: { limit: 10_000, spent: 10_000 },
+      spend: { capUsd: 200, ledgerUsd: 120 },
     });
-    const { deps, wakeRoutine, append } = fakeDeps(prisma);
+    const { deps, wakeRoutine } = fakeDeps(prisma);
     await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
-    expect(wakeRoutine).not.toHaveBeenCalled();
-    expect(updateMany).toHaveBeenCalledOnce();
-    expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({
-        payload: expect.objectContaining({ skipped: true, reason: "credits_exhausted" }),
-      }),
-    );
+    expect(wakeRoutine).toHaveBeenCalledExactlyOnceWith("routine-1", payload.scheduledFor);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("never holds the deployment owner's scheduled work to the cap", async () => {
+    const { prisma, updateMany } = fakePrisma({
+      prompt: "Triage.",
+      owner: true,
+      spend: { capUsd: 200, ledgerUsd: 5_000 },
+    });
+    const { deps, wakeRoutine } = fakeDeps(prisma);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
+    expect(wakeRoutine).toHaveBeenCalledExactlyOnceWith("routine-1", payload.scheduledFor);
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("skips scheduled work while the account's monthly spend cap is reached", async () => {

@@ -123,7 +123,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       prisma: p,
       connector,
       effects,
-      context: () => ({
+      context: async () => ({
         operationId: "op",
         traceId: "trace",
         spaceId: id,
@@ -372,7 +372,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       prisma: p,
       connector: { describe: () => ({}) as never, discoverTools: async () => [], execute },
       effects: createEffectLedger(p),
-      context: () => ({
+      context: async () => ({
         operationId: "op",
         traceId: "trace",
         spaceId: id,

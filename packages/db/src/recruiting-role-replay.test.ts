@@ -30,37 +30,34 @@ function fixture() {
     definitionQuestions: [],
     intent: { basis: "direct" as const, quote: source.quote },
   };
-  // Immutable JSON in the pre-brief receipt format. No brief key existed in this schema.
+  // The role and its saved revision as stored.
+  const stored = {
+    id: "role",
+    spaceId: "space",
+    userId: "human",
+    sourceThreadId: "thread",
+    title: input.title,
+    revision: 2,
+    currentRevisionId: "revision-2",
+  };
+  const row = {
+    id: "revision-2",
+    roleId: "role",
+    revision: 2,
+    sourceRefs: [source],
+    criteria: [],
+    preferences: [] as string[],
+    definitionQuestions: [],
+    createdAt: new Date("2026-10-15T00:00:00.000Z"),
+    brief: null,
+  };
+  // A completed save keeps only the outcome and which role revision it saved.
   const saved = {
     status: "saved" as const,
     changed: true,
     source,
-    workspace: {
-      role: {
-        id: "role",
-        spaceId: "space",
-        userId: "human",
-        sourceThreadId: "thread",
-        title: input.title,
-        revision: 2,
-        currentRevisionId: "revision-2",
-      },
-      revision: {
-        id: "revision-2",
-        roleId: "role",
-        revision: 2,
-        sourceRefs: [source],
-        criteria: [],
-        preferences: [] as string[],
-        definitionQuestions: [],
-        createdAt: "2026-10-15T00:00:00.000Z",
-      },
-    },
-  };
-  const row = {
-    ...structuredClone(saved.workspace.revision),
-    createdAt: new Date(saved.workspace.revision.createdAt),
-    brief: null,
+    roleId: "role" as string | null,
+    roleRevisionId: "revision-2" as string | null,
   };
   const thread = {
     id: "thread",
@@ -82,8 +79,6 @@ function fixture() {
     createdAt: new Date(0),
   };
   const effect = { id: "effect", status: "completed", request: input, result: saved };
-  // The role row as stored; a test that edits the receipt leaves it as it was.
-  const stored = structuredClone(saved.workspace.role);
   const run = {
     id: "run",
     ...actor,
@@ -107,16 +102,14 @@ function fixture() {
       findMany: vi.fn(async (_query?: unknown) => [human]),
     },
     externalEffect: { findFirst: vi.fn(async () => effect) },
-    // Current state has advanced; replay must check the historical row without rewinding it.
-    recruitingRole: {
+    recruitingRole: { create: vi.fn(), findFirst: vi.fn(async () => stored) },
+    recruitingRoleRevision: {
       create: vi.fn(),
-      findFirst: vi.fn(async () => ({
-        ...stored,
-        revision: 3,
-        currentRevisionId: "revision-3",
-      })),
+      findFirst: vi.fn(async (query?: unknown) => {
+        const { where } = query as { where: { id: string; roleId: string } };
+        return where.id === row.id && where.roleId === row.roleId ? row : null;
+      }),
     },
-    recruitingRoleRevision: { create: vi.fn(), findFirst: vi.fn(async () => row) },
   };
   const prisma = {
     $transaction: vi.fn(async (callback) => callback(tx)),
@@ -129,7 +122,7 @@ function fixture() {
     effectId: "effect",
     effectRequest: input,
   };
-  return { prisma, context, input, saved, row, tx, effect, thread, run, human };
+  return { prisma, context, input, saved, stored, row, tx, effect, thread, run, human };
 }
 
 describe("native role save after clarification", () => {
@@ -206,10 +199,11 @@ describe("native role save after clarification", () => {
       });
       // The conversation's role, opened with it, at its first revision.
       f.tx.recruitingRole.findFirst.mockImplementation(async () => ({
-        ...f.saved.workspace.role,
+        ...f.stored,
         revision: 1,
         currentRevisionId: "revision-1",
       }));
+      f.tx.recruitingRoleRevision.findFirst.mockImplementation(async () => f.row);
       Object.assign(f.tx.recruitingRole, { updateMany: vi.fn(async () => ({ count: 1 })) });
       const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) =>
         Object.assign(f.row, data, { brief: null }),
@@ -306,32 +300,34 @@ describe("native role save after clarification", () => {
   );
 });
 
-describe("pre-brief immutable recruiting role receipt replay", () => {
-  it("replays the original completed receipt against a migrated null brief without rewriting it", async () => {
+describe("role save receipt replay", () => {
+  const workspace = (f: ReturnType<typeof fixture>) => ({
+    role: f.stored,
+    revision: { ...f.row, createdAt: f.row.createdAt.toISOString() },
+  });
+  it("answers a repeated save from the role's own record without saving again", async () => {
     const f = fixture();
-    const oldCriterion = {
-      id: "legacy",
-      priority: "hard",
-      expression: { kind: "atom", id: "legacy-atom", statement: "Build reliable systems" },
-      sourceRefs: [],
-      definitionQuestions: [],
-    };
-    Object.assign(f.input, { criteria: [oldCriterion] });
-    const storedCriteria = [{ ...oldCriterion, sourceRefs: [f.saved.source] }];
-    Object.assign(f.saved.workspace.revision, { criteria: storedCriteria });
-    Object.assign(f.row, { criteria: structuredClone(storedCriteria) });
-    const before = JSON.stringify(f.saved);
-    expect(await executeRecruitingRoleMutation(f.prisma, actor, f.context, f.input)).toEqual(
-      f.saved,
-    );
+    const before = JSON.stringify(f.effect.result);
+    expect(await executeRecruitingRoleMutation(f.prisma, actor, f.context, f.input)).toEqual({
+      status: "saved",
+      changed: true,
+      source: f.saved.source,
+      workspace: workspace(f),
+    });
     expect(JSON.stringify(f.effect.result)).toBe(before);
-    expect(f.saved.workspace.revision).not.toHaveProperty("brief");
-    expect(f.input.criteria[0]).toMatchObject({ sourceRefs: [] });
     expect(f.tx.recruitingRole.create).not.toHaveBeenCalled();
     expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
-    expect(f.tx.recruitingRoleRevision.findFirst).toHaveBeenCalledWith({
-      where: { id: "revision-2", roleId: "role", revision: 2 },
+  });
+  it("returns the role as it is now when the recruiter changed it after the save", async () => {
+    const f = fixture();
+    const later = { ...f.row, id: "revision-3", revision: 3, preferences: ["Later choice"] };
+    Object.assign(f.stored, { revision: 3, currentRevisionId: "revision-3" });
+    f.tx.recruitingRoleRevision.findFirst.mockImplementation(async (query?: unknown) => {
+      const { where } = query as { where: { id: string } };
+      return [f.row, later].find((row) => row.id === where.id) ?? null;
     });
+    const replayed = await executeRecruitingRoleMutation(f.prisma, actor, f.context, f.input);
+    expect(replayed.workspace?.revision).toMatchObject({ id: "revision-3", revision: 3 });
   });
   it.each(["userId", "spaceId"] as const)(
     "rejects a foreign actor %s before replay",
@@ -342,21 +338,15 @@ describe("pre-brief immutable recruiting role receipt replay", () => {
       ).rejects.toThrow(IsolationError);
     },
   );
-  it.each(["preferences", "sources", "timestamp", "revision", "owner", "space", "thread", "brief"])(
-    "still rejects a mismatched %s",
+  it.each(["another role's revision", "wrong revision number", "no role", "full copy"])(
+    "rejects a receipt with %s",
     async (boundary) => {
       const f = fixture();
-      if (boundary === "preferences") f.row.preferences = ["Tampered preference"];
-      if (boundary === "sources") f.row.sourceRefs[0]!.quote = "Changed quote";
-      if (boundary === "timestamp") f.row.createdAt = new Date("2026-10-16T00:00:00Z");
-      if (boundary === "revision") f.saved.workspace.role.revision = 3;
-      if (boundary === "owner") f.saved.workspace.role.userId = "other-human";
-      if (boundary === "space") f.saved.workspace.role.spaceId = "other-space";
-      if (boundary === "thread") f.saved.workspace.role.sourceThreadId = "other-thread";
-      if (boundary === "brief")
-        Object.assign(f.row, {
-          brief: { searchFilters: [], fields: [], questions: [], rules: [] },
-        });
+      if (boundary === "another role's revision") f.row.roleId = "other-role";
+      if (boundary === "wrong revision number") f.row.revision = 3;
+      if (boundary === "no role") Object.assign(f.saved, { roleId: null, roleRevisionId: null });
+      if (boundary === "full copy")
+        Object.assign(f.effect, { result: { ...f.saved, workspace: workspace(f) } });
       await expect(
         executeRecruitingRoleMutation(f.prisma, actor, f.context, f.input),
       ).rejects.toThrow(IsolationError);

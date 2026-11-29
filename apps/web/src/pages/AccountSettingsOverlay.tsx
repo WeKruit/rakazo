@@ -46,8 +46,6 @@ export type SettingsGeneralProps = {
   name: string;
   avatarStyle: AvatarStyle;
   onAvatarStyleChange: (style: AvatarStyle) => Promise<void>;
-  messagingEnabled?: boolean;
-  onOpenMessaging?: () => void;
   isDeploymentOwner?: boolean;
   staff?: boolean;
 };
@@ -57,8 +55,6 @@ export function GeneralSettingsPanels({
   name,
   avatarStyle,
   onAvatarStyleChange,
-  messagingEnabled = false,
-  onOpenMessaging,
   isDeploymentOwner = false,
   staff = false,
 }: SettingsGeneralProps) {
@@ -132,20 +128,6 @@ export function GeneralSettingsPanels({
 
       {accountSecurity?.hasPassword && accountSecurity.passwordChangeEnabled !== false ? (
         <ChangePasswordSection email={email} />
-      ) : null}
-
-      {messagingEnabled && onOpenMessaging ? (
-        <section className="rounded-xl border border-border px-4 py-4">
-          <h3 className="text-[15px] font-medium text-foreground">
-            <Trans>Messaging</Trans>
-          </h3>
-          <p className="mt-3 text-[13px] text-muted-foreground/70">
-            <Trans>Chat apps, group channels, and agent connections.</Trans>
-          </p>
-          <Button variant="secondary" className="mt-3 rounded-full" onClick={onOpenMessaging}>
-            <Trans>Manage messaging settings</Trans>
-          </Button>
-        </section>
       ) : null}
 
       <section className="rounded-xl border border-border px-4 py-4">
@@ -338,37 +320,10 @@ export function UsageSettingsPanel({
           <UsageTable
             label={t`Usage totals`}
             rows={[
-              ...(usage.remaining == null
-                ? []
-                : [
-                    {
-                      key: "remaining",
-                      name: t`Remaining`,
-                      value: { credits: usage.remaining, pending: false },
-                    },
-                  ]),
               { key: "month", name: t`This month`, value: usage.month },
               { key: "total", name: t`All time`, value: usage.total },
             ]}
           />
-          {usage.remaining == null ? null : (
-            <details data-testid="credit-guide" className="text-[13px] text-muted-foreground">
-              <summary className="cursor-pointer">
-                <Trans>What credits buy</Trans>
-              </summary>
-              <ul className="mt-2 space-y-1">
-                <li>
-                  <Trans>First 10 people for a role: about 10–25 credits</Trans>
-                </li>
-                <li>
-                  <Trans>150 more people: about 600–1,000 credits</Trans>
-                </li>
-                <li>
-                  <Trans>Each email address found: about 80–160 credits</Trans>
-                </li>
-              </ul>
-            </details>
-          )}
           {usage.roles.length ? (
             <section className="space-y-2">
               <h4 className="text-[13px] font-medium text-foreground/80">

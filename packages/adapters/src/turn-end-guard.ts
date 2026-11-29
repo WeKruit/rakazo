@@ -1,7 +1,8 @@
 import type { PrismaClient } from "@rakazo/db";
+import { readRecruitingAssessments } from "@rakazo/db";
 import { inGroupOrder } from "./recruiting-round-check.js";
 
-type RoundPrisma = Pick<PrismaClient, "externalEffect"> & {
+type RoundPrisma = Pick<PrismaClient, "externalEffect" | "recruitingAssessment"> & {
   recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;
 };
 type RoundPerson = {
@@ -21,7 +22,7 @@ export async function recruitingRoundPeople(
   input: { threadId: string; spaceId: string; roleId: string; candidateKeys: readonly string[] },
 ) {
   // Any saved search in this conversation: the round is often recorded by a later run.
-  const [searches, occurrences] = await Promise.all([
+  const [searches, occurrences, assessments] = await Promise.all([
     prisma.externalEffect.findMany({
       where: {
         spaceId: input.spaceId,
@@ -41,18 +42,18 @@ export async function recruitingRoundPeople(
         title: true,
         company: true,
         location: true,
-        matchFields: true,
       },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
     }),
+    readRecruitingAssessments(prisma, input.roleId, input.candidateKeys),
   ]);
   const people = new Map<string, RoundPerson>();
   const judged = new Map<string, RoundPerson["verdicts"]>();
-  for (const { matchFields, ...row } of occurrences) {
+  for (const row of occurrences)
     if (!people.has(row.candidateKey)) people.set(row.candidateKey, row);
-    const criteria = (matchFields as { criteria?: RoundPerson["verdicts"] } | null)?.criteria;
-    if (Array.isArray(criteria) && criteria.length && !judged.has(row.candidateKey))
-      judged.set(row.candidateKey, criteria);
+  for (const [key, assessment] of assessments) {
+    const criteria = assessment.criteria as RoundPerson["verdicts"] | null;
+    if (criteria?.length) judged.set(key, criteria);
   }
   for (const search of searches) {
     const rows = (search.result as { candidateRows?: unknown } | null)?.candidateRows;
@@ -88,12 +89,12 @@ export function roundVerdictLine(
       .map((item) => item.statement);
   const parts = chinese
     ? ([
-        ["部分符合：", at("medium", "weak")],
+        ["部分符合：", at("partial", "medium", "weak")],
         ["资料未写：", at("silent")],
         ["不符合：", at("opposite")],
       ] as const)
     : ([
-        ["partly: ", at("medium", "weak")],
+        ["partly: ", at("partial", "medium", "weak")],
         ["not stated: ", at("silent")],
         ["does not meet: ", at("opposite")],
       ] as const);

@@ -1480,7 +1480,14 @@ try {
     // experience (simulated-customer.mjs): the gate's journeys, side by side, none paid. One that
     // sends is skipped unless the mailbox fixture and the internal test inboxes are set.
     const out = path.join(OUT, "simulated");
-    const code = await run("simulated", "simulated-customer.mjs", ["--gate", "--out", out]);
+    // Earlier gate runs sit beside this one's folder: a journey blocks once it has passed in two.
+    const code = await run("simulated", "simulated-customer.mjs", [
+      "--gate",
+      "--out",
+      out,
+      "--history",
+      path.dirname(path.resolve(OUT)),
+    ]);
     if (code === 2)
       failures.push(
         `simulated: the test environment failed, not the product; rerun; see ${out}/summary.md`,

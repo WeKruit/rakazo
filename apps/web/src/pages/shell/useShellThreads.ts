@@ -24,6 +24,7 @@ import type { NavigateFunction } from "react-router-dom";
 import { publishComputerCommand } from "../../lib/computer-workspace";
 import { markOnce } from "../../lib/performance";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
+import { publishRunChange } from "../../lib/run-changes";
 import { SAVED_THREAD_REPLAY_EVENTS, savedThreadKey, savedThreads } from "../../lib/saved-threads";
 import {
   isComputerStatusEvent,
@@ -51,6 +52,7 @@ function applyThreadEvent(
   computerRef: MutableRefObject<ComputerStatus | null>,
 ) {
   publishComputerCommand(event);
+  publishRunChange(event);
   if (isThreadSnapshotEvent(event)) {
     const next = reduceThreadSnapshot(snapshotRef.current, event);
     commitSnapshot(next);

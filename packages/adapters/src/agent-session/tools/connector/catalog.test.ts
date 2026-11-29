@@ -1,8 +1,11 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { connectorDefinitions, connectorToolEffect } from "./catalog.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
+import type { AdapterContextDeps } from "../adapter-context.js";
+import { adapterContextFor } from "../adapter-context.js";
+import { connectorCatalog, connectorDefinitions, connectorToolEffect } from "./catalog.js";
 
 const tool = (toolName: string, extra: Partial<ConnectorTool> = {}): ConnectorTool => ({
   name: toolName,
@@ -38,6 +41,8 @@ describe("connectorToolEffect", () => {
       "send",
     ],
     ["a Gmail send", tool("send_message"), "https://gmailmcp.googleapis.com/mcp/v1", "send"],
+    ["the people search's agent run", tool("agent_run"), PLATFORM_PEOPLE_SEARCH_ENDPOINT, "read"],
+    ["an agent run elsewhere", tool("agent_run"), "https://example.test/mcp", "send"],
   ] as const)("%s", (_, connectorTool, endpoint, effect) => {
     expect(connectorToolEffect(connectorTool, endpoint)).toBe(effect);
   });
@@ -67,5 +72,170 @@ describe("the recruiter's own Gmail send", () => {
       "subject",
       "body",
     ]);
+  });
+});
+
+// The runner host's adapter context carries the account's connected accounts, as the executor's
+// run setup did, so discovery and calls see the recruiter's Gmail, Calendar and Instantly.
+describe("connector discovery through the runner's adapter context", () => {
+  it("sees the account's connected Gmail, Calendar and Instantly, never a revoked one", async () => {
+    const row = (id: string, connectorId: string, provider: string, status = "connected") => ({
+      id,
+      connectorId,
+      provider,
+      providerRef: `ref-${id}`,
+      displayName: provider,
+      status,
+    });
+    const rows = [
+      row("c1", "composio", "gmail"),
+      row("c2", "composio", "googlecalendar"),
+      row("c3", "mcp", "instantly"),
+      row("c4", "composio", "slack", "revoked"),
+    ];
+    const prisma = {
+      thread: { findFirst: async () => ({ groupId: "recruiting-role-1" }) },
+      connection: {
+        findMany: async ({ where }: { where: { spaceId: string; userId: string } }) =>
+          where.spaceId === "space" && where.userId === "user" ? rows : [],
+      },
+    } as unknown as AdapterContextDeps["prisma"];
+    const seen: AdapterContext[] = [];
+    const connector = {
+      async discoverTools(context: AdapterContext) {
+        seen.push(context);
+        return [];
+      },
+    } as unknown as ConnectorProvider;
+    const catalog = connectorCatalog({
+      prisma: prisma as never,
+      connector,
+      effects: {} as never,
+      context: adapterContextFor({ prisma }),
+    });
+    await catalog.load({
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      threadId: "thread",
+      sessionId: "session",
+      hideVendors: true,
+    });
+    expect(seen[0]?.connectedConnections?.map((connection) => connection.externalId)).toEqual([
+      "gmail",
+      "googlecalendar",
+      "instantly",
+    ]);
+    expect(seen[0]).toMatchObject({ spaceId: "space", userId: "user", botId: "bot" });
+  });
+});
+
+// Every connector call is stored in the form the readers of stored calls take (saved searches,
+// looked-up profiles, creation receipts), so a read is paid for once and its result is found again.
+describe("a connector read through the runner", () => {
+  const route = {
+    connectorId: "mcp",
+    toolName: "agent_run",
+    resourceId: "server",
+    resourceRevision: 2,
+  };
+  const setup = () => {
+    const rows = new Map<
+      string,
+      { id: string; status: string; request: unknown; result: unknown }
+    >();
+    let calls = 0;
+    const effects = {
+      async claim(input: { idempotencyKey: string; request: unknown }) {
+        const existing = rows.get(input.idempotencyKey);
+        if (existing)
+          return {
+            effectId: existing.id,
+            duplicate: { status: existing.status, result: existing.result },
+          };
+        const id = `effect-${rows.size + 1}`;
+        rows.set(input.idempotencyKey, {
+          id,
+          status: "intended",
+          request: input.request,
+          result: null,
+        });
+        return { effectId: id };
+      },
+      async complete(effectId: string, status: string, result: unknown) {
+        for (const row of rows.values())
+          if (row.id === effectId)
+            Object.assign(row, { status: status === "succeeded" ? "completed" : status, result });
+      },
+    };
+    const connector = {
+      async discoverTools() {
+        return [tool("agent_run", { route })];
+      },
+      async *execute() {
+        calls += 1;
+        yield { type: "result", data: { people: [{ name: "A" }] } };
+      },
+    } as unknown as ConnectorProvider;
+    const prisma = {
+      mcpServer: {
+        findMany: async () => [{ id: "server", endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT }],
+      },
+    };
+    return { rows, effects, connector, prisma, calls: () => calls };
+  };
+  const scope = {
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    sessionId: "session",
+    hideVendors: true,
+  };
+  const call = (afterRead?: unknown) => ({
+    scope: { ...scope, roleId: null },
+    invocationId: "invocation-1",
+    operationId: "run-1",
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    memo: { getMemo: () => undefined, setMemo: () => undefined },
+    services: {} as never,
+    afterRead,
+  });
+
+  it("stores the call with its route, and a replay reads the stored result without a second call", async () => {
+    const world = setup();
+    const replaced: unknown[] = [];
+    const catalog = connectorCatalog({
+      prisma: world.prisma as never,
+      connector: world.connector,
+      effects: world.effects as never,
+      context: async () => ({}) as AdapterContext,
+      async afterRead(_call, read) {
+        replaced.push({ endpoint: read.endpoint, effectId: read.effectId, result: read.result });
+        return { saved: true };
+      },
+    });
+    const [definition] = await catalog.load(scope);
+    if (definition?.effect !== "read") throw new Error(`expected a read: ${definition?.effect}`);
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
+    const [row] = [...world.rows.values()];
+    expect(row).toMatchObject({
+      status: "completed",
+      request: ["__rakazoCatalogTool", "direct", { route, args: { query: "x" } }],
+      result: { people: [{ name: "A" }] },
+    });
+    expect(replaced).toEqual([
+      {
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+        effectId: row!.id,
+        result: { people: [{ name: "A" }] },
+      },
+    ]);
+    // A replay reads the stored result, and its steps see the same call again.
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
+    expect(replaced).toHaveLength(2);
+    expect(replaced[1]).toEqual(replaced[0]);
+    expect(world.calls()).toBe(1);
   });
 });

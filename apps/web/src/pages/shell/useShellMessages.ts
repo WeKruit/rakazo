@@ -13,15 +13,13 @@ import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import {
   addPendingUserMessage,
-  answerableAskMessageIds,
   attachmentsForThread,
   inferAttachmentMimeType,
   isXlsxFileName,
   pendingUserMessageId,
   removePendingUserMessage,
-  reopenedAskMessageIds,
   resolveComposerSendPlan,
-  retrySend,
+  sendThreadMessage,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -90,7 +88,6 @@ export function useShellMessages({
   cancelFocusPrompt,
   clearReply,
   bootstrapMe,
-  showToolActivity,
   terminalRunReceipts,
   refreshBots,
 }: {
@@ -151,7 +148,6 @@ export function useShellMessages({
   cancelFocusPrompt: () => void;
   clearReply: () => void;
   bootstrapMe: Me | null | undefined;
-  showToolActivity: boolean;
   terminalRunReceipts: RefObject<Set<string>>;
   refreshBots: (includeArchived?: boolean, replaceBotOrder?: boolean) => Promise<void>;
 }) {
@@ -198,8 +194,6 @@ export function useShellMessages({
         !current ||
         current.threadId !== message.threadId ||
         (groupId ? current.groupId !== groupId : current.botId !== botId) ||
-        (!answerableAskMessageIds(current).includes(message.id) &&
-          !reopenedAskMessageIds(current).includes(message.id)) ||
         !current.messages.some((item) => item.id === message.id && item.runId === message.runId)
       )
         return;
@@ -211,12 +205,8 @@ export function useShellMessages({
         ...(username ? { username } : {}),
       });
       answering.current = answered.catch(() => undefined);
+      // The server decides what the press does; its events update the card and the run.
       await answered;
-      if (groupId && activeGroupId.current === groupId) {
-        await refreshGroupThreadRef.current(groupId);
-      } else if (botId && activeBotId.current === botId) {
-        await refreshThreadRef.current(botId);
-      }
     },
     [],
   );
@@ -441,62 +431,38 @@ export function useShellMessages({
           withdrawEcho();
           return false;
         }
-        if (groupTarget) {
-          // A role opened from its proxy takes messages once the server has created it.
-          await pendingGroupCreations.current.get(groupTarget);
-          // A network failure retries the same send (same nonce) before the draft comes back.
-          const sent = await retrySend(
-            () =>
-              rpc.threads.send({
-                groupId: groupTarget,
-                interrupt: true,
-                addressing: showToolActivity ? undefined : "coordinator",
-                clientNonce,
-                text: trimmed || undefined,
-                uiLocale: i18n.locale || undefined,
-                ...(correspondenceReference ? { correspondenceReference } : {}),
-                ...(recruitingContext ? { recruitingContext } : {}),
-                mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-                connectorNames: plan.connectorNames.length ? plan.connectorNames : undefined,
-                artifactIds: artifactIds.length ? artifactIds : undefined,
-                replyToMessageId: retry || reroutedToGroup ? undefined : activeReplyTarget?.id,
-                replyQuote: retry || reroutedToGroup ? undefined : (activeReplyQuote ?? undefined),
-              }),
-            { keepTrying: stillSubmitted },
+        // A role opened from its proxy takes messages once the server has created it.
+        if (groupTarget) await pendingGroupCreations.current.get(groupTarget);
+        const quoted = !retry && !reroutedToGroup;
+        // A network failure retries the same send (same nonce) before the draft comes back.
+        const sent = await sendThreadMessage(
+          rpc.threads.send,
+          {
+            ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
+            clientNonce,
+            text: trimmed,
+            uiLocale: i18n.locale || undefined,
+            correspondenceReference,
+            recruitingContext,
+            mentions: plan.mentionPayload,
+            connectorNames: plan.connectorNames,
+            artifactIds,
+            replyToMessageId: quoted ? activeReplyTarget?.id : undefined,
+            replyQuote: quoted ? (activeReplyQuote ?? undefined) : undefined,
+          },
+          { keepTrying: stillSubmitted },
+        );
+        accepted = true;
+        if (echoed) turnTimer.accepted(clientNonce, sent.runId);
+        const { runId, taskId } = sent;
+        if (!groupTarget && botTarget && activeBotId.current === botTarget && runId && taskId) {
+          updateSnapshot((current) =>
+            applyThreadSendReceipt(
+              current,
+              { botId: botTarget, runId, taskId },
+              terminalRunReceipts.current,
+            ),
           );
-          accepted = true;
-          if (echoed) turnTimer.accepted(clientNonce, sent.runId);
-        } else if (botTarget) {
-          const sent = await retrySend(
-            () =>
-              rpc.threads.send({
-                botId: botTarget,
-                interrupt: true,
-                clientNonce,
-                text: trimmed || undefined,
-                uiLocale: i18n.locale || undefined,
-                ...(correspondenceReference ? { correspondenceReference } : {}),
-                ...(recruitingContext ? { recruitingContext } : {}),
-                mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-                connectorNames: plan.connectorNames.length ? plan.connectorNames : undefined,
-                artifactIds: artifactIds.length ? artifactIds : undefined,
-                replyToMessageId: retry ? undefined : activeReplyTarget?.id,
-                replyQuote: retry ? undefined : (activeReplyQuote ?? undefined),
-              }),
-            { keepTrying: stillSubmitted },
-          );
-          accepted = true;
-          if (echoed) turnTimer.accepted(clientNonce, sent.runId);
-          const { runId, taskId } = sent;
-          if (activeBotId.current === botTarget && runId && taskId) {
-            updateSnapshot((current) =>
-              applyThreadSendReceipt(
-                current,
-                { botId: botTarget, runId, taskId },
-                terminalRunReceipts.current,
-              ),
-            );
-          }
         }
         dropDelayedSetup();
         if (!retry) {
@@ -561,7 +527,6 @@ export function useShellMessages({
       knownThreadId,
       selectedContact,
       chatRoleTitle,
-      showToolActivity,
       t,
     ],
   );

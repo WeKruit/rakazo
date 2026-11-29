@@ -20,7 +20,6 @@ import {
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { LoadingState, Shimmer } from "./ai/primitives";
 import { ToolStepElapsed, ToolSteps } from "./ToolActivityDisclosure";
@@ -360,7 +359,6 @@ export function LiveWork({
   session,
   live,
   label,
-  detail,
   showSteps = true,
   stageKind = () => "other",
   estimate,
@@ -374,8 +372,6 @@ export function LiveWork({
   label: string;
   /** Off where tool cards already list the steps. */
   showSteps?: boolean;
-  /** Business progress beside the headline, e.g. people added so far. */
-  detail?: ReactNode;
   /** What each handed-off stage is for, from the member doing it. */
   stageKind?: (botId: string) => WorkStageKind;
   /** Big work this turn is part of: its countdown replaces the turn's clock. */
@@ -442,11 +438,6 @@ export function LiveWork({
           indicator={
             <span aria-hidden className="flex min-w-0 flex-wrap items-center gap-2">
               <Shimmer>{headline}</Shimmer>
-              {detail ? (
-                <span data-testid="live-work-detail" className="text-[12px] text-muted-foreground">
-                  {detail}
-                </span>
-              ) : null}
               {estimate ? (
                 <EstimateClock estimate={estimate} />
               ) : session ? (

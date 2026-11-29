@@ -710,15 +710,12 @@ export async function sendThreadMessage(
     recruitingContext?: RecruitingChatContext;
     uiLocale?: string;
     artifactIds?: string[];
-    addressing?: "coordinator" | "mentions";
     queueMode?: "steer" | "follow_up";
     mentions?: MentionTargetInput[];
     connectorNames?: string[];
     replyToMessageId?: string;
     replyQuote?: string;
     clientNonce?: string;
-    /** Interject: interrupt the bot's live reply with this message. */
-    interrupt?: boolean;
   },
   releaseTakeover?: (runId: string) => Promise<void>,
 ) {
@@ -870,6 +867,8 @@ export async function sendThreadMessage(
               replyToMessageId,
               replyQuote,
               replyPreview,
+              // The sender's echo is matched by this, never by its text.
+              clientNonce: input.clientNonce,
             },
           });
           return { message, sessionIds: [submitted.sessionId], eventSeq: event.seq };
@@ -878,12 +877,10 @@ export async function sendThreadMessage(
         const members = await lockAndLoadGroupMembers(tx, actor, target);
         const memberBotIds = members.map((member) => member.botId);
         const mentionTargets = splitMentionTargets(input.mentions);
-        // Coordinator routing does not reinterpret the recruiter's authored text as bot commands.
+        // The body goes to the coordinator; only mention chips pick other members.
         const targetBotIds = resolveGroupTargetBotIds({
-          text: input.addressing === "coordinator" ? "" : (input.text ?? ""),
           members: members.map((member) => ({ id: member.botId, name: member.name })),
-          explicitMentions:
-            input.addressing === "coordinator" ? undefined : mentionTargets.botMentionIds,
+          explicitMentions: mentionTargets.botMentionIds,
         });
         const { blocks: attachmentBlocks, artifacts } = await resolveGroupSendAttachments(
           { prisma: tx },
@@ -978,6 +975,8 @@ export async function sendThreadMessage(
             replyToMessageId,
             replyQuote,
             replyPreview,
+            // The sender's echo is matched by this, never by its text.
+            clientNonce: input.clientNonce,
           },
         });
         return { message, sessionIds, eventSeq: event.seq };

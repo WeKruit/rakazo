@@ -95,7 +95,6 @@ function nativeServerConfigured(server: McpServer) {
 const SERVICE_LOGOS: Record<string, string> = {
   "gmailmcp.googleapis.com": "/connectors/gmail.png",
   "calendarmcp.googleapis.com": "/connectors/google-calendar.png",
-  "mcp.cal.com": "/connectors/cal-com.png",
   "mcp.hubspot.com": "/connectors/hubspot.png",
 };
 
@@ -114,13 +113,7 @@ function serviceEndpoint(server: McpServer) {
 }
 
 /** Services that act on the recruiter's own account, so each specialist gets only what it needs. */
-const PERSONAL_ENDPOINTS = [
-  "https://gmailmcp.googleapis.com/mcp/v1",
-  GOOGLE_CALENDAR_ENDPOINT,
-  "https://mcp.cal.com/mcp",
-];
-
-const CALENDAR_ENDPOINTS = [GOOGLE_CALENDAR_ENDPOINT, "https://mcp.cal.com/mcp"];
+const PERSONAL_ENDPOINTS = ["https://gmailmcp.googleapis.com/mcp/v1", GOOGLE_CALENDAR_ENDPOINT];
 
 function personalService(server: McpServer) {
   return PERSONAL_ENDPOINTS.includes(serviceEndpoint(server));
@@ -148,7 +141,6 @@ function ServiceLogo({ server }: { server: McpServer }) {
 
 export function PluginsOverlay({
   onClose,
-  onOpenMcp,
   activeBotId,
   coordinatorBotId,
   recruitingBotIds,
@@ -156,7 +148,6 @@ export function PluginsOverlay({
   developerView = false,
 }: {
   onClose: () => void;
-  onOpenMcp?: () => void;
   activeBotId?: string;
   coordinatorBotId?: string;
   recruitingBotIds?: { outreach?: string; scheduling?: string };
@@ -435,28 +426,6 @@ export function PluginsOverlay({
       recipients.set(coordinatorBotId, GOOGLE_CALENDAR_READ_TOOLS);
       if (recruitingBotIds?.scheduling)
         recipients.set(recruitingBotIds.scheduling, GOOGLE_CALENDAR_SCHEDULING_TOOLS);
-    } else if (endpoint === "https://mcp.cal.com/mcp") {
-      const reads = [
-        "get_bookings",
-        "get_booking",
-        "get_availability",
-        "get_me",
-        "get_event_types",
-        "get_event_type",
-        "get_busy_times",
-        "get_connected_calendars",
-        "get_conferencing_apps",
-      ];
-      recipients.set(coordinatorBotId, reads);
-      if (recruitingBotIds?.scheduling)
-        recipients.set(recruitingBotIds.scheduling, [
-          ...reads,
-          "create_booking",
-          "reschedule_booking",
-          "cancel_booking",
-          "confirm_booking",
-          "add_booking_attendee",
-        ]);
     } else recipients.set(coordinatorBotId, undefined);
     for (const [botId, allowedTools] of recipients) {
       if (!current()) return;
@@ -469,17 +438,6 @@ export function PluginsOverlay({
       if (!assignment.allowAllTools && !assignment.allowedTools.length)
         throw new Error(t`Could not connect`);
     }
-    // A recruiter books on one calendar: connecting it disconnects the other.
-    if (CALENDAR_ENDPOINTS.includes(endpoint))
-      for (const other of all)
-        if (
-          other.id !== serverId &&
-          other.hasSecret &&
-          CALENDAR_ENDPOINTS.includes(serviceEndpoint(other))
-        ) {
-          if (!current()) return;
-          await rpc.mcp.oauth.disconnect({ serverId: other.id });
-        }
     if (current()) await refresh();
   }
 
@@ -1569,17 +1527,6 @@ export function PluginsOverlay({
                           </Button>
                         </div>
                       ))}
-                      {onOpenMcp ? (
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="mt-2 px-0 text-muted-foreground"
-                          onClick={onOpenMcp}
-                        >
-                          <Trans>Manage MCP servers</Trans>
-                        </Button>
-                      ) : null}
                     </div>
                   </div>
                 </details>

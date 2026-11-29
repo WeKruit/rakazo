@@ -85,21 +85,25 @@ describe("sourced recruiting intake", () => {
     }
     expect(reused.criteria[0]!.sourceRefs[0]).toEqual(source);
   });
-  it("identifies a known human field without its actual source and accepts the cited reference", () => {
+  // Where a fact came from is recorded, not proved: an uncited fact saves, an invented id does not.
+  it("accepts a fact without a citation and refuses a citation of a source the role does not hold", () => {
     const draft = brief();
     draft.fields[0] = { ...draft.fields[0]!, origin: "user_instruction", sourceRefIds: [] };
+    expect(() => validateRecruitingBrief(draft, role)).not.toThrow();
+    draft.fields[0]!.sourceRefIds = ["invented"];
     expect(() => validateRecruitingBrief(draft, role)).toThrow(
-      "brief.fields[0].sourceRefIds: add at least one source ID. Cite a read source reference; user_instruction must cite the actual human-message reference.",
+      'brief.fields[0].sourceRefIds: source ID "invented" is not one of the role\'s sources.',
     );
-    const answer = {
+    const unread = {
       ...source,
-      id: "salary-answer",
-      anchor: { ...source.anchor, messageId: "human-answer" },
-      quote: "Use GBP 90,000 to 120,000.",
+      id: "unread",
+      readState: "unread" as const,
+      readAt: null,
+      quote: undefined,
     };
-    draft.fields[0]!.sourceRefIds = [answer.id];
+    draft.fields[0]!.sourceRefIds = [unread.id];
     expect(() =>
-      validateRecruitingBrief(draft, { ...role, sourceRefs: [source, answer] }),
+      validateRecruitingBrief(draft, { ...role, sourceRefs: [source, unread] }),
     ).not.toThrow();
   });
   it("identifies the criterion missing a brief rule without creating one", () => {
@@ -163,7 +167,6 @@ describe("sourced recruiting intake", () => {
     expect(role.criteria).toEqual(originalCriteria);
     for (const filters of [
       [filter, filter],
-      [{ ...filter, sourceRefIds: [] }],
       [{ ...filter, sourceRefIds: ["invented"] }],
       [{ ...filter, origin: "inferred" as const }],
       [{ ...filter, origin: "inferred" as const, mode: "exclude" as const }],

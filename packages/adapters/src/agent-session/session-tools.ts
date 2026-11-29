@@ -9,6 +9,7 @@ import {
   withoutHiddenTools,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { isDeploymentOwnerUser } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readsSkillFile } from "../agent-skills.js";
 import { isToolPauseResult } from "../approval-effect.js";
@@ -272,7 +273,7 @@ export interface RunToolsInput {
   /** The page browser can drive this computer. */
   pageBrowser: boolean;
   heldForTakeover: boolean;
-  run: { trigger: string; spaceId: string };
+  run: { trigger: string; spaceId: string; userId: string };
   bot: { disabledBuiltinTools: string[] } & Parameters<typeof recruitingAgentScope>[0];
   thread: { groupId: string | null; activeRecruitingRoleId: string | null };
   semanticMemoryEnabled: boolean;
@@ -312,8 +313,11 @@ export async function assembleRunTools(input: RunToolsInput) {
   } = input;
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
   const pageBrowserAllowed = graphical && pageBrowser && !heldForTakeover;
-  // A recruiting agent is offered its own tools and skills (Claude Code subagent `tools:`).
-  const agentScope = recruitingAgentScope(bot, thread.groupId);
+  // A recruiting agent is offered its own tools and skills (Claude Code subagent `tools:`); any
+  // other bot outside the deployment owner's account gets the recruiting base.
+  const agentScope = recruitingAgentScope(bot, thread.groupId, {
+    deploymentOwner: await isDeploymentOwnerUser(prisma, run.userId),
+  });
   const runDisabledBuiltinTools = bot.disabledBuiltinTools;
   const disabledBuiltinTools = disabledBuiltinToolSet(runDisabledBuiltinTools);
   const builtins = [

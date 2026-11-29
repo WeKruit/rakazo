@@ -23,7 +23,14 @@ vi.mock("@rakazo/ui-web", () => ({
   }: ComponentProps<"button"> & { size?: string; variant?: string }) => <button {...props} />,
 }));
 
+import { publishRunChange } from "../lib/run-changes";
 import { RoutineRunHistory } from "./RoutineRunHistory";
+
+/** A run of the bot ended, as the open conversation's live updates report it. */
+async function runEnded() {
+  publishRunChange({ type: "run.completed", botId: "bot-1" });
+  await vi.advanceTimersByTimeAsync(0);
+}
 
 const run: RoutineRun = {
   id: "run-1",
@@ -139,7 +146,7 @@ it("shows each delegated bot's own status, time and message under its actual par
   }
 });
 
-it("polls child state independently after the routine root has completed", async () => {
+it("reads child state again on the next run change after the routine root has completed", async () => {
   vi.useFakeTimers();
   api.history
     .mockResolvedValueOnce(
@@ -155,7 +162,7 @@ it("polls child state independently after the routine root has completed", async
   const view = await mounted();
   try {
     expect(view.container.textContent).toContain("Needs input");
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     const child = view.container.querySelectorAll('li[data-testid="routine-run-row"]')[1]!;
     expect(child.querySelector(":scope > div > span")?.textContent).toBe("Done");
     expect(child.querySelector("a")?.getAttribute("href")).toBe("/app/research-bot?m=child-reply");
@@ -237,11 +244,11 @@ it("shows a genuine empty state and refreshes while the panel is open", async ()
   const view = await mounted();
   try {
     expect(view.container.textContent).toContain("No runs yet");
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(view.container.querySelectorAll("li")).toHaveLength(1);
     expect(view.container.querySelector("a")).toBeNull();
     await view.close();
-    await vi.advanceTimersByTimeAsync(30_000);
+    await runEnded();
     expect(api.history).toHaveBeenCalledTimes(2);
   } catch (error) {
     await view.close();
@@ -256,11 +263,11 @@ it("shows failures honestly, preserves previous results and recovers on the next
     .mockResolvedValue(page([]));
   const view = await mounted();
   try {
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(view.container.querySelector('[role="alert"]')?.textContent).toContain("Could not load");
     expect(view.container.querySelectorAll("li")).toHaveLength(1);
     expect(view.container.textContent).not.toContain("No runs yet");
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(view.container.querySelector('[role="alert"]')).toBeNull();
     expect(view.container.textContent).toContain("No runs yet");
   } finally {
@@ -311,12 +318,12 @@ it("defaults to the latest run, expands all entries, and loads older pages", asy
     await act(async () => button("Run history").click());
     expect(view.container.querySelectorAll("li")).toHaveLength(1);
     const requests = api.history.mock.calls.length;
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(api.history).toHaveBeenCalledTimes(requests + 1);
     await act(async () => button("Run history").click());
     expect(view.container.querySelectorAll("li")).toHaveLength(2);
     expect(api.history).toHaveBeenCalledTimes(requests + 1);
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(api.history).toHaveBeenCalledTimes(requests + 1);
   } finally {
     await view.close();
@@ -347,7 +354,7 @@ it("ignores a collapse refresh after expanded browsing resumes", async () => {
     await view.close();
   }
 });
-it("ignores a collapsed poll after expanding and loading older runs", async () => {
+it("ignores a collapsed reread after expanding and loading older runs", async () => {
   vi.useFakeTimers();
   let finish!: (value: ReturnType<typeof page>) => void;
   const cursor = { id: run.id, createdAt: run.createdAt };
@@ -363,7 +370,7 @@ it("ignores a collapsed poll after expanding and loading older runs", async () =
   const button = (name: string) =>
     [...view.container.querySelectorAll("button")].find((b) => b.textContent === name)!;
   try {
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     await act(async () => button("Run history").click());
     await act(async () => button("Load older runs").click());
     await act(async () => finish(page([run])));
@@ -393,7 +400,7 @@ it("keeps a newer collapsed page when an older refresh finishes last", async () 
     await act(async () => button("Run history").click());
     await act(async () => button("Load older runs").click());
     await act(async () => button("Run history").click());
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(view.container.textContent).toContain("Failed");
     await act(async () => releaseOlder(page([run])));
     expect(view.container.textContent).toContain("Failed");
@@ -402,7 +409,7 @@ it("keeps a newer collapsed page when an older refresh finishes last", async () 
     await view.close();
   }
 });
-it("accepts a successful collapse refresh when the overlapping poll fails", async () => {
+it("accepts a successful collapse refresh when the overlapping reread fails", async () => {
   vi.useFakeTimers();
   let finish!: (value: ReturnType<typeof page>) => void;
   api.history
@@ -421,7 +428,7 @@ it("accepts a successful collapse refresh when the overlapping poll fails", asyn
     await act(async () => button("Run history").click());
     await act(async () => button("Load older runs").click());
     await act(async () => button("Run history").click());
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(runEnded);
     expect(view.container.textContent).toContain("Could not load run history");
     await act(async () => finish(page([{ ...run, status: "failed" }])));
     expect(view.container.textContent).toContain("Failed");

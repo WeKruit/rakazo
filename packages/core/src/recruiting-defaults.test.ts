@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   creditEstimateNote,
+  RECRUITER_LANGUAGE,
+  RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
   recruitingAgentScope,
@@ -8,6 +10,7 @@ import {
   screenNote,
   unfilledPlaceholder,
 } from "./recruiting-defaults.js";
+import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
   // Same budget Workloop uses: a longer prompt dilutes every rule in it. Shorten before adding.
@@ -22,6 +25,17 @@ describe("maintained recruiting defaults", () => {
   // Agent Skills' description limit, which Pi's loader enforces (pi-agent-core harness/skills.js).
   it.each(RECRUITING_DEFAULT_SKILLS)("$name description fits the skill listing", (skill) => {
     expect(skill.description.length).toBeLessThanOrEqual(1024);
+  });
+
+  // P8/P13: the model never reads a supplier's brand, so it never repeats one (plan step 14e).
+  it("names no supplier in any instruction or skill the agents read", () => {
+    const texts = [
+      RECRUITER_LANGUAGE,
+      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+      ...RECRUITING_DEFAULT_BOTS.flatMap((bot) => [bot.instructions, bot.description ?? ""]),
+      ...RECRUITING_DEFAULT_SKILLS.flatMap((skill) => [skill.description, skill.body]),
+    ];
+    expect(texts.filter(namesSupplier)).toEqual([]);
   });
 });
 
@@ -77,8 +91,6 @@ describe("recruitingAgentScope", () => {
     const skills = new Set([
       ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.name),
       "Tidy memory",
-      "Work with data using code",
-      "Write or improve a skill",
     ]);
     for (const bot of RECRUITING_DEFAULT_BOTS) {
       const scope = recruitingAgentScope(key(bot.key), "role-group");
@@ -89,6 +101,30 @@ describe("recruitingAgentScope", () => {
       "recruiting_research",
     );
     expect(recruitingAgentScope(key("reviewer"), "role-group")?.tools).toContain("ask_user");
-    expect(recruitingAgentScope({ name: "Helper", spawnKey: null }, null)).toBeUndefined();
+    expect(
+      recruitingAgentScope({ name: "Helper", spawnKey: null }, null, { deploymentOwner: true }),
+    ).toBeUndefined();
+  });
+
+  // Appendix 20 §0.3: a bot a recruiter made on mobile had every builtin tool (delete_bot, shell).
+  it("gives any other bot outside the deployment owner's account only the recruiting base", () => {
+    const helper = recruitingAgentScope({ name: "Helper", spawnKey: null }, null);
+    expect(helper?.tools).toContain("ask_user");
+    for (const developer of [
+      "shell",
+      "write_file",
+      "allow_computer_site",
+      "delete_bot",
+      "add_mcp_server",
+    ])
+      expect(helper?.tools).not.toContain(developer);
+    expect(helper?.skills).not.toContain("Work with data using code");
+    expect(helper?.skills).not.toContain("Write or improve a skill");
+  });
+
+  it("offers no recruiting agent a shell, file writing or computer site access", () => {
+    for (const bot of RECRUITING_DEFAULT_BOTS)
+      for (const developer of ["shell", "write_file", "allow_computer_site"])
+        expect(recruitingAgentScope(key(bot.key), "role-group")?.tools).not.toContain(developer);
   });
 });

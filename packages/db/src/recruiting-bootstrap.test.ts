@@ -474,7 +474,7 @@ describe("ensureRecruitingWorkspace", () => {
     } as never);
     await expect(
       recruiting.ensureRecruitingWorkspace(f.prisma, actor, { sandboxKind: "fake" }),
-    ).rejects.toThrow("FullEnrich connection is customized");
+    ).rejects.toThrow("Contact lookup connection is customized");
     expect(f.tx.mcpServer.create.mock.calls.some(([{ data }]) => data.slug === "fullenrich")).toBe(
       false,
     );

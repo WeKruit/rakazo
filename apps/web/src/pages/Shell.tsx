@@ -673,8 +673,6 @@ export function ShellPage() {
       model.clearTarget ||
       model.deleteRoutineTarget ||
       model.pluginsOpen ||
-      model.mcpOpen ||
-      model.messagingSettingsOpen ||
       model.settingsOpen ||
       (model.contextChat && model.botMenu) ||
       model.commandPaletteOpen ||

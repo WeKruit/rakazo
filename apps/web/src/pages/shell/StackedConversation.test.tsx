@@ -3,12 +3,17 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ get: vi.fn(), send: vi.fn(), answer: vi.fn(), messages: vi.fn() }));
-vi.mock("../../lib/rpc", () => ({
-  rpc: { threads: { get: api.get, send: api.send, answer: api.answer, messages: api.messages } },
+const api = vi.hoisted(() => ({
+  get: vi.fn(),
+  head: vi.fn(),
+  subscribe: vi.fn(),
+  send: vi.fn(),
+  answer: vi.fn(),
+  messages: vi.fn(),
 }));
+vi.mock("../../lib/rpc", () => ({ rpc: { threads: api } }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children?: ReactNode }) => children,
   useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
@@ -32,6 +37,51 @@ vi.mock("../ShellMessage", () => ({
 }));
 
 import { StackedConversation } from "./StackedConversation";
+
+/** The conversation's live updates: each test pushes the events the server would send. */
+let live: { push: (event: object) => void; end: () => void };
+function openLiveStream() {
+  const queue: object[] = [];
+  let wake: (() => void) | undefined;
+  let ended = false;
+  live = {
+    push: (event) => {
+      queue.push(event);
+      wake?.();
+    },
+    end: () => {
+      ended = true;
+      wake?.();
+    },
+  };
+  return (async function* () {
+    while (true) {
+      while (queue.length) yield queue.shift();
+      if (ended) return;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+    }
+  })();
+}
+let seq = 1;
+function event(type: string, payload: object = {}, runId = "run") {
+  seq += 1;
+  return { id: `e${seq}`, spaceId: "s", threadId: "t", botId: "b", runId, seq, type, payload };
+}
+function messageEvent(type: string, messageId: string, blocks: object[]) {
+  return event(type, { messageId, role: "bot", blocks });
+}
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+}
+beforeEach(() => {
+  seq = 1;
+  api.subscribe.mockImplementation(async () => openLiveStream());
+  api.head.mockResolvedValue({ threadId: "t", cursor: 1 });
+});
 
 const snapshot = {
   threadId: "t",
@@ -95,13 +145,10 @@ it("stacks the waiting conversation, answers its card there and goes back", asyn
   expect(onBack).toHaveBeenCalled();
 });
 
-it("shows the answer being worked on and clears a failed refresh on the next good one", async () => {
+it("shows the answer being worked on and clears a failed load on the next good one", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
-  api.get
-    .mockResolvedValueOnce(snapshot)
-    .mockResolvedValueOnce(snapshot)
-    .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  api.get.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(snapshot);
   api.answer.mockResolvedValue({ ok: true });
   host = document.createElement("div");
   document.body.append(host);
@@ -117,20 +164,17 @@ it("shows the answer being worked on and clears a failed refresh on the next goo
       />,
     ),
   );
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not reach the server");
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(host.textContent).not.toContain("Thinking");
-  // The answer shows as taken at once, before the run's next refresh.
+  // The answer shows as taken at once, before its run's events arrive.
   await act(async () => host!.querySelector<HTMLButtonElement>('[data-message="card"]')!.click());
   expect(host.textContent).toContain("Thinking");
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not reach the server");
-  api.get.mockResolvedValue({
-    ...snapshot,
-    run: { id: "run", status: "running" },
-    activeRuns: [{ id: "run", status: "running" }],
-  });
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  live.push(event("run.started"));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
   expect(host.textContent).toContain("Thinking");
+  expect(api.get).toHaveBeenCalledTimes(2);
   vi.useRealTimers();
 });
 
@@ -230,33 +274,28 @@ async function typeDraft(value: string) {
 }
 
 it("returns a focused approval to live updates after an answer", async () => {
-  vi.useFakeTimers();
   Element.prototype.scrollIntoView = vi.fn();
   api.get.mockResolvedValue(snapshot);
   api.messages.mockResolvedValue({ messages: snapshot.messages });
   api.answer.mockResolvedValue({ ok: true });
   await mountFocused("card");
-  const answered = { ...snapshot.messages[2], blocks: [{ kind: "ask", status: "answered" }] };
-  api.get.mockResolvedValue({
-    ...snapshot,
-    messages: [answered, { id: "live-progress", blocks: [{ kind: "text" }] }],
-    run: { id: "run", status: "running" },
-    activeRuns: [{ id: "run", status: "running" }],
-  });
+  await flush();
   await act(async () => host!.querySelector<HTMLButtonElement>('[data-message="card"]')!.click());
+  live.push(messageEvent("thread.message.updated", "card", [{ kind: "ask", status: "answered" }]));
+  live.push(event("run.started"));
+  live.push(messageEvent("thread.message.created", "live-progress", [{ kind: "text" }]));
+  await flush();
   expect(host!.querySelector('[data-message="card"]')!.getAttribute("data-can-answer")).toBe(
     "false",
   );
   expect(host!.querySelector('[data-message="live-progress"]')).not.toBeNull();
   expect(host!.textContent).toContain("Thinking");
-  api.get.mockResolvedValue({
-    ...snapshot,
-    run: null,
-    activeRuns: [],
-    messages: [answered, { id: "final-result", blocks: [{ kind: "text" }] }],
-  });
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  live.push(messageEvent("thread.message.created", "final-result", [{ kind: "text" }]));
+  live.push(event("run.completed"));
+  await flush();
   expect(host!.querySelector('[data-message="final-result"]')).not.toBeNull();
+  // Every change came from the live updates; the conversation was read once.
+  expect(api.get).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a newer draft when the previous send receipt arrives", async () => {
@@ -274,16 +313,24 @@ it("keeps a newer draft when the previous send receipt arrives", async () => {
       .querySelector("form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
+  // The sent message shows at once, before the server confirms it.
+  expect(host!.querySelector('[data-message-id^="pending:"]')).not.toBeNull();
   await typeDraft("New draft while waiting");
   await act(async () => accepted());
-  expect(api.send).toHaveBeenCalledWith({ groupId: "role", text: "First message" });
+  expect(api.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      groupId: "role",
+      text: "First message",
+      clientNonce: expect.any(String),
+    }),
+  );
   expect(host!.querySelector("textarea")!.value).toBe("New draft while waiting");
 });
 
-it("preserves history reading on refresh and follows again after Jump to latest", async () => {
-  vi.useFakeTimers();
+it("preserves history reading on a live reply and follows again after Jump to latest", async () => {
   api.get.mockResolvedValue(snapshot);
   await mountFocused();
+  await flush();
   const box = host!.querySelector<HTMLDivElement>(".rk-scroll")!;
   let height = 1_000;
   Object.defineProperties(box, {
@@ -293,11 +340,8 @@ it("preserves history reading on refresh and follows again after Jump to latest"
   box.scrollTop = 200;
   await act(async () => box.dispatchEvent(new Event("scroll", { bubbles: true })));
   height = 1_200;
-  api.get.mockResolvedValue({
-    ...snapshot,
-    messages: [...snapshot.messages, { id: "new-reply", blocks: [{ kind: "text" }] }],
-  });
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  live.push(messageEvent("thread.message.created", "new-reply", [{ kind: "text" }]));
+  await flush();
   expect(box.scrollTop).toBe(200);
   const jump = host!.querySelector<HTMLButtonElement>('button[aria-label="Jump to latest"]')!;
   expect(jump).not.toBeNull();
@@ -305,29 +349,19 @@ it("preserves history reading on refresh and follows again after Jump to latest"
   await act(async () => jump.click());
   expect(box.scrollTop).toBe(height);
   height = 1_400;
-  api.get.mockResolvedValue({
-    ...snapshot,
-    messages: [...snapshot.messages, { id: "next-reply", blocks: [{ kind: "text" }] }],
-  });
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  live.push(messageEvent("thread.message.created", "next-reply", [{ kind: "text" }]));
+  await flush();
   expect(box.scrollTop).toBe(height);
 });
 
-it("refreshes an anchored card without moving away from its history", async () => {
-  vi.useFakeTimers();
+it("updates an anchored card without moving away from its history", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   api.get.mockResolvedValue(snapshot);
   api.messages.mockResolvedValue({ messages: snapshot.messages });
   await mountFocused("card");
-  api.get.mockResolvedValue({
-    ...snapshot,
-    messages: snapshot.messages.map((message) =>
-      message.id === "card"
-        ? { ...message, blocks: [{ kind: "ask", status: "answered" }] }
-        : message,
-    ),
-  });
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  await flush();
+  live.push(messageEvent("thread.message.updated", "card", [{ kind: "ask", status: "answered" }]));
+  await flush();
   expect(host!.querySelector('[data-message="card"]')!.getAttribute("data-status")).toBe(
     "answered",
   );
@@ -349,41 +383,19 @@ it("clears an unchanged draft only after a successful send", async () => {
   expect(host!.querySelector("textarea")!.value).toBe("");
 });
 
-it("does not let an older poll restore an answered card or hide its live reply", async () => {
+it("resumes from its cursor after a dropped connection, without reading the conversation again", async () => {
   vi.useFakeTimers();
-  Element.prototype.scrollIntoView = vi.fn();
-  api.messages.mockResolvedValue({ messages: snapshot.messages });
-  api.answer.mockResolvedValue({ ok: true });
-  let releaseOldPoll!: (value: unknown) => void;
-  api.get.mockResolvedValueOnce(snapshot).mockReturnValueOnce(
-    new Promise((resolve) => {
-      releaseOldPoll = resolve;
-    }),
-  );
-  await mountFocused("card");
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
-  const accepted = {
-    ...snapshot,
-    cursor: snapshot.cursor + 1,
-    run: { id: "run", status: "running" },
-    activeRuns: [{ id: "run", status: "running" }],
-    messages: [
-      { ...snapshot.messages[2], blocks: [{ kind: "ask", status: "answered" }] },
-      { id: "new-reply", blocks: [{ kind: "text" }] },
-    ],
-  };
-  api.get.mockResolvedValueOnce(accepted).mockReturnValue(new Promise(() => {}));
-  await act(async () => host!.querySelector<HTMLButtonElement>('[data-message="card"]')!.click());
-  expect(host!.querySelector('[data-message="new-reply"]')).not.toBeNull();
-  // A later poll may already be in flight; it must not suppress this accepted answer snapshot.
-  await act(async () => vi.advanceTimersByTimeAsync(3_000));
-  await act(async () => releaseOldPoll(snapshot));
-  expect(host!.querySelector('[data-message="new-reply"]')).not.toBeNull();
-  expect(host!.querySelector('[data-message="card"]')!.getAttribute("data-status")).toBe(
-    "answered",
-  );
-  expect(host!.querySelector('[data-message="card"]')!.getAttribute("data-can-answer")).toBe(
-    "false",
-  );
-  expect(host!.textContent).toContain("Thinking");
+  api.get.mockResolvedValue(snapshot);
+  await mountFocused();
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  live.push(messageEvent("thread.message.created", "before-drop", [{ kind: "text" }]));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  live.end();
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(api.subscribe.mock.calls.map(([input]) => input.cursor)).toEqual([1, 2]);
+  live.push(messageEvent("thread.message.created", "after-drop", [{ kind: "text" }]));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(host!.querySelector('[data-message="before-drop"]')).not.toBeNull();
+  expect(host!.querySelector('[data-message="after-drop"]')).not.toBeNull();
+  expect(api.get).toHaveBeenCalledTimes(1);
 });

@@ -438,11 +438,7 @@ export class PiAgentRuntime implements AgentRuntime {
                   preparedOptions,
                   (event) => queue.push(event),
                   this.modelCallObserver,
-                  {
-                    operationKind: request.usageOperationKind ?? "answer",
-                    routed: target.config.routed,
-                    routeReason: target.config.routeReason,
-                  },
+                  { operationKind: request.usageOperationKind ?? "answer" },
                   {
                     ...usageHooks,
                     prepareContext: (ctx, m) => contextPolicy.prepareContext(ctx, m),

@@ -37,6 +37,7 @@ const turn: LiveThreadEvent[] = [
     messageId: "user-1",
     role: "user",
     blocks: [{ kind: "text", text: "Find leads" }],
+    clientNonce: "nonce",
   }),
   event(12, "run.started", { trigger: "user" }),
   event(13, "agent.tool.called", { name: "recruiting_search" }),
@@ -56,6 +57,26 @@ const visible = (thread: LiveThread) =>
   thread.messages.map((message) => [message.id, message.role, message.blocks]);
 
 describe("shared thread reducer", () => {
+  it("shows the cards a run's end closed with the state the server sent", () => {
+    const open = { kind: "ask", text: "Remote?", status: "pending" };
+    const start = {
+      ...base,
+      messages: [
+        { id: "card", role: "bot", runId: "run", blocks: [open] },
+        { id: "other", role: "bot", runId: "other", blocks: [open] },
+      ],
+    } as unknown as LiveThread;
+    const ended = reduceThreadEvent(
+      start,
+      event(11, "run.completed", {
+        closedCards: [{ messageId: "card", blocks: [{ ...open, status: "expired" }] }],
+      }),
+    );
+    expect(
+      ended.messages.map((message) => (message.blocks[0] as { status?: string }).status),
+    ).toEqual(["expired", "pending"]);
+  });
+
   it.each([undefined, "group"])(
     "projects background promotion without resetting time, steps or sibling turns (%s)",
     (groupId) => {
@@ -154,20 +175,28 @@ describe("shared thread reducer", () => {
     ]);
   });
 
-  it("settles the echo with the same text even when sends confirm out of order", () => {
+  it("settles the echo by its send's nonce, never by matching text", () => {
+    // Two sends with the same words, confirmed out of order.
     const two = addPendingUserMessage(
-      addPendingUserMessage(base, { clientNonce: "a", text: "one", createdAt: "t" }),
-      { clientNonce: "b", text: "two", createdAt: "t" },
+      addPendingUserMessage(base, { clientNonce: "a", text: "yes", createdAt: "t" }),
+      { clientNonce: "b", text: "yes", createdAt: "t" },
     );
-    const settled = reduceThreadEvent(
-      two,
+    const created = (messageId: string, clientNonce?: string) =>
       event(11, "thread.message.created", {
-        messageId: "durable-two",
+        messageId,
         role: "user",
-        blocks: [{ kind: "text", text: "two" }],
-      }),
-    );
-    expect(settled.messages.map((message) => message.id)).toEqual(["pending:a", "durable-two"]);
+        blocks: [{ kind: "text", text: "yes" }],
+        ...(clientNonce ? { clientNonce } : {}),
+      });
+    const settled = reduceThreadEvent(two, created("durable-b", "b"));
+    expect(settled.messages.map((message) => message.id)).toEqual(["pending:a", "durable-b"]);
+    // A message the other window or the server sent leaves this window's echoes alone.
+    const other = reduceThreadEvent(two, created("durable-other"));
+    expect(other.messages.map((message) => message.id)).toEqual([
+      "pending:a",
+      "pending:b",
+      "durable-other",
+    ]);
   });
 
   it("keeps a harness auto-continue turn internal so it is never shown live", () => {

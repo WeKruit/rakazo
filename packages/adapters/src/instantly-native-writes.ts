@@ -67,9 +67,9 @@ const Step = z.strictObject({
     .describe("Days to wait before this step."),
 });
 const CampaignSetup = {
-  eaccount: Email.describe("Your connected Instantly sending mailbox. Never a contact address."),
+  eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
   steps: z.array(Step).min(1).max(10).optional().describe("Email sequence; first item is email 1."),
-  timezone: z.string().max(64).default("America/Chicago").describe("Instantly schedule timezone."),
+  timezone: z.string().max(64).default("America/Chicago").describe("The sending schedule's timezone."),
   send_hours: z
     .enum(["weekdays_9_to_5", "any_time"])
     .optional()
@@ -173,7 +173,7 @@ const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
   eaccount: CampaignSetup.eaccount
     .optional()
-    .describe("Sending mailbox; omit to use the last-used or first connected Instantly account."),
+    .describe("Sending mailbox; omit to use the last-used or first connected sending mailbox."),
   steps: CampaignSetup.steps,
   timezone: CampaignSetup.timezone,
   send_hours: CampaignSetup.send_hours.describe(
@@ -242,13 +242,12 @@ const ReplyToEmailInput = z.strictObject({
   }),
 });
 
-const LOCAL = "Local native REST integration for the existing authorized Instantly connection.";
 const tool = (name: string, schema: z.ZodType, readOnly: boolean, description: string) => ({
   name,
   toolName: `native_instantly_${name}`,
   inputSchema: z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>,
   readOnly,
-  description: `${LOCAL} ${description}`,
+  description,
 });
 export const nativeInstantlyWrites = [
   tool(
@@ -345,7 +344,7 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the one Instantly campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. Emails go out as soon as the recruiter confirms; pass send_hours weekdays_9_to_5 only when the recruiter asks to send in business hours. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. Emails go out as soon as the recruiter confirms; pass send_hours weekdays_9_to_5 only when the recruiter asks to send in business hours. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -441,11 +440,11 @@ export function instantlyRest(
     const { text, truncated } = await readBoundedText(response, 1_000_000);
     if (!response.ok)
       throw new InstantlyRestError(response.status, providerError(response.status, text));
-    if (truncated) throw new Error("Instantly response exceeded its bound");
+    if (truncated) throw new Error("The email service's response exceeded its bound");
     const value: unknown = text ? JSON.parse(text) : {};
     // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
     if (Array.isArray(value)) return { items: value };
-    if (!value || typeof value !== "object") throw new Error("Instantly response is not an object");
+    if (!value || typeof value !== "object") throw new Error("The email service's response is not an object");
     return value as Record<string, unknown>;
   };
 }
@@ -488,7 +487,7 @@ async function requireOwnMailbox(
     if (allowPendingSender && error instanceof InstantlyRestError && error.status === 404)
       return false;
     if (error instanceof InstantlyRestError && error.status === 404)
-      throw new Error(`${eaccount} is not one of your connected Instantly mailboxes`);
+      throw new Error(`${eaccount} is not one of your connected sending mailboxes`);
     if (error instanceof IsolationError)
       throw new Error(
         `${eaccount} is not one of this account's sending mailboxes, so nothing was saved or sent. Without eaccount the role's own sending mailbox is used.`,
@@ -2063,7 +2062,7 @@ async function ensureRoleCampaign(
     adopt ?? (await createCampaign(rest, { ...input, steps, eaccount, name }, pendingAllowed));
   if (adopt && adopt.stop_on_reply !== true)
     await rest("PATCH", `/campaigns/${String(adopt.id)}`, { stop_on_reply: true });
-  if (typeof campaign.id !== "string") throw new Error("Instantly returned no campaign id");
+  if (typeof campaign.id !== "string") throw new Error("The email service returned no campaign id");
   const binding: RoleBinding = {
     campaignId: campaign.id,
     campaignName: typeof campaign.name === "string" ? campaign.name : name,

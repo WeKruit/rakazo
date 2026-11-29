@@ -684,9 +684,9 @@ it("tells an account with a product mailbox that it never sends from the recruit
   expect(read).toMatchObject({ sendsFrom: "outreach_mailbox" });
 });
 
-it("tells a self-signup account without a mailbox to send from its own email", async () => {
+it("tells an account without a mailbox to send from its own email", async () => {
   const f = fixture(2, false);
-  vi.mocked(f.prisma.user.findUnique).mockResolvedValue({ usageCreditLimit: 10_000 } as never);
+  vi.mocked(f.prisma.user.findUnique).mockResolvedValue({} as never);
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });
@@ -695,15 +695,12 @@ it("tells a self-signup account without a mailbox to send from its own email", a
   expect(JSON.stringify(read)).not.toContain("Integrations");
 });
 
-it("does not send a credit account with a hand-assigned mailbox to its own Gmail", async () => {
+it("does not send an account with a hand-assigned mailbox to its own Gmail", async () => {
   // gate 63c860bb, send-through-blip: a new account's first line said Gmail was needed while its
   // assigned mailbox, adopted later that turn, sent the campaign.
   const prisma = (assigned: number) => ({
     user: {
-      findUnique: vi.fn(async () => ({
-        usageCreditLimit: 10_000,
-        _count: { sendingMailboxAssignments: assigned },
-      })),
+      findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: assigned } })),
     },
     externalEffect: { findMany: vi.fn(async () => []) },
   });
@@ -713,15 +710,11 @@ it("does not send a credit account with a hand-assigned mailbox to its own Gmail
 });
 
 it("sends from the recruiter's own Gmail whenever no outreach mailbox is set up", async () => {
-  // Staging one-off-email 11-29: an account without a credit limit and without a mailbox was
-  // told it had none, while its connected Gmail could send. The maintainer's rule: send with
-  // whichever is connected.
+  // Staging one-off-email 11-29: an account without a mailbox was told it had none, while its
+  // connected Gmail could send. The maintainer's rule: send with whichever is connected.
   const prisma = {
     user: {
-      findUnique: vi.fn(async () => ({
-        usageCreditLimit: null,
-        _count: { sendingMailboxAssignments: 0 },
-      })),
+      findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })),
     },
     externalEffect: { findMany: vi.fn(async () => []) },
   };
