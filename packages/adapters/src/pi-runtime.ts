@@ -2843,6 +2843,8 @@ export interface FallbackStreamState {
   nextIndex: number;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   isProviderFailure(message: AssistantMessage): boolean;
+  /** False when the caller (a Pi harness lane) retries the same model itself; backups still switch. */
+  retriesSameModel?: false;
   /** A thinking level that overrides the target's own for the current step only. */
   stepThinkingLevel?(): AgentRunRequest["model"]["firstStepThinkingLevel"];
   stream(
@@ -3230,6 +3232,7 @@ export function fallbackAwareModelStream(
               firstRetryableError ??= event;
               // A stream that opened and then went silent is retried once on a fresh connection.
               if (
+                state.retriesSameModel !== false &&
                 !retriedSilentStream &&
                 event.error.errorMessage?.includes(CODEX_STREAM_IDLE_TIMEOUT_MESSAGE)
               ) {
@@ -3246,7 +3249,7 @@ export function fallbackAwareModelStream(
                   ? MODEL_RATE_LIMIT_RETRY_DELAYS_MS[rateLimitRetries]
                   : MODEL_PROVIDER_RETRY_DELAYS_MS[retries];
               const delay =
-                scheduled === undefined
+                scheduled === undefined || state.retriesSameModel === false
                   ? undefined
                   : Math.max(scheduled, providerRetryAfterMs(event.error) ?? 0);
               if (delay !== undefined) {

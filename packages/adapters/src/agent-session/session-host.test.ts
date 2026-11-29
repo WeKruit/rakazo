@@ -792,4 +792,42 @@ describe("account models", () => {
     expect(JSON.stringify(replies.at(-1)?.message)).toContain("answered by the backup");
     expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
   });
+
+  it("leaves repeating the same model to the lane's own retry", async () => {
+    const primary = fauxProvider({ provider: "acct-only", models: [{ id: "p1" }] });
+    // The runtime caches the first catalog it reads, so this provider joins it.
+    const shared = (catalog.models as ReturnType<typeof createModels> | undefined) ?? createModels();
+    shared.setProvider(primary.provider);
+    catalog.models = shared;
+    primary.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" }),
+      fauxAssistantMessage("answered on the retry"),
+    ]);
+    const request = {
+      model: { provider: "acct-only", id: "p1", apiKey: "test-key" },
+      tools: [],
+    } as unknown as Pick<AgentRunRequest, "model" | "fallbackModels" | "tools">;
+    const account = createAccountModels(request);
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models: account!.models,
+            model: account!.model,
+            systemPrompt: "Test agent.",
+            tools: [],
+            retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 10 },
+          }),
+      }),
+    );
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(primary.state.callCount).toBe(2);
+    expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
+    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+  });
 });
