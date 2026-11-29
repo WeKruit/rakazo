@@ -1206,10 +1206,9 @@ describe("local native Instantly thread history", () => {
         },
         interviewer: { name: "Host", email: anchor.eaccount, timeZone: "Europe/London" },
         calendar: {
+          provider: "google_calendar",
           sourceId: "cal-1",
           sourceRevision: 1,
-          eventTypeId: 42,
-          availabilityEffectId: "slots",
           start: "2026-11-01T05:30:00Z",
           end: "2026-11-01T06:00:00Z",
           lengthInMinutes: 30,
@@ -2576,7 +2575,7 @@ describe("MCP connector session cache", () => {
   });
 
   it("keeps each agent's core work tools direct when the rest is deferred", async () => {
-    const core = ["get_availability", "get_event_types", "cancel_booking"];
+    const core = ["suggest_time", "get_event", "update_event"];
     const state = {
       failNext: false,
       initializations: 0,
@@ -2585,7 +2584,7 @@ describe("MCP connector session cache", () => {
           name: `tool_${index}`,
           inputSchema: { type: "object" },
         })),
-        ...[...core, "create_booking"].map((name) => ({ name, inputSchema: { type: "object" } })),
+        ...[...core, "create_event"].map((name) => ({ name, inputSchema: { type: "object" } })),
       ],
     };
     vi.stubGlobal("fetch", mcpFetch(state));
@@ -2616,14 +2615,11 @@ describe("MCP connector session cache", () => {
     const tools = await discover({ name: "Scheduling", spawnKey: "recruiting:u1:scheduling" });
     expect(tools.map((tool) => tool.name)).toEqual(core.map((name) => `mcp__demo__${name}`));
     // A booking goes through recruiting_scheduling, so the calendar's own create is not direct.
-    expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_booking");
+    expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_event");
     // Kruit itself answers candidates and books from the conversation, so it lists those too.
     expect(
       (await discover({ name: "Main", spawnKey: "recruiting:u1:main" })).map((t) => t.name),
-    ).toEqual([
-      "mcp__demo__get_availability",
-      "mcp__demo__cancel_booking",
-    ]);
+    ).toEqual(["mcp__demo__suggest_time", "mcp__demo__update_event"]);
     // Another agent with the same connection finds them all with the tool search.
     expect(await discover({ name: "Researcher", spawnKey: null })).toEqual([]);
   });
@@ -2633,11 +2629,11 @@ describe("MCP connector session cache", () => {
   // conversation answered too, so the candidate got two replies.
   it("lists one route: no calendar create, and only reads in the account-wide chat", async () => {
     const names = [
-      "create_booking",
-      "get_availability",
+      "create_event",
+      "list_events",
       "reply_to_email",
       "get_email",
-      "cancel_booking",
+      "delete_event",
       "agent_run",
     ];
     vi.stubGlobal(
@@ -2648,7 +2644,7 @@ describe("MCP connector session cache", () => {
           initializations: 0,
           tools: names.map((name) => ({ name, inputSchema: { type: "object" } })),
         },
-        "https://mcp.cal.com/mcp?toolsets=bookings",
+        "https://calendarmcp.googleapis.com/mcp/v1",
       ),
     );
     const connector = new McpConnector(
@@ -2657,7 +2653,7 @@ describe("MCP connector session cache", () => {
           findMany: vi.fn().mockResolvedValue([
             {
               ...ASSIGNMENT,
-              server: { ...SERVER, endpoint: "https://mcp.cal.com/mcp?toolsets=bookings" },
+              server: { ...SERVER, endpoint: "https://calendarmcp.googleapis.com/mcp/v1" },
               bot: { name: "Outreach", spawnKey: "recruiting:u1:outreach" },
             },
           ]),
@@ -2679,25 +2675,25 @@ describe("MCP connector session cache", () => {
       const listed = async (accountWide: boolean) =>
         (await connector.discoverTools(context(accountWide))).map((tool) => tool.name);
       expect(await listed(false)).toEqual([
-        "mcp__demo__get_availability",
+        "mcp__demo__list_events",
         "mcp__demo__reply_to_email",
         "mcp__demo__get_email",
-        "mcp__demo__cancel_booking",
+        "mcp__demo__delete_event",
         "mcp__demo__agent_run",
       ]);
       // The main chat does no operations (user's rule 11-27): no mail, booking change or search.
-      expect(await listed(true)).toEqual(["mcp__demo__get_availability", "mcp__demo__get_email"]);
+      expect(await listed(true)).toEqual(["mcp__demo__list_events", "mcp__demo__get_email"]);
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
         {
-          tool: "create_booking",
-          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_booking" },
+          tool: "create_event",
+          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_event" },
           args: {},
           executionId: "plan",
         } as never,
         context(false),
       );
-      expect(resolved?.tool.route?.toolName).toBe("create_booking");
+      expect(resolved?.tool.route?.toolName).toBe("create_event");
     } finally {
       await connector.close();
     }

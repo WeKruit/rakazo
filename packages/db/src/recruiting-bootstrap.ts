@@ -1291,13 +1291,6 @@ const ADDED_TOOLS: ReadonlyArray<{
   requires?: string;
   add: readonly string[];
 }> = [
-  // Scheduling can book on a connected Cal.com calendar, so it can also move or cancel bookings.
-  {
-    roles: ["scheduling"],
-    endpoint: "https://mcp.cal.com/mcp",
-    requires: "create_booking",
-    add: ["reschedule_booking", "cancel_booking"],
-  },
   // A scale-out wave is one people-search agent run.
   {
     roles: ["main", "sourcer"],

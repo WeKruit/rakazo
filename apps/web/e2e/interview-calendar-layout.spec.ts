@@ -59,7 +59,7 @@ for (const width of [1440, 390]) {
       ),
     ).toBe(0);
     expect(
-      fixture.calls.some((call) => /create_event|create_booking|threads\/send/.test(call.method)),
+      fixture.calls.some((call) => /create_event|threads\/send/.test(call.method)),
     ).toBe(false);
     expect(fixture.unknown).toEqual([]);
   });

@@ -318,7 +318,6 @@ export function SchedulingPlanForm({
         provider: slot.provider,
         sourceId: slot.sourceId,
         sourceRevision: slot.sourceRevision,
-        eventTypeId: slot.eventTypeId,
         availabilityEffectId: slot.availabilityEffectId,
         start: slot.start,
         end: slot.end,

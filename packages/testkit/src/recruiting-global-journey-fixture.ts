@@ -8,7 +8,11 @@ import type {
 } from "@rakazo/adapter-kit";
 import { EncryptedSecretStore, LocalArtifactStore, ScriptedAgentRuntime } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
-import { bindRecruitingSchedulingOperation, createRecruitingSchedulingPlan } from "@rakazo/db";
+import {
+  bindRecruitingSchedulingOperation,
+  createRecruitingSchedulingPlan,
+  googleEventArguments,
+} from "@rakazo/db";
 
 /** Deterministic provider data only. The browser still uses real auth, RPC, persistence and tools. */
 export class RecruitingGlobalJourneyFixture implements AgentRuntime {
@@ -262,8 +266,8 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       ],
       [
         "journey-calendar",
-        "https://mcp.cal.com/mcp",
-        ["get_bookings", "get_booking", "get_availability", "create_booking"],
+        "https://calendarmcp.googleapis.com/mcp/v1",
+        ["list_events", "get_event", "suggest_time", "create_event"],
       ],
     ] as const) {
       let server = await this.prisma.mcpServer.findFirst({ where: { ...scope, slug } });
@@ -448,46 +452,6 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       where: { id: run.id },
       data: { initialRecruitingRoleRevisionId: role.currentRevisionId },
     });
-    const booking = {
-      status: "success",
-      data: {
-        uid: campaign.bookingUid,
-        status: "accepted",
-        title: `${person} interview`,
-        start: campaign.start,
-        end: campaign.end,
-        attendees: [{ name: person, email }],
-        eventTypeId: 1,
-      },
-    };
-    const bookingEffect = await this.prisma.externalEffect.create({
-      data: {
-        spaceId: run.spaceId,
-        runId: run.id,
-        kind: "connector",
-        idempotencyKey: `journey-booking:${roleId}`,
-        status: "intended",
-        request: [
-          "__rakazoCatalogTool",
-          "direct",
-          {
-            route: {
-              connectorId: "mcp",
-              resourceId: servers["journey-calendar"],
-              resourceRevision: 1,
-              toolName: "create_booking",
-            },
-            args: {
-              eventTypeId: 1,
-              lengthInMinutes: 30,
-              start: campaign.start,
-              attendee: { name: person, email, timeZone: "America/Chicago" },
-            },
-          },
-        ],
-        result: { structuredContent: booking },
-      },
-    });
     const nativeRequest = (sourceId: string, toolName: string, args: object) => [
       "__rakazoCatalogTool",
       "direct",
@@ -508,19 +472,20 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       data: {
         spaceId: run.spaceId,
         runId: run.id,
-        kind: "get_availability",
+        kind: "suggest_time",
         idempotencyKey: `journey-availability:${roleId}`,
         status: "completed",
-        request: nativeRequest(servers["journey-calendar"]!, "get_availability", {
-          eventTypeId: 1,
-          format: "range",
-          start: campaign.start,
-          end: campaign.end,
+        request: nativeRequest(servers["journey-calendar"]!, "suggest_time", {
+          attendeeEmails: ["recruiter@example.test"],
+          startTime: campaign.start,
+          endTime: campaign.end,
+          durationMinutes: 30,
         }),
         result: {
           structuredContent: {
-            status: "success",
-            data: { [campaign.start.slice(0, 10)]: [{ start: campaign.start, end: campaign.end }] },
+            timeSlots: [
+              { start: { dateTime: campaign.start }, end: { dateTime: campaign.end } },
+            ],
           },
         },
       },
@@ -555,9 +520,9 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
           timeZone: "America/Chicago",
         },
         calendar: {
+          provider: "google_calendar",
           sourceId: servers["journey-calendar"]!,
           sourceRevision: 1,
-          eventTypeId: 1,
           availabilityEffectId: available.id,
           start: campaign.start,
           end: campaign.end,
@@ -565,6 +530,22 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         },
       },
     );
+    const booking = this.event(campaign);
+    const bookingEffect = await this.prisma.externalEffect.create({
+      data: {
+        spaceId: run.spaceId,
+        runId: run.id,
+        kind: "connector",
+        idempotencyKey: `journey-booking:${roleId}`,
+        status: "intended",
+        request: nativeRequest(
+          servers["journey-calendar"]!,
+          "create_event",
+          googleEventArguments(plan),
+        ),
+        result: { structuredContent: booking },
+      },
+    });
     await bindRecruitingSchedulingOperation(
       this.prisma,
       { ...scope, email: "fixture@example.test", isDeploymentOwner: false },
@@ -653,7 +634,12 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         );
       }
       if (
-        ["mcp.cal.com", "mcp.instantly.ai", "mcp.exa.ai", "mcp.fullenrich.com"].includes(
+        [
+          "calendarmcp.googleapis.com",
+          "mcp.instantly.ai",
+          "mcp.exa.ai",
+          "mcp.fullenrich.com",
+        ].includes(
           url.hostname,
         )
       ) {
@@ -670,8 +656,8 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
             },
           });
         const tools =
-          url.hostname === "mcp.cal.com"
-            ? ["get_bookings", "get_booking", "get_availability", "create_booking"]
+          url.hostname === "calendarmcp.googleapis.com"
+            ? ["list_events", "get_event", "suggest_time", "create_event"]
             : url.hostname === "mcp.instantly.ai"
               ? ["get_email", "list_emails"]
               : [];
@@ -695,7 +681,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
                       : {},
                   additionalProperties: true,
                 },
-                annotations: { readOnlyHint: name !== "create_booking" },
+                annotations: { readOnlyHint: name !== "create_event" },
               })),
             },
           });
@@ -724,16 +710,9 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
           });
         }
         this.records.push({ kind: "calendar", operation: body.params?.name ?? "unknown" });
-        const data = [...this.campaigns.values()].map((campaign) => ({
-          uid: campaign.bookingUid,
-          status: "accepted",
-          title: `${campaign.person} interview`,
-          start: campaign.start,
-          end: campaign.end,
-          attendees: [{ name: campaign.person, email: campaign.email }],
-          eventTypeId: 1,
-        }));
-        const result = { status: "success", data };
+        const result = {
+          events: [...this.campaigns.values()].map((campaign) => this.event(campaign)),
+        };
         return Response.json({
           jsonrpc: "2.0",
           id: body.id,
@@ -745,6 +724,26 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       }
       return fallback(input, init);
     };
+  /** The interview's Google Calendar event, inviting the candidate and the recruiter. */
+  private event(campaign: {
+    email: string;
+    person: string;
+    bookingUid: string;
+    start: string;
+    end: string;
+  }) {
+    return {
+      id: campaign.bookingUid,
+      status: "confirmed",
+      summary: `${campaign.person} interview`,
+      start: { dateTime: campaign.start, timeZone: "America/Chicago" },
+      end: { dateTime: campaign.end, timeZone: "America/Chicago" },
+      attendees: [
+        { email: campaign.email, displayName: campaign.person },
+        { email: "recruiter@example.test" },
+      ],
+    };
+  }
   private email(campaign: { id: string; email: string; person: string; leadId: string }) {
     return {
       id: campaign.leadId,

@@ -126,7 +126,7 @@ test("multiple recorded times customize a draft and keep every external action u
           slots: ["05", "06"].map((hour) => ({
             sourceId: "fixture-calendar",
             sourceRevision: 1,
-            eventTypeId: 42,
+            provider: "google_calendar",
             availabilityEffectId: "fixture-availability",
             start: `2026-11-01T${hour}:30:00Z`,
             end: `2026-11-01T${Number(hour) + 1 < 10 ? "0" : ""}${Number(hour) + 1}:00:00Z`,
@@ -168,7 +168,7 @@ test("multiple recorded times customize a draft and keep every external action u
   await expect(page.locator('textarea[name="chat-message"]')).toHaveValue(/panel@example.test/);
   expect(
     fixture.calls.some((call) =>
-      /saveSchedulingPlan|threads\/send|create_booking/.test(call.method),
+      /saveSchedulingPlan|threads\/send|create_event/.test(call.method),
     ),
   ).toBe(false);
   expect(fixture.unknown).toEqual([]);
