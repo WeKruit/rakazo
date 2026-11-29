@@ -4,7 +4,7 @@ import {
   BLOCKED_TOOL_REFUSAL,
   blockedToolEffect,
   connectorKindFromToolName,
-  runBudgetStopText,
+  RUN_LIMIT_ABORT_TEXT,
   toolReadsExternalText,
   unattendedMemoryWrite,
 } from "@rakazo/core";
@@ -105,15 +105,14 @@ export function createToolGate(
 }
 
 /**
- * Records a run stopped by its cost or time limit the way the run path does: the limit on the
- * run row and the stop reply in the conversation.
+ * Records a run that crossed its cost or time limit on its run row. The model writes the run's
+ * last answer itself; only a run aborted after that gets the plain stop reply in the conversation.
  */
 export function recordRunLimit(
   deps: Pick<RunProjectionDeps, "prisma" | "events">,
   key: { spaceId: string; threadId: string; botId: string },
 ): (fact: RunLimitFact) => void {
   return (fact) => {
-    const text = runBudgetStopText(fact.limit, fact);
     void (async () => {
       const run = await deps.prisma.run.findFirst({
         where: { id: fact.runId, threadId: key.threadId, botId: key.botId },
@@ -124,8 +123,9 @@ export function recordRunLimit(
         where: { id: fact.runId, threadId: key.threadId, botId: key.botId },
         data: { stopKind: fact.limit satisfies RunBudgetLimit },
       });
+      if (!fact.aborted) return;
       await publishMessage(deps, { ...key, id: fact.runId, trigger: run.trigger }, "bot", [
-        { kind: "text", text },
+        { kind: "text", text: RUN_LIMIT_ABORT_TEXT },
       ]);
     })().catch((error) =>
       getLogger().warn("run limit not recorded", { runId: fact.runId, error: String(error) }),
