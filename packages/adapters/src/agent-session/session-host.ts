@@ -598,6 +598,15 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         lastActivity = Date.now();
         const runId = "runId" in event ? event.runId : undefined;
         const input = runId === undefined ? undefined : runInputs.get(runId);
+        // Pi isolates a failed listener as a handler_error event (events.js deliver); it is logged
+        // here, or a run whose end was never written would leave no trace (stop-mid-search 11-29).
+        if (event.type === "handler_error")
+          logger.error("session.handler_error", {
+            kind: event.kind,
+            ...("event" in event ? { event: event.event } : {}),
+            error: event.error,
+            ...(event.stack === undefined ? {} : { stack: event.stack.slice(0, 2000) }),
+          });
         try {
           await deps.onEvent?.(event, { lane, ...(input ? { input } : {}) });
         } finally {
