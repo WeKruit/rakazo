@@ -13,6 +13,8 @@ export interface ApprovedEffectReplay {
 export interface ApprovedEffectReplayQueue {
   nextToolName(): string | undefined;
   nextRequest(): unknown;
+  /** A confirmation the model named runs next (send-confirmation.ts). */
+  unshift(effect: ApprovedEffectReplay): void;
   take(toolName: string): unknown;
   assertDrained(): void;
 }
@@ -28,6 +30,9 @@ export function createApprovedEffectReplayQueue(
     },
     nextRequest() {
       return pending[0]?.request;
+    },
+    unshift(effect) {
+      pending.unshift(effect);
     },
     take(toolName) {
       const next = pending[0];
@@ -158,11 +163,19 @@ export function deniedCardsSince(
   return resumed && runStarted && runStarted > since ? runStarted : since;
 }
 
-export function approvalPausedToolResult(): ApprovalPausedToolResult {
+/** A send card's paused call; its result names the card, so a confirmation can name it too. */
+export function approvalPausedToolResult(effectId?: string): ApprovalPausedToolResult {
   return {
     kind: "agent_tool_result",
-    content: [{ type: "text", text: "Waiting for approval." }],
-    details: { approval: "paused" },
+    content: [
+      {
+        type: "text",
+        text: effectId
+          ? JSON.stringify({ waiting: "approval", card: effectId })
+          : "Waiting for approval.",
+      },
+    ],
+    details: { approval: "paused", ...(effectId ? { effectId } : {}) },
     terminate: true,
   };
 }
