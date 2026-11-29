@@ -22,14 +22,12 @@ export function takeoverResumeFromRelease(reason: unknown): {
   if (reason === "skipped" || reason === "expired") {
     return {
       checkpoint: "takeover-skipped",
-      promptNote:
-        "The user skipped the login; it is not complete.",
+      promptNote: "The user skipped the login; it is not complete.",
     };
   }
   return {
     checkpoint: "takeover",
-    promptNote:
-      "The user finished the login and handed the computer back.",
+    promptNote: "The user finished the login and handed the computer back.",
   };
 }
 
