@@ -7,8 +7,8 @@ import {
 
 function prisma(boundRoleId?: string) {
   return {
-    externalEffect: {
-      findFirst: vi.fn(async () => (boundRoleId ? { request: { roleId: boundRoleId } } : null)),
+    recruitingRoleCampaign: {
+      findFirst: vi.fn(async () => (boundRoleId ? { roleId: boundRoleId } : null)),
     },
     recruitingRole: {
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>

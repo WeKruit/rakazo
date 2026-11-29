@@ -12,6 +12,7 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "./recruiting-scheduling.js";
+import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
@@ -1016,21 +1017,23 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await prisma.recruitingCandidate.create({ data: { roleId: input.roleId, candidateKey } });
     const campaignId = randomUUID(),
       leadId = randomUUID();
-    const mapping = await prisma.externalEffect.create({
-      data: {
+    const mapping = await createRoleCampaign(
+      prisma,
+      {
+        key: roleCampaignKey(mailId, input.roleId),
         spaceId: actor.spaceId,
+        userId: actor.userId,
+        roleId: input.roleId,
+        mcpServerId: mailId,
         runId,
-        kind: "instantly_role_campaign",
-        idempotencyKey: `instantly-role-campaign:${mailId}:${input.roleId}`,
-        status: "completed",
-        request: {},
-        result: {
-          campaignId,
-          eaccount: "recruiter@example.test",
-          leads: { [candidateKey]: { leadId, email: input.candidate.email } },
-        },
+        link: "own",
       },
-    });
+      {
+        campaignId,
+        eaccount: "recruiter@example.test",
+        leads: { [candidateKey]: { leadId, email: input.candidate.email } },
+      },
+    );
     const mail = await effect(
       mailId,
       "get_email",
@@ -1068,10 +1071,9 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         candidate: { ...linked.candidate, candidateKey: "https://www.linkedin.com/in/unmapped" },
       }),
     ).rejects.toThrow();
-    const saved = await prisma.externalEffect.findUniqueOrThrow({ where: { id: mapping.id } });
-    await prisma.externalEffect.update({
+    await prisma.recruitingRoleCampaign.update({
       where: { id: mapping.id },
-      data: { result: { ...(saved.result as Prisma.JsonObject), campaignId: randomUUID() } },
+      data: { campaignId: randomUUID() },
     });
     await expect(createRecruitingSchedulingPlan(prisma, actor, linked)).rejects.toThrow();
   });

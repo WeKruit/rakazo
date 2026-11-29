@@ -93,9 +93,10 @@ function fixture(
       };
     },
   };
-  const leadBindings: { result: unknown }[] = [];
+  const leadBindings: { campaignId: string; state: unknown }[] = [];
   const prisma = {
-    externalEffect: { findMany: vi.fn(async () => leadBindings) },
+    recruitingRoleCampaign: { findMany: vi.fn(async () => leadBindings) },
+    externalEffect: { findMany: vi.fn(async () => []) },
     mcpServer: { findMany: vi.fn(async () => []) },
   } as never;
   const context = { runId: "run-resolve", operationId: "op", signal: new AbortController().signal };
@@ -169,7 +170,8 @@ describe("resolveRecruitingContact", () => {
   it("uses the lead address stored when a saved person was added to the role's campaign", async () => {
     const f = fixture([], [{ name: "Adam Test", linkedinUrl: "https://www.linkedin.com/in/adam" }]);
     f.leadBindings.push({
-      result: { leads: { "key-0": { leadId: "l1", email: "adam@example.test" } } },
+      campaignId: "c-1",
+      state: { leads: { "key-0": { leadId: "l1", email: "adam@example.test" } } },
     });
     expect((await f.resolve("adam")).matches).toMatchObject([
       { name: "Adam Test", email: "adam@example.test", sources: ["saved_pool"] },
@@ -208,6 +210,7 @@ describe("resolveRecruitingContact", () => {
       {
         prisma: {
           recruitingRole: { findMany },
+          recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
         connector: f.connector,
@@ -256,6 +259,7 @@ describe("resolveRecruitingContact", () => {
               { id: "data-infra", title: "Data Infra" },
             ],
           },
+          recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
         connector: f.connector,
@@ -276,6 +280,7 @@ describe("resolveRecruitingContact", () => {
     const deps = {
       prisma: {
         recruitingRole: { findMany: async () => [] },
+        recruitingRoleCampaign: { findMany: async () => [] },
         externalEffect: { findMany: async () => [] },
         $queryRaw: queryRaw,
       } as never,

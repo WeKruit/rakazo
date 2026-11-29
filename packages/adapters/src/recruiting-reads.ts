@@ -69,7 +69,9 @@ import {
   projectRecruitingInboxMessages,
   RecruitingConflictError,
   rememberRecruitingSequenceObservation,
+  roleCampaignKey,
   roleRepliesCampaignMailbox,
+  roleSequenceKey,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
@@ -540,30 +542,25 @@ export async function getRecruitingRoleCampaign(
     if (!workspace) return none;
     let selectedNative =
       selection.serverId && selection.campaignId
-        ? await deps.prisma.externalEffect.findUnique({
-            where: {
-              idempotencyKey: `instantly-role-campaign:${selection.serverId}:${workspace.role.id}`,
-            },
-            select: { spaceId: true, status: true, result: true },
-          })
+        ? await recruiting.findRoleCampaign(
+            deps.prisma,
+            recruiting.roleCampaignKey(selection.serverId, workspace.role.id),
+          )
         : null;
     if (
       selection.serverId &&
       selection.campaignId &&
-      correspondenceRecord(selectedNative?.result)?.campaignId !== selection.campaignId
+      selectedNative?.binding.campaignId !== selection.campaignId
     ) {
-      selectedNative = await deps.prisma.externalEffect.findUnique({
-        where: {
-          idempotencyKey: `instantly-role-campaign:${selection.serverId}:${workspace.role.id}:campaign:${selection.campaignId}`,
-        },
-        select: { spaceId: true, status: true, result: true },
-      });
+      selectedNative = await recruiting.findRoleCampaign(
+        deps.prisma,
+        recruiting.roleSequenceKey(selection.serverId, workspace.role.id, selection.campaignId),
+      );
     }
     const nativeSelected =
-      selectedNative?.spaceId === actor.spaceId &&
-      selectedNative.status === "completed" &&
-      correspondenceRecord(selectedNative.result)?.campaignId === selection.campaignId &&
-      typeof correspondenceRecord(selectedNative.result)?.campaignName === "string";
+      selectedNative?.row.spaceId === actor.spaceId &&
+      selectedNative.binding.campaignId === selection.campaignId &&
+      typeof selectedNative.binding.campaignName === "string";
     const botIds = target.kind === "group" ? target.memberBotIds : [target.botId];
     const assignment = await deps.prisma.botMcpServer.findFirst({
       where: {
@@ -698,17 +695,14 @@ export async function getRecruitingRoleCampaign(
     } else {
       const effect = nativeSelected
         ? selectedNative
-        : await deps.prisma.externalEffect.findUnique({
-            where: {
-              idempotencyKey: `instantly-role-campaign:${assignment.server.id}:${workspace.role.id}`,
-            },
-            select: { spaceId: true, status: true, result: true },
-          });
-      const nativeBinding = correspondenceRecord(effect?.result);
+        : await recruiting.findRoleCampaign(
+            deps.prisma,
+            recruiting.roleCampaignKey(assignment.server.id, workspace.role.id),
+          );
+      const nativeBinding = effect?.binding;
       if (
         !effect ||
-        effect.spaceId !== actor.spaceId ||
-        effect.status !== "completed" ||
+        effect.row.spaceId !== actor.spaceId ||
         typeof nativeBinding?.campaignId !== "string" ||
         typeof nativeBinding.campaignName !== "string"
       )
@@ -4496,36 +4490,24 @@ export async function projectRecruitingInboxJob(
         throw new IsolationError();
       if (observation) {
         // The role's bound campaign, else the draft cloned or created for the role that sent it.
-        const key = `instantly-role-campaign:${sourceId}:${roleId}`;
-        const read = (idempotencyKey: string) =>
-          prisma.externalEffect.findUnique({
-            where: { idempotencyKey },
-            select: {
-              kind: true,
-              status: true,
-              spaceId: true,
-              request: true,
-              result: true,
-              run: { select: { userId: true, spaceId: true, threadId: true } },
-            },
+        const read = (key: string) =>
+          prisma.recruitingRoleCampaign.findUnique({
+            where: { key },
+            include: { run: { select: { threadId: true } } },
           });
-        const bound = await read(key);
+        const bound = await read(roleCampaignKey(sourceId, roleId));
         const binding =
-          correspondenceRecord(bound?.result)?.campaignId === observation.campaignId
+          bound?.campaignId === observation.campaignId
             ? bound
-            : ((await read(`${key}:campaign:${observation.campaignId}`)) ?? bound);
-        const result = correspondenceRecord(binding?.result);
-        const request = correspondenceRecord(binding?.request);
+            : ((await read(roleSequenceKey(sourceId, roleId, observation.campaignId))) ?? bound);
+        const result = binding ? { eaccount: binding.eaccount } : null;
         const roleCampaign =
-          binding?.kind === "instantly_role_campaign" &&
-          binding.status === "completed" &&
-          binding.spaceId === actor.spaceId &&
-          binding.run.userId === actor.userId &&
-          binding.run.spaceId === actor.spaceId &&
-          binding.run.threadId === thread.id &&
-          request?.roleId === roleId &&
-          request?.serverId === sourceId &&
-          result?.campaignId === observation.campaignId;
+          binding?.spaceId === actor.spaceId &&
+          binding.userId === actor.userId &&
+          binding.run?.threadId === thread.id &&
+          binding.roleId === roleId &&
+          binding.mcpServerId === sourceId &&
+          binding.campaignId === observation.campaignId;
         // A reply filed under another campaign of this user is the role's when the role's own
         // confirmed send emailed its sender.
         const mailbox = roleCampaign

@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { CAMPAIGN_SEND_RECEIPT_ID_SQL, campaignSendReceipt } from "@rakazo/db";
+import { CAMPAIGN_SEND_RECEIPT_ID_SQL, campaignSendReceipt, listRoleCampaigns } from "@rakazo/db";
 
 /** What a campaign has sent and who confirmed it, from the provider's records and our cards. */
 
@@ -73,29 +73,20 @@ export function repeatedSendRefusal(repeats: Map<string, string>): string {
  * campaign that cannot be read throws, so the send stops instead of skipping the check.
  */
 export async function sendingElsewhere(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   readCampaign: (campaignId: string) => Promise<Record<string, unknown>>,
   input: { spaceId: string; serverId: string; campaignId: string; emails: string[] },
 ): Promise<Map<string, string>> {
   const wanted = new Set(input.emails.map((email) => email.trim().toLowerCase()));
   const found = new Map<string, string>();
   if (!wanted.size) return found;
-  const bindings = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: input.spaceId,
-      kind: "instantly_role_campaign",
-      status: "completed",
-      request: { path: ["serverId"], equals: input.serverId },
-    },
-    select: { result: true },
+  const bindings = await listRoleCampaigns(prisma, {
+    spaceId: input.spaceId,
+    mcpServerId: input.serverId,
+    NOT: { campaignId: input.campaignId },
   });
-  for (const { result } of bindings) {
-    const binding = result as {
-      campaignId?: unknown;
-      leads?: Record<string, { email?: unknown }>;
-    } | null;
-    if (typeof binding?.campaignId !== "string" || binding.campaignId === input.campaignId)
-      continue;
+  for (const { binding: bound } of bindings) {
+    const binding = bound as { campaignId: string; leads?: Record<string, { email?: unknown }> };
     const held = Object.values(binding.leads ?? {}).flatMap((lead) =>
       typeof lead?.email === "string" && wanted.has(lead.email.toLowerCase())
         ? [lead.email.toLowerCase()]

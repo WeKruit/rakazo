@@ -75,7 +75,10 @@ it("previews an exact imported sequence through its authorized role read without
   const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
   const findUnique = vi.fn(async () => null);
   const create = vi.fn();
-  Object.assign(deps.prisma, { externalEffect: { findUnique, create } });
+  Object.assign(deps.prisma, {
+    externalEffect: { findUnique, create },
+    recruitingRoleCampaign: { findUnique },
+  });
   const observedDetails = {
     schedules: null,
     sequences: [
@@ -133,7 +136,10 @@ it("previews an exact imported sequence through its authorized role read without
 it("rejects an imported read from a different assigned source before returning content", async () => {
   const deps = dependencies();
   const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
-  Object.assign(deps.prisma, { externalEffect: { findUnique: vi.fn(async () => null) } });
+  Object.assign(deps.prisma, {
+    externalEffect: { findUnique: vi.fn(async () => null) },
+    recruitingRoleCampaign: { findUnique: vi.fn(async () => null) },
+  });
   vi.mocked(getRecruitingRoleCampaign).mockResolvedValue({
     status: "ready",
     serverId: "another-source",
@@ -247,6 +253,27 @@ it.each(["read", "pause", "save"] as const)(
       release = resolve;
     });
     const write = vi.fn(async () => blocked);
+    const roleCampaigns = {
+      findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
+        const entry = entries.get(where.key) as
+          | { spaceId: string; result: { campaignId: string; campaignName?: string } }
+          | undefined;
+        return entry
+          ? {
+              key: where.key,
+              spaceId: entry.spaceId,
+              userId: "user",
+              roleId: "role",
+              mcpServerId: "server",
+              campaignId: entry.result.campaignId,
+              campaignName: entry.result.campaignName ?? null,
+              eaccount: null,
+              state: {},
+            }
+          : null;
+      }),
+      findMany: vi.fn(async () => []),
+    };
     const effects = {
       findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) =>
@@ -273,6 +300,7 @@ it.each(["read", "pause", "save"] as const)(
     Object.assign(deps.prisma, {
       $executeRaw: write,
       externalEffect: effects,
+      recruitingRoleCampaign: roleCampaigns,
       recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
       run: { findFirst: vi.fn(async () => ({ id: "existing-run" })) },
     });

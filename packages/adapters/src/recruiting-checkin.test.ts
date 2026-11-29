@@ -346,14 +346,14 @@ describe("startRecruitingCheckin reads every reply", () => {
 describe("sweepRecruitingCheckins", () => {
   it("offers each role once, from the conversation it was set up in", async () => {
     const prisma = {
+      recruitingRoleCampaign: {
+        findMany: vi.fn(async () => [{ roleId: "sending-role" }, { roleId: null }]),
+      },
       externalEffect: {
         findMany: vi.fn(async (args: { where: { kind: unknown } }) =>
           typeof args.where.kind === "string"
-            ? [
-                { request: { roleId: "sending-role" }, run: { threadId: "source" } },
-                { request: null, run: { threadId: "x" } },
-                { request: { serverId: "mail", direct: true }, run: { threadId: "main" } },
-              ]
+            ? // A one-off campaign from before every email had a role.
+              [{ run: { threadId: "main" } }]
             : // Emails sent from a recruiter's own Gmail, here through the catalog's execute
               // tool; another connection's send_message is not Gmail.
               [

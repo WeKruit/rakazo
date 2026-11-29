@@ -20,6 +20,7 @@ import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-ke
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { getRecruitingWorkspace } from "./recruiting.js";
+import { roleCampaignBinding, roleCampaignKey } from "./role-campaigns.js";
 import { IsolationError, requireMembership } from "./scope.js";
 
 type Tx = Prisma.TransactionClient;
@@ -413,13 +414,10 @@ async function verify(
       if (!id || !target) {
         // Native campaign lead persistence already records exact candidate_key -> lead/email.
         // Reuse that identity; a free-form email or LinkedIn similarity is never a join.
-        const binding = await tx.externalEffect.findUnique({
-          where: {
-            idempotencyKey: `instantly-role-campaign:${native.route.resourceId}:${input.roleId}`,
-          },
-          include: { run: true },
+        const binding = await tx.recruitingRoleCampaign.findUnique({
+          where: { key: roleCampaignKey(native.route.resourceId, input.roleId) },
         });
-        const value = obj(binding?.result);
+        const value = binding ? obj(roleCampaignBinding(binding)) : null;
         // A person the recruiter gave by address is the role campaign's lead for that address.
         const lead = obj(
           obj(value?.leads)?.[key ?? `email:${input.candidate.email.toLowerCase()}`],
@@ -427,10 +425,7 @@ async function verify(
         if (
           !binding ||
           binding.spaceId !== actor.spaceId ||
-          binding.run.spaceId !== actor.spaceId ||
-          binding.run.userId !== actor.userId ||
-          binding.kind !== "instantly_role_campaign" ||
-          binding.status !== "completed" ||
+          binding.userId !== actor.userId ||
           typeof value?.campaignId !== "string" ||
           value.campaignId !== email.campaign_id ||
           typeof lead?.leadId !== "string" ||

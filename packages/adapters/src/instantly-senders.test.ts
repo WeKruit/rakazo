@@ -3,6 +3,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
+import { fakeRoleCampaigns } from "@rakazo/db/test-support";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { InstantlyRestError, runInstantlyWrite } from "./instantly-native-writes.js";
@@ -125,8 +126,10 @@ function fixture(limit = 2, senderSelfSetup = true) {
       return effect.create({ data: create });
     }),
   };
+  const roles = fakeRoleCampaigns();
   const fake = {
     externalEffect: effect,
+    recruitingRoleCampaign: roles.delegate,
     sendingMailboxAssignment: {
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),
@@ -241,6 +244,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     prisma: fake as unknown as PrismaClient,
     effect,
     rows,
+    roles,
     assignments,
     rest,
     observed,
@@ -446,7 +450,7 @@ it("keeps a confirmed pending sender's zero-recipient draft editable while refus
     owned,
   );
   expect(campaign).toMatchObject({ email_list: [], status: 0 });
-  expect(f.rows.find((row) => row.kind === "instantly_role_campaign")?.result.eaccount).toBe(email);
+  expect([...f.roles.rows.values()][0]?.eaccount).toBe(email);
   await expect(
     runInstantlyWrite(
       f.prisma,

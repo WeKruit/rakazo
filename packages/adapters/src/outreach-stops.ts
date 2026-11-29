@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma } from "@rakazo/db";
+import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
+import { IsolationError, listRoleCampaigns, Prisma, saveRoleCampaign } from "@rakazo/db";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { lookedUpContactEmails } from "./recruiting-research.js";
 
@@ -79,7 +79,9 @@ export async function outreachStops(
   // One unique record per address: a send names few people.
   const stopped = await Promise.all(
     wanted.map((email) =>
-      prisma.externalEffect.findUnique({ where: { idempotencyKey: stopKey(context.spaceId, email) } }),
+      prisma.externalEffect.findUnique({
+        where: { idempotencyKey: stopKey(context.spaceId, email) },
+      }),
     ),
   );
   wanted.forEach((email, index) => {
@@ -94,7 +96,11 @@ export async function outreachStops(
       role: { spaceId: context.spaceId, userId: context.userId },
       consideration: { not: Prisma.DbNull },
     },
-    select: { candidateKey: true, consideration: true, occurrences: { select: { linkedinUrl: true } } },
+    select: {
+      candidateKey: true,
+      consideration: true,
+      occurrences: { select: { linkedinUrl: true } },
+    },
   });
   const held = decided.flatMap((candidate) => {
     const operation = (candidate.consideration as { operation?: unknown } | null)?.operation;
@@ -103,18 +109,10 @@ export async function outreachStops(
   if (!held.length) return stops;
   // The addresses this account holds for each held person: the role campaign's records and
   // saved contact lookups.
-  const bindings = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: context.spaceId,
-      kind: "instantly_role_campaign",
-      status: "completed",
-      request: { path: ["roleId"], equals: roleId },
-    },
-    select: { result: true },
-  });
+  const bindings = await listRoleCampaigns(prisma, { spaceId: context.spaceId, roleId });
   const byKey = new Map<string, string[]>();
-  for (const { result } of bindings) {
-    const binding = result as {
+  for (const { binding: bound } of bindings) {
+    const binding = bound as {
       leads?: Record<string, { email?: unknown }>;
       staged?: Record<string, { email?: unknown }>;
     } | null;
@@ -188,16 +186,13 @@ export async function stopContact(
         : "This person had no stop recorded; nothing changed.",
     };
   }
-  const bindings = await prisma.externalEffect.findMany({
-    where: {
+  const bindings = (
+    await listRoleCampaigns(prisma, {
       spaceId: context.spaceId,
-      kind: "instantly_role_campaign",
-      status: "completed",
-      run: { userId: context.userId, spaceId: context.spaceId },
-      request: { path: ["serverId"], equals: serverId },
-    },
-    select: { id: true, result: true },
-  });
+      userId: context.userId,
+      mcpServerId: serverId,
+    })
+  ).map(({ row, binding }) => ({ id: row.id, result: binding }));
   const holds = (entries: Binding["leads"]) =>
     Object.values(entries ?? {}).some(
       (lead) => typeof lead?.email === "string" && address(lead.email) === email,
@@ -237,16 +232,11 @@ export async function stopContact(
       ),
     );
   for (const { id, result } of holding) {
-    const binding = result as Binding;
-    await prisma.externalEffect.update({
-      where: { id },
-      data: {
-        result: {
-          ...binding,
-          leads: keep(binding.leads),
-          ...(binding.staged ? { staged: keep(binding.staged) } : {}),
-        } as Prisma.InputJsonValue,
-      },
+    const binding = result as RoleCampaignBinding & Binding;
+    await saveRoleCampaign(prisma, id, {
+      ...binding,
+      leads: keep(binding.leads),
+      ...(binding.staged ? { staged: keep(binding.staged) } : {}),
     });
   }
   await recordContactStop(prisma, context, email, input.campaign_id ?? stoppedIn[0] ?? null);

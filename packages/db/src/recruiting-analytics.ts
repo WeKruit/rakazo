@@ -168,8 +168,8 @@ export async function readRecruitingActivity(
         CASE WHEN EXISTS (SELECT 1 FROM mail m WHERE m.role = r.id) THEN 'stored'
           WHEN EXISTS (SELECT 1 FROM recruiting_crm_workspace_attachments a
             WHERE a."roleId" = r.id AND a."userId" = ${actor.userId} AND a."spaceId" = ${actor.spaceId})
-            OR EXISTS (SELECT 1 FROM external_effects e WHERE e."spaceId" = ${actor.spaceId}
-              AND e.kind = 'instantly_role_campaign' AND e.status = 'completed' AND e.request->>'roleId' = r.id)
+            OR EXISTS (SELECT 1 FROM recruiting_role_campaigns c WHERE c."spaceId" = ${actor.spaceId}
+              AND c."roleId" = r.id)
           THEN 'none_stored' ELSE 'no_outreach' END AS mail
       FROM scoped_roles r
     )

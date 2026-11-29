@@ -34,22 +34,24 @@ export async function checkinThreadsForCampaign(
   prisma: PrismaClient,
   campaignId: string,
 ): Promise<string[]> {
-  const effects = await prisma.externalEffect.findMany({
+  const bound = await prisma.recruitingRoleCampaign.findMany({
+    where: { campaignId },
+    take: 20,
+    select: { roleId: true },
+  });
+  // A one-off campaign from before every email belonged to a role is still only a receipt.
+  const direct = await prisma.externalEffect.findMany({
     where: {
       kind: "instantly_role_campaign",
       status: "completed",
       result: { path: ["campaignId"], equals: campaignId },
+      request: { path: ["direct"], equals: true },
     },
     take: 20,
-    select: { request: true, run: { select: { threadId: true } } },
+    select: { run: { select: { threadId: true } } },
   });
-  const roleIds = new Set<string>();
-  const threads = new Set<string>();
-  for (const effect of effects) {
-    const request = effect.request as { roleId?: unknown; direct?: unknown } | null;
-    if (typeof request?.roleId === "string") roleIds.add(request.roleId);
-    else if (request?.direct === true) threads.add(effect.run.threadId);
-  }
+  const roleIds = new Set(bound.flatMap((row) => (row.roleId ? [row.roleId] : [])));
+  const threads = new Set(direct.map((effect) => effect.run.threadId));
   if (roleIds.size) {
     const roles = await prisma.recruitingRole.findMany({
       where: { id: { in: [...roleIds] }, archivedAt: null },
@@ -76,21 +78,28 @@ export async function receiveInstantlyPush(
 
 /** Campaigns this deployment set up that a reply check-in still reads (as the sweep counts them). */
 export async function recentInstantlyCampaigns(prisma: PrismaClient, now: Date): Promise<string[]> {
-  const effects = await prisma.externalEffect.findMany({
+  const since = new Date(now.getTime() - CHECKIN_ACTIVE_WITHIN_MS);
+  const bound = await prisma.recruitingRoleCampaign.findMany({
+    where: { updatedAt: { gte: since } },
+    select: { campaignId: true },
+  });
+  const direct = await prisma.externalEffect.findMany({
     where: {
       kind: "instantly_role_campaign",
       status: "completed",
-      updatedAt: { gte: new Date(now.getTime() - CHECKIN_ACTIVE_WITHIN_MS) },
+      updatedAt: { gte: since },
+      request: { path: ["direct"], equals: true },
     },
     select: { result: true },
   });
   return [
-    ...new Set(
-      effects.flatMap((effect) => {
+    ...new Set([
+      ...bound.map((row) => row.campaignId),
+      ...direct.flatMap((effect) => {
         const id = (effect.result as { campaignId?: unknown } | null)?.campaignId;
         return typeof id === "string" ? [id] : [];
       }),
-    ),
+    ]),
   ];
 }
 

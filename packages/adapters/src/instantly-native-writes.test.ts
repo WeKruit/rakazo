@@ -629,17 +629,28 @@ describe("shared mail account isolation", () => {
   });
 
   it("finds the campaigns and senders this connection owns", async () => {
+    const legacy = "33333333-3333-4333-8333-333333333333";
     const findMany = vi.fn(async () => [
-      { kind: "instantly_role_campaign", result: { campaignId: MINE, eaccount: "Me@Ours.test" } },
-      { kind: "instantly_role_campaign", result: { campaignId: MINE } },
       { kind: "instantly_sender_account", result: { email: "second@ours.test" } },
-      { kind: "instantly_role_campaign", result: null },
+      { kind: "instantly_sender_account", result: null },
+      // A role-less one-off campaign from before role campaigns had their own table.
+      { kind: "instantly_role_campaign", result: { campaignId: legacy, eaccount: "x@ours.test" } },
     ]);
+    const bound = vi.fn(async () => [{ campaignId: MINE }, { campaignId: MINE }]);
     await expect(
-      ownedInstantly({ $queryRaw: findMany } as never, "s", "server", "owner"),
-    ).resolves.toEqual({ campaigns: [MINE], mailboxes: ["second@ours.test"] });
+      ownedInstantly(
+        { $queryRaw: findMany, recruitingRoleCampaign: { findMany: bound } } as never,
+        "s",
+        "server",
+        "owner",
+      ),
+    ).resolves.toEqual({ campaigns: [MINE, legacy].sort(), mailboxes: ["second@ours.test"] });
     expect(findMany).toHaveBeenCalledOnce();
     expect(findMany.mock.calls[0]?.slice(1)).toEqual(["s", "server", "s", "owner"]);
+    expect(bound).toHaveBeenCalledWith({
+      where: { spaceId: "s", userId: "owner", mcpServerId: "server" },
+      select: { campaignId: true },
+    });
   });
 });
 
@@ -647,16 +658,13 @@ describe("reply sender checks before card creation", () => {
   it("checks the exact existing campaign sender without provisioning or POSTing", async () => {
     const original = { ...ORIGINAL, campaign_id: "campaign-proof" };
     const findUnique = vi.fn(async ({ where }: any) =>
-      where.kind === "instantly_role_campaign"
-        ? {
-            result: { eaccount: ORIGINAL.eaccount, campaignId: "campaign-proof" },
-          }
-        : null,
+      where.campaignId === "campaign-proof" ? { eaccount: ORIGINAL.eaccount } : null,
     );
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "role-proof" } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
-      externalEffect: { findUnique },
+      externalEffect: { findUnique: vi.fn(async () => null) },
+      recruitingRoleCampaign: { findUnique },
     };
     const rest = vi.fn(async () => ({ email: ORIGINAL.eaccount, status: 1, setup_pending: false }));
     await expect(
@@ -671,17 +679,14 @@ describe("reply sender checks before card creation", () => {
     ).resolves.toMatchObject({ usable: true });
     expect(findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          idempotencyKey: "instantly-role-campaign:source-proof:role-proof",
-          run: { userId: "u", spaceId: "s" },
-          status: "completed",
-          kind: "instantly_role_campaign",
-          AND: [
-            { request: { path: ["serverId"], equals: "source-proof" } },
-            { result: { path: ["campaignId"], equals: "campaign-proof" } },
-            { request: { path: ["roleId"], equals: "role-proof" } },
-          ],
-        }),
+        where: {
+          key: "instantly-role-campaign:source-proof:role-proof",
+          spaceId: "s",
+          userId: "u",
+          roleId: "role-proof",
+          mcpServerId: "source-proof",
+          campaignId: "campaign-proof",
+        },
       }),
     );
     expect(rest.mock.calls).toEqual([["GET", "/accounts/team%40example.test"]]);
@@ -700,6 +705,7 @@ describe("reply sender checks before card creation", () => {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       externalEffect: { findUnique },
+      recruitingRoleCampaign: { findUnique: vi.fn(async () => null) },
     };
     const rest = vi.fn(async () => ({ email: ORIGINAL.eaccount, status: 1, setup_pending: false }));
     await expect(
@@ -753,11 +759,11 @@ it.each([false, true])(
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       externalEffect: {
         findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async () => null),
+      },
+      recruitingRoleCampaign: {
         findUnique: vi.fn(async (input: any) =>
-          input.where.kind === "instantly_role_campaign" &&
-          input.where.AND[1].result.equals === "campaign-proof"
-            ? { result: { eaccount: ORIGINAL.eaccount, campaignId: "campaign-proof" } }
-            : null,
+          input.where.campaignId === "campaign-proof" ? { eaccount: ORIGINAL.eaccount } : null,
         ),
       },
     };

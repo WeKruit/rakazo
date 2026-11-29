@@ -11,7 +11,9 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   bindRecruitingSchedulingOperation,
   createRecruitingSchedulingPlan,
+  createRoleCampaign,
   googleEventArguments,
+  roleCampaignKey,
 } from "@rakazo/db";
 
 /** Deterministic provider data only. The browser still uses real auth, RPC, persistence and tools. */
@@ -387,22 +389,24 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         matchFields: { match_score: "88" },
       },
     });
-    await this.prisma.externalEffect.create({
-      data: {
+    await createRoleCampaign(
+      this.prisma,
+      {
+        key: roleCampaignKey(servers["journey-mail"]!, roleId),
         spaceId: run.spaceId,
+        userId: run.userId,
+        roleId,
+        mcpServerId: servers["journey-mail"]!,
         runId: run.id,
-        kind: "instantly_role_campaign",
-        idempotencyKey: `instantly-role-campaign:${servers["journey-mail"]}:${roleId}`,
-        status: "completed",
-        request: { serverId: servers["journey-mail"], roleId },
-        result: {
-          campaignId: campaign.id,
-          campaignName: campaign.name,
-          eaccount: "recruiter@example.test",
-          leads: { [candidateKey]: { leadId: campaign.leadId, email } },
-        },
+        link: "own",
       },
-    });
+      {
+        campaignId: campaign.id,
+        campaignName: campaign.name,
+        eaccount: "recruiter@example.test",
+        leads: { [candidateKey]: { leadId: campaign.leadId, email } },
+      },
+    );
     await this.prisma.recruitingReminder.create({
       data: {
         spaceId: run.spaceId,
