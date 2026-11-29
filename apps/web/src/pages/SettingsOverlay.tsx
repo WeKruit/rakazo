@@ -67,8 +67,6 @@ export function SettingsOverlay({
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
-  messagingEnabled = false,
-  onOpenMessaging,
   memoryConfig,
   onMemoryConfigChange,
   onClose,
@@ -85,8 +83,6 @@ export function SettingsOverlay({
   billingEnabled?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
-  messagingEnabled?: boolean;
-  onOpenMessaging?: () => void;
   memoryConfig: SpaceMemoryConfig | null | undefined;
   onMemoryConfigChange: (config: SpaceMemoryConfig | null) => void;
   onClose: () => void;
@@ -284,10 +280,6 @@ export function SettingsOverlay({
                   name={name}
                   avatarStyle={avatarStyle}
                   onAvatarStyleChange={onAvatarStyleChange}
-                  messagingEnabled={messagingEnabled}
-                  onOpenMessaging={
-                    onOpenMessaging ? () => leaveSettings(onOpenMessaging) : undefined
-                  }
                   isDeploymentOwner={isDeploymentOwner}
                   staff={Boolean(usage?.canViewInternalCosts)}
                 />
