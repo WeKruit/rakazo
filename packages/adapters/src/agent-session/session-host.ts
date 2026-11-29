@@ -312,7 +312,7 @@ async function cardAnswerPrompt(
         }
       : {
           ...placeholder,
-          content: jsonResult({ approved: false }),
+          content: jsonResult({ approved: false, answer: payload.text ?? "", ran: false }),
           details: { approval: "denied" },
           isError: false,
           timestamp: Date.now(),

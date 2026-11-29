@@ -3866,6 +3866,10 @@ msgid "Name this routine"
 msgstr "Nommez cette routine"
 
 #: src/components/AskCard.tsx
+msgid "Open role"
+msgstr "Ouvrir le poste"
+
+#: src/components/AskCard.tsx
 msgid "Needs changes"
 msgstr ""
 
