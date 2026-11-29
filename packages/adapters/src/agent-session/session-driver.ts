@@ -353,7 +353,12 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             }));
           },
           async markDelivered(inputId, delivery) {
-            if (lease) await markSessionInputDelivered(deps.prisma, lease, inputId, delivery);
+            if (!lease) return;
+            const marked = await markSessionInputDelivered(deps.prisma, lease, inputId, delivery);
+            // A scheduled routine steered into a live run fired in that run; one that starts a
+            // run is recorded when its run row is written (run-projection.ts).
+            if (marked && delivery.piEntryId !== undefined && delivery.operationId)
+              await recordSteeredRoutine(deps.prisma, key, inputId, delivery.operationId);
           },
         },
         subscribe(onNotify) {
@@ -545,4 +550,30 @@ export function driveAsSessionAccount(
     }));
     return driven.output;
   };
+}
+
+/** `routine.fired` for a scheduled routine's prompt that was steered into the run `runId`. */
+async function recordSteeredRoutine(
+  prisma: PrismaClient,
+  key: { spaceId: string; threadId: string; botId: string },
+  inputId: string,
+  runId: string,
+) {
+  const input = await prisma.sessionInput.findUnique({
+    where: { id: inputId },
+    select: { payload: true },
+  });
+  const payload = (input?.payload ?? {}) as { routineId?: unknown; scheduledFor?: unknown };
+  if (typeof payload.routineId !== "string" || typeof payload.scheduledFor !== "string") return;
+  const { routineId, scheduledFor } = payload;
+  await prisma.$transaction((tx) =>
+    appendEventInTransaction(tx, {
+      spaceId: key.spaceId,
+      threadId: key.threadId,
+      botId: key.botId,
+      runId,
+      type: "routine.fired",
+      payload: { routineId, scheduledFor },
+    }),
+  );
 }
