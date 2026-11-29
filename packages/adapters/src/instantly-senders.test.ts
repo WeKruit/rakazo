@@ -639,8 +639,8 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
   ).toMatchObject({
     senders: [],
     selfSetup: false,
-    missingSender: true,
-    next: expect.stringContaining("No sending email yet"),
+    // Without an outreach mailbox the account sends from the recruiter's own Gmail (11-29).
+    next: expect.stringContaining("own connected email"),
   });
   const read = (await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
@@ -651,7 +651,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
       operation: "propose",
       display_name: "Acme",
     }),
-  ).rejects.toThrow("No sending email yet");
+  ).rejects.toThrow("own connected email");
   approve("chosen@product.test");
   await expect(
     ensureSendingIdentity(f.prisma, f.rest, context, "source", {
@@ -659,7 +659,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
       email: "chosen@product.test",
       display_name: "Acme",
     }),
-  ).rejects.toThrow("No sending email yet");
+  ).rejects.toThrow("own connected email");
   expect(f.rest).not.toHaveBeenCalled();
   expect(f.orders()).toBe(0);
   expect(f.rows).toHaveLength(0);
@@ -714,6 +714,24 @@ it("does not send a credit account with a hand-assigned mailbox to its own Gmail
   const scope = { userId: "user", spaceId: "space" };
   expect(await ownMailboxSendingAllowed(prisma(1) as never, scope)).toBe(false);
   expect(await ownMailboxSendingAllowed(prisma(0) as never, scope)).toBe(true);
+});
+
+it("sends from the recruiter's own Gmail whenever no outreach mailbox is set up", async () => {
+  // Staging one-off-email 11-29: an account without a credit limit and without a mailbox was
+  // told it had none, while its connected Gmail could send. The maintainer's rule: send with
+  // whichever is connected.
+  const prisma = {
+    user: {
+      findUnique: vi.fn(async () => ({
+        usageCreditLimit: null,
+        _count: { sendingMailboxAssignments: 0 },
+      })),
+    },
+    externalEffect: { findMany: vi.fn(async () => []) },
+  };
+  expect(
+    await ownMailboxSendingAllowed(prisma as never, { userId: "user", spaceId: "space" }),
+  ).toBe(true);
 });
 
 it("recognizes a read of the sending email", () => {
