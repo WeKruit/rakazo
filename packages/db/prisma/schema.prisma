@@ -1960,6 +1960,9 @@ model RecruitingCandidateOccurrence {
   profileSourceEffectId String?
   /// The address the saved row gave for the person (a recruiter's list or the profile).
   email String?
+  /// The rest of what the save showed the agent about this person (snippet, grade shown, the
+  /// requirements line, place tag); with the columns above it is the person's saved row.
+  shown Json?
 
   @@id([pageId, rowIndex])
   @@index([roleId, candidateKey])
