@@ -15,8 +15,7 @@ it("searches literal saved names within actor, active-role and current-source fe
     query.values.filter((value: unknown) => value === actor.spaceId).length,
   ).toBeGreaterThanOrEqual(4);
   expect(query.sql).toContain('t."activeRecruitingRoleId"=r.id');
-  expect(query.sql).toContain("e.kind='instantly_role_campaign'");
-  expect(query.sql).toContain("e.status='completed'");
+  expect(query.sql).toContain('JOIN recruiting_role_campaigns c ON c."runId"=run.id');
   expect(query.sql.match(/LIMIT 8/g)).toHaveLength(2);
 });
 it("does not read the database for an empty search", async () => {

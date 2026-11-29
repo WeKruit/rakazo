@@ -19,6 +19,7 @@ import {
   getRecruitingWorkspace,
   IsolationError,
   listRecruitingCandidates,
+  listRoleCampaigns,
   listRunToolResults,
   recruitingCsvImportReceipt,
   recruitingPeopleSearchReceipt,
@@ -755,16 +756,9 @@ export function unresolvedContactEmailError(runId: string, email: string, name?:
 /** candidate_key -> lead email recorded when people were added to the role's outreach campaign. */
 async function roleCampaignLeadEmails(prisma: PrismaClient, actor: Actor, roleId: string) {
   const emails = new Map<string, string>();
-  const bindings = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      kind: "instantly_role_campaign",
-      request: { path: ["roleId"], equals: roleId },
-    },
-    select: { result: true },
-  });
-  for (const { result } of bindings) {
-    const leads = (result as { leads?: Record<string, { email?: unknown }> } | null)?.leads;
+  const bindings = await listRoleCampaigns(prisma, { spaceId: actor.spaceId, roleId });
+  for (const { binding } of bindings) {
+    const leads = (binding as { leads?: Record<string, { email?: unknown }> }).leads;
     for (const [key, lead] of Object.entries(leads ?? {}))
       if (typeof lead?.email === "string") emails.set(key, lead.email);
   }

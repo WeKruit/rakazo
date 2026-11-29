@@ -5,9 +5,12 @@ import type { Actor, RecruitingSequenceInput, RecruitingSequenceOutput } from "@
 import { RecruitingSequenceInputSchema, RecruitingSequenceOutputSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  createRoleCampaign,
   getRecruitingWorkspace,
   IsolationError,
   rememberRecruitingSequenceObservation,
+  roleCampaignKey,
+  roleSequenceKey,
 } from "@rakazo/db";
 import { confirmedRecipients } from "./campaign-send-record.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
@@ -218,13 +221,14 @@ export async function executeRecruitingSequence(
     });
   }
   if (input.operation === "read" && input.campaignId) {
-    const key = `instantly-role-campaign:${input.serverId}:${input.roleId}`;
-    const primary = await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
+    const primary = await deps.prisma.recruitingRoleCampaign.findUnique({
+      where: { key: roleCampaignKey(input.serverId, input.roleId) },
+    });
     const secondary =
-      (primary?.result as { campaignId?: string } | null)?.campaignId === input.campaignId
+      primary?.campaignId === input.campaignId
         ? primary
-        : await deps.prisma.externalEffect.findUnique({
-            where: { idempotencyKey: `${key}:campaign:${input.campaignId}` },
+        : await deps.prisma.recruitingRoleCampaign.findUnique({
+            where: { key: roleSequenceKey(input.serverId, input.roleId, input.campaignId) },
           });
     if (!secondary) {
       const source = await getRecruitingRoleCampaign(deps, actor, target, {
@@ -340,17 +344,15 @@ export async function executeRecruitingSequence(
   if (input.operation === "clone") {
     // Existing imported campaigns must first prove the exact role association through the
     // same authorized read used by Sequence. Persist that proof, never infer it from a name.
-    const baseKey = `instantly-role-campaign:${input.serverId}:${input.roleId}`;
-    const primary = await deps.prisma.externalEffect.findUnique({
-      where: { idempotencyKey: baseKey },
+    const primary = await deps.prisma.recruitingRoleCampaign.findUnique({
+      where: { key: roleCampaignKey(input.serverId, input.roleId) },
     });
-    const primaryResult = primary?.result as { campaignId?: string } | null;
-    const selectedKey = `${baseKey}:campaign:${input.campaignId}`;
+    const selectedKey = roleSequenceKey(input.serverId, input.roleId, input.campaignId);
     const secondary =
-      primaryResult?.campaignId === input.campaignId
+      primary?.campaignId === input.campaignId
         ? null
-        : await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey: selectedKey } });
-    if (primaryResult?.campaignId !== input.campaignId && !secondary) {
+        : await deps.prisma.recruitingRoleCampaign.findUnique({ where: { key: selectedKey } });
+    if (primary?.campaignId !== input.campaignId && !secondary) {
       const source = await getRecruitingRoleCampaign(deps, actor, target, {
         serverId: input.serverId,
         campaignId: input.campaignId,
@@ -363,22 +365,24 @@ export async function executeRecruitingSequence(
         source.campaign?.id !== input.campaignId
       )
         throw new IsolationError();
-      await deps.prisma.externalEffect.create({
-        data: {
+      await createRoleCampaign(
+        deps.prisma,
+        {
+          key: selectedKey,
           spaceId: actor.spaceId,
+          userId: actor.userId,
+          roleId: input.roleId,
+          mcpServerId: input.serverId,
           runId: run.id,
-          kind: "instantly_role_campaign",
-          status: "completed",
-          idempotencyKey: selectedKey,
-          request: { roleId: input.roleId, serverId: input.serverId },
-          result: {
-            campaignId: input.campaignId,
-            campaignName: source.campaign.name,
-            eaccount: source.campaign.eaccount ?? "",
-            leads: {},
-          },
+          link: "sequence",
         },
-      });
+        {
+          campaignId: input.campaignId,
+          campaignName: source.campaign.name,
+          eaccount: source.campaign.eaccount ?? "",
+          leads: {},
+        },
+      );
     }
 
     return remember(

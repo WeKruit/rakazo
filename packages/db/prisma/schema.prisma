@@ -29,6 +29,7 @@ model User {
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   aiDataConsents AiDataConsent[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
@@ -235,6 +236,7 @@ model Space {
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   aiDataConsents AiDataConsent[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
@@ -852,6 +854,7 @@ model Task {
 }
 
 model Run {
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   initialRecruitingRoleRevisionId String?
   initialRecruitingRoleRevision RecruitingRoleRevision? @relation(fields: [initialRecruitingRoleRevisionId], references: [id], onDelete: SetNull)
   recruitingTasks RecruitingResearchTask[]
@@ -1386,6 +1389,7 @@ model Secret {
 
 model McpServer {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingTasks RecruitingResearchTask[]
   recruitingCrmRoles RecruitingCrmRole[]
@@ -1722,6 +1726,7 @@ model TicketComment {
 
 model RecruitingRole {
   inboxMessages RecruitingInboxMessage[]
+  campaigns RecruitingRoleCampaign[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
   crmBindingEffectId String? @unique
   crmBindingEffect ExternalEffect? @relation("RecruitingCrmBinding", fields: [crmBindingEffectId], references: [id], onDelete: NoAction)
@@ -2284,6 +2289,41 @@ model RecruitingCrmCampaign {
 
   @@unique([userId, spaceId, mcpServerId, organizationId, crmCampaignId])
   @@map("recruiting_crm_campaigns")
+}
+
+/// A role's campaign on a sending connection (audit 11 D12: stored once, not in receipt JSON).
+/// `link` is "own" (the role sends from it), "history" (an imported campaign the role reads and
+/// replies in) or "sequence" (another sequence drafted for the role). `key` is the role-campaign
+/// key the tools address it by; `state` holds what the role keeps about it (leads, staged people,
+/// own emails, send hours).
+model RecruitingRoleCampaign {
+  id String @id @default(cuid())
+  key String @unique
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Null once the role is deleted: its campaign stays this account's, and the people it holds
+  /// still count against a second first email.
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  mcpServerId String
+  mcpServer McpServer @relation(fields: [mcpServerId], references: [id], onDelete: Cascade)
+  /// The run that linked it, kept for the reverse migration.
+  runId String?
+  run Run? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  link String
+  campaignId String
+  campaignName String?
+  eaccount String?
+  state Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([spaceId, campaignId])
+  @@index([spaceId, roleId])
+  @@index([mcpServerId, userId])
+  @@map("recruiting_role_campaigns")
 }
 
 /// One stored lead of a campaign: who (CRM candidate) and how the outreach went.

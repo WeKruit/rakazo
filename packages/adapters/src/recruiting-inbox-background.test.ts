@@ -76,6 +76,11 @@ function fixture() {
     },
     botMcpServer: { findMany: vi.fn(async () => [grant]) },
     externalEffect: { findMany: vi.fn(async (_query: unknown) => [] as unknown[]) },
+    recruitingRoleCampaign: {
+      findUnique: vi.fn(async (_query: unknown) => null as unknown),
+      findFirst: vi.fn(async (_query: unknown) => null as unknown),
+      findMany: vi.fn(async (_query: unknown) => [] as unknown[]),
+    },
     recruitingInboxIndexProgress: {
       findUnique: vi.fn(async () => ({ nativeCursor: null })),
       update: updates,
@@ -626,15 +631,16 @@ function liveFixture() {
     ],
   };
   const binding = {
-    kind: "instantly_role_campaign",
-    status: "completed",
     spaceId: "space",
-    request: { roleId: "role", serverId: "mail" },
-    result: { campaignId: uuid(1000), eaccount: "owner@example.test" },
-    run: { userId: "owner", spaceId: "space", threadId: "thread" },
+    userId: "owner",
+    roleId: "role",
+    mcpServerId: "mail",
+    campaignId: uuid(1000),
+    eaccount: "owner@example.test",
+    run: { threadId: "thread" },
   };
   Object.assign(f.prisma.thread, { findUnique: vi.fn(async () => f.effect.run.thread) });
-  f.prisma.externalEffect.findUnique.mockImplementation(async () => binding as never);
+  f.prisma.recruitingRoleCampaign.findUnique.mockImplementation(async () => binding as never);
   return {
     ...f,
     observation,
@@ -666,11 +672,11 @@ it.each(["campaign", "mailbox", "owner", "role", "source"])(
   "rejects changed live observation %s before indexing",
   async (kind) => {
     const f = liveFixture();
-    if (kind === "campaign") f.binding.result.campaignId = uuid(1001);
-    if (kind === "mailbox") f.binding.result.eaccount = "other@example.test";
-    if (kind === "owner") f.binding.run.userId = "other";
+    if (kind === "campaign") f.binding.campaignId = uuid(1001);
+    if (kind === "mailbox") f.binding.eaccount = "other@example.test";
+    if (kind === "owner") f.binding.userId = "other";
     if (kind === "role") f.effect.run.thread.activeRecruitingRoleId = "other-role";
-    if (kind === "source") f.binding.request.serverId = "other-source";
+    if (kind === "source") f.binding.mcpServerId = "other-source";
     await f.projectLive();
     expect(db.projectRecruitingInboxMessages).not.toHaveBeenCalled();
   },
@@ -679,11 +685,10 @@ it.each(["campaign", "mailbox", "owner", "role", "source"])(
 it("projects mail from a campaign cloned for the role", async () => {
   // gate d06ea499, send-at-night: a follow-up wave sent from a cloned draft never reached the Inbox.
   const f = liveFixture();
-  const bound = { ...f.binding, result: { ...f.binding.result, campaignId: uuid(1001) } };
-  f.prisma.externalEffect.findUnique.mockImplementation((async (query: {
-    where: { idempotencyKey: string };
-  }) =>
-    query.where.idempotencyKey.endsWith(`:campaign:${uuid(1000)}`) ? f.binding : bound) as never);
+  const bound = { ...f.binding, campaignId: uuid(1001) };
+  f.prisma.recruitingRoleCampaign.findUnique.mockImplementation((async (query: {
+    where: { key: string };
+  }) => (query.where.key.endsWith(`:campaign:${uuid(1000)}`) ? f.binding : bound)) as never);
   await f.projectLive();
   expect(db.projectRecruitingInboxMessages).toHaveBeenCalled();
 });
@@ -693,17 +698,15 @@ it.each(["stored", "not created by this user", "sender not emailed by the role",
     // The mail service files a reply under the person's newest campaign; the account Inbox lost
     // Ada's reply to the role because it sat in a one-off campaign from the main conversation.
     const f = liveFixture();
-    const roleCampaign = { ...f.binding, result: { ...f.binding.result, campaignId: uuid(1001) } };
-    f.prisma.externalEffect.findUnique.mockImplementation(async () => roleCampaign as never);
-    Object.assign(f.prisma.externalEffect, {
-      findFirst: vi.fn(async () =>
-        kind === "not created by this user"
-          ? null
-          : { result: { campaignId: uuid(1000), eaccount: "owner@example.test" } },
-      ),
-    });
-    f.prisma.externalEffect.findMany.mockImplementation(async () => [
-      { result: { campaignId: uuid(1001) } },
+    const roleCampaign = { ...f.binding, campaignId: uuid(1001) };
+    f.prisma.recruitingRoleCampaign.findUnique.mockImplementation(
+      async () => roleCampaign as never,
+    );
+    f.prisma.recruitingRoleCampaign.findFirst.mockImplementation(async () =>
+      kind === "not created by this user" ? null : { eaccount: "owner@example.test" },
+    );
+    f.prisma.recruitingRoleCampaign.findMany.mockImplementation(async () => [
+      { campaignId: uuid(1001) },
     ]);
     // The role's own confirmed sends emailed this person.
     f.prisma.$queryRaw.mockImplementation(
@@ -741,13 +744,10 @@ it("keeps source observation order when newer and then older live reads finish o
 it("rolls back a live projection when its mailbox binding changes before commit", async () => {
   const f = liveFixture();
   let reads = 0;
-  f.prisma.externalEffect.findUnique.mockImplementation(async () =>
+  f.prisma.recruitingRoleCampaign.findUnique.mockImplementation(async () =>
     ++reads === 1
       ? (f.binding as never)
-      : ({
-          ...f.binding,
-          result: { ...f.binding.result, eaccount: "other@example.test" },
-        } as never),
+      : ({ ...f.binding, eaccount: "other@example.test" } as never),
   );
   let committed = false;
   vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(

@@ -14,6 +14,7 @@ import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { createThreadMessageInTransaction } from "./messages.js";
 import * as recruiting from "./recruiting.js";
+import { fakeRoleCampaigns } from "./role-campaigns.test-support.js";
 import { IsolationError } from "./scope.js";
 
 vi.mock("./messages.js", async (load) => ({
@@ -1507,6 +1508,7 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
     },
   ];
   const runs = new Map([["run", f.run]]);
+  const roleCampaigns = fakeRoleCampaigns();
   const tx = {
     ...f.tx,
     $queryRaw: vi.fn(async () => [{ id: "thread" }]),
@@ -1680,6 +1682,7 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
       count: vi.fn(async () => 1),
       findMany: vi.fn(async () => [occurrence]),
     },
+    recruitingRoleCampaign: roleCampaigns.delegate,
     recruitingCrmImport: {
       findUnique: vi.fn(async ({ where }) => {
         const key = where.bindingEffectId_pageId_rowIndex;
@@ -1709,6 +1712,7 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
   return {
     prisma,
     tx,
+    roleCampaigns,
     target,
     bindingInput,
     binding,
@@ -2258,15 +2262,9 @@ describe("campaign-lead reply identity (no CRM record)", () => {
     const f = crmFixture();
     f.role.crmBindingEffectId = null; // "No CRM role linked"
     if (binding)
-      f.effects.set("campaign-binding", {
-        id: "campaign-binding",
-        spaceId: actor.spaceId,
-        runId: "older-run",
-        kind: "instantly_role_campaign",
-        status: "completed",
-        idempotencyKey: "instantly-role-campaign:server:role",
-        request: { serverId: "server", roleId: "role" },
-        result: {
+      f.roleCampaigns.seed(
+        "instantly-role-campaign:server:role",
+        {
           campaignId: "c-1",
           campaignName: "Native role",
           eaccount: "team@example.test",
@@ -2274,8 +2272,8 @@ describe("campaign-lead reply identity (no CRM record)", () => {
             ? { "linkedin:/in/admin": { leadId: "lead-recorded", email: "admin1@wekruit.com" } }
             : {},
         },
-        createdAt: new Date(),
-      } as never);
+        { id: "campaign-binding", spaceId: actor.spaceId, userId: actor.userId },
+      );
     if (read)
       f.effects.set("lead-read", {
         id: "lead-read",

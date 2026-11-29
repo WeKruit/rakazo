@@ -37,7 +37,7 @@ export function connectorRead(
  * named), its recipients and each one's first email.
  */
 export async function describeSend(input: {
-  prisma: Pick<PrismaClient, "thread" | "externalEffect">;
+  prisma: Pick<PrismaClient, "thread" | "externalEffect" | "recruitingRoleCampaign">;
   connector: ConnectorProvider;
   context: AdapterContext;
   route: ConnectorRoute & { resourceId: string };

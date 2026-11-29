@@ -375,10 +375,17 @@ async function ownedLegacySender(
   )
     throw new IsolationError("That sending address belongs to another account.");
   const [proof] = await prisma.$queryRaw<{ owned: boolean; foreign: boolean }[]>(Sql.sql`
-    SELECT coalesce(bool_or(e."spaceId"=${context.spaceId} AND r."spaceId"=${context.spaceId} AND r."userId"=${context.userId} AND e.request->>'serverId'=${serverId}),false) AS "owned",
-      coalesce(bool_or(e."spaceId"<>${context.spaceId} OR r."spaceId"<>${context.spaceId} OR r."userId"<>${context.userId}),false) AS "foreign"
-    FROM external_effects e JOIN runs r ON r.id=e."runId"
-    WHERE e.kind='instantly_role_campaign' AND e.status='completed' AND lower(e.result->>'eaccount')=${email}
+    SELECT coalesce(bool_or(c."spaceId"=${context.spaceId} AND c."runSpaceId"=${context.spaceId} AND c."userId"=${context.userId} AND c."serverId"=${serverId}),false) AS "owned",
+      coalesce(bool_or(c."spaceId"<>${context.spaceId} OR c."runSpaceId"<>${context.spaceId} OR c."userId"<>${context.userId}),false) AS "foreign"
+    FROM (
+      SELECT "spaceId","spaceId" AS "runSpaceId","userId","mcpServerId" AS "serverId"
+      FROM recruiting_role_campaigns WHERE lower(eaccount)=${email}
+      UNION ALL
+      -- One-off campaigns from before every email belonged to a role are still receipts.
+      SELECT e."spaceId",r."spaceId",r."userId",e.request->>'serverId'
+      FROM external_effects e JOIN runs r ON r.id=e."runId"
+      WHERE e.kind='instantly_role_campaign' AND e.status='completed' AND lower(e.result->>'eaccount')=${email}
+    ) c
   `);
   if (!proof?.owned || proof.foreign)
     throw new IsolationError(
@@ -499,12 +506,10 @@ export async function adoptLegacySender(
   if (assigned) return assigned;
   if ((await confirmedSendingMailboxes(prisma, context)).length) return null;
   const [last] = await prisma.$queryRaw<{ email: string }[]>(Sql.sql`
-    SELECT lower(e.result->>'eaccount') AS "email"
-    FROM external_effects e JOIN runs r ON r.id=e."runId"
-    WHERE e.kind='instantly_role_campaign' AND e.status='completed' AND e."spaceId"=${context.spaceId}
-      AND r."spaceId"=${context.spaceId} AND r."userId"=${context.userId}
-      AND e.request->>'serverId'=${serverId} AND e.result->>'eaccount' LIKE '%@%'
-    ORDER BY e."updatedAt" DESC LIMIT 1
+    SELECT lower(eaccount) AS "email" FROM recruiting_role_campaigns
+    WHERE "spaceId"=${context.spaceId} AND "userId"=${context.userId}
+      AND "mcpServerId"=${serverId} AND eaccount LIKE '%@%'
+    ORDER BY "updatedAt" DESC LIMIT 1
   `);
   if (!last) return null;
   let value: Sender;

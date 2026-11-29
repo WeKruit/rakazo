@@ -46,3 +46,4 @@ export function withLatestThreadRows<T extends object>(fake: T): PrismaClient {
   };
   return Object.assign(fake, { $queryRaw }) as unknown as PrismaClient;
 }
+export * from "./role-campaigns.test-support.js";

@@ -34,6 +34,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             'CREATE TEMP TABLE runs(id text,"threadId" text,"botId" text,"userId" text,"spaceId" text)',
             'CREATE TEMP TABLE mcp_servers(id text,"userId" text,"spaceId" text,revision int,enabled boolean)',
             'CREATE TEMP TABLE external_effects(id text,"runId" text,"spaceId" text,kind text,status text,request jsonb,result jsonb,"updatedAt" timestamp)',
+            'CREATE TEMP TABLE recruiting_role_campaigns(id text,"runId" text,"spaceId" text,"userId" text,"roleId" text,"mcpServerId" text,"campaignId" text,"campaignName" text,eaccount text,state jsonb,"updatedAt" timestamp)',
             'CREATE TEMP TABLE recruiting_crm_workspace_attachments("roleId" text,"userId" text,"spaceId" text,"mcpServerId" text,"serverRevision" int,"organizationId" text,"crmRoleId" text)',
             'CREATE TEMP TABLE recruiting_crm_campaigns("userId" text,"spaceId" text,"mcpServerId" text,"organizationId" text,"crmRoleId" text,"crmCampaignId" text,name text,status int,"campaignCreatedAt" timestamp,"archivedAt" timestamp)',
             'CREATE TEMP TABLE recruiting_crm_leads("userId" text,"spaceId" text,"mcpServerId" text,"organizationId" text,"crmCampaignId" text,"crmCandidateId" text,"lastContactAt" timestamp,status int,"interestStatus" int,"openCount" int,"replyCount" int,"archivedAt" timestamp)',
@@ -49,16 +50,18 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           await tx.$executeRaw`INSERT INTO recruiting_role_revisions VALUES ('brief','{}')`;
           await tx.$executeRaw`INSERT INTO bots VALUES ('bot','owner','space',NULL)`;
           await tx.$executeRaw`INSERT INTO mcp_servers VALUES ('native','owner','space',2,true),('crm','owner','space',3,true),('foreign','other','space',2,true)`;
-          await tx.$executeRaw`INSERT INTO recruiting_roles SELECT 'role-'||n,'Role '||lpad(n::text,3,'0'),'thread-'||n,'outreach',NULL,'brief','owner','space',NULL FROM generate_series(1,60) n`;
+          await tx.$executeRaw`INSERT INTO recruiting_roles SELECT 'role-'||n,'Role '||lpad(n::text,3,'0'),'thread-'||n,NULL,'brief','owner','space',NULL FROM generate_series(1,60) n`;
           await tx.$executeRaw`INSERT INTO threads SELECT 'thread-'||n,NULL,'bot','role-'||n,'owner','space' FROM generate_series(1,60) n`;
           await tx.$executeRaw`INSERT INTO runs SELECT 'run-'||n,'thread-'||n,'bot','owner','space' FROM generate_series(1,60) n`;
           await tx.$executeRaw`INSERT INTO runs VALUES ('foreign-run','thread-1','bot','other','space'),('wrong-role-run','thread-2','bot','owner','space')`;
-          await tx.$executeRaw`INSERT INTO external_effects SELECT 'binding-'||n,'run-'||n,'space','instantly_role_campaign','completed',jsonb_build_object('roleId','role-'||n,'serverId','native'),jsonb_build_object('campaignId','campaign-'||n,'campaignName','Sequence '||lpad(n::text,3,'0'),'leads',jsonb_build_object('person',jsonb_build_object('leadId','lead-'||n,'email','person'||n||'@example.test'))),'2026-01-01'::timestamp FROM generate_series(1,60) n`;
+          await tx.$executeRaw`INSERT INTO recruiting_role_campaigns SELECT 'binding-'||n,'run-'||n,'space','owner','role-'||n,'native','campaign-'||n,'Sequence '||lpad(n::text,3,'0'),NULL,jsonb_build_object('leads',jsonb_build_object('person',jsonb_build_object('leadId','lead-'||n,'email','person'||n||'@example.test'))),'2026-01-01'::timestamp FROM generate_series(1,60) n`;
+          await tx.$executeRaw`INSERT INTO recruiting_role_campaigns VALUES
+          ('old-name','run-1','space','owner','role-1','native','campaign-1','Old name',NULL,'{}','2025-01-01'),
+          ('foreign-binding','foreign-run','space','owner','role-1','native','foreign-campaign','Leak',NULL,'{}','2026-02-01'),
+          ('foreign-owner','run-1','space','other','role-1','native','foreign-owner','Leak',NULL,'{}','2026-02-01'),
+          ('wrong-role-binding','wrong-role-run','space','owner','role-1','native','wrong-role','Leak',NULL,'{}','2026-02-01'),
+          ('foreign-server','run-1','space','owner','role-1','foreign','foreign-source','Leak',NULL,'{}','2026-02-01')`;
           await tx.$executeRaw`INSERT INTO external_effects VALUES
-          ('old-name','run-1','space','instantly_role_campaign','completed','{"roleId":"role-1","serverId":"native"}','{"campaignId":"campaign-1","campaignName":"Old name"}','2025-01-01'),
-          ('foreign-binding','foreign-run','space','instantly_role_campaign','completed','{"roleId":"role-1","serverId":"native"}','{"campaignId":"foreign-campaign","campaignName":"Leak"}','2026-02-01'),
-          ('wrong-role-binding','wrong-role-run','space','instantly_role_campaign','completed','{"roleId":"role-1","serverId":"native"}','{"campaignId":"wrong-role","campaignName":"Leak"}','2026-02-01'),
-          ('foreign-server','run-1','space','instantly_role_campaign','completed','{"roleId":"role-1","serverId":"foreign"}','{"campaignId":"foreign-source","campaignName":"Leak"}','2026-02-01'),
           ('campaign-read','run-1','space','native_instantly_get_campaign','completed','["__rakazoCatalogTool","direct",{"route":{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_campaign"},"args":{"campaign_id":"campaign-1"}}]','{"structuredContent":{"result":{"id":"campaign-1","status":1}}}','2026-02-01'),
           ('analytics-old','run-1','space','native_instantly_get_campaign_analytics','completed','["__rakazoCatalogTool","direct",{"route":{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_campaign_analytics"},"args":{"campaign_id":"campaign-1"}}]','{"structuredContent":{"result":{"emails_sent_count":100,"open_count_unique":99,"reply_count_unique":98}}}','2026-01-01'),
           ('analytics','run-1','space','native_instantly_get_campaign_analytics','completed','["__rakazoCatalogTool","direct",{"route":{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_campaign_analytics"},"args":{"campaign_id":"campaign-1"}}]','{"structuredContent":{"result":{"emails_sent_count":4,"open_count_unique":3,"reply_count_unique":1}}}','2026-02-01'),
@@ -156,7 +159,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             (await readSavedRecruitingSequences(tx, actor, { ...input, sequenceSort: "opened" }))
               .items[0]?.campaigns?.[0]?.campaign?.id,
           ).toBe("campaign-1");
-          await tx.$executeRaw`UPDATE external_effects SET result=jsonb_set(result,'{leads}','{}') WHERE id='binding-60'`;
+          await tx.$executeRaw`UPDATE recruiting_role_campaigns SET state=jsonb_set(state,'{leads}','{}') WHERE id='binding-60'`;
           expect(
             (
               await readSavedRecruitingSequences(tx, actor, {
@@ -165,8 +168,9 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
               })
             ).total,
           ).toBe(0);
+          await tx.$executeRaw`INSERT INTO recruiting_role_campaigns VALUES
+          ('shared-binding','run-2','space','owner','role-2','native','campaign-1','Shared sequence',NULL,'{}','2026-03-01')`;
           await tx.$executeRaw`INSERT INTO external_effects VALUES
-          ('shared-binding','run-2','space','instantly_role_campaign','completed','{"roleId":"role-2","serverId":"native"}','{"campaignId":"campaign-1","campaignName":"Shared sequence"}','2026-03-01'),
           ('shared-older-stats','run-2','space','native_instantly_get_campaign_analytics','completed','["__rakazoCatalogTool","direct",{"route":{"connectorId":"mcp","resourceId":"native","resourceRevision":2,"toolName":"native_instantly_get_campaign_analytics"},"args":{"campaign_id":"campaign-1"}}]','{"emails_sent_count":100,"open_count_unique":99,"reply_count_unique":98}','2025-01-01')`;
           const shared = await readSavedRecruitingSequences(tx, actor, input);
           expect(shared.total).toBe(62);
@@ -261,7 +265,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             (
               await tx.$queryRaw<
                 { name: string }[]
-              >`SELECT result->>'campaignName' name FROM external_effects WHERE kind='instantly_role_campaign' AND result->>'campaignId'='campaign-1' AND "runId" IN ('run-1','run-2')`
+              >`SELECT "campaignName" name FROM recruiting_role_campaigns WHERE "campaignId"='campaign-1' AND "runId" IN ('run-1','run-2')`
             ).map((row) => row.name),
           ).toEqual(["Verified paused name", "Verified paused name", "Verified paused name"]);
           expect(saved).toMatchObject({
@@ -323,7 +327,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           await tx.$executeRaw`UPDATE mcp_servers SET enabled=true WHERE id='native'`;
           await tx.$executeRaw`UPDATE mcp_servers SET revision=3 WHERE id='crm'`;
           await tx.$executeRaw`UPDATE recruiting_roles SET "currentRevisionId"=NULL WHERE id IN ('role-1','role-2','role-3','role-4','role-5')`;
-          await tx.$executeRaw`DELETE FROM external_effects WHERE kind='instantly_role_campaign' AND request->>'roleId' IN ('role-3','role-4','role-5')`;
+          await tx.$executeRaw`DELETE FROM recruiting_role_campaigns WHERE "roleId" IN ('role-3','role-4','role-5')`;
           await tx.$executeRaw`INSERT INTO recruiting_crm_workspace_attachments VALUES
             ('role-4','owner','space','crm',3,'org','crm-role'),
             ('role-5','owner','space','crm',2,'org','crm-role')`;
@@ -407,7 +411,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
       await monitor.prisma.$transaction(async (tx) => {
         await tx.$executeRawUnsafe(`SET LOCAL search_path TO ${schema},public`);
         for (const ddl of [
-          'CREATE TABLE external_effects(id text,"runId" text,"spaceId" text,kind text,status text,request jsonb,result jsonb,"updatedAt" timestamp)',
+          'CREATE TABLE recruiting_role_campaigns(id text,"runId" text,"spaceId" text,"userId" text,"roleId" text,"mcpServerId" text,"campaignId" text,"campaignName" text,state jsonb,"updatedAt" timestamp)',
           'CREATE TABLE runs(id text,"userId" text,"spaceId" text,"threadId" text,"botId" text)',
           'CREATE TABLE recruiting_roles(id text,"userId" text,"spaceId" text,"sourceThreadId" text,"archivedAt" timestamp)',
           'CREATE TABLE threads(id text,"userId" text,"spaceId" text,"activeRecruitingRoleId" text,"groupId" text,"botId" text)',
@@ -420,7 +424,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           'CREATE TABLE member("userId" text,"organizationId" text)',
         ])
           await tx.$executeRawUnsafe(ddl);
-        await tx.$executeRaw`INSERT INTO external_effects VALUES ('binding','run','space','instantly_role_campaign','completed','{"roleId":"role","serverId":"server"}','{"campaignId":"campaign"}',now())`;
+        await tx.$executeRaw`INSERT INTO recruiting_role_campaigns VALUES ('binding','run','space','owner','role','server','campaign',NULL,'{}',now())`;
         await tx.$executeRaw`INSERT INTO runs VALUES ('run','owner','space','thread','bot')`;
         await tx.$executeRaw`INSERT INTO recruiting_roles VALUES ('role','owner','space','thread',NULL)`;
         await tx.$executeRaw`INSERT INTO threads VALUES ('thread','owner','space','role',NULL,'bot')`;
@@ -477,7 +481,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
           (
             await tx.$queryRaw<
               { result: unknown }[]
-            >`SELECT result FROM external_effects WHERE id='binding'`
+            >`SELECT state result FROM recruiting_role_campaigns WHERE id='binding'`
           )[0]?.result,
         ).toMatchObject({
           __rakazoSequenceObservation: {

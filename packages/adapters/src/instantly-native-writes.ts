@@ -6,7 +6,15 @@ import { MailReplyErrorCodeSchema } from "@rakazo/contracts";
 import { INSTANTLY_MCP_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import {
+  createRoleCampaign,
+  findRoleCampaign,
+  IsolationError,
+  roleCampaignKey,
+  roleHistoryKey,
+  roleSequenceKey,
+  saveRoleCampaign,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
@@ -69,7 +77,11 @@ const Step = z.strictObject({
 const CampaignSetup = {
   eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
   steps: z.array(Step).min(1).max(10).optional().describe("Email sequence; first item is email 1."),
-  timezone: z.string().max(64).default("America/Chicago").describe("The sending schedule's timezone."),
+  timezone: z
+    .string()
+    .max(64)
+    .default("America/Chicago")
+    .describe("The sending schedule's timezone."),
   send_hours: z
     .enum(["weekdays_9_to_5", "any_time"])
     .optional()
@@ -444,7 +456,8 @@ export function instantlyRest(
     const value: unknown = text ? JSON.parse(text) : {};
     // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
     if (Array.isArray(value)) return { items: value };
-    if (!value || typeof value !== "object") throw new Error("The email service's response is not an object");
+    if (!value || typeof value !== "object")
+      throw new Error("The email service's response is not an object");
     return value as Record<string, unknown>;
   };
 }
@@ -745,14 +758,12 @@ type StagedLead = {
   personalization?: string;
   emailType?: "work" | "personal";
 };
-const bindingKey = (serverId: string, roleId: string) =>
-  `instantly-role-campaign:${serverId}:${roleId}`;
+const bindingKey = roleCampaignKey;
 /**
  * A role's imported campaign: another tool's sequence that keeps emailing and answering the people
  * it already holds. The role reads and can reply in it, but adds new people to its own campaign.
  */
-export const historyKey = (serverId: string, roleId: string) =>
-  `${bindingKey(serverId, roleId)}:history`;
+export const historyKey = roleHistoryKey;
 
 /** The recruiting role linked to this run's conversation, if any. */
 async function activeRoleId(prisma: PrismaClient, context: AdapterContext) {
@@ -766,8 +777,7 @@ async function activeRoleId(prisma: PrismaClient, context: AdapterContext) {
 
 async function requireRole(prisma: PrismaClient, context: AdapterContext, roleId?: string) {
   const id = roleId ?? (await activeRoleId(prisma, context));
-  if (!id)
-    throw new Error("This conversation has no linked recruiting role.");
+  if (!id) throw new Error("This conversation has no linked recruiting role.");
   const role = await prisma.recruitingRole.findFirst({
     where: { id, spaceId: context.spaceId, userId: context.userId },
     select: { id: true, title: true },
@@ -778,24 +788,17 @@ async function requireRole(prisma: PrismaClient, context: AdapterContext, roleId
 
 /** The mailbox this space last bound a role campaign to on this Instantly connection. */
 export async function lastUsedMailbox(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   userId: string,
 ) {
-  const effect = await prisma.externalEffect.findFirst({
-    where: {
-      spaceId,
-      kind: "instantly_role_campaign",
-      run: { userId, spaceId },
-      status: "completed",
-      request: { path: ["serverId"], equals: serverId },
-    },
+  const row = await prisma.recruitingRoleCampaign.findFirst({
+    where: { spaceId, userId, mcpServerId: serverId },
     orderBy: { updatedAt: "desc" },
-    select: { result: true },
+    select: { eaccount: true },
   });
-  const eaccount = (effect?.result as Partial<RoleBinding> | null)?.eaccount;
-  return typeof eaccount === "string" ? eaccount : null;
+  return row?.eaccount ?? null;
 }
 
 const NO_MAILBOX = "No sending mailbox is set up for this account yet";
@@ -1100,13 +1103,18 @@ const mailboxKey = (email: string) => email.trim().toLowerCase();
  * A campaign's existing mailbox authorizes its own reply thread only, not general sender access.
  */
 export async function ownedInstantly(
-  prisma: Pick<PrismaClient, "$queryRaw">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   userId: string,
 ): Promise<{ campaigns: string[]; mailboxes: string[] }> {
+  const bound = await prisma.recruitingRoleCampaign.findMany({
+    where: { spaceId, userId, mcpServerId: serverId },
+    select: { campaignId: true },
+  });
   // Run ownership is the indexed boundary; OFFSET 0 keeps each receipt lookup on (runId, status).
-  const effects = await prisma.$queryRaw<{ kind: string; result: unknown }[]>`
+  // Senders, and role-less one-off campaigns from before role campaigns had their own table.
+  const receipts = await prisma.$queryRaw<{ kind: string; result: unknown }[]>`
     SELECT e.kind, e.result
     FROM runs r
     CROSS JOIN LATERAL (
@@ -1120,10 +1128,10 @@ export async function ownedInstantly(
     ) e
     WHERE r."spaceId" = ${spaceId} AND r."userId" = ${userId}
   `;
-  const campaigns = new Set<string>();
+  const campaigns = new Set(bound.map((row) => row.campaignId));
   const mailboxes = new Set<string>();
-  for (const { kind, result } of effects) {
-    const value = (result ?? {}) as Partial<RoleBinding> & { email?: unknown };
+  for (const { kind, result } of receipts) {
+    const value = (result ?? {}) as { campaignId?: unknown; email?: unknown };
     if (kind === "instantly_role_campaign" && typeof value.campaignId === "string")
       campaigns.add(value.campaignId);
     const sender = kind === "instantly_sender_account" ? value.email : undefined;
@@ -1203,38 +1211,27 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
 }
 
 export async function readRoleCampaignBinding(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   roleId: string,
 ) {
-  const effect = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: bindingKey(serverId, roleId) },
-  });
-  if (!effect || effect.spaceId !== spaceId || effect.status !== "completed") return null;
-  const binding = effect.result as Partial<RoleBinding> | null;
-  return typeof binding?.campaignId === "string" ? (binding as RoleBinding) : null;
+  const found = await findRoleCampaign(prisma, bindingKey(serverId, roleId));
+  return found && found.row.spaceId === spaceId ? (found.binding as unknown as RoleBinding) : null;
 }
 
 /** The campaigns a role's mail is read from: its own, then the one its imported history used. */
 export async function roleCampaignIds(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   roleId: string,
 ) {
-  const effects = await prisma.externalEffect.findMany({
-    where: {
-      idempotencyKey: { in: [bindingKey(serverId, roleId), historyKey(serverId, roleId)] },
-      spaceId,
-      status: "completed",
-    },
-    select: { idempotencyKey: true, result: true },
+  const rows = await prisma.recruitingRoleCampaign.findMany({
+    where: { key: { in: [bindingKey(serverId, roleId), historyKey(serverId, roleId)] }, spaceId },
+    select: { key: true, campaignId: true },
   });
-  return effects
-    .toSorted((a, b) => a.idempotencyKey.length - b.idempotencyKey.length)
-    .map((effect) => (effect.result as Partial<RoleBinding> | null)?.campaignId)
-    .filter((id): id is string => typeof id === "string");
+  return rows.toSorted((a, b) => a.key.length - b.key.length).map((row) => row.campaignId);
 }
 /**
  * Links each role of an onboarded account to the one campaign its imported mail history came
@@ -1306,55 +1303,51 @@ export async function bindImportedCampaigns(prisma: PrismaClient, userId: string
     if (!role || servers.length !== 1) continue;
     const serverId = servers[0]!.id;
     const key = historyKey(serverId, roleId);
-    const earlier = await prisma.externalEffect.findUnique({
-      where: { idempotencyKey: bindingKey(serverId, roleId) },
-      select: { id: true, request: true, result: true },
-    });
-    const earlierRequest = (earlier?.request ?? {}) as { importedHistory?: unknown };
-    const earlierResult = (earlier?.result ?? {}) as Partial<RoleBinding>;
+    const earlier = await findRoleCampaign(prisma, bindingKey(serverId, roleId));
+    const earlierResult = (earlier?.binding ?? {}) as Partial<RoleBinding> & {
+      importedHistory?: unknown;
+    };
     if (
       earlier &&
-      earlierRequest.importedHistory === true &&
+      earlierResult.importedHistory === true &&
       earlierResult.campaignId === campaignId &&
       !Object.keys(earlierResult.leads ?? {}).length &&
       !Object.keys(earlierResult.staged ?? {}).length
     ) {
-      await prisma.externalEffect.update({
-        where: { id: earlier.id },
-        data: { idempotencyKey: key },
+      await prisma.recruitingRoleCampaign.update({
+        where: { id: earlier.row.id },
+        data: { key, link: "history" },
       });
       linked++;
       continue;
     }
-    const taken = await prisma.externalEffect.findFirst({
-      where: {
-        OR: [
-          { idempotencyKey: key },
-          { kind: "instantly_role_campaign", result: { path: ["campaignId"], equals: campaignId } },
-        ],
-      },
+    const taken = await prisma.recruitingRoleCampaign.findFirst({
+      where: { OR: [{ key }, { campaignId }] },
       select: { id: true },
     });
     if (taken) continue;
     const eaccount = [...history.mailboxes].sort((a, b) => b[1] - a[1])[0]![0];
-    const binding: RoleBinding = {
+    const binding = {
       campaignId,
       campaignName: role.title,
       eaccount,
       leads: {},
       created: false,
+      importedHistory: true,
     };
-    await prisma.externalEffect.create({
-      data: {
+    await createRoleCampaign(
+      prisma,
+      {
+        key,
         spaceId: history.spaceId,
+        userId,
+        roleId,
+        mcpServerId: serverId,
         runId: history.runId,
-        kind: "instantly_role_campaign",
-        idempotencyKey: key,
-        status: "completed",
-        request: { roleId, serverId, importedHistory: true },
-        result: binding as unknown as Prisma.InputJsonValue,
+        link: "history",
       },
-    });
+      binding,
+    );
     linked++;
   }
   return linked;
@@ -1805,24 +1798,28 @@ export async function requireReplySendingMailboxReady(
   const key = roleId ? bindingKey(serverId, roleId) : null;
   // Older records only: a one-off campaign made before every email belonged to a role was
   // recorded under its own key with no role, so a reply to its email is still proven by it.
-  const proofs = [
-    ...(key && roleId
-      ? [key, historyKey(serverId, roleId), `${key}:campaign:${campaignId}`].map((k) => ({
-          idempotencyKey: k,
-          scope: { request: { path: ["roleId"], equals: roleId } },
-        }))
-      : []),
-    {
-      idempotencyKey: `instantly-direct-campaign:${serverId}:${campaignId}`,
-      scope: { request: { path: ["direct"], equals: true } },
-    },
-  ];
-  let owned: Partial<RoleBinding> | null = null;
-  // Existing native associations have unique keys; never scan unrelated effect history for proof.
-  for (const { idempotencyKey, scope } of proofs) {
-    const binding = await prisma.externalEffect.findUnique({
+  let owned: { eaccount?: unknown } | null = null;
+  // Existing native associations have unique keys; never scan unrelated history for proof.
+  for (const k of key && roleId
+    ? [key, historyKey(serverId, roleId), roleSequenceKey(serverId, roleId, campaignId)]
+    : []) {
+    owned = await prisma.recruitingRoleCampaign.findUnique({
       where: {
-        idempotencyKey,
+        key: k,
+        spaceId: context.spaceId,
+        userId: context.userId,
+        roleId: roleId ?? undefined,
+        mcpServerId: serverId,
+        campaignId,
+      },
+      select: { eaccount: true },
+    });
+    if (typeof owned?.eaccount === "string" && sameAddress(owned.eaccount, email)) break;
+  }
+  if (typeof owned?.eaccount !== "string" || !sameAddress(owned.eaccount, email)) {
+    const direct = await prisma.externalEffect.findUnique({
+      where: {
+        idempotencyKey: `instantly-direct-campaign:${serverId}:${campaignId}`,
         spaceId: context.spaceId,
         run: { userId: context.userId, spaceId: context.spaceId },
         kind: "instantly_role_campaign",
@@ -1830,13 +1827,12 @@ export async function requireReplySendingMailboxReady(
         AND: [
           { request: { path: ["serverId"], equals: serverId } },
           { result: { path: ["campaignId"], equals: campaignId } },
-          scope,
+          { request: { path: ["direct"], equals: true } },
         ],
       },
       select: { result: true },
     });
-    owned = binding?.result as Partial<RoleBinding> | null;
-    if (typeof owned?.eaccount === "string" && sameAddress(owned.eaccount, email)) break;
+    owned = direct?.result as { eaccount?: unknown } | null;
   }
   if (typeof owned?.eaccount !== "string" || !sameAddress(owned.eaccount, email))
     throw new MailReplySendingError("sender_unavailable");
@@ -1884,11 +1880,13 @@ async function replyToEmail(
 }
 
 async function readBinding(prisma: PrismaClient, context: AdapterContext, key: string) {
-  const effect = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
-  if (!effect) return undefined;
-  if (effect.spaceId !== context.spaceId) throw new IsolationError();
-  return { effect, binding: effect.result as RoleBinding };
+  const found = await findRoleCampaign(prisma, key);
+  if (!found) return undefined;
+  if (found.row.spaceId !== context.spaceId) throw new IsolationError();
+  return { row: found.row, binding: found.binding as unknown as RoleBinding };
 }
+const saveBinding = (prisma: PrismaClient, id: string, binding: RoleBinding) =>
+  saveRoleCampaign(prisma, id, binding);
 
 async function ensureRoleCampaign(
   prisma: PrismaClient,
@@ -1998,10 +1996,7 @@ async function ensureRoleCampaign(
             ? { roleEmail: { subject: input.steps![0]!.subject, body: input.steps![0]!.body } }
             : {}),
         };
-        await prisma.externalEffect.update({
-          where: { id: existing.effect.id },
-          data: { result: existing.binding as unknown as Prisma.InputJsonValue },
-        });
+        await saveBinding(prisma, existing.row.id, existing.binding);
       }
       if (writeSteps && templated) {
         for (const lead of await allLeads(rest, mappedId))
@@ -2028,7 +2023,7 @@ async function ensureRoleCampaign(
           : {}),
       };
     }
-    stale = existing.effect.id;
+    stale = existing.row.id;
     getLogger().info("instantly.role_campaign.repaired", {
       roleId: role.id,
       from: mappedId,
@@ -2071,11 +2066,7 @@ async function ensureRoleCampaign(
     created: !adopt,
     ...(input.send_hours ? { sendHours: input.send_hours } : {}),
   };
-  if (stale)
-    await prisma.externalEffect.update({
-      where: { id: stale },
-      data: { result: binding as unknown as Prisma.InputJsonValue },
-    });
+  if (stale) await saveBinding(prisma, stale, binding);
   else await recordBinding(prisma, context, key, role.id, serverId, binding);
   // Checked after binding, so a retry writes onto this campaign instead of adopting it.
   if (!adopt && steps) await requireSavedEmail(rest, campaign.id);
@@ -2279,7 +2270,7 @@ const askAbout = (who: string, why: string) =>
 async function saveOwnEmail(
   prisma: PrismaClient,
   rest: InstantlyRest,
-  existing: { effect: { id: string }; binding: RoleBinding },
+  existing: { row: { id: string }; binding: RoleBinding },
   campaign: Record<string, unknown>,
   input: z.output<typeof EnsureRoleCampaignInput>,
 ) {
@@ -2361,10 +2352,7 @@ async function saveOwnEmail(
   for (const lead of templated ? chosen.filter((person) => leads.includes(person)) : leads)
     if (lead.id && emailFor(next, lead))
       await rest("PATCH", `/leads/${lead.id}`, { custom_variables: variablesOf(next, lead) });
-  await prisma.externalEffect.update({
-    where: { id: existing.effect.id },
-    data: { result: next as unknown as Prisma.InputJsonValue },
-  });
+  await saveBinding(prisma, existing.row.id, next);
   if (!templated) {
     await rest("PATCH", `/campaigns/${binding.campaignId}`, {
       sequences: withTemplate(liveSteps(campaign)),
@@ -2375,7 +2363,8 @@ async function saveOwnEmail(
   return {
     campaignId: binding.campaignId,
     ownEmailSavedFor: chosen.map((person) => person.email),
-    state: "Saved as only their first email; everyone else keeps the role's email. Nothing was sent.",
+    state:
+      "Saved as only their first email; everyone else keeps the role's email. Nothing was sent.",
   };
 }
 
@@ -2387,17 +2376,19 @@ async function recordBinding(
   serverId: string,
   binding: RoleBinding,
 ) {
-  await prisma.externalEffect.create({
-    data: {
+  await createRoleCampaign(
+    prisma,
+    {
+      key,
       spaceId: context.spaceId,
-      runId: context.runId!,
-      kind: "instantly_role_campaign",
-      idempotencyKey: key,
-      status: "completed",
-      request: { roleId, serverId },
-      result: binding as unknown as Prisma.InputJsonValue,
+      userId: context.userId,
+      roleId,
+      mcpServerId: serverId,
+      runId: context.runId ?? null,
+      link: "own",
     },
-  });
+    binding,
+  );
 }
 
 /** An unbound draft/paused campaign already made for this role: named "<title>…" or "…[role <id>]". */
@@ -2424,20 +2415,18 @@ async function sameTitleCampaigns(
   const found = await rest("GET", `/campaigns?search=${encodeURIComponent(role.title)}&limit=100`);
   const title = role.title.trim().toLowerCase();
   // An imported campaign is the other tool's, even for this role: it is read, never adopted.
-  const otherRoles = await prisma.externalEffect.findMany({
+  const otherRoles = await prisma.recruitingRoleCampaign.findMany({
     where: {
       spaceId: context.spaceId,
-      kind: "instantly_role_campaign",
       OR: [
-        { NOT: { request: { path: ["roleId"], equals: role.id } } },
-        { request: { path: ["importedHistory"], equals: true } },
+        { NOT: { roleId: role.id } },
+        { link: "history" },
+        { state: { path: ["importedHistory"], equals: true } },
       ],
     },
-    select: { result: true },
+    select: { campaignId: true },
   });
-  const boundElsewhere = new Set(
-    otherRoles.map(({ result }) => (result as Partial<RoleBinding> | null)?.campaignId),
-  );
+  const boundElsewhere = new Set<unknown>(otherRoles.map((row) => row.campaignId));
   const matches = (Array.isArray(found.items) ? (found.items as Record<string, unknown>[]) : [])
     .filter(
       (campaign) =>
@@ -2568,7 +2557,7 @@ async function addShortlistLeads(
   // answering them, so this campaign never emails them as well.
   const history = await readBinding(prisma, context, historyKey(serverId, role.id));
   const earlierCampaign: string[] = [];
-  if (withEmail.length && history?.effect.status === "completed" && history.binding.campaignId) {
+  if (withEmail.length && history?.binding.campaignId) {
     const listed = await rest("POST", "/leads/list", {
       campaign: history.binding.campaignId,
       contacts: withEmail.map((c) => c.email),
@@ -2646,15 +2635,10 @@ async function addShortlistLeads(
       added.push(candidate.candidate_key);
     }
   }
-  await prisma.externalEffect.update({
-    where: { id: existing.effect.id },
-    data: {
-      result: {
-        ...binding,
-        leads,
-        ...(Object.keys(staged).length ? { staged } : {}),
-      } as unknown as Prisma.InputJsonValue,
-    },
+  await saveBinding(prisma, existing.row.id, {
+    ...binding,
+    leads,
+    ...(Object.keys(staged).length ? { staged } : {}),
   });
   return {
     campaignId: binding.campaignId,
@@ -2662,7 +2646,8 @@ async function addShortlistLeads(
     ...(ready.length
       ? {
           readyToSend: ready,
-          state: "The campaign is already sending, so these people were not added and nothing was sent.",
+          state:
+            "The campaign is already sending, so these people were not added and nothing was sent.",
         }
       : {}),
     alreadyInCampaign: already,
@@ -2752,9 +2737,7 @@ async function sendCampaign(
   confirmedSenderRequired: boolean,
 ) {
   if (!input.campaign_id && !(await activeRoleId(prisma, context)))
-    throw new Error(
-      "This conversation has no linked role and no campaign_id was given.",
-    );
+    throw new Error("This conversation has no linked role and no campaign_id was given.");
   const campaignId =
     input.campaign_id ??
     (await ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }))
@@ -2782,9 +2765,7 @@ async function sendCampaign(
       "Nothing was sent: this campaign has no sending mailbox, so the mail service would hold it.",
     );
   if (!firstEmail(campaign))
-    throw new Error(
-      "Nothing was sent: this campaign has no email saved yet.",
-    );
+    throw new Error("Nothing was sent: this campaign has no email saved yet.");
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
@@ -2906,11 +2887,7 @@ async function sendCampaign(
         }
       : {};
   const save = async (binding: RoleBinding) => {
-    if (bound)
-      await prisma.externalEffect.update({
-        where: { id: bound.effect.id },
-        data: { result: binding as unknown as Prisma.InputJsonValue },
-      });
+    if (bound) await saveBinding(prisma, bound.row.id, binding);
   };
   if (plan.send === "enroll") {
     // Adding a lead to a sending campaign sends to that lead; nobody else is touched.
@@ -3310,40 +3287,27 @@ async function createAssociatedDraft(
       leads: {},
       created: true,
     };
-    const associationKey = `${bindingKey(serverId, roleId)}:campaign:${id}`;
+    const associationKey = roleSequenceKey(serverId, roleId, id);
     // Commit the returned id and role association together; no provider I/O runs in this transaction.
     await prisma.$transaction(async (tx) => {
       await tx.externalEffect.updateMany({
         where: { idempotencyKey: key },
         data: { status: "created", result: { campaignId: id! } },
       });
-      await tx.externalEffect.upsert({
-        where: { idempotencyKey: associationKey },
-        create: {
-          spaceId: context.spaceId,
-          runId: context.runId!,
-          kind: "instantly_role_campaign",
-          idempotencyKey: associationKey,
-          status: "completed",
-          request: { roleId, serverId },
-          result: binding,
-        },
-        update: {},
-      });
+      const owner = {
+        spaceId: context.spaceId,
+        userId: context.userId,
+        roleId,
+        mcpServerId: serverId,
+        runId: context.runId ?? null,
+      };
+      await createRoleCampaign(tx, { ...owner, key: associationKey, link: "sequence" }, binding);
       if (operation === "create")
-        await tx.externalEffect.upsert({
-          where: { idempotencyKey: bindingKey(serverId, roleId) },
-          create: {
-            spaceId: context.spaceId,
-            runId: context.runId!,
-            kind: "instantly_role_campaign",
-            idempotencyKey: bindingKey(serverId, roleId),
-            status: "completed",
-            request: { roleId, serverId },
-            result: binding,
-          },
-          update: {},
-        });
+        await createRoleCampaign(
+          tx,
+          { ...owner, key: bindingKey(serverId, roleId), link: "own" },
+          binding,
+        );
     });
     // Receipt and exact role association survive revocation after the provider accepted creation.
     await context.reauthorize?.();
@@ -3426,40 +3390,33 @@ async function roleDraft(
   );
   for (const sender of await confirmedSendingMailboxes(prisma, context))
     if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
-  const associations = await prisma.externalEffect.findMany({
+  const drafts = await prisma.externalEffect.findMany({
     where: {
       spaceId: context.spaceId,
       run: { userId: context.userId },
-      OR: [
-        {
-          kind: "instantly_role_campaign",
-          status: "completed",
-          AND: [
-            { request: { path: ["roleId"], equals: role.id } },
-            { request: { path: ["serverId"], equals: serverId } },
-          ],
-        },
-        {
-          kind: "instantly_sequence_draft",
-          status: { in: ["executing", "unknown"] },
-          idempotencyKey: { startsWith: `instantly-sequence-draft:${serverId}:${role.id}:` },
-        },
-      ],
+      kind: "instantly_sequence_draft",
+      status: { in: ["executing", "unknown"] },
+      idempotencyKey: { startsWith: `instantly-sequence-draft:${serverId}:${role.id}:` },
     },
-    select: { result: true, kind: true, status: true, idempotencyKey: true },
+    select: { idempotencyKey: true },
+  });
+  const unconfirmedDrafts = drafts.filter(
+    (effect) => effect.idempotencyKey !== verifiedReceipt,
+  ).length;
+  const bound = await prisma.recruitingRoleCampaign.findMany({
+    where: {
+      spaceId: context.spaceId,
+      userId: context.userId,
+      roleId: role.id,
+      mcpServerId: serverId,
+    },
+    select: { campaignId: true, campaignName: true },
     orderBy: { createdAt: "desc" },
   });
-  const unconfirmedDrafts = associations.filter(
-    (effect) =>
-      effect.kind === "instantly_sequence_draft" &&
-      ["executing", "unknown"].includes(effect.status) &&
-      effect.idempotencyKey !== verifiedReceipt,
-  ).length;
   const campaigns = [
     ...new Map(
-      associations.flatMap((effect) => {
-        const binding = effect.result as Partial<RoleBinding> | null;
-        return typeof binding?.campaignId === "string" && typeof binding.campaignName === "string"
+      bound.flatMap((binding) => {
+        return typeof binding.campaignName === "string"
           ? [
               [
                 binding.campaignId,

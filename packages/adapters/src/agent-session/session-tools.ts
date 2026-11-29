@@ -373,13 +373,8 @@ export async function assembleRunTools(input: RunToolsInput) {
   // a turn after the card could not save a corrected email or answer about its sends).
   const hideCatalog =
     firstRoundPending &&
-    !(await prisma.externalEffect.findFirst({
-      where: {
-        spaceId: run.spaceId,
-        kind: "instantly_role_campaign",
-        status: "completed",
-        request: { path: ["roleId"], equals: thread.activeRecruitingRoleId ?? "" },
-      },
+    !(await prisma.recruitingRoleCampaign.findFirst({
+      where: { spaceId: run.spaceId, roleId: thread.activeRecruitingRoleId ?? "" },
       select: { id: true },
     }));
   // Kruit's own conversation manages roles; the work's connector tools belong to the roles

@@ -119,6 +119,7 @@ import {
   mergeRecruitingProfileFacts,
 } from "./recruiting-saved-profiles.js";
 import { readRecruiterVerdicts } from "./recruiting-search-quality.js";
+import { findRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 import { IsolationError, scoped } from "./scope.js";
 import { withTransactionRetry } from "./transaction-retry.js";
 
@@ -6228,17 +6229,9 @@ export async function resolveRecruitingCampaignLead(
     requireLiveRun(run);
     if (!thread.activeRecruitingRoleId) return null;
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
-    const binding = await tx.externalEffect.findUnique({
-      where: { idempotencyKey: `instantly-role-campaign:${input.mcpServerId}:${role.id}` },
-    });
-    if (
-      !binding ||
-      binding.spaceId !== actor.spaceId ||
-      binding.kind !== "instantly_role_campaign" ||
-      binding.status !== "completed"
-    )
-      return null;
-    const bound = binding.result as {
+    const binding = await findRoleCampaign(tx, roleCampaignKey(input.mcpServerId, role.id));
+    if (!binding || binding.row.spaceId !== actor.spaceId) return null;
+    const bound = binding.binding as {
       campaignId?: unknown;
       eaccount?: unknown;
       leads?: Record<string, { leadId?: unknown; email?: unknown }>;
@@ -6288,7 +6281,7 @@ export async function resolveRecruitingCampaignLead(
       leadId: leadId ?? (typeof recorded?.leadId === "string" ? recorded.leadId : null),
       // Stable surrogate for a person who has no CRM candidate id.
       identity: `lead:${campaignId}:${email}`,
-      leadReadEffectId: proof?.effectId ?? binding.id,
+      leadReadEffectId: proof?.effectId ?? binding.row.id,
     };
   });
 }

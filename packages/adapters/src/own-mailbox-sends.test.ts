@@ -26,6 +26,20 @@ function records(input: {
         thread: { activeRecruitingRoleId: input.held ? "role-1" : null },
       })),
     },
+    recruitingRoleCampaign: {
+      findMany: vi.fn(async () => [
+        {
+          campaignId: "campaign-1",
+          campaignName: null,
+          eaccount: null,
+          state: {
+            leads: Object.fromEntries(
+              (input.held ?? []).map((person) => [person.key, { email: person.email }]),
+            ),
+          },
+        },
+      ]),
+    },
     recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
     externalEffect: {
       findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) => {
@@ -34,21 +48,11 @@ function records(input: {
           ? { spaceId: "w1", kind: "outreach_contact_stop", status: "completed" }
           : null;
       }),
-      findMany: vi.fn(async ({ where }: { where: { kind: unknown } }) =>
-        where.kind === "instantly_role_campaign"
-          ? [
-              {
-                result: {
-                  leads: Object.fromEntries(
-                    (input.held ?? []).map((person) => [person.key, { email: person.email }]),
-                  ),
-                },
-              },
-            ]
-          : (input.mailboxSends ?? []).map((send) => ({
-              result: { structuredContent: { sent: true, to: send.to, messageId: "m" } },
-              updatedAt: new Date(send.at),
-            })),
+      findMany: vi.fn(async () =>
+        (input.mailboxSends ?? []).map((send) => ({
+          result: { structuredContent: { sent: true, to: send.to, messageId: "m" } },
+          updatedAt: new Date(send.at),
+        })),
       ),
     },
     mcpServer: { findMany: vi.fn(async () => []) },

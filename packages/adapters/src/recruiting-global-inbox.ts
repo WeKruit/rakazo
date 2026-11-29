@@ -146,22 +146,15 @@ function refreshSendingRoles(
   const now = Date.now();
   void Promise.resolve()
     .then(() =>
-      deps.prisma.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          run: { userId: actor.userId, spaceId: actor.spaceId },
-          kind: "instantly_role_campaign",
-          status: "completed",
-        },
+      deps.prisma.recruitingRoleCampaign.findMany({
+        where: { spaceId: actor.spaceId, userId: actor.userId },
         orderBy: { updatedAt: "desc" },
         take: 20,
-        select: { request: true },
+        select: { roleId: true },
       }),
     )
     .then(async (bindings) => {
-      const sending = new Set(
-        bindings.map((binding) => (binding.request as { roleId?: unknown } | null)?.roleId),
-      );
+      const sending = new Set(bindings.map((binding) => binding.roleId));
       const due = roles
         .filter((role) => sending.has(role.id))
         .filter(

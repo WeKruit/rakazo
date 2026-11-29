@@ -43,17 +43,25 @@ const empty = (): RecruitingCorrespondence => ({
   nextCursor: null,
 });
 const campaignId = "00000000-0000-4000-8000-000000000001";
+/** A role campaign row as the table holds it. */
+const roleCampaign = (key: string, campaign: string, state: Record<string, unknown> = {}) => ({
+  key,
+  campaignId: campaign,
+  campaignName: null,
+  eaccount: null,
+  state,
+});
 function fixture() {
   const assignment = vi.fn(async () => ({ botId: "main", allowAllTools: true, allowedTools: [] }));
   const prisma = {
-    externalEffect: {
+    recruitingRoleCampaign: {
       findMany: vi.fn(async () => [
-        {
-          idempotencyKey: "instantly-role-campaign:instantly:role",
-          result: { campaignId, leads: { person: { email: "candidate@example.test" } } },
-        },
+        roleCampaign("instantly-role-campaign:instantly:role", campaignId, {
+          leads: { person: { email: "candidate@example.test" } },
+        }),
       ]),
     },
+    externalEffect: { findMany: vi.fn(async () => []) },
     botMcpServer: { findFirst: assignment },
     thread: { findFirst: vi.fn(async () => ({ id: "thread" })) },
     // The account's other campaigns that emailed the role's people; none unless a test says so.
@@ -197,7 +205,7 @@ describe("live role correspondence", () => {
   });
   it("does not read the calendar for a role with nobody to match", async () => {
     const { prisma } = fixture();
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValue([] as never);
     const execute = vi.fn();
     const output = empty();
     await refreshRecruitingCorrespondence(
@@ -280,15 +288,9 @@ describe("live role correspondence", () => {
       [source("calendar"), source("instantly")],
       empty(),
     );
-    expect(prisma.externalEffect.findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: actor.spaceId,
-        kind: "instantly_role_campaign",
-        status: "completed",
-        request: { path: ["roleId"], equals: "role" },
-      },
+    expect(prisma.recruitingRoleCampaign.findMany).toHaveBeenCalledWith({
+      where: { spaceId: actor.spaceId, roleId: "role" },
       orderBy: { createdAt: "asc" },
-      select: { idempotencyKey: true, result: true },
     });
   });
   it("reads the account calendar once for all roles opened together", async () => {
@@ -488,12 +490,9 @@ describe("live role correspondence", () => {
   it("reads the role's imported campaign beside its own", async () => {
     const { prisma } = fixture();
     const imported = "00000000-0000-4000-8000-000000000009";
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValueOnce([
-      { idempotencyKey: "instantly-role-campaign:instantly:role", result: { campaignId } },
-      {
-        idempotencyKey: "instantly-role-campaign:instantly:role:history",
-        result: { campaignId: imported },
-      },
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValueOnce([
+      roleCampaign("instantly-role-campaign:instantly:role", campaignId),
+      roleCampaign("instantly-role-campaign:instantly:role:history", imported),
     ] as never);
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { structuredContent: { items: [] } } } as const;
@@ -513,20 +512,14 @@ describe("live role correspondence", () => {
     // never reached the Inbox.
     const { prisma } = fixture();
     const clone = "00000000-0000-4000-8000-000000000010";
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValueOnce([
-      { idempotencyKey: "instantly-role-campaign:instantly:role", result: { campaignId } },
-      {
-        idempotencyKey: `instantly-role-campaign:instantly:role:campaign:${campaignId}`,
-        result: { campaignId },
-      },
-      {
-        idempotencyKey: `instantly-role-campaign:instantly:role:campaign:${clone}`,
-        result: { campaignId: clone },
-      },
-      {
-        idempotencyKey: "instantly-role-campaign:elsewhere:role:campaign:x",
-        result: { campaignId: "00000000-0000-4000-8000-000000000011" },
-      },
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValueOnce([
+      roleCampaign("instantly-role-campaign:instantly:role", campaignId),
+      roleCampaign(`instantly-role-campaign:instantly:role:campaign:${campaignId}`, campaignId),
+      roleCampaign(`instantly-role-campaign:instantly:role:campaign:${clone}`, clone),
+      roleCampaign(
+        "instantly-role-campaign:elsewhere:role:campaign:x",
+        "00000000-0000-4000-8000-000000000011",
+      ),
     ] as never);
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { structuredContent: { items: [] } } } as const;
@@ -594,7 +587,7 @@ describe("live role correspondence", () => {
   });
   it("shows no replies for a role without a campaign instead of an unknown count", async () => {
     const { prisma } = fixture();
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValueOnce([] as never);
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValueOnce([] as never);
     const execute = vi.fn(async function* () {});
     const output = empty();
     await refreshRecruitingCorrespondence(

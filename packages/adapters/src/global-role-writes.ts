@@ -13,7 +13,7 @@ const ROLE_CAMPAIGN_WRITES = new Set([
 
 /** The saved role a campaign write is for, by its role_id or the role its campaign is bound to. */
 async function campaignRole(
-  prisma: Pick<PrismaClient, "externalEffect" | "recruitingRole">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign" | "recruitingRole">,
   actor: { spaceId: string; userId: string },
   call: { toolName: string; args: Record<string, unknown> },
 ): Promise<{ id: string; title: string } | null> {
@@ -21,17 +21,11 @@ async function campaignRole(
   let roleId = typeof call.args.role_id === "string" ? call.args.role_id : undefined;
   const campaignId = typeof call.args.campaign_id === "string" ? call.args.campaign_id : undefined;
   if (!roleId && campaignId) {
-    const binding = await prisma.externalEffect.findFirst({
-      where: {
-        spaceId: actor.spaceId,
-        kind: "instantly_role_campaign",
-        status: "completed",
-        result: { path: ["campaignId"], equals: campaignId },
-      },
-      select: { request: true },
+    const binding = await prisma.recruitingRoleCampaign.findFirst({
+      where: { spaceId: actor.spaceId, campaignId },
+      select: { roleId: true },
     });
-    const bound = (binding?.request as { roleId?: unknown } | null)?.roleId;
-    roleId = typeof bound === "string" ? bound : undefined;
+    roleId = binding?.roleId ?? undefined;
   }
   if (!roleId) return null;
   const role = await prisma.recruitingRole.findFirst({
@@ -46,7 +40,7 @@ async function campaignRole(
  * 「全停掉」 in one role's conversation also paused two other roles' campaigns.
  */
 export async function otherRoleWriteRefusal(
-  prisma: Pick<PrismaClient, "externalEffect" | "recruitingRole">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign" | "recruitingRole">,
   actor: { spaceId: string; userId: string },
   activeRoleId: string,
   call: { toolName: string; args: Record<string, unknown> },
