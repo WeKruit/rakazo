@@ -425,7 +425,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "request_connection",
     description:
-      "When a task needs a service (e.g. HubSpot, Gmail, Instantly, Cal.com) or MCP integration that is not connected to you, show a Connect card and wait; the task resumes after the user connects. Pass serverId for a known server, or provider with the service name when there is none. Use instead of asking the user to open settings.",
+      "When a task needs a service (e.g. Gmail, Google Calendar) or MCP integration that is not connected to you, show a Connect card and wait; the task resumes after the user connects. Pass serverId for a known server, or provider with the service name when there is none. Use instead of asking the user to open settings.",
     inputSchema: {
       type: "object",
       properties: {
@@ -433,7 +433,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         provider: {
           type: "string",
           minLength: 1,
-          description: "Service name or slug, e.g. hubspot, gmail, instantly, cal.com.",
+          description: "Service name or slug, e.g. gmail, google-calendar.",
         },
         reason: {
           type: "string",
@@ -711,7 +711,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_scheduling",
     description:
-      "Book every interview on the connected calendar, Cal.com or Google Calendar alike; this is the only way to book. Prepare or read an exact scheduling plan from verified saved original email and availability receipts; preparing does not approve or dispatch anything. Use explicit independent candidate/interviewer IANA zones. To draft from chat, first read the candidate's email with get_email when they wrote, and the calendar's free times (get_availability with format range and duration on Cal.com, or suggest_time with attendeeEmails, startTime, endTime and durationMinutes on Google Calendar) in this conversation, then call operation prepare with emailId (or, for a person who never wrote, candidate.email as the recruiter gave it), candidate {name,timeZone, candidateKey when saved}, interviewer {name,email,timeZone}, guests, start and lengthInMinutes of one returned slot; the server takes the exact email and availability references from those reads. operation read without planId lists this conversation's plans (with their planId and status) and the free times its calendar reads returned. Book with operation book and planId only: the server books the plan's reviewed slot and candidate; confirm with operation confirm, planId, subject and body only after that plan's successful booking and actual readback, and only when the candidate wrote (otherwise the calendar's invitation is the notice). Both actions require their existing native human approval. Never infer a plan from recent messages, resend an uncertain action, add recipients or confirm an unverified host.",
+      "Book every interview on the connected Google Calendar; this is the only way to book. Prepare or read an exact scheduling plan; preparing does not approve or dispatch anything. Use explicit independent candidate/interviewer IANA zones. To draft from chat, read the candidate's email with get_email first when they wrote, then call operation prepare with emailId (or, for a person who never wrote, candidate.email as the recruiter gave it), candidate {name,timeZone, candidateKey when saved}, interviewer {name,email,timeZone}, guests, the agreed start with the interviewer's UTC offset and lengthInMinutes; the server takes the exact email references from that read. operation read without planId lists this conversation's plans (with their planId and status) and the free times its suggest_time reads returned. Book with operation book and planId only: the server books the plan's reviewed time and people; confirm with operation confirm, planId, subject and body only after that plan's successful booking and actual readback, and only when the candidate wrote (otherwise the calendar's invitation is the notice). Both actions require their existing native human approval. Never infer a plan from recent messages, resend an uncertain action or add recipients.",
     inputSchema: z.toJSONSchema(RecruitingSchedulingToolInputSchema, { io: "input" }),
   },
   {

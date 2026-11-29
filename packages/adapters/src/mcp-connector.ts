@@ -94,9 +94,7 @@ import {
   prepareAgentRun,
   profileLookupArgs,
   recordAgentRunCost,
-  requireFullEnrichJobOwnership,
   requireRoleForPeopleSearch,
-  savedContactLookups,
   searchSchemaForAgent,
 } from "./recruiting-research.js";
 import {
@@ -140,7 +138,7 @@ const ContactEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .email()
     .max(254)
     .describe(
-      "The person's STORED address from recruiting_candidates resolve. Never a guessed address or your own Instantly mailbox.",
+      "The person's STORED address from recruiting_candidates resolve. Never a guessed address or your own sending mailbox.",
     ),
   name: z
     .string()
@@ -152,7 +150,7 @@ const ContactEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .max(254)
     .optional()
     .describe(
-      "Your connected Instantly mailbox that sent or received the mail (e.g. the address the contact wrote to). Never the contact.",
+      "Your connected sending mailbox that sent or received the mail (e.g. the address the contact wrote to). Never the contact.",
     ),
 });
 const CreatedAt = z.iso.datetime({ offset: true }).optional();
@@ -162,7 +160,7 @@ const MailboxEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .max(254)
     .optional()
     .describe(
-      "Your connected Instantly mailbox to list. Never a contact address. Optional when you have one mailbox.",
+      "Your connected sending mailbox to list. Never a contact address. Optional when you have one mailbox.",
     ),
   search: z
     .string()
@@ -340,21 +338,21 @@ const nativeInstantlyReads = [
     toolName: THREAD_HISTORY,
     inputSchema: z.toJSONSchema(ThreadHistoryInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Reads one exact thread page from a fresh anchor email. Returns the raw native anchor, raw REST page, exact query and honest page/body coverage. Continue only with the returned cursor; an exhausted page does not by itself prove an entire thread was read. No computer or credentials are needed in arguments. Replies still use the assigned official MCP tool.",
+      "Reads one exact thread page from a fresh anchor email. Returns the raw native anchor, raw REST page, exact query and honest page/body coverage. Continue only with the returned cursor; an exhausted page does not by itself prove an entire thread was read. No computer or credentials are needed in arguments. Replies still use the assigned official MCP tool.",
   },
   {
     name: "search_contact_emails",
     toolName: CONTACT_EMAILS,
     inputSchema: z.toJSONSchema(ContactEmailsInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected Instantly mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
+      "Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected sending mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
   },
   {
     name: "list_mailbox_emails",
     toolName: MAILBOX_EMAILS,
     inputSchema: z.toJSONSchema(MailboxEmailsInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Lists one bounded page (newest first) of all mail in one of your connected Instantly mailboxes (eaccount), sent and received, inside or outside campaigns, optionally narrowed by provider-side text search (e.g. subject) and an ISO created-time window. Use when you do not know the contact address; otherwise prefer search_contact_emails. Verifies each returned mailbox and created time. Returns the raw REST page, exact query and honest page/body coverage; continue with the returned cursor and the same filters. No computer or credentials are needed in arguments. Does not send email.",
+      "Lists one bounded page (newest first) of all mail in one of your connected sending mailboxes (eaccount), sent and received, inside or outside campaigns, optionally narrowed by provider-side text search (e.g. subject) and an ISO created-time window. Use when you do not know the contact address; otherwise prefer search_contact_emails. Verifies each returned mailbox and created time. Returns the raw REST page, exact query and honest page/body coverage; continue with the returned cursor and the same filters. No computer or credentials are needed in arguments. Does not send email.",
   },
 ];
 
@@ -479,7 +477,7 @@ function localContactTools(
   const tool: ConnectorTool = {
     name: `mcp__${assignment.server.slug}__find_emails`,
     description:
-      "Find email addresses for saved candidates. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For everyone in Results (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes). Returns, per person, the emails found (type work or personal, and the source's delivery check, e.g. DELIVERABLE, or null when unchecked) and what each source did, plus a summary. Its results are the saved contacts. Does not send anything.",
+      "Find email addresses for saved candidates. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For everyone in Results (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes); people whose lookup is still running then are counted as still_looking, and calling again for them reads that same lookup at no cost. Returns, per person, the emails found (type work or personal, and the source's delivery check, e.g. DELIVERABLE, or null when unchecked) and what each source did, plus a summary. Its results are the saved contacts. Does not send anything.",
     inputSchema: z.toJSONSchema(FindEmailsInput, { io: "input" }),
     readOnly: true,
     route: {
@@ -700,14 +698,11 @@ function platformMcpCredential(server: Pick<McpServer, "secretId" | "transport" 
 /** Tools listed outside the lazy catalog even when an agent has many connected tools. */
 const directTools = new WeakSet<ConnectorTool>();
 /**
- * A calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
+ * The calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
  * resolves it): never listed to an agent, so the one booking route is the only one it sees.
  */
 const planOnlyTools = new WeakSet<ConnectorTool>();
-const PLAN_ONLY = {
-  "https://mcp.cal.com/mcp": "create_booking",
-  [GOOGLE_CALENDAR_ENDPOINT]: "create_event",
-} as Record<string, string>;
+const PLAN_ONLY = { [GOOGLE_CALENDAR_ENDPOINT]: "create_event" } as Record<string, string>;
 const endpointBase = (endpoint: string | null | undefined) => {
   const url = endpoint ? URL.parse(endpoint) : null;
   return url ? `${url.origin}${url.pathname.replace(/\/$/, "")}` : "";
@@ -743,31 +738,10 @@ const OUTREACH_CORE = [
 export const CORE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   // Kruit answers candidates and books calls from the conversation itself (a reply wake runs it,
   // not a specialist), so those tools need no catalog search and load first either. A booking is
-  // made with recruiting_scheduling on either calendar, so the calendars' own creates are not here.
-  main: [
-    ...OUTREACH_CORE,
-    "get_availability",
-    "reschedule_booking",
-    "cancel_booking",
-    "list_events",
-    "update_event",
-    "delete_event",
-    "suggest_time",
-  ],
+  // made with recruiting_scheduling, so the calendar's own create is not here.
+  main: [...OUTREACH_CORE, "list_events", "update_event", "delete_event", "suggest_time"],
   outreach: OUTREACH_CORE,
-  scheduling: [
-    "get_event_types",
-    "get_event_type",
-    "get_availability",
-    "reschedule_booking",
-    "cancel_booking",
-    "get_booking",
-    "get_bookings",
-    "suggest_time",
-    "list_events",
-    "update_event",
-    "delete_event",
-  ],
+  scheduling: ["suggest_time", "get_event", "list_events", "update_event", "delete_event"],
 };
 const coreName = (tool: ConnectorTool) =>
   (tool.route?.toolName ?? tool.name).replace(/^native_(?:instantly_)?/, "");
@@ -823,15 +797,6 @@ const PEOPLE_SEARCH_RETRY_BUDGET_MS = 120_000;
 export function peopleSearchRetryDelay(attempt: number, random = Math.random): number {
   const base = Math.min(PEOPLE_SEARCH_RETRY_CAP_MS, PEOPLE_SEARCH_RETRY_BASE_MS * 2 ** attempt);
   return Math.round(base * (0.8 + 0.4 * random()));
-}
-// A contact lookup takes about a minute; wait for it here so the agent never stops on a
-// half-finished lookup. The final status is the record the Contacts view reads.
-const ENRICHMENT_POLL_MS = 5_000;
-const ENRICHMENT_WAIT_MS = 240_000;
-function enrichmentPending(result: Awaited<ReturnType<McpSession["callTool"]>>): boolean {
-  if (result.isError) return false;
-  const status = mcpObject(result)?.status;
-  return typeof status === "string" && /progress|pending|created|queued/i.test(status);
 }
 
 class PeopleSearchRateLimitError extends Error {
@@ -1152,10 +1117,9 @@ export class McpConnector implements ConnectorProvider {
             }));
           if (assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
             for (const tool of remoteTools) directTools.add(tool);
-          // Contact lookups go through find_emails, which never pays twice for one person.
-          const lookup = local.some((tool) => tool.route?.toolName === FIND_EMAILS);
+          // Contact lookups have one route, find_emails, which never pays twice for one person.
           return withCore([
-            ...remoteTools.filter((tool) => !lookup || tool.route?.toolName !== "enrich_bulk"),
+            ...(assignment.server.endpoint === FULLENRICH_MCP ? [] : remoteTools),
             ...local,
           ]);
         } catch (error) {
@@ -1317,8 +1281,7 @@ export class McpConnector implements ConnectorProvider {
       );
       if (
         assignment.server.endpoint === FULLENRICH_MCP &&
-        assignment.server.transport === "streamable_http" &&
-        call.route.toolName === "enrich_bulk"
+        assignment.server.transport === "streamable_http"
       ) {
         yield {
           type: "error",
@@ -1350,17 +1313,6 @@ export class McpConnector implements ConnectorProvider {
         assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
         ["web_search_exa", "web_search_advanced_exa", "agent_run"].includes(call.route.toolName);
       const searchRead = peopleSearchRead(assignment.server, call.route.toolName);
-      const enrichmentResults =
-        assignment.server.transport === "streamable_http" &&
-        assignment.server.endpoint === "https://mcp.fullenrich.com/mcp" &&
-        call.route.toolName === "get_enrichment_results";
-      const ownedArgs = await requireFullEnrichJobOwnership(
-        this.prisma,
-        context,
-        assignment.server,
-        call.route.toolName,
-        call.args,
-      );
       await requireRoleForPeopleSearch(
         this.prisma,
         context,
@@ -1403,7 +1355,7 @@ export class McpConnector implements ConnectorProvider {
           context,
           assignment.server,
           call.route.toolName,
-          ownedArgs,
+          call.args,
         ),
       );
       if (emailScope && call.route.toolName === "list_emails") {
@@ -1475,7 +1427,6 @@ export class McpConnector implements ConnectorProvider {
       callStarted = true;
       calledAt = Date.now();
       let result: Awaited<ReturnType<McpSession["callTool"]>>;
-      const enrichmentDeadline = Date.now() + ENRICHMENT_WAIT_MS;
       const retryDeadline = Date.now() + PEOPLE_SEARCH_RETRY_BUDGET_MS;
       let reconnected = false;
       for (let attempt = 0; ; attempt += 1) {
@@ -1489,14 +1440,6 @@ export class McpConnector implements ConnectorProvider {
             signal: readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
             ...(call.route.toolName === "agent_run" ? { timeoutMs: AGENT_RUN_CALL_MS } : {}),
           });
-          if (
-            enrichmentResults &&
-            enrichmentPending(result) &&
-            Date.now() + ENRICHMENT_POLL_MS < enrichmentDeadline
-          ) {
-            await abortableDelay(ENRICHMENT_POLL_MS, context.signal);
-            continue;
-          }
           if (!peopleSearch || !peopleSearchRateLimited(result)) break;
         } catch (error) {
           if (readTimeout?.aborted && !context.signal.aborted)
@@ -1931,7 +1874,7 @@ export class McpConnector implements ConnectorProvider {
         message:
           error instanceof MailReplySendingError
             ? error.code
-            : `Instantly ${call.route!.toolName} failed.${detail}`,
+            : `The email service's ${call.route!.toolName} failed.${detail}`,
         // Once a write was sent, the provider may have done it: its outcome is unknown.
         ...(wrote && writeOutcomeUnknown(error) ? { outcome: "uncertain" as const } : {}),
       };
@@ -1981,10 +1924,7 @@ export class McpConnector implements ConnectorProvider {
         );
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
-      if (!token)
-        throw new Error(
-          `${server.name} is not connected, so nothing was sent.`,
-        );
+      if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);
       redactions.push(token);
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(
@@ -2173,12 +2113,13 @@ export class McpConnector implements ConnectorProvider {
       const contactout = process.env.CONTACTOUT_API_KEY?.trim();
       const leadmagic = process.env.LEADMAGIC_API_KEY?.trim();
       redactions.push(...[fullenrich, contactout, leadmagic].filter((key): key is string => !!key));
+      // Every lookup connection of this account, so a person is never paid for twice.
       const saved = await lookedUpContacts(this.prisma, context);
-      await savedContactLookups(this.prisma, context, server, FIND_EMAILS, saved);
       const result = await findEmails(input, {
         fetch: safeFetch,
         signal: context.signal,
         keys: { fullenrich, contactout, leadmagic },
+        account: `${context.spaceId}\u0000${context.userId}`,
         ...saved,
       });
       yield {
@@ -2603,7 +2544,7 @@ export class McpConnector implements ConnectorProvider {
           defaulted.eaccount = items[0].email;
         if (mailboxInput && !mailboxInput.eaccount) {
           reason =
-            " Several Instantly mailboxes are connected: pass eaccount, the mailbox that sent the role's mail (get_campaign lists it).";
+            " Several sending mailboxes are connected: pass eaccount, the mailbox that sent the role's mail (get_campaign lists it).";
           throw new Error(reason);
         }
       }
@@ -2656,10 +2597,10 @@ export class McpConnector implements ConnectorProvider {
         reason = " The page exceeded the size bound; retry with a smaller limit.";
         throw new Error("Email read response exceeded its bound");
       }
-      reason = " Instantly returned an unreadable page.";
+      reason = " The email service returned an unreadable page.";
       const rawPage: unknown = JSON.parse(text);
       const page = readInstantlyEmailPage(rawPage);
-      if (page) reason = " Instantly returned emails outside the requested scope.";
+      if (page) reason = " The email service returned emails outside the requested scope.";
       if (
         !page ||
         page.items.length > input.limit ||
@@ -2708,7 +2649,7 @@ export class McpConnector implements ConnectorProvider {
         await account.body?.cancel();
         if (account.ok) {
           hint =
-            " The email argument is one of your connected Instantly mailboxes; pass the contact as email and the mailbox as eaccount.";
+            " The email argument is one of your connected sending mailboxes; pass the contact as email and the mailbox as eaccount.";
           throw new Error("Contact lookup arguments are swapped");
         }
       }
@@ -2834,7 +2775,7 @@ export class McpConnector implements ConnectorProvider {
       if (!reason && error instanceof CampaignChoiceError) reason = ` ${error.message}.`;
       yield {
         type: "error",
-        message: `Instantly ${operation} read failed during ${phase}.${rejectedStatus ? ` HTTP ${rejectedStatus}${rejectedCode ? ` (${rejectedCode})` : ""}.` : reason || " Check the current assigned connection and requested scope."}${hint}`,
+        message: `The email service's ${operation} read failed during ${phase}.${rejectedStatus ? ` HTTP ${rejectedStatus}${rejectedCode ? ` (${rejectedCode})` : ""}.` : reason || " Check the current assigned connection and requested scope."}${hint}`,
       };
     } finally {
       await safeFetch.close().catch(() => undefined);
