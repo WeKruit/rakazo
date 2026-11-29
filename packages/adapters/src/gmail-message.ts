@@ -18,11 +18,11 @@ export class GmailAnswerError extends Error {
 }
 
 /** What a reply in a thread carries from its parent message. */
-export interface GmailReplyHeaders {
+export type GmailReplyHeaders = {
   subject: string;
   inReplyTo?: string;
   references: string[];
-}
+};
 
 /** RFC 2047 header text, so a non-ASCII subject arrives intact. */
 function mimeHeader(value: string): string {

@@ -51,6 +51,7 @@ import {
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
 import { GmailAnswerError, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
+import { GMAIL_REPLY_HEADERS, savedGmailReplyHeaders } from "./gmail-reply-approval.js";
 import {
   InstantlyRestError,
   instantlyRest,
@@ -1279,7 +1280,7 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       if (
-        call.route.toolName === GMAIL_SEND &&
+        (call.route.toolName === GMAIL_SEND || call.route.toolName === GMAIL_REPLY_HEADERS) &&
         (await this.prisma.mcpServer.count({
           where: {
             id: call.route.resourceId,
@@ -1993,6 +1994,21 @@ export class McpConnector implements ConnectorProvider {
     }
   }
 
+  /** The reply headers this send's card showed, saved on its own effect while it was made. */
+  private async shownReplyHeaders(
+    call: ConnectorCall,
+    context: AdapterContext,
+    replyThreadId: string,
+  ) {
+    if (call.route!.toolName !== GMAIL_SEND) return undefined;
+    const effect = await this.prisma.externalEffect.findUnique({
+      where: { idempotencyKey: call.executionId },
+    });
+    return effect?.spaceId === context.spaceId && effect.status === "executing"
+      ? savedGmailReplyHeaders(effect.result, replyThreadId)
+      : undefined;
+  }
+
   private async *sendGmail(
     call: ConnectorCall,
     context: AdapterContext,
@@ -2037,14 +2053,22 @@ export class McpConnector implements ConnectorProvider {
         if (!response.ok) throw new GmailAnswerError(response.status, text);
         return JSON.parse(text) as Record<string, unknown>;
       };
-      // A reply carries its thread's subject and message ids, never ones the model wrote.
+      // A reply carries its thread's subject and message ids, never ones the model wrote: the
+      // ones its card showed, saved on its effect, or else read from the thread now.
       const reply = input.replyThreadId
-        ? gmailReplyHeaders(
+        ? ((await this.shownReplyHeaders(call, context, input.replyThreadId)) ??
+          gmailReplyHeaders(
             await gmail(
               `threads/${input.replyThreadId}?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=In-Reply-To&metadataHeaders=References`,
             ),
-          )
+          ))
         : undefined;
+      // Making the card reads the headers only; it never sends.
+      if (call.route!.toolName === GMAIL_REPLY_HEADERS) {
+        if (!reply) throw new Error("A reply needs replyThreadId.");
+        yield { type: "result", data: reply };
+        return;
+      }
       const subject = reply?.subject ?? input.subject!;
       posted = true;
       const sent = await gmail("messages/send", {

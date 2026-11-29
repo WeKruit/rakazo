@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createToolGate } from "./agent-session/tool-gate.js";
+import { buildApprovalAskBlock } from "./approval-ask.js";
 import { gmailRawMessage } from "./gmail-message.js";
+import { gmailReplyApprovalArgs } from "./gmail-reply-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
 
@@ -255,6 +257,10 @@ describe("Gmail send outcome and reply threading", () => {
       server: GMAIL,
     };
     const effects: { status: string; request: unknown; result: unknown; updatedAt: Date }[] = [];
+    const byKey = new Map<
+      string,
+      { id: string; spaceId: string; status: string; result: unknown }
+    >();
     const prisma = {
       mcpServer: { count: vi.fn(async () => 1) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
@@ -269,7 +275,20 @@ describe("Gmail send outcome and reply threading", () => {
               )
             : [],
         ),
-        findUnique: vi.fn(async () => null),
+        // The send's own effect, by its key, and the card's saved reply headers on it.
+        findUnique: vi.fn(
+          async ({ where }: { where: { idempotencyKey: string } }) =>
+            byKey.get(where.idempotencyKey) ?? null,
+        ),
+        updateMany: vi.fn(
+          async ({ where, data }: { where: { id: string; status: string }; data: object }) => {
+            const effect = [...byKey.values()].find(
+              (e) => e.id === where.id && e.status === where.status,
+            );
+            if (effect) Object.assign(effect, data);
+            return { count: effect ? 1 : 0 };
+          },
+        ),
         count: vi.fn(async () => 0),
       },
       $queryRaw: vi.fn(async () => []),
@@ -307,7 +326,7 @@ describe("Gmail send outcome and reply threading", () => {
         toolName: "mcp__gmail__send_message",
         args: args as never,
       });
-    return { requests, effects, run, check };
+    return { requests, effects, byKey, run, check, prisma, connector };
   }
   const email = { to: ["a@example.test"], subject: "Hi", body: "Hello" };
 
@@ -412,5 +431,56 @@ describe("Gmail send outcome and reply threading", () => {
       type: "result",
       data: { structuredContent: { subject: "Re: Data role" } },
     });
+  });
+
+  // P17: the recruiter confirms the exact content, so a reply's card shows the subject that goes
+  // out, and the approved send uses the headers the card showed even if the thread moved on.
+  it("shows a reply's subject on its card and sends with exactly the headers it showed", async () => {
+    const header = (name: string, value: string) => ({ name, value });
+    let messages = [
+      {
+        labelIds: ["SENT"],
+        payload: { headers: [header("Subject", "Data role"), header("Message-ID", "<m1@x.test>")] },
+      },
+    ];
+    const f = fixture((url) =>
+      url.includes("/threads/")
+        ? Response.json({ messages })
+        : Response.json({ id: "sent-3", threadId: "18c2f0a1b2" }),
+    );
+    const effect = { id: "effect-1", spaceId: "w1", status: "intended", result: null as unknown };
+    f.byKey.set("send", effect);
+    const args = { to: ["a@example.test"], body: "Thanks!", replyThreadId: "18c2f0a1b2" };
+    const shown = await gmailReplyApprovalArgs({
+      prisma: f.prisma as never,
+      connector: f.connector,
+      context: context as never,
+      route,
+      args,
+      effect,
+    });
+    expect(shown).toEqual({ ...args, subject: "Re: Data role" });
+    const card = buildApprovalAskBlock("effect-1", "mcp__gmail__send_message", shown, [], {
+      emailSend: true,
+    });
+    expect(card.detail).toContain("Re: Data role");
+    expect(f.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
+
+    // A new message lands in the thread before the recruiter confirms.
+    messages = [
+      ...messages,
+      {
+        labelIds: ["INBOX"],
+        payload: { headers: [header("Subject", "Other"), header("Message-ID", "<m9@x.test>")] },
+      },
+    ];
+    effect.status = "executing";
+    const reads = f.requests.length;
+    await f.run(args);
+    expect(f.requests.slice(reads).some((r) => r.url.includes("/threads/"))).toBe(false);
+    const mail = decode(f.requests.find((r) => r.url.endsWith("/messages/send"))!.body!.raw);
+    expect(mail.head).toContain("Subject: Re: Data role");
+    expect(mail.head).toContain("In-Reply-To: <m1@x.test>");
+    expect(mail.head).not.toContain("m9@x.test");
   });
 });

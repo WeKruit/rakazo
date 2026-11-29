@@ -84,6 +84,7 @@ import {
   EMAIL_SEND_TOOLS,
   externalTextTriggerToolRefusal,
   findSkillByName,
+  GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
   hideVendorNames,
   inferAttachmentMimeType,
@@ -374,6 +375,7 @@ import {
   saveEmailAttachments,
 } from "./email-attachments.js";
 import { newestRecruiterMessage } from "./global-role-writes.js";
+import { gmailReplyApprovalArgs, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
@@ -5598,6 +5600,30 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   },
                 })),
               };
+
+            // A Gmail reply's card shows the subject its thread gives; the send uses those headers.
+            if (
+              isGmailReplySend(connectorCall.route, args) &&
+              nativeMcpWriteServer?.endpoint === GMAIL_MCP_ENDPOINT &&
+              deps.connector &&
+              connectorCall.route
+            )
+              try {
+                approvalArgs = await gmailReplyApprovalArgs({
+                  prisma: deps.prisma,
+                  connector: deps.connector,
+                  context,
+                  route: connectorCall.route,
+                  args,
+                  effect: applied!.effect,
+                });
+              } catch (error) {
+                return {
+                  error: sanitizeConnectorError(error, runSecrets),
+                  code: "GMAIL_REPLY_THREAD_UNAVAILABLE",
+                  dispatched: false,
+                };
+              }
 
             let crmOperation:
               | "crm_bind_candidate_role"
