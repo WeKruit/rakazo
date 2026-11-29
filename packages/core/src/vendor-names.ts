@@ -105,6 +105,20 @@ const ZH_START = "\ue000";
 const ZH_END = "\ue001";
 const ZH_SPACING = /(\S?)([ \t]*)\ue000([^\ue001]*)\ue001([ \t]*)(?=(\S?))/g;
 
+/**
+ * True when our own fixed text (a tool's description or schema, an instruction, a service
+ * record) names a hidden provider's brand. Tests read structured catalogues with it, never a
+ * person's or the model's words.
+ */
+export function namesSupplier(text: string): boolean {
+  return HIDDEN_VENDORS.some((vendor) => {
+    vendor.pattern.lastIndex = 0;
+    const found = vendor.pattern.test(text);
+    vendor.pattern.lastIndex = 0;
+    return found;
+  });
+}
+
 /** True when a link points at a hidden provider (its app, API or file storage). */
 export function isVendorUrl(url: string): boolean {
   let parsed: URL;

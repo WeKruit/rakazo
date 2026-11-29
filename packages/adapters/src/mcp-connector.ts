@@ -138,7 +138,7 @@ const ContactEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .email()
     .max(254)
     .describe(
-      "The person's STORED address from recruiting_candidates resolve. Never a guessed address or your own Instantly mailbox.",
+      "The person's STORED address from recruiting_candidates resolve. Never a guessed address or your own sending mailbox.",
     ),
   name: z
     .string()
@@ -150,7 +150,7 @@ const ContactEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .max(254)
     .optional()
     .describe(
-      "Your connected Instantly mailbox that sent or received the mail (e.g. the address the contact wrote to). Never the contact.",
+      "Your connected sending mailbox that sent or received the mail (e.g. the address the contact wrote to). Never the contact.",
     ),
 });
 const CreatedAt = z.iso.datetime({ offset: true }).optional();
@@ -160,7 +160,7 @@ const MailboxEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .max(254)
     .optional()
     .describe(
-      "Your connected Instantly mailbox to list. Never a contact address. Optional when you have one mailbox.",
+      "Your connected sending mailbox to list. Never a contact address. Optional when you have one mailbox.",
     ),
   search: z
     .string()
@@ -338,21 +338,21 @@ const nativeInstantlyReads = [
     toolName: THREAD_HISTORY,
     inputSchema: z.toJSONSchema(ThreadHistoryInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Reads one exact thread page from a fresh anchor email. Returns the raw native anchor, raw REST page, exact query and honest page/body coverage. Continue only with the returned cursor; an exhausted page does not by itself prove an entire thread was read. No computer or credentials are needed in arguments. Replies still use the assigned official MCP tool.",
+      "Reads one exact thread page from a fresh anchor email. Returns the raw native anchor, raw REST page, exact query and honest page/body coverage. Continue only with the returned cursor; an exhausted page does not by itself prove an entire thread was read. No computer or credentials are needed in arguments. Replies still use the assigned official MCP tool.",
   },
   {
     name: "search_contact_emails",
     toolName: CONTACT_EMAILS,
     inputSchema: z.toJSONSchema(ContactEmailsInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected Instantly mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
+      "Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected sending mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
   },
   {
     name: "list_mailbox_emails",
     toolName: MAILBOX_EMAILS,
     inputSchema: z.toJSONSchema(MailboxEmailsInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Lists one bounded page (newest first) of all mail in one of your connected Instantly mailboxes (eaccount), sent and received, inside or outside campaigns, optionally narrowed by provider-side text search (e.g. subject) and an ISO created-time window. Use when you do not know the contact address; otherwise prefer search_contact_emails. Verifies each returned mailbox and created time. Returns the raw REST page, exact query and honest page/body coverage; continue with the returned cursor and the same filters. No computer or credentials are needed in arguments. Does not send email.",
+      "Lists one bounded page (newest first) of all mail in one of your connected sending mailboxes (eaccount), sent and received, inside or outside campaigns, optionally narrowed by provider-side text search (e.g. subject) and an ISO created-time window. Use when you do not know the contact address; otherwise prefer search_contact_emails. Verifies each returned mailbox and created time. Returns the raw REST page, exact query and honest page/body coverage; continue with the returned cursor and the same filters. No computer or credentials are needed in arguments. Does not send email.",
   },
 ];
 
@@ -1898,7 +1898,7 @@ export class McpConnector implements ConnectorProvider {
         message:
           error instanceof MailReplySendingError
             ? error.code
-            : `Instantly ${call.route!.toolName} failed.${detail}`,
+            : `The email service's ${call.route!.toolName} failed.${detail}`,
         // Once a write was sent, the provider may have done it: its outcome is unknown.
         ...(wrote && writeOutcomeUnknown(error) ? { outcome: "uncertain" as const } : {}),
       };
@@ -2571,7 +2571,7 @@ export class McpConnector implements ConnectorProvider {
           defaulted.eaccount = items[0].email;
         if (mailboxInput && !mailboxInput.eaccount) {
           reason =
-            " Several Instantly mailboxes are connected: pass eaccount, the mailbox that sent the role's mail (get_campaign lists it).";
+            " Several sending mailboxes are connected: pass eaccount, the mailbox that sent the role's mail (get_campaign lists it).";
           throw new Error(reason);
         }
       }
@@ -2624,10 +2624,10 @@ export class McpConnector implements ConnectorProvider {
         reason = " The page exceeded the size bound; retry with a smaller limit.";
         throw new Error("Email read response exceeded its bound");
       }
-      reason = " Instantly returned an unreadable page.";
+      reason = " The email service returned an unreadable page.";
       const rawPage: unknown = JSON.parse(text);
       const page = readInstantlyEmailPage(rawPage);
-      if (page) reason = " Instantly returned emails outside the requested scope.";
+      if (page) reason = " The email service returned emails outside the requested scope.";
       if (
         !page ||
         page.items.length > input.limit ||
@@ -2676,7 +2676,7 @@ export class McpConnector implements ConnectorProvider {
         await account.body?.cancel();
         if (account.ok) {
           hint =
-            " The email argument is one of your connected Instantly mailboxes; pass the contact as email and the mailbox as eaccount.";
+            " The email argument is one of your connected sending mailboxes; pass the contact as email and the mailbox as eaccount.";
           throw new Error("Contact lookup arguments are swapped");
         }
       }
@@ -2802,7 +2802,7 @@ export class McpConnector implements ConnectorProvider {
       if (!reason && error instanceof CampaignChoiceError) reason = ` ${error.message}.`;
       yield {
         type: "error",
-        message: `Instantly ${operation} read failed during ${phase}.${rejectedStatus ? ` HTTP ${rejectedStatus}${rejectedCode ? ` (${rejectedCode})` : ""}.` : reason || " Check the current assigned connection and requested scope."}${hint}`,
+        message: `The email service's ${operation} read failed during ${phase}.${rejectedStatus ? ` HTTP ${rejectedStatus}${rejectedCode ? ` (${rejectedCode})` : ""}.` : reason || " Check the current assigned connection and requested scope."}${hint}`,
       };
     } finally {
       await safeFetch.close().catch(() => undefined);
