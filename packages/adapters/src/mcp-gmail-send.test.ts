@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createToolGate } from "./agent-session/tool-gate.js";
-import { gmailRawMessage, McpConnector } from "./mcp-connector.js";
+import { gmailRawMessage } from "./gmail-message.js";
+import { McpConnector } from "./mcp-connector.js";
 import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
 
 const GMAIL = {
@@ -71,7 +72,16 @@ describe("Gmail send from the recruiter's own mailbox", () => {
         });
         if (url.includes("/threads/"))
           return Response.json({
-            messages: [{ payload: { headers: [{ name: "Message-ID", value: "<m1@mail.test>" }] } }],
+            messages: [
+              {
+                payload: {
+                  headers: [
+                    { name: "Subject", value: "Hi" },
+                    { name: "Message-ID", value: "<m1@mail.test>" },
+                  ],
+                },
+              },
+            ],
           });
         return Response.json({ id: "sent-1", threadId: "t1" });
       }),
@@ -220,5 +230,187 @@ describe("Gmail send from the recruiter's own mailbox", () => {
       { type: "error", message: expect.stringMatching(/outreach mailbox/) },
     ]);
     expect(requests).toHaveLength(sends);
+  });
+});
+
+describe("Gmail send outcome and reply threading", () => {
+  /** A connector whose Gmail answers through `answer`, with earlier sends in `effects`. */
+  function fixture(answer: (url: string) => Promise<Response> | Response) {
+    const requests: { url: string; body?: { raw: string; threadId?: string } }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        requests.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        return answer(url);
+      }),
+    );
+    const assignment = {
+      botId: "outreach",
+      serverId: GMAIL.id,
+      spaceId: "w1",
+      userId: "u1",
+      allowAllTools: false,
+      allowedTools: ["send_message"],
+      server: GMAIL,
+    };
+    const effects: { status: string; request: unknown; result: unknown; updatedAt: Date }[] = [];
+    const prisma = {
+      mcpServer: { count: vi.fn(async () => 1) },
+      botMcpServer: { findFirst: vi.fn(async () => assignment) },
+      user: { findUnique: vi.fn(async () => ({ usageCreditLimit: 10_000 })) },
+      externalEffect: {
+        findMany: vi.fn(async ({ where }: { where: { kind?: unknown; status?: unknown } }) =>
+          typeof where.kind === "object"
+            ? effects.filter((effect) =>
+                typeof where.status === "object"
+                  ? (where.status as { in: string[] }).in.includes(effect.status)
+                  : effect.status === where.status,
+              )
+            : [],
+        ),
+        findUnique: vi.fn(async () => null),
+        count: vi.fn(async () => 0),
+      },
+      $queryRaw: vi.fn(async () => []),
+      thread: { findFirst: vi.fn(async () => ({ activeRecruitingRoleId: null })) },
+      run: { findFirst: vi.fn(async () => null) },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network }, {
+      providerFor: vi.fn(async () => ({ tokens: async () => ({ access_token: "tok-1" }) })),
+    } as never);
+    const run = async (args: Record<string, unknown>) => {
+      const events = [];
+      for await (const event of connector.execute(
+        { tool: "mcp__gmail__send_message", route, args, executionId: "send" },
+        context as never,
+      ))
+        events.push(event);
+      return events;
+    };
+    const gate = createToolGate({
+      prisma: prisma as never,
+      spaceId: "w1",
+      userId: "u1",
+      threadId: "t1",
+      graphical: false,
+      route: () => route,
+      disabledBuiltinTools: new Set(),
+      loadOwnerToolRules: async () => [],
+      connectedProviders: [],
+      readOnly: () => false,
+    });
+    const check = (args: Record<string, unknown>) =>
+      gate({
+        runId: "run-1",
+        toolCallId: "c1",
+        toolName: "mcp__gmail__send_message",
+        args: args as never,
+      });
+    return { requests, effects, run, check };
+  }
+  const email = { to: ["a@example.test"], subject: "Hi", body: "Hello" };
+
+  // Audit 11-29 D1: a send that timed out after Gmail took the request was reported as
+  // "Email not sent." and could go out twice. An uncertain request is never treated as not sent.
+  it("reports a send that timed out after the request left as outcome unknown", async () => {
+    const timedOut = fixture((url) => {
+      if (url.endsWith("/messages/send"))
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      return Response.json({});
+    });
+    expect(await timedOut.run(email)).toEqual([
+      { type: "error", message: expect.not.stringMatching(/not sent/), outcome: "uncertain" },
+    ]);
+    // Gmail failing with 5xx after taking the request is not a refusal either.
+    const failed = fixture((url) =>
+      url.endsWith("/messages/send")
+        ? new Response("backend error", { status: 503 })
+        : Response.json({}),
+    );
+    expect(await failed.run(email)).toEqual([
+      { type: "error", message: expect.not.stringMatching(/not sent/), outcome: "uncertain" },
+    ]);
+    // Gmail's own answer below 500 refused the request, so nothing went out.
+    const refused = fixture((url) =>
+      url.endsWith("/messages/send")
+        ? Response.json({ error: { message: "Invalid To header" } }, { status: 400 })
+        : Response.json({}),
+    );
+    expect(await refused.run(email)).toEqual([
+      { type: "error", message: expect.stringMatching(/^Email not sent\./) },
+    ]);
+  });
+
+  it("holds another email to someone whose earlier email has an unknown outcome", async () => {
+    const f = fixture(() => Response.json({}));
+    f.effects.push({
+      status: "uncertain",
+      request: { ...email, to: ["A@example.test"] },
+      result: { uncertain: true },
+      updatedAt: new Date("2026-11-29T09:30:00Z"),
+    });
+    await expect(f.check({ ...email, subject: "Hi again" })).resolves.toEqual({
+      reason: expect.stringMatching(/a@example\.test.*2026-11-29 09:30 UTC.*unknown/),
+    });
+    await expect(
+      f.check({ to: ["a@example.test"], body: "Following up.", replyThreadId: "18c2f0a1b2" }),
+    ).resolves.toEqual({ reason: expect.stringMatching(/unknown/) });
+    // Read back from the mailbox as not sent: resend sends it.
+    await expect(f.check({ ...email, resend: true })).resolves.toBeUndefined();
+    await expect(f.check({ ...email, to: ["b@example.test"] })).resolves.toBeUndefined();
+  });
+
+  // Audit 11-29 D3/D4: a reply carried the model's subject and only the last Message-ID, so it
+  // could start a new conversation. Gmail threads guide: the Subject must match, and References
+  // is the parent's References plus its Message-ID (RFC 2822 3.6.4).
+  it("replies with the thread's subject, In-Reply-To and the full References chain", async () => {
+    const header = (name: string, value: string) => ({ name, value });
+    const f = fixture((url) =>
+      url.includes("/threads/")
+        ? Response.json({
+            messages: [
+              {
+                labelIds: ["SENT"],
+                payload: {
+                  headers: [header("Subject", "Data role"), header("Message-ID", "<m1@x.test>")],
+                },
+              },
+              {
+                labelIds: ["INBOX"],
+                payload: {
+                  headers: [
+                    header("Subject", "Re: Data role"),
+                    header("Message-Id", "<m2@x.test>"),
+                    header("In-Reply-To", "<m1@x.test>"),
+                    header("References", "<m0@x.test> <m1@x.test>"),
+                  ],
+                },
+              },
+              {
+                labelIds: ["DRAFT"],
+                payload: { headers: [header("Message-ID", "<draft@x.test>")] },
+              },
+            ],
+          })
+        : Response.json({ id: "sent-2", threadId: "18c2f0a1b2" }),
+    );
+    const [sent] = await f.run({
+      to: ["a@example.test"],
+      subject: "Something the model wrote",
+      body: "Thanks!",
+      replyThreadId: "18c2f0a1b2",
+    });
+    const mail = decode(f.requests.find((r) => r.url.endsWith("/messages/send"))!.body!.raw);
+    expect(mail.head).toContain("Subject: Re: Data role");
+    expect(mail.head).toContain("In-Reply-To: <m2@x.test>");
+    expect(mail.head.replace(/\r\n /g, " ")).toContain(
+      "References: <m0@x.test> <m1@x.test> <m2@x.test>",
+    );
+    expect(mail.head).not.toContain("Something the model wrote");
+    expect(sent).toMatchObject({
+      type: "result",
+      data: { structuredContent: { subject: "Re: Data role" } },
+    });
   });
 });

@@ -50,7 +50,16 @@ export function ownMailboxSendRecord(result: unknown) {
     : undefined;
 }
 
-/** When this account last sent a new email to this address from the recruiter's own mailbox. */
+/** The address an own-mailbox send was asked to reach, from its effect's request. */
+const requestedTo = (request: unknown) => {
+  const to = object(request)?.to;
+  return Array.isArray(to) && typeof to[0] === "string" ? to[0].trim().toLowerCase() : undefined;
+};
+
+/**
+ * This account's latest own-mailbox send to this address: sent, or with an unknown outcome
+ * (the request was sent to Gmail and no confirmation came back), which is never taken as not sent.
+ */
 async function earlierOwnMailboxSend(
   prisma: Pick<PrismaClient, "externalEffect">,
   context: Pick<AdapterContext, "spaceId" | "userId">,
@@ -60,15 +69,19 @@ async function earlierOwnMailboxSend(
     where: {
       spaceId: context.spaceId,
       run: { userId: context.userId },
-      status: "completed",
+      status: { in: ["completed", "uncertain"] },
       kind: { endsWith: "__send_message" },
     },
     orderBy: { updatedAt: "desc" },
     take: 500,
-    select: { result: true, updatedAt: true },
+    select: { status: true, request: true, result: true, updatedAt: true },
   });
-  const sent = rows.find((row) => ownMailboxSendRecord(row.result)?.to === to);
-  return sent?.updatedAt.toISOString();
+  const sent = rows.find((row) =>
+    row.status === "uncertain"
+      ? requestedTo(row.request) === to
+      : ownMailboxSendRecord(row.result)?.to === to,
+  );
+  return sent && { at: sent.updatedAt.toISOString(), unknown: sent.status === "uncertain" };
 }
 
 /** Emails a day from a recruiter's own mailbox: more than a person sends by hand gets it flagged. */
@@ -95,7 +108,7 @@ export async function ownMailboxDailyLimitRefusal(
 
 /**
  * Why this own-mailbox email must not go out, or undefined. Checked before its card and again
- * when its approved call replays, by the tool checks. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat.
+ * when its approved call replays, by the tool checks. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat; none goes out while the email before it has an unknown outcome.
  */
 export async function ownMailboxSendRefusal(
   prisma: PrismaClient,
@@ -105,10 +118,14 @@ export async function ownMailboxSendRefusal(
   const to = input.to.trim().toLowerCase();
   const stops = await outreachStops(prisma, context, await runRoleId(prisma, context), [to]);
   if (stops.size) return outreachStopRefusal(stops);
-  if (input.replyThreadId || input.resend) return undefined;
-  const fromCampaign = (await earlierConfirmedSends(prisma, context.spaceId, "", [to])).get(to);
+  if (input.resend) return undefined;
   const fromMailbox = await earlierOwnMailboxSend(prisma, context, to);
-  const at = [fromCampaign, fromMailbox].filter(Boolean).sort().at(-1);
+  // A follow-up waits too while the email before it may or may not have gone out.
+  if (fromMailbox?.unknown)
+    return `Nothing was sent and no card was shown: the earlier email to ${to} (${fromMailbox.at.slice(0, 16).replace("T", " ")} UTC) has an unknown outcome: the request was sent to Gmail and no confirmation came back.`;
+  if (input.replyThreadId) return undefined;
+  const fromCampaign = (await earlierConfirmedSends(prisma, context.spaceId, "", [to])).get(to);
+  const at = [fromCampaign, fromMailbox?.at].filter(Boolean).sort().at(-1);
   if (!at) return undefined;
   return `Nothing was sent and no card was shown: this account already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter). A follow-up goes in that thread with replyThreadId; resend: true sends a new separate email.`;
 }
