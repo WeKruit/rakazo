@@ -153,22 +153,30 @@ function internalDefinition(
   return {
     ...base(tool, exposedName),
     effect: "internal",
-    async run(args, call) {
-      const key = effectKey(call.invocationId);
-      const claimed = await deps.effects.claim({
-        scope: call.scope,
-        runId: call.operationId,
-        kind: tool.name,
-        idempotencyKey: key,
-        request: args as JsonValue,
-      });
-      if (claimed.duplicate) {
-        const stored = storedOutcome(claimed.duplicate, tool.name);
-        if ("result" in stored) return stored.result;
-      }
-      return (await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result;
-    },
+    run: (args, call) => runInternal(deps, tool, args, call),
   };
+}
+
+/** An internal write: recorded under the call's effect key, run once, its outcome stored. */
+async function runInternal(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTool,
+  args: Record<string, unknown>,
+  call: ToolCall,
+) {
+  const key = effectKey(call.invocationId);
+  const claimed = await deps.effects.claim({
+    scope: call.scope,
+    runId: call.operationId,
+    kind: tool.name,
+    idempotencyKey: key,
+    request: args as JsonValue,
+  });
+  if (claimed.duplicate) {
+    const stored = storedOutcome(claimed.duplicate, tool.name);
+    if ("result" in stored) return stored.result;
+  }
+  return (await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result;
 }
 
 function sendDefinition(
@@ -176,9 +184,20 @@ function sendDefinition(
   tool: ConnectorTool,
   exposedName: string,
 ): SendToolDefinition {
+  // Choosing a sending address is confirmed on its card; setting one up or reading it is an
+  // internal write (toolRequiresExplicitApproval: only `confirm` and `select`).
+  const sender = tool.route?.toolName === "native_instantly_ensure_sender";
   return {
     ...base(tool, exposedName),
     effect: "send",
+    ...(sender
+      ? {
+          confirms: (args: Record<string, unknown>) =>
+            args.operation === "confirm" || args.operation === "select",
+          run: (args: Record<string, unknown>, call: ToolCall) =>
+            runInternal(deps, tool, args, call),
+        }
+      : {}),
     async prepareSend(args) {
       return {
         request: args as JsonValue,

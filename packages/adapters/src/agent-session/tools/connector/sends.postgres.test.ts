@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
+import { Type } from "@earendil-works/pi-ai";
 import type {
   ConnectorCall,
   ConnectorEvent,
@@ -8,7 +9,6 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
-import { Type } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
@@ -100,13 +100,13 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     });
   }
 
-  function harness(events: () => ConnectorEvent[]) {
+  function harness(events: () => ConnectorEvent[], tool: ConnectorTool = unknownWrite) {
     const execute = vi.fn(async function* (_call: ConnectorCall): AsyncIterable<ConnectorEvent> {
       yield* events();
     });
     const connector: ConnectorProvider = {
       describe: () => ({}) as never,
-      discoverTools: async () => [unknownWrite],
+      discoverTools: async () => [tool],
       execute,
     };
     const effects = createEffectLedger(p);
@@ -126,7 +126,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         signal: new AbortController().signal,
       }),
     };
-    const definitions = connectorDefinitions(deps, [unknownWrite], new Map());
+    const definitions = connectorDefinitions(deps, [tool], new Map());
     const set = buildToolSet(definitions, { services });
     return { set, execute, services };
   }
@@ -319,5 +319,35 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         approvalEvidenceHash: calendarEvidenceHash(evidence.schedulingApprovalEvidence),
       }),
     ]);
+  });
+  it("choosing a sending address shows a card; setting one up runs with none", async () => {
+    const sender: ConnectorTool = {
+      name: "native_instantly_ensure_sender",
+      description: "Sets up or chooses the sending address.",
+      inputSchema: { type: "object", properties: { operation: { type: "string" } } },
+      route: { connectorId: "mcp", toolName: "native_instantly_ensure_sender", resourceId: "s" },
+    };
+    const { set, execute } = harness(() => [{ type: "result", data: { ready: true } }], sender);
+    const current = await run();
+    const setup = await set.tools[0]!.execute(
+      "call",
+      { operation: "status" },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(setup.details).toEqual({ ready: true });
+    expect(execute).toHaveBeenCalledTimes(1);
+    const choose = await set.tools[0]!.execute(
+      "call",
+      { operation: "select" },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(choose.terminate).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
