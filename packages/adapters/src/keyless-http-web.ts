@@ -9,8 +9,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
-import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import { HttpStatusError } from "./undici-fetch.js";
+import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
 import { fetchSafeWebBytes, fetchSafeWebText } from "./web-ssrf.js";
 

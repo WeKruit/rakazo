@@ -959,8 +959,10 @@ async function kruitNewRole() {
     await sleep(500);
     const fresh = (await readMessages(kruit.id)).filter((message) => !before.has(message.id));
     const blocks = fresh.filter((m) => m.role !== "user").flatMap((m) => m.blocks);
-    if (!card && (card = blocks.find((block) => block.kind === "role_link") ?? null))
-      mark("kruit_role_card", { afterSendS: Math.round((elapsed() - sentAt) * 10) / 10 });
+    if (!card) {
+      card = blocks.find((block) => block.kind === "role_link") ?? null;
+      if (card) mark("kruit_role_card", { afterSendS: Math.round((elapsed() - sentAt) * 10) / 10 });
+    }
     steps ??= blocks.find((block) => block.kind === "steps") ?? null;
   }
   if (!card) {

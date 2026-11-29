@@ -1,8 +1,8 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { afterSessionRun, createBackgroundJobHandlers } from "./background-job-handlers.js";
-import { createRunExecutor } from "./executor.js";
 import { returnChildJob } from "./child-jobs.js";
+import { createRunExecutor } from "./executor.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting-profiles.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";
 

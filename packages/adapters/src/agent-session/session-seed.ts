@@ -6,13 +6,13 @@ import { ACTIVE_RUN_STATUSES, closeEndedAsks, isOpenAskBlock } from "@rakazo/cor
 import type { PrismaClient } from "@rakazo/db";
 import { loadMessageThinking, loadRunHistoryMessages } from "@rakazo/db";
 import { firstUnseenMessageId, teammateLabel } from "../executor.js";
+import { replayableThinking } from "../pi-runtime.js";
+import { messageToAgentHistoryText } from "../reply-context.js";
 import {
   formatCompactedSummary,
   LEGACY_HISTORY_WINDOW_SIZE,
   selectCompactedHistory,
 } from "./legacy-history.js";
-import { replayableThinking } from "../pi-runtime.js";
-import { messageToAgentHistoryText } from "../reply-context.js";
 
 /** The lane every conversation session runs on. */
 export const SESSION_LANE = "main";

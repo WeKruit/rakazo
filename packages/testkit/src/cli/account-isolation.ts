@@ -7,8 +7,8 @@ import { execSync, spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { PrismaClient } from "@rakazo/db";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { createApp as CreateApp } from "../../../../apps/api/src/app.ts";
 
 const port = Number(process.env.API_PORT ?? 3191);

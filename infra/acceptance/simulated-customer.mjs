@@ -30,6 +30,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { graduated, playNotRun, readHistory } from "./journey-gate.mjs";
 import {
   botText,
   cardAnswer,
@@ -66,7 +67,6 @@ import {
   requestCompletion,
 } from "./request-completion.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
-import { graduated, playNotRun, readHistory } from "./journey-gate.mjs";
 
 import { closeBrowser, openUi, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
@@ -1728,9 +1728,10 @@ async function freshMailbox() {
   const email = `kruit-sim-sender-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
   const password = `Sim-${crypto.randomUUID()}`;
   await owner.rpc("deployment/createAccount", { email, name: "Noah Reed", password });
+  senders += 1;
   await owner.rpc("deployment/assignSendingMailbox", {
     accountEmail: email,
-    mailbox: FRESH_SENDER.replace("{n}", String((senders += 1))),
+    mailbox: FRESH_SENDER.replace("{n}", String(senders)),
     displayName: "Noah Reed",
   });
   return Object.assign([email, password], { fresh: true });
