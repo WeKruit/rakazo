@@ -4,11 +4,7 @@ import { isApprovalAskBlock } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
 import { buildApprovalAskBlock } from "../../approval-ask.js";
-import {
-  approvalPausedToolResult,
-  DENIED_THIS_TURN_RESULT,
-  deniedEarlierThisTurn,
-} from "../../approval-effect.js";
+import { approvalPausedToolResult } from "../../approval-effect.js";
 import {
   adoptCardConfirmation,
   confirmedByParameter,
@@ -105,14 +101,6 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
         throw new Error(`The ${toolName} outcome could not be verified.`);
       }
 
-      const effect = { id: claimed.effectId, runId, kind: toolName };
-      if (await deniedEarlierThisTurn(deps.prisma, { threadId: scope.threadId, effect })) {
-        await deps.prisma.externalEffect.updateMany({
-          where: { id: effect.id, status: "intended" },
-          data: { status: "denied", result: DENIED_THIS_TURN_RESULT as never },
-        });
-        throw new Error(DENIED_THIS_TURN_RESULT.error);
-      }
       await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets);
       return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
     },

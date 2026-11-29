@@ -81,9 +81,12 @@ export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | nul
 }
 
 /** One connector call through the provider: its result, or `unknown` when it may have landed. */
+/** The connector tool a call reaches: its name and route, as discovery gave them. */
+export type ConnectorTarget = Pick<ConnectorTool, "name" | "route">;
+
 async function execute(
   deps: ConnectorCatalogDeps,
-  tool: ConnectorTool,
+  tool: ConnectorTarget,
   args: Record<string, unknown>,
   call: ToolCall,
   executionId: string,
@@ -183,12 +186,6 @@ function sendDefinition(
       };
     },
     async dispatch(request, call, effectId) {
-      const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
-        where: { id: effectId },
-        select: { idempotencyKey: true, spaceId: true },
-      });
-      if (effect.spaceId !== call.scope.spaceId)
-        throw new Error("This send does not belong to this space.");
       const args =
         request && typeof request === "object" && !Array.isArray(request)
           ? (request as Record<string, unknown>)
@@ -198,17 +195,33 @@ function sendDefinition(
         (args.operation === "confirm" || args.operation === "select")
           ? { senderConfirmationEffectId: effectId }
           : {};
-      return dispatchOnce(
-        deps,
-        tool,
-        args,
-        call,
-        effectId,
-        effect.idempotencyKey,
-        "approved",
-        sender,
-      );
+      return createConnectorSend(deps)(call, { tool, args }, effectId, sender);
     },
+  };
+}
+
+/**
+ * Sends one confirmed request through a connector tool, once, under its effect. The one connector
+ * send: the connector tools' own `dispatch` and the recruiting send tools' `dispatch` (workstream
+ * B: booking, reply, CRM import) both call it, so the provider loop exists once. `extra` carries
+ * trusted context bindings such as `schedulingConfirmationEffectId`, never provider arguments.
+ */
+export type ConnectorSend = (
+  call: ToolCall,
+  target: { tool: ConnectorTarget; args: Record<string, unknown> },
+  effectId: string,
+  extra?: Partial<AdapterContext>,
+) => Promise<SendOutcome>;
+
+export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
+  return async (call, { tool, args }, effectId, extra = {}) => {
+    const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
+      where: { id: effectId },
+      select: { idempotencyKey: true, spaceId: true },
+    });
+    if (effect.spaceId !== call.scope.spaceId)
+      throw new Error("This send does not belong to this space.");
+    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, "approved", extra);
   };
 }
 
@@ -219,7 +232,7 @@ function sendDefinition(
  */
 async function dispatchOnce(
   deps: ConnectorCatalogDeps,
-  tool: ConnectorTool,
+  tool: ConnectorTarget,
   args: Record<string, unknown>,
   call: ToolCall,
   effectId: string,
