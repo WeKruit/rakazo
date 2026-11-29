@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   cancelComputerRunWork,
+  cancelPeopleSearchRuns,
   screenLeaseIdForRun,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -1223,12 +1224,17 @@ export async function stopThreadRuns(
     const { cancelled } = stops;
     let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
+    const searches = [...stops.searches];
     if (runId === undefined && scope === "all")
-      await endThreadWorkInTransaction(tx, {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        threadId: target.threadId,
-      });
+      searches.push(
+        ...(
+          await endThreadWorkInTransaction(tx, {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            threadId: target.threadId,
+          })
+        ).searches,
+      );
     // Snapshot teardown coordinates before commit. Once cancellation becomes
     // visible, a worker can release its lease / execution columns immediately; a
     // later lookup would then miss the sandbox work this request must stop.
@@ -1300,9 +1306,9 @@ export async function stopThreadRuns(
       });
       eventSeq = event.seq;
     }
-    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds };
+    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds, searches };
   });
-  const { runIds, computers, leases, eventSeq, sessionIds } = stopped;
+  const { runIds, computers, leases, eventSeq, sessionIds, searches } = stopped;
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.
     await deps.events.notify(target.threadId, eventSeq).catch((error) => {
@@ -1310,6 +1316,8 @@ export async function stopThreadRuns(
     });
   }
   await deps.events.wakeSessions(sessionIds);
+  // The searches this stop ended stop spending at the provider too.
+  await cancelPeopleSearchRuns(searches);
   // Keep the DB lease until after teardown so a replacement run cannot claim the
   // screen while we still need the cancelled run's screenLeaseId to release it.
   const computerById = new Map(computers.map((computer) => [computer.id, computer]));
