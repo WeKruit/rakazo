@@ -31,13 +31,18 @@ export async function withEffect(
   kind: string,
   request: JsonValue,
   work: (effect: EffectWork) => Promise<ToolOutput>,
-  options: { atomic?: ExternalEffectStore; idempotencyKey?: string } = {},
+  options: {
+    atomic?: ExternalEffectStore;
+    idempotencyKey?: string;
+    /** A key stored as given, for rows other code finds by their key (the search autosave). */
+    storedKey?: string;
+  } = {},
 ): Promise<ToolOutput> {
   const claimed = await call.services.effects.claim({
     scope: call.scope,
     runId: call.operationId,
     kind,
-    idempotencyKey: effectKey(options.idempotencyKey ?? call.invocationId),
+    idempotencyKey: options.storedKey ?? effectKey(options.idempotencyKey ?? call.invocationId),
     request,
   });
   const effect = { effectId: claimed.effectId, request };

@@ -1,8 +1,10 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { redactSecrets } from "@rakazo/core";
 import { createBrowserProvider } from "../../browser-provider-factory.js";
 import type { ExecutorDeps } from "../../executor.js";
 import { storeToolOutputArtifact } from "../../thread-artifacts.js";
 import { createWebProvider } from "../../web-provider-factory.js";
+import { withWorkNote } from "../../work-estimate.js";
 import type { SessionRunnerTools } from "../session-load.js";
 import { adapterContextFor } from "./adapter-context.js";
 import { builtinCatalogs, builtinDefinitions } from "./builtin/catalog.js";
@@ -10,6 +12,7 @@ import type { BuiltinServices } from "./builtin/services.js";
 import { createSendConfirmation } from "./confirmation.js";
 import type { ConnectorCatalogDeps } from "./connector/catalog.js";
 import { connectorCatalog, createConnectorSend } from "./connector/catalog.js";
+import { connectorReadArgs, connectorReadDone } from "./connector-steps.js";
 import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
@@ -65,10 +68,37 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
   // Which builtin names an agent has is decided by the session's assignment (`loadAssignedTools`);
   // the builtin catalogs offer every definition they have.
   const builtinNames = builtinDefinitions(builtin).map((definition) => definition.name);
-  const connector = deps.connector
+  const steps = {
+    prisma: deps.prisma,
+    jobs: deps.jobs,
+    ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
+  };
+  const readDone = connectorReadDone(steps);
+  const searchSaved = peopleSearchReturned(recruitingDeps);
+  const connector: ConnectorCatalogDeps | undefined = deps.connector
     ? {
         ...connectorDeps(deps.connector),
-        afterRead: peopleSearchReturned(recruitingDeps),
+        beforeRead: connectorReadArgs(steps),
+        async afterRead(call, read) {
+          const saved = await searchSaved(
+            call,
+            read.tool,
+            read.endpoint,
+            read.effectId,
+            read.result,
+          );
+          const done = await readDone(
+            call,
+            read.tool,
+            read.effectId,
+            read.result,
+            saved ?? read.result,
+          );
+          // A lookup's countdown, else the note its start gave (the executor's order).
+          return (
+            read.note && done === (saved ?? read.result) ? withWorkNote(done, read.note) : done
+          ) as JsonValue;
+        },
       }
     : undefined;
   return {

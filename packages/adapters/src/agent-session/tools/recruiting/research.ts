@@ -2,7 +2,12 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import { RecruitingResearchToolInputSchema } from "@rakazo/contracts";
-import { RecruitingCalibrationRoundError, saveRecruitingCalibrationRound } from "@rakazo/db";
+import {
+  isRetryableTransactionConflict,
+  RecruitingCalibrationRoundError,
+  RecruitingConflictError,
+  saveRecruitingCalibrationRound,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   REVISIONED_RESEARCH_OPERATIONS,
@@ -278,6 +283,7 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
   ): Promise<JsonValue | undefined> => {
     if (tool.route?.connectorId !== "mcp" || tool.route.toolName !== "agent_run") return undefined;
     if (!endpoint || !isPeopleSearchEndpoint(endpoint)) return undefined;
+    // A replayed call returns what its first answer returned, saved once under its own key.
     const run = {
       id: call.operationId,
       spaceId: call.scope.spaceId,
@@ -321,58 +327,70 @@ async function saveAsItReturns(
     const nobody = searchThatFoundNobody(returned, endpoint);
     if (nobody) return nobody as Record<string, unknown>;
     const research = actorOf(turn);
-    const role = await deps.prisma.recruitingRole.findFirst({
-      where: {
-        id: roleId,
-        spaceId: turn.run.spaceId,
-        userId: turn.run.userId,
-        archivedAt: null,
-      },
-      select: { revision: true },
-    });
-    if (!role) return null;
-    const request = { operation: "save_search" as const, expectedRoleRevision: role.revision };
     const artifacts = deps.artifacts;
-    const saved = (await withEffect(
-      call,
-      NAME,
-      request,
-      async (effect) =>
-        (await saveRecruitingPeopleSearch(
-          { prisma: deps.prisma, artifacts },
-          { ...research, effectId: effect.effectId, effectRequest: effect.request },
+    // A brief saved in the same step moves the revision; one retry reads the new one.
+    for (const attempt of ["", ":2"]) {
+      const role = await deps.prisma.recruitingRole.findFirst({
+        where: {
+          id: roleId,
+          spaceId: turn.run.spaceId,
+          userId: turn.run.userId,
+          archivedAt: null,
+        },
+        select: { revision: true },
+      });
+      if (!role) return null;
+      const request = { operation: "save_search" as const, expectedRoleRevision: role.revision };
+      try {
+        const saved = (await withEffect(
+          call,
+          NAME,
           request,
-          turn.context,
-          searchEffectId,
-          async (found) => {
-            await keepProfileText(
-              deps.prisma,
-              { userId: turn.run.userId, spaceId: turn.run.spaceId, runId: turn.run.id },
-              found,
-            );
-            await checkPeopleCriteria(
-              deps.judge,
-              deps.prisma,
-              { roleId, spaceId: turn.run.spaceId, revision: role.revision },
-              found,
-              deps.profileReader,
-            );
+          async (effect) =>
+            (await saveRecruitingPeopleSearch(
+              { prisma: deps.prisma, artifacts },
+              { ...research, effectId: effect.effectId, effectRequest: effect.request },
+              request,
+              turn.context,
+              searchEffectId,
+              async (found) => {
+                await keepProfileText(
+                  deps.prisma,
+                  { userId: turn.run.userId, spaceId: turn.run.spaceId, runId: turn.run.id },
+                  found,
+                );
+                await checkPeopleCriteria(
+                  deps.judge,
+                  deps.prisma,
+                  { roleId, spaceId: turn.run.spaceId, revision: role.revision },
+                  found,
+                  deps.profileReader,
+                );
+              },
+            )) as ToolOutput,
+          {
+            atomic: deps.prisma,
+            storedKey: `${PEOPLE_SEARCH_AUTOSAVE_KEY}${searchEffectId}${attempt}`,
           },
-        )) as ToolOutput,
-      { atomic: deps.prisma, idempotencyKey: `${PEOPLE_SEARCH_AUTOSAVE_KEY}${searchEffectId}` },
-    )) as Record<string, unknown>;
-    const rows = saved.candidateRows;
-    const counts = await requestCounts(deps.prisma, {
-      roleId,
-      userId: turn.run.userId,
-      spaceId: turn.run.spaceId,
-    });
-    return {
-      savedToResults: true,
-      ...counts,
-      people: Array.isArray(rows) ? rows.slice(0, PEOPLE_SHOWN).map(searchRowForAgent) : rows,
-      expectedRoleRevision: role.revision,
-    };
+        )) as Record<string, unknown>;
+        const rows = saved.candidateRows;
+        const counts = await requestCounts(deps.prisma, {
+          roleId,
+          userId: turn.run.userId,
+          spaceId: turn.run.spaceId,
+        });
+        return {
+          savedToResults: true,
+          ...counts,
+          people: Array.isArray(rows) ? rows.slice(0, PEOPLE_SHOWN).map(searchRowForAgent) : rows,
+          expectedRoleRevision: role.revision,
+        };
+      } catch (error) {
+        if (!(error instanceof RecruitingConflictError) && !isRetryableTransactionConflict(error))
+          throw error;
+      }
+    }
+    return null;
   } catch (error) {
     getLogger().warn("people search not saved as it returned", { error: String(error) });
     return null;

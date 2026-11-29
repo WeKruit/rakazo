@@ -52,17 +52,27 @@ export interface ConnectorCatalogDeps {
   secrets?: readonly string[];
   /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
   recordLog?(call: ToolCall, tool: string, logId: string): Promise<void>;
+  /** Before a read: the arguments it is called with, or a result that needs no call. */
+  beforeRead?(
+    call: ToolCall,
+    tool: ConnectorTool,
+    args: Record<string, unknown>,
+  ): Promise<{ args: Record<string, unknown>; note?: string } | { result: JsonValue }>;
   /**
-   * What a read returned, after it is stored: a domain step may replace the result the model
-   * reads (a people search saved to Results as it returns, workstream D's `recruiting_research`).
+   * What a read returned, after it is stored: domain steps may replace the result the model
+   * reads (a people search saved to Results as it returns, a candidate email's files).
    */
   afterRead?(
     call: ToolCall,
-    tool: ConnectorTool,
-    endpoint: string | undefined,
-    effectId: string,
-    result: unknown,
-  ): Promise<JsonValue | undefined>;
+    read: {
+      tool: ConnectorTool;
+      endpoint: string | undefined;
+      effectId: string;
+      result: unknown;
+      /** What `beforeRead` noted (a lookup's countdown). */
+      note?: string;
+    },
+  ): Promise<JsonValue>;
 }
 
 /**
@@ -189,7 +199,10 @@ function readDefinition(
   return {
     ...base(tool, exposedName),
     effect: "read",
-    async run(args, call) {
+    async run(given, call) {
+      const before = deps.beforeRead ? await deps.beforeRead(call, tool, given) : { args: given };
+      if ("result" in before) return before.result;
+      const { args, note } = before;
       // Stored like every connector call, so a read already done is never paid for again.
       const key = effectKey(call.invocationId);
       const claimed = await deps.effects.claim({
@@ -199,19 +212,34 @@ function readDefinition(
         idempotencyKey: key,
         request: storedRequest(tool, args),
       });
-      if (claimed.duplicate?.status === "completed") return claimed.duplicate.result;
-      const executed = await execute(deps, tool, args, call, key);
-      const result = "result" in executed ? executed.result : executed.unknown;
+      const after = (result: unknown) =>
+        deps.afterRead
+          ? deps.afterRead(call, {
+              tool,
+              endpoint,
+              effectId: claimed.effectId,
+              result,
+              ...(note ? { note } : {}),
+            })
+          : (result as JsonValue);
+      if (claimed.duplicate?.status === "completed") return after(claimed.duplicate.result);
+      let result: unknown;
+      try {
+        const executed = await execute(deps, tool, args, call, key);
+        result = "result" in executed ? executed.result : executed.unknown;
+      } catch (error) {
+        await deps.effects.complete(claimed.effectId, "failed", {
+          error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]),
+        });
+        throw error;
+      }
       const error = failureText(result);
       if (error !== undefined) {
         await deps.effects.complete(claimed.effectId, "failed", result as JsonValue);
         throw failure(deps, error);
       }
       await deps.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
-      return (
-        (await deps.afterRead?.(call, tool, endpoint, claimed.effectId, result)) ??
-        (result as JsonValue)
-      );
+      return after(result);
     },
   };
 }
@@ -271,7 +299,7 @@ function sendDefinition(
       : {}),
     async prepareSend(args) {
       return {
-        request: storedRequest(tool, args),
+        request: args as JsonValue,
         card: { title: "", recipients: [], content: "" },
       };
     },

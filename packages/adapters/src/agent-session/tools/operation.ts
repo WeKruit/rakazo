@@ -87,6 +87,8 @@ interface LiveOperation {
 
 export function createRunOperations(deps: RunOperationsDeps): RunOperations {
   const live = new Map<string, LiveOperation>();
+  /** Operations that ended on this worker: a late call never opens their facts again. */
+  const ended = new Set<string>();
   const sessions = new Map<string, { tools: readonly OfferedTool[]; contextWindow?: number }>();
   const adapterContext = adapterContextFor(deps);
 
@@ -328,6 +330,7 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
 
   return {
     get(call) {
+      if (ended.has(call.operationId)) return Promise.reject(new Error("This run has ended."));
       let operation = live.get(call.operationId);
       if (!operation) {
         operation = open(call);
@@ -368,6 +371,9 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       const operation = live.get(operationId);
       if (!operation) return;
       live.delete(operationId);
+      ended.add(operationId);
+      // Bounded: only ids are kept, and the oldest go first.
+      if (ended.size > 10_000) ended.delete(ended.values().next().value as string);
       operation.abort.abort(new Error("The run ended."));
       await operation.facts.catch(() => undefined);
       await operation.cleanup();

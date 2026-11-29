@@ -183,8 +183,8 @@ describe("a connector read through the runner", () => {
       connector: world.connector,
       effects: world.effects as never,
       context: async () => ({}) as AdapterContext,
-      async afterRead(_call, _tool, endpoint, effectId, result) {
-        replaced.push({ endpoint, effectId, result });
+      async afterRead(_call, read) {
+        replaced.push({ endpoint: read.endpoint, effectId: read.effectId, result: read.result });
         return { saved: true };
       },
     });
@@ -204,9 +204,10 @@ describe("a connector read through the runner", () => {
         result: { people: [{ name: "A" }] },
       },
     ]);
-    expect(await definition.run({ query: "x" }, call() as never)).toEqual({
-      people: [{ name: "A" }],
-    });
+    // A replay reads the stored result, and its steps see the same call again.
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
+    expect(replaced).toHaveLength(2);
+    expect(replaced[1]).toEqual(replaced[0]);
     expect(world.calls()).toBe(1);
   });
 });
