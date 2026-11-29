@@ -302,7 +302,7 @@ function sendDefinition(
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
       const prepared = await prepareSendCard(
-        cardInput(deps, tool, args, call, effectKey(call.invocationId)),
+        await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
       );
       return {
         request: (prepared?.request ?? args) as JsonValue,
@@ -322,7 +322,7 @@ function sendDefinition(
       const changed =
         effect.status === "approved"
           ? await activationCardChanged(
-              cardInput(deps, tool, args, call, effectKey(call.invocationId)),
+              await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
               effect.result,
             )
           : undefined;
@@ -340,17 +340,17 @@ function sendDefinition(
   };
 }
 
-function cardInput(
+async function cardInput(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTarget,
   args: Record<string, unknown>,
   call: ToolCall,
   executionId: string,
-): SendCardInput {
+): Promise<SendCardInput> {
   return {
     prisma: deps.prisma,
     connector: deps.connector,
-    context: { ...deps.context(call.scope, call), signal: call.signal },
+    context: { ...(await deps.context(call.scope, call)), signal: call.signal },
     route: tool.route,
     args,
     threadId: call.scope.threadId,
