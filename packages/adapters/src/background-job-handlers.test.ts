@@ -32,6 +32,40 @@ describe("afterSessionRun", () => {
   });
 });
 
+describe("session.drive", () => {
+  // With no queue lock, an input that lands while the owner releases an idle session finds the
+  // lease still held; the releasing job drives it rather than leaving it for the reconciler.
+  it("drives the session again when an input arrived while it was released", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "input-1" }])
+      .mockResolvedValueOnce([]);
+    const driveSession = vi.fn(async () => "released" as const);
+    const deps = {
+      prisma: { sessionInput: { findMany } },
+      events: {},
+      driveSession,
+      sessionHostSignal: new AbortController().signal,
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0];
+    await createBackgroundJobHandlers(deps)["session.drive"]({ sessionId: "s1" });
+    expect(driveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when another worker owns the session", async () => {
+    const findMany = vi.fn(async () => [{ id: "input-1" }]);
+    const driveSession = vi.fn(async () => "not_owner" as const);
+    const deps = {
+      prisma: { sessionInput: { findMany } },
+      events: {},
+      driveSession,
+      sessionHostSignal: new AbortController().signal,
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0];
+    await createBackgroundJobHandlers(deps)["session.drive"]({ sessionId: "s1" });
+    expect(driveSession).toHaveBeenCalledTimes(1);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("createBackgroundJobHandlers", () => {
   it("registers canonical inbox projection and retains Graphile retry on a transient failure", async () => {
     const deps = { prisma: {}, events: {} } as Parameters<typeof createBackgroundJobHandlers>[0];

@@ -137,7 +137,6 @@ describe("createJobReconciler", () => {
       name: "session.drive",
       payload: { sessionId: "thread-1:bot-1" },
       replaceKey: "session:thread-1:bot-1",
-      serialKey: "session:thread-1:bot-1",
     });
     const sweep = vi
       .mocked(prisma.$queryRaw)

@@ -112,7 +112,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
-  it("runs a killed worker's locked job and queue once the sole worker starts", async () => {
+  it("runs a killed worker's locked job once the sole worker starts", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const received: string[] = [];
     const target = handlers({
@@ -125,15 +125,10 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       name: "computer.sleep",
       payload: { computerId: "held" },
       replaceKey: key,
-      serialKey: key,
     });
-    // A worker SIGKILLed mid-job leaves both locks behind.
+    // A worker SIGKILLed mid-job leaves its job locked.
     await testPool().query(
       "update graphile_worker._private_jobs set locked_by = 'killed', locked_at = now() where key = $1",
-      [key],
-    );
-    await testPool().query(
-      "update graphile_worker._private_job_queues set locked_by = 'killed', locked_at = now() where queue_name = $1",
       [key],
     );
     const host = new GraphileJobWorkerHost(testPool(), {

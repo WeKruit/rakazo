@@ -124,9 +124,10 @@ image = (
     cpu=(0.125, 4.0),
     memory=(1024 if TEST_ENVIRONMENT else 2048, 4096),
     startup_timeout=180,
-    # A stop lets each live agent turn finish (session host quiesce, 45 s) and the job worker
-    # release its locks; ServiceRuntime.stop waits up to 55 s of this before SIGKILL.
-    exit_grace_period=60,
+    # A stop lets each live agent turn finish (session host quiesce, 20 s) and the job worker
+    # release its locks; ServiceRuntime.stop waits up to 25 s of this before SIGKILL. Modal
+    # documents 30 s for exit handlers (lifecycle-functions guide), on preemption too.
+    exit_grace_period=30,
 )
 class Recruiting:
     @modal.enter()

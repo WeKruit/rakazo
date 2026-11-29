@@ -33,7 +33,6 @@ import {
   createRunExecutor,
   createRunSandbox,
   createRunSecretWriter,
-  createSessionAdmissionRuntime,
   createTicketChangeNotifier,
   createWebProvider,
   databaseCapacityBackoffMs,
@@ -131,7 +130,6 @@ async function main() {
   });
   const { pool } = created;
   let { prisma } = created;
-  const sessionAdmission = await createSessionAdmissionRuntime(prisma, "worker", process.env);
   const sessionUrl = process.env.REALTIME_DATABASE_URL ?? databaseUrl;
   // LISTEN, the lock, and two for fetching and completing jobs.
   const sessionPool =
@@ -139,18 +137,12 @@ async function main() {
       ? pool
       : createPool(sessionUrl, {
           poolMax: 4,
-          applicationName:
-            sessionAdmission?.admission.sessionApplicationName ?? "rakazo-worker-session",
-          verifyConnection: sessionAdmission?.verifyConnection,
+          applicationName: "rakazo-worker-session",
         });
   const realtime = new PostgresRealtimeFanout({
     connectionString: sessionUrl,
     publisher: pool,
-    applicationName: sessionAdmission?.admission.sessionApplicationName,
-    verifyConnection: sessionAdmission?.verifyConnection,
-    assertConnectionAdmission: sessionAdmission?.assertConnectionAdmission,
   });
-  sessionAdmission?.bindOwners(realtime, sessionPool);
   const secrets = await createWorkerSecretStore(process.env, realtime);
   if (secrets.describe().capabilities.degraded)
     logger.warn("Secret storage degraded; encrypted credentials remain available");
@@ -440,25 +432,12 @@ async function main() {
     stopJobs: () => jobHost.stop(),
     stopReconciler: () => reconciler.stop(),
     quiesceSessions: () => sessionHosts.abort(),
-    afterDrain: sessionAdmission ? () => sessionAdmission.beginShutdown() : undefined,
   });
-  // Active runs retain leases/heartbeats until job drain completes; only then close slot sessions.
-  const requestDrain = () => {
-    void drain.begin().catch((error) => logger.error("worker drain failed", error));
-  };
-  process.on("SIGUSR2", requestDrain);
   const health = process.env.WORKER_HEALTH_PORT
     ? await startWorkerHealth(
         drain.state,
         parsePositiveInteger(process.env.WORKER_HEALTH_PORT, 8001),
         "0.0.0.0",
-        sessionAdmission
-          ? {
-              instanceId: sessionAdmission.admission.instanceId,
-              generation: sessionAdmission.admission.generation,
-              service: sessionAdmission.admission.service,
-            }
-          : undefined,
       )
     : undefined;
 
@@ -466,7 +445,6 @@ async function main() {
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    process.off("SIGUSR2", requestDrain);
     shutdown.abort();
     // Draining running jobs can outlast the kill deadline; say goodbye to the pooler first.
     setTimeout(() => {
@@ -483,12 +461,7 @@ async function main() {
       await connector.stop();
       await mcp.close();
       firstPartyAuth?.disposeOidcDiscovery();
-      if (sessionAdmission) {
-        // A failed release keeps its reservation; no TTL or silent reclaim.
-        await sessionAdmission
-          .closeAndRelease()
-          .catch((error) => logger.error("session admission retained after shutdown", error));
-      } else if (sessionPool !== pool) await sessionPool.end().catch(() => undefined);
+      if (sessionPool !== pool) await sessionPool.end().catch(() => undefined);
       await prisma.$disconnect().catch(() => undefined);
       await pool.end().catch(() => undefined);
     } finally {

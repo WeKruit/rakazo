@@ -119,10 +119,10 @@ export function skillTeachingExpireJobKey(skillId: string): string {
   return `skill.teaching-expire:${skillId}`;
 }
 
-/** One owner per session: a newer request replaces a queued one and waits behind a running one. */
+/** A newer request replaces a queued one; the session lease, not the queue, keeps one owner. */
 export function sessionDriveJob(sessionId: string): BackgroundJob {
   const key = `session:${sessionId}`;
-  return { name: "session.drive", payload: { sessionId }, replaceKey: key, serialKey: key };
+  return { name: "session.drive", payload: { sessionId }, replaceKey: key };
 }
 
 export function sessionCutoverJob(): BackgroundJob {
