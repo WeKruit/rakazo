@@ -102,49 +102,6 @@ const role = {
   revision: 1,
   currentRevisionId: "role-revision-sample",
 };
-const assessment = {
-  roleId: role.id,
-  candidateKey: "candidate-local-row-sample",
-  version: 1,
-  basedOnVersion: null,
-  roleRevisionId: role.currentRevisionId,
-  facts: [
-    {
-      kind: "statement",
-      id: "fact-sample",
-      statement: "Implemented the component",
-      sourceRefIds: [source.id],
-    },
-  ],
-  judgments: {
-    atoms: [
-      {
-        atomId: "atom-sample",
-        verdict: "met",
-        factIds: ["fact-sample"],
-        evidence: [source.id],
-        missing: [],
-      },
-    ],
-    employment: [],
-    criteria: [
-      {
-        criterionId: "atom-sample",
-        verdict: "met",
-        factIds: ["fact-sample"],
-        evidence: [source.id],
-        missing: [],
-      },
-    ],
-    hardGate: "met",
-  },
-  questions: [],
-  sourceRefs: [
-    { ...source, selection: { kind: "artifact_text", start: 0, end: source.quote.length } },
-  ],
-  createdByRunId: "run-sample",
-  createdAt: now,
-};
 const action = {
   id: "action-sample",
   taskId: "task-sample",
@@ -980,87 +937,6 @@ describe("recruiting contracts", () => {
     ).toBe(false);
   });
 
-  it("stores immutable assessment snapshots with explicit fact and source dependencies", () => {
-    const parsed = contracts.RecruitingAssessmentSchema.parse(assessment);
-    expect(parsed).toEqual(assessment);
-    expect(Object.isFrozen(parsed)).toBe(true);
-    expect(Object.isFrozen(parsed.judgments)).toBe(true);
-    expect(Object.isFrozen(parsed.judgments.criteria[0])).toBe(true);
-    expect(
-      contracts.RecruitingAssessmentSchema.safeParse({
-        ...assessment,
-        version: 2,
-        basedOnVersion: 1,
-      }).success,
-    ).toBe(true);
-    for (const invalid of [
-      { version: 0 },
-      { version: 2, basedOnVersion: 2 },
-      { version: 2, basedOnVersion: null },
-      { facts: [assessment.facts[0], assessment.facts[0]] },
-      {
-        judgments: {
-          ...assessment.judgments,
-          criteria: [{ ...assessment.judgments.criteria[0], factIds: ["missing-fact"] }],
-        },
-      },
-      {
-        judgments: {
-          ...assessment.judgments,
-          criteria: [{ ...assessment.judgments.criteria[0], evidence: ["missing-source"] }],
-        },
-      },
-      { sourceRefs: [{ ...source, readState: "unread", readAt: null }] },
-    ]) {
-      expect(
-        contracts.RecruitingAssessmentSchema.safeParse({ ...assessment, ...invalid }).success,
-      ).toBe(false);
-    }
-  });
-
-  it("does not accept a provider qualification as an assessment verdict", () => {
-    expect(
-      contracts.RecruitingAssessmentSchema.safeParse({
-        ...assessment,
-        judgments: {
-          ...assessment.judgments,
-          criteria: [{ ...assessment.judgments.criteria[0], verdict: "qualified" }],
-        },
-      }).success,
-    ).toBe(false);
-  });
-
-  it("keeps unread provider links as gaps rather than quoted evidence", () => {
-    const { quote: _quote, ...withoutQuote } = source;
-    const gap = {
-      ...assessment,
-      sourceRefs: [{ ...withoutQuote, kind: "provider_report", readState: "unread", readAt: null }],
-      judgments: {
-        atoms: [],
-        employment: [],
-        hardGate: "unknown",
-        criteria: [
-          {
-            ...assessment.judgments.criteria[0],
-            verdict: "unknown",
-            evidence: [],
-            missing: ["Read the original material"],
-          },
-        ],
-      },
-    };
-    expect(contracts.RecruitingAssessmentSchema.safeParse(gap).success).toBe(true);
-    expect(
-      contracts.RecruitingAssessmentSchema.safeParse({
-        ...gap,
-        judgments: {
-          ...gap.judgments,
-          criteria: [{ ...gap.judgments.criteria[0], evidence: [source.id] }],
-        },
-      }).success,
-    ).toBe(false);
-  });
-
   it("requires revision targets and rejects caller-selected ownership/runtime identities", () => {
     const inputs = [
       {
@@ -1182,22 +1058,10 @@ describe("recruiting contracts", () => {
 });
 
 describe("typed recruiting assessment evidence", () => {
-  const save = {
-    roleId: role.id,
-    candidateKey: assessment.candidateKey,
-    expectedRevision: 0,
-    roleRevisionId: role.currentRevisionId,
-    facts: assessment.facts,
-    atomJudgments: assessment.judgments.atoms,
-    employmentEvaluations: [],
-    questions: [],
-    sourceRefs: assessment.sourceRefs,
-  };
-
   it("preserves exact quote bytes and requires an anchor-compatible typed selection", () => {
     const quote = "  Built it.\r\n";
     const exact = {
-      ...save.sourceRefs[0],
+      ...source,
       quote,
       selection: { kind: "artifact_text", start: 2, end: 2 + quote.length },
     };
@@ -1244,47 +1108,22 @@ describe("typed recruiting assessment evidence", () => {
     }
   });
 
-  it("requires typed facts and valid precision-aware dates without inventing month or day", () => {
-    const common = { id: "job", statement: "Worked on the component", sourceRefIds: [source.id] };
-    const employment = {
-      ...common,
-      kind: "employment",
-      start: { precision: "year", year: 2020 },
-      end: "present",
-      employmentType: "full-time",
-    };
-    expect(contracts.RecruitingFactSchema.parse(employment)).toEqual(employment);
-    expect(
-      contracts.RecruitingFactSchema.safeParse({ ...employment, start: null, end: null }).success,
-    ).toBe(true);
-    expect(contracts.RecruitingFactSchema.safeParse(common).success).toBe(false);
-    expect(
-      contracts.RecruitingFactSchema.safeParse({
-        ...employment,
-        start: { precision: "year", year: 2020, month: 1 },
-      }).success,
-    ).toBe(false);
-    for (const date of [
+  it("requires valid precision-aware dates without inventing month or day", () => {
+    const date = contracts.RecruitingEmploymentDateSchema;
+    expect(date.parse({ precision: "year", year: 2020 })).toEqual({
+      precision: "year",
+      year: 2020,
+    });
+    for (const invalid of [
+      { precision: "year", year: 2020, month: 1 },
       { precision: "day", year: 2023, month: 2, day: 29 },
       { precision: "month", year: 2024, month: 13 },
       { precision: "year", year: 0 },
     ])
-      expect(contracts.RecruitingFactSchema.safeParse({ ...employment, start: date }).success).toBe(
-        false,
-      );
-    const completeness = {
-      ...common,
-      kind: "history_completeness",
-      complete: true,
-      asOf: { precision: "day", year: 2024, month: 2, day: 29 },
-    };
-    expect(contracts.RecruitingFactSchema.safeParse(completeness).success).toBe(true);
-    expect(
-      contracts.RecruitingFactSchema.safeParse({
-        ...completeness,
-        asOf: { precision: "month", year: 2024, month: 2 },
-      }).success,
-    ).toBe(false);
+      expect(date.safeParse(invalid).success).toBe(false);
+    const day = contracts.RecruitingEmploymentDaySchema;
+    expect(day.safeParse({ precision: "day", year: 2024, month: 2, day: 29 }).success).toBe(true);
+    expect(day.safeParse({ precision: "month", year: 2024, month: 2 }).success).toBe(false);
   });
 
   it("allows an explicit numeric policy only on its exact role atom and keeps plain atoms valid", () => {

@@ -1,6 +1,4 @@
 import {
-  RecruitingEmploymentDateSchema,
-  RecruitingEmploymentDaySchema,
   type RecruitingEmploymentRule,
   RecruitingEmploymentRuleSchema,
 } from "./recruiting-employment.js";
@@ -16,7 +14,7 @@ import {
 export * from "./recruiting-candidate-ranking.js";
 
 import { ListRecruitingCandidatesInput } from "./recruiting-candidate-filters.js";
-import { RecruitingId, VerdictSchema } from "./recruiting-identifiers.js";
+import { RecruitingId } from "./recruiting-identifiers.js";
 
 export * from "./recruiting-candidate-filters.js";
 export * from "./recruiting-identifiers.js";
@@ -558,176 +556,6 @@ export const RecruitingAssessmentSourceRefSchema = RecruitingSourceRefSchema.unw
   })
   .readonly();
 export type RecruitingAssessmentSourceRef = z.infer<typeof RecruitingAssessmentSourceRefSchema>;
-
-const FactContent = {
-  id: RecruitingId,
-  statement: Text,
-  sourceRefIds: z.array(RecruitingId).min(1).readonly(),
-};
-export const RecruitingFactSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ ...FactContent, kind: z.literal("statement") }).readonly(),
-  z
-    .strictObject({
-      ...FactContent,
-      kind: z.literal("employment"),
-      start: RecruitingEmploymentDateSchema.nullable(),
-      end: z.union([RecruitingEmploymentDateSchema, z.literal("present"), z.null()]),
-      employmentType: Text,
-    })
-    .readonly(),
-  z
-    .strictObject({
-      ...FactContent,
-      kind: z.literal("history_completeness"),
-      complete: z.boolean(),
-      asOf: RecruitingEmploymentDaySchema,
-    })
-    .readonly(),
-]);
-export type RecruitingFact = z.infer<typeof RecruitingFactSchema>;
-
-const JudgmentContent = {
-  verdict: VerdictSchema,
-  factIds: z.array(RecruitingId).readonly(),
-  /** IDs in the assessment's sourceRefs; assistant explanations are not evidence. */
-  evidence: z.array(RecruitingId).readonly(),
-  missing: Questions,
-};
-export const RecruitingJudgmentSchema = z
-  .strictObject({ criterionId: RecruitingId, ...JudgmentContent })
-  .readonly();
-export type RecruitingJudgment = z.infer<typeof RecruitingJudgmentSchema>;
-export const RecruitingAtomJudgmentSchema = z
-  .strictObject({ atomId: RecruitingId, ...JudgmentContent })
-  .readonly();
-export type RecruitingAtomJudgment = z.infer<typeof RecruitingAtomJudgmentSchema>;
-
-export const RecruitingEmploymentEvaluationSchema = z
-  .strictObject({
-    atomId: RecruitingId,
-    intervals: z
-      .array(
-        z
-          .strictObject({
-            factId: RecruitingId,
-            qualifyingFullTime: VerdictSchema,
-            evidence: z.array(RecruitingId).readonly(),
-            missing: Questions,
-          })
-          .readonly(),
-      )
-      .readonly(),
-    historyCompletenessFactId: RecruitingId.nullable(),
-    evidence: z.array(RecruitingId).readonly(),
-    missing: Questions,
-  })
-  .readonly();
-export type RecruitingEmploymentEvaluation = z.infer<typeof RecruitingEmploymentEvaluationSchema>;
-export const RecruitingEmploymentJudgmentSchema = RecruitingEmploymentEvaluationSchema.unwrap()
-  .extend({
-    cutoff: RecruitingEmploymentDaySchema,
-    minimumMonths: z.number().int().nonnegative(),
-    countingRule: z.literal("complete_calendar_months"),
-    qualificationDefinition: Text,
-    lowerMonths: z.number().int().nonnegative(),
-    upperMonths: z.number().int().nonnegative().nullable(),
-    verdict: VerdictSchema,
-    factIds: z.array(RecruitingId).readonly(),
-  })
-  .readonly();
-export type RecruitingEmploymentJudgment = z.infer<typeof RecruitingEmploymentJudgmentSchema>;
-export const RecruitingAssessmentJudgmentsSchema = z
-  .strictObject({
-    atoms: z.array(RecruitingAtomJudgmentSchema).readonly(),
-    employment: z.array(RecruitingEmploymentJudgmentSchema).readonly(),
-    criteria: z.array(RecruitingJudgmentSchema).readonly(),
-    hardGate: VerdictSchema,
-  })
-  .readonly();
-export type RecruitingAssessmentJudgments = z.infer<typeof RecruitingAssessmentJudgmentsSchema>;
-
-const AssessmentContent = {
-  roleId: RecruitingId,
-  candidateKey: RecruitingId,
-  roleRevisionId: RecruitingId,
-  facts: z.array(RecruitingFactSchema).readonly(),
-  questions: Questions,
-  sourceRefs: z.array(RecruitingAssessmentSourceRefSchema).readonly(),
-};
-
-function assessmentDependencies(
-  assessment: {
-    facts: readonly RecruitingFact[];
-    sourceRefs: readonly RecruitingAssessmentSourceRef[];
-  },
-  judgments: readonly { factIds: readonly string[]; evidence: readonly string[] }[],
-  ctx: z.RefinementCtx,
-): void {
-  const facts = new Set(assessment.facts.map((fact) => fact.id));
-  const sources = new Map(assessment.sourceRefs.map((source) => [source.id, source]));
-  if (facts.size !== assessment.facts.length || sources.size !== assessment.sourceRefs.length)
-    ctx.addIssue({ code: "custom", message: "Fact and source IDs must be unique" });
-  for (const fact of assessment.facts) {
-    if (
-      new Set(fact.sourceRefIds).size !== fact.sourceRefIds.length ||
-      fact.sourceRefIds.some((id) => !sources.has(id))
-    )
-      ctx.addIssue({
-        code: "custom",
-        path: ["facts"],
-        message: "Unknown or duplicate fact source ID",
-      });
-  }
-  for (const judgment of judgments) {
-    if (
-      new Set(judgment.factIds).size !== judgment.factIds.length ||
-      new Set(judgment.evidence).size !== judgment.evidence.length ||
-      judgment.factIds.some((id) => !facts.has(id)) ||
-      judgment.evidence.some((id) => sources.get(id)?.readState !== "read")
-    )
-      ctx.addIssue({ code: "custom", message: "Unknown, duplicate or unread judgment dependency" });
-  }
-}
-
-export const RecruitingAssessmentSchema = z
-  .strictObject({
-    ...AssessmentContent,
-    judgments: RecruitingAssessmentJudgmentsSchema,
-    version: Revision,
-    basedOnVersion: Revision.nullable(),
-    createdByRunId: RecruitingId,
-    createdAt: IsoDate,
-  })
-  .superRefine((assessment, ctx) => {
-    if (assessment.version !== (assessment.basedOnVersion ?? 0) + 1)
-      ctx.addIssue({
-        code: "custom",
-        path: ["basedOnVersion"],
-        message: "An assessment must follow the version it is based on",
-      });
-    assessmentDependencies(
-      assessment,
-      [
-        ...assessment.judgments.atoms,
-        ...assessment.judgments.employment,
-        ...assessment.judgments.criteria,
-      ],
-      ctx,
-    );
-    for (const [field, ids] of [
-      ["atoms", assessment.judgments.atoms.map((judgment) => judgment.atomId)],
-      ["employment", assessment.judgments.employment.map((judgment) => judgment.atomId)],
-      ["criteria", assessment.judgments.criteria.map((judgment) => judgment.criterionId)],
-    ] as const)
-      if (new Set(ids).size !== ids.length)
-        ctx.addIssue({
-          code: "custom",
-          path: ["judgments", field],
-          message: "Judgment IDs must be unique",
-        });
-  })
-  .readonly();
-export type RecruitingAssessment = z.infer<typeof RecruitingAssessmentSchema>;
 
 // Runtime supplies identity. Closed inputs also reject identity fields rather than stripping them.
 export const CreateRecruitingRoleInput = z.strictObject({
