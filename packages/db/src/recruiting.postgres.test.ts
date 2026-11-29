@@ -1053,6 +1053,18 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       experience: [{ company_logo_url: "https://images.example.test/employer.png" }],
       education: [{ school_logo_url: "https://images.example.test/school.png" }],
     });
+    // Each person's profile facts and reason are on their own row, the same as the save result.
+    const receipt = (await prisma.externalEffect.findUniqueOrThrow({ where: { id: saving.id } }))
+      .result as {
+      candidateRows: Array<{ candidateKey: string; _profile?: unknown; reason?: unknown }>;
+    };
+    const occurrence = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+      where: { pageId: saving.id, candidateKey: `linkedin:/in/${slug}` },
+    });
+    const entry = receipt.candidateRows.find((row) => row.candidateKey === `linkedin:/in/${slug}`)!;
+    expect(entry._profile).toBeTruthy();
+    expect(occurrence.profileFacts).toEqual(entry._profile);
+    expect(occurrence.reason).toBe(entry.reason ?? null);
     const displayed = immediate.items.find((item) => item.candidateKey === `linkedin:/in/${slug}`)!;
     // The list carries the report saved with the row; it never re-reads the saved page.
     const snapshotRows = JSON.parse(Buffer.from(files[0]!).toString("utf8")).rows.map(

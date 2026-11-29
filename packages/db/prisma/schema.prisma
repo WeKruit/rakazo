@@ -1949,10 +1949,14 @@ model RecruitingCandidateOccurrence {
   resumeUrl String?
   evidenceUrls Json?
   issues Json
-  /// Provider match cells (rank/tier/score keys) of this saved row; null until backfilled.
+  /// Provider match cells (rank/tier/score keys) of this saved row; {} when it has none.
   matchFields Json?
   /// This row's display report, projected when the page was saved; null for older rows.
   report Json?
+  /// The saved profile facts of this person as the search returned them; null for older rows.
+  profileFacts Json?
+  /// The search's own sentence on why it returned the person; null when it gave none.
+  reason String?
 
   @@id([pageId, rowIndex])
   @@index([roleId, candidateKey])

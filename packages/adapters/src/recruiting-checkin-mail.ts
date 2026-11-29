@@ -232,6 +232,30 @@ export async function recentGmailSenders(
   });
   const gmail = new Set(servers.map((server) => server.id));
   if (!gmail.size) return [];
+  return gmailSenders(prisma, since, take, (call) => gmail.has(call.route.resourceId));
+}
+
+/**
+ * Conversations that emailed people in these Gmail threads, by connection: the ones a mailbox
+ * notice's changed threads belong to.
+ */
+export async function gmailSendersInThreads(
+  prisma: PrismaClient,
+  threads: ReadonlyMap<string, ReadonlySet<string>>,
+  since: Date,
+  take: number,
+): Promise<string[]> {
+  return gmailSenders(prisma, since, take, (call, sent) =>
+    Boolean(threads.get(call.route.resourceId)?.has(sent.threadId)),
+  );
+}
+
+async function gmailSenders(
+  prisma: PrismaClient,
+  since: Date,
+  take: number,
+  wanted: (call: SavedCall, sent: NonNullable<ReturnType<typeof sentRecord>>) => boolean,
+): Promise<string[]> {
   // The send's route names the Gmail connection, whichever tool the agent called it through.
   const effects = await prisma.externalEffect.findMany({
     where: {
@@ -248,9 +272,8 @@ export async function recentGmailSenders(
     ...new Set(
       effects.flatMap((effect) => {
         const call = savedCall(effect);
-        return call && gmail.has(call.route.resourceId) && sentRecord(call)
-          ? [effect.run.threadId]
-          : [];
+        const sent = call && sentRecord(call);
+        return call && sent && wanted(call, sent) ? [effect.run.threadId] : [];
       }),
     ),
   ];
