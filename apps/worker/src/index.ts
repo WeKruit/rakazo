@@ -60,6 +60,7 @@ import {
   resolvePiSessionRoot,
   resolveSandboxProvider,
   ScriptedAgentRuntime,
+  SESSION_HOST_TIMING,
   SmtpEmailProvider,
   SpaceMemoryProviderResolver,
   sandboxProviderOptionsFromEnv,
@@ -84,7 +85,6 @@ import {
   isDatabaseUnreachable,
   parsePositiveInteger,
   pushSessionExpiresAt,
-  SESSION_RELEASE_MS,
 } from "@rakazo/db";
 import { SERVICE_NAMES } from "@rakazo/logging";
 import { createRootLogger } from "@rakazo/logging/axiom";
@@ -94,6 +94,17 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 const EMBED_INTERVAL_MS = 60_000;
 const EMBED_LATE_TEXT_MS = 24 * 60 * 60_000;
 const EMBED_MAX_TOKENS_PER_DAY = 5_000_000;
+
+/**
+ * One stop timeline inside the 25 s ServiceRuntime gives before SIGKILL (infra/modal): owned
+ * sessions quiesce for up to 20 s; then graphile aborts each running job's signal, and a second
+ * later fails the jobs still running back to the queue (forcefulShutdown). Only after that are
+ * the listener and the pools closed, so those last writes still have their connections.
+ */
+const JOB_SHUTDOWN = {
+  abortAfterMs: SESSION_HOST_TIMING.quiesceMs,
+  forceAfterMs: SESSION_HOST_TIMING.quiesceMs + 1_000,
+};
 
 const staging = hostedStagingConfig(process.env);
 const logger = createRootLogger(
@@ -280,6 +291,7 @@ async function main() {
       // One container runs the worker (infra/modal/app.py max_containers=1, deployed with
       // --strategy recreate, which ends the old container before the new one starts).
       soleWorker: true,
+      shutdown: JOB_SHUTDOWN,
     });
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();
@@ -339,7 +351,6 @@ async function main() {
     judge: new JudgeSettings(prisma, secrets),
     profileReader: createExaPageReader(),
     cloudAgent,
-    shutdownSignal: shutdown.signal,
   });
 
   const jobHandlers = createBackgroundJobHandlers({
@@ -446,25 +457,26 @@ async function main() {
     if (stopping) return;
     stopping = true;
     shutdown.abort();
-    // Draining running jobs can outlast the kill deadline; say goodbye to the pooler first.
-    setTimeout(() => {
-      void realtime.close();
-      void closePoolSessions(pool);
-      void closePoolSessions(sessionPool);
-    }, SESSION_RELEASE_MS).unref();
     try {
       await health?.close();
+      // Bounded by JOB_SHUTDOWN: graphile fails what is still running at its deadline.
       await drain.begin();
       await jobs.close();
       await secrets.close();
-      await realtime.close();
       await connector.stop();
       await mcp.close();
       firstPartyAuth?.disposeOidcDiscovery();
-      if (sessionPool !== pool) await sessionPool.end().catch(() => undefined);
+    } finally {
+      await realtime.close().catch(() => undefined);
+      // End every session, checked out or not, so none dies with the container still counted
+      // against the pooler.
+      await closePoolSessions(pool);
+      if (sessionPool !== pool) {
+        await closePoolSessions(sessionPool);
+        await sessionPool.end().catch(() => undefined);
+      }
       await prisma.$disconnect().catch(() => undefined);
       await pool.end().catch(() => undefined);
-    } finally {
       await logger.flush({ timeoutMs: 2_000 });
     }
   };

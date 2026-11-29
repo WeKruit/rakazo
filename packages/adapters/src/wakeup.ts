@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import {
   type BackgroundJob,
   type BackgroundJobHandlers,
@@ -7,7 +8,8 @@ import {
 } from "@rakazo/adapter-kit";
 import { isDatabaseUnreachable } from "@rakazo/db";
 import { getLogger, runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
-import { makeWorkerUtils, type Runner, run, type WorkerUtils } from "graphile-worker";
+import type { JobHelpers, Runner, WorkerEvents, WorkerPool, WorkerUtils } from "graphile-worker";
+import { makeWorkerUtils, run } from "graphile-worker";
 import type { Pool } from "pg";
 
 /** Automation runs queue behind a recruiter's turn when every worker slot is busy; graphile runs lower priority numbers first. */
@@ -25,16 +27,46 @@ export class GraphileJobPublisher implements JobPublisher {
 
   async enqueue(job: BackgroundJob): Promise<void> {
     const utils = await this.getUtils();
-    // replace resets attempts and run_at. unsafe_dedupe leaves both, so an
-    // exhausted row would stay queued forever. Dedupe only while attempts remain.
-    const jobKeyMode = await this.keepExistingMode(utils, job);
     const priority = this.priority(job);
-    await utils.addJob(job.name, wrapJobPayload(job.payload), {
-      runAt: job.availableAt,
-      jobKey: job.replaceKey,
-      maxAttempts: job.maxAttempts,
-      ...(jobKeyMode ? { jobKeyMode } : {}),
-      ...(priority ? { priority } : {}),
+    const key = job.replaceKey;
+    if (!job.keepExisting || !key) {
+      await utils.addJob(job.name, wrapJobPayload(job.payload), {
+        runAt: job.availableAt,
+        jobKey: key,
+        maxAttempts: job.maxAttempts,
+        ...(priority ? { priority } : {}),
+      });
+      return;
+    }
+    // One transaction: the row lock orders this decision against get_job's
+    // FOR UPDATE SKIP LOCKED, so a job cannot start between the read and add_job.
+    await utils.withPgClient(async (client) => {
+      await client.query("begin");
+      try {
+        const found = await client.query<KeptJobRow>(
+          "select attempts, max_attempts, locked_at from graphile_worker._private_jobs where key = $1 for update",
+          [key],
+        );
+        await client.query(
+          `select graphile_worker.add_job(
+             identifier => $1::text, payload => $2::json, run_at => $3::timestamptz,
+             max_attempts => $4::int, job_key => $5::text, priority => $6::int,
+             job_key_mode => $7::text)`,
+          [
+            job.name,
+            JSON.stringify(wrapJobPayload(job.payload)),
+            job.availableAt?.toISOString() ?? null,
+            job.maxAttempts ?? null,
+            key,
+            priority || null,
+            keepExistingMode(found.rows[0]),
+          ],
+        );
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => undefined);
+        throw error;
+      }
     });
   }
 
@@ -64,30 +96,24 @@ export class GraphileJobPublisher implements JobPublisher {
     this.utils ??= makeWorkerUtils({ pgPool: this.pgPool, noPreparedStatements: true });
     return this.utils;
   }
+}
 
-  private async keepExistingMode(
-    utils: WorkerUtils,
-    job: BackgroundJob,
-  ): Promise<"unsafe_dedupe" | undefined> {
-    const key = job.replaceKey;
-    if (!job.keepExisting || !key) return undefined;
-    const existing = await utils.withPgClient(async (client) => {
-      const found = await client.query<{
-        attempts: number;
-        max_attempts: number;
-        locked_at: Date | null;
-      }>(
-        "select attempts, max_attempts, locked_at from graphile_worker._private_jobs where key = $1",
-        [key],
-      );
-      return found.rows[0];
-    });
-    if (!existing || Number(existing.attempts) >= Number(existing.max_attempts)) return undefined;
-    // A started job may already have read the state this request is about, or belong to a worker
-    // that died; dedupe against it would drop the request. Replace queues a fresh one instead.
-    if (existing.locked_at) return undefined;
-    return "unsafe_dedupe";
-  }
+interface KeptJobRow {
+  attempts: number;
+  max_attempts: number;
+  locked_at: Date | null;
+}
+
+/**
+ * unsafe_dedupe only in graphile's safe window (job-key docs): a job that has not started and has
+ * attempts left, including one waiting out its retry backoff, is kept with its attempts and run_at.
+ * replace otherwise: an exhausted row would stay queued forever under unsafe_dedupe, and a started
+ * job may already have read the state this request is about, or belong to a worker that died.
+ */
+function keepExistingMode(existing: KeptJobRow | undefined): "unsafe_dedupe" | "replace" {
+  if (!existing || Number(existing.attempts) >= Number(existing.max_attempts)) return "replace";
+  if (existing.locked_at) return "replace";
+  return "unsafe_dedupe";
 }
 
 /** Same bounded backoff the worker uses around jobHost.start for 53300. */
@@ -97,6 +123,7 @@ export function databaseCapacityBackoffMs(attempt: number): number {
 
 export class GraphileJobWorkerHost implements JobWorkerHost {
   private runner: Runner | undefined;
+  private workerPool: WorkerPool | undefined;
   private handlers: BackgroundJobHandlers | undefined;
   private stopping = false;
   private superviseTask: Promise<void> | undefined;
@@ -113,6 +140,13 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
        * worker holds a lock: any lock left is a killed worker's, and start releases it.
        */
       soleWorker?: boolean;
+      /**
+       * One shutdown timeline from stop(): graphile's gracefulShutdown stops fetching and waits;
+       * each running job's signal aborts at `abortAfterMs` (gracefulShutdownAbortTimeout); at
+       * `forceAfterMs` forcefulShutdown fails the jobs still running back to the queue, where they
+       * retry with backoff. Omitted, stop() waits for every running job.
+       */
+      shutdown?: { abortAfterMs: number; forceAfterMs: number };
       /** Test seam: delay between 53300 restart attempts. */
       sleep?: (ms: number) => Promise<void>;
     } = {},
@@ -134,10 +168,31 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     this.stopping = true;
     this.wakeSleep?.();
     try {
-      await this.runner?.stop();
+      const runner = this.runner;
+      const forceAfterMs = this.options.shutdown?.forceAfterMs;
+      if (runner && forceAfterMs !== undefined) {
+        const graceful = runner.stop();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const deadline = new Promise<"deadline">((resolve) => {
+          timer = setTimeout(() => resolve("deadline"), forceAfterMs);
+        });
+        const outcome = await Promise.race([graceful.then(() => "stopped" as const), deadline]);
+        clearTimeout(timer);
+        // A job that ignores its abort never settles, and graceful shutdown waits on it; after
+        // forcefulShutdown has failed it back to the queue there is nothing left to wait for.
+        // runner.kill() is not used: once gracefulShutdown has deactivated the pool, 0.17.3's
+        // kill() skips forcefulShutdown.
+        if (outcome === "deadline") {
+          void graceful.catch(() => undefined);
+          await this.workerPool?.forcefulShutdown("Shutdown deadline reached");
+        }
+      } else {
+        await runner?.stop();
+      }
     } finally {
       await this.superviseTask?.catch(() => undefined);
       this.runner = undefined;
+      this.workerPool = undefined;
       this.superviseTask = undefined;
       this.handlers = undefined;
     }
@@ -149,23 +204,32 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     const taskList = Object.fromEntries(
       Object.keys(handlers).map((name) => [
         name,
-        async (payload: unknown) => {
+        async (payload: unknown, helpers: JobHelpers) => {
           const unpacked = unwrapJobPayload(payload);
           await runCorrelatedJob({
             name,
             payload: unpacked.payload,
             correlation: unpacked.correlation,
-            run: () => dispatchBackgroundJob(handlers, name, unpacked.payload),
+            run: () => dispatchBackgroundJob(handlers, name, unpacked.payload, helpers.abortSignal),
           });
         },
       ]),
     );
     const concurrency = this.options.concurrency ?? 4;
+    // The runner does not expose its pool; graphile hands it out on `pool:create`.
+    const events = new EventEmitter() as WorkerEvents;
+    events.on("pool:create", ({ workerPool }) => {
+      this.workerPool = workerPool;
+    });
     const runner = await run({
+      events,
       pgPool: this.pgPool,
       concurrency,
       pollInterval: this.options.pollInterval ?? idlePollInterval(concurrency),
       noHandleSignals: this.options.noHandleSignals,
+      ...(this.options.shutdown
+        ? { gracefulShutdownAbortTimeout: this.options.shutdown.abortAfterMs }
+        : {}),
       taskList,
     });
     runner.events.on("job:failed", ({ job, error }) => {
@@ -267,6 +331,9 @@ export function idlePollInterval(concurrency: number): number {
 
 /** Graphile's default when a job sets no cap. */
 const DEFAULT_JOB_MAX_ATTEMPTS = 25;
+
+/** The in-process queue has no shutdown deadline: close() waits for every running job. */
+const IN_PROCESS_SIGNAL = new AbortController().signal;
 
 interface QueuedJob {
   name: BackgroundJob["name"];
@@ -423,7 +490,7 @@ export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
         name: job.name,
         payload: unpacked.payload,
         correlation: unpacked.correlation,
-        run: () => dispatchBackgroundJob(handlers, job.name, unpacked.payload),
+        run: () => dispatchBackgroundJob(handlers, job.name, unpacked.payload, IN_PROCESS_SIGNAL),
       }).catch(() => {
         this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
       });
@@ -497,8 +564,8 @@ const QUEUE_REPORT_MS = 60_000;
 
 /**
  * Logs one `jobs.queue` line a minute: jobs ready but not yet started, how long the oldest has
- * waited, conversation runs among them, and jobs running now against the slot count. A
- * conversation run that waits here means every worker slot is busy.
+ * waited, conversation drives (`session.drive`) among them, and jobs running now against the slot
+ * count. A conversation drive that waits here means every worker slot is busy.
  */
 export function startJobQueueReporter(pool: Pool, slots: number, signal: AbortSignal): void {
   const report = async () => {
@@ -506,7 +573,7 @@ export function startJobQueueReporter(pool: Pool, slots: number, signal: AbortSi
       `select
          count(*) filter (where j.is_available and j.run_at <= now()) as ready,
          count(*) filter (where j.is_available and j.run_at <= now()
-           and t.identifier = 'run.continue' and j.priority < $1) as "readyChats",
+           and t.identifier = 'session.drive') as "readyChats",
          coalesce(extract(epoch from now() - min(j.run_at)
            filter (where j.is_available and j.run_at <= now())), 0)::int as "oldestReadySeconds",
          count(*) filter (where j.locked_at is not null) as running,
@@ -514,7 +581,6 @@ export function startJobQueueReporter(pool: Pool, slots: number, signal: AbortSi
            as exhausted
        from graphile_worker._private_jobs j
        join graphile_worker._private_tasks t on t.id = j.task_id`,
-      [BACKGROUND_PRIORITY],
     );
     const row = rows[0] ?? {};
     // Resident size beside the JavaScript heap: a gap that only grows is native memory kept.

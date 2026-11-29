@@ -1,4 +1,5 @@
 import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
+import { sessionDriveJob } from "@rakazo/adapter-kit";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher, GraphileJobWorkerHost } from "./wakeup.js";
@@ -145,19 +146,96 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("keeps a failed drive's attempts and backoff when the drive is ensured again", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const sessionId = `contract-poison-${Date.now()}`;
+    const job = sessionDriveJob(sessionId);
+    const key = job.replaceKey ?? "";
+    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
+    try {
+      await host.start(
+        handlers({
+          "session.drive": async () => {
+            throw new Error("session open failed");
+          },
+        }),
+      );
+      await publisher.enqueue(job);
+      await waitFor(async () => {
+        const row = await keyedRow(key);
+        expect(row?.attempts).toBe(1);
+        expect(row?.lockedAt).toBeNull();
+      });
+      await host.stop();
+      const failed = await keyedRow(key);
+      // The reconciler sweep and every wake ask for the same drive again.
+      await publisher.enqueue(sessionDriveJob(sessionId));
+      await publisher.enqueue(sessionDriveJob(sessionId));
+      const after = await keyedRow(key);
+      expect(after?.attempts).toBe(1);
+      expect(after?.runAt.getTime()).toBe(failed?.runAt.getTime());
+    } finally {
+      await host.stop();
+      await publisher.cancel(key).catch(() => undefined);
+      await publisher.close();
+    }
+  });
+
+  it("fails a job still running at the shutdown deadline back to the queue, after aborting it", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const key = `contract:forceful:${Date.now()}`;
+    const started = deferred();
+    let aborted = false;
+    const host = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      shutdown: { abortAfterMs: 100, forceAfterMs: 300 },
+    });
+    try {
+      await host.start(
+        handlers({
+          "computer.sleep": async (_payload, signal) => {
+            started.resolve();
+            signal.addEventListener("abort", () => {
+              aborted = true;
+            });
+            // Ignores the abort, like a provider call that does not take a signal.
+            await new Promise(() => undefined);
+          },
+        }),
+      );
+      await publisher.enqueue({
+        name: "computer.sleep",
+        payload: { computerId: "stuck" },
+        replaceKey: key,
+      });
+      await started.promise;
+      await host.stop();
+      expect(aborted).toBe(true);
+      const row = await keyedRow(key);
+      expect(row?.lockedAt).toBeNull();
+      expect(row?.attempts).toBe(1);
+    } finally {
+      await publisher.cancel(key).catch(() => undefined);
+      await publisher.close();
+    }
+  }, 15_000);
+
   async function keyedRow(key: string): Promise<{
     attempts: number;
     maxAttempts: number;
     runAt: Date;
+    lockedAt: Date | null;
     payload: string;
   } | null> {
     const result = await testPool().query<{
       attempts: number;
       max_attempts: number;
       run_at: Date;
+      locked_at: Date | null;
       payload: unknown;
     }>(
-      "select attempts, max_attempts, run_at, payload from graphile_worker._private_jobs where key = $1",
+      "select attempts, max_attempts, run_at, locked_at, payload from graphile_worker._private_jobs where key = $1",
       [key],
     );
     const row = result.rows[0];
@@ -166,6 +244,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       attempts: Number(row.attempts),
       maxAttempts: Number(row.max_attempts),
       runAt: new Date(row.run_at),
+      lockedAt: row.locked_at,
       payload: JSON.stringify(row.payload),
     };
   }

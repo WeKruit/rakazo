@@ -19,6 +19,8 @@ vi.mock("./messaging-delivery.js", () => ({
   mirrorMessagingOutbound: vi.fn(async () => undefined),
 }));
 
+const jobSignal = new AbortController().signal;
+
 describe("afterSessionRun", () => {
   // Staging 3ae46e7c: a role's result reached Kruit only on the reconciler's next 30 s tick.
   it("returns a child job's result as soon as its run ends", async () => {
@@ -47,7 +49,7 @@ describe("session.drive", () => {
       driveSession,
       sessionHostSignal: new AbortController().signal,
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0];
-    await createBackgroundJobHandlers(deps)["session.drive"]({ sessionId: "s1" });
+    await createBackgroundJobHandlers(deps)["session.drive"]({ sessionId: "s1" }, jobSignal);
     expect(driveSession).toHaveBeenCalledTimes(2);
   });
 
@@ -60,7 +62,7 @@ describe("session.drive", () => {
       driveSession,
       sessionHostSignal: new AbortController().signal,
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0];
-    await createBackgroundJobHandlers(deps)["session.drive"]({ sessionId: "s1" });
+    await createBackgroundJobHandlers(deps)["session.drive"]({ sessionId: "s1" }, jobSignal);
     expect(driveSession).toHaveBeenCalledTimes(1);
     expect(findMany).not.toHaveBeenCalled();
   });
@@ -71,25 +73,29 @@ describe("createBackgroundJobHandlers", () => {
     const deps = { prisma: {}, events: {} } as Parameters<typeof createBackgroundJobHandlers>[0];
     const handlers = createBackgroundJobHandlers(deps);
     const payload = { effectId: "mail-receipt" };
-    await handlers["recruiting_inbox.project"](payload);
+    await handlers["recruiting_inbox.project"](payload, jobSignal);
     expect(projectRecruitingInboxJob).toHaveBeenCalledWith(
       { prisma: deps.prisma, events: deps.events },
       payload,
     );
     vi.mocked(projectRecruitingInboxJob).mockRejectedValueOnce(new Error("database busy"));
-    await expect(handlers["recruiting_inbox.project"](payload)).rejects.toThrow("database busy");
+    await expect(handlers["recruiting_inbox.project"](payload, jobSignal)).rejects.toThrow(
+      "database busy",
+    );
   });
   it("registers saved-profile projection with the existing worker and lets queue failures retry", async () => {
     const deps = { prisma: {}, events: {} } as Parameters<typeof createBackgroundJobHandlers>[0];
     const handlers = createBackgroundJobHandlers(deps);
     const payload = { pageEffectId: "page-effect-1" };
-    await handlers["recruiting_profile.project"](payload);
+    await handlers["recruiting_profile.project"](payload, jobSignal);
     expect(projectRecruitingCandidateProfiles).toHaveBeenCalledWith(
       { prisma: deps.prisma, events: deps.events },
       payload,
     );
     vi.mocked(projectRecruitingCandidateProfiles).mockRejectedValueOnce(new Error("database busy"));
-    await expect(handlers["recruiting_profile.project"](payload)).rejects.toThrow("database busy");
+    await expect(handlers["recruiting_profile.project"](payload, jobSignal)).rejects.toThrow(
+      "database busy",
+    );
   });
 
   it("resolves the deployment model when no user credential is configured", async () => {

@@ -15,6 +15,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
 }));
 
 const scheduledAt = new Date(Date.now() - 5_000);
+const jobSignal = new AbortController().signal;
 const lastRunAt = new Date(Date.now() - 3_600_000);
 
 function fakePrisma(input: {
@@ -205,7 +206,7 @@ describe("routine.wakeup precondition", () => {
   it("skips the run, advances the schedule and records the skipped trigger when nothing changed", async () => {
     const { prisma, updateMany } = fakePrisma({ prompt: "precondition: new_activity\nTriage." });
     const { deps, wakeRoutine, enqueue, append } = fakeDeps(prisma);
-    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: "routine-1", active: true, nextRunAt: scheduledAt },
@@ -242,7 +243,7 @@ describe("routine.wakeup precondition", () => {
       credits: { limit: 10_000, spent: 10_000 },
     });
     const { deps, wakeRoutine, append } = fakeDeps(prisma);
-    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledWith(
@@ -258,7 +259,7 @@ describe("routine.wakeup precondition", () => {
       counts: { messages: 1 },
     });
     const { deps, wakeRoutine, enqueue } = fakeDeps(prisma);
-    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
     expect(wakeRoutine).toHaveBeenCalledExactlyOnceWith("routine-1", payload.scheduledFor);
     expect(updateMany).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
@@ -267,7 +268,7 @@ describe("routine.wakeup precondition", () => {
   it("never evaluates anything for a routine without a precondition", async () => {
     const { prisma, raw } = fakePrisma({ prompt: "Triage." });
     const { deps, wakeRoutine } = fakeDeps(prisma);
-    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
     expect(wakeRoutine).toHaveBeenCalledOnce();
     expect(raw.message.count).not.toHaveBeenCalled();
   });
@@ -287,7 +288,7 @@ describe("routine.wakeup condition and record triggers", () => {
   it("skips a schedule whose condition is false and records why", async () => {
     const { prisma } = fakePrisma({ prompt: "Triage.", routine: { condition: "now.hour == 99" } });
     const { deps, wakeRoutine, append } = fakeDeps(prisma);
-    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -300,7 +301,7 @@ describe("routine.wakeup condition and record triggers", () => {
     for (const condition of ['source == "schedule"', "now.hour ==="]) {
       const { prisma } = fakePrisma({ prompt: "Triage.", routine: { condition } });
       const { deps, wakeRoutine } = fakeDeps(prisma);
-      await createBackgroundJobHandlers(deps)["routine.wakeup"](payload);
+      await createBackgroundJobHandlers(deps)["routine.wakeup"](payload, jobSignal);
       expect(wakeRoutine).toHaveBeenCalledOnce();
     }
   });
@@ -311,7 +312,7 @@ describe("routine.wakeup condition and record triggers", () => {
       routine: { crons: [], recordTrigger: "recruiting_candidate" },
     });
     const idle = fakeDeps(quiet.prisma);
-    await createBackgroundJobHandlers(idle.deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(idle.deps)["routine.wakeup"](payload, jobSignal);
     expect(idle.wakeRoutine).not.toHaveBeenCalled();
     expect(idle.append).not.toHaveBeenCalled();
     expect(idle.enqueue).toHaveBeenCalledOnce();
@@ -330,7 +331,7 @@ describe("routine.wakeup condition and record triggers", () => {
       pages: 1,
     });
     const busy = fakeDeps(changed.prisma);
-    await createBackgroundJobHandlers(busy.deps)["routine.wakeup"](payload);
+    await createBackgroundJobHandlers(busy.deps)["routine.wakeup"](payload, jobSignal);
     expect(busy.wakeRoutine).toHaveBeenCalledOnce();
   });
 });
