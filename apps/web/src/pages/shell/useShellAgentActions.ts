@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   AgentSkillCatalogEntry,
   Bot,
+  ComputerStatus,
   Routine,
   TaughtSkill,
   ThreadMessage,
@@ -13,6 +14,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Panel } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
+import { clearActiveThreadRuns } from "../../lib/thread-events";
 import { speaker } from "../../lib/tts";
 import { errorText } from "../../lib/user-error";
 import type { RoutineDraftState } from "../routine-draft";
@@ -29,8 +31,11 @@ export function useShellAgentActions({
   activeBotId,
   activeGroupId,
   setSendError,
+  updateSnapshot,
   refreshThreadRef,
   refreshGroupThreadRef,
+  computerRef,
+  commitComputer,
   teachBusy,
   taughtSkills,
   taughtSkillsBotId,
@@ -53,8 +58,11 @@ export function useShellAgentActions({
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
   setSendError: Dispatch<SetStateAction<string | null>>;
+  updateSnapshot: (update: (prev: ThreadSnapshot | null) => ThreadSnapshot | null) => void;
   refreshThreadRef: RefObject<(id: string) => Promise<ThreadSnapshot>>;
   refreshGroupThreadRef: RefObject<(id: string) => Promise<ThreadSnapshot>>;
+  computerRef: RefObject<ComputerStatus | null>;
+  commitComputer: (next: ComputerStatus | null) => void;
   teachBusy: boolean;
   taughtSkills: TaughtSkill[];
   taughtSkillsBotId: string | null;
@@ -160,7 +168,12 @@ export function useShellAgentActions({
             }
             return;
           }
-          // The run UI clears on the run's own end event: a stopped run may still be finishing.
+          // Clear run UI ahead of the run.cancelled event so refresh races with in-flight gets.
+          if (activeGroupId.current === groupTarget && (runId !== undefined || scope === "all")) {
+            updateSnapshot((prev) =>
+              prev && prev.groupId === groupTarget ? clearActiveThreadRuns(prev, runId) : prev,
+            );
+          }
           await refreshGroupThreadRef.current(groupTarget).catch(() => undefined);
           return;
         }
@@ -178,8 +191,20 @@ export function useShellAgentActions({
           }
           return;
         }
-        // The run UI clears on the run's own end event (run.cancelled), not here: a session's
-        // stopped run is still ending its tools when Stop returns (appendix 3 row 15).
+        // Clear local run/busy immediately rather than waiting for run.cancelled so a
+        // superseded in-flight refresh (older cursor) cannot leave Stop enabled / Take control
+        // blocked while the API is already idle.
+        if (activeBotId.current === botTarget && (runId !== undefined || scope === "all")) {
+          updateSnapshot((prev) =>
+            !prev || (prev.botId !== botTarget && prev.botId)
+              ? prev
+              : clearActiveThreadRuns(prev, runId),
+          );
+          const currentComputer = computerRef.current;
+          if (runId === undefined && currentComputer?.busyBotName) {
+            commitComputer({ ...currentComputer, busyBotName: null });
+          }
+        }
         await refreshThreadRef.current(botTarget).catch(() => undefined);
       } finally {
         sendingRef.current = false;

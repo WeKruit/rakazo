@@ -1509,10 +1509,6 @@ msgstr "Could not open terminal"
 msgid "Could not open this role."
 msgstr "Could not open this role."
 
-#: src/pages/recruiting/SendQueue.tsx
-msgid "Could not pause. Try again."
-msgstr "Could not pause. Try again."
-
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
 msgstr "Could not reach the model server."
@@ -3610,10 +3606,6 @@ msgstr "Pause"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Pause consideration"
 msgstr "Pause consideration"
-
-#: src/pages/recruiting/SendQueue.tsx
-msgid "Pause sending"
-msgstr "Pause sending"
 
 #: src/components/ToolActivityDisclosure.tsx
 #: src/pages/recruiting/AccountSequences.tsx

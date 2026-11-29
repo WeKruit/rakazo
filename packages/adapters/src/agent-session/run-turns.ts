@@ -170,14 +170,6 @@ export function createRunTurns(
       );
     },
 
-    /**
-     * The operation was stopped (Pi operation_abort): its tools hear it now, as Pi's own gate
-     * signal reaches a tool's execute, instead of when the run ends.
-     */
-    abort(runId: string): void {
-      turns.get(runId)?.abort.abort(new Error("Stopped"));
-    },
-
     /** Ends the turn's tools; waits for the card writes it started. */
     async end(runId: string, stopped: boolean): Promise<void> {
       const turn = turns.get(runId);

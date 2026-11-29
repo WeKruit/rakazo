@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { STOPPED_TOOL_OUTCOME, untilStopped } from "./pi-runtime.js";
+import { untilStopped } from "./pi-runtime.js";
 
 describe("untilStopped", () => {
   it("ends a stopped run even when its tool call never settles", async () => {
@@ -12,10 +12,7 @@ describe("untilStopped", () => {
       10,
     );
     controller.abort(new Error("stopped"));
-    // The model reads that the call's outcome is unknown, never a plain "Abort requested"
-    // failure (Pi's INTERRUPTION_MARKER for the same case; appendix 3 row 12).
-    await expect(pending).rejects.toThrow(STOPPED_TOOL_OUTCOME);
-    expect(STOPPED_TOOL_OUTCOME).toContain("outcome is unknown");
+    await expect(pending).rejects.toThrow("stopped");
     expect(onAbandon).toHaveBeenCalledOnce();
   });
 

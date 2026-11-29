@@ -1,8 +1,4 @@
-import {
-  cancelRunningSearchesInTransaction,
-  cancelRunsInTransaction,
-  submitStopInputsInTransaction,
-} from "./cancel-runs.js";
+import { cancelRunsInTransaction, submitStopInputsInTransaction } from "./cancel-runs.js";
 import type { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 
@@ -18,12 +14,6 @@ export async function stopRunsInTransaction(
   input: { spaceId: string; stoppedByUserId: string; error: string | null },
 ) {
   const live = await tx.run.findMany({ where, select: { id: true, threadId: true, botId: true } });
-  // The searches these runs left running at the provider end with them.
-  const searches = live.length
-    ? await cancelRunningSearchesInTransaction(tx, input.spaceId, {
-        id: { in: live.map((run) => run.id) },
-      })
-    : [];
   const stops = await submitStopInputsInTransaction(tx, live, "stop");
   const now = new Date();
   const cancelled = await tx.run.updateManyAndReturn({
@@ -58,7 +48,5 @@ export async function stopRunsInTransaction(
     cancelled,
     sessionIds: stops.sessionIds,
     eventSeq,
-    /** Provider run ids of the people searches this stop ended; cancel them after commit. */
-    searches,
   };
 }

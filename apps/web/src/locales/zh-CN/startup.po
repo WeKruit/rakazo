@@ -1509,10 +1509,6 @@ msgstr "无法打开终端"
 msgid "Could not open this role."
 msgstr "无法打开此岗位。"
 
-#: src/pages/recruiting/SendQueue.tsx
-msgid "Could not pause. Try again."
-msgstr "没能暂停，请再试一次。"
-
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
 msgstr "无法连接到模型服务器。"
@@ -3614,10 +3610,6 @@ msgstr "暂停"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Pause consideration"
 msgstr "暂停考虑"
-
-#: src/pages/recruiting/SendQueue.tsx
-msgid "Pause sending"
-msgstr "暂停发送"
 
 #: src/components/ToolActivityDisclosure.tsx
 #: src/pages/recruiting/AccountSequences.tsx

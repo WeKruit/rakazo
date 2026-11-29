@@ -1623,9 +1623,7 @@ describe("stopThreadRuns", () => {
             : [],
       ),
     },
-    externalEffect: {
-      updateManyAndReturn: vi.fn(async (): Promise<Array<{ idempotencyKey: string | null }>> => []),
-    },
+    externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     cloudAgent: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -2161,13 +2159,7 @@ describe("stopThreadRuns", () => {
     expect(messages).toEqual([
       expect.objectContaining({
         role: "system",
-        blocks: [
-          {
-            kind: "meta",
-            text: "Dana stopped the assistant. Nothing else is running.",
-            resume: true,
-          },
-        ],
+        blocks: [{ kind: "meta", text: "Dana stopped the assistant", resume: true }],
       }),
     ]);
     expect(events.map((event) => event.type)).toEqual(["run.cancelled", "thread.message.created"]);
@@ -2179,13 +2171,6 @@ describe("stopThreadRuns", () => {
     expect(stoppedNotice("  ")).toBe("The assistant was stopped");
     expect(stoppedNotice("Dana", true)).toBe("Dana 停下了助手");
     expect(stoppedNotice(null, true)).toBe("助手已停止");
-    // M8: what the stop ended and what still runs, as facts.
-    expect(stoppedNotice("Dana", false, { searchStopped: true, stillRunning: 2 })).toBe(
-      "Dana stopped the assistant. The search was stopped; the people it already found are kept. 2 other tasks are still running in the background.",
-    );
-    expect(stoppedNotice("Dana", true, { searchStopped: false, stillRunning: 0 })).toBe(
-      "Dana 停下了助手。后台没有别的在进行。",
-    );
   });
 
   it("ends reminders only for Stop everything", async () => {
@@ -2220,29 +2205,19 @@ describe("stopThreadRuns", () => {
     await stopThreadRuns(deps, actor, target);
     expect(tables.routine.updateMany).not.toHaveBeenCalled();
 
-    // The conversation's search still running at the provider is cancelled there after commit.
-    transaction.externalEffect.updateManyAndReturn.mockResolvedValueOnce([
-      { idempotencyKey: "work_estimate:agent_run_left" },
-    ]);
-    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetch);
-    vi.stubEnv("EXA_API_KEY", "key");
     await stopThreadRuns(deps, actor, target, undefined, "all");
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      "https://api.exa.ai/agent/runs/agent_run_left/cancel",
-      expect.objectContaining({ method: "POST" }),
-    );
-    expect(transaction.externalEffect.updateManyAndReturn).toHaveBeenCalledWith({
+    expect(transaction.externalEffect.updateMany).toHaveBeenCalledWith({
       where: {
         kind: "work_estimate",
         status: "running",
         spaceId: "space-1",
-        run: { is: { threadId: "thread-1", userId: "user-1" } },
+        run: { threadId: "thread-1", userId: "user-1" },
       },
       data: { status: "cancelled" },
-      select: { idempotencyKey: true },
+    });
+    expect(transaction.run.updateMany).toHaveBeenCalledWith({
+      where: { threadId: "thread-1", status: "cancelled", error: "turn_stopped" },
+      data: { error: null },
     });
     // Pending one-shot wakes in this conversation are disarmed; repeating routines are kept.
     expect(tables.routine.updateMany).toHaveBeenCalledExactlyOnceWith({

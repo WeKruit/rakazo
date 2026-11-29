@@ -819,14 +819,8 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     });
   };
 
-  /**
-   * Each settled assistant message with text is one reply, carrying the steps taken before it.
-   * A message that errored (Pi retries it or the run fails) or was stopped is not one: the model
-   * never reads it again (pi-ai transform-messages drops it), and a retry's answer would follow it
-   * (Claude Code and the OpenAI Agents SDK keep only completed output).
-   */
+  /** Each assistant message with text is one reply, carrying the steps taken before it. */
   const postReply = async (run: LiveRun, message: AssistantMessage) => {
-    if (message.stopReason === "error" || message.stopReason === "aborted") return;
     const text = assistantText(message);
     if (!text) return;
     // The durable reply replaces the streamed preview.

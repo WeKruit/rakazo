@@ -123,7 +123,6 @@ export * from "./page-browser-session.js";
 export * from "./pi-catalog-availability.js";
 export * from "./pi-codex-catalog.js";
 export * from "./pi-credentials.js";
-export * from "./people-search-cancel.js";
 export * from "./pi-models.js";
 export * from "./pi-oauth.js";
 export { DurablePiOAuthLogins } from "./pi-oauth-durable.js";

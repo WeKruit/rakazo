@@ -274,7 +274,7 @@ describePostgres("run projection (PostgreSQL)", () => {
     await t.harness.close(C);
   });
 
-  it("aborted run ends cancelled and its cut-off text is not posted as a reply", async () => {
+  it("aborted run ends cancelled with its partial text saved", async () => {
     const t = await setup([
       fauxAssistantMessage(
         "Partial answer that streams slowly over many many tokens so the stop lands mid stream.",
@@ -305,47 +305,25 @@ describePostgres("run projection (PostgreSQL)", () => {
     expect(run.completedAt).not.toBeNull();
     const task = await prisma.task.findUniqueOrThrow({ where: { id: run.taskId } });
     expect(task.status).toBe("cancelled");
-    // The model never reads a stopped answer (pi-ai drops it), so the person's transcript does
-    // not keep it as a reply either (appendix 3 row 5).
     const replies = await prisma.message.findMany({
       where: { threadId: t.thread.id, role: "bot", runId: "op-abort-1" },
     });
-    expect(replies).toHaveLength(0);
+    expect(replies).toHaveLength(1);
+    const text = (replies[0]!.blocks as { kind: string; text?: string }[])
+      .map((block) => block.text ?? "")
+      .join("");
+    expect(text.length).toBeGreaterThan(0);
+    expect(
+      "Partial answer that streams slowly over many many tokens so the stop lands mid stream.".startsWith(
+        text,
+      ),
+    ).toBe(true);
     const terminal = await prisma.event.findMany({
       where: { runId: "op-abort-1", type: { startsWith: "run." } },
       orderBy: { seq: "asc" },
       select: { type: true },
     });
     expect(terminal.map((event) => event.type)).toEqual(["run.started", "run.cancelled"]);
-    await t.harness.close(C);
-  });
-
-  it("a reply Pi retries after a stream error is posted once, from the retry", async () => {
-    const t = await setup([
-      fauxAssistantMessage("Half of the first", {
-        stopReason: "error",
-        errorMessage: "503 Service Unavailable",
-      }),
-      fauxAssistantMessage("The whole answer."),
-    ]);
-    const input = await t.userMessage("answer me");
-    t.starts.set("op-retry-1", { input: { trigger: "user", sourceMessageId: input.id } });
-    const accepted = await t.lane.accept(
-      { kind: "prompt", operationId: "op-retry-1", prompt: [input.message] },
-      C,
-    );
-    expect(accepted.ok).toBe(true);
-    // As the session host drives: a retry the policy schedules is waited for.
-    await t.lane.drive({ operationId: "op-retry-1", waitForRetry: true }, C);
-    await t.settle();
-    const replies = await prisma.message.findMany({
-      where: { threadId: t.thread.id, role: "bot", runId: "op-retry-1" },
-    });
-    expect(
-      replies.map((reply) =>
-        (reply.blocks as { text?: string }[]).map((block) => block.text ?? "").join(""),
-      ),
-    ).toEqual(["The whole answer."]);
     await t.harness.close(C);
   });
 

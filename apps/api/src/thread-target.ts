@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   cancelComputerRunWork,
-  cancelPeopleSearchRuns,
   screenLeaseIdForRun,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -1189,39 +1188,11 @@ export async function cancelThreadBackgroundTask(
   });
 }
 
-/**
- * The stop line, in the language the recruiter last wrote in, like the rest of the chat: who
- * stopped, then the facts of what the stop ended and what still runs (M8).
- */
-export function stoppedNotice(
-  name: string | null | undefined,
-  chinese = false,
-  facts?: { searchStopped: boolean; stillRunning: number },
-): string {
+/** The stop line, in the language the recruiter last wrote in, like the rest of the chat. */
+export function stoppedNotice(name: string | null | undefined, chinese = false): string {
   const who = name?.trim();
-  const line = chinese
-    ? who
-      ? `${who} 停下了助手`
-      : "助手已停止"
-    : who
-      ? `${who} stopped the assistant`
-      : "The assistant was stopped";
-  if (!facts) return line;
-  const search = facts.searchStopped
-    ? chinese
-      ? "搜索已停止，已找到的人都保留着。"
-      : " The search was stopped; the people it already found are kept."
-    : "";
-  const running = chinese
-    ? facts.stillRunning
-      ? `后台还有 ${facts.stillRunning} 项在进行。`
-      : "后台没有别的在进行。"
-    : facts.stillRunning === 1
-      ? " 1 other task is still running in the background."
-      : facts.stillRunning
-        ? ` ${facts.stillRunning} other tasks are still running in the background.`
-        : " Nothing else is running.";
-  return chinese ? `${line}。${search}${running}` : `${line}.${search}${running}`;
+  if (chinese) return who ? `${who} 停下了助手` : "助手已停止";
+  return who ? `${who} stopped the assistant` : "The assistant was stopped";
 }
 
 export async function stopThreadRuns(
@@ -1252,17 +1223,12 @@ export async function stopThreadRuns(
     const { cancelled } = stops;
     let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
-    const searches = [...stops.searches];
     if (runId === undefined && scope === "all")
-      searches.push(
-        ...(
-          await endThreadWorkInTransaction(tx, {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            threadId: target.threadId,
-          })
-        ).searches,
-      );
+      await endThreadWorkInTransaction(tx, {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        threadId: target.threadId,
+      });
     // Snapshot teardown coordinates before commit. Once cancellation becomes
     // visible, a worker can release its lease / execution columns immediately; a
     // later lookup would then miss the sandbox work this request must stop.
@@ -1305,12 +1271,6 @@ export async function stopThreadRuns(
         orderBy: { seq: "desc" },
         select: { blocks: true },
       });
-      // What still runs once this stop lands: the runs it just stopped are ending.
-      const stoppedRuns = new Set(stops.live.map((run) => run.id));
-      const work = await conversationWork(tx, target.threadId);
-      const stillRunning = work.running.filter(
-        (item) => !(item.kind === "run" && stoppedRuns.has(item.id)),
-      ).length;
       const blocks: MessageBlock[] = [
         {
           kind: "meta",
@@ -1321,7 +1281,6 @@ export async function stopThreadRuns(
                 ? [{ role: "user", blocks: latest.blocks as MessageBlock[] }]
                 : [],
             ),
-            { searchStopped: searches.length > 0, stillRunning },
           ),
           resume: true,
         },
@@ -1341,9 +1300,9 @@ export async function stopThreadRuns(
       });
       eventSeq = event.seq;
     }
-    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds, searches };
+    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds };
   });
-  const { runIds, computers, leases, eventSeq, sessionIds, searches } = stopped;
+  const { runIds, computers, leases, eventSeq, sessionIds } = stopped;
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.
     await deps.events.notify(target.threadId, eventSeq).catch((error) => {
@@ -1351,8 +1310,6 @@ export async function stopThreadRuns(
     });
   }
   await deps.events.wakeSessions(sessionIds);
-  // The searches this stop ended stop spending at the provider too.
-  await cancelPeopleSearchRuns(searches);
   // Keep the DB lease until after teardown so a replacement run cannot claim the
   // screen while we still need the cancelled run's screenLeaseId to release it.
   const computerById = new Map(computers.map((computer) => [computer.id, computer]));

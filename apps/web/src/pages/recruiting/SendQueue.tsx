@@ -1,7 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingRoleCampaign } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useState } from "react";
 
 const ACTIVE = 1;
 const PAUSED = 2;
@@ -10,18 +9,13 @@ const SHOWN = 5;
 
 /**
  * Who the role's sending campaign has emailed and who is still waiting for their first email, with
- * when that goes out. Sending now or resuming is asked in the role's chat, whose card confirms it;
- * pausing sends nothing, so it takes effect in one press with no card (P17).
+ * when that goes out. Sending now or resuming is asked in the role's chat, whose card confirms it.
  */
 export function SendQueue(props: {
   campaign: RecruitingRoleCampaign | undefined;
   onAskChat?: (message: string) => void;
-  /** Pauses the campaign at once; resolves once the mail service has it paused. */
-  onPause?: () => Promise<void>;
 }) {
   const { t } = useLingui();
-  const [pausing, setPausing] = useState(false);
-  const [pauseFailed, setPauseFailed] = useState(false);
   const read = props.campaign;
   const campaign = read?.status === "ready" ? read.campaign : null;
   if (!read || !campaign) return null;
@@ -61,42 +55,19 @@ export function SendQueue(props: {
           {bounced ? ` · ${t`${bounced} bounced`}` : ""}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {pauseFailed ? (
-          <span role="alert" className="text-xs text-destructive">
-            <Trans>Could not pause. Try again.</Trans>
-          </span>
-        ) : null}
-        {props.onPause && !paused ? (
-          <Button
-            variant="outline"
-            disabled={pausing}
-            onClick={() => {
-              setPausing(true);
-              setPauseFailed(false);
-              props
-                .onPause?.()
-                .catch(() => setPauseFailed(true))
-                .finally(() => setPausing(false));
-            }}
-          >
-            <Trans>Pause sending</Trans>
-          </Button>
-        ) : null}
-        {props.onAskChat ? (
-          <Button
-            onClick={() =>
-              props.onAskChat?.(
-                paused
-                  ? t`Resume sending this role's emails to everyone not emailed yet.`
-                  : t`Send the queued emails now.`,
-              )
-            }
-          >
-            {paused ? <Trans>Resume sending</Trans> : <Trans>Send now</Trans>}
-          </Button>
-        ) : null}
-      </div>
+      {props.onAskChat ? (
+        <Button
+          onClick={() =>
+            props.onAskChat?.(
+              paused
+                ? t`Resume sending this role's emails to everyone not emailed yet.`
+                : t`Send the queued emails now.`,
+            )
+          }
+        >
+          {paused ? <Trans>Resume sending</Trans> : <Trans>Send now</Trans>}
+        </Button>
+      ) : null}
     </section>
   );
 }

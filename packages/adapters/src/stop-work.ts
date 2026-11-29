@@ -1,12 +1,6 @@
-import {
-  cancelRunningSearchesInTransaction,
-  endThreadWorkInTransaction,
-  stopRunsInTransaction,
-  threadStopRunWhere,
-} from "@rakazo/db";
+import { endThreadWorkInTransaction, stopRunsInTransaction, threadStopRunWhere } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
-import { cancelPeopleSearchRuns } from "./people-search-cancel.js";
 
 type Deps = Pick<ExecutorDeps, "prisma" | "events">;
 
@@ -31,13 +25,13 @@ export async function stopConversationWork(
       { ...threadStopRunWhere(run.threadId, undefined, "all"), id: { not: run.id } },
       { spaceId: run.spaceId, stoppedByUserId: run.userId, error: null },
     );
-    const ended = await endThreadWorkInTransaction(tx, {
+    await endThreadWorkInTransaction(tx, {
       spaceId: run.spaceId,
       userId: run.userId,
       threadId: run.threadId,
       keepReminders: true,
     });
-    return { ...stops, searches: [...stops.searches, ...ended.searches] };
+    return stops;
   });
   stoppedTurns += own;
   const byThread = new Map<string, string[]>();
@@ -56,8 +50,16 @@ export async function stopConversationWork(
         { spaceId: run.spaceId, stoppedByUserId: run.userId, error: null },
       );
       // The searches those turns started are not collected any more.
-      const searches = await cancelRunningSearchesInTransaction(tx, run.spaceId, jobRuns);
-      return { ...stops, searches: [...stops.searches, ...searches] };
+      await tx.externalEffect.updateMany({
+        where: {
+          kind: "work_estimate",
+          status: "running",
+          spaceId: run.spaceId,
+          run: { is: jobRuns },
+        },
+        data: { status: "cancelled" },
+      });
+      return stops;
     });
   if (jobs.length)
     await deps.prisma.childJob.updateMany({
@@ -95,20 +97,13 @@ async function stopIn(
   threadId: string,
   stop: (
     tx: Parameters<Parameters<Deps["prisma"]["$transaction"]>[0]>[0],
-  ) => Promise<{
-    live: unknown[];
-    eventSeq: number | null;
-    sessionIds: string[];
-    searches: string[];
-  }>,
+  ) => Promise<{ live: unknown[]; eventSeq: number | null; sessionIds: string[] }>,
 ): Promise<number> {
   const stopped = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
     return stop(tx);
   });
   await deps.events.wakeSessions(stopped.sessionIds);
-  // Ended here, the searches stop spending at the provider too.
-  await cancelPeopleSearchRuns(stopped.searches);
   if (stopped.eventSeq !== null)
     await deps.events.notify(threadId, stopped.eventSeq).catch((error) => {
       getLogger().error("stop work realtime notification", error);
