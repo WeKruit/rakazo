@@ -15,7 +15,7 @@ import {
   savedRoleCandidateKeys,
 } from "../../../executor.js";
 import {
-  RECRUITING_AGENT_RUN_WAIT_MS,
+  RECRUITING_AGENT_RUN_POLL_MS,
   runningAgentRunId,
 } from "../../../recruiting-agent-run-wait.js";
 import { checkPeopleCriteria } from "../../../recruiting-criteria-check.js";
@@ -295,7 +295,7 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
         ?.enqueue(
           recruitingAgentRunWaitJob(
             { threadId: call.scope.threadId, botId: call.scope.botId, agentRunId: working },
-            new Date(Date.now() + RECRUITING_AGENT_RUN_WAIT_MS),
+            new Date(Date.now() + RECRUITING_AGENT_RUN_POLL_MS),
           ),
         )
         .catch((error) =>

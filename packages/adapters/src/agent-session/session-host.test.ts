@@ -38,7 +38,7 @@ import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
-import { runApprovedCall } from "./session-driver.js";
+import { NO_LONGER_AVAILABLE, runApprovedCall } from "./session-driver.js";
 import type {
   SessionHostDeps,
   SessionHostOutcome,
@@ -1798,6 +1798,133 @@ describe("the runner's card press", () => {
     const { dispatched, results } = await press({ blocked: "The daily send limit is reached." });
     expect(dispatched).toEqual([]);
     expect(results).toEqual([{ id: "send-1", text: "The daily send limit is reached." }]);
+  });
+
+  // The cards waiting in production at the cut-over, by kind: each goes to its send tool's own
+  // dispatch, or is closed with nothing run (a retired tool, one that no longer asks, or one
+  // with no tool here, such as the removed Cal.com booking).
+  it("maps every waiting card kind to its send tool, or closes it with nothing run", async () => {
+    const dispatched: string[] = [];
+    const sendTool = (
+      name: string,
+      extra: Partial<SendToolDefinition> = {},
+    ): SendToolDefinition => ({
+      name,
+      description: name,
+      parameters: Type.Object({}),
+      family: "connector",
+      effect: "send",
+      prepareSend: async () => ({
+        request: {},
+        card: { title: name, recipients: [], content: "" },
+      }),
+      async dispatch(_request, _call, effectId) {
+        dispatched.push(`${name}:${effectId}`);
+        return { status: "sent", result: { sent: 1 } };
+      },
+      ...extra,
+    });
+    const action = (name: string, effect: "read" | "internal") => ({
+      name,
+      description: name,
+      parameters: Type.Object({}),
+      family: "recruiting" as const,
+      effect,
+      run: async () => {
+        throw new Error(`${name} must not run from a card`);
+      },
+    });
+    const services: ToolServices = {
+      effects: { claim: vi.fn(), complete: vi.fn() },
+      confirmation: { parameter: { type: "object" }, split: (args) => ({ args }), decide: vi.fn() },
+    };
+    const toolSet = buildToolSet(
+      [
+        sendTool("instantly__instantly__activate_campaign"),
+        sendTool("recruiting_scheduling", {
+          dispatches: (effect) =>
+            Boolean(
+              effect.result &&
+                typeof effect.result === "object" &&
+                "schedulingApprovalEvidence" in effect.result,
+            ),
+        }),
+        action("recruiting_role", "internal"),
+        action("recruiting_research", "internal"),
+        action("mcp__people-search__agent_run", "read"),
+        action("mcp__people-search__web_search_advanced_exa", "read"),
+      ],
+      { services },
+    );
+    const closed: { id: string; status: string }[] = [];
+    const effects = new Map<string, { kind: string; result: unknown }>();
+    const prisma = {
+      externalEffect: {
+        findFirst: async ({ where }: { where: { id: string } }) => {
+          const row = effects.get(where.id);
+          return row
+            ? { id: where.id, kind: row.kind, request: {}, result: row.result, idempotencyKey: "k" }
+            : null;
+        },
+        updateMany: async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: { status: string };
+        }) => {
+          closed.push({ id: where.id, status: data.status });
+          return { count: 1 };
+        },
+      },
+    } as never;
+    const table: [kind: string, result: unknown, outcome: "dispatch" | "closed"][] = [
+      ["instantly__instantly__activate_campaign", null, "dispatch"],
+      ["mcp__google-calendar__create_event", { schedulingApprovalEvidence: {} }, "dispatch"],
+      ["recruiting_role", null, "closed"],
+      ["save_shared_memory", null, "closed"],
+      ["mcp__cal-com__create_booking", null, "closed"],
+      ["mcp__cal-com__reschedule_booking", null, "closed"],
+      ["recruiting_scheduling_plan", null, "closed"],
+      ["mcp__people-search__agent_run", null, "closed"],
+      ["mcp__people-search__web_search_advanced_exa", null, "closed"],
+      ["recruiting_request_approval", null, "closed"],
+      ["recruiting_research", null, "closed"],
+      ["connectors_search_tools", null, "closed"],
+      ["write_file", null, "closed"],
+      ["computer_act", null, "closed"],
+      ["completion_email", null, "closed"],
+    ];
+    for (const [index, [kind, result, outcome]] of table.entries()) {
+      const id = `effect-${index}`;
+      effects.set(id, { kind, result });
+      const before = dispatched.length;
+      const answer = await runApprovedCall(
+        {
+          prisma,
+          services,
+          config: { toolSet, toolContext: async () => scope },
+          signal: new AbortController().signal,
+        },
+        "run-1",
+        {} as SessionInputRow,
+        id,
+      );
+      if (outcome === "dispatch") {
+        expect(dispatched.length, kind).toBe(before + 1);
+        expect(
+          closed.some((row) => row.id === id),
+          kind,
+        ).toBe(false);
+      } else {
+        expect(dispatched.length, kind).toBe(before);
+        expect(closed, kind).toContainEqual({ id, status: "cancelled" });
+        expect(answer, kind).toEqual({
+          content: [{ type: "text", text: NO_LONGER_AVAILABLE }],
+          isError: true,
+        });
+      }
+    }
   });
 
   it("a dispatch that reports a failure is the card call's error result", async () => {

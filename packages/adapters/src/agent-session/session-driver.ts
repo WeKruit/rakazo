@@ -156,6 +156,9 @@ function approvedArgs(request: unknown): Record<string, JsonValue> {
     : {};
 }
 
+/** A pressed card whose action has no send tool here (facts only). */
+export const NO_LONGER_AVAILABLE = "This action is no longer available. Nothing ran.";
+
 /**
  * A card pressed while the lane waits at its call: the approved request runs through its own
  * tool's `dispatch`, after the session's `before_tool` checks once more (what was true when the
@@ -186,6 +189,24 @@ export async function runApprovedCall(
     select: { id: true, kind: true, request: true, result: true, idempotencyKey: true },
   });
   if (!effect) return failed("The approved action was not found.");
+  const stored = {
+    kind: effect.kind,
+    request: effect.request as JsonValue,
+    result: effect.result as JsonValue | null,
+  };
+  // Only an outside send shows a card now. A card kept from before (a retired tool, one that no
+  // longer asks, or one this agent no longer has) is closed and nothing runs: its stored request
+  // is never replayed out of its turn.
+  const sends = [...toolSet.byName.values()].some(
+    (definition) => definition.effect === "send" && definition.dispatches?.(stored) === true,
+  );
+  if (!sends && toolSet.byName.get(effect.kind)?.effect !== "send") {
+    await deps.prisma.externalEffect.updateMany({
+      where: { id: effect.id, spaceId: scope.spaceId, status: { in: ["intended", "approved"] } },
+      data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
+    });
+    return failed(NO_LONGER_AVAILABLE);
+  }
   const args = approvedArgs(effect.request);
   const block = await checkTool?.({
     runId: operationId,

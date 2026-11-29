@@ -16,10 +16,12 @@ import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
 import { delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
+import { requireMcpToolAssignment } from "../mcp-connector.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { createAccountModels } from "./harness-models.js";
+import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import { runFactsFor } from "./run-facts.js";
 import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
@@ -146,10 +148,11 @@ export async function loadSessionConfig(
   ]);
   if (!bot.computer) throw new Error("Bot has no computer");
   const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
-  deps.registerSecrets?.([
+  const runSecrets = [
     ...Object.values(agentEnvironment),
     ...commandCredentialRedactions(botCommandEnvironment),
-  ]);
+  ];
+  deps.registerSecrets?.(runSecrets);
   const { connectedPlugins, connectedComposio } = await loadRunConnections(
     deps,
     scope,
@@ -303,6 +306,48 @@ export async function loadSessionConfig(
   const exposed = runnerTools
     ? runnerTools.exposed
     : new Map(agentTools.map((tool) => [tool.label, tool.name]));
+  const toolGateInput = {
+    prisma: deps.prisma,
+    spaceId: key.spaceId,
+    userId: key.userId,
+    threadId: key.threadId,
+    graphical,
+    route: (name: string) => assembled.connectorTools.get(name)?.route,
+    disabledBuiltinTools,
+    loadOwnerToolRules,
+    connectedProviders: connectedComposio.map((row) => row.provider),
+    readOnly: (name: string) => assembled.connectorTools.get(name)?.readOnly,
+    ...(deps.trigger ? { trigger: deps.trigger } : {}),
+  };
+  // The runner's per-call checks (plan step 6, Pi `before_tool` / `after_tool`). The approval
+  // rules are read without the fallback so a failed read fails the call; auto review is not
+  // passed, since it reviews outside sends only and a send shows its own card.
+  const storedName = new Map([...(runnerTools?.exposed ?? [])].map(([name, as]) => [as, name]));
+  const assignmentContext = {
+    operationId: `session:${key.threadId}:${key.botId}`,
+    traceId: `session:${key.threadId}:${key.botId}`,
+    spaceId: key.spaceId,
+    userId: key.userId,
+    botId: key.botId,
+    signal: new AbortController().signal,
+  };
+  const guards = runnerTools
+    ? createBeforeToolGuards({
+        ...toolGateInput,
+        secrets: () => runSecrets,
+        toolEffect: (name) => runnerTools.set.byName.get(storedName.get(name) ?? name)?.effect,
+        serverEndpoint: async (route) =>
+          (await requireMcpToolAssignment(deps.prisma, assignmentContext, route, route.toolName))
+            .server.endpoint,
+        loadApprovalRules: () =>
+          deps.prisma.actionApprovalRule
+            .findMany({
+              where: { spaceId: key.spaceId, createdByUserId: key.userId },
+              select: { effect: true, matchKind: true, matchValue: true },
+            })
+            .then((rules) => rules as ActionApprovalRule[]),
+      })
+    : undefined;
   return buildSessionConfig({
     ...models,
     hideVendors,
@@ -352,20 +397,9 @@ export async function loadSessionConfig(
       .filter((tool) => (tool as ConnectorTool).deferred === true)
       .map((tool) => ({ ...tool, name: exposed.get(tool.name) ?? tool.name })),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
+    ...(guards ? { afterTool: guards.afterTool } : {}),
     guardrails: {
-      checkTool: createToolGate({
-        prisma: deps.prisma,
-        spaceId: key.spaceId,
-        userId: key.userId,
-        threadId: key.threadId,
-        graphical,
-        route: (name) => assembled.connectorTools.get(name)?.route,
-        disabledBuiltinTools,
-        loadOwnerToolRules,
-        connectedProviders: connectedComposio.map((row) => row.provider),
-        readOnly: (name) => assembled.connectorTools.get(name)?.readOnly,
-        trigger: deps.trigger,
-      }),
+      checkTool: guards ? guards.checkTool : createToolGate(toolGateInput),
       cardTools: CARD_TOOL_NAMES,
       onRunLimit: recordRunLimit(deps, key),
     },
