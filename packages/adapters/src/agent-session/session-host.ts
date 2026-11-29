@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { UserMessage } from "@earendil-works/pi-ai";
 import { getLogger } from "@rakazo/logging";
+import { formatCurrentTimeInstruction } from "../current-time.js";
 import type { RakazoToolContext } from "./harness-tools.js";
 import type { SessionConfig } from "./session-config.js";
 
@@ -157,10 +158,18 @@ function inputText(payload: unknown): string {
   return "";
 }
 
-export function inputMessage(input: SessionInputRow): SessionInputMessage {
+/**
+ * Each input carries the moment it arrived, as Claude Code's environment context carries today's
+ * date: the model has no clock (branch play 11-29, candidate-conversation: "Tuesday" became 11-30,
+ * a Monday, after the move to Pi left the agent without the date).
+ */
+export function inputMessage(input: SessionInputRow, now: Date = new Date()): SessionInputMessage {
   return {
     role: "user",
-    content: [{ type: "text", text: inputText(input.payload) }],
+    content: [
+      { type: "text", text: inputText(input.payload) },
+      { type: "text", text: formatCurrentTimeInstruction(now) },
+    ],
     timestamp: Date.now(),
     rakazoInputId: input.id,
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
