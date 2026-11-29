@@ -1,0 +1,317 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type {
+  AdapterContext,
+  ConnectorCall,
+  ConnectorProvider,
+  ConnectorTool,
+} from "@rakazo/adapter-kit";
+import {
+  connectorToolRequiresApproval,
+  internalMcpWriteEndpoint,
+  toolRequiresExplicitApproval,
+} from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { collectLogIds } from "../../../composio-connector.js";
+import { sanitizeConnectorError } from "../../../connector-safety.js";
+import { retryWhileOutOfCredits } from "../../../provider-credits.js";
+import type {
+  ActionToolDefinition,
+  SendOutcome,
+  SendToolDefinition,
+  ToolCall,
+  ToolCatalog,
+  ToolDefinition,
+  ToolEffect,
+  ToolScope,
+} from "../contract.js";
+import type { Ledger } from "../effects.js";
+import { effectKey, failureText, storedOutcome } from "../effects.js";
+import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
+
+// The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
+// Gmail, Google Calendar, Composio, Pipedream, Instantly) becomes one definition through this one
+// adapter, whose `run` or `dispatch` calls `connector.execute` with the effect key as its
+// `executionId` (the provider's idempotency key). The effect class is a structured fact from the
+// approval lists in core/action-approval.ts (P9); a write no list classifies is `send`.
+
+type Store = Pick<PrismaClient, "mcpServer" | "externalEffect">;
+
+export interface ConnectorCatalogDeps {
+  prisma: Store;
+  connector: ConnectorProvider;
+  effects: Ledger;
+  /** The adapter context of a call, built by the composition root from the call's scope. */
+  context(
+    scope: Omit<ToolScope, "roleId"> & { roleId?: string | null },
+    call?: ToolCall,
+  ): AdapterContext;
+  /** Secret values never shown in a failure message. */
+  secrets?: readonly string[];
+  /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
+  recordLog?(call: ToolCall, tool: string, logId: string): Promise<void>;
+}
+
+const officialEndpoint = (endpoint: string | null | undefined) => {
+  const url = endpoint ? URL.parse(endpoint) : null;
+  return url ? `${url.origin}${url.pathname.replace(/\/$/, "")}` : undefined;
+};
+
+/**
+ * A connector tool's effect class. An internal write (draft campaigns, leads into a paused
+ * campaign, Gmail drafts) counts only at its exact official endpoint; a one-time or declared
+ * write, or a name the read list does not cover, is a send.
+ */
+export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | null): ToolEffect {
+  const route = tool.route;
+  const official = officialEndpoint(endpoint);
+  const operation = route?.toolName ?? tool.name;
+  if (route?.connectorId === "mcp" && official) {
+    const internal = internalMcpWriteEndpoint(route.toolName);
+    // Choosing a sending address is confirmed on its card (toolRequiresExplicitApproval).
+    if (internal === official && route.toolName !== "native_instantly_ensure_sender")
+      return "internal";
+  }
+  if (toolRequiresExplicitApproval(tool.name, route, undefined, endpoint ?? undefined))
+    return "send";
+  if (route?.toolName === "native_instantly_ensure_sender") return "send";
+  return connectorToolRequiresApproval(tool.name, tool.readOnly) ||
+    connectorToolRequiresApproval(operation, tool.readOnly)
+    ? "send"
+    : "read";
+}
+
+/** One connector call through the provider: its result, or `unknown` when it may have landed. */
+async function execute(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTool,
+  args: Record<string, unknown>,
+  call: ToolCall,
+  executionId: string,
+  extra: Partial<AdapterContext> = {},
+): Promise<{ result: unknown } | { unknown: unknown }> {
+  const connectorCall: ConnectorCall = {
+    tool: tool.name,
+    args,
+    executionId,
+    ...(tool.route ? { route: tool.route } : {}),
+  };
+  const context = { ...deps.context(call.scope, call), ...extra, signal: call.signal };
+  const once = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
+    let result: unknown = { error: `unknown tool ${tool.name}` };
+    for await (const event of deps.connector.execute(connectorCall, context)) {
+      if (event.type === "result") {
+        result = event.data;
+        for (const logId of collectLogIds(event.data))
+          await deps.recordLog?.(call, tool.name, logId);
+      }
+      if (event.type === "error") {
+        for (const logId of event.logIds ?? []) await deps.recordLog?.(call, tool.name, logId);
+        if (event.outcome === "uncertain") return { unknown: { error: event.message } };
+        result = { error: event.message };
+      }
+    }
+    return { result };
+  };
+  // A drained balance that auto top-up refills soon is waited out with the same call, which the
+  // provider refused without doing or charging anything (provider-credits.ts).
+  return retryWhileOutOfCredits(once, {
+    failure: (outcome) => ("result" in outcome ? failureText(outcome.result) : undefined),
+    signal: call.signal,
+  });
+}
+
+function failure(deps: ConnectorCatalogDeps, error: unknown): Error {
+  return new Error(sanitizeConnectorError(error, [...(deps.secrets ?? [])]));
+}
+
+function readDefinition(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTool,
+  exposedName: string,
+): ActionToolDefinition {
+  return {
+    ...base(tool, exposedName),
+    effect: "read",
+    async run(args, call) {
+      const executed = await execute(deps, tool, args, call, effectKey(call.invocationId));
+      const result = "result" in executed ? executed.result : executed.unknown;
+      const error = failureText(result);
+      if (error !== undefined) throw failure(deps, error);
+      return result as JsonValue;
+    },
+  };
+}
+
+function internalDefinition(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTool,
+  exposedName: string,
+): ActionToolDefinition {
+  return {
+    ...base(tool, exposedName),
+    effect: "internal",
+    async run(args, call) {
+      const key = effectKey(call.invocationId);
+      const claimed = await deps.effects.claim({
+        scope: call.scope,
+        runId: call.operationId,
+        kind: tool.name,
+        idempotencyKey: key,
+        request: args as JsonValue,
+      });
+      if (claimed.duplicate) {
+        const stored = storedOutcome(claimed.duplicate, tool.name);
+        if ("result" in stored) return stored.result;
+      }
+      return (await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result;
+    },
+  };
+}
+
+function sendDefinition(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTool,
+  exposedName: string,
+): SendToolDefinition {
+  return {
+    ...base(tool, exposedName),
+    effect: "send",
+    async prepareSend(args) {
+      return {
+        request: args as JsonValue,
+        card: { title: "", recipients: [], content: "" },
+      };
+    },
+    async dispatch(request, call, effectId) {
+      const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
+        where: { id: effectId },
+        select: { idempotencyKey: true, spaceId: true },
+      });
+      if (effect.spaceId !== call.scope.spaceId)
+        throw new Error("This send does not belong to this space.");
+      const args =
+        request && typeof request === "object" && !Array.isArray(request)
+          ? (request as Record<string, unknown>)
+          : {};
+      const sender =
+        tool.route?.toolName === "native_instantly_ensure_sender" &&
+        (args.operation === "confirm" || args.operation === "select")
+          ? { senderConfirmationEffectId: effectId }
+          : {};
+      return dispatchOnce(
+        deps,
+        tool,
+        args,
+        call,
+        effectId,
+        effect.idempotencyKey,
+        "approved",
+        sender,
+      );
+    },
+  };
+}
+
+/**
+ * Runs a write once under its effect: `begin` takes it (so a second caller reads the stored
+ * outcome instead of sending again), the provider is called with the effect key, and the outcome
+ * is stored. A provider that may have acted is `unknown` and is never repeated (#1946).
+ */
+async function dispatchOnce(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTool,
+  args: Record<string, unknown>,
+  call: ToolCall,
+  effectId: string,
+  key: string,
+  from: "approved" | "intended",
+  extra: Partial<AdapterContext> = {},
+): Promise<SendOutcome> {
+  if (!(await deps.effects.begin(effectId, from))) {
+    // Another call took this effect: its stored outcome is this call's, and nothing is resent.
+    const current = await deps.effects.outcome(effectId, tool.name);
+    if (current.status === "uncertain") return { status: "unknown", result: current.result };
+    const stored = storedOutcome(current, tool.name);
+    if ("result" in stored) return { status: "sent", result: stored.result };
+    throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
+  }
+  let executed: { result: unknown } | { unknown: unknown };
+  try {
+    executed = await execute(deps, tool, args, call, key, extra);
+  } catch (error) {
+    // The provider call started: whatever it did is not known.
+    executed = { unknown: { error } };
+  }
+  if ("unknown" in executed) {
+    const cause = (executed.unknown as { error?: unknown }).error;
+    const result = {
+      error: `The ${tool.name} outcome is unknown (${sanitizeConnectorError(cause, [...(deps.secrets ?? [])])}); it may have landed, and it is not sent again.`,
+      uncertain: true,
+    };
+    await deps.effects.complete(effectId, "unknown", result);
+    return { status: "unknown", result };
+  }
+  const error = failureText(executed.result);
+  if (error !== undefined) {
+    await deps.effects.complete(effectId, "failed", executed.result as JsonValue);
+    throw failure(deps, error);
+  }
+  await deps.effects.complete(effectId, "succeeded", executed.result as JsonValue);
+  return { status: "sent", result: executed.result as JsonValue };
+}
+
+function base(tool: ConnectorTool, exposedName: string) {
+  return {
+    name: tool.name,
+    ...(exposedName !== tool.name ? { exposedName } : {}),
+    description: tool.description,
+    parameters: parametersFor(tool),
+    family: "connector" as const,
+    ...(tool.deferred ? { deferred: true } : {}),
+  };
+}
+
+/** The definitions of a session's connector tools, in discovery order. */
+export function connectorDefinitions(
+  deps: ConnectorCatalogDeps,
+  tools: readonly ConnectorTool[],
+  endpoints: ReadonlyMap<string, string>,
+): ToolDefinition[] {
+  const names = normalizeAgentToolNames(tools);
+  return tools.map((tool, index) => {
+    const exposed = names[index]!;
+    const endpoint = tool.route?.resourceId ? endpoints.get(tool.route.resourceId) : undefined;
+    const effect = connectorToolEffect(tool, endpoint);
+    if (effect === "send") return sendDefinition(deps, tool, exposed);
+    if (effect === "internal") return internalDefinition(deps, tool, exposed);
+    return readDefinition(deps, tool, exposed);
+  });
+}
+
+export function connectorCatalog(deps: ConnectorCatalogDeps): ToolCatalog {
+  return {
+    family: "connector",
+    async load(scope) {
+      const tools = await deps.connector.discoverTools(deps.context(scope));
+      const resourceIds = [
+        ...new Set(
+          tools.flatMap((tool) =>
+            tool.route?.connectorId === "mcp" && tool.route.resourceId
+              ? [tool.route.resourceId]
+              : [],
+          ),
+        ),
+      ];
+      const servers = resourceIds.length
+        ? await deps.prisma.mcpServer.findMany({
+            where: { id: { in: resourceIds }, spaceId: scope.spaceId, userId: scope.userId },
+            select: { id: true, endpoint: true },
+          })
+        : [];
+      const endpoints = new Map(
+        servers.flatMap((server) => (server.endpoint ? [[server.id, server.endpoint]] : [])),
+      );
+      return connectorDefinitions(deps, tools, endpoints);
+    },
+  };
+}
