@@ -328,10 +328,6 @@ msgstr "添加凭据"
 msgid "Add Executor"
 msgstr "添加 Executor"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Add filter"
-msgstr "添加筛选"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add GraphQL"
 msgstr "添加 GraphQL"
@@ -339,6 +335,10 @@ msgstr "添加 GraphQL"
 #: src/pages/PluginsOverlay.tsx
 msgid "Add GraphQL endpoint"
 msgstr "添加 GraphQL 端点"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Add hint"
+msgstr "添加提示"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Add item"
@@ -2198,11 +2198,6 @@ msgstr "额度"
 msgid "Criteria"
 msgstr "标准"
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Criterion {0}"
-msgstr "标准 {0}"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Criterion findings"
 msgstr "标准核查结果"
@@ -2566,17 +2561,17 @@ msgstr "更早的记录"
 msgid "Edit"
 msgstr "编辑"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Edit criteria"
-msgstr "编辑标准"
-
 #: src/pages/BotContextMenu.tsx
 msgid "Edit Profile"
 msgstr "编辑资料"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Edit search filters"
-msgstr "编辑搜索筛选"
+msgid "Edit requirements"
+msgstr "编辑要求"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Edit where to look"
+msgstr "编辑去哪里找"
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Education"
@@ -3024,21 +3019,9 @@ msgstr "群组"
 msgid "Guests and location are requests in the draft. Email recipients stay unchanged. No time is booked."
 msgstr "来宾和地点只写入草稿请求，邮件收件人不变，不预约时间。"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Guide retrieval; qualification criteria stay unchanged."
-msgstr "仅用于引导搜索，资格标准保持不变。"
-
 #: src/components/LiveWork.tsx
 msgid "Handing this to the role team"
 msgstr "交给岗位团队"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Hard"
-msgstr "必须"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Hard criteria"
-msgstr "必须满足的标准"
 
 #: src/pages/RoutineEditor.tsx
 msgid "header"
@@ -3136,6 +3119,10 @@ msgstr "小时"
 #: src/pages/RoutineSchedule.tsx
 msgid "How often"
 msgstr "频率"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "How to use this hint"
+msgstr "这条提示怎么用"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
@@ -3826,6 +3813,18 @@ msgstr "移动到"
 msgid "Multiple options"
 msgstr "多个备选时间"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-have"
+msgstr "必须有"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-have or nice-to-have"
+msgstr "必须有还是加分项"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-haves"
+msgstr "必须有"
+
 #: src/pages/GroupPanel.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-credentials.tsx
@@ -3952,6 +3951,14 @@ msgstr "后五天"
 msgid "Next page"
 msgstr "下一页"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nice-to-have"
+msgstr "加分项"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nice-to-haves"
+msgstr "加分项"
+
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No activity in this date range."
 msgstr "此日期范围内没有活动。"
@@ -3959,10 +3966,6 @@ msgstr "此日期范围内没有活动。"
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "No activity recorded in the available sources."
 msgstr "可用来源中没有活动记录。"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "No additional search filters"
-msgstr "没有额外的搜索筛选"
 
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "No agent connections yet."
@@ -4348,6 +4351,10 @@ msgstr "备注"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Notes for the email"
 msgstr "邮件备注"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nothing beyond the requirements"
+msgstr "除了要求，没有别的"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
@@ -4744,14 +4751,9 @@ msgstr "优先"
 msgid "Preferences"
 msgstr "偏好"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Preferred"
 msgstr "优先"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Preferred criteria"
-msgstr "优先满足的标准"
 
 #. placeholder {0}: live?.name
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4816,7 +4818,6 @@ msgid "Primary pipeline campaign"
 msgstr "主要邮件活动"
 
 #: src/pages/Board.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Priority"
 msgstr "优先级"
 
@@ -5091,13 +5092,13 @@ msgstr "将{name}移出候选名单"
 msgid "Remove {secretName}? This bot will no longer be able to use it."
 msgstr "移除 {secretName}？这个助手将无法再使用它。"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Remove filter"
-msgstr "移除筛选"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Remove Git event"
 msgstr "移除 Git 事件"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Remove hint"
+msgstr "删除提示"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Remove message trigger"
@@ -5222,6 +5223,11 @@ msgstr "请求的地点（{0}）：\n"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Required"
 msgstr "必填"
+
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Requirement {0}"
+msgstr "要求 {0}"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Requirements"
@@ -5841,26 +5847,18 @@ msgstr "搜索联系人"
 msgid "Search Criteria"
 msgstr "搜索标准"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter"
-msgstr "搜索筛选"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter {0}"
-msgstr "搜索筛选 {0}"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter mode"
-msgstr "搜索筛选方式"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filters"
-msgstr "搜索筛选"
-
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Search follow-up"
 msgstr "搜索跟进"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Search hint"
+msgstr "搜索提示"
+
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Search hint {0}"
+msgstr "搜索提示 {0}"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Search loaded candidates"
@@ -6340,6 +6338,10 @@ msgstr "状态变更为“{label}”"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Status not recorded"
 msgstr "未记录状态"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Steers the search only; the requirements stay the same."
+msgstr "只用来引导搜索，要求不变。"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Step"
@@ -6945,10 +6947,6 @@ msgstr "等待简历"
 msgid "Waiting…"
 msgstr "等待中…"
 
-#: src/components/AskCard.tsx
-msgid "We can't continue without your answer."
-msgstr "没有你的答案我们不能继续。"
-
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr "网页、桌面和移动应用"
@@ -7017,6 +7015,10 @@ msgstr "何时运行"
 #: src/pages/HostComputerPrompt.tsx
 msgid "Where should bots run?"
 msgstr "Bot 应在哪里运行？"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Where to look"
+msgstr "去哪里找"
 
 #: src/pages/GroupPanel.tsx
 msgid "Who are you looking for?"

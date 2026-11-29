@@ -1,11 +1,11 @@
 import { Trans } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { rpc } from "../lib/rpc";
+import { subscribeRunChanges } from "../lib/run-changes";
 import { supportMailto, useSupportEmail } from "../lib/support";
 
 /** Warn before credits run out: new work stops at zero (CREDITS_EXHAUSTED). */
 export const LOW_CREDITS = 1_000;
-const RECHECK_MS = 5 * 60_000;
 
 export function CreditsNotice() {
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -20,10 +20,11 @@ export function CreditsNotice() {
         })
         .catch(() => undefined);
     void read();
-    const timer = setInterval(read, RECHECK_MS);
+    // Credits are spent by runs; read again when one starts or ends, not on a timer.
+    const unsubscribe = subscribeRunChanges(() => void read());
     return () => {
       active = false;
-      clearInterval(timer);
+      unsubscribe();
     };
   }, []);
   if (remaining == null || remaining > LOW_CREDITS) return null;

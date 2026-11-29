@@ -1477,6 +1477,13 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     round: z.number().int().min(1).optional(),
     roleId: RecruitingId.optional(),
   }),
+  // The recruiter's re-check (P3): these people are judged again on the role's latest
+  // requirements. As for resolve, a roleId the agent adds is ignored.
+  z.strictObject({
+    operation: z.literal("recheck"),
+    candidateKeys: z.array(RecruitingId).min(1).max(20),
+    roleId: RecruitingId.optional(),
+  }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("replies") }),
   RecruitingAccountToolReadSchema.extend({
     operation: z.literal("roles"),
@@ -1750,7 +1757,7 @@ export const RecruitingCandidateHistorySchema = z.strictObject({
 });
 
 /**
- * An interview's state as the recruiter sees it, whichever calendar holds it: a saved plan not yet
+ * An interview's state as the recruiter sees it: a saved plan not yet
  * booked, a booking waiting on the host, booked, moved to another time, cancelled, or a booking
  * whose outcome failed or is unknown.
  */
@@ -1769,14 +1776,8 @@ const PROVIDER_INTERVIEW_STATUS: Record<string, RecruitingInterviewStatus> = {
   confirmed: "booked",
   tentative: "booked",
   cancelled: "cancelled",
-  // Cal.com booking status
-  accepted: "booked",
-  pending: "pending",
-  awaiting_host: "pending",
-  rejected: "cancelled",
-  canceled: "cancelled",
 };
-/** A calendar's own status code for an event or booking, in the product's interview states. */
+/** Google Calendar's own status code for an event, in the product's interview states. */
 export function recruitingInterviewStatus(value: unknown): RecruitingInterviewStatus | null {
   if (typeof value !== "string") return null;
   const status = value.toLowerCase();
@@ -2903,5 +2904,7 @@ export type RecruitingCalibrationRound = z.infer<typeof RecruitingCalibrationRou
 export const RecruitingCalibrationRoundOutput = z.strictObject({
   roleId: RecruitingId.nullable(),
   round: RecruitingCalibrationRoundSchema.nullable(),
+  /** The run that recorded the round; its card is the one that takes the round's votes. */
+  runId: Id.nullable().optional(),
 });
 export type RecruitingCalibrationRoundOutput = z.infer<typeof RecruitingCalibrationRoundOutput>;

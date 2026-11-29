@@ -25,11 +25,7 @@ import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
-import {
-  loadSessionModelRequest,
-  resolveBotModel,
-  resolveConnectedModelFor,
-} from "./session-models.js";
+import { resolveBotModel, resolveConnectedModelFor } from "./session-models.js";
 import {
   assembleRunTools,
   CARD_TOOL_NAMES,
@@ -178,7 +174,7 @@ export async function loadSessionConfig(
         connectedProviders: connectedComposio.map((row) => row.provider),
       })
     : [];
-  const model = await loadSessionModelRequest(deps, botScope, deps.registerSecrets);
+  const model = { model: await resolveBotModel(deps, botScope) };
   const computerKind = bot.computer.kind;
   const graphical = computerKind !== "desktop" && deps.sandbox.describe().capabilities.graphical;
   const acceptsImages =

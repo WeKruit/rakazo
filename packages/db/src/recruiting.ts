@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { AdapterContext, ArtifactStore, MemoryCommitRequest } from "@rakazo/adapter-kit";
+import type { AdapterContext, MemoryCommitRequest } from "@rakazo/adapter-kit";
 import type {
   Actor,
   ListRecruitingCandidateSourcesInput as CandidateSourcesInput,
@@ -10,7 +10,6 @@ import type {
   RecruitingProfileActivityInput as ProfileActivityInput,
   RecordRecruitingProfileViewInput as ProfileViewInput,
   RecruitingArtifactRef,
-  RecruitingAssessmentSourceRef,
   RecruitingCalibrationRound,
   RecruitingCandidateFeedbackSelection,
   RecruitingCriterionExpression,
@@ -21,7 +20,6 @@ import type {
   RecruitingFeedbackInput,
   RecruitingFeedbackRecord,
   RecruitingHumanIntent,
-  RecruitingMaterialReadPayload,
   RecruitingReadPayload,
   RecruitingReplyTarget,
   RecruitingResearchToolInput,
@@ -106,6 +104,11 @@ import {
   loadRunHumanSources,
 } from "./messages.js";
 import { carryCriteriaEdit } from "./recruiting-criteria-merge.js";
+import {
+  RECRUITING_GRADES,
+  recordFirstGrades,
+  recordRecruitingVerdict,
+} from "./recruiting-person-record.js";
 import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
@@ -440,122 +443,6 @@ async function validateDefinition(
   return validateSources(tx, actor, definitionSources(definition), authorizedThread, authorizedRun);
 }
 
-/** Trusted native storage access, separate from the submitted role definition. */
-export type RecruitingRoleMaterialContext = { artifacts: ArtifactStore; context: AdapterContext };
-
-async function loadRoleMaterials(
-  prisma: PrismaClient,
-  actor: Actor,
-  definition: Pick<RecruitingRoleRevision, "sourceRefs" | "criteria">,
-  material?: RecruitingRoleMaterialContext,
-) {
-  const references = new Map<string, RecruitingArtifactRef>();
-  for (const source of definitionSources(definition)) {
-    if (
-      source.readState !== "read" ||
-      source.quote === undefined ||
-      source.anchor.kind !== "artifact"
-    )
-      continue;
-    const ref = source.anchor.artifact;
-    const previous = references.get(ref.artifactId);
-    if (previous && previous.sha256 !== ref.sha256) throw new IsolationError();
-    references.set(ref.artifactId, ref);
-  }
-  const bytes = new Map<string, Uint8Array>();
-  if (!references.size) return bytes;
-  if (
-    !material ||
-    material.context.spaceId !== actor.spaceId ||
-    material.context.userId !== actor.userId
-  )
-    throw new IsolationError();
-  material.context.signal.throwIfAborted();
-  // Authorize each exact native Artifact before store access; revalidate it in the mutation transaction.
-  const rows = await prisma.$transaction(async (tx) => {
-    const rows = [];
-    for (const ref of references.values()) rows.push(await validateArtifact(tx, actor, ref));
-    return rows;
-  });
-  for (const row of rows) {
-    material.context.signal.throwIfAborted();
-    bytes.set(row.id, await material.artifacts.get(row.storageKey, material.context));
-  }
-  material.context.signal.throwIfAborted();
-  return bytes;
-}
-
-function validateBriefAuthorship(
-  definition: CreateRoleInput | ReviseRoleInput,
-  messages: ReadonlyMap<string, SourceMessage>,
-) {
-  if (!definition.brief) return;
-  const sources = new Map(definitionSources(definition).map((source) => [source.id, source]));
-  const attributed = [
-    ...definition.brief.fields,
-    ...definition.brief.rules,
-    ...definition.brief.searchFilters,
-  ].filter((item) => item.origin === "user_instruction");
-  const messageIds = new Map<string, string>();
-  for (const item of attributed) {
-    for (const id of item.sourceRefIds) {
-      const source = sources.get(id);
-      if (!source) throw new IsolationError();
-      if (source.anchor.kind !== "message")
-        throw new RecruitingPlaybookValidationError(
-          "User-instruction facts require human-message sources; keep JD evidence separately attributed.",
-        );
-      messageIds.set(source.anchor.messageId, source.id);
-    }
-  }
-  for (const [messageId, sourceId] of messageIds) {
-    const message = messages.get(messageId);
-    if (!message) throw new IsolationError();
-    if (!isNativeHumanMessage(message))
-      throw new RecruitingSourceCheckError(
-        sourceId,
-        `cites a user-instruction fact to message ${JSON.stringify(messageId)}, which the recruiter did not write.`,
-      );
-  }
-}
-
-/**
- * Brief facts may cite a recruiter message by its runtime id ("human-message:<messageId>")
- * without repeating the full reference. Supply that reference from the native message itself;
- * later validation still checks human authorship.
- */
-async function citedHumanMessageSources(
-  tx: Tx,
-  threadId: string,
-  definition: Pick<RecruitingRoleRevision, "sourceRefs" | "criteria"> & {
-    brief?: CreateRoleInput["brief"];
-  },
-): Promise<RecruitingSourceRef[]> {
-  if (!definition.brief) return [];
-  const known = new Set(definitionSources(definition).map((source) => source.id));
-  const missing = new Map<string, string>();
-  for (const item of [
-    ...definition.brief.fields,
-    ...definition.brief.rules,
-    ...definition.brief.searchFilters,
-  ])
-    for (const id of item.sourceRefIds) {
-      const messageId = /^human-message:(.+)$/.exec(id)?.[1];
-      if (messageId && !known.has(id)) missing.set(id, messageId);
-    }
-  if (!missing.size) return [];
-  const messages = await tx.message.findMany({
-    where: { id: { in: [...missing.values()] }, threadId },
-    include: humanMessageInclude,
-  });
-  const readAt = new Date().toISOString();
-  return [...missing].flatMap(([id, messageId]) => {
-    const message = messages.find((row) => row.id === messageId);
-    if (!message || !isNativeHumanMessage(message)) return [];
-    return [{ ...humanMessageSource(message), id, readAt }];
-  });
-}
-
 function definitionData(input: CreateRoleInput | ReviseRoleInput) {
   return {
     brief: input.brief ? (input.brief as Prisma.InputJsonValue) : Prisma.DbNull,
@@ -566,13 +453,8 @@ function definitionData(input: CreateRoleInput | ReviseRoleInput) {
   };
 }
 
-async function roleSnapshot(
-  tx: Tx,
-  actor: Actor,
-  role: RecruitingRole,
-  authorizedThread?: Awaited<ReturnType<typeof requireThread>>,
-  authorizedRun?: Awaited<ReturnType<typeof requireRun>>,
-): Promise<RoleSnapshot> {
+/** The role and its current revision as saved; its sources were checked when they were written. */
+async function roleSnapshot(tx: Tx, role: RecruitingRole): Promise<RoleSnapshot> {
   const row = await tx.recruitingRoleRevision.findFirst({
     where: { id: role.currentRevisionId, roleId: role.id, revision: role.revision },
   });
@@ -581,8 +463,6 @@ async function roleSnapshot(
     ...row,
     createdAt: row.createdAt.toISOString(),
   });
-  await validateDefinition(tx, actor, revision, authorizedThread, authorizedRun);
-  if (revision.brief) validateRecruitingBrief(revision.brief, revision);
   const {
     crmBindingEffectId: _crm,
     archivedAt: _archived,
@@ -622,27 +502,19 @@ export async function createRecruitingRole(
   prisma: PrismaClient,
   actor: Actor,
   untrusted: CreateRoleInput,
-  material?: RecruitingRoleMaterialContext,
 ): Promise<RoleSnapshot> {
   const input = CreateRecruitingRoleInput.parse(untrusted);
-  const artifacts = await loadRoleMaterials(prisma, actor, input, material);
-  return prisma.$transaction((tx) => createRoleInTransaction(tx, actor, input, artifacts));
+  return prisma.$transaction((tx) => createRoleInTransaction(tx, actor, input));
 }
 
-async function createRoleInTransaction(
-  tx: Tx,
-  actor: Actor,
-  input: CreateRoleInput,
-  artifacts: ReadonlyMap<string, Uint8Array>,
-) {
+async function createRoleInTransaction(tx: Tx, actor: Actor, input: CreateRoleInput) {
   const thread = await requireThread(tx, actor, input.sourceThreadId);
   if (thread.groupId?.startsWith("recruiting-global-"))
     throw new IsolationError(
       "The global conversation stays across all roles; open a new role with delegate_work",
     );
   if (input.brief) validateRecruitingBrief(input.brief, input);
-  const messages = await validateReadSources(tx, actor, definitionSources(input), artifacts);
-  validateBriefAuthorship(input, messages);
+  await validateSources(tx, actor, definitionSources(input), thread);
   const role = await tx.recruitingRole.create({
     data: {
       id: randomUUID(),
@@ -664,7 +536,7 @@ async function createRoleInTransaction(
   forgetThread(tx, actor, input.sourceThreadId, role.id);
   await syncRoleGroupName(tx, actor, thread, input.title);
   await recordRecruitingChange(tx, actor, thread, role.id);
-  return roleSnapshot(tx, actor, role);
+  return roleSnapshot(tx, role);
 }
 
 /**
@@ -682,20 +554,15 @@ export async function openRecruitingRoleInTransaction(
     ? await tx.message.findFirst({ where: { id: input.messageId }, include: humanMessageInclude })
     : null;
   if (input.messageId && !message) throw new IsolationError();
-  return createRoleInTransaction(
-    tx,
-    actor,
-    {
-      sourceThreadId: input.threadId,
-      expectedRevision: 0,
-      title: input.title,
-      sourceRefs: message ? [humanMessageSource(message)] : [],
-      criteria: [],
-      preferences: [],
-      definitionQuestions: [],
-    },
-    new Map(),
-  );
+  return createRoleInTransaction(tx, actor, {
+    sourceThreadId: input.threadId,
+    expectedRevision: 0,
+    title: input.title,
+    sourceRefs: message ? [humanMessageSource(message)] : [],
+    criteria: [],
+    preferences: [],
+    definitionQuestions: [],
+  });
 }
 
 export async function bindRecruitingRole(
@@ -718,14 +585,14 @@ async function bindRoleInTransaction(
     );
   const role = input.roleId ? await requireRole(tx, actor, input.roleId) : null;
   if ((thread.activeRecruitingRoleId ?? null) === (role?.id ?? null))
-    return role ? roleSnapshot(tx, actor, role) : null;
+    return role ? roleSnapshot(tx, role) : null;
   await tx.thread.update({
     where: { id: input.threadId },
     data: { activeRecruitingRoleId: role?.id ?? null },
   });
   forgetThread(tx, actor, input.threadId, role?.id ?? null);
   await recordRecruitingChange(tx, actor, thread, role?.id ?? null);
-  return role ? roleSnapshot(tx, actor, role) : null;
+  return role ? roleSnapshot(tx, role) : null;
 }
 
 /**
@@ -1184,7 +1051,7 @@ export async function getRecruitingRoleSnapshot(
       const thread = await requireThread(tx, actor, input.threadId);
       if (!thread.activeRecruitingRoleId) return null;
       const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, false, thread);
-      return roleSnapshot(tx, actor, role, thread);
+      return roleSnapshot(tx, role);
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
@@ -1200,7 +1067,7 @@ export async function getRecruitingWorkspace(
       const thread = await requireThread(tx, actor, input.threadId);
       if (!thread.activeRecruitingRoleId) return null;
       const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, false, thread);
-      const snapshot = await roleSnapshot(tx, actor, role, thread);
+      const snapshot = await roleSnapshot(tx, role);
       const attached = await attachedCrmTarget(tx, actor, role.id, thread.id);
       const bound = attached
         ? { bindingEffectId: null, target: attached }
@@ -1220,34 +1087,19 @@ export async function reviseRecruitingRole(
   prisma: PrismaClient,
   actor: Actor,
   untrusted: ReviseRoleInput,
-  material?: RecruitingRoleMaterialContext,
 ): Promise<RoleSnapshot> {
   const input = ReviseRecruitingRoleInput.parse(untrusted);
-  const artifacts = await loadRoleMaterials(prisma, actor, input, material);
   return prisma.$transaction(async (tx) => {
     const role = await requireRole(tx, actor, input.roleId, true);
     const thread = await requireThread(tx, actor, role.sourceThreadId);
-    return reviseRoleInTransaction(tx, actor, input, artifacts, role, thread);
+    return reviseRoleInTransaction(tx, actor, input, role, thread);
   });
-}
-
-/**
- * A rename keeps the role number the recruiter's name for the role carries. Branch fosp 11-21
- * (479fde17): the role agent renamed 「测试固定 · 数据工程师 6 · 15261」 to "Senior Data Engineer",
- * every later handoff for 15261 was refused as a new role, and the role was opened twice.
- */
-export function keepNumberedTitle(next: string, current: string | null): string {
-  const number = [...(current ?? "").matchAll(/(?<![\p{L}\p{N}])(\d{4,6})(?![\p{L}\p{N}])/gu)]
-    .map((match) => match[1])
-    .find((n) => n && !/^(?:19|20)\d\d$/.test(n));
-  return next && current && number && !next.includes(number) ? current : next;
 }
 
 async function reviseRoleInTransaction(
   tx: Tx,
   actor: Actor,
   input: ReviseRoleInput,
-  artifacts: ReadonlyMap<string, Uint8Array>,
   role: Awaited<ReturnType<typeof requireRole>>,
   authorizedThread?: Awaited<ReturnType<typeof requireThread>>,
 ) {
@@ -1255,18 +1107,11 @@ async function reviseRoleInTransaction(
   if (role.revision !== input.expectedRevision)
     throw staleRoleRevision(role.revision, input.expectedRevision);
   if (input.brief) validateRecruitingBrief(input.brief, input);
-  const messages = await validateReadSources(
-    tx,
-    actor,
-    definitionSources(input),
-    artifacts,
-    authorizedThread,
-  );
-  validateBriefAuthorship(input, messages);
+  await validateSources(tx, actor, definitionSources(input), authorizedThread);
   const revision = await tx.recruitingRoleRevision.create({
     data: { roleId: role.id, revision: role.revision + 1, ...definitionData(input) },
   });
-  const title = keepNumberedTitle(input.title, role.title);
+  const { title } = input;
   const changed = await tx.recruitingRole.updateMany({
     where: {
       id: role.id,
@@ -1285,17 +1130,12 @@ async function reviseRoleInTransaction(
   const sourceThread = authorizedThread ?? (await requireThread(tx, actor, role.sourceThreadId));
   await syncRoleGroupName(tx, actor, sourceThread, title, role.title);
   await recordRecruitingChange(tx, actor, sourceThread, role.id);
-  return roleSnapshot(
-    tx,
-    actor,
-    {
-      ...role,
-      title,
-      revision: revision.revision,
-      currentRevisionId: revision.id,
-    },
-    authorizedThread,
-  );
+  return roleSnapshot(tx, {
+    ...role,
+    title,
+    revision: revision.revision,
+    currentRevisionId: revision.id,
+  });
 }
 
 function criterionStatement(
@@ -1350,12 +1190,10 @@ export async function editRecruitingCriteria(
   prisma: PrismaClient,
   actor: Actor,
   raw: unknown,
-  material?: RecruitingRoleMaterialContext,
 ): Promise<RoleSnapshot> {
   const input = EditRecruitingCriteriaInput.parse(raw);
   const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: input.threadId });
   if (loaded?.role.id !== input.roleId) throw new IsolationError();
-  const artifacts = await loadRoleMaterials(prisma, actor, loaded.revision, material);
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "threads" WHERE "id" = ${input.threadId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} FOR UPDATE`,
@@ -1363,7 +1201,7 @@ export async function editRecruitingCriteria(
     const thread = await requireThread(tx, actor, input.threadId);
     if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
     const role = await requireRole(tx, actor, input.roleId, true, thread);
-    const { revision } = await roleSnapshot(tx, actor, role);
+    const { revision } = await roleSnapshot(tx, role);
     const applied =
       role.revision === input.expectedRevision
         ? input
@@ -1465,7 +1303,7 @@ export async function editRecruitingCriteria(
       applied.searchFilters !== undefined &&
       (applied.searchFilters.length !== originalFilters?.length ||
         applied.searchFilters.some(changedFilter));
-    if (!changes.length && !filtersChanged) return roleSnapshot(tx, actor, role);
+    if (!changes.length && !filtersChanged) return roleSnapshot(tx, role);
     const changed = new Map(changes.map((change) => [change.criterion.id, change.criterion]));
     const criteria = revision.criteria.map((criterion) => changed.get(criterion.id) ?? criterion);
     // A shared atom ID must still have one definition across all criteria.
@@ -1542,7 +1380,6 @@ export async function editRecruitingCriteria(
             }
           : revision.brief,
       },
-      artifacts,
       role,
       thread,
     );
@@ -1579,7 +1416,7 @@ async function archiveRoleInTransaction(
     data: { archivedAt: archiving ? new Date() : null },
   });
   if (changed.count !== 1) throw new RecruitingConflictError();
-  return roleSnapshot(tx, actor, await requireRole(tx, actor, role.id));
+  return roleSnapshot(tx, await requireRole(tx, actor, role.id));
 }
 
 export async function setRecruitingRoleArchived(
@@ -2050,6 +1887,13 @@ export async function authorizeRecruitingFeedbackMessage(
     select: { candidateKey: true },
   });
   if (candidates.length !== selected.candidateKeys.length) throw new IsolationError();
+  if (selected.choice === "good_example" || selected.choice === "not_fit")
+    await recordRecruitingVerdict(tx, actor, {
+      roleId: role.id,
+      candidateKeys: selected.candidateKeys,
+      fit: selected.choice,
+      messageId: messageId ?? null,
+    });
 }
 
 export async function readRecruitingFeedbackContext(
@@ -2090,11 +1934,7 @@ async function feedbackContextInTransaction(
   if (!cited) throw new IsolationError();
   const { source, message } = cited;
   const workspace = thread.activeRecruitingRoleId
-    ? await roleSnapshot(
-        tx,
-        actor,
-        await requireRole(tx, actor, thread.activeRecruitingRoleId, true),
-      )
+    ? await roleSnapshot(tx, await requireRole(tx, actor, thread.activeRecruitingRoleId, true))
     : null;
   if (input.roleId !== undefined || input.expectedRoleRevision !== undefined) {
     if (
@@ -2553,7 +2393,6 @@ export async function executeRecruitingRoleMutation(
   actor: Actor,
   context: RecruitingRoleMutationContext,
   untrusted: RecruitingRoleMutationInput,
-  material?: RecruitingRoleMaterialContext,
 ): Promise<RecruitingRoleToolResult> {
   const input = RecruitingRoleToolInputSchema.parse(untrusted);
   if (
@@ -2562,33 +2401,21 @@ export async function executeRecruitingRoleMutation(
       stableJsonValue(RecruitingRoleToolInputSchema.parse(context.effectRequest))
   )
     throw new IsolationError();
-  // A partial update is merged onto its expected revision before materials load; the locked
-  // transaction below still rejects it if that revision is no longer current.
+  // A partial update is merged onto its expected revision first; the locked transaction below
+  // still rejects it if that revision is no longer current.
   const archiveInput =
     input.operation === "archive" || input.operation === "unarchive" ? input : undefined;
   let definitionInput: RecruitingRoleDefinitionInput | undefined =
     input.operation === "update" || input.operation === "archive" || input.operation === "unarchive"
       ? undefined
       : input;
-  let materialSource: Pick<RecruitingRoleRevision, "sourceRefs" | "criteria"> | undefined =
-    input.operation === "bind" ||
-    input.operation === "update" ||
-    input.operation === "archive" ||
-    input.operation === "unarchive"
-      ? undefined
-      : input;
   if (input.operation === "update") {
     const current = await prisma.$transaction((tx) =>
-      requireRole(tx, actor, input.roleId).then((role) => roleSnapshot(tx, actor, role)),
+      requireRole(tx, actor, input.roleId).then((role) => roleSnapshot(tx, role)),
     );
     if (current.role.revision === input.expectedRevision)
       definitionInput = mergeRecruitingRoleUpdate(current, input);
-    materialSource = definitionInput?.operation === "revise" ? definitionInput : current.revision;
   }
-  const materialsAt = Date.now();
-  const artifacts = materialSource
-    ? await loadRoleMaterials(prisma, actor, materialSource, material)
-    : new Map<string, Uint8Array>();
   const transactionAt = Date.now();
   return prisma.$transaction(async (tx) => {
     const { run, thread } = await lockLiveRecruitingRun(tx, actor, context.runId, false);
@@ -2622,7 +2449,6 @@ export async function executeRecruitingRoleMutation(
           !(await threadMessage(tx, source.anchor.messageId, run.threadId))
         )
           throw new IsolationError();
-        await validateReadSources(tx, actor, [source], artifacts);
       }
       const workspace = saved.workspace
         ? {
@@ -2657,9 +2483,7 @@ export async function executeRecruitingRoleMutation(
             )
         )
           throw new IsolationError();
-        if (saved.status === "saved" && input.operation !== "bind" && !archiveInput)
-          await validateReadSources(tx, actor, definitionSources(workspace.revision), artifacts);
-        else await validateDefinition(tx, actor, workspace.revision);
+        await validateDefinition(tx, actor, workspace.revision);
       }
       if (
         saved.status === "saved" &&
@@ -2680,7 +2504,7 @@ export async function executeRecruitingRoleMutation(
     const currentRole = thread.activeRecruitingRoleId
       ? await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread)
       : null;
-    const current = currentRole ? await roleSnapshot(tx, actor, currentRole, thread) : null;
+    const current = currentRole ? await roleSnapshot(tx, currentRole) : null;
     if (!definitionInput && !archiveInput)
       throw input.operation === "update" && current?.role.id === input.roleId
         ? staleRoleRevision(current.role.revision, input.expectedRevision)
@@ -2721,9 +2545,6 @@ export async function executeRecruitingRoleMutation(
           preferences: definitionInput.preferences,
           definitionQuestions: definitionInput.definitionQuestions,
         };
-        definition.sourceRefs.push(
-          ...(await citedHumanMessageSources(tx, run.threadId, definition)),
-        );
         workspace = await reviseRoleInTransaction(
           tx,
           actor,
@@ -2732,7 +2553,6 @@ export async function executeRecruitingRoleMutation(
             roleId: definitionInput.roleId,
             expectedRevision: definitionInput.expectedRevision,
           }),
-          artifacts,
           currentRole!,
           thread,
         );
@@ -2777,7 +2597,6 @@ export async function executeRecruitingRoleMutation(
     getLogger().info("recruiting.role.mutation.timing", {
       runId: context.runId,
       operation: input.operation,
-      materialsMs: transactionAt - materialsAt,
       transactionMs: Date.now() - transactionAt,
     });
     return result;
@@ -2812,7 +2631,7 @@ export async function recordRecruitingContextAdoption(
     const role = await requireRole(tx, actor, input.roleId, true);
     if (role.currentRevisionId !== input.roleRevisionId) throw new RecruitingConflictError();
     // Reading the snapshot validates the exact version and all enduring source ACLs.
-    await roleSnapshot(tx, actor, role);
+    await roleSnapshot(tx, role);
     if (input.crmSourceMaterial) {
       const current = await workspaceCrmSourceMaterial(tx, actor, input);
       if (stableJsonValue(current) !== stableJsonValue(input.crmSourceMaterial))
@@ -2897,178 +2716,6 @@ export async function recordRecruitingContextAdoption(
     const event = ProductEventSchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
     return { artifact, event, created: true };
   });
-}
-
-async function validateReadSources(
-  tx: Tx,
-  actor: Actor,
-  sources: readonly (RecruitingAssessmentSourceRef | RecruitingSourceRef)[],
-  artifacts: ReadonlyMap<string, Uint8Array>,
-  authorizedThread?: Awaited<ReturnType<typeof requireThread>>,
-) {
-  await validateSources(tx, actor, sources, authorizedThread);
-  const unique = new Map(sources.map((source) => [stableJsonValue(source), source]));
-  const messageIds = new Set<string>();
-  const artifactIds = new Set<string>();
-  for (const source of unique.values()) {
-    if (source.anchor.kind === "message") messageIds.add(source.anchor.messageId);
-    else if (source.readState !== "read" || source.quote !== undefined)
-      artifactIds.add(source.anchor.artifact.artifactId);
-  }
-  if (messageIds.size)
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "messages" WHERE "id" IN (${Prisma.join([...messageIds].sort())}) ORDER BY "id" FOR SHARE`,
-    );
-  if (artifactIds.size)
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "artifacts" WHERE "id" IN (${Prisma.join([...artifactIds].sort())}) ORDER BY "id" FOR SHARE`,
-    );
-  // ponytail: reuse locked rows only within this validation call.
-  const loadedMessages = messageIds.size
-    ? await tx.message.findMany({
-        where: { id: { in: [...messageIds] } },
-        include: humanMessageInclude,
-      })
-    : [];
-  if (loadedMessages.length !== messageIds.size) throw new IsolationError();
-  const messages = new Map(loadedMessages.map((message) => [message.id, message]));
-  const rows = new Map<string, Prisma.ArtifactGetPayload<Record<string, never>>>();
-  const provenance = new Map<
-    string,
-    {
-      providerArtifact: boolean;
-      readReceipt: Prisma.EventGetPayload<Record<string, never>> | null;
-      payload?: RecruitingMaterialReadPayload;
-    }
-  >();
-  for (const source of unique.values()) {
-    // A role reference without a quote remains a locator; it does not attest to material text.
-    if (source.readState === "read" && source.quote === undefined) continue;
-    const selection = "selection" in source ? source.selection : undefined;
-    if (source.anchor.kind === "message") {
-      const message = messages.get(source.anchor.messageId);
-      if (!message) throw new IsolationError();
-      if (source.readState !== "read" || source.quote === undefined) continue;
-      if (!isNativeHumanMessage(message) || source.kind === "provider_report")
-        throw new RecruitingSourceCheckError(
-          source.id,
-          "only a message the recruiter wrote can be cited, as original_material.",
-        );
-      const blocks = MessageBlockSchema.array().parse(message.blocks);
-      const locator = /^blocks\[(0|[1-9]\d*)\]\.text$/.exec(source.anchor.locator);
-      const blockIndex =
-        selection?.kind === "message_text"
-          ? selection.blockIndex
-          : locator
-            ? Number(locator[1])
-            : -1;
-      const block = blocks[blockIndex];
-      if (block?.kind !== "text" || (selection && selection.kind !== "message_text"))
-        throw new RecruitingSourceCheckError(
-          source.id,
-          'locator must name a text block of that message, such as "blocks[0].text".',
-        );
-    } else {
-      let artifact = rows.get(source.anchor.artifact.artifactId);
-      if (!artifact) {
-        artifact = await tx.artifact.findUniqueOrThrow({
-          where: { id: source.anchor.artifact.artifactId },
-        });
-        rows.set(artifact.id, artifact);
-      }
-      if (artifact.hash !== source.anchor.artifact.sha256)
-        throw new RecruitingSourceCheckError(
-          source.id,
-          "sha256 is not this file's fingerprint; cite the file as the reader returned it.",
-        );
-      if (source.readState !== "read" || source.quote === undefined) continue;
-      let proof = provenance.get(artifact.id);
-      if (!proof) {
-        let providerArtifact = await tx.recruitingResearchAction.findFirst({
-          where: {
-            OR: [
-              { receiptArtifactId: artifact.id, receiptArtifactHash: artifact.hash },
-              {
-                outputArtifacts: {
-                  array_contains: [{ artifactId: artifact.id, sha256: artifact.hash }],
-                },
-              },
-            ],
-          },
-          select: { id: true },
-        });
-        if (!providerArtifact && artifact.clientNonce?.startsWith("recruiting-observation:")) {
-          const page = await tx.recruitingCandidatePage.findUnique({
-            where: { effectId: artifact.clientNonce.slice("recruiting-observation:".length) },
-          });
-          if (page?.taskId === null && page.actionId === null) {
-            const source = (await candidatePageArtifacts(tx, actor, [page])).get(page.effectId)!;
-            if (source.id !== artifact.id || source.hash !== artifact.hash)
-              throw new IsolationError();
-            providerArtifact = { id: page.effectId };
-          }
-        }
-        const readReceipt = artifact.runId
-          ? await tx.event.findFirst({
-              where: {
-                spaceId: actor.spaceId,
-                runId: artifact.runId,
-                botId: artifact.botId ?? undefined,
-                type: "recruiting.material.read",
-                AND: [
-                  { payload: { path: ["reader"], equals: "web_fetch" } },
-                  { payload: { path: ["artifact", "artifactId"], equals: artifact.id } },
-                  { payload: { path: ["artifact", "sha256"], equals: artifact.hash } },
-                ],
-              },
-            })
-          : null;
-        proof = { providerArtifact: !!providerArtifact, readReceipt };
-        provenance.set(artifact.id, proof);
-      }
-      if (
-        proof.providerArtifact
-          ? source.kind !== "provider_report"
-          : source.kind === "provider_report" ||
-            (proof.readReceipt !== null && source.kind !== "original_material")
-      )
-        throw new RecruitingSourceCheckError(
-          source.id,
-          `kind must be ${proof.providerArtifact ? "provider_report for a research result" : "original_material for a page or file you read"}.`,
-        );
-      if (!proof.providerArtifact && artifact.runId !== null && !proof.readReceipt)
-        throw new RecruitingSourceCheckError(
-          source.id,
-          "this file has no read receipt; read the page with web_fetch and cite what it returned, or cite the recruiter's message.",
-        );
-      if (proof.readReceipt) {
-        if (!proof.payload) {
-          const origin = await requireRun(tx, actor, artifact.runId!);
-          const receipt = ProductEventSchema.parse({
-            ...proof.readReceipt,
-            createdAt: proof.readReceipt.createdAt.toISOString(),
-          });
-          const payload = RecruitingMaterialReadPayloadSchema.parse(receipt.payload);
-          if (origin.threadId !== receipt.threadId || origin.botId !== artifact.botId)
-            throw new IsolationError();
-          proof.payload = payload;
-        }
-        if (source.url !== proof.payload.url || source.readAt !== proof.payload.readAt)
-          throw new RecruitingSourceCheckError(
-            source.id,
-            `url and readAt must be the reader's: ${JSON.stringify(proof.payload.url)} and ${JSON.stringify(proof.payload.readAt)}.`,
-          );
-      }
-      const bytes = artifacts.get(artifact.id);
-      if (
-        !bytes ||
-        bytes.byteLength !== artifact.size ||
-        createHash("sha256").update(bytes).digest("hex") !== artifact.hash
-      )
-        throw new IsolationError();
-    }
-  }
-  return messages;
 }
 
 type ResearchTaskRow = Prisma.RecruitingResearchTaskGetPayload<Record<string, never>>;
@@ -4056,12 +3703,7 @@ export function recruitingPeopleSearchReceipt(
  * candidate page on the thread's role. Every source must be a completed call of this run.
  */
 /** The grades a search may give a person it found; anything else is not saved as a grade. */
-const SEARCH_MATCH_TIERS: ReadonlySet<string> = new Set([
-  "Strong",
-  "Promising",
-  "Uncertain",
-  "Partial",
-]);
+const SEARCH_MATCH_TIERS: ReadonlySet<string> = new Set(RECRUITING_GRADES);
 
 /** The grade a saved search row shows the agent: its tier, score and the requirements not shown. */
 function gradeShown(entry: { row: Record<string, unknown>; check?: unknown }, already: boolean) {
@@ -4097,8 +3739,8 @@ export async function listRecruitingGradedCandidateKeys(
   roleId: string,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
-    SELECT DISTINCT o."candidateKey" FROM "recruiting_candidate_occurrences" o
-    WHERE o."roleId" = ${roleId} AND jsonb_typeof(o."matchFields"->'match_tier') <> 'null'`);
+    SELECT c."candidateKey" FROM "recruiting_candidates" c
+    WHERE c."roleId" = ${roleId} AND c."grade" IS NOT NULL`);
   return rows.map((row) => row.candidateKey);
 }
 
@@ -4279,7 +3921,8 @@ async function saveUnassessedCandidatePage(
       evidenceUrls: Prisma.DbNull,
       issues: [...profile.issues],
       report: reports[rowIndex]!,
-      ...(matchFields ? { matchFields } : {}),
+      // A row without a grade gets {}: a saved occurrence's match cells are never back-filled.
+      matchFields: matchFields ?? {},
     };
   });
   const observedAt = new Date();
@@ -4312,10 +3955,6 @@ async function saveUnassessedCandidatePage(
         ).map((candidate) => candidate.candidateKey)
       : [],
   );
-  if (rows.length) {
-    await tx.recruitingCandidateOccurrence.createMany({ data: rows });
-    await fillCandidateMatchFields(tx, Prisma.sql`o."pageId" = ${saving.id}`);
-  }
   const result = {
     status: "saved",
     roleId: role.id,
@@ -4331,6 +3970,30 @@ async function saveUnassessedCandidatePage(
       })),
     }),
   };
+  if (rows.length) {
+    // Each person's saved profile facts and the search's reason live on their own row too.
+    type Described = { rowIndex?: unknown; _profile?: unknown; reason?: unknown } | null;
+    const listed = (result as { candidateRows?: unknown }).candidateRows;
+    const described = new Map(
+      (Array.isArray(listed) ? (listed as Described[]) : []).map(
+        (entry) => [entry?.rowIndex, entry] as const,
+      ),
+    );
+    await tx.recruitingCandidateOccurrence.createMany({
+      data: rows.map((row) => {
+        const entry = described.get(row.rowIndex);
+        return {
+          ...row,
+          profileFacts:
+            entry?._profile && typeof entry._profile === "object"
+              ? (entry._profile as Prisma.InputJsonObject)
+              : Prisma.DbNull,
+          reason: typeof entry?.reason === "string" ? entry.reason : null,
+        };
+      }),
+    });
+    await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
+  }
   // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
@@ -4415,30 +4078,6 @@ function writeCandidateCursor(scope: string, value: string, key: string): string
   return Buffer.from(JSON.stringify({ version: 1, scope, value, key })).toString("base64url");
 }
 
-// The saved provider envelope of `effect`: structuredContent, else the first JSON text block.
-const savedProviderBody = Prisma.sql`COALESCE(effect."result"->'structuredContent', (
-  SELECT CASE WHEN block->>'text' IS JSON OBJECT THEN (block->>'text')::jsonb END
-  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(effect."result"->'content') = 'array'
-    THEN effect."result"->'content' ELSE '[]'::jsonb END) block
-  WHERE block->>'type' = 'text' AND block->>'text' IS JSON OBJECT LIMIT 1
-))`;
-// Occurrence `o`'s own saved row inside `body`; {} when the row is absent or not an object.
-// A people-search agent run's rows sit in its structured output.
-const savedProviderRow = (body: Prisma.Sql) =>
-  Prisma.sql`CASE WHEN jsonb_typeof(${body}->'rows'->o."rowIndex") = 'object'
-    THEN ${body}->'rows'->o."rowIndex"
-    WHEN jsonb_typeof(${body}#>'{output,structured,rows}'->o."rowIndex") = 'object'
-    THEN ${body}#>'{output,structured,rows}'->o."rowIndex" ELSE '{}'::jsonb END`;
-const candidateMatchKeys = [
-  "updated_rank",
-  "overall_rank",
-  "rank",
-  "batch_rank",
-  "rank_this_batch_only",
-  "match_tier",
-  "match_score",
-  "score",
-];
 /**
  * Each row's display report, projected once at save so the candidate list never re-reads the
  * page. Rows are read in the receipt's canonical key order, as a read of the saved page sees them.
@@ -4455,53 +4094,17 @@ function savedCandidateReports(pageRows: readonly unknown[]) {
 }
 
 /**
- * Copies each saved provider row's match cells onto its occurrence, once. Rows without such
- * cells get {} so NULL always means "not filled yet". Idempotent; `scope` filters alias `o`.
+ * One stored score cell (match_score, else score; a {value} object is unwrapped) as the search
+ * sent it: a bare number or numeric string, never converted. Anything else is NULL.
  */
-async function fillCandidateMatchFields(db: Pick<Tx, "$executeRaw">, scope: Prisma.Sql) {
-  await db.$executeRaw(Prisma.sql`WITH bodies AS MATERIALIZED (
-    SELECT page."effectId", ${savedProviderBody} AS body
-    FROM "recruiting_candidate_pages" page
-    JOIN "external_effects" effect ON effect."id" = page."effectId"
-    WHERE page."effectId" IN (
-      SELECT o."pageId" FROM "recruiting_candidate_occurrences" o
-      WHERE ${scope} AND o."matchFields" IS NULL
-    )
-  ), filled AS (
-    SELECT o."pageId", o."rowIndex", COALESCE((
-      SELECT jsonb_object_agg(cell.key, cell.value)
-      FROM jsonb_each(${savedProviderRow(Prisma.sql`b.body`)}) cell
-      WHERE cell.key IN (${Prisma.join(candidateMatchKeys)})
-    ), '{}'::jsonb) AS "matchFields"
-    FROM "recruiting_candidate_occurrences" o JOIN bodies b ON b."effectId" = o."pageId"
-    WHERE ${scope} AND o."matchFields" IS NULL
-  )
-  UPDATE "recruiting_candidate_occurrences" o SET "matchFields" = filled."matchFields"
-  FROM filled
-  WHERE o."pageId" = filled."pageId" AND o."rowIndex" = filled."rowIndex" AND o."matchFields" IS NULL`);
-}
-
-/**
- * One stored score cell (match_score, else score; a {value} object is unwrapped) as numeric.
- * "plain" is a bare number or numeric string on the result's own scale; "fraction" is an
- * explicit "8/10" or "72%" already converted to 0–100. Anything else is NULL.
- */
-function scoreCellPart(fields: Prisma.Sql, part: "plain" | "fraction") {
+function scoreCell(fields: Prisma.Sql) {
   const cell = Prisma.sql`(CASE WHEN jsonb_typeof(cell.c) = 'object' AND cell.c ? 'value'
     THEN cell.c->'value' ELSE cell.c END)`;
   const text = Prisma.sql`(${cell} #>> '{}')`;
   const num = "[[:space:]]*-?[0-9]{1,30}([.][0-9]{1,30})?[[:space:]]*";
-  const value =
-    part === "plain"
-      ? Prisma.sql`CASE WHEN jsonb_typeof(${cell}) = 'number' OR (jsonb_typeof(${cell}) = 'string'
-          AND ${text} ~ ${`^${num}$`}) THEN trim(${text})::numeric END`
-      : Prisma.sql`CASE WHEN jsonb_typeof(${cell}) <> 'string' THEN NULL
-          WHEN ${text} ~ ${`^${num}/${num}$`} THEN CASE
-            WHEN trim(split_part(${text}, '/', 2))::numeric > 0
-            THEN 100 * trim(split_part(${text}, '/', 1))::numeric
-              / trim(split_part(${text}, '/', 2))::numeric END
-          WHEN ${text} ~ ${`^${num}%[[:space:]]*$`} THEN trim(replace(${text}, '%', ''))::numeric END`;
-  return Prisma.sql`(SELECT ${value} FROM (SELECT CASE WHEN ${fields} ? 'match_score'
+  return Prisma.sql`(SELECT CASE WHEN jsonb_typeof(${cell}) = 'number' OR (jsonb_typeof(${cell}) = 'string'
+      AND ${text} ~ ${`^${num}$`}) THEN trim(${text})::numeric END
+    FROM (SELECT CASE WHEN ${fields} ? 'match_score'
     THEN ${fields}->'match_score' ELSE ${fields}->'score' END AS c) cell)`;
 }
 
@@ -4539,18 +4142,17 @@ export function candidateIndexQuery(
       CASE WHEN ${numericCell} BETWEEN 1 AND 9007199254740991
         AND trunc(${numericCell}) = ${numericCell}
         THEN (${numericCell})::bigint END
-      WHEN source.kind = 'score' THEN (SELECT round(LEAST(100, GREATEST(0, s.v))) FROM (SELECT COALESCE(
-        ${scoreCellPart(Prisma.sql`returned.value`, "fraction")},
-        ${scoreCellPart(Prisma.sql`returned.value`, "plain")} *
-          CASE WHEN grading.yes THEN 1 ELSE rank_scope."scoreScale" END) AS v) s
-        WHERE s.v IS NOT NULL)
+      WHEN source.kind = 'score' THEN ${scoreCell(Prisma.sql`returned.value`)}
       ELSE CASE match."value" #>> '{}'
         WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1 WHEN 'Partial' THEN 2 WHEN 'Uncertain' THEN 3 END END`;
   // A person keeps their latest Reviewer grade after a brief change: grades are never redone.
+  // Grade bands are 1000 apart; within a band the search's own score orders people, bounded
+  // to 0–100 here only so an out-of-range score cannot cross into another band.
+  const bandScore = (score: Prisma.Sql) => Prisma.sql`(100 - LEAST(100, GREATEST(0, ${score})))`;
   const rankingValue = Prisma.sql`CASE WHEN reviewer."roleRevisionId" IS NOT NULL THEN
     CASE reviewer.grade WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1000
-      WHEN 'Partial' THEN 2000 ELSE 3000 END + COALESCE(100 - reviewer.score, 101)
-    WHEN provider.score IS NOT NULL THEN 5000 + 100 - provider.score ELSE 6000 END`;
+      WHEN 'Partial' THEN 2000 ELSE 3000 END + COALESCE(${bandScore(Prisma.sql`reviewer.score`)}, 101)
+    WHEN provider.score IS NOT NULL THEN 5000 + ${bandScore(Prisma.sql`provider.score`)} ELSE 6000 END`;
   const fields = [
     ["name", "name"],
     ["title", "current_title"],
@@ -4596,15 +4198,8 @@ export function candidateIndexQuery(
         (e."kind" = 'recruiting_research' AND e."status" = 'completed'
           AND e."request"->>'operation' = 'save_grades'))
   ), rank_scope AS MATERIALIZED (
-    -- Scores are shown on 0–100. A saved result whose plain scores all fit 0–10 (or 0–1 with a
-    -- fraction) was answered on that scale; this converts units only and never rescores.
-    SELECT rank_page."pageId", COALESCE((
-      SELECT CASE WHEN max(plain.v) <= 1 AND bool_or(plain.v <> trunc(plain.v)) THEN 100
-        WHEN max(plain.v) <= 10 THEN 10 ELSE 1 END
-      FROM "recruiting_candidate_occurrences" scored
-      CROSS JOIN LATERAL (SELECT ${scoreCellPart(Prisma.sql`scored."matchFields"`, "plain")} AS v) plain
-      WHERE scored."pageId" = rank_page."pageId" AND plain.v IS NOT NULL
-    ), 1) AS "scoreScale",
+    -- Scores sort as the search sent them; they compare only within one saved result.
+    SELECT rank_page."pageId",
       rank_page."pageId" IN (SELECT "effectId" FROM grade_pages) AS "gradeScope"
     FROM rank_page
   ),`
@@ -4703,8 +4298,7 @@ export function candidateIndexQuery(
         SELECT o."pageId", page."observedAt", o."rowIndex", source.kind, ${matchValue} AS value
         FROM "recruiting_candidate_occurrences" o
         JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
-        -- Legacy NULL rows are backfilled before the read (listRecruitingCandidates); parsing the
-        -- saved page per row here cost ~20 s on a 134-candidate role and expired the transaction.
+        -- Legacy NULL rows were backfilled once (migration 20261129180000).
         CROSS JOIN LATERAL (SELECT COALESCE(o."matchFields", '{}'::jsonb) AS value) returned
         CROSS JOIN rank_scope
         CROSS JOIN LATERAL (SELECT page."effectId" IN (SELECT "effectId" FROM grade_pages) AS yes) grading
@@ -4714,7 +4308,7 @@ export function candidateIndexQuery(
             (returned.value ? 'updated_rank' OR returned.value ? 'overall_rank' OR
               (rank_scope."pageId" IS NOT NULL AND
                 (returned.value ? 'rank' OR returned.value ? 'batch_rank' OR returned.value ? 'rank_this_batch_only')))),
-          ('tier', returned.value -> ${"match_tier"}, returned.value ? ${"match_tier"}),
+          ('tier', to_jsonb(c."grade"), o."pageId" = c."gradedPageId"),
           ('score', CASE WHEN returned.value ? 'match_score' THEN returned.value -> 'match_score'
             ELSE returned.value -> 'score' END,
             (returned.value ? 'match_score' OR returned.value ? 'score') AND
@@ -4729,21 +4323,15 @@ export function candidateIndexQuery(
       ) m
     ) match ON true
     LEFT JOIN LATERAL (
-      -- A person's grade is the newest saved tier, whoever gave it: the search grades the people
-      -- it returns, so a tier needs no separate grading page to count.
-      SELECT o."pageId", page."roleRevisionId", CASE
-        WHEN jsonb_typeof(o."matchFields"->'match_tier') = 'object'
-          THEN o."matchFields"#>>'{match_tier,value}' ELSE o."matchFields"->>'match_tier' END AS grade,
-        CASE WHEN reviewer_score.value IS NOT NULL
-          THEN round(LEAST(100, GREATEST(0, reviewer_score.value))) END AS score
+      -- A person's grade is the first a search gave them (P2), kept on their row; its score is
+      -- the one on that same saved row.
+      SELECT o."pageId", page."roleRevisionId", c."grade" AS grade,
+        ${scoreCell(Prisma.sql`o."matchFields"`)} AS score
       FROM "recruiting_candidate_occurrences" o
       JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
-      CROSS JOIN LATERAL (SELECT COALESCE(
-        ${scoreCellPart(Prisma.sql`o."matchFields"`, "fraction")},
-        ${scoreCellPart(Prisma.sql`o."matchFields"`, "plain")}) AS value) reviewer_score
       WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey"
-        AND jsonb_typeof(o."matchFields"->'match_tier') <> 'null'
-      ORDER BY page."observedAt" DESC, page."effectId" COLLATE "C" DESC, o."rowIndex" DESC LIMIT 1
+        AND o."pageId" = c."gradedPageId"
+      ORDER BY o."rowIndex" LIMIT 1
     ) reviewer ON true
     LEFT JOIN LATERAL (
       -- Use exactly the visible score projection: one saved provider result, never an older
@@ -7016,10 +6604,7 @@ async function crmSourceSync(
       sourceEffectId: link.pageId,
       rowIndex: link.rowIndex,
       target: bound.target,
-      status:
-        status === "syncing" && ownerState.status !== "running"
-          ? "unknown"
-          : status,
+      status: status === "syncing" && ownerState.status !== "running" ? "unknown" : status,
       receipt,
     });
   }
@@ -7072,12 +6657,11 @@ export async function getRecruitingCrmCandidateSyncs(
         )
       )
         throw new IsolationError();
-      const syncs = await crmSourceSync(
-        tx,
-        actor,
-        imports,
-        { pages: new Map(), sources: imports.map((link) => link.occurrence), binding },
-      );
+      const syncs = await crmSourceSync(tx, actor, imports, {
+        pages: new Map(),
+        sources: imports.map((link) => link.occurrence),
+        binding,
+      });
       return [...ids].map((id) => syncs.get(id)!);
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -7114,13 +6698,6 @@ export async function listRecruitingCandidates(
   raw: CandidatesInput,
 ): Promise<CandidatesOutput> {
   const input = ListRecruitingCandidatesInput.parse(raw);
-  // Fill legacy NULL matchFields BEFORE the RepeatableRead snapshot, as its own autocommit
-  // statement (page bodies parsed once per page, not per row), so the read never parses saved
-  // pages. Owner-scoped; idempotent and a cheap no-op once filled. Unauthorized ids match no row.
-  await fillCandidateMatchFields(
-    prisma,
-    Prisma.sql`o."roleId" = (SELECT r."id" FROM "recruiting_roles" r WHERE r."id" = ${input.roleId} AND r."spaceId" = ${actor.spaceId} AND r."userId" = ${actor.userId})`,
-  );
   const result = await prisma.$transaction(
     async (tx) => {
       const role = await requireRole(tx, actor, input.roleId);
@@ -7171,9 +6748,7 @@ export async function listRecruitingCandidates(
         matchSort &&
         cursor?.value &&
         (sort === "ranking"
-          ? !/^\d+$/.test(cursor.value) ||
-            !Number.isSafeInteger(Number(cursor.value)) ||
-            Number(cursor.value) > 6000
+          ? !/^\d+(?:\.\d+)?$/.test(cursor.value) || Number(cursor.value) > 6000
           : sort === "score"
             ? !/^-?\d+(?:\.\d+)?$/.test(cursor.value) || !Number.isFinite(Number(cursor.value))
             : !/^\d+$/.test(cursor.value) ||
@@ -7308,12 +6883,11 @@ export async function listRecruitingCandidates(
         for (const link of imports)
           if (!latest.has(link.occurrence.candidateKey))
             latest.set(link.occurrence.candidateKey, link);
-        const projected = await crmSourceSync(
-          tx,
-          actor,
-          [...latest.values()],
-          { pages, sources: imports.map((link) => link.occurrence), binding: bound },
-        );
+        const projected = await crmSourceSync(tx, actor, [...latest.values()], {
+          pages,
+          sources: imports.map((link) => link.occurrence),
+          binding: bound,
+        });
         for (const [key, link] of latest) syncs.set(key, projected.get(link.effectId)!);
       }
       const savedProfiles = await listRecruitingSavedProfiles(
@@ -7834,12 +7408,7 @@ export async function listRecruitingCandidateSources(
         )
           throw new IsolationError();
       }
-      const projected = await crmSourceSync(
-        tx,
-        actor,
-        imports,
-        { pages, sources: selected },
-      );
+      const projected = await crmSourceSync(tx, actor, imports, { pages, sources: selected });
       for (const link of imports)
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
       return ListRecruitingCandidateSourcesOutput.parse({
@@ -8115,17 +7684,32 @@ export async function readRecruitingCalibrationRound(
   prisma: PrismaClient,
   actor: Actor,
   input: { threadId: string; roleId?: string; round?: number },
-): Promise<{ roleId: string | null; round: RecruitingCalibrationRound | null }> {
+): Promise<{
+  roleId: string | null;
+  round: RecruitingCalibrationRound | null;
+  runId: string | null;
+}> {
   return prisma.$transaction(async (tx) => {
     const thread = await requireThread(tx, actor, input.threadId);
     // A role conversation reads its own role; the global conversation names one.
     const roleId = thread.activeRecruitingRoleId ?? input.roleId;
-    if (!roleId) return { roleId: null, round: null };
+    if (!roleId) return { roleId: null, round: null, runId: null };
     const role = await requireRole(tx, actor, roleId, false, thread);
-    return {
-      roleId: role.id,
-      round: await calibrationRoundView(tx, actor, role.id, input.round),
-    };
+    const round = await calibrationRoundView(tx, actor, role.id, input.round);
+    // The run whose recording call saved the round: the card that takes its votes is that run's.
+    const recorded = round
+      ? await tx.recruitingCalibrationRound.findFirst({
+          where: { roleId: role.id, round: round.round },
+          select: { effectId: true },
+        })
+      : null;
+    const effect = recorded
+      ? await tx.externalEffect.findUnique({
+          where: { id: recorded.effectId },
+          select: { runId: true },
+        })
+      : null;
+    return { roleId: role.id, round, runId: effect?.runId ?? null };
   });
 }
 

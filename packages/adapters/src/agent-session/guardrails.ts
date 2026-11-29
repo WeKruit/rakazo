@@ -23,6 +23,8 @@ export interface RunLimitFact {
   costUsd: number;
   elapsedMs: number;
   toolCalls: number;
+  /** The run was aborted: it kept calling tools a whole turn after its calls were refused. */
+  aborted: boolean;
 }
 
 export interface GuardrailDeps {
@@ -31,8 +33,13 @@ export interface GuardrailDeps {
   /** Ask and approval cards: a successful call ends the run; the answer arrives as a new input. */
   cardTools?: ReadonlySet<string>;
   runLimits?: { costUsd: number; wallClockMs: number };
-  /** Called once when a run crosses a limit and its abort is requested. */
+  /** Called when a run crosses a limit, and again if it is then aborted. */
   onRunLimit?(fact: RunLimitFact): void;
+}
+
+/** The tool result of every call a run makes after it crossed a limit. Facts only. */
+export function runLimitRefusal(limit: RunBudgetLimit): string {
+  return `Not run: this run reached its ${limit === "cost" ? "spending" : "time"} limit, so no tool runs in it any more. Work done before this stays done. The recruiter's next message starts a new run.`;
 }
 
 interface ActiveRun {
@@ -40,7 +47,10 @@ interface ActiveRun {
   startedAt: number;
   costUsd: number;
   toolCalls: number;
-  stopped: boolean;
+  turns: number;
+  /** The limit crossed and the turn it was crossed in; later tool calls are refused. */
+  limited?: { limit: RunBudgetLimit; turn: number };
+  aborted: boolean;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -59,18 +69,34 @@ export function installGuardrails(
   };
   let active: ActiveRun | undefined;
 
-  const stop = (run: ActiveRun) => {
-    const elapsedMs = Date.now() - run.startedAt;
-    const limit = runBudgetExceeded({ costUsd: run.costUsd, elapsedMs }, limits);
-    if (!limit || run.stopped) return;
-    run.stopped = true;
-    deps.onRunLimit?.({
-      runId: run.runId,
-      limit,
-      costUsd: run.costUsd,
-      elapsedMs,
-      toolCalls: run.toolCalls,
-    });
+  const fact = (run: ActiveRun, limit: RunBudgetLimit): RunLimitFact => ({
+    runId: run.runId,
+    limit,
+    costUsd: run.costUsd,
+    elapsedMs: Date.now() - run.startedAt,
+    toolCalls: run.toolCalls,
+    aborted: run.aborted,
+  });
+
+  // A run past a limit starts no more tools (Pi `before_tool` block, as Claude Code's PreToolUse
+  // deny), so its next answer is its last and the model says where it stopped in its own words.
+  // A run that keeps calling tools a whole turn after that is aborted (Claude Agent SDK
+  // `maxBudgetUsd` ends the query).
+  const limit = (run: ActiveRun) => {
+    if (run.limited) return;
+    const crossed = runBudgetExceeded(
+      { costUsd: run.costUsd, elapsedMs: Date.now() - run.startedAt },
+      limits,
+    );
+    if (!crossed) return;
+    run.limited = { limit: crossed, turn: run.turns };
+    deps.onRunLimit?.(fact(run, crossed));
+  };
+
+  const abort = (run: ActiveRun) => {
+    if (run.aborted || !run.limited) return;
+    run.aborted = true;
+    deps.onRunLimit?.(fact(run, run.limited.limit));
     void lane.requestAbort(run.runId, BACKGROUND_CONTEXT).catch(() => undefined);
   };
 
@@ -81,14 +107,20 @@ export function installGuardrails(
       startedAt,
       costUsd: 0,
       toolCalls: 0,
-      stopped: false,
-      timer: setTimeout(() => stop(run), Math.max(0, startedAt + limits.wallClockMs - Date.now())),
+      turns: 0,
+      aborted: false,
+      timer: setTimeout(() => limit(run), Math.max(0, startedAt + limits.wallClockMs - Date.now())),
     };
     active = run;
   };
 
   const disposers = [
     harness.hooks.on("before_tool", async (event) => {
+      const run = active?.runId === event.runId ? active : undefined;
+      if (run?.limited) {
+        if (run.turns >= run.limited.turn + 2) abort(run);
+        return { block: { reason: runLimitRefusal(run.limited.limit) } };
+      }
       const block = await deps.checkTool?.({
         runId: event.runId,
         toolCallId: event.toolCallId,
@@ -111,7 +143,9 @@ export function installGuardrails(
     }),
     // A run recovered by a new owner has no run_start here; it is limited from its first turn.
     harness.events.on("turn_start", (event) => {
-      if (event.lane === lane.name && active?.runId !== event.runId) track(event.runId, Date.now());
+      if (event.lane !== lane.name) return;
+      if (active?.runId !== event.runId) track(event.runId, Date.now());
+      if (active) active.turns += 1;
     }),
     harness.events.on("run_end", (event) => {
       if (active?.runId !== event.runId) return;
@@ -124,7 +158,7 @@ export function installGuardrails(
     harness.events.on("usage", (event) => {
       if (event.lane !== lane.name || !active) return;
       active.costUsd += event.row.usage.cost.total;
-      stop(active);
+      limit(active);
     }),
   ];
   return () => {

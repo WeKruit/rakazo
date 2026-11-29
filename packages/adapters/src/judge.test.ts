@@ -5,6 +5,7 @@ import {
   checkPeopleCriteria,
   checkUnjudgedPeople,
   criteriaAssessment,
+  recheckPeople,
 } from "./recruiting-criteria-check.js";
 
 const answer = (body: unknown, status = 200) =>
@@ -341,5 +342,90 @@ describe("checkPeopleCriteria", () => {
         },
       },
     });
+  });
+
+  it("re-checks named people on the latest requirements, one request each, and says who was not", async () => {
+    const judgedBefore = {
+      requirementsRevision: 1,
+      criteria: [{ id: "old", statement: "old requirement", level: "strong", confidence: 1 }],
+    };
+    const findMany = vi.fn(async () => [
+      {
+        pageId: "page-2",
+        rowIndex: 0,
+        candidateKey: "linkedin:ann",
+        name: "Ann",
+        location: null,
+        linkedinUrl: "https://www.linkedin.com/in/ann",
+        matchFields: judgedBefore,
+        report: null,
+      },
+      {
+        pageId: "page-1",
+        rowIndex: 3,
+        candidateKey: "linkedin:ann",
+        name: "Ann",
+        location: null,
+        linkedinUrl: "https://www.linkedin.com/in/ann",
+        matchFields: null,
+        report: null,
+      },
+      {
+        pageId: "page-2",
+        rowIndex: 1,
+        candidateKey: "linkedin:bo",
+        name: "Bo",
+        location: null,
+        linkedinUrl: "https://www.linkedin.com/in/bo",
+        matchFields: judgedBefore,
+        report: null,
+      },
+    ]);
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const criteria = vi.fn(
+      async () => new Map([["spark", { level: "partial" as const, confidence: 0.7, against: 0 }]]),
+    );
+    const result = await recheckPeople(
+      judgeOf({ criteria }),
+      {
+        recruitingRole: (
+          prismaWith([hard("spark", "hands-on Spark")]) as { recruitingRole: unknown }
+        ).recruitingRole,
+        recruitingCandidateOccurrence: { findMany, updateMany },
+      } as never,
+      { roleId: "role-1", spaceId: "space-1" },
+      ["linkedin:ann", "linkedin:bo", "linkedin:cy"],
+      async (url) => ({ url, title: "", text: url.endsWith("/ann") ? "Spark lead" : "" }),
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          roleId: "role-1",
+          candidateKey: { in: ["linkedin:ann", "linkedin:bo", "linkedin:cy"] },
+        },
+      }),
+    );
+    // Ann was judged before: the re-check reads her whole profile again and replaces the old
+    // verdicts on her newest row only.
+    expect(criteria).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { pageId: "page-2", rowIndex: 0, matchFields: { equals: judgedBefore } },
+      data: {
+        matchFields: {
+          requirementsRevision: 3,
+          criteria: [expect.objectContaining({ id: "spark", level: "partial" })],
+        },
+      },
+    });
+    expect(result).toEqual({
+      requirementsRevision: 3,
+      checked: [{ candidateKey: "linkedin:ann", name: "Ann" }],
+      notChecked: expect.arrayContaining([
+        { candidateKey: "linkedin:cy", name: null, why: "not in this role's results" },
+        { candidateKey: "linkedin:bo", name: "Bo", why: "Not checked - profile not read" },
+      ]),
+    });
+    expect(result.notChecked).toHaveLength(2);
   });
 });

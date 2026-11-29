@@ -26,7 +26,9 @@ import {
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { PageReader } from "./keyless-http-web.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
+import { recheckPeople } from "./recruiting-criteria-check.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import {
   bestLookedUpEmail,
@@ -202,6 +204,9 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
+    /** The judge and profile reader a re-check uses; without them nobody is re-checked. */
+    judge?: Parameters<typeof recheckPeople>[0];
+    profileReader?: PageReader;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -257,6 +262,19 @@ export async function executeRecruitingCandidatesTool(
       itemCount = result.matches.length;
       succeeded = true;
       return result;
+    }
+    if (input.operation === "recheck") {
+      if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
+      const result = await recheckPeople(
+        deps.judge,
+        deps.prisma,
+        { roleId, spaceId: trusted.actor.spaceId },
+        input.candidateKeys,
+        deps.profileReader,
+      );
+      itemCount = input.candidateKeys.length;
+      succeeded = true;
+      return { operation: input.operation, ...result };
     }
     if (input.operation === "activity") {
       // Simulated 11-16 (what-happened-since-yesterday, 1/10): "what's new on each role since

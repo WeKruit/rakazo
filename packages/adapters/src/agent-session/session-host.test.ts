@@ -28,7 +28,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const catalog = vi.hoisted(() => ({ models: undefined as unknown }));
 
-// Backup failover resolves each configured model through the shared runtime catalog.
+// Account models resolve each configured model through the shared runtime catalog.
 vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => catalog.models,
 }));
@@ -44,6 +44,7 @@ import type {
   SessionHostOutcome,
   SessionInputKind,
   SessionInputRow,
+  SessionLeaseKeeper,
 } from "./session-host.js";
 import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
 import { createToolGate } from "./tool-gate.js";
@@ -207,6 +208,8 @@ function startHost(options: {
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
   abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
+  /** How the lease before this owner's ended. */
+  previous?: SessionLeaseKeeper["previous"];
   idleEvictMs?: number;
 }): HostHandle {
   const events: HarnessEvent[] = [];
@@ -218,6 +221,7 @@ function startHost(options: {
   const controller = new AbortController();
   const deps: SessionHostDeps = {
     acquireLease: async () => ({
+      previous: options.previous ?? "handed_back",
       renew: async () => {
         renewals.value += 1;
         return alive.value;
@@ -698,7 +702,7 @@ describe("session host", () => {
     expect(ofType(host.events, "handler_error")).toHaveLength(0);
   });
 
-  it("crash mid effect: no replay for replay=never", async () => {
+  it("after a crash the unfinished run ends: no replay, outcome unknown, no new model turn", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
       fauxAssistantMessage(fauxToolCall("send_email", {})),
@@ -717,18 +721,30 @@ describe("session host", () => {
     expect(await first.done).toBe("lease_lost");
     expect(first.released.value).toBe(false);
 
+    const resumed: string[] = [];
     const second = track(
-      startHost({ openSession, inputs, config: simpleConfig(models, model, [send]) }),
+      startHost({
+        openSession,
+        inputs,
+        config: simpleConfig(models, model, [send]),
+        previous: "expired",
+        resumeRun: async (runId) => {
+          resumed.push(runId);
+        },
+      }),
     );
     await vi.waitFor(() => expect(ofType(second.events, "run_end")).toHaveLength(1));
+    // The run's bookkeeping is set up so its end is recorded, then Pi ends it.
+    expect(resumed).toEqual([ofType(first.events, "run_start")[0]!.runId]);
     expect(send.calls).toHaveLength(1);
     const [ended] = ofType(second.events, "tool_end");
     expect(ended?.isError).toBe(true);
     expect(JSON.stringify(ended?.result.content)).toContain(INTERRUPTED);
-    expect(ofType(second.events, "run_end")[0]?.status).toBe("completed");
+    expect(ofType(second.events, "run_end")[0]?.status).toBe("aborted");
+    expect(faux.state.callCount).toBe(1);
   });
 
-  it("safe tool replays after crash", async () => {
+  it("after a hand-back the unfinished run resumes and a safe tool replays", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
       fauxAssistantMessage(fauxToolCall("artifact_read", {})),
@@ -748,8 +764,8 @@ describe("session host", () => {
     inputs.submit("message", "what do you remember");
     first.notify();
     await vi.waitFor(() => expect(read.calls).toHaveLength(1));
-    first.alive.value = false;
-    await first.done;
+    // A deploy drain: the turn does not finish within the quiesce time, the lease is handed back.
+    expect(await first.stop()).toBe("released");
 
     // Pi emits no run_start for a run restored from storage; the new owner is told before the
     // lane continues it, so the run's tools and reply have somewhere to go.
@@ -759,6 +775,7 @@ describe("session host", () => {
         openSession,
         inputs,
         config: simpleConfig(models, model, [read]),
+        previous: "handed_back",
         resumeRun: async (runId) => {
           resumed.push({ runId, eventsSoFar: second.events.length });
         },
@@ -775,6 +792,7 @@ describe("session host", () => {
     const [ended] = ofType(second.events, "tool_end");
     expect(ended?.isError).toBe(false);
     expect(JSON.stringify(ended?.result.content)).toContain("memory contents");
+    expect(ofType(second.events, "run_end")[0]?.status).toBe("completed");
   });
 
   it("duplicate delivery after crash is skipped by rakazoInputId", async () => {
@@ -1377,21 +1395,42 @@ describe("session guardrails", () => {
     expect(ofType(host.events, "run_start")).toHaveLength(2);
   });
 
-  it("spend over limit aborts the lane", async () => {
+  // R5 (E28): a run past its spending limit starts no more tools and says so in its own reply.
+  const overLimitRun = async (third: FauxResponseStep) => {
     const { faux, models, model } = fauxModels();
+    const seen: string[][] = [];
     await settle(faux, [
-      async (_context, options) => {
-        await new Promise((resolve) => options?.signal?.addEventListener("abort", resolve));
-        return fauxAssistantMessage("never seen");
+      fauxAssistantMessage(fauxToolCall("lookup", {})),
+      async (context) => {
+        seen.push(toolResults(context).map((result) => result.text));
+        return fauxAssistantMessage(fauxToolCall("lookup", {}));
       },
+      third,
     ]);
     const limits: unknown[] = [];
     const inputs = memoryInputs();
-    const host = track(
+    let host: HostHandle;
+    // A paid lookup's cost recorded against the running operation.
+    const lookup = tool("lookup", async () => {
+      await host.lane().recordUsage(
+        {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 2 },
+        },
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      return "found 3";
+    });
+    host = track(
       startHost({
         openSession: memorySessions(),
         inputs,
-        config: simpleConfig(models, model, [], {
+        config: simpleConfig(models, model, [lookup], {
           runLimits: { costUsd: 1, wallClockMs: 60_000 },
           onRunLimit: (fact) => limits.push(fact),
         }),
@@ -1399,23 +1438,33 @@ describe("session guardrails", () => {
     );
     inputs.submit("message", "search everything");
     host.notify();
-    await vi.waitFor(() => expect(faux.state.callCount).toBe(1));
-    // A paid lookup's cost recorded against the running operation.
-    await host.lane().recordUsage(
-      {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 2 },
-      },
-      undefined,
-      BACKGROUND_CONTEXT,
-    );
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    return { host, lookup, limits, seen };
+  };
+
+  it("spend over limit refuses the run's next tools and lets it answer", async () => {
+    const { host, lookup, limits, seen } = await overLimitRun(
+      fauxAssistantMessage("Paused at the limit; 2 still to find. Continue?"),
+    );
+    expect(lookup.calls).toHaveLength(1);
+    expect(seen[0]).toEqual(["found 3"]);
+    expect(ofType(host.events, "run_end")[0]?.status).not.toBe("aborted");
+    expect(JSON.stringify(lastReply(host.events))).toContain("2 still to find. Continue?");
+    expect(limits).toEqual([
+      expect.objectContaining({ limit: "cost", costUsd: 2, aborted: false }),
+    ]);
+  });
+
+  it("a run that keeps calling tools a turn after the limit is aborted", async () => {
+    const { host, lookup, limits } = await overLimitRun(
+      fauxAssistantMessage(fauxToolCall("lookup", {})),
+    );
+    expect(lookup.calls).toHaveLength(1);
     expect(ofType(host.events, "run_end")[0]?.status).toBe("aborted");
-    expect(limits).toEqual([expect.objectContaining({ limit: "cost", costUsd: 2 })]);
+    expect(limits).toEqual([
+      expect.objectContaining({ limit: "cost", aborted: false }),
+      expect.objectContaining({ limit: "cost", aborted: true }),
+    ]);
   });
 });
 
@@ -1425,14 +1474,9 @@ function sharedCatalog(): MutableModels {
   return catalog.models as MutableModels;
 }
 
-function accountRequest(
-  provider: string,
-  id: string,
-  backups: { provider: string; id: string }[] = [],
-): AccountModelRequest {
+function accountRequest(provider: string, id: string): AccountModelRequest {
   return {
     model: { provider, id, apiKey: "test-key" },
-    fallbackModels: backups.map((backup) => ({ ...backup, apiKey: "test-key" })),
     tools: [],
   } as unknown as AccountModelRequest;
 }
@@ -1458,69 +1502,42 @@ function lastReply(events: HarnessEvent[]) {
 }
 
 describe("account models", () => {
-  it("a backup answers only once the primary's retries are used up, and for that run only", async () => {
-    const primary = fauxProvider({ provider: "acct-primary", models: [{ id: "p1" }] });
-    const backup = fauxProvider({ provider: "acct-backup", models: [{ id: "b1" }] });
+  // P19: a model the price table leaves at zero is charged at the table's highest rates.
+  it("charges a model with no price at the price table's highest rates, never $0", () => {
+    const priced = fauxProvider({
+      provider: "acct-priced",
+      models: [{ id: "p1", cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } }],
+    });
+    const free = fauxProvider({ provider: "acct-unpriced", models: [{ id: "u1" }] });
     const shared = sharedCatalog();
-    shared.setProvider(primary.provider);
-    shared.setProvider(backup.provider);
-    const outage = () =>
-      fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" });
-    primary.setResponses([outage(), outage(), fauxAssistantMessage("the primary is back")]);
-    backup.setResponses([fauxAssistantMessage("answered by the backup")]);
-    const account = createAccountModels(
-      accountRequest("acct-primary", "p1", [{ provider: "acct-backup", id: "b1" }]),
-    );
-    expect(account).toBeDefined();
-    const inputs = memoryInputs();
-    const host = track(
-      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
-    );
-    inputs.submit("message", "hello");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    // Claude Code fallbackModel: the same model is retried first; the backup takes the last attempt.
-    expect(primary.state.callCount).toBe(2);
-    expect(backup.state.callCount).toBe(1);
-    expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
-    expect(JSON.stringify(lastReply(host.events))).toContain("answered by the backup");
-    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
-
-    // "The switch lasts for the current turn only": the next run tries the primary first again.
-    inputs.submit("message", "again");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
-    expect(primary.state.callCount).toBe(3);
-    expect(backup.state.callCount).toBe(1);
-    expect(JSON.stringify(lastReply(host.events))).toContain("the primary is back");
+    shared.setProvider(priced.provider);
+    shared.setProvider(free.provider);
+    const highest = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+    const account = createAccountModels(accountRequest("acct-unpriced", "u1"));
+    expect(account?.model.cost).toEqual(highest);
+    expect(account?.add({ provider: "acct-priced", id: "p1", apiKey: "k" })?.cost).toEqual(highest);
+    expect(
+      createAccountModels(accountRequest("acct-priced", "p1"))?.add({
+        provider: "acct-unpriced",
+        id: "u1",
+        apiKey: "k",
+      })?.cost,
+    ).toEqual(highest);
   });
 
-  it("a rate limit is retried on the same model and never moves to a backup", async () => {
-    const primary = fauxProvider({ provider: "acct-limited", models: [{ id: "p1" }] });
-    const backup = fauxProvider({ provider: "acct-unused", models: [{ id: "b1" }] });
-    const shared = sharedCatalog();
-    shared.setProvider(primary.provider);
-    shared.setProvider(backup.provider);
-    const limited = () =>
-      fauxAssistantMessage("", {
-        stopReason: "error",
-        errorMessage: '429 {"type":"error","error":{"type":"rate_limit_error"}}',
-      });
-    primary.setResponses([limited(), limited()]);
-    backup.setResponses([fauxAssistantMessage("never asked")]);
-    const account = createAccountModels(
-      accountRequest("acct-limited", "p1", [{ provider: "acct-unused", id: "b1" }]),
-    );
-    const inputs = memoryInputs();
-    const host = track(
-      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
-    );
-    inputs.submit("message", "hello");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    expect(primary.state.callCount).toBe(2);
-    expect(backup.state.callCount).toBe(0);
-    expect(ofType(host.events, "run_end")[0]?.status).toBe("failed");
+  it("refuses a model with no price when the price table has none to charge", () => {
+    const free = fauxProvider({ provider: "acct-no-table", models: [{ id: "n1" }] });
+    const saved = catalog.models;
+    const empty = createModels();
+    empty.setProvider(free.provider);
+    // The runtime keeps the catalog it read first, so the model still resolves there.
+    sharedCatalog().setProvider(free.provider);
+    catalog.models = empty;
+    try {
+      expect(createAccountModels(accountRequest("acct-no-table", "n1"))).toBeUndefined();
+    } finally {
+      catalog.models = saved;
+    }
   });
 
   it("a stream that goes silent after its headers is cut and retried", async () => {
@@ -1627,7 +1644,7 @@ describe("account models", () => {
     const request = {
       model: { provider: "acct-only", id: "p1", apiKey: "test-key" },
       tools: [],
-    } as unknown as Pick<AgentRunRequest, "model" | "fallbackModels" | "tools">;
+    } as unknown as Pick<AgentRunRequest, "model" | "tools">;
     const account = createAccountModels(request);
     const inputs = memoryInputs();
     const host = track(

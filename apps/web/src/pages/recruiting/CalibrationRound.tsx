@@ -67,12 +67,10 @@ export function CalibrationRoundView({
   }
 
   return (
-    <section aria-label={t`Calibration round`} className="space-y-3 text-sm">
+    <section aria-label={t`People to review`} className="space-y-3 text-sm">
       <h2 className="text-base font-medium">
         {/* The round is a sample to react to; the role's full list can be longer. */}
-        <Trans>
-          Round {round.round} · Review these {round.candidates.length} first
-        </Trans>
+        <Trans>Review these {round.candidates.length} people first</Trans>
       </h2>
       {approved ? (
         <p role="status" className="text-muted-foreground">
@@ -161,7 +159,7 @@ export function CalibrationRoundView({
             event.preventDefault();
             if (!canSend) return;
             const text = [
-              t`Round ${round.round} feedback:`,
+              t`Feedback on these people:`,
               ...lines,
               ...(direction ? [t`Overall: ${direction}`] : []),
             ].join("\n");
@@ -184,9 +182,7 @@ export function CalibrationRoundView({
                 variant="outline"
                 disabled={pending !== null}
                 onClick={() =>
-                  void run("approve", () =>
-                    onApprove(t`Round ${round.round} looks good. Start finding more people.`),
-                  )
+                  void run("approve", () => onApprove(t`These people look good. Find more.`))
                 }
               >
                 {pending === "approve" ? (

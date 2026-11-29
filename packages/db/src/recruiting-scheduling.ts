@@ -119,26 +119,27 @@ async function effect(tx: Tx, actor: Actor, threadId: string, id: string) {
   if (!row) throw new IsolationError();
   return row;
 }
-async function grant(
+/** The bot holds these tools on this exact, enabled source of its owner. */
+async function grantSource(
   tx: Tx,
   actor: Actor,
-  row: Awaited<ReturnType<typeof effect>>,
-  tools?: string[],
+  source: { resourceId: string; resourceRevision: number },
+  botId: string,
+  tools: readonly string[],
 ) {
-  const native = call(row.request);
   const server = await tx.mcpServer.findFirst({
     where: {
-      id: native.route.resourceId,
+      id: source.resourceId,
       spaceId: actor.spaceId,
       userId: actor.userId,
       enabled: true,
-      revision: native.route.resourceRevision,
+      revision: source.resourceRevision,
     },
   });
   const assignment = await tx.botMcpServer.findFirst({
     where: {
-      serverId: native.route.resourceId,
-      botId: row.run.botId,
+      serverId: source.resourceId,
+      botId,
       spaceId: actor.spaceId,
       userId: actor.userId,
     },
@@ -146,7 +147,7 @@ async function grant(
   const allowed = assignment?.allowedTools;
   // Local Instantly tools ride the official server's get_email + list_emails grant, as the
   // executor authorizes them.
-  const required = (tools ?? [native.route.toolName]).flatMap((tool) =>
+  const required = tools.flatMap((tool) =>
     tool.startsWith("native_instantly_") ? ["get_email", "list_emails"] : [tool],
   );
   if (
@@ -156,15 +157,21 @@ async function grant(
       (!Array.isArray(allowed) || !required.every((tool) => allowed.includes(tool))))
   )
     throw new IsolationError();
+}
+async function grant(tx: Tx, actor: Actor, row: Awaited<ReturnType<typeof effect>>) {
+  const native = call(row.request);
+  await grantSource(tx, actor, native.route, row.run.botId, [native.route.toolName]);
   return native;
 }
+/** The tools a plan's own Google Calendar must grant the bot that books it. */
+const CALENDAR_TOOLS = ["create_event", "get_event"] as const;
 /**
  * The free times a Google Calendar suggest_time read returned, as plan slots. Only a read for one
- * interview length counts, as Cal.com's range read does: its slots are that length.
+ * interview length counts: its slots are that length.
  */
-function googleSlots(row: Awaited<ReturnType<typeof effect>>) {
+function slots(row: Awaited<ReturnType<typeof effect>>) {
   const { route, args } = call(row.request);
-  if (typeof args.durationMinutes !== "number") return [];
+  if (route.toolName !== "suggest_time" || typeof args.durationMinutes !== "number") return [];
   const body = successful(row);
   const times = Array.isArray(body.timeSlots) ? body.timeSlots : [];
   return times.flatMap((value) => {
@@ -184,53 +191,6 @@ function googleSlots(row: Awaited<ReturnType<typeof effect>>) {
       ? [parsed.data]
       : [];
   });
-}
-/** The calendar tools a plan's own calendar must grant, read by the plan's provider. */
-const CALENDAR_TOOLS = {
-  cal_com: ["get_availability", "create_booking", "get_booking"],
-  google_calendar: ["suggest_time", "create_event", "get_event"],
-} as const;
-function slots(row: Awaited<ReturnType<typeof effect>>) {
-  const { route, args } = call(row.request);
-  if (route.toolName === "suggest_time") return googleSlots(row);
-  if (route.toolName !== "get_availability" || args.format !== "range") return [];
-  const body = successful(row);
-  if (body.status !== "success" || !obj(body.data)) return [];
-  // Slots read in a local zone carry an offset; plans keep UTC. A fixed-length event type is read
-  // without a duration, so the slot's own interval is its length.
-  const utc = (value: unknown) =>
-    typeof value === "string" &&
-    /(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
-    Number.isFinite(Date.parse(value))
-      ? value.endsWith("Z")
-        ? value
-        : new Date(value).toISOString()
-      : undefined;
-  return Object.values(obj(body.data)!)
-    .flatMap((value) => (Array.isArray(value) ? value : []))
-    .flatMap((value) => {
-      const slot = obj(value);
-      const start = utc(slot?.start);
-      const end = utc(slot?.end);
-      const parsed = RecruitingSchedulingSlotSchema.safeParse({
-        sourceId: route.resourceId,
-        sourceRevision: route.resourceRevision,
-        eventTypeId: args.eventTypeId,
-        availabilityEffectId: row.id,
-        start,
-        end,
-        lengthInMinutes:
-          args.duration ??
-          (start && end ? (Date.parse(end) - Date.parse(start)) / 60_000 : undefined),
-      });
-      return parsed.success &&
-        typeof args.start === "string" &&
-        typeof args.end === "string" &&
-        Date.parse(parsed.data.start) >= Date.parse(args.start) &&
-        Date.parse(parsed.data.end) <= Date.parse(args.end)
-        ? [parsed.data]
-        : [];
-    });
 }
 async function importedCandidate(
   tx: Tx,
@@ -269,6 +229,7 @@ async function verify(
   actor: Actor,
   input: RecruitingSchedulingPlanInput,
   workspace: Awaited<ReturnType<typeof scope>>,
+  runId: string,
   retained?: Pick<RecruitingSchedulingPlan, "mailRead" | "mailSourceId" | "mailSourceRevision">,
 ) {
   await lockScope(tx, actor, input);
@@ -280,20 +241,34 @@ async function verify(
         input.originalEmail.threadId !== input.threadId))
   )
     throw new IsolationError();
-  const availability = await effect(tx, actor, input.threadId, input.calendar.availabilityEffectId);
-  if (availability.run.initialRecruitingRoleRevisionId !== workspace.role.currentRevisionId)
+  // The recruiter's confirmation on the booking card is the check on the time; the calendar is
+  // the one the run's bot may book on.
+  const run = await tx.run.findFirst({
+    where: {
+      id: runId,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      threadId: input.threadId,
+    },
+  });
+  if (!run || run.initialRecruitingRoleRevisionId !== workspace.role.currentRevisionId)
     throw new IsolationError();
-  await grant(tx, actor, availability, [...CALENDAR_TOOLS[input.calendar.provider ?? "cal_com"]]);
-  if (
-    !slots(availability).some((slot) => stableJsonValue(slot) === stableJsonValue(input.calendar))
-  )
-    throw new IsolationError();
+  await grantSource(
+    tx,
+    actor,
+    {
+      resourceId: input.calendar.sourceId,
+      resourceRevision: input.calendar.sourceRevision,
+    },
+    run.botId,
+    CALENDAR_TOOLS,
+  );
   // A person the recruiter named only by address never wrote: the booking card shows their
   // address, and the recruiter's confirmation there is the check.
   const original = input.originalEmail;
   if (!original)
     return {
-      availability,
+      run,
       originalEmail: null,
       mailSourceRevision: null,
       mailSourceId: null,
@@ -515,7 +490,7 @@ async function verify(
     sourceName: displaySource.name,
   };
   return {
-    availability,
+    run,
     originalEmail,
     mailSourceRevision: native.route.resourceRevision,
     mailSourceId: native.route.resourceId,
@@ -551,14 +526,17 @@ async function cancelled(
   after: Date,
   uid: string,
 ) {
-  const google = plan.calendar.provider === "google_calendar";
   const rows = await tx.externalEffect.findMany({
     where: {
       spaceId: actor.spaceId,
       status: "completed",
       createdAt: { gte: after },
-      kind: { endsWith: google ? "delete_event" : "cancel_booking" },
-      run: { spaceId: actor.spaceId, userId: actor.userId, threadId: plan.threadId },
+      kind: { endsWith: "delete_event" },
+      run: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        threadId: plan.threadId,
+      },
     },
     include: { run: true },
     take: LIMIT,
@@ -567,9 +545,9 @@ async function cancelled(
     try {
       const native = call(row.request);
       if (
-        native.route.toolName === (google ? "delete_event" : "cancel_booking") &&
+        native.route.toolName === "delete_event" &&
         native.route.resourceId === plan.calendar.sourceId &&
-        (google ? native.args.eventId : native.args.bookingUid) === uid
+        native.args.eventId === uid
       ) {
         successful(row);
         return true;
@@ -591,27 +569,23 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
       obj(links)?.[key] !== createHash("sha256").update(stableJsonValue(row.request)).digest("hex")
     )
       throw new IsolationError("The bound operation request changed");
-    if (row.status === "uncertain" || obj(row.result)?.uncertain) return "uncertain" as const;
+    const uncertain = row.status === "uncertain" || Boolean(obj(row.result)?.uncertain);
+    if (uncertain && id === plan.bookingEffectId) {
+      // An unknown booking outcome is settled by the calendar itself: a later read of the plan's
+      // calendar that shows its event means it was booked.
+      const event = await calendarShows(tx, actor, plan, row.updatedAt);
+      if (!event) return "uncertain" as const;
+      booked = event;
+      return "completed" as const;
+    }
+    if (uncertain) return "uncertain" as const;
     if (row.status === "failed") return "failed" as const;
     if (row.status !== "completed") return "pending" as const;
     try {
       const body = successful(row);
-      if (id === plan.bookingEffectId && plan.calendar.provider === "google_calendar") {
+      if (id === plan.bookingEffectId) {
         if (!googleEventMatches(plan, body)) return "uncertain" as const;
         booked = { uid: String(body.id), at: row.updatedAt };
-        return "completed" as const;
-      }
-      if (id === plan.bookingEffectId) {
-        const booking = obj(body.data);
-        if (
-          body.status !== "success" ||
-          typeof booking?.uid !== "string" ||
-          booking.status !== "accepted" ||
-          Date.parse(String(booking.start)) !== Date.parse(plan.calendar.start) ||
-          Date.parse(String(booking.end)) !== Date.parse(plan.calendar.end)
-        )
-          return "uncertain" as const;
-        booked = { uid: booking.uid, at: row.updatedAt };
         return "completed" as const;
       }
       const args = call(row.request).args;
@@ -724,17 +698,58 @@ function googleEventMatches(plan: RecruitingSchedulingPlan, event: Record<string
     guests.includes(plan.interviewer.email.toLowerCase())
   );
 }
-/** The booking a plan's booking call made: its provider id. */
-function bookedEvent(plan: RecruitingSchedulingPlan, body: Record<string, unknown>) {
-  if (plan.calendar.provider === "google_calendar")
-    return googleEventMatches(plan, body) ? { uid: String(body.id) } : undefined;
-  const booked = obj(body.data);
-  return booked && typeof booked.uid === "string" ? { uid: booked.uid } : undefined;
+/**
+ * The plan's event as a read of its own calendar after `after` shows it (get_event, or a
+ * list_events page), newest read first; undefined when no such read shows it.
+ */
+async function calendarShows(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, after: Date) {
+  const reads = await tx.externalEffect.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      status: "completed",
+      createdAt: { gte: after },
+      OR: [{ kind: { endsWith: "get_event" } }, { kind: { endsWith: "list_events" } }],
+      run: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        threadId: plan.threadId,
+      },
+    },
+    include: { run: true },
+    orderBy: { createdAt: "desc" },
+    take: LIMIT,
+  });
+  for (const read of reads) {
+    try {
+      const native = call(read.request);
+      if (
+        !["get_event", "list_events"].includes(native.route.toolName) ||
+        native.route.resourceId !== plan.calendar.sourceId ||
+        native.route.resourceRevision !== plan.calendar.sourceRevision
+      )
+        continue;
+      await grant(tx, actor, read);
+      const body = successful(read);
+      const events = native.route.toolName === "get_event" ? [body] : body.events;
+      const event = (Array.isArray(events) ? events : [])
+        .map(obj)
+        .find((value) => value && googleEventMatches(plan, value));
+      if (event) return { uid: String(event.id), at: read.updatedAt };
+    } catch (error) {
+      if (!(error instanceof IsolationError)) throw error;
+    }
+  }
+  return undefined;
 }
+/**
+ * Saves a reviewed plan. The agent's plan belongs to the run that prepared it; the workbench's to
+ * the run whose free-time read offered its time.
+ */
 export async function createRecruitingSchedulingPlan(
   prisma: PrismaClient,
   actor: Actor,
   raw: RecruitingSchedulingPlanInput,
+  runId?: string,
 ) {
   const input = RecruitingSchedulingPlanInputSchema.parse(raw);
   // Gate 11-28, schedule-interview: the hiring manager was unknown and the card invited the
@@ -748,7 +763,10 @@ export async function createRecruitingSchedulingPlan(
     );
   const workspace = await scope(prisma, actor, input.threadId);
   return prisma.$transaction(async (tx) => {
-    const read = await verify(tx, actor, input, workspace);
+    const offered = input.calendar.availabilityEffectId;
+    const owner = runId ?? (offered && (await effect(tx, actor, input.threadId, offered)).runId);
+    if (!owner) throw new IsolationError();
+    const read = await verify(tx, actor, input, workspace, owner);
     const canonical = { ...input, originalEmail: read.originalEmail };
     const key = `recruiting-scheduling:${actor.spaceId}:${actor.userId}:${createHash("sha256").update(stableJsonValue(canonical)).digest("hex")}`;
     const prior = await tx.externalEffect.findUnique({ where: { idempotencyKey: key } });
@@ -757,7 +775,7 @@ export async function createRecruitingSchedulingPlan(
       await tx.externalEffect.create({
         data: {
           spaceId: actor.spaceId,
-          runId: read.availability.runId,
+          runId: read.run.id,
           kind: KIND,
           idempotencyKey: key,
           status: "draft",
@@ -775,72 +793,72 @@ export async function createRecruitingSchedulingPlan(
   });
 }
 /**
- * The agent's way to draft a plan: it names the candidate email it read and the time it picked,
- * and the saved mail and availability reads of this conversation supply the exact references.
- * The plan is then verified exactly like one drafted from the workbench.
+ * The agent's way to draft a plan: it names the candidate email it read and the time agreed, and
+ * the saved mail read of this conversation supplies the exact references. The plan books on the
+ * connected calendar given and is then verified exactly like one drafted from the workbench.
  */
 export async function prepareRecruitingSchedulingPlan(
   prisma: PrismaClient,
   actor: Actor,
-  input: RecruitingSchedulingPrepareInput & { threadId: string },
+  input: RecruitingSchedulingPrepareInput & {
+    threadId: string;
+    runId: string;
+    calendar: { sourceId: string; sourceRevision: number };
+  },
 ) {
   const workspace = await scope(prisma, actor, input.threadId);
-  const rows = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      status: "completed",
-      run: {
+  let mail: Awaited<ReturnType<typeof effect>> | undefined;
+  if (input.emailId) {
+    const rows = await prisma.externalEffect.findMany({
+      where: {
         spaceId: actor.spaceId,
-        userId: actor.userId,
-        threadId: input.threadId,
-        initialRecruitingRoleRevisionId: workspace.role.currentRevisionId,
+        status: "completed",
+        run: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          threadId: input.threadId,
+          initialRecruitingRoleRevisionId: workspace.role.currentRevisionId,
+        },
       },
-    },
-    include: { run: true },
-    orderBy: { createdAt: "desc" },
-    take: LIMIT,
-  });
-  const start = Date.parse(input.start);
-  let mail: (typeof rows)[number] | undefined;
-  let slot: ReturnType<typeof slots>[number] | undefined;
-  for (const row of rows) {
-    try {
-      const native = call(row.request);
-      if (
-        !mail &&
-        input.emailId &&
-        // A read the recruiter's message started, or one a candidate's reply woke (the
-        // recruiter's choice, 11-27): the booking card still confirms what goes out.
-        (row.run.sourceMessageId || row.run.trigger === "recruiting_checkin") &&
-        ["get_email", "native_instantly_get_email"].includes(native.route.toolName) &&
-        native.args.id === input.emailId
-      ) {
-        successful(row);
-        mail = row;
-      } else if (!slot && ["get_availability", "suggest_time"].includes(native.route.toolName))
-        slot = slots(row).find(
-          (value) =>
-            Date.parse(value.start) === start &&
-            value.lengthInMinutes === input.lengthInMinutes &&
-            (input.eventTypeId === undefined || value.eventTypeId === input.eventTypeId),
-        );
-    } catch (error) {
-      if (!(error instanceof IsolationError)) throw error;
+      include: { run: true },
+      orderBy: { createdAt: "desc" },
+      take: LIMIT,
+    });
+    for (const row of rows) {
+      try {
+        const native = call(row.request);
+        if (
+          // A read the recruiter's message started, or one a candidate's reply woke (the
+          // recruiter's choice, 11-27): the booking card still confirms what goes out.
+          (row.run.sourceMessageId || row.run.trigger === "recruiting_checkin") &&
+          ["get_email", "native_instantly_get_email"].includes(native.route.toolName) &&
+          native.args.id === input.emailId
+        ) {
+          successful(row);
+          mail = row;
+          break;
+        }
+      } catch (error) {
+        if (!(error instanceof IsolationError)) throw error;
+      }
     }
-    if ((mail || !input.emailId) && slot) break;
-  }
-  if (input.emailId && !mail)
+    if (!mail)
+      throw new IsolationError(
+        "No read of the candidate's email with this id is saved in this conversation",
+      );
+  } else if (!input.candidate.email)
     throw new IsolationError(
-      "Read the candidate's email (get_email with this id) in this conversation first",
+      "Neither the candidate's emailId nor their address (candidate.email) was given",
     );
-  if (!input.emailId && !input.candidate.email)
-    throw new IsolationError(
-      "Pass the candidate's emailId when they wrote, or their address (candidate.email) as the recruiter gave it",
-    );
-  if (!slot)
-    throw new IsolationError(
-      "No calendar read in this conversation offers that start and length; read the calendar's free times first (get_availability with format range and duration, or suggest_time with durationMinutes)",
-    );
+  const start = Date.parse(input.start);
+  const slot = {
+    provider: "google_calendar" as const,
+    sourceId: input.calendar.sourceId,
+    sourceRevision: input.calendar.sourceRevision,
+    start: new Date(start).toISOString(),
+    end: new Date(start + input.lengthInMinutes * 60_000).toISOString(),
+    lengthInMinutes: input.lengthInMinutes,
+  };
   const { email: given, ...candidate } = input.candidate;
   const shared = {
     threadId: input.threadId,
@@ -851,42 +869,54 @@ export async function prepareRecruitingSchedulingPlan(
     ...(input.guests?.length ? { requests: { guests: input.guests, notes: "" } } : {}),
   };
   if (!mail)
-    return createRecruitingSchedulingPlan(prisma, actor, {
-      ...shared,
-      originalEmail: null,
-      candidate: { ...candidate, email: given! },
-    });
+    return createRecruitingSchedulingPlan(
+      prisma,
+      actor,
+      {
+        ...shared,
+        originalEmail: null,
+        candidate: { ...candidate, email: given! },
+      },
+      input.runId,
+    );
   const native = call(mail.request);
   const email = successful(mail);
   const text = (value: unknown) => (typeof value === "string" && value ? value : null);
   const sender = text(email.from_address_email);
   if (!sender) throw new IsolationError("The email has no sender");
   if (given && given.toLowerCase() !== sender.toLowerCase())
-    throw new IsolationError("That email was sent by someone else; book its sender or leave emailId out");
-  return createRecruitingSchedulingPlan(prisma, actor, {
-    ...shared,
-    originalEmail: {
-      threadId: input.threadId,
-      roleId: workspace.role.id,
-      emailId: `${native.route.resourceId}:${input.emailId}`,
-      sourceId: native.route.resourceId,
-      providerMessageId: input.emailId!,
-      providerThreadId: text(email.thread_id),
-      campaignId: text(email.campaign_id),
-      eaccount: text(email.eaccount),
-      savedRead: {
-        messageId: mail.run.sourceMessageId,
-        linkedRunId: mail.runId,
-        effectId: mail.id,
+    throw new IsolationError(
+      `That email was sent by ${sender}, not ${given}; nothing was prepared`,
+    );
+  return createRecruitingSchedulingPlan(
+    prisma,
+    actor,
+    {
+      ...shared,
+      originalEmail: {
+        threadId: input.threadId,
+        roleId: workspace.role.id,
+        emailId: `${native.route.resourceId}:${input.emailId}`,
+        sourceId: native.route.resourceId,
+        providerMessageId: input.emailId!,
+        providerThreadId: text(email.thread_id),
+        campaignId: text(email.campaign_id),
+        eaccount: text(email.eaccount),
+        savedRead: {
+          messageId: mail.run.sourceMessageId,
+          linkedRunId: mail.runId,
+          effectId: mail.id,
+        },
+        sourceName: "",
+        sender,
+        subject: text(email.subject) ?? "",
+        date: null,
+        snippet: false,
       },
-      sourceName: "",
-      sender,
-      subject: text(email.subject) ?? "",
-      date: null,
-      snippet: false,
+      candidate: { ...candidate, email: sender },
     },
-    candidate: { ...candidate, email: sender },
-  });
+    input.runId,
+  );
 }
 export async function loadVerifiedRecruitingSchedulingPlan(
   prisma: PrismaClient,
@@ -910,6 +940,7 @@ function verifiedPlan(
       actor,
       RecruitingSchedulingPlanInputSchema.parse(obj(row.request)?.input),
       workspace,
+      row.runId,
       plan,
     );
     if (
@@ -932,7 +963,16 @@ export async function listRecruitingSchedulingPlans(
   // crowd them out; slots come from the latest reads only, since older availability is stale.
   const [planRows, otherRows] = await Promise.all([
     prisma.externalEffect.findMany({
-      where: { spaceId: actor.spaceId, kind: KIND, run },
+      // Plans saved for a calendar other than Google Calendar can no longer be booked.
+      where: {
+        spaceId: actor.spaceId,
+        kind: KIND,
+        run,
+        request: {
+          path: ["input", "calendar", "provider"],
+          equals: "google_calendar",
+        },
+      },
       include: { run: true },
       orderBy: { createdAt: "desc" },
       take: LIMIT + 1,
@@ -967,9 +1007,7 @@ export async function listRecruitingSchedulingPlans(
         // its grant checked, so the rest never open a transaction.
         const found = slots(row);
         if (!found.length) continue;
-        await prisma.$transaction((tx) =>
-          grant(tx, actor, row, [...CALENDAR_TOOLS[found[0]!.provider ?? "cal_com"]]),
-        );
+        await prisma.$transaction((tx) => grant(tx, actor, row));
         available.push(
           ...found.map((slot) => ({ ...slot, observedAt: row.updatedAt.toISOString() })),
         );
@@ -986,7 +1024,12 @@ export async function listRecruitingSchedulingPlans(
 export async function bindRecruitingSchedulingOperation(
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string; planId: string; operation: "book" | "confirm"; effectId: string },
+  input: {
+    threadId: string;
+    planId: string;
+    operation: "book" | "confirm";
+    effectId: string;
+  },
 ) {
   const workspace = await scope(prisma, actor, input.threadId);
   return prisma.$transaction(async (tx) => {
@@ -1006,6 +1049,7 @@ export async function bindRecruitingSchedulingOperation(
       actor,
       RecruitingSchedulingPlanInputSchema.parse(obj(row.request)?.input),
       workspace,
+      row.runId,
       plan,
     );
     if (
@@ -1034,7 +1078,6 @@ export async function bindRecruitingSchedulingOperation(
         value.candidate.email.toLowerCase(),
         value.calendar.sourceId,
         value.calendar.sourceRevision,
-        value.calendar.eventTypeId ?? null,
         Date.parse(value.calendar.start),
         Date.parse(value.calendar.end),
       ]);
@@ -1080,9 +1123,7 @@ export async function bindRecruitingSchedulingOperation(
         });
         if (replaced.count === 1) continue;
       }
-      throw new IsolationError(
-        "This original email and interval already have an operation; reconcile its existing outcome",
-      );
+      throw new IsolationError("This original email and interval already have an operation");
     }
     const inverse = await tx.externalEffect.findFirst({
       where: {
@@ -1108,29 +1149,13 @@ export async function bindRecruitingSchedulingOperation(
     if (!plan[key] && !["intended", "approved"].includes(operation.status))
       throw new IsolationError("Only a new reviewed operation may be linked");
     if (plan[key] && plan[key] !== operation.id)
-      throw new IsolationError(
-        "This plan already has an operation; reconcile its existing outcome",
-      );
-    const google = plan.calendar.provider === "google_calendar";
-    if (input.operation === "book" && google) {
+      throw new IsolationError("This plan already has an operation");
+    if (input.operation === "book") {
       if (
         native.route.toolName !== "create_event" ||
         native.route.resourceId !== plan.calendar.sourceId ||
         native.route.resourceRevision !== plan.calendar.sourceRevision ||
         stableJsonValue(native.args) !== stableJsonValue(googleEventArguments(plan))
-      )
-        throw new IsolationError();
-    } else if (input.operation === "book") {
-      const attendee = obj(native.args.attendee);
-      if (
-        native.route.toolName !== "create_booking" ||
-        native.route.resourceId !== plan.calendar.sourceId ||
-        native.route.resourceRevision !== plan.calendar.sourceRevision ||
-        native.args.eventTypeId !== plan.calendar.eventTypeId ||
-        native.args.start !== plan.calendar.start ||
-        native.args.lengthInMinutes !== plan.calendar.lengthInMinutes ||
-        attendee?.email !== plan.candidate.email ||
-        attendee?.timeZone !== plan.candidate.timeZone
       )
         throw new IsolationError();
     } else {
@@ -1142,9 +1167,17 @@ export async function bindRecruitingSchedulingOperation(
         createHash("sha256").update(stableJsonValue(booking.request)).digest("hex")
       )
         throw new IsolationError("The bound booking request changed");
-      const booked = bookedEvent(plan, successful(booking));
+      let booked: { uid: string } | undefined;
+      try {
+        const event = successful(booking);
+        if (googleEventMatches(plan, event)) booked = { uid: String(event.id) };
+      } catch (error) {
+        if (!(error instanceof IsolationError)) throw error;
+      }
+      // A booking whose outcome was unknown counts once its calendar shows the event.
+      booked ??= await calendarShows(tx, actor, plan, booking.updatedAt);
       if (!booked) throw new IsolationError();
-      const uidArg = google ? "eventId" : "bookingUid";
+      const uidArg = "eventId";
       // A read of A cannot authorize confirmation after A was changed elsewhere. The
       // provider UID belongs to this owner/source, not just the plan's current thread.
       const mutations = await tx.externalEffect.findMany({
@@ -1193,11 +1226,7 @@ export async function bindRecruitingSchedulingOperation(
           parsed.route.resourceId !== plan.calendar.sourceId ||
           parsed.route.resourceRevision !== plan.calendar.sourceRevision ||
           parsed.args[uidArg] !== booked.uid ||
-          !(
-            google
-              ? ["update_event", "delete_event"]
-              : ["cancel_booking", "reschedule_booking", "confirm_booking", "add_booking_attendee"]
-          ).includes(parsed.route.toolName)
+          !["update_event", "delete_event"].includes(parsed.route.toolName)
         )
           continue;
         const envelope = obj(mutation.result);
@@ -1206,9 +1235,7 @@ export async function bindRecruitingSchedulingOperation(
           (value) => value?.uncertain === true,
         );
         if (mutation.status === "executing" || mutation.status === "uncertain" || unresolved)
-          throw new IsolationError(
-            "Reconcile the existing booking change before confirming this plan",
-          );
+          throw new IsolationError("An earlier change to this booking has an unknown outcome");
         if (mutation.updatedAt > observedAfter) observedAfter = mutation.updatedAt;
         let result: Record<string, unknown> | undefined;
         try {
@@ -1217,29 +1244,10 @@ export async function bindRecruitingSchedulingOperation(
           if (!(error instanceof IsolationError)) throw error;
         }
         if (
-          google &&
           result &&
           (parsed.route.toolName === "delete_event" ||
             (typeof parsed.args.startTime === "string" &&
               Date.parse(parsed.args.startTime) !== Date.parse(plan.calendar.start)))
-        )
-          throw new IsolationError(
-            "This immutable plan's original booking was cancelled or superseded",
-          );
-        const changed = obj(result?.data);
-        if (
-          !google &&
-          result?.status === "success" &&
-          changed &&
-          ((parsed.route.toolName === "cancel_booking" &&
-            changed.uid === booked.uid &&
-            changed.status === "cancelled") ||
-            (parsed.route.toolName === "reschedule_booking" &&
-              typeof changed.uid === "string" &&
-              ((changed.uid !== booked.uid && changed.rescheduledFromUid === booked.uid) ||
-                (changed.uid === booked.uid &&
-                  typeof changed.start === "string" &&
-                  Date.parse(changed.start) !== Date.parse(plan.calendar.start)))))
         )
           throw new IsolationError(
             "This immutable plan's original booking was cancelled or superseded",
@@ -1271,28 +1279,14 @@ export async function bindRecruitingSchedulingOperation(
           throw error;
         }
         if (
-          parsed.route.toolName !== (google ? "get_event" : "get_booking") ||
+          parsed.route.toolName !== "get_event" ||
           parsed.route.resourceId !== plan.calendar.sourceId ||
           parsed.route.resourceRevision !== plan.calendar.sourceRevision ||
           parsed.args[uidArg] !== booked.uid
         )
           continue;
         await grant(tx, actor, read);
-        if (google) {
-          readback = googleEventMatches(plan, successful(read));
-          break;
-        }
-        const actual = obj(successful(read).data);
-        readback = Boolean(
-          actual?.uid === booked.uid &&
-            actual.status === "accepted" &&
-            Date.parse(String(actual.start)) === Date.parse(plan.calendar.start) &&
-            Date.parse(String(actual.end)) === Date.parse(plan.calendar.end) &&
-            Array.isArray(actual.attendees) &&
-            actual.attendees.some((value) => obj(value)?.email === plan.candidate.email) &&
-            Array.isArray(actual.hosts) &&
-            actual.hosts.some((value) => obj(value)?.email === plan.interviewer.email),
-        );
+        readback = googleEventMatches(plan, successful(read));
         break;
       }
       if (
