@@ -819,9 +819,16 @@ async function commitAnswerRunInput(
       boundDirectApprovalDetails(approvalEffect.request, "__rakazoCatalogTool") ??
       catalogApprovalDetails(approvalEffect.request, "__rakazoCatalogTool")
     )?.route;
+    const evidence =
+      approvalEffect.result &&
+      typeof approvalEffect.result === "object" &&
+      !Array.isArray(approvalEffect.result)
+        ? (approvalEffect.result.calendarApprovalEvidence ??
+          approvalEffect.result.schedulingApprovalEvidence)
+        : undefined;
     if (
       answerText !== "deny" &&
-      !pendingAsk.approvalEvidenceHash &&
+      !evidence &&
       approvedRoute?.connectorId === "mcp" &&
       ["reschedule_booking", "cancel_booking"].includes(approvedRoute.toolName)
     ) {
@@ -837,14 +844,17 @@ async function commitAnswerRunInput(
       if (url && `${url.origin}${url.pathname.replace(/\/$/, "")}` === "https://mcp.cal.com/mcp")
         return null;
     }
-    const evidence =
-      approvalEffect.result &&
-      typeof approvalEffect.result === "object" &&
-      !Array.isArray(approvalEffect.result)
-        ? (approvalEffect.result.calendarApprovalEvidence ??
-          approvalEffect.result.schedulingApprovalEvidence)
-        : undefined;
-    if (answerText !== "deny" && (pendingAsk.approvalEvidenceHash || evidence)) {
+    const requestHash = (request: unknown) =>
+      createHash("sha256").update(stableJsonValue(request)).digest("hex");
+    // A send card without calendar or scheduling evidence saves its request's own hash.
+    if (
+      answerText !== "deny" &&
+      !evidence &&
+      pendingAsk.approvalEvidenceHash &&
+      pendingAsk.approvalEvidenceHash !== requestHash(approvalEffect.request)
+    )
+      return null;
+    if (answerText !== "deny" && evidence) {
       if (
         !pendingAsk.approvalEvidenceHash ||
         !evidence ||
@@ -872,6 +882,8 @@ async function commitAnswerRunInput(
         return null;
       }
       approvalEffect.request = editedApprovalRequest as Prisma.JsonValue;
+      if (!evidence && pendingAsk.approvalEvidenceHash)
+        pendingAsk.approvalEvidenceHash = requestHash(editedApprovalRequest);
       // Sending is once per email: a second card for the same reply in this conversation
       // cannot send it again while the first is sending or after it was sent.
       if (

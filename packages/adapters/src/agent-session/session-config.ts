@@ -4,6 +4,7 @@ import type {
   AgentHarnessStreamOptions,
   AgentHarnessTool,
   AgentLane,
+  AgentMessage,
   AgentTool,
   CompactionSettings,
   ThinkingLevel,
@@ -27,6 +28,7 @@ import type { ModelRequestAttempt } from "./harness-models.js";
 import type { RakazoToolContext } from "./harness-tools.js";
 import { toHarnessTool } from "./harness-tools.js";
 import { createToolSearch } from "./tool-search.js";
+import type { SessionToolSet } from "./tools/factory.js";
 
 /**
  * Fixed sections keep recruiting constraints and decisions anchored across repeated
@@ -92,7 +94,10 @@ export interface SessionConfig {
   tools: AgentHarnessTool<RakazoToolContext>[];
   /** The tools offered from the start; the others are found with the tool search. */
   activeTools: string[];
-  toolContext?: RakazoToolContext;
+  /** Pi resolves it for each tool batch (`drive/tools.js` `resolveToolContext`). */
+  toolContext?: NonNullable<AgentHarnessOptions<RakazoToolContext>["toolContext"]>;
+  /** The runner's tools by stored name, for a card answered with a press (`dispatchApproved`). */
+  toolSet?: SessionToolSet;
   compaction: CompactionSettings;
   retry: RetryPolicy;
   streamOptions: AgentHarnessStreamOptions;
@@ -114,7 +119,11 @@ export interface SessionConfigPieces {
   model: Model<Api>;
   thinkingLevel?: ThinkingLevel;
   systemPrompt: SessionConfig["systemPrompt"];
+  /** The executor-bridged tools; empty when `toolSet` gives the runner's own. */
   tools: AgentTool[];
+  /** The runner's Pi tools (tools/factory.ts `buildToolSet`), each running its own definition. */
+  toolSet?: SessionToolSet;
+  toolContext?: SessionConfig["toolContext"];
   guardrails?: GuardrailDeps;
   maxImagesPerPrompt?: number;
   /** Connector tools offered once the tool search finds them, by their exposed names. */
@@ -126,6 +135,8 @@ export interface SessionConfigPieces {
   hideVendors?: boolean;
   /** Waits until an operation's tools can execute (its run setup has finished). */
   beforeExecute?: (operationId: string) => Promise<void>;
+  /** Pi `before_run`: the facts a run starts with, placed after its prompt (run-facts.ts). */
+  runFacts?(prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage | undefined>;
 }
 
 function installContextHooks(
@@ -134,6 +145,13 @@ function installContextHooks(
   retry: RetryPolicy,
 ): () => void {
   const disposers = [
+    harness.hooks.on("before_run", async (event, context) => {
+      const facts = await pieces.runFacts?.(
+        event.prompt,
+        context.abortSignal ?? new AbortController().signal,
+      );
+      return facts ? { messages: [facts] } : undefined;
+    }),
     harness.hooks.on("before_request", (event) => {
       if (event.step === "assistant")
         pieces.beforeRequest?.({
@@ -182,13 +200,19 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
   const search = deferred.size ? createToolSearch(pieces.deferred ?? []) : undefined;
   const tools = [...pieces.tools, ...(search ? [search.tool] : [])];
   const retry = pieces.retry ?? SESSION_RETRY;
+  const bridged = tools.map((tool) => toHarnessTool(tool, undefined, pieces.beforeExecute));
   return {
     models: pieces.models,
     model: pieces.model,
     ...(pieces.thinkingLevel === undefined ? {} : { thinkingLevel: pieces.thinkingLevel }),
     systemPrompt: pieces.systemPrompt,
-    tools: tools.map((tool) => toHarnessTool(tool, undefined, pieces.beforeExecute)),
-    activeTools: tools.map((tool) => tool.name).filter((name) => !deferred.has(name)),
+    tools: [...(pieces.toolSet?.tools ?? []), ...bridged],
+    activeTools: [
+      ...(pieces.toolSet?.activeTools ?? []),
+      ...tools.map((tool) => tool.name).filter((name) => !deferred.has(name)),
+    ],
+    ...(pieces.toolSet ? { toolSet: pieces.toolSet } : {}),
+    ...(pieces.toolContext ? { toolContext: pieces.toolContext } : {}),
     ...(pieces.hideVendors === undefined ? {} : { hideVendors: pieces.hideVendors }),
     ...(pieces.guardrails?.checkTool ? { checkTool: pieces.guardrails.checkTool } : {}),
     compaction: SESSION_COMPACTION,

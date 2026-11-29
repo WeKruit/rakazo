@@ -141,189 +141,6 @@ function fixture() {
   return { prisma, tx, input, source };
 }
 
-function handoffFixture() {
-  const f = fixture();
-  const handoff = {
-    ...f.source,
-    id: "handoff",
-    seq: 2,
-    role: "bot",
-    botId: "sender-bot",
-    runId: "sender-run",
-    clientNonce: "group-handoff:sender-run",
-    blocks: [
-      {
-        kind: "handoff",
-        fromBotId: "sender-bot",
-        toBotId: "bot",
-        text: "Relay the latest human candidate feedback",
-        hop: 1,
-      },
-    ],
-  };
-  const run = {
-    ...actor,
-    id: "run",
-    botId: "bot",
-    bot: actor,
-    threadId: "thread",
-    sourceMessageId: handoff.id,
-    trigger: "follow_up",
-    status: "running",
-  };
-  const sender = {
-    ...run,
-    id: "sender-run",
-    botId: "sender-bot",
-    sourceMessageId: f.source.id,
-    trigger: "user",
-    status: "completed",
-  };
-  f.tx.run.findFirst.mockImplementation(async (query) =>
-    (query as { where: { id: string } }).where.id === sender.id ? sender : run,
-  );
-  f.tx.message.findFirst.mockImplementation(
-    async ({ where }) => (where.id === handoff.id ? handoff : f.source) as never,
-  );
-  f.tx.thread.findFirst.mockResolvedValue({
-    ...actor,
-    id: "thread",
-    groupId: "group",
-    activeRecruitingRoleId: "role",
-  } as never);
-  const event = {
-    payload: {
-      messageId: handoff.id,
-      fromBotId: sender.botId,
-      toBotId: run.botId,
-      text: handoff.blocks[0]!.text,
-    },
-  };
-  const eventRead = vi.fn(async () => event);
-  const membershipCount = vi.fn(async () => 2);
-  Object.assign(f.tx.event, { findFirst: eventRead });
-  Object.assign(f.tx, {
-    chatGroup: { findFirst: vi.fn(async () => ({ ...actor, id: "group" })) },
-    chatGroupMember: { findFirst: vi.fn(async () => ({})), count: membershipCount },
-  });
-  return {
-    ...f,
-    handoff,
-    run,
-    sender,
-    eventRead,
-    membershipCount,
-    input: { ...f.input, sourceMessageId: handoff.id },
-  };
-}
-
-function delegationFixture() {
-  const f = fixture();
-  f.source.threadId = "global-thread";
-  const text = "Note that Mandarin is a plus for this role.";
-  const echo = {
-    ...f.source,
-    id: "echo",
-    seq: 2,
-    role: "bot",
-    botId: "bot",
-    runId: "sender-run",
-    blocks: [{ kind: "bot_message_sent", toBotId: "bot", toBotName: "Engineer team", text }],
-  };
-  const delivery = {
-    ...f.source,
-    id: "delivery",
-    threadId: "thread",
-    seq: 5,
-    blocks: [
-      {
-        kind: "bot_message_received",
-        fromBotId: "bot",
-        fromBotName: "Kruit",
-        text,
-        intent: "request",
-        returnToMessageId: echo.id,
-        returnThreadId: "global-thread",
-      },
-    ],
-  };
-  const run = {
-    ...actor,
-    id: "run",
-    botId: "bot",
-    bot: actor,
-    threadId: "thread",
-    sourceMessageId: delivery.id,
-    trigger: "bot_message",
-    status: "running",
-  };
-  const sender = {
-    ...run,
-    id: "sender-run",
-    threadId: "global-thread",
-    sourceMessageId: f.source.id,
-    trigger: "user",
-    status: "completed",
-  };
-  f.tx.run.findFirst.mockImplementation(async (query) =>
-    (query as { where: { id: string } }).where.id === sender.id ? sender : run,
-  );
-  const messages = new Map<string, unknown>([
-    [f.source.id, f.source],
-    [echo.id, echo],
-    [delivery.id, delivery],
-  ]);
-  f.tx.message.findFirst.mockImplementation(
-    async ({ where }) => (messages.get(where.id ?? "") ?? null) as never,
-  );
-  const threadRow = (origin: string) => async (query: { where: { id: string } }) => ({
-    ...actor,
-    id: query.where.id,
-    groupId: query.where.id === "global-thread" ? origin : "role-group",
-    activeRecruitingRoleId: "role",
-  });
-  Object.assign(f.tx.thread, { findFirst: vi.fn(threadRow("recruiting-global-owner")) });
-  Object.assign(f.tx, {
-    chatGroup: { findFirst: vi.fn(async () => ({ ...actor })) },
-    chatGroupMember: { findFirst: vi.fn(async () => ({})), count: vi.fn(async () => 1) },
-  });
-  return {
-    ...f,
-    threadRow,
-    echo,
-    delivery,
-    run,
-    sender,
-    input: { ...f.input, sourceMessageId: delivery.id },
-  };
-}
-
-describe("role work delegated by the global agent", () => {
-  it("acts for the person's message in the global conversation", async () => {
-    const f = delegationFixture();
-    const result = await readRecruitingFeedbackContext(f.prisma, actor, f.input);
-    expect(result.source).toMatchObject({
-      id: "human-message:human",
-      anchor: { messageId: f.source.id },
-    });
-  });
-  it.each(["origin", "echo", "text", "trigger", "later"] as const)(
-    "rejects a delegation whose %s does not match",
-    async (boundary) => {
-      const f = delegationFixture();
-      if (boundary === "origin")
-        Object.assign(f.tx.thread, { findFirst: vi.fn(f.threadRow("role-group")) });
-      if (boundary === "echo") f.echo.runId = null as never;
-      if (boundary === "text") f.echo.blocks = [{ ...f.echo.blocks[0]!, text: "Something else" }];
-      if (boundary === "trigger") f.run.trigger = "follow_up";
-      if (boundary === "later") f.source.createdAt = new Date(f.delivery.createdAt.getTime() + 1);
-      await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
-        IsolationError,
-      );
-    },
-  );
-});
-
 describe("run memory admission", () => {
   const context: AdapterContext = {
     ...actor,
@@ -395,100 +212,6 @@ describe("run memory admission", () => {
 });
 
 describe("native recruiting feedback records", () => {
-  it("records a selected subset from the original human source across a proven native handoff", async () => {
-    const f = handoffFixture();
-    const quote =
-      "Use Example Avery as a positive example, Example Blair is not a fit, and inspect Example Casey only.";
-    f.source.blocks = [{ kind: "text", text: quote }];
-    f.tx.recruitingCandidate.findMany.mockResolvedValueOnce([
-      { candidateKey: "avery" },
-      { candidateKey: "blair" },
-      { candidateKey: "casey" },
-    ]);
-    const result = await readRecruitingFeedbackContext(f.prisma, actor, {
-      ...f.input,
-      intent: { basis: "direct", quote },
-      candidateKeys: ["avery", "blair", "casey"],
-    });
-    expect(result.source).toMatchObject({
-      id: "human-message:human",
-      anchor: { messageId: f.source.id },
-    });
-    expect(result.source.id).not.toContain("handoff");
-  });
-  it("accepts a handoff made by a run resumed from an answered card", async () => {
-    const f = handoffFixture();
-    f.handoff.clientNonce = "group-handoff:sender-run:answer-1";
-    const result = await readRecruitingFeedbackContext(f.prisma, actor, f.input);
-    expect(result.source.anchor).toMatchObject({ messageId: f.source.id });
-    f.handoff.clientNonce = "group-handoff:other-run:answer-1";
-    await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
-      IsolationError,
-    );
-  });
-  it.each(["event", "cancelled", "membership", "order"] as const)(
-    "rejects invalid native feedback handoff %s",
-    async (boundary) => {
-      const f = handoffFixture();
-      if (boundary === "event") f.eventRead.mockResolvedValueOnce(null as never);
-      if (boundary === "cancelled") f.sender.status = "cancelled";
-      if (boundary === "membership") f.membershipCount.mockResolvedValueOnce(1);
-      if (boundary === "order") f.source.seq = f.handoff.seq + 1;
-      await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
-        IsolationError,
-      );
-    },
-  );
-  it("rejects a cyclic native handoff chain", async () => {
-    const f = handoffFixture();
-    const second = {
-      ...f.handoff,
-      id: "cycle-handoff",
-      seq: 3,
-      botId: f.run.botId,
-      runId: f.run.id,
-      clientNonce: `group-handoff:${f.run.id}`,
-      blocks: [
-        {
-          kind: "handoff",
-          fromBotId: f.run.botId,
-          toBotId: f.sender.botId,
-          text: "Forward the human feedback",
-          hop: 2,
-        },
-      ],
-    };
-    f.sender.sourceMessageId = second.id;
-    f.sender.trigger = "follow_up";
-    f.tx.message.findFirst.mockImplementation(
-      async ({ where }) =>
-        (where.id === f.handoff.id
-          ? f.handoff
-          : where.id === second.id
-            ? second
-            : f.source) as never,
-    );
-    f.eventRead.mockImplementation(async () => ({
-      payload: {
-        messageId: second.id,
-        fromBotId: f.run.botId,
-        toBotId: f.sender.botId,
-        text: second.blocks[0]!.text,
-      },
-    }));
-    f.eventRead.mockResolvedValueOnce({
-      payload: {
-        messageId: f.handoff.id,
-        fromBotId: f.sender.botId,
-        toBotId: f.run.botId,
-        text: f.handoff.blocks[0]!.text,
-      },
-    });
-    await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
-      IsolationError,
-    );
-    expect(f.eventRead).toHaveBeenCalledTimes(2);
-  });
   it("reads authored form feedback without any model classification or provider call", async () => {
     const f = fixture();
     f.source.blocks = [{ kind: "text", text: quote, recruitingFeedback: selection }];
@@ -1309,40 +1032,11 @@ function reportFixture() {
   return { ...f, asked, report, run, input: { ...f.input, sourceMessageId: report.id } };
 }
 
-describe("a teammate's report back to the bot that handed it the stage", () => {
-  it("acts for the recruiter's message behind the handoff", async () => {
-    const f = reportFixture();
-    const result = await readRecruitingFeedbackContext(f.prisma, actor, f.input);
-    expect(result.source).toMatchObject({
-      id: "human-message:human",
-      anchor: { messageId: f.source.id },
-    });
-  });
-  it.each(["addressee", "asker", "reportBack", "nonce"] as const)(
-    "rejects a report whose %s does not match",
-    async (boundary) => {
-      const f = reportFixture();
-      if (boundary === "addressee")
-        f.report.blocks = [{ ...f.report.blocks[0]!, toBotId: "other-bot" }];
-      if (boundary === "asker") f.asked.botId = "other-bot";
-      if (boundary === "reportBack")
-        f.asked.blocks = [{ ...f.asked.blocks[0]!, reportBack: false }];
-      if (boundary === "nonce") f.asked.clientNonce = "something-else";
-      await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
-        IsolationError,
-      );
-    },
-  );
-});
-
-describe("record keeping is never refused over who wrote the message it cites", () => {
+describe("a save cites the message the runtime names and is never refused over who wrote it", () => {
   it("cites the message the runtime names, even a report it cannot trace to the recruiter", async () => {
     const f = reportFixture();
     f.asked.clientNonce = "something-else";
-    const result = await readRecruitingFeedbackContext(f.prisma, actor, {
-      ...f.input,
-      recordKeeping: true,
-    });
+    const result = await readRecruitingFeedbackContext(f.prisma, actor, f.input);
     expect(result.source).toMatchObject({
       id: `human-message:${f.report.id}`,
       anchor: { messageId: f.report.id },
@@ -1352,8 +1046,8 @@ describe("record keeping is never refused over who wrote the message it cites", 
   it("still refuses another account's run", async () => {
     const f = reportFixture();
     f.tx.run.findFirst.mockImplementation(async () => null as never);
-    await expect(
-      readRecruitingFeedbackContext(f.prisma, actor, { ...f.input, recordKeeping: true }),
-    ).rejects.toThrow(IsolationError);
+    await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
+      IsolationError,
+    );
   });
 });

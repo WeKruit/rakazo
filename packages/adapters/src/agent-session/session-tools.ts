@@ -54,6 +54,11 @@ import {
 import { normalizeRecruitingRoleArgs } from "../recruiting-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../runtime-context.js";
 import { filterBuiltinToolsForRun } from "../schedule-tools.js";
+import {
+  CONFIRMED_BY,
+  confirmedByParameter,
+  offersCardConfirmation,
+} from "../send-confirmation.js";
 import { textContentArg } from "../tool-text.js";
 
 // The tools an agent has in a conversation: which ones it is offered, and how each call reaches
@@ -476,7 +481,35 @@ export function toAgentTools(
   return ordered.map((tool, index) => toAgentTool(tool, host, names[index]!, options));
 }
 
+/** A tool that can show a send card also takes the card it repeats (send-confirmation.ts). */
 function toAgentTool(
+  tool: ConnectorTool,
+  host: ToolHost,
+  exposedName: string,
+  options: ToolAbortSource,
+): AgentTool {
+  const agentTool = toPlainAgentTool(tool, host, exposedName, options);
+  if (!offersCardConfirmation(tool)) return agentTool;
+  const parameters = agentTool.parameters as { properties?: Record<string, unknown> };
+  const prepare = agentTool.prepareArguments!;
+  return {
+    ...agentTool,
+    parameters: {
+      ...parameters,
+      properties: { ...parameters.properties, [CONFIRMED_BY]: confirmedByParameter },
+    } as AgentTool["parameters"],
+    prepareArguments: (args: unknown) => {
+      const prepared = prepare(args) as Record<string, unknown>;
+      const confirmedBy =
+        args && typeof args === "object"
+          ? (args as Record<string, unknown>)[CONFIRMED_BY]
+          : undefined;
+      return confirmedBy === undefined ? prepared : { ...prepared, [CONFIRMED_BY]: confirmedBy };
+    },
+  };
+}
+
+function toPlainAgentTool(
   tool: ConnectorTool,
   host: ToolHost,
   exposedName: string,

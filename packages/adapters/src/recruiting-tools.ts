@@ -6,6 +6,7 @@ import {
   RecruitingCrmRoleMailReadSchema,
   RecruitingRoleToolInputSchema,
 } from "@rakazo/contracts";
+import type { AutomaticReplyKind } from "@rakazo/core";
 import { parseCsv } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type {
@@ -1029,22 +1030,23 @@ export type RecruitingRoleReply = {
   from: string | null;
   subject: string | null;
   body: string | null;
+  /** What the mail's structured signals say a program wrote, when its read carries them. */
+  automatic?: AutomaticReplyKind | null;
 };
 
 /**
  * Received emails on a role from `since` on, newest first, read from the role's stored
- * correspondence (the Inbox source) without a model. At most `maxPages` pages; `complete`
- * says whether the whole window was read. Names are read only when there is a reply to name.
+ * correspondence (the Inbox source) without a model, page by page to the end of the window;
+ * `complete` says whether the whole window was read. Names are read only when there is a reply
+ * to name.
  */
 export async function readRecruitingRoleRepliesSince(
   connector: Pick<ConnectorProvider, "execute">,
   target: CrmReadTarget,
   context: AdapterContext,
   since: string,
-  maxPages = 4,
 ): Promise<{ replies: RecruitingRoleReply[]; complete: boolean }> {
   const read = await readCrmRoleCorrespondence(connector, target, context, null, {
-    maxPages,
     stopBefore: since,
   });
   const received = read.messages.filter(

@@ -96,7 +96,7 @@ export async function sendWithImmediateFeedback(page, text, { queueMode = "steer
 }
 
 export async function checkRenderedCardDeadlines(rpc, page, groupId) {
-  await page.getByTestId("ask-deadline").first().waitFor({ state: "visible", timeout: 10_000 });
+  await page.getByRole("group").first().waitFor({ state: "visible", timeout: 10_000 });
   const snapshot = await rpc("threads/get", { groupId });
   const deadlines = await page
     .getByTestId("ask-deadline")
@@ -104,7 +104,7 @@ export async function checkRenderedCardDeadlines(rpc, page, groupId) {
   assertCardDeadlines(snapshot, deadlines);
 }
 
-/** A reload exercises persisted deadlines, rather than a timer computed from page-open time. */
+/** A waiting card stays answerable with no deadline, and a reload does not add one. */
 export async function checkCardsAfterReconnect(rpc, page, groupId) {
   await checkRenderedCardDeadlines(rpc, page, groupId);
   await page.reload({ waitUntil: "domcontentloaded" });

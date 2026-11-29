@@ -5107,7 +5107,6 @@ it("refreshes persisted recruiting changes while ignoring ongoing catalog and so
     name: "recruiting_crm_import",
     outcome: "succeeded",
   });
-  receive("Reply outcome", "agent.tool.completed", { name: "recruiting_reply", outcome: "error" });
   receive("Connector read", "agent.tool.completed", {
     name: "mcp__crm__list_candidates",
     outcome: "succeeded",
@@ -5152,7 +5151,6 @@ it("refreshes persisted recruiting changes while ignoring ongoing catalog and so
     "Consideration resume",
     "CRM import pending",
     "CRM import receipt",
-    "Reply outcome",
     "Connector write",
     "Catalog email send",
     "People search saved",

@@ -101,6 +101,13 @@ export interface SessionHostDeps {
   resumeRun?(runId: string): Promise<void>;
   /** Runs an allowed approval's tool for the answer's run, before the run starts. */
   runApproved?: RunApprovedCall;
+  /** Records which run may confirm a send card answered by words (send-confirmation.ts). */
+  offerConfirmation?: OfferConfirmation;
+  /**
+   * Stop named a run whose approved tool is still running before the run starts: its tools hear
+   * the stop now, as a live operation's do through Pi's abort.
+   */
+  abortRun?(runId: string): void;
   timing?: Partial<typeof SESSION_HOST_TIMING>;
 }
 
@@ -139,6 +146,13 @@ const HARNESS_EVENT_TYPES: readonly HarnessEventType[] = [
   "lane_created",
   "usage",
 ];
+
+/**
+ * What the model reads after a stop, as Claude Code writes an interrupt into the transcript: the
+ * stopped answer is dropped from its context (pi-ai transform-messages), so without it the next
+ * turn has no sign that the person stopped it. A fact only; what to do next is the instructions'.
+ */
+export const STOPPED_FACT = "[The person stopped your previous run here.]";
 
 /** Recent branch entries searched for inputs already handed to Pi before a crash. */
 const DELIVERED_SCAN_ENTRIES = 50;
@@ -249,6 +263,43 @@ function approvalPlaceholder(message: ToolResult): boolean {
   return details?.approval === "paused";
 }
 
+/** The send card a paused approval call showed. */
+function placeholderCard(message: ToolResult): string | undefined {
+  const details = message.details as { effectId?: unknown } | undefined;
+  return typeof details?.effectId === "string" ? details.effectId : undefined;
+}
+
+/**
+ * Which run may confirm a send card whose paused call was answered by the recruiter's words, or
+ * whose press reached the agent as words (the card id is a fact beside them).
+ */
+export type OfferConfirmation = (offer: {
+  runId: string;
+  /** Absent for a message steered into a live run: that run's own waiting cards. */
+  effectIds?: string[];
+  messageId?: string;
+  press?: boolean;
+}) => Promise<void>;
+
+/** A press the paused call can no longer take: the recruiter's words, and which card it was. */
+function pressMessage(input: SessionInputRow): SessionInputMessage {
+  const payload = (input.payload ?? {}) as CardAnswerPayload;
+  const message = inputMessage(input);
+  if (typeof payload.effectId !== "string") return message;
+  const [words, ...rest] = message.content as { type: "text"; text: string }[];
+  return {
+    ...message,
+    content: [
+      words!,
+      {
+        type: "text",
+        text: JSON.stringify({ card: payload.effectId, approved: payload.approved === true }),
+      },
+      ...rest,
+    ],
+  };
+}
+
 /**
  * The tool results at the lane's tip, oldest first, and the assistant entry whose calls they
  * answer. A card ends its run, so its paused call's result is in this batch until the
@@ -285,29 +336,33 @@ async function cardAnswerPrompt(
   input: SessionInputRow,
   context: Context,
   operationId: string,
-  runApproved: RunApprovedCall | undefined,
+  hooks: DeliveryHooks,
 ): Promise<AgentMessage[]> {
+  const { runApproved } = hooks;
   const payload = (input.payload ?? {}) as CardAnswerPayload;
   const tip = await tipResults(lane, context);
   const approval = typeof payload.effectId === "string";
   const index =
     tip?.results.findIndex(
-      (entry) => isCardPlaceholder(entry) && approvalPlaceholder(entry.message) === approval,
+      (entry) =>
+        isCardPlaceholder(entry) &&
+        approvalPlaceholder(entry.message) === approval &&
+        (!approval ||
+          placeholderCard(entry.message) === undefined ||
+          placeholderCard(entry.message) === payload.effectId),
     ) ?? -1;
   if (!tip || index < 0) {
     // The conversation moved on past the card (another run started while it waited): the
-    // answer is the recruiter's words, and an allowed approval's outcome comes with them.
-    if (!approval || !payload.approved || !runApproved) return [inputMessage(input)];
-    const outcome = await runApproved(operationId, input, payload.effectId!);
-    return [
-      {
-        ...inputMessage(input),
-        content: [
-          { type: "text", text: inputText(input.payload) },
-          ...outcome.content.filter((part) => part.type === "text"),
-        ],
-      },
-    ];
+    // answer is the recruiter's words with the card's id. An allowed send is not run here; this
+    // run may repeat the card's call naming it (OpenAI Agents SDK: an approval resumes as the
+    // call it approved, never as text beside another turn).
+    if (approval && payload.approved)
+      await hooks.offerConfirmation?.({
+        runId: operationId,
+        effectIds: [payload.effectId!],
+        press: true,
+      });
+    return [pressMessage(input)];
   }
   const placeholder = tip.results[index]!.message;
   if (approval && payload.approved && !runApproved)
@@ -355,7 +410,7 @@ async function messageAnswersCards(
   lane: AgentLane,
   input: SessionInputRow,
   context: Context,
-): Promise<AgentMessage[] | undefined> {
+): Promise<{ prompt: AgentMessage[]; cards: string[] } | undefined> {
   if (input.trigger !== "user") return undefined;
   if ((await lane.inspectExecution(context)).current) return undefined;
   const tip = await tipResults(lane, context);
@@ -367,63 +422,101 @@ async function messageAnswersCards(
     rakazoInputId: input.id,
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
   };
-  return tip.results.map((entry) => {
+  const cards: string[] = [];
+  const prompt = tip.results.map((entry) => {
     if (!isCardPlaceholder(entry)) return (entry as LaneEntry & { message: AgentMessage }).message;
     const approval = approvalPlaceholder(entry.message);
+    const card = approval ? placeholderCard(entry.message) : undefined;
+    if (card) cards.push(card);
     return {
       ...entry.message,
+      // The card still waits for its press; the facts name it and the message, so the run this
+      // message starts can repeat the call confirmed by it.
       content: jsonResult(
-        approval ? { approved: false, answer: text, ran: false } : { answer: text },
+        approval
+          ? {
+              approved: false,
+              answer: text,
+              ran: false,
+              ...(card ? { card, ...(input.messageId ? { message: input.messageId } : {}) } : {}),
+            }
+          : { answer: text },
       ),
-      details: approval ? { approval: "denied" } : { card: "answered" },
+      details: approval
+        ? { approval: "denied", ...(card ? { effectId: card } : {}) }
+        : { card: "answered" },
       isError: false,
       timestamp: Date.now(),
       ...source,
     } as AgentMessage;
   });
+  return { prompt, cards };
 }
 
 export interface InputDelivery extends SessionInputDelivery {
   /** An operation this delivery admitted; the caller drives it. */
   started?: string;
-  /** Stop aborted a live operation. */
-  aborted?: boolean;
   /** Stop named a run that is not this lane's live operation. */
   stale?: string;
 }
 
 /**
  * Hands one input to the lane. A message starts a run when the lane is idle and is steered into
- * the live run otherwise; Stop aborts only the live operation it names, and the steers it pulls
- * out of the inbox are kept for the next run.
+ * the live run otherwise; Stop aborts only the live operation it names, records the stop for the
+ * model, and the unread messages it pulls out of the inbox start the next run once the stopped
+ * one ends (Claude Agent SDK interrupt(): messages sent before it still reach Claude).
  */
+export interface DeliveryHooks {
+  runApproved?: RunApprovedCall;
+  offerConfirmation?: OfferConfirmation;
+}
+
 export async function deliverInput(
   lane: AgentLane,
   input: SessionInputRow,
   context: Context,
   operationId: string = uuidv7(),
-  runApproved?: RunApprovedCall,
+  hooks: DeliveryHooks = {},
 ): Promise<InputDelivery> {
   switch (input.kind) {
     case "cardAnswer": {
-      // A live run means the conversation moved on: the answer is the recruiter's words.
-      if ((await lane.inspectExecution(context)).current) {
-        const steered = await lane.steer(inputMessage(input), undefined, context);
+      // A live run means the conversation moved on: the answer is the recruiter's words with the
+      // card's id, steered into that run, which alone may confirm the send with it.
+      const live = (await lane.inspectExecution(context)).current;
+      if (live) {
+        const payload = (input.payload ?? {}) as CardAnswerPayload;
+        if (typeof payload.effectId === "string" && payload.approved)
+          await hooks.offerConfirmation?.({
+            runId: live.id,
+            effectIds: [payload.effectId],
+            press: true,
+          });
+        const steered = await lane.steer(pressMessage(input), undefined, context);
         if (!steered.ok) throw steered.error;
-        return { piEntryId: steered.value.entryId };
+        return { piEntryId: steered.value.entryId, operationId: live.id };
       }
-      const prompt = await cardAnswerPrompt(lane, input, context, operationId, runApproved);
+      const prompt = await cardAnswerPrompt(lane, input, context, operationId, hooks);
       const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
       if (!accepted.ok) throw accepted.error;
       return { operationId, started: operationId };
     }
     case "message": {
       const message = inputMessage(input);
-      const prompt = (await messageAnswersCards(lane, input, context)) ?? [message];
+      const answered = await messageAnswersCards(lane, input, context);
+      if (answered?.cards.length && input.messageId)
+        await hooks.offerConfirmation?.({
+          runId: operationId,
+          effectIds: answered.cards,
+          messageId: input.messageId,
+        });
+      const prompt = answered?.prompt ?? [message];
       const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
       if (accepted.ok) return { operationId, started: operationId };
       if (accepted.error._tag !== "LaneBusy") throw accepted.error;
       const busyOperation = accepted.error.operationId;
+      // Steered into the live run: its own waiting send cards may be confirmed by this message.
+      if (input.trigger === "user" && input.messageId)
+        await hooks.offerConfirmation?.({ runId: busyOperation, messageId: input.messageId });
       const steered = await lane.steer(message, undefined, context);
       if (!steered.ok) throw steered.error;
       return { piEntryId: steered.value.entryId, operationId: busyOperation };
@@ -442,11 +535,17 @@ export async function deliverInput(
         if (requested.error._tag === "OperationMismatch") return {};
         throw requested.error;
       }
+      if (!requested.value.newlyRequested) return { operationId: current.id };
+      // A write, not a prompt: it joins the transcript at the next run and starts none itself.
+      await lane.appendMessage(
+        { role: "user", content: [{ type: "text", text: STOPPED_FACT }], timestamp: Date.now() },
+        context,
+      );
       for (const message of [...requested.value.steer, ...requested.value.followUp]) {
         const kept = await lane.nextRun(message, undefined, context);
         if (!kept.ok) throw kept.error;
       }
-      return { operationId: current.id, aborted: true };
+      return { operationId: current.id };
     }
   }
 }
@@ -571,8 +670,6 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   let lastActivity = Date.now();
   let finished = false;
   let quiescing = false;
-  // After Stop, the steers it kept wait for the next input instead of starting a run.
-  let parked = false;
   let resolveOutcome!: (outcome: SessionHostOutcome) => void;
   const outcome = new Promise<SessionHostOutcome>((resolve) => {
     resolveOutcome = resolve;
@@ -595,6 +692,27 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       return;
     }
     logger.error("Session host delivery failed", { error });
+  };
+
+  // The answer's run whose approved tool is running, before the run starts. Deliveries go one
+  // at a time, so a stop for it waits behind it in the outbox; it is heard here instead.
+  let settingUp: string | undefined;
+  const runApproved: RunApprovedCall | undefined = deps.runApproved
+    ? async (operationId, input, effectId) => {
+        settingUp = operationId;
+        try {
+          return await deps.runApproved!(operationId, input, effectId);
+        } finally {
+          settingUp = undefined;
+        }
+      }
+    : undefined;
+  const stopsSetup = async () => {
+    const runId = settingUp;
+    if (!runId || !deps.abortRun) return;
+    const pending = await deps.inputs.pending();
+    if (pending.some((input) => input.kind === "stop" && stopRunId(input.payload) === runId))
+      deps.abortRun(runId);
   };
 
   const drive = (operationId: string) => {
@@ -631,11 +749,12 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       if (input.kind !== "stop") await chooseRunModel(input);
       const operationId = uuidv7();
       runInputs.set(operationId, input);
-      const result = await deliverInput(lane, input, context, operationId, deps.runApproved);
+      const result = await deliverInput(lane, input, context, operationId, {
+        ...(runApproved ? { runApproved } : {}),
+        ...(deps.offerConfirmation ? { offerConfirmation: deps.offerConfirmation } : {}),
+      });
       if (result.started !== operationId) runInputs.delete(operationId);
       delivered.add(input.id);
-      if (input.kind !== "stop") parked = false;
-      if (result.aborted) parked = true;
       if (result.stale) await deps.endStaleRun?.(result.stale);
       await deps.inputs.markDelivered(input.id, {
         ...(result.piEntryId === undefined ? {} : { piEntryId: result.piEntryId }),
@@ -645,10 +764,10 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     }
   };
 
-  // Input that reached Pi's inbox after its run's last boundary waits there; an idle lane takes it
-  // into a new run (lane.js:420-430).
+  // Input that reached Pi's inbox after its run's last boundary, or that a stop kept, waits there;
+  // an idle lane takes it into a new run (lane.js:420-430).
   const drainInbox = async () => {
-    if (finished || quiescing || parked) return;
+    if (finished || quiescing) return;
     const operationId = uuidv7();
     const accepted = await lane.accept({ kind: "prompt", operationId, prompt: [] }, context);
     if (accepted.ok) drive(operationId);
@@ -665,7 +784,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   };
   const schedule = () => {
     wanted = true;
-    if (pumping || finished) return;
+    if (finished) return;
+    if (settingUp) void stopsSetup().catch(failed);
+    if (pumping) return;
     pumping = pump()
       .catch(failed)
       .finally(() => {

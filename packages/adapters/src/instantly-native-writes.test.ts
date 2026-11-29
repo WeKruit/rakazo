@@ -441,8 +441,8 @@ it("says queued people wait for the mailbox's daily limit once it is used up tod
       left: 0,
       resetsAt: "2030-01-02T00:00:00.000Z",
     });
-    expect(String(result.next)).toContain("daily limit");
-    expect(String(result.next)).not.toContain("at the latest");
+    expect(String(result.state)).toContain("daily limit");
+    expect(String(result.state)).not.toContain("at the latest");
   } finally {
     vi.useRealTimers();
   }
