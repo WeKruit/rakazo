@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   gmailReplyRoute,
   mailReplyFromAnchor,
+  mailReplyFromKnownAnchor,
   mailReplyOutcome,
   readGmailReplyCard,
   readMailReplyOutcomeReport,
@@ -100,6 +101,35 @@ describe("mail reply provenance", () => {
         inReplyTo: { ...draft.inReplyTo, emailId: "another-anchor" },
       }),
     ).rejects.toThrow();
+  });
+  // Branch play 11-29, candidate-long-conversation: an id copied with one character dropped was
+  // told only "The original email is unavailable." and retried three times unchanged.
+  it("names an id that matched no email and the emails the role received in that mailbox", async () => {
+    const findMany = vi.fn(async () => [
+      {
+        email: {
+          id: "source:76af4844-4928-4782-ab12-549d3b056c90",
+          sender: "mia@example.test",
+          date: "2026-11-29T12:54:15.350Z",
+        },
+      },
+    ]);
+    await expect(
+      mailReplyFromKnownAnchor(
+        { recruitingInboxMessage: { findMany } } as never,
+        { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_reply_to_email" },
+        { reply_to_uuid: "76af4844-4928-4782-ab12-5493d056c90", body: { text: "Hi" } },
+        {},
+        "role",
+      ),
+    ).rejects.toThrow(
+      'No email in this mailbox has the id "76af4844-4928-4782-ab12-5493d056c90". Emails this role received there, newest first: 76af4844-4928-4782-ab12-549d3b056c90 (from mia@example.test, 2026-11-29T12:54:15.350Z).',
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { roleId: "role", sourceId: "source", direction: "received" },
+      }),
+    );
   });
   it("retains actual native mailbox/recipient/body/Cc and derives only the exact Inbox identity", () => {
     const draft = mailReplyFromAnchor(
