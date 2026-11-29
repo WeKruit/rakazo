@@ -5,7 +5,7 @@ import {
   BoxSandboxProvider,
   CreateOSSandboxProvider,
   E2BSandboxProvider,
-  PiAgentRuntime,
+  PiCompletionRuntime,
 } from "@rakazo/adapters";
 import type { RunStatus } from "@rakazo/contracts";
 import { isTerminal } from "@rakazo/core";
@@ -166,7 +166,7 @@ describeCreateos("live CreateOS canary", () => {
 
 describePi("live OpenRouter / Pi canary", () => {
   it("streams a reply from deepseek/deepseek-v4-flash-0731", async () => {
-    const runtime = new PiAgentRuntime();
+    const runtime = new PiCompletionRuntime();
     let text = "";
     for await (const event of runtime.run(
       {
