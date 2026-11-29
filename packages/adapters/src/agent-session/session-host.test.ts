@@ -52,14 +52,19 @@ function memoryInputs() {
   return {
     rows,
     delivered,
-    submit(kind: SessionInputKind, text = "", trigger = "person"): SessionInputRow {
+    submit(
+      kind: SessionInputKind,
+      text = "",
+      trigger = "person",
+      payload: Record<string, unknown> = {},
+    ): SessionInputRow {
       seq += 1;
       const row: SessionInputRow = {
         id: `input-${seq}`,
         seq,
         kind,
         messageId: kind === "stop" ? null : `message-${seq}`,
-        payload: { text },
+        payload: { ...payload, text },
         trigger,
       };
       rows.push(row);
@@ -127,6 +132,22 @@ function userTexts(context: TranscriptContext): string[] {
   );
 }
 
+/** Each tool result the model read: its call id and text. */
+function toolResults(context: TranscriptContext): { id: string; text: string }[] {
+  return context.messages.flatMap((message) =>
+    message.role !== "toolResult"
+      ? []
+      : [
+          {
+            id: message.toolCallId,
+            text: message.content
+              .flatMap((part) => (part.type === "text" ? [part.text] : []))
+              .join(""),
+          },
+        ],
+  );
+}
+
 function never<T>(): Promise<T> {
   return new Promise<T>(() => undefined);
 }
@@ -155,6 +176,7 @@ function startHost(options: {
   config: () => SessionConfig;
   onEvent?: (event: HarnessEvent, lane: AgentLane) => void;
   endStaleRun?: (runId: string) => Promise<void>;
+  runApproved?: SessionHostDeps["runApproved"];
 }): HostHandle {
   const events: HarnessEvent[] = [];
   const listeners = new Set<() => void>();
@@ -182,6 +204,7 @@ function startHost(options: {
       options.onEvent?.(event, context.lane);
     },
     ...(options.endStaleRun ? { endStaleRun: options.endStaleRun } : {}),
+    ...(options.runApproved ? { runApproved: options.runApproved } : {}),
     timing: { renewMs: 5, quiesceMs: 2_000 },
   };
   const done = runSessionHost(deps, controller.signal);
@@ -532,11 +555,11 @@ describe("session guardrails", () => {
     expect(JSON.stringify(ended?.result.content)).toContain("Not approved.");
   });
 
-  it("card tool terminates the run and its answer starts the next", async () => {
+  it("card tool terminates the run and its answer is the result of the call that asked", async () => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];
     await settle(faux, [
-      fauxAssistantMessage(fauxToolCall("ask_user", {})),
+      fauxAssistantMessage(fauxToolCall("ask_user", {}, { id: "ask-1" })),
       (context) => {
         seen.push(context);
         return fauxAssistantMessage("going with Berlin");
@@ -557,11 +580,107 @@ describe("session guardrails", () => {
     expect(faux.state.callCount).toBe(1);
     expect(ofType(host.events, "tool_end")[0]?.terminate).toBe(true);
 
-    inputs.submit("cardAnswer", "Berlin");
+    inputs.submit("cardAnswer", "Berlin", "person", { result: { answer: "Berlin" } });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(ofType(host.events, "run_start")).toHaveLength(2);
-    expect(userTexts(seen[0]!)).toEqual(["find engineers", "Berlin"]);
+    expect(userTexts(seen[0]!)).toEqual(["find engineers"]);
+    expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: '{"answer":"Berlin"}' }]);
+  });
+
+  it("runs an allowed approval before its result is placed, and a denied one says so", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    const reply = (text: string) => (context: TranscriptContext) => {
+      seen.push(context);
+      return fauxAssistantMessage(text);
+    };
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("send", {}, { id: "send-1" })),
+      reply("sent"),
+      fauxAssistantMessage(fauxToolCall("send", {}, { id: "send-2" })),
+      reply("not sent"),
+    ]);
+    const send: AgentTool = {
+      name: "send",
+      label: "send",
+      description: "Test send.",
+      parameters: Type.Object({}),
+      async execute() {
+        return {
+          content: [{ type: "text", text: "Waiting for approval." }],
+          details: { approval: "paused" },
+          terminate: true,
+        };
+      },
+    };
+    const ran: string[] = [];
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [send], { cardTools: new Set(["send"]) }),
+        async runApproved(_operationId, _input, effectId) {
+          ran.push(effectId);
+          return { content: [{ type: "text", text: '{"sent":1}' }], isError: false };
+        },
+      }),
+    );
+    inputs.submit("message", "send it");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("cardAnswer", "allow", "person", { effectId: "effect-1", approved: true });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(ran).toEqual(["effect-1"]);
+    expect(toolResults(seen[0]!)).toEqual([{ id: "send-1", text: '{"sent":1}' }]);
+
+    inputs.submit("message", "send again");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(3));
+    inputs.submit("cardAnswer", "deny", "person", { effectId: "effect-2", approved: false });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(4));
+    expect(ran).toEqual(["effect-1"]);
+    expect(toolResults(seen[1]!)).toEqual([
+      { id: "send-1", text: '{"sent":1}' },
+      { id: "send-2", text: '{"approved":false}' },
+    ]);
+    expect(userTexts(seen[1]!)).toEqual(["send it", "send again"]);
+  });
+
+  it("an answer after the conversation moved on is the recruiter's words", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("ask_user", {}, { id: "ask-1" })),
+      fauxAssistantMessage("ok"),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("Berlin it is");
+      },
+    ]);
+    const ask = tool("ask_user", async () => "Question shown.");
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [ask], { cardTools: new Set(["ask_user"]) }),
+      }),
+    );
+    inputs.submit("message", "find engineers");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("message", "also remote is fine");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    inputs.submit("cardAnswer", "Berlin", "person", { result: { answer: "Berlin" } });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(3));
+    expect(userTexts(seen[0]!)).toEqual(["find engineers", "also remote is fine", "Berlin"]);
+    expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: "Question shown." }]);
   });
 
   it("spend over limit aborts the lane", async () => {

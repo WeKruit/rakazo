@@ -2,7 +2,14 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import type { ToolHost } from "../pi-runtime.js";
-import { createGate, MAX_PARALLEL_SUBAGENTS } from "../pi-runtime.js";
+import {
+  createGate,
+  isAgentToolExecutionResult,
+  MAX_PARALLEL_SUBAGENTS,
+  serializeToolResult,
+} from "../pi-runtime.js";
+import { toolResultError } from "./run-projection.js";
+import type { ApprovedCallOutcome } from "./session-host.js";
 
 /** What one Pi operation's tools run with: the run path's executor, bound to the run row. */
 export type RunTurnRequest = Pick<
@@ -23,13 +30,28 @@ export interface RunTurnTools {
   request: RunTurnRequest;
   /** Writes the ask card of an `ask_user` call; the run ends after it. */
   showAsk(event: Extract<AgentRuntimeEvent, { type: "ask" }>): Promise<void>;
-  /** Facts from the run's setup (approved sends it replayed), read before the first step. */
-  notes?: string[];
+  /** What each approved card's tool returned in the run's setup, by its effect id. */
+  approvedCalls?: ReadonlyMap<string, ApprovedCallOutcome>;
   /**
    * A person's message this operation took in (its prompt, a steer or a card answer): what the
    * operation's saves cite from then on.
    */
   adoptSourceMessage?(messageId: string): Promise<void>;
+}
+
+/** An approved tool's result as the model reads any tool result, with the run's secrets hidden. */
+export function approvedCallOutcome(
+  result: unknown,
+  name: string,
+  args: Record<string, unknown>,
+  redact: (text: string) => string,
+): ApprovedCallOutcome {
+  const content = isAgentToolExecutionResult(result)
+    ? result.content.map((part) =>
+        part.type === "text" ? { ...part, text: redact(part.text) } : part,
+      )
+    : [{ type: "text" as const, text: redact(serializeToolResult(result, undefined, name, args)) }];
+  return { content, isError: toolResultError(result) !== undefined };
 }
 
 /** Handed to the executor's per-operation setup (`openRunTurn`). */
@@ -117,12 +139,17 @@ export function createRunTurns(open: OpenRunTurn) {
       );
     },
 
-    /** The setup's facts for the run's first step; waits until its tools are ready. */
-    async notes(runId: string): Promise<string[]> {
-      const turn = turns.get(runId);
-      if (!turn) return [];
-      const tools = await turn.ready.catch(() => undefined);
-      return tools?.notes ?? [];
+    /** What an approved card's tool returned in the run's setup; waits for the setup. */
+    async approvedCall(runId: string, effectId: string): Promise<ApprovedCallOutcome> {
+      const tools = await turns.get(runId)?.ready.catch(() => undefined);
+      return (
+        tools?.approvedCalls?.get(effectId) ?? {
+          content: [
+            { type: "text", text: JSON.stringify({ error: "The approved action did not run." }) },
+          ],
+          isError: true,
+        }
+      );
     },
 
     /** A person's message the operation took in; its saves cite it from then on. */

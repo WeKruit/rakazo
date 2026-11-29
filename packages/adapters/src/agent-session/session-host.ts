@@ -83,6 +83,8 @@ export interface SessionHostDeps {
   onEvent?(event: HarnessEvent, context: SessionEventContext): void | Promise<void>;
   /** Stop named a run this lane is not running: its row outlived its operation. */
   endStaleRun?(runId: string): Promise<void>;
+  /** Runs an allowed approval's tool for the answer's run, before the run starts. */
+  runApproved?: RunApprovedCall;
   timing?: Partial<typeof SESSION_HOST_TIMING>;
 }
 
@@ -178,6 +180,147 @@ async function deliveredInputIds(lane: AgentLane, context: Context): Promise<Set
   return ids;
 }
 
+type LaneEntry = Awaited<ReturnType<AgentLane["findEntries"]>>[number];
+type ToolResult = Extract<AgentMessage, { role: "toolResult" }>;
+
+/** A card answer's input payload (`CardAnswerResult` in the db package, plus the words). */
+interface CardAnswerPayload {
+  result?: Record<string, unknown>;
+  effectId?: string;
+  approved?: boolean;
+  text?: string;
+}
+
+/** What an allowed approval's own tool returned, run before its result is placed. */
+export interface ApprovedCallOutcome {
+  content: ToolResult["content"];
+  isError: boolean;
+}
+
+/**
+ * Runs an allowed approval's tool in the answer's run before that run starts, so its outcome can
+ * be the card call's result (OpenAI Agents SDK `state.approve`: the tool runs on resume).
+ */
+export type RunApprovedCall = (
+  operationId: string,
+  input: SessionInputRow,
+  effectId: string,
+) => Promise<ApprovedCallOutcome>;
+
+function isCardPlaceholder(entry: LaneEntry): entry is LaneEntry & {
+  type: "message";
+  message: ToolResult;
+} {
+  return (
+    entry.type === "message" &&
+    entry.message.role === "toolResult" &&
+    "terminate" in entry &&
+    entry.terminate === true &&
+    entry.message.toolName !== "request_takeover"
+  );
+}
+
+function approvalPlaceholder(message: ToolResult): boolean {
+  const details = message.details as { approval?: unknown } | undefined;
+  return details?.approval === "paused";
+}
+
+/**
+ * The tool results at the lane's tip, oldest first, and the assistant entry whose calls they
+ * answer. A card ends its run, so its paused call's result is in this batch until the
+ * conversation moves on.
+ */
+async function tipResults(lane: AgentLane, context: Context) {
+  const recent = await lane.findEntries({ order: "newestFirst", limit: 64 }, context);
+  const results: (LaneEntry & { type: "message"; message: ToolResult })[] = [];
+  for (const entry of recent) {
+    if (entry.type === "message" && entry.message.role === "toolResult") {
+      results.unshift(entry as LaneEntry & { type: "message"; message: ToolResult });
+      continue;
+    }
+    if (entry.type === "message" && entry.message.role === "assistant" && results.length)
+      return { parentId: entry.id, results };
+    return undefined;
+  }
+  return undefined;
+}
+
+function jsonResult(value: unknown): ToolResult["content"] {
+  return [{ type: "text", text: JSON.stringify(value) }];
+}
+
+/**
+ * A card answer as the result of the tool call that showed the card (Claude Code
+ * AskUserQuestion and permission prompts; OpenAI Agents SDK approve/reject then resume): the
+ * lane's tip moves back to that call's assistant message (Pi session tree), and the run starts
+ * from the batch's results with the card's placeholder replaced. When the conversation already
+ * moved past the card, the answer is the recruiter's words, as if typed.
+ */
+async function cardAnswerPrompt(
+  lane: AgentLane,
+  input: SessionInputRow,
+  context: Context,
+  operationId: string,
+  runApproved: RunApprovedCall | undefined,
+): Promise<AgentMessage[]> {
+  const payload = (input.payload ?? {}) as CardAnswerPayload;
+  const tip = await tipResults(lane, context);
+  const approval = typeof payload.effectId === "string";
+  const index =
+    tip?.results.findIndex(
+      (entry) => isCardPlaceholder(entry) && approvalPlaceholder(entry.message) === approval,
+    ) ?? -1;
+  if (!tip || index < 0) {
+    // The conversation moved on past the card (another run started while it waited): the
+    // answer is the recruiter's words, and an allowed approval's outcome comes with them.
+    if (!approval || !payload.approved || !runApproved) return [inputMessage(input)];
+    const outcome = await runApproved(operationId, input, payload.effectId!);
+    return [
+      {
+        ...inputMessage(input),
+        content: [
+          { type: "text", text: inputText(input.payload) },
+          ...outcome.content.filter((part) => part.type === "text"),
+        ],
+      },
+    ];
+  }
+  const placeholder = tip.results[index]!.message;
+  if (approval && payload.approved && !runApproved)
+    throw new Error("An allowed approval needs its tool run before its result is placed");
+  const answered: ToolResult = approval
+    ? payload.approved && runApproved
+      ? {
+          ...placeholder,
+          ...(await runApproved(operationId, input, payload.effectId!)),
+          details: { approval: "approved" },
+          timestamp: Date.now(),
+        }
+      : {
+          ...placeholder,
+          content: jsonResult({ approved: false }),
+          details: { approval: "denied" },
+          isError: false,
+          timestamp: Date.now(),
+        }
+    : {
+        ...placeholder,
+        content: jsonResult(payload.result ?? { answer: payload.text ?? "" }),
+        details: { card: "answered" },
+        isError: false,
+        timestamp: Date.now(),
+      };
+  const moved = await lane.navigateTree(tip.parentId, undefined, context);
+  if (!moved.ok) throw moved.error;
+  const source = {
+    rakazoInputId: input.id,
+    ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
+  };
+  return tip.results.map((entry, at) =>
+    at === index ? ({ ...answered, ...source } as AgentMessage) : entry.message,
+  );
+}
+
 export interface InputDelivery extends SessionInputDelivery {
   /** An operation this delivery admitted; the caller drives it. */
   started?: string;
@@ -197,10 +340,22 @@ export async function deliverInput(
   input: SessionInputRow,
   context: Context,
   operationId: string = uuidv7(),
+  runApproved?: RunApprovedCall,
 ): Promise<InputDelivery> {
   switch (input.kind) {
-    case "message":
     case "cardAnswer": {
+      // A live run means the conversation moved on: the answer is the recruiter's words.
+      if ((await lane.inspectExecution(context)).current) {
+        const steered = await lane.steer(inputMessage(input), undefined, context);
+        if (!steered.ok) throw steered.error;
+        return { piEntryId: steered.value.entryId };
+      }
+      const prompt = await cardAnswerPrompt(lane, input, context, operationId, runApproved);
+      const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
+      if (!accepted.ok) throw accepted.error;
+      return { operationId, started: operationId };
+    }
+    case "message": {
       const message = inputMessage(input);
       const accepted = await lane.accept(
         { kind: "prompt", operationId, prompt: [message] },
@@ -372,7 +527,7 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       }
       const operationId = uuidv7();
       runInputs.set(operationId, input);
-      const result = await deliverInput(lane, input, context, operationId);
+      const result = await deliverInput(lane, input, context, operationId, deps.runApproved);
       if (result.started !== operationId) runInputs.delete(operationId);
       delivered.add(input.id);
       if (input.kind !== "stop") parked = false;

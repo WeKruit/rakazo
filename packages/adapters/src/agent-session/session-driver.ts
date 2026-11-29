@@ -160,27 +160,6 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         key,
       );
-      const base = config.install;
-      const loaded = config;
-      // The run's first step waits for its setup, and reads what the setup replayed.
-      config.install = (harness, lane) => {
-        const disposeBase = base?.call(loaded, harness, lane);
-        const disposeNotes = harness.hooks.on("before_run", async (event) => {
-          const notes = await turns.notes(event.runId);
-          if (!notes.length) return undefined;
-          return {
-            messages: notes.map((text) => ({
-              role: "user" as const,
-              content: [{ type: "text" as const, text }],
-              timestamp: Date.now(),
-            })),
-          };
-        });
-        return () => {
-          disposeBase?.();
-          disposeNotes();
-        };
-      };
       projection ??= createRunProjection(
         {
           ...deps.projection,
@@ -255,6 +234,16 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         openSession,
         buildConfig,
         endStaleRun: (runId) => endStaleRun(deps, runId),
+        // An allowed approval's run starts first, so its setup runs the approved tool and the
+        // outcome becomes the card call's result.
+        async runApproved(operationId, input, effectId) {
+          await buildConfig();
+          const runInput = runInputOf(input);
+          triggers.set(operationId, runInput.trigger);
+          await projection!.openRun(operationId, runInput);
+          turns.start(operationId);
+          return turns.approvedCall(operationId, effectId);
+        },
         async onEvent(event, context) {
           if (!projection) return;
           // A run resumed after its owner died gets its tools set up again.

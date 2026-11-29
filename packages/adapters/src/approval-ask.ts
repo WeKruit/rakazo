@@ -133,6 +133,8 @@ export function buildApprovalAskBlock(
   const outboundTarget =
     outboundAction && (bookingAttendee(toolName, args)?.name ?? pickScopeLabel(args));
   const outbound = outboundTarget ? `${outboundAction} → ${outboundTarget}` : outboundAction;
+  // Opening a role is confirmed on its own card, with the role's title and nothing else.
+  const openRole = toolName === "delegate_work" && typeof args.new_role === "string";
   return {
     kind: "ask",
     approvalEffectId: effectId,
@@ -160,20 +162,23 @@ export function buildApprovalAskBlock(
                             ? "Review CRM stage change"
                             : crmOperation === "crm_append_candidate_note"
                               ? "Review CRM note"
-                              : toolName === "create_space"
-                                ? `${summary}?`
-                                : `Review before ${summary}`,
+                              : openRole
+                                ? `Open the role “${String(args.new_role).trim()}”?`
+                                : toolName === "create_space"
+                                  ? `${summary}?`
+                                  : `Review before ${summary}`,
         secrets,
       ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
-    detail:
-      safeDetail &&
-      !scheduleUpdate &&
-      !considerationOperation &&
-      !preference &&
-      !nativeMemory &&
-      !oneTimeOnly
+    detail: openRole
+      ? undefined
+      : safeDetail &&
+          !scheduleUpdate &&
+          !considerationOperation &&
+          !preference &&
+          !nativeMemory &&
+          !oneTimeOnly
         ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH)
         : safeDetail,
     status: "pending",
@@ -192,16 +197,21 @@ export function buildApprovalAskBlock(
             { id: "allow", label: "Confirm and send" },
             { id: "deny", label: "Cancel" },
           ]
-        : !crmOperation && toolName === "create_space"
+        : openRole
           ? [
-              { id: "allow", label: "Create space", outcome: "created" },
-              { id: "deny", label: "Cancel", outcome: "cancelled" },
+              { id: "allow", label: "Open role", outcome: "created" },
+              { id: "deny", label: "Not now", outcome: "cancelled" },
             ]
-          : [
-              { id: "allow", label: "Allow once" },
-              ...(oneTimeOnly ? [] : [{ id: "always", label: "Always allow this tool" }]),
-              { id: "deny", label: "Deny" },
-            ],
+          : !crmOperation && toolName === "create_space"
+            ? [
+                { id: "allow", label: "Create space", outcome: "created" },
+                { id: "deny", label: "Cancel", outcome: "cancelled" },
+              ]
+            : [
+                { id: "allow", label: "Allow once" },
+                ...(oneTimeOnly ? [] : [{ id: "always", label: "Always allow this tool" }]),
+                { id: "deny", label: "Deny" },
+              ],
   };
 }
 

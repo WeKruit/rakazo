@@ -23,13 +23,11 @@ import {
  * waits on is shown in the asking conversation (showDelegatedTeamCard).
  */
 /** What the recruiter gave that opens a role (maintainer 11-28 14:50–14:53: a JD or link is confirmed first); the model reads the words. */
-const OPENS_ROLE = new Set(["recruiter_confirmed", "recruiter_asked_to_open"]);
 
 export type DelegateWorkArgs = {
   role_id?: unknown;
   group_id?: unknown;
   new_role?: unknown;
-  opens_because?: unknown;
   earlier_messages?: unknown;
   people?: unknown;
   round?: unknown;
@@ -75,11 +73,6 @@ export async function delegateWork(
   if (!ctx.groupId?.startsWith("recruiting-global-"))
     return { error: "delegate_work works only in the account-wide conversation." };
   const newRole = ctx.visible(ctx.redact(String(args.new_role ?? ""))).trim();
-  if (newRole && !OPENS_ROLE.has(String(args.opens_because ?? "")))
-    return {
-      error:
-        "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
-    };
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id || args.group_id
