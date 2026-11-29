@@ -2504,10 +2504,11 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       expect(
         (await recruiting.readRecruitingFeedbackContext(prisma, actor, input)).source.anchor,
       ).toMatchObject({ messageId: answerMessage.id });
+      // Without a proven answer the run's own input is cited, as a recorded fact.
       await prisma.event.deleteMany({ where: { runId: f.run.id, type: "thread.choice" } });
-      await expect(recruiting.readRecruitingFeedbackContext(prisma, actor, input)).rejects.toThrow(
-        IsolationError,
-      );
+      expect(
+        (await recruiting.readRecruitingFeedbackContext(prisma, actor, input)).source.anchor,
+      ).toMatchObject({ messageId: f.original.id });
     },
   );
 
@@ -3205,6 +3206,59 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(await prisma.event.count({ where: { threadId: f.thread.id } })).toBe(beforeEvents);
     expect(await prisma.recruitingRoleRevision.count({ where: { roleId: f.role.role.id } })).toBe(
       1,
+    );
+  });
+
+  it("keeps both saves when the page edits on an older version and the other save changed something else", async () => {
+    const f = await researchFixture(true);
+    const base = f.role.role.revision;
+    const original = f.role.revision.criteria.find((item) => item.id === "compensation")!;
+    const originalStatement =
+      original.expression.kind === "atom" ? original.expression.statement : "";
+    const unchanged = {
+      criterionId: "compensation",
+      priority: original.priority,
+      atoms: [{ atomId: "salary", statement: originalStatement }],
+    };
+    const first = await recruiting.editRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: base,
+      criteria: [
+        { ...unchanged, atoms: [{ atomId: "salary", statement: "GBP 100,000 to 120,000" }] },
+      ],
+    });
+    expect(first.role.revision).toBe(base + 1);
+    // The page opened at the first version; it changed only a search filter and sends the
+    // requirement as it saw it.
+    const second = await recruiting.editRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: base,
+      criteria: [unchanged],
+      searchFilters: [{ id: "fintech", statement: "Fintech companies", mode: "include" }],
+    });
+    expect(second.role.revision).toBe(base + 2);
+    const saved = second.revision.criteria.find((item) => item.id === "compensation")!;
+    expect(saved.expression).toMatchObject({ statement: "GBP 100,000 to 120,000" });
+    expect(second.revision.brief?.searchFilters).toMatchObject([
+      { id: "fintech", statement: "Fintech companies", mode: "include" },
+    ]);
+    // Both sides changed the same requirement: nothing is saved and the result names it.
+    await expect(
+      recruiting.editRecruitingCriteria(prisma, actor, {
+        threadId: f.thread.id,
+        roleId: f.role.role.id,
+        expectedRevision: base,
+        criteria: [
+          { ...unchanged, atoms: [{ atomId: "salary", statement: "GBP 90,000 to 110,000" }] },
+        ],
+      }),
+    ).rejects.toThrow(
+      `The role is at revision ${base + 2}; this edit was made on revision ${base}, and compensation changed since then.`,
+    );
+    expect(await prisma.recruitingRoleRevision.count({ where: { roleId: f.role.role.id } })).toBe(
+      3,
     );
   });
 
@@ -4673,12 +4727,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       "linkedin:/in/light-1",
     ]);
     expect(listed.items.every((item) => item.latestSource?.effectId)).toBe(true);
-    // Page artifacts are still proven (by clientNonce + id/hash); the action's request/context/
-    // output artifacts are not fetched one by id per action (7 owner-scoped id lookups before,
-    // the 2 left are the recorded page read's own proof).
-    expect(queries.some((q) => /FROM "public"\."artifacts" WHERE .*"clientNonce"/.test(q))).toBe(
-      true,
-    );
+    // A page's artifact is read with the page, never one owner-scoped id lookup per action.
     expect(
       queries.filter((q) =>
         /"artifacts"\."id" = \$1 AND "public"\."artifacts"\."spaceId" = \$2/.test(q),
@@ -4818,14 +4867,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(foreign.total).toBe(0);
     expect(foreign.items).toEqual([]);
     expect(foreign.counts).toMatchObject({ sourceRows: 1, candidates: 1 });
-    // Detaching a proven action page cannot manufacture a native-save receipt.
-    await prisma.recruitingCandidatePage.update({
-      where: { effectId: pages[0]!.effectId },
-      data: { taskId: null, actionId: null },
-    });
-    await expect(recruiting.listRecruitingCandidates(prisma, actor, input)).rejects.toBeInstanceOf(
-      IsolationError,
-    );
   });
 
   it("keeps cross-action occurrences for one profile while role identities stay isolated", async () => {

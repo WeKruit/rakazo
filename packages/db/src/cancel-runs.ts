@@ -10,7 +10,7 @@ export const DELEGATED_FROM_ANOTHER_CONVERSATION = {
   blocks: { path: ["0", "returnThreadId"], string_starts_with: "" },
 } satisfies Prisma.MessageWhereInput;
 
-/** A cancelled turn may finish registering research that the provider already accepted. */
+/** The run row's mark for a turn the person stopped (Stop with no run named). */
 export const STOPPED_TURN = "turn_stopped";
 
 export function threadStopRunWhere(
@@ -102,10 +102,35 @@ export async function cancelRunsInTransaction(
   });
 }
 
+const SEARCH_ESTIMATE_PREFIX = "work_estimate:";
+
+/**
+ * Marks the people searches still running for these runs as cancelled, so nobody collects them,
+ * and returns their provider run ids: the caller cancels them at the provider once this commits.
+ */
+export async function cancelRunningSearchesInTransaction(
+  tx: Pick<Prisma.TransactionClient, "externalEffect">,
+  spaceId: string,
+  run: Prisma.RunWhereInput,
+): Promise<string[]> {
+  const rows = await tx.externalEffect.updateManyAndReturn({
+    where: { kind: "work_estimate", status: "running", spaceId, run: { is: run } },
+    data: { status: "cancelled" },
+    select: { idempotencyKey: true },
+  });
+  return rows.flatMap(({ idempotencyKey }) => {
+    const id = idempotencyKey?.startsWith(SEARCH_ESTIMATE_PREFIX)
+      ? idempotencyKey.slice(SEARCH_ESTIMATE_PREFIX.length)
+      : "";
+    return id.startsWith("agent_run_") ? [id] : [];
+  });
+}
+
 /**
  * Stopping a whole conversation also ends what would continue it later: a people search's
  * follow-ups, one-shot reminders and cloud agents. The stop button and the agent's own stop
- * share it; the caller cancels the runs and holds the thread lock.
+ * share it; the caller cancels the runs, holds the thread lock and cancels the returned searches
+ * at the provider after commit.
  */
 export async function endThreadWorkInTransaction(
   tx: Pick<
@@ -119,20 +144,10 @@ export async function endThreadWorkInTransaction(
     /** The agent's stop ends the work, not a reminder the person set. */
     keepReminders?: boolean;
   },
-): Promise<void> {
-  await tx.externalEffect.updateMany({
-    where: {
-      kind: "work_estimate",
-      status: "running",
-      spaceId: scope.spaceId,
-      run: { threadId: scope.threadId, userId: scope.userId },
-    },
-    data: { status: "cancelled" },
-  });
-  // An earlier stopped turn no longer keeps what its searches bring back.
-  await tx.run.updateMany({
-    where: { threadId: scope.threadId, status: "cancelled", error: STOPPED_TURN },
-    data: { error: null },
+): Promise<{ searches: string[] }> {
+  const searches = await cancelRunningSearchesInTransaction(tx, scope.spaceId, {
+    threadId: scope.threadId,
+    userId: scope.userId,
   });
   // Pending one-shot reminders are disarmed, not deleted.
   if (!scope.keepReminders)
@@ -149,4 +164,5 @@ export async function endThreadWorkInTransaction(
     },
     data: { cancelRequested: true, version: { increment: 1 }, nextPollAt: new Date() },
   });
+  return { searches };
 }

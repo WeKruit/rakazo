@@ -606,15 +606,6 @@ msgstr "Ask Composer"
 msgid "Ask the assistant to draft this sequence or rewrite the email you have open."
 msgstr "Ask the assistant to draft this sequence or rewrite the email you have open."
 
-#. placeholder {0}: workspace.role.title
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
-
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Ask the server owner to configure this provider."
 msgstr "Ask the server owner to configure this provider."
@@ -1508,6 +1499,10 @@ msgstr "Could not open terminal"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Could not open this role."
 msgstr "Could not open this role."
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not pause. Try again."
+msgstr "Could not pause. Try again."
 
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
@@ -2484,10 +2479,6 @@ msgstr "Interest rate"
 msgid "Interested"
 msgstr "Interested"
 
-#: src/pages/WorkMetricsSettingsPanel.tsx
-msgid "Interjection picked up p50 · p95"
-msgstr "Interjection picked up p50 · p95"
-
 #: src/pages/shell/ShellConversation.tsx
 msgid "Interrupted, resuming…"
 msgstr "Interrupted, resuming…"
@@ -2966,6 +2957,7 @@ msgstr "Needs an answer"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs approval"
 msgstr "Needs approval"
 
@@ -2991,6 +2983,7 @@ msgid "Needs your attention"
 msgstr "Needs your attention"
 
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs your response"
 msgstr "Needs your response"
 
@@ -3607,6 +3600,10 @@ msgstr "Pause"
 msgid "Pause consideration"
 msgstr "Pause consideration"
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Pause sending"
+msgstr "Pause sending"
+
 #: src/components/ToolActivityDisclosure.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -3743,6 +3740,15 @@ msgstr "Quote"
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Rank"
 msgstr "Rank"
+
+#. placeholder {0}: workspace.role.title
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
+
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
 
 #: src/pages/ShellMessage.tsx
 msgid "React"
@@ -5230,6 +5236,10 @@ msgstr "Testing…"
 #: src/components/SoftwareUpdateSection.tsx
 msgid "The API did not come back. Refresh this page."
 msgstr "The API did not come back. Refresh this page."
+
+#: src/components/MailReplyAskContent.tsx
+msgid "The candidate asked what you haven't told me. Answer it in the reply:"
+msgstr "The candidate asked what you haven't told me. Answer it in the reply:"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx

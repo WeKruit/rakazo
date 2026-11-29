@@ -971,7 +971,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "scratchpad",
     description:
-      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. The current open items are in your context; send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
+      "Write this bot's whole scratchpad: the open work (todos and parked work) that should outlive this turn. Not a reminder or schedule. Send every item that stays, with its id, plus new ones without an id. An open or parked item left out is removed; mark finished work done (only after verifying it) instead of dropping it. Returns the saved list.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1219,7 +1219,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it on the card the call shows, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The result names the job (jobId, status). When the job ends, how it ended and the agent's last reply in it come back here once; a card it waits on stays in its conversation. Giving the same agent more while its job from you is open adds it to that job. The turn ends with the call.",
+      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's role_id; the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The result names the job (jobId, status). When the job ends, how it ended and the agent's last reply in it come back here once; a card it waits on stays in its conversation. Giving the same agent more while its job from you is open adds it to that job. The same request given again to the same agent is not sent twice (alreadyGiven). The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1230,11 +1230,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         },
         role_id: {
           type: "string",
-          description: "Role id from the working state or recruiting_candidates roles.",
-        },
-        group_id: {
-          type: "string",
-          description: "The role conversation's groupId. Use instead of role_id.",
+          description: "The open role's roleId.",
         },
         new_role: {
           type: "string",
