@@ -36,7 +36,8 @@ import type { ToolEffect } from "../tools/contract.js";
 // Code PreToolUse / PostToolUse hooks). Same checks, same order, same refusal text as on the
 // session path today, where `createToolGate` runs in `before_tool` and the closure after it.
 // A check that would show a card cannot pause the call here: a send tool shows its card in its
-// own `execute` (tools/confirmation.ts); any other call that needs one is not run.
+// own `execute` (tools/confirmation.ts). Auto review and a built-in's one-time decision
+// (create_space) apply to sends only; any other call that needs a card is not run.
 
 /** Built-ins that reach the outside network (executor.ts `EGRESS_BUILTIN_TOOLS`). */
 export const EGRESS_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
@@ -151,8 +152,9 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
         runHasReadExternalText(input.prisma, { runId: call.runId, threadId: input.threadId }),
     });
     if (card === EXTERNAL_TEXT_TRIGGER_REFUSAL) return { reason: card };
-    if (card && input.toolEffect?.(name) !== "send") return { reason: CARD_NOT_AVAILABLE_REFUSAL };
-    return undefined;
+    if (!card || input.toolEffect?.(name) === "send" || cardlessOutsideSends(card, name))
+      return undefined;
+    return { reason: CARD_NOT_AVAILABLE_REFUSAL };
   };
 
   return {
@@ -186,6 +188,17 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
       return { content: [...event.content, { type: "text", text: note }] };
     },
   };
+}
+
+/**
+ * The cards the runner shows only for an outside send: auto review checks sends alone, and a
+ * built-in's one-time decision (create_space) runs without one. An owner's require-approval
+ * rule, an unattended run and a memory save after outside text still refuse the call.
+ */
+function cardlessOutsideSends(card: CardRequirement, name: string): boolean {
+  return (
+    card === "auto_review" || (card === "explicit_approval" && BUILTIN_AGENT_TOOL_NAMES.has(name))
+  );
 }
 
 /** The name the approval policy reads (executor.ts `policyToolName`). */

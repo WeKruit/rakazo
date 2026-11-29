@@ -643,7 +643,7 @@ export function continuedCandidateKey(key: string, savedKeys: readonly string[])
  * The saved keys a model's candidate keys name on a role: a profile link, a key cut short or
  * spelled from the person's name still names the one saved person; anything else stays as given.
  */
-async function savedRoleCandidateKeys(
+export async function savedRoleCandidateKeys(
   prisma: PrismaClient,
   roleId: string,
   given: readonly unknown[],

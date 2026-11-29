@@ -98,7 +98,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
           name,
           asRequest(saveArgs),
           async (effect) => result(await execute(call, turn, saveArgs, effect)),
-          { atomic: true, ...(idempotencyKey ? { idempotencyKey } : {}) },
+          { atomic: deps.prisma, ...(idempotencyKey ? { idempotencyKey } : {}) },
         );
       let saved: ToolOutput;
       try {

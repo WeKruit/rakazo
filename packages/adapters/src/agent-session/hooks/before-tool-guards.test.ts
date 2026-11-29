@@ -164,13 +164,13 @@ describe("before_tool guards: parity with the executor closure", () => {
     );
     const sending = createBeforeToolGuards({ ...input, toolEffect: () => "send" });
     expect(await sending.checkTool(call("crm__update_record", {}))).toBeUndefined();
-    // Auto review on: a consequential connector write meets the checker (`plan === "judge"`).
+    // Auto review on (`plan === "judge"`): the checker reviews outside sends only, so a
+    // consequential write or delete_bot that is not a send runs.
     const reviewed = createBeforeToolGuards(
       guardsInput({ autoReview: async () => true, readOnly: () => false }),
     );
-    expect((await reviewed.checkTool(call("crm__update_record", {})))?.reason).toBe(
-      CARD_NOT_AVAILABLE_REFUSAL,
-    );
+    expect(await reviewed.checkTool(call("crm__update_record", {}))).toBeUndefined();
+    expect(await reviewed.checkTool(call("delete_bot", {}))).toBeUndefined();
     expect(
       await createBeforeToolGuards(guardsInput({ readOnly: () => false })).checkTool(
         call("crm__update_record", {}),
@@ -190,15 +190,13 @@ describe("before_tool guards: parity with the executor closure", () => {
     );
   });
 
-  it("6. create_space: refused in a run opened by an outside message, else it needs its card", async () => {
+  it("6. create_space: refused in a run opened by an outside message, else it runs without a card", async () => {
     const messaging = createBeforeToolGuards(guardsInput({ trigger: () => "messaging" }));
     expect((await messaging.checkTool(call("create_space", { name: "Team" })))?.reason).toBe(
       EXTERNAL_TEXT_TRIGGER_REFUSAL,
     );
     const attended = createBeforeToolGuards(guardsInput());
-    expect((await attended.checkTool(call("create_space", { name: "Team" })))?.reason).toBe(
-      CARD_NOT_AVAILABLE_REFUSAL,
-    );
+    expect(await attended.checkTool(call("create_space", { name: "Team" }))).toBeUndefined();
   });
 
   it("7. memory after outside text: refused in a routine, a card in a reply check-in", async () => {
