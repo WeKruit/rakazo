@@ -201,6 +201,37 @@ describe("buildToolSet", () => {
     expect(owned).toHaveBeenCalledTimes(1);
   });
 
+  it("runs a send tool's call that is not an outside send as an internal action", async () => {
+    const dispatch = vi.fn();
+    const tool: SendToolDefinition = {
+      ...sendTool(dispatch),
+      confirms: (args) => args.operation !== "read",
+      run: async () => ({ senders: [] }),
+    };
+    const ledger = services({ kind: "settled", result: {} });
+    const set = buildToolSet([tool], { services: ledger });
+    const read = await set.tools[0]!.execute(
+      "call",
+      { operation: "read" },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(read.details).toEqual({ senders: [] });
+    expect(ledger.confirmation.decide).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    await set.tools[0]!.execute(
+      "call",
+      { operation: "confirm", to: "a@example.com" },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(ledger.confirmation.decide).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a second definition under one stored name", () => {
     expect(() =>
       buildToolSet([readTool, readTool], { services: services({ kind: "settled", result: {} }) }),
