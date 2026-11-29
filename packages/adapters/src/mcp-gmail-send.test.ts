@@ -97,8 +97,8 @@ describe("Gmail send from the recruiter's own mailbox", () => {
       allowedTools: ["get_message", "send_message"],
       server: GMAIL,
     };
-    // A self-signup account: a credit limit and no product sending mailbox.
-    const account = { usageCreditLimit: 10_000 as number | null };
+    // An account with no product sending mailbox.
+    const account = {};
     const mailboxes: { result: unknown }[] = [];
     /** Earlier sends from this mailbox, as their effects record them. */
     const ownSends: { result: unknown; updatedAt: Date }[] = [];
@@ -271,7 +271,7 @@ describe("Gmail send outcome and reply threading", () => {
     const prisma = {
       mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
-      user: { findUnique: vi.fn(async () => ({ usageCreditLimit: 10_000 })) },
+      user: { findUnique: vi.fn(async () => ({})) },
       externalEffect: {
         findMany: vi.fn(async ({ where }: { where: { kind?: unknown; status?: unknown } }) =>
           typeof where.kind === "object"
