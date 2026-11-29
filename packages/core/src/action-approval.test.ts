@@ -46,6 +46,13 @@ describe("internalMcpWriteEndpoint", () => {
       ),
     ).toBe(false);
   });
+  // Staging 11-29 08:56: a question about where candidates come from opened a role, because the
+  // model filled the reason field itself. The recruiter's own tap on the card now opens it.
+  it("asks the recruiter before delegate_work opens a new role, and not for an open role", () => {
+    expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: "PM" })).toBe(true);
+    expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: " " })).toBe(false);
+    expect(toolRequiresExplicitApproval("delegate_work", undefined, { role_id: "r1" })).toBe(false);
+  });
   it("requires explicit confirmation only for sender creation and selection", () => {
     const route = { connectorId: "mcp", toolName: "native_instantly_ensure_sender" };
     for (const operation of ["read", "propose"])

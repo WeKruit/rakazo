@@ -24,15 +24,11 @@ import {
  * words go verbatim. The child's final answer comes back once, when its conversation is idle, and a
  * card it waits on is shown in the asking conversation (child-jobs.ts).
  */
-/** What the recruiter gave that opens a role (maintainer 11-28 14:50–14:53: a JD or link is confirmed first); the model reads the words. */
-const OPENS_ROLE = new Set(["recruiter_confirmed", "recruiter_asked_to_open"]);
-
 export type DelegateWorkArgs = {
   agent?: unknown;
   role_id?: unknown;
   group_id?: unknown;
   new_role?: unknown;
-  opens_because?: unknown;
   earlier_messages?: unknown;
   people?: unknown;
   round?: unknown;
@@ -169,11 +165,6 @@ async function agentJob(ctx: DelegateWorkContext, agent: string): Promise<Given>
 /** The account-wide conversation: a role's lead, in the role's conversation. */
 async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Given> {
   const newRole = ctx.visible(ctx.redact(String(args.new_role ?? ""))).trim();
-  if (newRole && !OPENS_ROLE.has(String(args.opens_because ?? "")))
-    return {
-      error:
-        "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
-    };
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id || args.group_id
@@ -364,7 +355,7 @@ async function newRoleTarget(
 
 type DelegateTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 
-const ACCOUNT_WIDE_ONLY = ["role_id", "group_id", "new_role", "opens_because"] as const;
+const ACCOUNT_WIDE_ONLY = ["role_id", "group_id", "new_role"] as const;
 
 /**
  * delegate_work as this conversation can use it, the way Claude Code's Agent tool lists only the
