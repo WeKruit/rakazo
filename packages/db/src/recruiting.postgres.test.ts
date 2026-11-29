@@ -1068,10 +1068,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       (item: { row: unknown }) => item.row,
     );
     expect(displayed.latestSource?.report).toEqual(
-      projectRecruitingCandidateReport(
-        snapshotRows[displayed.latestSource!.rowIndex],
-        snapshotRows,
-      ),
+      projectRecruitingCandidateReport(snapshotRows[displayed.latestSource!.rowIndex]),
     );
     expect(displayed.latestSource?.report?.fields.length).toBeGreaterThan(0);
     const notify = vi.fn();
