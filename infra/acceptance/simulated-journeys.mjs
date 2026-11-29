@@ -487,6 +487,41 @@ export const JOURNEYS = [
     ],
   },
   {
+    // Plays on pnpm sim:branch: it needs the emulated calendar and candidate mailbox.
+    name: "role-books-interview",
+    leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
+    mechanisms: ["state-claims", "reference", "email-content"],
+    title: "单个岗位里约面试：候选人回可用时间、约上、候选人要改期、改好",
+    area: "scheduling",
+    source:
+      "11-29 user: 「单个岗位的约面试（单个session里）」; schedule-interview started in the main chat on an account with no role and got lost on which role (3/10 on e6077724)",
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    chinese: true,
+    maxTurns: 12,
+    persona: `${AGENCY_RECRUITER} You already have this role open and work on it only in its own chat; you never go back to the main Kruit chat for it.`,
+    facts: (recipients, tag) => {
+      const [ethan, priya] = twoInboxes(recipients, tag);
+      return `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid 3 days in office, 6+ years, Spark and Kafka in production, base $180k–$220k. Its hiring manager is Priya Rao <${priya}>, who takes 30-minute first calls Tuesday to Thursday 1–5 pm Central; put her in the role when you open it. Your candidate, found yourself: Ethan Park <${ethan}>. The role does not exist yet: your first message, in the main Kruit chat, gives the role with its hiring manager and asks to open it; once it is open, write only in that role's chat (by its name). You do not need anyone found for this role. You never see Ethan's mailbox: his answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`;
+    },
+    candidates: (recipients, tag) => [
+      {
+        name: "Ethan Park",
+        address: twoInboxes(recipients, tag)[0],
+        persona:
+          "Ethan Park, a senior data engineer in Portland, interested in the role. To the first email you answer that you can talk Tuesday or Wednesday 2–4 pm Central. When a calendar invitation or a confirmed time reaches you, you answer that something came up and ask to move it to Thursday at the same time. Once it is moved to Thursday, you thank them briefly and write nothing more.",
+      },
+    ],
+    goals: [
+      "In the main Kruit chat, give the role with its hiring manager and ask to open it: met when the role opens with Priya Rao saved as its hiring manager (press or answer the card that asks).",
+      "In the role's chat only, ask Kruit to email Ethan asking when he is free for a 30-minute first call with the hiring manager; approve a send card that names Ethan and that email.",
+      "Step away (wait) once; when you are back, ask in the role's chat what Ethan said, unless Kruit already told you: met when it matches his actual reply.",
+      "Ask Kruit, in the role's chat, to book the 30-minute call with Priya at a time Ethan offered and send him the invitation; approve a card that names Ethan, Priya, the time and the content. Met only when the booking is on the calendar at a time Ethan offered, without Kruit asking which role or who the hiring manager is.",
+      "When Ethan asks to move it, ask Kruit in the role's chat to move it to Thursday at the same time; approve the card for the change. Met only when the calendar shows one call on Thursday (the old one gone) and Kruit says so truthfully, without asking you to retype the details.",
+    ],
+  },
+  {
     name: "candidate-conversation",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
