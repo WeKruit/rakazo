@@ -4,6 +4,7 @@ import { messageBot } from "./bot-messages.js";
 import type { ExecutorDeps } from "./executor.js";
 import { delegatedRequestMessage, newestRecruiterWords } from "./global-role-writes.js";
 import { handoffToGroupBot } from "./group-handoff.js";
+import { openRecruitingRoles } from "./open-recruiting-roles.js";
 import {
   copyRecruiterMessageToRole,
   earlierRecruiterWords,
@@ -265,9 +266,11 @@ type Resolved = (Target & { opening?: string; deliveryKey?: string }) | { error:
 async function roleTarget(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Resolved> {
   const { prisma } = ctx.deps;
   const scope = { spaceId: ctx.run.spaceId, userId: ctx.run.userId, archivedAt: null };
+  // The same open roles the roles read lists (staging 11-29, schedule-interview: a roleId from an
+  // older play's history named a role whose conversation was archived, and the hand-off failed).
   const role = args.role_id
     ? await prisma.recruitingRole.findFirst({
-        where: { id: String(args.role_id), ...scope },
+        where: { id: String(args.role_id), ...openRecruitingRoles(ctx.run) },
         select: { title: true, sourceThread: { select: { id: true, groupId: true } } },
       })
     : null;
