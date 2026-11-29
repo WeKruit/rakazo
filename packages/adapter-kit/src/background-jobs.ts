@@ -72,10 +72,14 @@ export async function dispatchBackgroundJob(
   handlers: BackgroundJobHandlers,
   name: string,
   payload: unknown,
+  signal: AbortSignal,
 ): Promise<void> {
   const job = parseBackgroundJob(name, payload);
-  const handler = handlers[job.name] as (payload: typeof job.payload) => Promise<void>;
-  await handler(job.payload);
+  const handler = handlers[job.name] as (
+    payload: typeof job.payload,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  await handler(job.payload, signal);
 }
 
 export function runJobKey(runId: string): string {
@@ -119,10 +123,13 @@ export function skillTeachingExpireJobKey(skillId: string): string {
   return `skill.teaching-expire:${skillId}`;
 }
 
-/** A newer request replaces a queued one; the session lease, not the queue, keeps one owner. */
+/**
+ * Every request only makes sure a drive exists, so a queued or failed one keeps its retry state;
+ * the session lease, not the queue, keeps one owner.
+ */
 export function sessionDriveJob(sessionId: string): BackgroundJob {
   const key = `session:${sessionId}`;
-  return { name: "session.drive", payload: { sessionId }, replaceKey: key };
+  return { name: "session.drive", payload: { sessionId }, replaceKey: key, keepExisting: true };
 }
 
 export function sessionCutoverJob(): BackgroundJob {
@@ -217,19 +224,6 @@ export function recruitingAgentRunWaitJob(
     name: "recruiting_agent_run.wait",
     payload,
     replaceKey: `recruiting_agent_run.wait:${payload.agentRunId}`,
-    availableAt,
-  };
-}
-
-/** One pending reply check per conversation; each turn that ends pushes it back. */
-export function threadReplyCheckJob(
-  payload: BackgroundJobPayloads["thread.reply_check"],
-  availableAt: Date,
-): BackgroundJob {
-  return {
-    name: "thread.reply_check",
-    payload,
-    replaceKey: `thread.reply_check:${payload.threadId}`,
     availableAt,
   };
 }

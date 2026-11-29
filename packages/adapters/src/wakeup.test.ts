@@ -46,7 +46,10 @@ describe("InMemoryJobQueue", () => {
     });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(target["computer.sleep"]).toHaveBeenCalledTimes(1);
-    expect(target["computer.sleep"]).toHaveBeenCalledWith({ computerId: "new" });
+    expect(target["computer.sleep"]).toHaveBeenCalledWith(
+      { computerId: "new" },
+      expect.any(AbortSignal),
+    );
 
     await queue.enqueue({
       name: "computer.sleep",

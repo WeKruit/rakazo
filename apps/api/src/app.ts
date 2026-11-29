@@ -589,7 +589,6 @@ export async function createApp(
     web: createWebProvider(),
     profileReader: createExaPageReader(),
     cloudAgent,
-    shutdownSignal: shutdown.signal,
   });
 
   const jobHandlers = createBackgroundJobHandlers({

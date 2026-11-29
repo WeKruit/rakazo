@@ -114,24 +114,20 @@ export function createBackgroundJobHandlers(deps: {
   /** Aborted when the worker drains: each owned session quiesces and releases its lease. */
   sessionHostSignal: AbortSignal;
 }): BackgroundJobHandlers {
-  const deliverMessaging = async (runId?: string) => {
-    if (!deps.messaging) return;
-    await deliverMessagingOutbound(
-      { prisma: deps.prisma, messaging: deps.messaging, events: deps.events, jobs: deps.jobs },
-      { runId },
-      {
-        operationId: `messaging.deliver:${runId ?? "drain"}`,
-        traceId: `messaging.deliver:${runId ?? "drain"}`,
-        spaceId: "",
-        userId: "",
-        signal: new AbortController().signal,
-      },
-    );
-  };
-
   return {
-    "messaging.deliver": async (payload) => {
-      await deliverMessaging(payload.runId);
+    "messaging.deliver": async ({ runId }, signal) => {
+      if (!deps.messaging) return;
+      await deliverMessagingOutbound(
+        { prisma: deps.prisma, messaging: deps.messaging, events: deps.events, jobs: deps.jobs },
+        { runId },
+        {
+          operationId: `messaging.deliver:${runId ?? "drain"}`,
+          traceId: `messaging.deliver:${runId ?? "drain"}`,
+          spaceId: "",
+          userId: "",
+          signal,
+        },
+      );
     },
     "routine.wakeup": async (payload) => {
       // A routine with a `precondition:` line wakes the model only when something changed.

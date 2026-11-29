@@ -140,6 +140,7 @@ describe("createJobReconciler", () => {
       name: "session.drive",
       payload: { sessionId: "thread-1:bot-1" },
       replaceKey: "session:thread-1:bot-1",
+      keepExisting: true,
     });
     const sweep = vi
       .mocked(prisma.$queryRaw)
@@ -211,6 +212,7 @@ describe("createJobReconciler", () => {
       name: "messaging.deliver",
       payload: {},
       replaceKey: "messaging.deliver:drain",
+      keepExisting: true,
     });
   });
 

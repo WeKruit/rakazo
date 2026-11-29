@@ -795,8 +795,9 @@ export type BackgroundJob = {
     replaceKey?: string;
     /**
      * Leave an existing job with `replaceKey` alone while it still has attempts
-     * left, including one waiting out backoff. An exhausted or missing job is
-     * replaced. Omit to replace, which is what an explicit continue does.
+     * left, including one waiting out backoff. A started, exhausted or missing
+     * job is replaced. Every "make sure this job exists" request sets it; omit it
+     * when the request carries something new, such as a changed schedule.
      */
     keepExisting?: boolean;
     /** Cap retried executions; omit to use the job queue's default. */
@@ -804,8 +805,12 @@ export type BackgroundJob = {
   };
 }[BackgroundJobName];
 
+/** `signal` is the queue's shutdown signal: it aborts when the job should exit early. */
 export type BackgroundJobHandlers = {
-  [Name in BackgroundJobName]: (payload: BackgroundJobPayloads[Name]) => Promise<void>;
+  [Name in BackgroundJobName]: (
+    payload: BackgroundJobPayloads[Name],
+    signal: AbortSignal,
+  ) => Promise<void>;
 };
 
 export interface SecretRecord {

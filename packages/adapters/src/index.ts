@@ -3,6 +3,7 @@ export * from "./agent-environment.js";
 export { submitRoutineInput } from "./agent-session/routine-input.js";
 export * from "./agent-session/session-cutover.js";
 export * from "./agent-session/session-driver.js";
+export { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
 export * from "./agent-skills.js";
 export * from "./ai-consent.js";
 export { buildApprovalAskBlock } from "./approval-ask.js";

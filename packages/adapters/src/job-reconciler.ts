@@ -373,10 +373,16 @@ export function createJobReconciler(
         getLogger().error("session lease reconciliation", error);
       }
 
+      // The sweep only makes sure each job exists: a queued or failed one keeps its retry state.
       await Promise.all([
         ...routines.flatMap((routine) =>
           routine.nextRunAt
-            ? [deps.jobs.enqueue(routineWakeupJob(routine.id, routine.nextRunAt))]
+            ? [
+                deps.jobs.enqueue({
+                  ...routineWakeupJob(routine.id, routine.nextRunAt),
+                  keepExisting: true,
+                }),
+              ]
             : [],
         ),
         ...controls.flatMap((computer) =>
@@ -391,8 +397,12 @@ export function createJobReconciler(
               ]
             : [],
         ),
-        ...(dueOutbound ? [deps.jobs.enqueue(messagingDeliverJob())] : []),
-        ...unmirroredMessagingRuns.map((run) => deps.jobs.enqueue(messagingDeliverJob(run.id))),
+        ...(dueOutbound
+          ? [deps.jobs.enqueue({ ...messagingDeliverJob(), keepExisting: true })]
+          : []),
+        ...unmirroredMessagingRuns.map((run) =>
+          deps.jobs.enqueue({ ...messagingDeliverJob(run.id), keepExisting: true }),
+        ),
       ]);
 
       const lastRoutine = routines.at(-1);

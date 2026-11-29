@@ -9,6 +9,8 @@ import {
 } from "./background-jobs.js";
 import type { BackgroundJobHandlers } from "./types.js";
 
+const signal = new AbortController().signal;
+
 function handlers(): BackgroundJobHandlers {
   return {
     "routine.wakeup": vi.fn(async () => undefined),
@@ -34,8 +36,16 @@ function handlers(): BackgroundJobHandlers {
 describe("background job contracts", () => {
   it("accepts only a canonical inbox receipt id, never caller scope or raw mail", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "recruiting_inbox.project", { effectId: "receipt" });
-    expect(target["recruiting_inbox.project"]).toHaveBeenCalledWith({ effectId: "receipt" });
+    await dispatchBackgroundJob(
+      target,
+      "recruiting_inbox.project",
+      { effectId: "receipt" },
+      signal,
+    );
+    expect(target["recruiting_inbox.project"]).toHaveBeenCalledWith(
+      { effectId: "receipt" },
+      signal,
+    );
     expect(() =>
       parseBackgroundJob("recruiting_inbox.project", { effectId: "receipt", userId: "other" }),
     ).toThrow();
@@ -91,10 +101,11 @@ describe("background job contracts", () => {
       keepExisting: true,
     });
     const target = handlers();
-    await dispatchBackgroundJob(target, job.name, job.payload);
-    expect(target["recruiting_profile.project"]).toHaveBeenCalledWith({
-      pageEffectId: "page-effect-1",
-    });
+    await dispatchBackgroundJob(target, job.name, job.payload, signal);
+    expect(target["recruiting_profile.project"]).toHaveBeenCalledWith(
+      { pageEffectId: "page-effect-1" },
+      signal,
+    );
     expect(() => parseBackgroundJob(job.name, { pageEffectId: "" })).toThrow();
     expect(() =>
       parseBackgroundJob(job.name, {
@@ -105,8 +116,8 @@ describe("background job contracts", () => {
   });
   it("validates and dispatches messaging.deliver", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "messaging.deliver", { runId: "run-1" });
-    expect(target["messaging.deliver"]).toHaveBeenCalledWith({ runId: "run-1" });
+    await dispatchBackgroundJob(target, "messaging.deliver", { runId: "run-1" }, signal);
+    expect(target["messaging.deliver"]).toHaveBeenCalledWith({ runId: "run-1" }, signal);
     expect(messagingDeliverJob("run-1")).toEqual({
       name: "messaging.deliver",
       payload: { runId: "run-1" },
@@ -121,26 +132,16 @@ describe("background job contracts", () => {
 
   it("validates and dispatches a typed job", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "routine.wakeup", {
-      routineId: "routine-1",
-      scheduledFor: "2026-08-15T12:00:00.000Z",
-    });
-    expect(target["routine.wakeup"]).toHaveBeenCalledWith({
-      routineId: "routine-1",
-      scheduledFor: "2026-08-15T12:00:00.000Z",
-    });
+    const payload = { routineId: "routine-1", scheduledFor: "2026-08-15T12:00:00.000Z" };
+    await dispatchBackgroundJob(target, "routine.wakeup", payload, signal);
+    expect(target["routine.wakeup"]).toHaveBeenCalledWith(payload, signal);
   });
 
   it("validates and dispatches a control-expiry job", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "computer.control-expire", {
-      computerId: "computer-1",
-      leaseId: "lease-1",
-    });
-    expect(target["computer.control-expire"]).toHaveBeenCalledWith({
-      computerId: "computer-1",
-      leaseId: "lease-1",
-    });
+    const payload = { computerId: "computer-1", leaseId: "lease-1" };
+    await dispatchBackgroundJob(target, "computer.control-expire", payload, signal);
+    expect(target["computer.control-expire"]).toHaveBeenCalledWith(payload, signal);
   });
 });
 
@@ -159,7 +160,10 @@ describe("notificationRetryJob", () => {
       maxAttempts: NOTIFICATION_RETRY_ATTEMPTS,
     });
     const handlers = { "notification.retry": vi.fn(async () => undefined) };
-    await dispatchBackgroundJob(handlers as never, job.name, job.payload);
-    expect(handlers["notification.retry"]).toHaveBeenCalledWith({ runId: "run-1", message });
+    await dispatchBackgroundJob(handlers as never, job.name, job.payload, signal);
+    expect(handlers["notification.retry"]).toHaveBeenCalledWith(
+      { runId: "run-1", message },
+      signal,
+    );
   });
 });

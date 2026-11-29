@@ -105,48 +105,46 @@ describe("GraphileJobPublisher.enqueue", () => {
   // replace sets attempts = 0 and run_at = excluded.run_at.
   type Job = { attempts: number; maxAttempts: number; runAt: Date; lockedAt?: Date };
   function graphileJobs(jobs: Map<string, Job>) {
-    const query = vi.fn(async (_sql: string, params?: readonly unknown[]) => {
-      const job = jobs.get(String(params?.[0]));
-      return {
-        rows: job
-          ? [
-              {
-                attempts: job.attempts,
-                max_attempts: job.maxAttempts,
-                locked_at: job.lockedAt ?? null,
-              },
-            ]
-          : [],
-      };
+    const statements: string[] = [];
+    const modes: unknown[] = [];
+    const query = vi.fn(async (sql: string, params?: readonly unknown[]) => {
+      statements.push(sql.trim().split(" ")[0] ?? "");
+      if (sql.includes("for update")) {
+        const job = jobs.get(String(params?.[0]));
+        return {
+          rows: job
+            ? [
+                {
+                  attempts: job.attempts,
+                  max_attempts: job.maxAttempts,
+                  locked_at: job.lockedAt ?? null,
+                },
+              ]
+            : [],
+        };
+      }
+      if (sql.includes("add_job")) {
+        const [, , runAt, maxAttempts, key, , mode] = params ?? [];
+        modes.push(mode);
+        if (!(mode === "unsafe_dedupe" && jobs.has(String(key))))
+          jobs.set(String(key), {
+            attempts: 0,
+            maxAttempts: Number(maxAttempts ?? 25),
+            runAt: runAt ? new Date(String(runAt)) : new Date(),
+          });
+      }
+      return { rows: [] };
     });
-    const addJob = vi.fn(
-      async (
-        _name: string,
-        _payload: unknown,
-        spec: { runAt?: Date; jobKey?: string; maxAttempts?: number; jobKeyMode?: string },
-      ) => {
-        const key = spec.jobKey;
-        if (!key) return;
-        const existing = jobs.get(key);
-        if (spec.jobKeyMode === "unsafe_dedupe" && existing) return;
-        jobs.set(key, {
-          attempts: 0,
-          maxAttempts: spec.maxAttempts ?? 25,
-          runAt: spec.runAt ?? new Date(),
-        });
-      },
-    );
     const withPgClient = vi.fn(
       async (callback: (client: { query: typeof query }) => Promise<unknown>) =>
         callback({ query }),
     );
-    return { query, addJob, withPgClient };
+    return { statements, modes, withPgClient };
   }
 
   function publisherOver(jobs: Map<string, Job>) {
     const graphile = graphileJobs(jobs);
     vi.mocked(makeWorkerUtils).mockResolvedValue({
-      addJob: graphile.addJob,
       withPgClient: graphile.withPgClient,
       release: vi.fn(async () => undefined),
     } as never);
@@ -159,7 +157,7 @@ describe("GraphileJobPublisher.enqueue", () => {
     const jobs = new Map<string, Job>([
       ["recruiting_checkin.start:thread-1", { attempts: 1, maxAttempts: 25, runAt, lockedAt }],
     ]);
-    const { publisher, addJob } = publisherOver(jobs);
+    const { publisher, statements, modes } = publisherOver(jobs);
     const nextAt = new Date("2030-01-01T00:00:30.000Z");
     await publisher.enqueue({
       name: "recruiting_checkin.start",
@@ -168,8 +166,9 @@ describe("GraphileJobPublisher.enqueue", () => {
       availableAt: nextAt,
       keepExisting: true,
     });
-    const options = addJob.mock.calls[0]?.[2] as { jobKeyMode?: string } | undefined;
-    expect(options?.jobKeyMode).toBeUndefined();
+    // The read and add_job run in one transaction, so no worker can start the job in between.
+    expect(statements).toEqual(["begin", "select", "select", "commit"]);
+    expect(modes).toEqual(["replace"]);
     expect(jobs.get("recruiting_checkin.start:thread-1")).toEqual({
       attempts: 0,
       maxAttempts: 25,
