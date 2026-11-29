@@ -7,6 +7,7 @@ import {
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
 } from "./mcp-connector.js";
+import { platformToolFailure } from "./platform-tool-text.js";
 
 const success = { content: [{ type: "text", text: '{"results":[]}' }] };
 const context = {
@@ -322,7 +323,7 @@ describe("people search rate limits", () => {
       const pending = f.read();
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await pending).toEqual([
-        { type: "error", message: "Could not reach mcp.exa.ai: socket disconnected" },
+        { type: "error", message: platformToolFailure("people_search", "socket disconnected") },
       ]);
       expect(f.calls).toHaveLength(2);
     } finally {
@@ -360,12 +361,32 @@ describe("people search rate limits", () => {
 
   it.each([
     { content: [{ type: "text", text: "A profile mentions HTTP 429 and free MCP rate limit" }] },
-    { content: [{ type: "text", text: "No results" }], isError: true },
-    { content: [{ type: "text", text: "Request 429 was invalid" }], isError: true },
-  ])("preserves successful search text and non-rate-limit tool results: %j", async (result) => {
+  ])("preserves successful search text: %j", async (result) => {
     const f = fixture([result]);
     try {
       expect(await f.read()).toEqual([{ type: "result", data: result }]);
+      expect(f.calls).toHaveLength(1);
+    } finally {
+      await f.connector.close();
+    }
+  });
+
+  // The supplier's error words stay in the log; the model reads that the search failed (14e).
+  it.each([
+    { content: [{ type: "text", text: "No results" }], isError: true },
+    { content: [{ type: "text", text: "Request 429 was invalid" }], isError: true },
+  ])("states a non-rate-limit tool error as a fact, not retried: %j", async (result) => {
+    const f = fixture([result]);
+    try {
+      expect(await f.read()).toEqual([
+        {
+          type: "result",
+          data: {
+            content: [{ type: "text", text: platformToolFailure("people_search", "") }],
+            isError: true,
+          },
+        },
+      ]);
       expect(f.calls).toHaveLength(1);
     } finally {
       await f.connector.close();
