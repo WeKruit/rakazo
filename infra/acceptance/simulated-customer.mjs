@@ -279,7 +279,14 @@ async function cardsOpen(rpc) {
           groupId: group.id,
           runId: message.runId,
           messageId: message.id,
-          send: Boolean(block.approvalEffectId),
+          // An approval that creates something of the recruiter's own (a role, a space, the
+          // sending address) carries outcome "created" on its allow button; every other approval
+          // (an email, an invitation, any tool) is guarded as a send.
+          send:
+            Boolean(block.approvalEffectId) &&
+            !(block.actions ?? []).some(
+              (action) => action.id === "allow" && action.outcome === "created",
+            ),
           connect: Boolean(block.connection),
           serverId: block.connection?.serverId,
           text,
