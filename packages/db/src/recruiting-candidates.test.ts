@@ -52,6 +52,7 @@ function fixture() {
     consideration: null as unknown,
   };
   const tx = {
+    recruitingAssessment: { findMany: vi.fn(async (_query: unknown) => []) },
     recruitingSavedProfile: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn(async (_query: unknown) => [] as unknown[]),
     $executeRaw: vi.fn(async (_query: unknown) => 0),
