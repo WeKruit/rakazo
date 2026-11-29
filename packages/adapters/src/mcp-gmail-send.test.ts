@@ -256,7 +256,14 @@ describe("Gmail send outcome and reply threading", () => {
       allowedTools: ["send_message"],
       server: GMAIL,
     };
-    const effects: { status: string; request: unknown; result: unknown; updatedAt: Date }[] = [];
+    const effects: {
+      id?: string;
+      status: string;
+      request: unknown;
+      result: unknown;
+      createdAt?: Date;
+      updatedAt: Date;
+    }[] = [];
     const byKey = new Map<
       string,
       { id: string; spaceId: string; status: string; result: unknown }
@@ -282,8 +289,8 @@ describe("Gmail send outcome and reply threading", () => {
         ),
         updateMany: vi.fn(
           async ({ where, data }: { where: { id: string; status: string }; data: object }) => {
-            const effect = [...byKey.values()].find(
-              (e) => e.id === where.id && e.status === where.status,
+            const effect = [...byKey.values(), ...effects].find(
+              (e) => "id" in e && e.id === where.id && e.status === where.status,
             );
             if (effect) Object.assign(effect, data);
             return { count: effect ? 1 : 0 };
@@ -378,6 +385,53 @@ describe("Gmail send outcome and reply threading", () => {
     // Read back from the mailbox as not sent: resend sends it.
     await expect(f.check({ ...email, resend: true })).resolves.toBeUndefined();
     await expect(f.check({ ...email, to: ["b@example.test"] })).resolves.toBeUndefined();
+  });
+
+  // Plan R4 (E26): after an unknown outcome, "send it again" (resend) could email the person
+  // twice. Stripe: an unknown result is settled from the provider's own state, never by retrying
+  // blind; here the mailbox's Sent folder says whether the earlier email went out.
+  it("settles an earlier unknown send from the Sent folder before sending again", async () => {
+    const earlier = () => ({
+      id: "e-old",
+      status: "uncertain",
+      request: email,
+      result: { uncertain: true },
+      createdAt: new Date("2026-11-29T09:30:00Z"),
+      updatedAt: new Date("2026-11-29T09:30:00Z"),
+    });
+    const found = fixture((url) =>
+      url.includes("/messages?q=")
+        ? Response.json({ messages: [{ id: "m-1", threadId: "t-1" }] })
+        : Response.json({ id: "m-2", threadId: "t-2" }),
+    );
+    found.effects.push(earlier());
+    expect(await found.run({ ...email, resend: true })).toEqual([
+      {
+        type: "error",
+        message:
+          "Nothing was sent: the earlier email to a@example.test (2026-11-29 09:30 UTC) went out; it is in the mailbox's Sent folder.",
+      },
+    ]);
+    expect(found.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
+    const search = new URL(found.requests.find((r) => r.url.includes("/messages?q="))!.url);
+    expect(search.searchParams.get("q")).toBe(
+      `in:sent to:a@example.test after:${Date.parse("2026-11-29T09:29:00Z") / 1000}`,
+    );
+    expect(found.effects[0]).toMatchObject({
+      status: "completed",
+      result: { structuredContent: { sent: true, to: "a@example.test", messageId: "m-1" } },
+    });
+    // Not in the Sent folder: the earlier one did not go out, so this one does.
+    const missing = fixture((url) =>
+      url.includes("/messages?q=")
+        ? Response.json({})
+        : Response.json({ id: "m-2", threadId: "t-2" }),
+    );
+    missing.effects.push(earlier());
+    expect(await missing.run({ ...email, resend: true })).toMatchObject([
+      { type: "result", data: { structuredContent: { sent: true, messageId: "m-2" } } },
+    ]);
+    expect(missing.effects[0]).toMatchObject({ status: "failed" });
   });
 
   // Audit 11-29 D3/D4: a reply carried the model's subject and only the last Message-ID, so it

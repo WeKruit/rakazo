@@ -87,7 +87,7 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
-import { recordOwnMailboxSend } from "./own-mailbox-sends.js";
+import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import {
   lookedUpContacts,
@@ -524,7 +524,7 @@ const GmailSendFields = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only when the recruiter asks for a new separate email to someone this account already emailed, or when the mailbox shows that an earlier email whose outcome was unknown did not go out.",
+      "Only when the recruiter asks for a new separate email to someone this account already emailed, or asks to send again after an earlier email to them had an unknown outcome; that earlier email is looked up in the Sent folder first, and nothing goes out when it is there.",
     ),
 });
 const GmailSendInput = GmailSendFields.refine((input) => input.replyThreadId || input.subject, {
@@ -2013,6 +2013,22 @@ export class McpConnector implements ConnectorProvider {
       if (call.route!.toolName === GMAIL_REPLY_HEADERS) {
         if (!reply) throw new Error("A reply needs replyThreadId.");
         yield { type: "result", data: reply };
+        return;
+      }
+      // An earlier email to them with an unknown outcome is settled from the Sent folder first.
+      const settled = await settleUnknownOwnMailboxSends(
+        this.prisma,
+        context,
+        input.to[0]!,
+        async (to, after) =>
+          (
+            (await gmail(
+              `messages?q=${encodeURIComponent(`in:sent to:${to} after:${Math.floor(after.getTime() / 1000)}`)}&maxResults=1`,
+            )) as { messages?: { id: string; threadId?: unknown }[] }
+          ).messages?.[0],
+      );
+      if (settled) {
+        yield { type: "error", message: settled };
         return;
       }
       const subject = reply?.subject ?? input.subject!;

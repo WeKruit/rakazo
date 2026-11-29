@@ -1,5 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ToolCall, ToolOutput } from "../contract.js";
+import { effectKey } from "../effects.js";
 
 // One effect row per recruiting write, as the executor recorded it (`recordEffect` before the
 // call, `completeEffect` after it), now through the contract's ledger keyed by Pi's invocation
@@ -32,7 +33,7 @@ export async function withEffect(
     scope: call.scope,
     runId: call.operationId,
     kind,
-    idempotencyKey: options.idempotencyKey ?? call.invocationId,
+    idempotencyKey: effectKey(options.idempotencyKey ?? call.invocationId),
     request,
   });
   const effect = { effectId: claimed.effectId, request };

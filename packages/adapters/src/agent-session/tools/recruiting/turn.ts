@@ -21,7 +21,7 @@ import type { ToolCall } from "../contract.js";
 export interface RecruitingToolDeps {
   prisma: PrismaClient;
   artifacts?: ArtifactStore;
-  connector?: Pick<ConnectorProvider, "execute">;
+  connector?: Pick<ConnectorProvider, "execute" | "resolveCall">;
   events: RunProjectionDeps["events"];
   /** The judge (P3) for people saved before a role's requirements existed. */
   judge?: Parameters<typeof checkUnjudgedPeople>[0];
