@@ -4,7 +4,6 @@ import {
   RecruitingCandidatesToolInputSchema,
   RecruitingCrmImportInputSchema,
   RecruitingCrmTargetToolInputSchema,
-  RecruitingReplyInputSchema,
   RecruitingShortlistToolInputSchema,
 } from "@rakazo/contracts";
 import {
@@ -39,7 +38,6 @@ describe("native recruiting approval tool", () => {
     const contracts = [
       ["recruiting_crm_target", RecruitingCrmTargetToolInputSchema],
       ["recruiting_crm_import", RecruitingCrmImportInputSchema],
-      ["recruiting_reply", RecruitingReplyInputSchema],
       ["recruiting_shortlist", RecruitingShortlistToolInputSchema],
     ] as const;
     const names = contracts.map(([name]) => name);

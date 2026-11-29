@@ -66,7 +66,6 @@ export function eventChangesRecruitingPanel(
   if (event.type === "agent.tool.completed")
     return (
       event.payload.name === "recruiting_crm_import" ||
-      event.payload.name === "recruiting_reply" ||
       (event.payload.wrote === true && event.payload.outcome === "succeeded")
     );
   return (
