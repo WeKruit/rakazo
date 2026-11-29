@@ -923,12 +923,6 @@ export function ShellConversation({
                       olderCursor={emptyCrmChat ? null : (activeSnapshot?.olderCursor ?? null)}
                       loadingOlder={loadingOlder}
                       answerableAskMessageIds={emptyCrmChat ? NO_ITEMS : transcriptAskIds}
-                      waitingRuns={
-                        emptyCrmChat
-                          ? NO_ITEMS
-                          : (activeSnapshot?.activeRuns ??
-                            (activeSnapshot?.run ? [activeSnapshot.run] : []))
-                      }
                       running={!emptyCrmChat && transcriptRunning}
                       tailPhase={
                         emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending })

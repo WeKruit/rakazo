@@ -473,7 +473,6 @@ describe("externalTextTriggerToolRefusal", () => {
       ).toBeUndefined();
     }
     for (const name of [
-      "recruiting_reply",
       "recruiting_crm_import",
       "read_file",
       "write_file",

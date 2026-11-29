@@ -234,7 +234,6 @@ describe("workActivityForTool", () => {
     ["recruiting_research", "research"],
     ["mcp__autumn__research", "research"],
     ["Mcp  autumn  get rows", "research"],
-    ["recruiting_reply", "drafting"],
     ["read_file", "files"],
     ["Web search", "search"],
     ["mcp__personal-mail__get_email", "emails"],

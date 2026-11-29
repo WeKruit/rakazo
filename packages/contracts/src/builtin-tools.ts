@@ -39,7 +39,6 @@ export const BUILTIN_TOOL_NAMES = [
   "recruiting_crm_target",
   "recruiting_crm_import",
   "recruiting_scheduling",
-  "recruiting_reply",
   "recruiting_feedback",
   "recruiting_reminders",
   "recruiting_notes",

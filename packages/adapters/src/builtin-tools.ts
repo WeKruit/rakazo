@@ -11,7 +11,6 @@ import {
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
   RecruitingRemindersToolInputSchema,
-  RecruitingReplyInputSchema,
   RecruitingResearchToolInputSchema,
   RecruitingRoleAgentInputSchema,
   RecruitingSchedulingToolInputSchema,
@@ -714,12 +713,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     description:
       "Book every interview on the connected calendar, Cal.com or Google Calendar alike; this is the only way to book. Prepare or read an exact scheduling plan from verified saved original email and availability receipts; preparing does not approve or dispatch anything. Use explicit independent candidate/interviewer IANA zones. To draft from chat, first read the candidate's email with get_email when they wrote, and the calendar's free times (get_availability with format range and duration on Cal.com, or suggest_time with attendeeEmails, startTime, endTime and durationMinutes on Google Calendar) in this conversation, then call operation prepare with emailId (or, for a person who never wrote, candidate.email as the recruiter gave it), candidate {name,timeZone, candidateKey when saved}, interviewer {name,email,timeZone}, guests, start and lengthInMinutes of one returned slot; the server takes the exact email and availability references from those reads. operation read without planId lists this conversation's plans (with their planId and status) and the free times its calendar reads returned. Book with operation book and planId only: the server books the plan's reviewed slot and candidate; confirm with operation confirm, planId, subject and body only after that plan's successful booking and actual readback, and only when the candidate wrote (otherwise the calendar's invitation is the notice). Both actions require their existing native human approval. Never infer a plan from recent messages, resend an uncertain action, add recipients or confirm an unverified host.",
     inputSchema: z.toJSONSchema(RecruitingSchedulingToolInputSchema, { io: "input" }),
-  },
-  {
-    name: "recruiting_reply",
-    description:
-      "Prepare an exact candidate reply for the selected current recruiting role. Supply roleId, expectedRoleRevision, the successful crmImportEffectId for the saved discovery, the assigned mail mcpServerId/serverRevision and original replyToEmailId, subject and body {text,html} (at least one format). Optional cc/bcc preserve explicit addresses. First read that original inbound email and the exact CRM candidate outreach context. The backend derives the actual sender and recipient from verified records; never provide substitute contact identities or self-reported check booleans. It saves one immutable native draft for this inbound round and keeps its candidate, source, CRM and email links. Read failures, missing contacts, suppression, hold/pass, newer replies, duplicates or incomplete source coverage keep the draft unsent. A ready draft requires its original one-time human approval and a fresh preflight before dispatch. Never replace or rephrase an unknown outcome to resend.",
-    inputSchema: z.toJSONSchema(RecruitingReplyInputSchema, { io: "input" }),
   },
   {
     name: "recruiting_reminders",

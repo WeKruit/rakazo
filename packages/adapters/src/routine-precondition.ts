@@ -6,7 +6,7 @@ import {
   scheduleConditionVariables,
 } from "@rakazo/core";
 import type { PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
-import { createThreadMessage, remainingUsageCredits } from "@rakazo/db";
+import { accountSpend, createThreadMessage, remainingUsageCredits } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /**
@@ -93,9 +93,13 @@ export async function skipRoutineWithoutNewActivity(
   const routine = await deps.prisma.routine.findUnique({ where: { id: payload.routineId } });
   if (!routine?.active || routine.nextRunAt?.getTime() !== scheduledAt.getTime()) return false;
   const precondition = parseRoutinePrecondition(routine.prompt);
-  // An account out of credits starts no scheduled work; the schedule keeps advancing.
+  // An account out of credits, or at its monthly spend cap, starts no scheduled work; the
+  // schedule keeps advancing.
   const outOfCredits = (await remainingUsageCredits(deps.prisma, routine.userId)) === 0;
-  if (!outOfCredits && !precondition && !routine.condition && !routine.recordTrigger) return false;
+  const capReached =
+    !outOfCredits && (await accountSpend(deps.prisma, routine.userId))?.reached === true;
+  const outOfSpend = outOfCredits || capReached;
+  if (!outOfSpend && !precondition && !routine.condition && !routine.recordTrigger) return false;
   const bot = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     select: { archivedAt: true, thread: { select: { id: true } } },
@@ -115,11 +119,13 @@ export async function skipRoutineWithoutNewActivity(
     : false;
   const reason = outOfCredits
     ? "credits_exhausted"
-    : recordUnchanged
-      ? "no_record_change"
-      : !conditionHolds.ok || conditionHolds.value
-        ? null
-        : "condition_false";
+    : capReached
+      ? "spend_cap_reached"
+      : recordUnchanged
+        ? "no_record_change"
+        : !conditionHolds.ok || conditionHolds.value
+          ? null
+          : "condition_false";
   if (
     !reason &&
     (!precondition || (await routinePreconditionMet(deps.prisma, routine, precondition, threadId)))
@@ -136,7 +142,7 @@ export async function skipRoutineWithoutNewActivity(
   });
   // A lost claim means another worker took this occurrence; it decides, not us.
   if (claimed.count !== 1) return true;
-  if (threadId && (outOfCredits || !recordUnchanged)) {
+  if (threadId && (outOfSpend || !recordUnchanged)) {
     try {
       await deps.events.append({
         spaceId: routine.spaceId,

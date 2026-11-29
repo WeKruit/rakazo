@@ -79,7 +79,6 @@ function setup() {
       olderCursor={null}
       loadingOlder={false}
       answerableAskMessageIds={answerableAskMessageIds}
-      waitingRuns={[]}
       running
       tailPhase={null}
       workingBots={[]}

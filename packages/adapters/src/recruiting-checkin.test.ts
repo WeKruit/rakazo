@@ -8,10 +8,20 @@ const listRecruitingCandidates = vi.fn();
 const readRecruitingRoleRepliesSince = vi.fn();
 const getRecruitingCorrespondence = vi.fn();
 const projectRecruitingInboxMessages = vi.fn(async (..._args: unknown[]) => undefined);
+/** The wakes a check-in starts: their text and the facts they carry. */
+const submitConversationWakeOnce = vi.fn(
+  async (_tx: unknown, _key: unknown, _input: { payload: Record<string, unknown> }) => ({
+    sessionId: "session",
+    inputId: "input",
+    seq: 1,
+  }),
+);
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
   listRecruitingCandidates: (...args: unknown[]) => listRecruitingCandidates(...args),
   projectRecruitingInboxMessages: (...args: unknown[]) => projectRecruitingInboxMessages(...args),
+  submitConversationWakeOnce: (...args: Parameters<typeof submitConversationWakeOnce>) =>
+    submitConversationWakeOnce(...args),
 }));
 vi.mock("./recruiting-tools.js", () => ({
   readRecruitingRoleRepliesSince: (...args: unknown[]) => readRecruitingRoleRepliesSince(...args),
@@ -50,7 +60,9 @@ const reply = (id: string, body: string, subject = "Re: Platform lead"): Recruit
 function fixture(options: {
   busy?: boolean;
   replies?: RecruitingRoleReply[];
-  earlier?: Array<{ createdAt: Date; checkinReplyIds: unknown }>;
+  earlier?: Array<{ createdAt: Date; payload: Record<string, unknown> }>;
+  /** Whether the role's CRM read covered the whole window. */
+  complete?: boolean;
   /** A conversation with no role that emailed people from its own one-off campaigns. */
   direct?: Array<{ request: unknown; result: unknown }>;
   /** Saved tool calls of the conversation: Gmail sends and reads by id. */
@@ -90,10 +102,8 @@ function fixture(options: {
         { id: "mail-server", name: "Mail" },
       ]),
     },
-    run: {
-      findFirst: vi.fn(async () => (options.busy ? { id: "busy" } : null)),
-      findMany: vi.fn(async () => options.earlier ?? []),
-    },
+    run: { findFirst: vi.fn(async () => (options.busy ? { id: "busy" } : null)) },
+    sessionInput: { findMany: vi.fn(async () => options.earlier ?? []) },
     chatGroupMember: {
       findMany: vi.fn(async () => [
         {
@@ -114,18 +124,25 @@ function fixture(options: {
   };
   readRecruitingRoleRepliesSince.mockResolvedValue({
     replies: options.replies ?? [],
-    complete: true,
+    complete: options.complete ?? true,
   });
   return { prisma, jobs, runCreate, taskCreate };
 }
 
-const start = (deps: ReturnType<typeof fixture>) =>
+const start = (
+  deps: ReturnType<typeof fixture>,
+  execute: (call: { tool: string; args: Record<string, unknown> }) => unknown = () => undefined,
+) =>
   startRecruitingCheckin(
     {
       prisma: deps.prisma,
       jobs: deps.jobs,
       events: { wakeSessions: vi.fn(async () => undefined) },
-      connector: { execute: vi.fn() },
+      connector: {
+        execute: async function* (call: { tool: string; args: Record<string, unknown> }) {
+          yield { type: "result" as const, data: execute(call) };
+        },
+      } as never,
     },
     { threadId: "thread" },
     now,
@@ -137,6 +154,69 @@ beforeEach(() => {
   readRecruitingRoleRepliesSince.mockReset();
   getRecruitingCorrespondence.mockReset();
   projectRecruitingInboxMessages.mockClear();
+  submitConversationWakeOnce.mockClear();
+});
+
+/** The one wake the check-in started, or undefined. */
+const woke = () => {
+  expect(submitConversationWakeOnce.mock.calls.length).toBeLessThanOrEqual(1);
+  return submitConversationWakeOnce.mock.calls[0]?.[2].payload as
+    | { text: string; checkinReplyIds: string[]; checkinUnread?: string[] }
+    | undefined;
+};
+
+/** A saved Gmail send from this conversation: one email in its own thread. */
+const gmailSend = (n: number) => ({
+  request: [
+    "__rakazoCatalogTool",
+    "direct",
+    {
+      route: {
+        connectorId: "mcp",
+        resourceId: "gmail-server",
+        resourceRevision: 3,
+        toolName: "send_message",
+      },
+      args: { to: [`p${n}@example.test`], subject: "Platform lead", body: "Hi" },
+    },
+  ],
+  result: {
+    structuredContent: {
+      sent: true,
+      to: `p${n}@example.test`,
+      messageId: `sent-${n}`,
+      threadId: `thread-${n}`,
+    },
+  },
+});
+/** A Gmail thread as get_thread returns it: our email, then the messages given. */
+const gmailThread = (n: number, messages: Record<string, unknown>[]) => ({
+  structuredContent: {
+    result: {
+      id: `thread-${n}`,
+      messages: [
+        {
+          id: `sent-${n}`,
+          sender: "Recruiter <recruiter@agency.test>",
+          toRecipients: [`p${n}@example.test`],
+          subject: "Platform lead",
+          date: "2026-10-30T09:00:00Z",
+          plaintextBody: "Hi",
+          labelIds: ["SENT"],
+        },
+        ...messages,
+      ],
+    },
+  },
+});
+const inbound = (id: string, sender: string, body: string, subject = "Re: Platform lead") => ({
+  id,
+  sender,
+  toRecipients: ["recruiter@agency.test"],
+  subject,
+  date: "2026-10-30T11:00:00Z",
+  plaintextBody: body,
+  labelIds: ["INBOX", "UNREAD"],
 });
 
 describe("startRecruitingCheckin", () => {
@@ -151,6 +231,119 @@ describe("startRecruitingCheckin", () => {
         availableAt: new Date(now + RECRUITING_CHECKIN_RETRY_MS),
       }),
     );
+  });
+});
+
+describe("startRecruitingCheckin reads every reply", () => {
+  it("reports a real reply whose subject looks like an out-of-office", async () => {
+    const deps = fixture({
+      replies: [
+        reply(
+          "a",
+          "Back now, and yes, I'm interested. Thursday?",
+          "Out of Office Re: Platform lead",
+        ),
+      ],
+    });
+    await start(deps);
+    expect(woke()?.checkinReplyIds).toEqual(["a"]);
+    expect(woke()?.text).toContain("Thursday?");
+  });
+
+  it("reads replies in every Gmail thread the conversation emailed from, past twenty", async () => {
+    const threads = Array.from({ length: 25 }, (_, n) => n);
+    const mail = (call: { tool: string; args: Record<string, unknown> }) => {
+      const n = Number(String(call.args.threadId).split("-")[1]);
+      if (call.tool === "get_thread")
+        return gmailThread(n, [inbound(`reply-${n}`, `p${n}@example.test`, `Answer ${n}`)]);
+      return { threadId: call.args.threadId, messages: [] };
+    };
+    await start(fixture({ direct: [], calls: threads.map(gmailSend) }), mail);
+    // One wake lists twenty and says how many more the next check lists.
+    const first = woke()!.checkinReplyIds;
+    expect(first).toHaveLength(20);
+    expect(woke()?.text).toContain("5 more replies are not listed here");
+    submitConversationWakeOnce.mockClear();
+    await start(
+      fixture({
+        direct: [],
+        calls: threads.map(gmailSend),
+        earlier: [{ createdAt: new Date(now - 60_000), payload: { checkinReplyIds: first } }],
+      }),
+      mail,
+    );
+    expect(new Set([...first, ...woke()!.checkinReplyIds])).toEqual(
+      new Set(threads.map((n) => `reply-${n}`)),
+    );
+  });
+
+  it("collects a reply from another address and a bounce in an emailed Gmail thread", async () => {
+    const deps = fixture({ direct: [], calls: [gmailSend(1)] });
+    await start(deps, (call) =>
+      call.tool === "get_thread"
+        ? gmailThread(1, [
+            inbound(
+              "colleague",
+              "Sam <sam@example.test>",
+              "P1 asked me to answer: yes, interested.",
+            ),
+            inbound(
+              "bounce",
+              "Mail Delivery Subsystem <mailer-daemon@googlemail.test>",
+              "Address not found",
+              "Delivery Status Notification (Failure)",
+            ),
+          ])
+        : {
+            threadId: "thread-1",
+            messages: [
+              {
+                id: "bounce",
+                headers: {
+                  "content-type": "multipart/report; report-type=delivery-status; boundary=x",
+                },
+              },
+            ],
+          },
+    );
+    expect(woke()?.checkinReplyIds).toEqual(["colleague", "bounce"]);
+    expect(woke()?.text).toContain("delivery status report");
+  });
+
+  it("sets aside a Gmail message its mail system marked Auto-Submitted", async () => {
+    const deps = fixture({ direct: [], calls: [gmailSend(1), gmailSend(2)] });
+    await start(deps, (call) => {
+      const n = Number(String(call.args.threadId).split("-")[1]);
+      if (call.tool === "get_thread")
+        return gmailThread(n, [inbound(`r${n}`, `p${n}@example.test`, `Answer ${n}`)]);
+      return {
+        threadId: call.args.threadId,
+        messages: n === 1 ? [{ id: "r1", headers: { "auto-submitted": "auto-replied" } }] : [],
+      };
+    });
+    expect(woke()?.checkinReplyIds).toEqual(["r2"]);
+    expect(woke()?.text).toContain("1 automatic reply");
+  });
+
+  it("says in the role chat when a read did not cover every reply", async () => {
+    const deps = fixture({ replies: [reply("a", "Interested")], complete: false });
+    await start(deps);
+    expect(woke()?.checkinUnread).toEqual(["crm"]);
+    expect(woke()?.text).toContain("did not read every reply");
+  });
+
+  it("says so once even with no new reply, and not again while nothing changed", async () => {
+    await start(fixture({ complete: false }));
+    expect(woke()?.checkinReplyIds).toEqual([]);
+    expect(woke()?.checkinUnread).toEqual(["crm"]);
+    submitConversationWakeOnce.mockClear();
+    await start(
+      fixture({
+        complete: false,
+        earlier: [{ createdAt: new Date(now - 60_000), payload: { checkinUnread: ["crm"] } }],
+      }),
+    );
+    expect(woke()).toBeUndefined();
   });
 });
 

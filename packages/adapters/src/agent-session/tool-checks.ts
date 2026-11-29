@@ -1,6 +1,7 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { accountSpend, accountSpendPeriodStart } from "@rakazo/db";
 import {
   desktopProtectionGuardMessage,
   protectedComputerLifecycleRefusal,
@@ -79,6 +80,30 @@ const ownMailboxSend: ToolCheck = async (call) => {
   });
 };
 
+/** Services whose use the usage ledger prices (`usage_service_cost`, `recordAgentRunCost`). */
+const PAID_SERVICES = new Set(["people-search", "fullenrich"]);
+/** Calls on those services that read work already paid for. */
+const READS_PAID_WORK = new Set(["get_enrichment_results", "get_credits"]);
+
+/** A paid search or lookup waits while the account's spend this month is at its cap. */
+const accountSpendCap: ToolCheck = async (call) => {
+  const route = mcpRoute(call);
+  if (!route?.resourceId || READS_PAID_WORK.has(route.toolName)) return undefined;
+  if (route.toolName === "agent_run" && call.args.runId !== undefined) return undefined;
+  const server = await call.prisma.mcpServer.findFirst({
+    where: { id: route.resourceId, spaceId: call.spaceId },
+    select: { slug: true },
+  });
+  if (!server || !PAID_SERVICES.has(server.slug)) return undefined;
+  const now = new Date();
+  const spend = await accountSpend(call.prisma, call.userId, now);
+  if (!spend?.reached) return undefined;
+  const next = accountSpendPeriodStart(
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+  );
+  return `Not run: the account's monthly spend cap is reached ($${spend.spentUsd.toFixed(2)} spent of $${spend.capUsd.toFixed(2)} this month). It starts again on ${next.toISOString().slice(0, 10)} (UTC).`;
+};
+
 /**
  * The checks a call meets in Pi's `before_tool` hook, decided from the call (tool, arguments,
  * route) and records, so the tools only do the work (Claude Code PreToolUse hooks). A check that
@@ -88,6 +113,7 @@ export const TOOL_CHECKS: readonly ToolCheck[] = [
   protectedComputerCommand,
   otherRoleCampaignWrite,
   ownMailboxSend,
+  accountSpendCap,
 ];
 
 /** The first refusal of the checks, or undefined. */
