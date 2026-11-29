@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   scope: vi.fn(),
   persisted: vi.fn(),
   focused: true,
+  owner: true,
 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (callback: () => undefined | (() => void)) => {
@@ -24,6 +25,7 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("./api", () => ({ rpc: state.rpc }));
+vi.mock("./deployment-owner", () => ({ useDeploymentOwner: () => state.owner }));
 vi.mock("./integrations-cache", () => ({
   integrationsCacheScope: state.scope,
   persistedIntegrationsCacheScope: state.persisted,
@@ -164,6 +166,23 @@ it("keeps Search visible and shows rows on a cold load until the first success",
     catalog: [item],
     connections: [account],
   });
+});
+// Customers are recruiters: they connect only Gmail and Google Calendar (P18), with no app search.
+it("offers a recruiter only Gmail and Google Calendar, with no search or advanced sources", async () => {
+  state.owner = false;
+  try {
+    const gmail = { ...item, slug: "gmail", name: "Gmail" };
+    const calendar = { ...item, slug: "googlecalendar", name: "Google Calendar" };
+    state.read.mockReturnValue({ catalog: [item, gmail, calendar], connections: [] });
+    await render();
+    expect(container.querySelector('input[placeholder="Search apps"]')).toBeNull();
+    expect(container.textContent).toContain("Gmail");
+    expect(container.textContent).toContain("Google Calendar");
+    expect(container.textContent).not.toContain("Example app");
+    expect(container.querySelector('[data-testid="integrations-advanced"]')).toBeNull();
+  } finally {
+    state.owner = true;
+  }
 });
 it("paints the cached list and Added state before replacing it in the background", async () => {
   state.read.mockReturnValue({ catalog: [item], connections: [account] });

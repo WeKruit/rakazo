@@ -59,6 +59,7 @@ import {
 } from "../lib/api";
 import { mobileTokens, resolveMobileAppearance } from "../lib/appearance";
 import { mobileBotAvatarPresentation } from "../lib/bot-avatar";
+import { useDeploymentOwner } from "../lib/deployment-owner";
 import { allowFocusPrompt, scheduleFocusPrompt } from "../lib/focus-prompt";
 import { t, useI18n } from "../lib/i18n";
 import { botTag, filterBots, formatThreadTime, userInitials } from "../lib/inbox";
@@ -138,6 +139,8 @@ function Home() {
   const [botSections, setBotSections] = useState<MobileBotSection[]>([]);
   const [spaces, setSpaces] = useState<MobileSpace[]>([]);
   const [me, setMe] = useState<Pick<MobileMe, "userId" | "spaceId" | "name"> | null>(null);
+  // Customers are recruiters: making bots, groups and spaces is the deployment owner's.
+  const canCreate = useDeploymentOwner();
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -591,33 +594,37 @@ function Home() {
           icon: { type: "sfSymbol" as const, name: "square.stack.3d.up" },
           onPress: () => router.push("/artifacts"),
         },
-        {
-          type: "menu" as const,
-          accessibilityLabel: t("Create"),
-          icon: { type: "sfSymbol" as const, name: "plus" },
-          menu: {
-            items: [
+        ...(canCreate
+          ? [
               {
-                type: "action" as const,
-                label: t("New bot"),
-                icon: { type: "sfSymbol" as const, name: "person.crop.circle.badge.plus" },
-                onPress: () => runCreateAction("bot"),
+                type: "menu" as const,
+                accessibilityLabel: t("Create"),
+                icon: { type: "sfSymbol" as const, name: "plus" },
+                menu: {
+                  items: [
+                    {
+                      type: "action" as const,
+                      label: t("New bot"),
+                      icon: { type: "sfSymbol" as const, name: "person.crop.circle.badge.plus" },
+                      onPress: () => runCreateAction("bot"),
+                    },
+                    {
+                      type: "action" as const,
+                      label: t("New group"),
+                      icon: { type: "sfSymbol" as const, name: "person.2" },
+                      onPress: () => runCreateAction("group"),
+                    },
+                    {
+                      type: "action" as const,
+                      label: t("New space"),
+                      icon: { type: "sfSymbol" as const, name: "square.grid.2x2" },
+                      onPress: () => runCreateAction("space"),
+                    },
+                  ],
+                },
               },
-              {
-                type: "action" as const,
-                label: t("New group"),
-                icon: { type: "sfSymbol" as const, name: "person.2" },
-                onPress: () => runCreateAction("group"),
-              },
-              {
-                type: "action" as const,
-                label: t("New space"),
-                icon: { type: "sfSymbol" as const, name: "square.grid.2x2" },
-                onPress: () => runCreateAction("space"),
-              },
-            ],
-          },
-        },
+            ]
+          : []),
       ],
       headerSearchBarOptions: {
         placeholder: t("Search"),
@@ -641,6 +648,7 @@ function Home() {
     activityMode,
     toggleActivityMode,
     runCreateAction,
+    canCreate,
     router,
     t,
     locale,
@@ -819,28 +827,30 @@ function Home() {
             >
               <NativeSymbol ios="square.stack.3d.up" android="layers-outline" size={17} />
             </HeaderButton>
-            <MenuView
-              actions={[
-                { id: "bot", title: t("New bot"), image: "person.crop.circle.badge.plus" },
-                { id: "group", title: t("New group"), image: "person.2" },
-                { id: "space", title: t("New space"), image: "square.grid.2x2" },
-              ]}
-              colorScheme={appearance}
-              onPressAction={({ nativeEvent }) => {
-                const action = nativeEvent.event;
-                if (action === "bot" || action === "group" || action === "space") {
-                  runCreateAction(action);
-                }
-              }}
-            >
-              <View
-                accessibilityLabel={t("Create")}
-                accessibilityRole="button"
-                style={styles.headerButton}
+            {canCreate ? (
+              <MenuView
+                actions={[
+                  { id: "bot", title: t("New bot"), image: "person.crop.circle.badge.plus" },
+                  { id: "group", title: t("New group"), image: "person.2" },
+                  { id: "space", title: t("New space"), image: "square.grid.2x2" },
+                ]}
+                colorScheme={appearance}
+                onPressAction={({ nativeEvent }) => {
+                  const action = nativeEvent.event;
+                  if (action === "bot" || action === "group" || action === "space") {
+                    runCreateAction(action);
+                  }
+                }}
               >
-                <NativeSymbol ios="plus" android="add" size={18} />
-              </View>
-            </MenuView>
+                <View
+                  accessibilityLabel={t("Create")}
+                  accessibilityRole="button"
+                  style={styles.headerButton}
+                >
+                  <NativeSymbol ios="plus" android="add" size={18} />
+                </View>
+              </MenuView>
+            ) : null}
           </View>
         </View>
       )}

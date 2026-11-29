@@ -583,7 +583,7 @@ export default function Account() {
           </SettingsGroup>
         </View>
 
-        {archivedBots.length > 0 ? (
+        {me?.isDeploymentOwner && archivedBots.length > 0 ? (
           <SettingsGroup>
             <SettingsRow
               accessibilityRole="button"
