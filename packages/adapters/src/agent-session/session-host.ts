@@ -610,6 +610,8 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   disposers.push(own.config.install?.(harness, lane) ?? (() => undefined));
   disposers.push(deps.subscribe(schedule));
 
+  // The heartbeat waits on nothing but the lease write (BullMQ's lock extender and Temporal's
+  // heartbeat run apart from the work): a slow delivery pass must not let the lease lapse mid-run.
   let renewing = false;
   const renewal = setInterval(async () => {
     if (renewing || finished) return;
@@ -621,6 +623,18 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       }
       // An input whose notify was lost is delivered within one renewal.
       schedule();
+      void checkIdle();
+    } catch (error) {
+      failed(error);
+    } finally {
+      renewing = false;
+    }
+  }, timing.renewMs);
+  let checkingIdle = false;
+  const checkIdle = async () => {
+    if (checkingIdle || finished) return;
+    checkingIdle = true;
+    try {
       // Idle is judged after that delivery pass, never while it is still pending.
       await pumping;
       if (
@@ -635,9 +649,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     } catch (error) {
       failed(error);
     } finally {
-      renewing = false;
+      checkingIdle = false;
     }
-  }, timing.renewMs);
+  };
   disposers.push(() => clearInterval(renewal));
 
   const quiesce = async () => {
