@@ -1,3 +1,4 @@
+import { RecruitingRoleToolInputSchema } from "@rakazo/contracts";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
@@ -51,6 +52,38 @@ describe("normalizeRecruitingRoleArgs", () => {
         ],
       },
     });
+  });
+
+  it("completes a requirement written as id, priority and statement, and a left-out intent", () => {
+    const turn = { ...messageRef(now), quote: "Senior Data Engineer, Seattle. 6+ years; AWS." };
+    const result = normalizeRecruitingRoleArgs(
+      {
+        operation: "update",
+        roleId: "r1",
+        expectedRevision: 1,
+        criteria: { upsert: [{ id: "aws", priority: "hard", statement: "AWS" }] },
+      },
+      now,
+      turn,
+    );
+    expect(result).toEqual({
+      operation: "update",
+      roleId: "r1",
+      expectedRevision: 1,
+      intent: { basis: "direct", quote: turn.quote },
+      criteria: {
+        upsert: [
+          {
+            id: "aws",
+            priority: "hard",
+            expression: { kind: "atom", id: "aws-atom", statement: "AWS" },
+            sourceRefs: [turn],
+            definitionQuestions: [],
+          },
+        ],
+      },
+    });
+    expect(RecruitingRoleToolInputSchema.safeParse(result).error).toBeUndefined();
   });
 
   it("moves brief lists the model wrote next to the brief into it (2026-10-26 04:25 link role)", () => {

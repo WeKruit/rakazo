@@ -13,7 +13,7 @@ import {
   RecruitingRemindersToolInputSchema,
   RecruitingReplyInputSchema,
   RecruitingResearchToolInputSchema,
-  RecruitingRoleToolInputSchema,
+  RecruitingRoleAgentInputSchema,
   RecruitingSchedulingToolInputSchema,
   RecruitingShortlistToolInputSchema,
   ScheduleUpdateToolInputSchema,
@@ -673,7 +673,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_role",
     description: RECRUITING_ROLE_TOOL_DESCRIPTION,
-    inputSchema: z.toJSONSchema(RecruitingRoleToolInputSchema, { io: "input" }),
+    inputSchema: z.toJSONSchema(RecruitingRoleAgentInputSchema, { io: "input" }),
   },
   {
     name: "recruiting_candidates",

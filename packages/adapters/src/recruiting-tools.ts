@@ -218,6 +218,9 @@ export function normalizeRecruitingRoleArgs(
       : record;
   };
   let visited = visit(args) as Record<string, unknown>;
+  // Left out, the intent is the recruiter's message the call acts for.
+  if (visited.intent === undefined && typeof turnRef?.quote === "string")
+    visited = { ...visited, intent: { basis: "direct", quote: turnRef.quote } };
   if (!["update", "revise"].includes(String(visited.operation))) return visited;
   const object = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
@@ -234,17 +237,34 @@ export function normalizeRecruitingRoleArgs(
       return item;
     }
   };
+  // A requirement written as {id, priority, statement} becomes its one-atom expression.
+  const expand = (criterion: Record<string, unknown>): Record<string, unknown> => {
+    if (criterion.expression !== undefined || typeof criterion.statement !== "string")
+      return criterion;
+    const { statement, employmentRule, ...rest } = criterion;
+    return {
+      ...rest,
+      expression: {
+        kind: "atom",
+        id: `${String(criterion.id)}-atom`,
+        statement,
+        ...(employmentRule === undefined ? {} : { employmentRule }),
+      },
+    };
+  };
   const repairCriteria = (list: unknown) =>
     Array.isArray(list)
       ? list.map((item) => {
-          const criterion = asObject(item);
-          if (!object(criterion)) return criterion;
+          const parsed = asObject(item);
+          if (!object(parsed)) return parsed;
+          const criterion = expand(parsed);
           const questions = {
             definitionQuestions: criterion.definitionQuestions ?? [],
           };
-          if (criterion.sourceRefs === undefined) return { ...criterion, ...questions };
           const refs = repairSourceRefs(criterion.sourceRefs, now, turnRef) ?? [];
           const fallback = roleRefs?.length ? roleRefs.slice(0, 1) : turnRef ? [turnRef] : [];
+          if (criterion.sourceRefs === undefined && !fallback.length)
+            return { ...criterion, ...questions };
           return {
             ...criterion,
             ...questions,

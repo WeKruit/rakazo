@@ -207,9 +207,7 @@ describe("jsonSchemaParameters", () => {
     expect(tool.description).toContain("sourceMaterial");
     expect(tool.description).toContain("not complete JD coverage");
     for (const guidance of [
-      'expression:{kind:"atom",id:',
       'anchor:{kind:"artifact",artifact:sourceMaterial.artifact,locator:',
-      "Assign stable local criterion, atom and source IDs",
       "Correct deterministic schema rejections using the actual validator error and read receipt",
     ])
       expect(tool.description).toContain(guidance);
