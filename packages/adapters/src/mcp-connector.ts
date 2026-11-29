@@ -50,6 +50,8 @@ import {
 } from "./connector-safety.js";
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
+import { GmailAnswerError, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
+import { GMAIL_REPLY_HEADERS, savedGmailReplyHeaders } from "./gmail-reply-approval.js";
 import {
   InstantlyRestError,
   instantlyRest,
@@ -100,6 +102,7 @@ import { unresolvedContactEmailError } from "./recruiting-tools.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { createSafeRemoteFetch } from "./remote-mcp.js";
 import { withOpenQuestions } from "./reply-open-questions.js";
+import { writeOutcomeUnknown } from "./send-outcome.js";
 
 const INSTANTLY_MCP = "https://mcp.instantly.ai/mcp";
 const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1";
@@ -486,7 +489,7 @@ function localContactTools(
 }
 
 const GMAIL_SEND = "send_message";
-const GmailSendInput = z.strictObject({
+const GmailSendFields = z.strictObject({
   to: z
     .array(z.email().max(254))
     .length(1)
@@ -496,7 +499,9 @@ const GmailSendInput = z.strictObject({
     .trim()
     .min(1)
     .max(500)
-    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE),
+    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE)
+    .optional()
+    .describe("A new email's subject. A reply (replyThreadId) carries its thread's subject."),
   body: z
     .string()
     .trim()
@@ -513,8 +518,12 @@ const GmailSendInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only when the recruiter asks for a new separate email to someone this account already emailed.",
+      "Only when the recruiter asks for a new separate email to someone this account already emailed, or when the mailbox shows that an earlier email whose outcome was unknown did not go out.",
     ),
+});
+const GmailSendInput = GmailSendFields.refine((input) => input.replyThreadId || input.subject, {
+  message: "A new email needs a subject.",
+  path: ["subject"],
 });
 
 /**
@@ -554,34 +563,6 @@ function localGmailTools(
       },
     },
   ];
-}
-
-/** RFC 2047 header text, so a non-ASCII subject arrives intact. */
-function mimeHeader(value: string): string {
-  const clean = value.replace(/[\r\n]+/g, " ");
-  return /^[\x20-\x7e]*$/.test(clean)
-    ? clean
-    : `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
-}
-
-export function gmailRawMessage(input: {
-  to: string;
-  subject: string;
-  body: string;
-  inReplyTo?: string;
-}): string {
-  const headers = [
-    `To: ${input.to}`,
-    `Subject: ${mimeHeader(input.subject)}`,
-    ...(input.inReplyTo
-      ? [`In-Reply-To: ${input.inReplyTo}`, `References: ${input.inReplyTo}`]
-      : []),
-    "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-  ];
-  const body = Buffer.from(input.body, "utf8").toString("base64").replace(/.{76}/g, "$&\r\n");
-  return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8").toString("base64url");
 }
 
 function localTools(
@@ -1299,7 +1280,7 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       if (
-        call.route.toolName === GMAIL_SEND &&
+        (call.route.toolName === GMAIL_SEND || call.route.toolName === GMAIL_REPLY_HEADERS) &&
         (await this.prisma.mcpServer.count({
           where: {
             id: call.route.resourceId,
@@ -1826,6 +1807,7 @@ export class McpConnector implements ConnectorProvider {
       this.options.network?.fetch,
       this.options.network?.resolveHostname,
     );
+    let wrote = false;
     try {
       const credential = await this.authorizeInstantlyRest(call, context, redactions);
       const emailScope = ["native_instantly_get_email", "native_instantly_reply_to_email"].includes(
@@ -1883,6 +1865,7 @@ export class McpConnector implements ConnectorProvider {
             await assertScope();
             if (call.route!.toolName === "native_instantly_reply_to_email")
               await this.assertSchedulingConfirmationDispatch(call, context);
+            wrote = true;
           }
           return rest(method, path, body);
         },
@@ -2003,12 +1986,27 @@ export class McpConnector implements ConnectorProvider {
           error instanceof MailReplySendingError
             ? error.code
             : `Instantly ${call.route!.toolName} failed.${detail}`,
-        // A network failure mid-request may still have reached the provider.
-        ...(error instanceof TypeError ? { outcome: "uncertain" as const } : {}),
+        // Once a write was sent, the provider may have done it: its outcome is unknown.
+        ...(wrote && writeOutcomeUnknown(error) ? { outcome: "uncertain" as const } : {}),
       };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }
+  }
+
+  /** The reply headers this send's card showed, saved on its own effect while it was made. */
+  private async shownReplyHeaders(
+    call: ConnectorCall,
+    context: AdapterContext,
+    replyThreadId: string,
+  ) {
+    if (call.route!.toolName !== GMAIL_SEND) return undefined;
+    const effect = await this.prisma.externalEffect.findUnique({
+      where: { idempotencyKey: call.executionId },
+    });
+    return effect?.spaceId === context.spaceId && effect.status === "executing"
+      ? savedGmailReplyHeaders(effect.result, replyThreadId)
+      : undefined;
   }
 
   private async *sendGmail(
@@ -2020,6 +2018,7 @@ export class McpConnector implements ConnectorProvider {
       this.options.network?.fetch,
       this.options.network?.resolveHostname,
     );
+    let posted = false;
     try {
       const input = GmailSendInput.parse(call.args);
       const { server } = await requireMcpToolAssignment(
@@ -2051,27 +2050,31 @@ export class McpConnector implements ConnectorProvider {
           },
         );
         const { text } = await readBoundedText(response, 1_000_000);
-        if (!response.ok)
-          throw new Error(`Gmail answered ${response.status}: ${text.slice(0, 300)}`);
+        if (!response.ok) throw new GmailAnswerError(response.status, text);
         return JSON.parse(text) as Record<string, unknown>;
       };
-      let inReplyTo: string | undefined;
-      if (input.replyThreadId) {
-        const thread = await gmail(
-          `threads/${input.replyThreadId}?format=metadata&metadataHeaders=Message-ID`,
-        );
-        const messages = Array.isArray(thread.messages) ? thread.messages : [];
-        const headers = (messages.at(-1) as { payload?: { headers?: unknown } } | undefined)
-          ?.payload?.headers;
-        inReplyTo = (Array.isArray(headers) ? headers : []).find(
-          (header: { name?: unknown }) =>
-            typeof header.name === "string" && header.name.toLowerCase() === "message-id",
-        )?.value;
+      // A reply carries its thread's subject and message ids, never ones the model wrote: the
+      // ones its card showed, saved on its effect, or else read from the thread now.
+      const reply = input.replyThreadId
+        ? ((await this.shownReplyHeaders(call, context, input.replyThreadId)) ??
+          gmailReplyHeaders(
+            await gmail(
+              `threads/${input.replyThreadId}?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=In-Reply-To&metadataHeaders=References`,
+            ),
+          ))
+        : undefined;
+      // Making the card reads the headers only; it never sends.
+      if (call.route!.toolName === GMAIL_REPLY_HEADERS) {
+        if (!reply) throw new Error("A reply needs replyThreadId.");
+        yield { type: "result", data: reply };
+        return;
       }
+      const subject = reply?.subject ?? input.subject!;
+      posted = true;
       const sent = await gmail("messages/send", {
         method: "POST",
         body: JSON.stringify({
-          raw: gmailRawMessage({ ...input, to: input.to[0]!, inReplyTo }),
+          raw: gmailRawMessage({ to: input.to[0]!, subject, body: input.body, reply }),
           ...(input.replyThreadId ? { threadId: input.replyThreadId } : {}),
         }),
       });
@@ -2086,7 +2089,7 @@ export class McpConnector implements ConnectorProvider {
           sourceName: server.name,
           mailbox,
           to: input.to[0]!,
-          subject: input.subject,
+          subject,
           body: input.body,
           messageId: sent.id,
           threadId: typeof sent.threadId === "string" ? sent.threadId : null,
@@ -2099,7 +2102,7 @@ export class McpConnector implements ConnectorProvider {
             sent: true,
             to: input.to[0],
             ...(mailbox ? { from: mailbox } : {}),
-            subject: input.subject,
+            subject,
             sentAt,
             messageId: sent.id,
             threadId: sent.threadId,
@@ -2115,7 +2118,14 @@ export class McpConnector implements ConnectorProvider {
             : error instanceof Error
               ? ` ${sanitizeConnectorError(error, redactions)}`
               : " Check the current assigned connection.";
-      yield { type: "error", message: `Email not sent.${detail}` };
+      // Gmail may have taken the request: its outcome is unknown, never "not sent".
+      yield posted && writeOutcomeUnknown(error)
+        ? {
+            type: "error",
+            message: `The email to ${String((call.args.to as unknown[] | undefined)?.[0])} has an unknown outcome: the request was sent to Gmail and no confirmation came back.${detail}`,
+            outcome: "uncertain",
+          }
+        : { type: "error", message: `Email not sent.${detail}` };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }

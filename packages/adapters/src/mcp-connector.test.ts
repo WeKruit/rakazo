@@ -4416,6 +4416,55 @@ describe("local native Instantly campaign and lead tools", () => {
     },
   );
 
+  // Audit 11-29 D2: only a TypeError counted as uncertain, and the safe fetch rewraps it, so a
+  // write that timed out, was stopped or got a 5xx after it left was reported as failed.
+  it.each([
+    ["timed out", () => Promise.reject(new DOMException("timeout", "TimeoutError")), true],
+    ["answered 503", () => Promise.resolve(new Response("busy", { status: 503 })), true],
+    [
+      "answered 400",
+      () => Promise.resolve(Response.json({ message: "bad" }, { status: 400 })),
+      false,
+    ],
+  ] as const)(
+    "a write that %s after it left is judged by its answer",
+    async (_, answer, unknown) => {
+      const f = fixture();
+      const fetch = globalThis.fetch;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
+          new URL(logicalHref(input, init)).pathname === "/api/v2/campaigns"
+            ? answer()
+            : fetch(input, init),
+        ),
+      );
+      const events = await f.run("create_campaign", {
+        name: "Draft",
+        eaccount: "team@example.test",
+      });
+      expect(events).toEqual([
+        {
+          type: "error",
+          message: expect.any(String),
+          ...(unknown ? { outcome: "uncertain" } : {}),
+        },
+      ]);
+    },
+  );
+
+  it("a write that never started has a known outcome", async () => {
+    const f = fixture();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+    const events = await f.run("create_campaign", { name: "Draft", eaccount: "team@example.test" });
+    expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+  });
+
   it.each(["create_campaign", "create_role_draft", "update_role_draft"])(
     "rechecks trusted role authorization after provider reads before %s writes",
     async (name) => {
