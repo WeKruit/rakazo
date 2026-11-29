@@ -88,6 +88,7 @@ import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
 import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
+import { callPeopleSearchRun } from "./people-search-runs.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import {
   lookedUpContacts,
@@ -443,11 +444,6 @@ const INSTANTLY_READ_MS = 60_000;
 const FIND_EMAILS = "native_find_emails";
 /** Longest wait for one read on a remote service, so one that stops answering never holds a run. */
 const REMOTE_READ_MS = 90_000;
-/**
- * A people-search agent run answers within its own call window (about 12.5 minutes) with the
- * result or a run id to resume, so the call waits that long instead of the default minute.
- */
-const AGENT_RUN_CALL_MS = 14 * 60_000;
 const REMOTE_READ =
   /^(?:get|list|search|read|fetch|lookup|query|count|describe|retrieve|preview|whoami)(?:_|$)/;
 
@@ -1313,6 +1309,11 @@ export class McpConnector implements ConnectorProvider {
         assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
         ["web_search_exa", "web_search_advanced_exa", "agent_run"].includes(call.route.toolName);
       const searchRead = peopleSearchRead(assignment.server, call.route.toolName);
+      // The platform's agent run starts or reads over the provider's REST API and answers at once;
+      // the background job follows it to its end (people-search-runs.ts).
+      const platformAgentRun =
+        call.route.toolName === "agent_run" &&
+        assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT;
       await requireRoleForPeopleSearch(
         this.prisma,
         context,
@@ -1436,10 +1437,13 @@ export class McpConnector implements ConnectorProvider {
           ? AbortSignal.timeout(REMOTE_READ_MS)
           : undefined;
         try {
-          result = await session.callTool(call.route.toolName, args, {
-            signal: readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
-            ...(call.route.toolName === "agent_run" ? { timeoutMs: AGENT_RUN_CALL_MS } : {}),
-          });
+          result = platformAgentRun
+            ? await callPeopleSearchRun(args, { signal: context.signal })
+            : await session.callTool(call.route.toolName, args, {
+                signal: readTimeout
+                  ? AbortSignal.any([context.signal, readTimeout])
+                  : context.signal,
+              });
           if (!peopleSearch || !peopleSearchRateLimited(result)) break;
         } catch (error) {
           if (readTimeout?.aborted && !context.signal.aborted)

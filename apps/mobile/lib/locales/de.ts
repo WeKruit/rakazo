@@ -15,7 +15,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "Address change requested": "Adressänderung angefordert",
   "View email": "E-Mail anzeigen",
   "Hide email": "E-Mail ausblenden",
-  "The candidate asked what you haven't told me. Answer it in the reply:": "Die Person hat gefragt, was Sie mir noch nicht gesagt haben. Beantworten Sie es in der Antwort:",
+  "The candidate asked what you haven't told me. Answer it in the reply:":
+    "Die Person hat gefragt, was Sie mir noch nicht gesagt haben. Beantworten Sie es in der Antwort:",
   "Reply draft": "Antwortentwurf",
   "Needs approval": "Freigabe erforderlich",
   Discarded: "Verworfen",
@@ -242,7 +243,6 @@ export const DE_MESSAGES: Record<string, string> = {
   "Messaged {peer}": "Nachricht an {peer} gesendet",
   "Message…": "Nachricht…",
   "No longer active": "Nicht mehr aktiv",
-  "We can't continue without your answer.": "Ohne deine Antwort können wir nicht weitermachen.",
   "Opened its thread.": "Thread geöffnet.",
   "Open role": "Stelle öffnen",
   "Photo library": "Fotomediathek",
@@ -882,5 +882,4 @@ export const DE_MESSAGES: Record<string, string> = {
   Vote: "Abstimmen",
   "Closes in {time}": "Endet in {time}",
   "Could not record your vote": "Deine Stimme konnte nicht gespeichert werden",
-  "{credits} remaining": "{credits} übrig",
 };

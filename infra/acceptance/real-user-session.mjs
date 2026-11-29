@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serverFailure } from "./journey-gate.mjs";
 import { AGENT_BRIEF, botText } from "./real-user-checks.mjs";
 
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
@@ -104,7 +105,8 @@ export function client() {
     try {
       body = JSON.parse(text);
     } catch {}
-    if (INFRA.includes(response.status))
+    // The app answering with a server error is the product failing; only the edge's is the environment.
+    if (serverFailure(response.status, response.headers.get("content-type")) === "environment")
       throw new InfraError(`${route} ${response.status} ${edgeDetail(response.headers, text, attempts, startedAt)}`);
     if (!response.ok) {
       const detail =
@@ -535,8 +537,13 @@ export async function send(rpc, groupId, text, file, uiLocale) {
           await rpc("artifacts/create", {
             groupId,
             name: file.name,
-            mimeType: "application/pdf",
-            contentBase64: pdf(file.lines).toString("base64"),
+            // A .csv goes up as the spreadsheet export it is; anything else as a PDF of its lines.
+            ...(file.name.endsWith(".csv")
+              ? {
+                  mimeType: "text/csv",
+                  contentBase64: Buffer.from(`${file.lines.join("\n")}\n`).toString("base64"),
+                }
+              : { mimeType: "application/pdf", contentBase64: pdf(file.lines).toString("base64") }),
           })
         ).id,
       ]

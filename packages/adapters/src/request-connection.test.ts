@@ -4,12 +4,14 @@ import { requestConnection } from "./request-connection.js";
 
 const scope = { spaceId: "space-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" };
 const args = { serverId: "server-1", reason: "To read candidate replies." };
+const GMAIL = "https://gmailmcp.googleapis.com/mcp/v1";
+const CALENDAR = "https://calendarmcp.googleapis.com/mcp/v1";
 
 function fixture({
   secretId = null as string | null,
-  endpoint = null as string | null,
+  endpoint = GMAIL as string | null,
   assigned = true,
-  name = "Instantly",
+  name = "Gmail",
   pendingRun = undefined as string | undefined,
   /** A waiting run in another of the user's conversations, holding a card for this server. */
   elsewhere = false,
@@ -113,15 +115,22 @@ describe("request_connection", () => {
     }
   });
 
-  it("never shows a recruiter a card for a service the product runs", async () => {
-    const f = fixture({ endpoint: "https://mcp.instantly.ai/mcp" });
-    expect(await requestConnection(f.db, scope, args, f.pause, "", true)).toMatchObject({
-      error: expect.stringContaining("never theirs to connect"),
-    });
-    expect(f.pause).not.toHaveBeenCalled();
-    const gmail = fixture({ name: "Gmail" });
-    expect(await requestConnection(gmail.db, scope, args, gmail.pause, "", true)).toBeUndefined();
-    expect(gmail.pause).toHaveBeenCalled();
+  // P18: users connect only Gmail and Calendar; any other service gets no card, for any bot.
+  it("shows a connect card only for Gmail and Google Calendar", async () => {
+    for (const [name, endpoint] of [
+      ["Instantly", "https://mcp.instantly.ai/mcp"],
+      ["HubSpot", "https://mcp.hubspot.com"],
+      ["Custom", null],
+    ] as const) {
+      const f = fixture({ name, endpoint });
+      expect(await requestConnection(f.db, scope, args, f.pause)).toMatchObject({
+        error: expect.stringContaining("Only Gmail and Google Calendar"),
+      });
+      expect(f.pause).not.toHaveBeenCalled();
+    }
+    const calendar = fixture({ name: "Google Calendar", endpoint: `${CALENDAR}/` });
+    expect(await requestConnection(calendar.db, scope, args, calendar.pause)).toBeUndefined();
+    expect(calendar.pause).toHaveBeenCalled();
   });
 
   it("pauses on one native connect card when not connected", async () => {
@@ -129,14 +138,14 @@ describe("request_connection", () => {
     expect(await requestConnection(f.db, scope, args, f.pause)).toBeUndefined();
     expect(f.pause).toHaveBeenCalledWith({
       kind: "ask",
-      text: "Connect Instantly",
+      text: "Connect Gmail",
       status: "pending",
-      connection: { serverId: "server-1", name: "Instantly", reason: "To read candidate replies." },
+      connection: { serverId: "server-1", name: "Gmail", reason: "To read candidate replies." },
     });
   });
 
   it("keeps a mail card's own reason and adds the address the recruiter typed", async () => {
-    const f = fixture({ name: "Gmail" });
+    const f = fixture();
     const shown = async (reason: string, typed: string) => {
       await requestConnection(f.db, scope, { serverId: "server-1", reason }, f.pause, typed);
       return (f.pause.mock.calls.at(-1) as unknown as [{ connection: { reason: string } }])[0]
@@ -192,22 +201,23 @@ describe("request_connection", () => {
     const f = fixture();
     f.prisma.mcpServer.findFirst.mockResolvedValue({
       id: "server-new",
-      name: "HubSpot",
+      name: "Google Calendar",
       secretId: null,
       transport: "streamable_http",
+      endpoint: CALENDAR,
     });
-    const reason = "To read HubSpot company records.";
-    expect(await requestConnection(f.db, scope, { provider: "HubSpot", reason }, f.pause)).toBe(
+    const reason = "To book interviews.";
+    expect(await requestConnection(f.db, scope, { provider: "gcal", reason }, f.pause)).toBe(
       undefined,
     );
     expect(f.prisma.mcpServer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         spaceId: "space-1",
         userId: "user-1",
-        slug: "hubspot",
-        name: "HubSpot",
+        slug: "google-calendar",
+        name: "Google Calendar",
         transport: "streamable_http",
-        endpoint: "https://mcp.hubspot.com",
+        endpoint: CALENDAR,
         enabled: true,
       }),
       select: { id: true },
@@ -217,7 +227,7 @@ describe("request_connection", () => {
     });
     expect(f.pause).toHaveBeenCalledWith(
       expect.objectContaining({
-        connection: { serverId: "server-new", name: "HubSpot", reason },
+        connection: { serverId: "server-new", name: "Google Calendar", reason },
       }),
     );
   });
@@ -251,10 +261,10 @@ describe("request_connection", () => {
     const result = await requestConnection(
       f.db,
       scope,
-      { provider: "salesforce", reason: "Read accounts." },
+      { provider: "HubSpot", reason: "Read accounts." },
       f.pause,
     );
-    expect(result).toHaveProperty("error", expect.stringContaining("HubSpot"));
+    expect(result).toHaveProperty("error", expect.stringContaining("Google Calendar"));
     expect((result as { error: string }).error).toContain("Gmail");
     expect(f.prisma.mcpServer.create).not.toHaveBeenCalled();
     expect(f.pause).not.toHaveBeenCalled();

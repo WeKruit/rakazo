@@ -213,8 +213,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
   ) {
     const run = await prisma.run.update({
       where: { id: context.runId },
-      data: {
-      },
+      data: {},
     });
     const effect = await prisma.externalEffect.create({
       data: {
@@ -238,6 +237,17 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       },
       input,
     );
+  }
+
+  /** A completed role save keeps its outcome and the saved revision's ids, not a role copy. */
+  function roleSaveReceipt(saved: recruiting.RecruitingRoleToolResult) {
+    return {
+      status: saved.status,
+      changed: saved.changed,
+      source: saved.source,
+      roleId: saved.workspace?.role.id ?? null,
+      roleRevisionId: saved.workspace?.revision.id ?? null,
+    };
   }
 
   async function roleMutationFixture() {
@@ -573,22 +583,29 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         where: { id: f.context.effectId },
       });
       expect(effect.status).toBe("completed");
-      const result = effect.result as unknown as recruiting.RecruitingRoleToolResult;
-      // Serialize the actual completed receipt in its historical pre-brief JSON format.
-      const { brief: _brief, ...legacyRevision } = result.workspace!.revision;
-      const saved = { ...result, workspace: { ...result.workspace!, revision: legacyRevision } };
-      await prisma.externalEffect.update({
-        where: { id: effect.id },
-        data: { result: saved as unknown as Prisma.InputJsonValue },
+      const saved = effect.result as {
+        status: string;
+        roleId: string;
+        roleRevisionId: string;
+      };
+      expect(Object.keys(saved).sort()).toEqual([
+        "changed",
+        "roleId",
+        "roleRevisionId",
+        "source",
+        "status",
+      ]);
+      const savedRevision = await prisma.recruitingRoleRevision.findUniqueOrThrow({
+        where: { id: saved.roleRevisionId },
       });
       const revisionCount = await prisma.recruitingRoleRevision.count({
-        where: { roleId: saved.workspace!.role.id },
+        where: { roleId: saved.roleId },
       });
       const { sourceThreadId: _sourceThreadId, ...newDefinition } = roleInput(source(steering.id));
       const humanRevision = await recruiting.reviseRecruitingRole(prisma, actor, {
         ...newDefinition,
-        roleId: saved.workspace!.role.id,
-        expectedRevision: saved.workspace!.role.revision,
+        roleId: saved.roleId,
+        expectedRevision: savedRevision.revision,
         title: "New human revision",
       });
       const newer = await recruiting.createRecruitingRole(prisma, actor, {
@@ -605,6 +622,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       });
       const restored = createDb(databaseUrl!);
       try {
+        // The repeat answers from the role's own record, so it shows the recruiter's later edit.
         expect(
           await recruiting.executeRecruitingRoleMutation(
             restored.prisma,
@@ -612,7 +630,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
             f.context,
             f.input,
           ),
-        ).toEqual(saved);
+        ).toMatchObject({ status: "saved", workspace: humanRevision });
         expect(
           (
             await recruiting.getRecruitingWorkspace(restored.prisma, actor, {
@@ -622,13 +640,13 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         ).toBe(newer.role.id);
         expect(
           await restored.prisma.recruitingRoleRevision.count({
-            where: { roleId: saved.workspace!.role.id },
+            where: { roleId: saved.roleId },
           }),
         ).toBe(revisionCount + 1);
         expect(
           (
             await restored.prisma.recruitingRole.findUniqueOrThrow({
-              where: { id: saved.workspace!.role.id },
+              where: { id: saved.roleId },
             })
           ).currentRevisionId,
         ).toBe(humanRevision.revision.id);
@@ -699,7 +717,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ).toBe(newer.role.id);
       expect(
         (await prisma.externalEffect.findUniqueOrThrow({ where: { id: context.effectId } })).result,
-      ).toEqual(saved);
+      ).toEqual(roleSaveReceipt(saved));
       expect(
         await prisma.event.count({
           where: {
@@ -788,7 +806,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const saved = await recruiting.executeRecruitingRoleMutation(prisma, actor, f.context, f.input);
     expect(
       (await prisma.externalEffect.findUniqueOrThrow({ where: { id: f.context.effectId } })).result,
-    ).toEqual(saved);
+    ).toEqual(roleSaveReceipt(saved));
   });
 
   async function pauseFixture() {
@@ -1035,6 +1053,18 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       experience: [{ company_logo_url: "https://images.example.test/employer.png" }],
       education: [{ school_logo_url: "https://images.example.test/school.png" }],
     });
+    // Each person's profile facts and reason are on their own row, the same as the save result.
+    const receipt = (await prisma.externalEffect.findUniqueOrThrow({ where: { id: saving.id } }))
+      .result as {
+      candidateRows: Array<{ candidateKey: string; _profile?: unknown; reason?: unknown }>;
+    };
+    const occurrence = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+      where: { pageId: saving.id, candidateKey: `linkedin:/in/${slug}` },
+    });
+    const entry = receipt.candidateRows.find((row) => row.candidateKey === `linkedin:/in/${slug}`)!;
+    expect(entry._profile).toBeTruthy();
+    expect(occurrence.profileFacts).toEqual(entry._profile);
+    expect(occurrence.reason).toBe(entry.reason ?? null);
     const displayed = immediate.items.find((item) => item.candidateKey === `linkedin:/in/${slug}`)!;
     // The list carries the report saved with the row; it never re-reads the saved page.
     const snapshotRows = JSON.parse(Buffer.from(files[0]!).toString("utf8")).rows.map(

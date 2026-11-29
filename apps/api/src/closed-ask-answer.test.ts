@@ -176,7 +176,6 @@ describe("answering a card whose wait expired", () => {
       expect.objectContaining({ kind: "group", groupId: "group-1" }),
       {
         groupId: "group-1",
-        addressing: "mentions",
         mentions: [{ kind: "bot", id: "sourcer" }],
         text: "Remote is fine",
         replyToMessageId: "ask-1",

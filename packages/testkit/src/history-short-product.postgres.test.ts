@@ -20,6 +20,7 @@ describe.skipIf(!enabled)("short original product history", () => {
       const fixtureKey = "synthetic-short-history-key";
       const model = await startModelEmulator({
         apiKey: fixtureKey,
+        introReply: "Ready to help.",
         // 100 originals plus a turn correctly queue background history compaction. The
         // summary copies the compacted constraints verbatim, as the summary template requires.
         compactionSummary: [
@@ -63,7 +64,8 @@ describe.skipIf(!enabled)("short original product history", () => {
               contextWindow: 1_000_000,
               maxTokens: 4096,
             },
-            timeoutMs: 30_000,
+            // A session releases its lease 30 s after its last activity (SESSION_HOST_TIMING).
+            timeoutMs: 60_000,
             maxToolCalls: 0,
             createApp: (composio) =>
               createApp({
@@ -86,22 +88,23 @@ describe.skipIf(!enabled)("short original product history", () => {
         expect(result).toMatchObject({
           status: "passed",
           toolCalls: 0,
-          // Usage accounting includes background compaction calls.
-          modelCalls: 3 + model.compactions.length,
+          // Usage accounting includes background compaction calls and the bot's intro turn.
+          modelCalls: 3 + model.compactions.length + model.intros.length,
           cleanupFailed: false,
         });
-        expect(model.requests.length - model.compactions.length).toBe(3);
+        expect(model.requests.length - model.compactions.length - model.intros.length).toBe(3);
         for (const compaction of model.compactions) {
           const transcript = JSON.stringify(compaction.messages);
           expect(transcript).toContain("ORBIT-731");
           expect(transcript).toContain("never change it without explicit approval");
         }
-        expect(result.historyPreparationState?.generation).toBe(0);
+        // The setup clear that ends the intro's session is the only one.
+        expect(result.historyPreparationState?.generation).toBe(1);
       } finally {
         await model.close();
         await rm(dataDir, { recursive: true, force: true });
       }
     },
-    45_000,
+    75_000,
   );
 });

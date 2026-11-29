@@ -214,10 +214,6 @@ msgstr "{hidden, plural, other {+# 个更早的步骤}}"
 msgid "{hours}h ago"
 msgstr "{hours} 小时前"
 
-#: src/components/CreditsNotice.tsx
-msgid "{left} credits left"
-msgstr "剩余 {left} 额度"
-
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{loadedCount} loaded"
 msgstr "已加载 {loadedCount}"
@@ -817,10 +813,6 @@ msgstr ""
 msgid "Calendar days"
 msgstr "自然日"
 
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Calibration round"
-msgstr "校准轮次"
-
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -1213,10 +1205,6 @@ msgstr "联系人布局"
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Contact us"
 msgstr "联系我们"
-
-#: src/components/CreditsNotice.tsx
-msgid "Contact us to add more"
-msgstr "联系我们充值"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
@@ -1653,10 +1641,6 @@ msgstr "额度"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Credits"
 msgstr "额度"
-
-#: src/components/CreditsNotice.tsx
-msgid "Credits used up"
-msgstr "额度已用完"
 
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Criteria"
@@ -2153,6 +2137,10 @@ msgstr "失败处理"
 #: src/pages/shell/effort-picker.tsx
 msgid "Fast"
 msgstr "快速"
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback on these people:"
+msgstr "对这批人的反馈："
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Feedback sent"
@@ -3616,6 +3604,10 @@ msgstr "已暂停"
 msgid "People"
 msgstr "人员"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "People to review"
+msgstr "待看的人"
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "People, deduplicated by saved identity."
 msgstr "按已保存身份去重后的人数。"
@@ -4220,6 +4212,11 @@ msgstr "请检查提供方设置并重新测试。"
 msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr "审核此岗位已保存的邮件序列“{0}”，并根据确切的已保存邮件和收件人准备发送确认。如果无法唯一确定此序列，请让我选择，不要替换为其他序列。"
 
+#. placeholder {0}: round.candidates.length
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Review these {0} people first"
+msgstr "先看这 {0} 人"
+
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
 msgstr "此草稿编辑器不支持修改富文本格式、回复线程、签名、附件、摘要、退订设置及按工作日计算的延迟。"
@@ -4273,22 +4270,6 @@ msgstr "岗位：{0}"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Roles"
 msgstr "岗位"
-
-#. placeholder {0}: round.round
-#. placeholder {1}: round.candidates.length
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} · Review these {1} first"
-msgstr "第 {0} 轮 · 先看这 {1} 人"
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} feedback:"
-msgstr "第 {0} 轮反馈："
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} looks good. Start finding more people."
-msgstr "第 {0} 轮这批人可以，开始扩大搜索。"
 
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Routine"
@@ -5284,6 +5265,10 @@ msgstr "发件地址已变更。请重新准备回复供确认。"
 msgid "The workspace changed. Open the role again."
 msgstr "工作区已变更，请重新打开岗位。"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "These people look good. Find more."
+msgstr "这批人可以，再找更多。"
+
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "These totals cover all time."
 msgstr "这些是全部时间的总数。"
@@ -5855,14 +5840,6 @@ msgstr "你"
 #: src/pages/Shell.tsx
 msgid "You have control"
 msgstr "你已接管"
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Contact us to add more."
-msgstr "额度已用完，请联系我们充值。"
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Email {email} to add more."
-msgstr "额度已用完，请发邮件到 {email} 充值。"
 
 #: src/pages/Auth.tsx
 msgid "Your email address"

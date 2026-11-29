@@ -2,9 +2,11 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskAnswer, Bot, ThreadSnapshot } from "@rakazo/contracts";
 import {
-  answerableAskMessageIds,
-  reopenedAskMessageIds,
+  addPendingUserMessage,
+  openAskMessageIds,
+  removePendingUserMessage,
   runThreadSubscription,
+  sendThreadMessage,
   threadTailPhase,
   userVisibleMessages,
 } from "@rakazo/core";
@@ -13,6 +15,7 @@ import { ArrowDown, ArrowLeft, Maximize2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
+import { newClientId } from "../../lib/client-id";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
 import { rpc } from "../../lib/rpc";
 import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
@@ -21,8 +24,6 @@ import { errorText } from "../../lib/user-error";
 
 const MessageView = lazyPanel(() => import("../ShellMessage").then((module) => module.MessageView));
 
-/** How long a sent answer shows as starting while the run has not been seen yet. */
-const PENDING_MS = 30_000;
 const noop = () => undefined;
 const asyncNoop = async () => undefined;
 
@@ -61,8 +62,8 @@ export function StackedConversation({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? loadError;
-  // From a send or answer until its run shows, so the recruiter sees it was taken.
-  const [pendingSince, setPendingSince] = useState<number | null>(null);
+  // From an answer until the run it resumes shows; a sent message shows as its own echo instead.
+  const [answerInFlight, setAnswerInFlight] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const editRevision = useRef(0);
@@ -77,7 +78,7 @@ export function StackedConversation({
   const commit = useCallback((next: ThreadSnapshot) => {
     acceptedSnapshot.current = next;
     setSnapshot(next);
-    if (isRunPhase(threadTailPhase(next))) setPendingSince(null);
+    if (isRunPhase(threadTailPhase(next))) setAnswerInFlight(false);
   }, []);
 
   const load = useCallback(async () => {
@@ -168,9 +169,9 @@ export function StackedConversation({
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack, docked]);
 
-  const answerable = [...answerableAskMessageIds(snapshot), ...reopenedAskMessageIds(snapshot)];
-  const pending = pendingSince !== null && Date.now() - pendingSince < PENDING_MS;
-  const phase = snapshot ? threadTailPhase(snapshot, { sending: sending || pending }) : null;
+  // The server writes each card's state; the drawer shows it.
+  const answerable = source ? openAskMessageIds(source) : [];
+  const phase = snapshot ? threadTailPhase(snapshot, { sending: sending || answerInFlight }) : null;
   const workingLabel =
     isRunPhase(phase) || phase === "compacting" || phase === "retrying"
       ? threadTailLabel(phase)
@@ -194,17 +195,28 @@ export function StackedConversation({
     const text = draft.trim();
     if (!text || sending) return;
     const revision = editRevision.current;
+    const clientNonce = newClientId();
+    const echo = (change: (thread: ThreadSnapshot) => ThreadSnapshot) => {
+      const accepted = acceptedSnapshot.current;
+      if (accepted && current.current === groupId) commit(change(accepted));
+    };
     setSending(true);
     setActionError(null);
     try {
       await answering.current;
-      // Set before the call: the run's own events can arrive before it returns, and clear it.
-      setPendingSince(Date.now());
-      await rpc.threads.send({ groupId, text, uiLocale: i18n.locale || undefined });
-      if (editRevision.current === revision) setDraft("");
+      // The echo shows until the server's own copy of the message, matched by nonce, replaces it.
+      echo((thread) =>
+        addPendingUserMessage(thread, { clientNonce, text, createdAt: new Date().toISOString() }),
+      );
       jumpToLatest();
+      await sendThreadMessage(
+        rpc.threads.send,
+        { groupId, clientNonce, text, uiLocale: i18n.locale || undefined },
+        { keepTrying: () => current.current === groupId },
+      );
+      if (editRevision.current === revision) setDraft("");
     } catch (err) {
-      setPendingSince(null);
+      echo((thread) => removePendingUserMessage(thread, clientNonce));
       setActionError(errorText(err, t`Could not send`));
     } finally {
       setSending(false);
@@ -276,7 +288,7 @@ export function StackedConversation({
                 message={message}
                 canAnswer={answerable.includes(message.id)}
                 onAnswer={async (target, answer: AskAnswer, username?: string) => {
-                  setPendingSince(Date.now());
+                  setAnswerInFlight(true);
                   const answered = rpc.threads.answer({
                     groupId,
                     runId: target.runId ?? "",
@@ -286,7 +298,7 @@ export function StackedConversation({
                   });
                   answering.current = answered.catch(noop);
                   await answered.catch((err: unknown) => {
-                    setPendingSince(null);
+                    setAnswerInFlight(false);
                     throw err;
                   });
                   jumpToLatest();

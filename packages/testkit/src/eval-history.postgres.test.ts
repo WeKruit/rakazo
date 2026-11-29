@@ -14,6 +14,7 @@ describe.skipIf(!databaseAvailable)("eval history accounting", () => {
       const fixtureKey = "offline-eval-history-key";
       const model = await startModelEmulator({
         apiKey: fixtureKey,
+        introReply: "Ready to help.",
         steps: ["first", "second"].flatMap((turn) => [
           {
             expect(request) {
@@ -66,7 +67,8 @@ describe.skipIf(!databaseAvailable)("eval history accounting", () => {
               contextWindow: 160_000,
               maxTokens: 4096,
             },
-            timeoutMs: 20_000,
+            // A session releases its lease 30 s after its last activity (SESSION_HOST_TIMING).
+            timeoutMs: 60_000,
             maxToolCalls,
             createApp: (composio) =>
               createApp({
@@ -107,6 +109,6 @@ describe.skipIf(!databaseAvailable)("eval history accounting", () => {
         await rm(dataDir, { recursive: true, force: true });
       }
     },
-    30_000,
+    75_000,
   );
 });

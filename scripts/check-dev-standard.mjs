@@ -63,7 +63,12 @@ export const ENTRY_POINT_DIRS = ["infra/acceptance/", "scripts/"];
 
 const TESTING_HEADING =
   /^#{1,6}\s*(testing|how (it was |this was )?tested|verification|tested)\b/im;
-const EVAL_LINE = /^\s*(\*\*)?eval(\*\*)?\s*:\s*\S/im;
+const EVAL_LINE = /^\s*(\*\*)?eval(\*\*)?\s*:\s*\S.*$/gim;
+/** A run's result (6/10, 9/12) and a link to its report: an Eval line names a run, not a plan. */
+const RUN_RESULT = /\b\d+\s*\/\s*\d+\b/;
+const RUN_LINK = /https?:\/\/\S+|\]\([^)\s]+\)/;
+const carriesRun = (body) =>
+  [...body.matchAll(EVAL_LINE)].some(([line]) => RUN_RESULT.test(line) && RUN_LINK.test(line));
 
 export function exceptions(body) {
   const rules = new Set();
@@ -134,13 +139,13 @@ export function evaluate({ files, body, isReferenced }) {
   }
 
   const agentText = files.filter((file) => isAgentBehaviour(file.path));
-  if (agentText.length > 0 && body !== undefined && !EVAL_LINE.test(body)) {
+  if (agentText.length > 0 && body !== undefined && !carriesRun(body)) {
     fail(
       "eval",
       `This changes how Kruit behaves (${agentText.map((file) => file.path).join(", ")}). Add an ` +
-        '"Eval:" line naming the simulated journey or eval case that failed before and passes after ' +
-        "(with both results); `pnpm sim:branch` plays this branch before it merges. Fix the " +
-        "mechanism first; instruction text is the last resort.",
+        '"Eval:" line naming the simulated journey or eval case that failed before and passes after, ' +
+        "with both results and a link to the run's report; `pnpm sim:branch` plays this branch " +
+        "before it merges. Fix the mechanism first; instruction text is the last resort.",
     );
   }
 

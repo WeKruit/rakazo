@@ -28,6 +28,7 @@ import {
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { projectMailReplyCards } from "@rakazo/db";
+import { serveCardState, serveRunEndCards } from "./card-state.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -94,7 +95,7 @@ export async function projectRecruitingApprovalFiles<
       ),
     ),
   ];
-  if (!ids.length) return clean;
+  if (!ids.length) return serveCardState(prisma, clean);
   const mailIds = candidates.flatMap((message) =>
     message.blocks.flatMap((block) =>
       block.kind === "ask" && block.mailReply && block.approvalEffectId
@@ -234,7 +235,7 @@ export async function projectRecruitingApprovalFiles<
       };
     });
   }
-  return projectMailReplyCards(prisma, actor, clean, effects);
+  return serveCardState(prisma, await projectMailReplyCards(prisma, actor, clean, effects));
 }
 
 export async function projectRecruitingApprovalEvent(
@@ -247,7 +248,7 @@ export async function projectRecruitingApprovalEvent(
     (event.type !== "thread.message.created" && event.type !== "thread.message.updated") ||
     !Array.isArray(event.payload.blocks)
   )
-    return event;
+    return serveRunEndCards(prisma, event);
   const [message] = await projectRecruitingApprovalFiles(prisma, actor, threadId, [
     {
       id: typeof event.payload.messageId === "string" ? event.payload.messageId : "",

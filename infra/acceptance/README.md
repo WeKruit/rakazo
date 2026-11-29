@@ -25,7 +25,8 @@ timer: polling burned the shared request quota once. Extend the session client w
 ## Index
 
 Release gate: `smoke.mjs`, `regression.mjs`, `home-load.mjs`, `ui-regressions.mjs`
-(`ui-regressions-checks.mjs`), `simulated-customer.mjs --gate`, `card-e2e.mjs`, `card-deadlines.mjs`,
+(`ui-regressions-checks.mjs`), `simulated-customer.mjs --gate` (a journey blocks once it has
+passed in two earlier gate runs, `journey-gate.mjs`), `card-e2e.mjs`, `card-deadlines.mjs`,
 `restart-test-app.mjs`.
 
 Conversations and judging: `simulated-customer.mjs` (the one LLM-driven customer; journeys in

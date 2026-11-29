@@ -221,7 +221,6 @@ vi.mock("../lib/rpc", async (importOriginal) => ({
     voice: { status: vi.fn().mockResolvedValue(null) },
     messaging: { status: vi.fn().mockResolvedValue({ enabled: false, providers: [] }) },
     usage: {
-      remaining: vi.fn().mockResolvedValue({ remaining: null }),
       costs: vi.fn().mockResolvedValue({
         total: { credits: 0, calls: 0, tokens: 0 },
         month: { credits: 0, calls: 0, tokens: 0 },
@@ -1718,20 +1717,21 @@ it("keeps the role list through a thread resync and drops a response for a previ
   // The reconnect resumes from the cursor and replays a change it missed; that change, not the
   // reconnect itself, reads the workbench again.
   const subscribe = vi.mocked(rpc.threads.subscribe);
-  subscribe.mockImplementationOnce(async () =>
-    (async function* () {
-      yield {
-        id: "missed",
-        type: "recruiting.changed",
-        threadId: view.group.threadId,
-        botId: "bot-1",
-        spaceId: "space-1",
-        seq: 50,
-        payload: {},
-        createdAt: "2026-01-01T00:00:00Z",
-      };
-      await new Promise(() => {});
-    })() as never,
+  subscribe.mockImplementationOnce(
+    async () =>
+      (async function* () {
+        yield {
+          id: "missed",
+          type: "recruiting.changed",
+          threadId: view.group.threadId,
+          botId: "bot-1",
+          spaceId: "space-1",
+          seq: 50,
+          payload: {},
+          createdAt: "2026-01-01T00:00:00Z",
+        };
+        await new Promise(() => {});
+      })() as never,
   );
   await act(async () => {
     for (const drop of shellApi.dropStreams) drop(new Error("Stream closed"));
@@ -3151,7 +3151,6 @@ it("keeps the same role chat widget, draft and native card across direct role pa
     expect.objectContaining({
       groupId: "group-1",
       text: "Which saved candidates have robotics experience?",
-      addressing: "coordinator",
       mentions: undefined,
     }),
   );
@@ -4313,7 +4312,6 @@ it.each([false, true])(
         groupId: "group-1",
         text: prompt,
         mentions: undefined,
-        addressing: "coordinator",
       }),
     );
     expect(document.body.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
@@ -4321,12 +4319,12 @@ it.each([false, true])(
 );
 
 it.each([
-  { kind: "group", diagnostics: "off", addressing: "coordinator" },
-  { kind: "group", diagnostics: "on", addressing: undefined },
-  { kind: "bot", diagnostics: "off", addressing: undefined },
+  { kind: "group", diagnostics: "off" },
+  { kind: "group", diagnostics: "on" },
+  { kind: "bot", diagnostics: "off" },
 ] as const)(
   "keeps pasted mentions as authored text in $kind with diagnostics=$diagnostics",
-  async ({ kind, diagnostics, addressing }) => {
+  async ({ kind, diagnostics }) => {
     setToolActivityPreference(diagnostics);
     const view = await renderFeedbackShell(kind, undefined, {
       isDeploymentOwner: true,
@@ -4347,7 +4345,8 @@ it.each([
         mentions: undefined,
       }),
     );
-    expect(shellApi.send.mock.calls[0]![0].addressing).toBe(addressing);
+    // The same send whatever the view: the server routes by chips, never by this text.
+    expect(shellApi.send.mock.calls[0]![0]).not.toHaveProperty("addressing");
     expect(shellApi.followUp).not.toHaveBeenCalled();
     expect(shellApi.answer).not.toHaveBeenCalled();
     expect(document.body.querySelector('[data-message-id="pending-main"]')).toBe(card);
@@ -4809,6 +4808,9 @@ it("keeps native working states without counting waiting-input time as execution
     messageId: "pending-main",
     answer: "remote",
   });
+  // The answer's own events resume the run; reading the conversation again shows the same state.
+  await view.navigate("/app/bot-1");
+  await view.navigate("/app/g/group-1");
   expect(progress()?.textContent).toContain("Thinking…");
   expect(progress()?.textContent).not.toContain("16m 0.0s");
 });
@@ -6028,6 +6030,7 @@ it("shows a sent message at once and finishes the turn from events without re-re
         messageId: "durable-user",
         role: "user",
         blocks: [{ kind: "text", text: "Find three robotics leads" }],
+        clientNonce: shellApi.send.mock.lastCall![0].clientNonce,
       }),
       event(51, "run.started", { trigger: "user" }),
       event(52, "thread.message.created", {
@@ -6140,7 +6143,9 @@ it("sends a message during a working reply right away and shows it in the transc
   type(composer, "Only senior people please");
   await view.click("Send");
   // It goes in right away and shows in the transcript at once.
-  expect(shellApi.send).toHaveBeenLastCalledWith(expect.objectContaining({ interrupt: true }));
+  expect(shellApi.send).toHaveBeenLastCalledWith(
+    expect.objectContaining({ text: "Only senior people please" }),
+  );
   expect(container!.textContent).toContain("Only senior people please");
   await emit(
     event(101, "thread.message.created", {
@@ -6503,9 +6508,7 @@ it("retries a failed reply without sending or clearing the recruiter's new draft
   expect(shellApi.send).toHaveBeenCalledExactlyOnceWith({
     groupId: "group-1",
     text: "Try again",
-    interrupt: true,
     clientNonce: expect.any(String),
-    addressing: "coordinator",
     uiLocale: "en",
   });
   expect(shellApi.createArtifact).not.toHaveBeenCalled();

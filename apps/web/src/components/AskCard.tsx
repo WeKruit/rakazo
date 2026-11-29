@@ -66,7 +66,8 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Create address") return t`Create address`;
   if (id === "allow" && fallback === "Use this address") return t`Use this address`;
   if (id === "deny" && fallback === "Change the address") return t`Change the address`;
-  if (id === "allow" && fallback === "Open role") return t({ message: "Open role", context: "opens a new role" });
+  if (id === "allow" && fallback === "Open role")
+    return t({ message: "Open role", context: "opens a new role" });
   if (id === "deny" && fallback === "Not now") return t`Not now`;
   if (outcome === "created") return t`Create space`;
   if (outcome === "cancelled") return t`Cancel`;
@@ -359,11 +360,7 @@ function QuestionAskCard({
       className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-5 py-4"
     >
       {block.mailReply ? (
-        <MailReplyAskContent
-          reply={block.mailReply}
-          canAnswer={canAnswer}
-          onAnswer={onAnswer}
-        />
+        <MailReplyAskContent reply={block.mailReply} canAnswer={canAnswer} onAnswer={onAnswer} />
       ) : (
         <>
           <div className="text-base leading-relaxed text-foreground">
@@ -371,11 +368,6 @@ function QuestionAskCard({
               {block.approvalEffectId ? approvalTitle(block.text) : block.text}
             </ChatMarkdown>
           </div>
-          {canAnswer && block.status === "expired" ? (
-            <p role="status" className="mt-2 text-[13.5px] font-medium text-warning">
-              <Trans>We can't continue without your answer.</Trans>
-            </p>
-          ) : null}
           {secretInput && block.credential ? (
             <div
               data-testid="secret-ask-destination"

@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { graduated, playNotRun, readHistory, serverFailure } from "./journey-gate.mjs";
+
+const play = (scenario, pass, extra = {}) => ({ scenario, pass, ...extra });
+
+test("a journey blocks releases only after it has passed in two runs", () => {
+  const once = [[play("a", true), play("b", true)]];
+  assert.deepEqual([...graduated(once)], []);
+  const twice = [...once, [play("a", true), play("b", false)]];
+  assert.deepEqual([...graduated(twice)], ["a"]);
+});
+
+test("a run counts as passed only when every play that ran passed", () => {
+  const runs = [
+    [play("a", true), play("a", false)],
+    [play("a", true), play("a", true, { infra: true, pass: false })],
+    [play("a", true)],
+  ];
+  // Run one had a failed play; run two's environment failure did not decide it.
+  assert.deepEqual([...graduated(runs)], ["a"]);
+  assert.deepEqual([...graduated(runs.slice(0, 2))], []);
+});
+
+test("history is read from each run's results file and --bench files", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "journey-gate-"));
+  try {
+    for (const [file, rows] of [
+      ["gate-1/simulated/results.jsonl", [play("a", true)]],
+      ["2026-11-29-abcd1234-simulated.jsonl", [play("a", true)]],
+      ["gate-2/notes.txt", [play("a", true)]],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, file),
+        `${rows.map((row) => JSON.stringify(row)).join("\n")}\nnot json\n`,
+      );
+    }
+    const runs = readHistory(dir);
+    assert.equal(runs.length, 2);
+    assert.deepEqual([...graduated(runs)], ["a"]);
+    assert.deepEqual(readHistory(path.join(dir, "missing")), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a server error the app itself answered is a product failure, an edge error is not", () => {
+  assert.equal(serverFailure(500, "application/json; charset=utf-8"), "product");
+  assert.equal(serverFailure(500, "text/html"), "environment");
+  assert.equal(serverFailure(502, "application/json"), "environment");
+  assert.equal(serverFailure(429, "application/json"), "environment");
+  assert.equal(serverFailure(undefined, undefined), "environment");
+  assert.equal(serverFailure(400, "application/json"), undefined);
+  assert.equal(serverFailure(200, "application/json"), undefined);
+});
+
+test("a play with no verdict is not run only when the environment broke it", () => {
+  class EnvironmentError extends Error {}
+  const environment = (error) => error instanceof EnvironmentError;
+  assert.equal(playNotRun({ score: 3 }, undefined, environment), false);
+  assert.equal(playNotRun(undefined, new EnvironmentError("502"), environment), true);
+  assert.equal(playNotRun(undefined, new Error("threads/send 500: boom"), environment), false);
+  assert.equal(playNotRun(undefined, undefined, environment), true);
+});

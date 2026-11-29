@@ -77,7 +77,6 @@ it("prepares a cold signed-in outbox before sending a failed-reply retry, withou
       expect.objectContaining({
         botId: "bot",
         text: "Try again",
-        interrupt: true,
         clientNonce: "retry-nonce",
       }),
       expect.objectContaining({

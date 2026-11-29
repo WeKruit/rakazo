@@ -214,10 +214,6 @@ msgstr ""
 msgid "{hours}h ago"
 msgstr "vor {hours} Std."
 
-#: src/components/CreditsNotice.tsx
-msgid "{left} credits left"
-msgstr ""
-
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{loadedCount} loaded"
 msgstr "{loadedCount} loaded"
@@ -817,10 +813,6 @@ msgstr ""
 msgid "Calendar days"
 msgstr ""
 
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Calibration round"
-msgstr ""
-
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -1212,10 +1204,6 @@ msgstr ""
 
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Contact us"
-msgstr ""
-
-#: src/components/CreditsNotice.tsx
-msgid "Contact us to add more"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -1652,10 +1640,6 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Credits"
-msgstr ""
-
-#: src/components/CreditsNotice.tsx
-msgid "Credits used up"
 msgstr ""
 
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2152,6 +2136,10 @@ msgstr "Fehlerbehandlung"
 
 #: src/pages/shell/effort-picker.tsx
 msgid "Fast"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback on these people:"
 msgstr ""
 
 #: src/pages/recruiting/CalibrationRound.tsx
@@ -3616,6 +3604,10 @@ msgstr ""
 msgid "People"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "People to review"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "People, deduplicated by saved identity."
 msgstr ""
@@ -4220,6 +4212,11 @@ msgstr "Prüfe die Anbietereinstellungen und teste erneut."
 msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr ""
 
+#. placeholder {0}: round.candidates.length
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Review these {0} people first"
+msgstr ""
+
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
 msgstr ""
@@ -4272,22 +4269,6 @@ msgstr ""
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Roles"
-msgstr ""
-
-#. placeholder {0}: round.round
-#. placeholder {1}: round.candidates.length
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} · Review these {1} first"
-msgstr ""
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} feedback:"
-msgstr ""
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} looks good. Start finding more people."
 msgstr ""
 
 #: src/pages/shell/ShellPanelContent.tsx
@@ -5284,6 +5265,10 @@ msgstr "Die Absenderadresse hat sich geändert. Erstelle eine neue Antwort zur P
 msgid "The workspace changed. Open the role again."
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "These people look good. Find more."
+msgstr ""
+
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "These totals cover all time."
 msgstr ""
@@ -5855,14 +5840,6 @@ msgstr "Du"
 #: src/pages/Shell.tsx
 msgid "You have control"
 msgstr "Du hast die Kontrolle"
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Contact us to add more."
-msgstr ""
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Email {email} to add more."
-msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Your email address"

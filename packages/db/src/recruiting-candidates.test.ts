@@ -1734,16 +1734,11 @@ describe("canonical CRM conversation locators", () => {
       crmRoleId: f.target.crmRoleId,
     };
     const groupId = recruiting.recruitingCrmConversationId(actor, reference);
-    const read = f.effects.get("crm-read")!;
     const bound = {
       groupId: "existing-group",
       roleId: f.role.id,
       bindingEffectId: f.binding.id,
-      bindingRequest: f.binding.request,
       bindingResult: f.binding.result,
-      readStatus: read.status,
-      readRequest: read.request,
-      readResult: read.result,
       ownerMatches: true,
       reference: null,
       sourceRevision: 3,
@@ -1773,7 +1768,7 @@ describe("canonical CRM conversation locators", () => {
       groupId,
     );
   });
-  it.each(["owner", "target", "request", "status", "group"])(
+  it.each(["owner", "target", "role", "group"])(
     "rejects %s identity without reviving older UI metadata",
     async (boundary) => {
       const f = crmFixture();
@@ -1783,16 +1778,11 @@ describe("canonical CRM conversation locators", () => {
         organizationId: f.target.organizationId,
         crmRoleId: f.target.crmRoleId,
       };
-      const read = f.effects.get("crm-read")!;
       const row = {
         groupId: "existing-group",
         roleId: f.role.id,
         bindingEffectId: f.binding.id as string | null,
-        bindingRequest: f.binding.request,
         bindingResult: f.binding.result,
-        readStatus: read.status,
-        readRequest: read.request,
-        readResult: read.result,
         ownerMatches: true,
         reference,
       };
@@ -1800,10 +1790,10 @@ describe("canonical CRM conversation locators", () => {
       if (boundary === "target")
         row.bindingResult = {
           ...(f.binding.result as object),
-          target: { ...f.target, crmRoleId: reference.organizationId },
+          target: { ...f.target, crmRoleId: "not-a-uuid" },
         };
-      if (boundary === "request") row.bindingRequest = { ...f.bindingInput, roleId: "other-role" };
-      if (boundary === "status") row.readStatus = "failed";
+      if (boundary === "role")
+        row.bindingResult = { ...(f.binding.result as object), roleId: "other-role" };
       if (boundary === "group") row.bindingEffectId = null;
       const $queryRaw = vi.fn(async () => [row]);
       expect(
@@ -3761,26 +3751,24 @@ describe("native CRM binding and source import", () => {
       expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
     },
   );
-  it("reuses the authorized binding owner for its proof and same-owner CRM read", async () => {
+  it("reads a saved binding's target from its receipt, without the CRM read it came from", async () => {
     const f = crmFixture();
+    f.effects.delete("crm-read");
     await expect(
       recruiting.getRecruitingCrmTarget(f.prisma, actor, { runId: f.run.id, roleId: f.role.id }),
     ).resolves.toEqual({ roleId: f.role.id, bindingEffectId: f.binding.id, target: f.target });
-    expect(f.tx.run.findFirst).toHaveBeenCalledTimes(2);
-    expect(f.tx.message.findUnique).toHaveBeenCalledWith({
+    expect(f.tx.message.findUnique).not.toHaveBeenCalledWith({
       where: { id: `approval-card:${f.binding.id}` },
     });
   });
-  it.each(["same-scope", "foreign-owner", "different-thread", "different-bot"])(
-    "rechecks a historical CRM read owned by a %s run",
+  it.each(["same-scope", "foreign-owner"])(
+    "checks the owner of a binding saved by a %s run",
     async (boundary) => {
       const f = crmFixture();
-      const historical = { ...f.run, id: "historical-read-run" };
+      const historical = { ...f.run, id: "historical-binding-run" };
       if (boundary === "foreign-owner") historical.userId = "another-owner";
-      if (boundary === "different-thread") historical.threadId = "another-thread";
-      if (boundary === "different-bot") historical.botId = "another-bot";
       f.runs.set(historical.id, historical);
-      f.effects.get("crm-read")!.runId = historical.id;
+      f.binding.runId = historical.id;
       const result = recruiting.getRecruitingCrmTarget(f.prisma, actor, {
         runId: f.run.id,
         roleId: f.role.id,
@@ -4485,36 +4473,30 @@ describe("native CRM binding and source import", () => {
     expect(f.links).toHaveLength(1);
     expect(f.tx.externalEffect.create).toHaveBeenCalledOnce();
   });
-  it.each([
-    "source",
-    "candidate",
-    "name",
-    "assignment",
-    "foreign",
-    "binding",
-    "retained-read",
-  ])("rejects an invalid %s before reserving an import", async (boundary) => {
-    const f = crmFixture();
-    if (boundary === "source") f.input.rowIndex = 1;
-    if (boundary === "candidate") f.input.candidateKey = "another-person";
-    if (boundary === "name") f.occurrence.name = null;
-    if (boundary === "binding") f.role.crmBindingEffectId = "new-binding";
-    if (boundary === "retained-read") f.effects.get("crm-read")!.status = "executing";
-    if (boundary === "assignment")
-      f.tx.botMcpServer.findFirst.mockResolvedValue({
-        allowAllTools: false,
-        allowedTools: ["get_crm_role"],
-      });
-    await expect(
-      recruiting.resolveRecruitingCrmImport(
-        f.prisma,
-        boundary === "foreign" ? { ...actor, userId: "foreign" } : actor,
-        f.trusted,
-        f.input,
-      ),
-    ).rejects.toThrow();
-    expect(f.tx.externalEffect.create).not.toHaveBeenCalled();
-  });
+  it.each(["source", "candidate", "name", "assignment", "foreign", "binding"])(
+    "rejects an invalid %s before reserving an import",
+    async (boundary) => {
+      const f = crmFixture();
+      if (boundary === "source") f.input.rowIndex = 1;
+      if (boundary === "candidate") f.input.candidateKey = "another-person";
+      if (boundary === "name") f.occurrence.name = null;
+      if (boundary === "binding") f.role.crmBindingEffectId = "new-binding";
+      if (boundary === "assignment")
+        f.tx.botMcpServer.findFirst.mockResolvedValue({
+          allowAllTools: false,
+          allowedTools: ["get_crm_role"],
+        });
+      await expect(
+        recruiting.resolveRecruitingCrmImport(
+          f.prisma,
+          boundary === "foreign" ? { ...actor, userId: "foreign" } : actor,
+          f.trusted,
+          f.input,
+        ),
+      ).rejects.toThrow();
+      expect(f.tx.externalEffect.create).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("recruiting workspace authorization", () => {
@@ -4547,7 +4529,7 @@ describe("recruiting workspace authorization", () => {
     });
     expect(f.tx.externalEffect.findFirst).not.toHaveBeenCalled();
   });
-  it("revalidates workspace CRM proof on every read and never revives a removed binding", async () => {
+  it("reads the saved CRM binding on every read and never revives a removed binding", async () => {
     const f = crmFixture();
     const read = () => recruiting.getRecruitingWorkspace(f.prisma, actor, { threadId: "thread" });
     await expect(read()).resolves.toMatchObject({ crmTarget: { bindingEffectId: f.binding.id } });
@@ -4555,42 +4537,27 @@ describe("recruiting workspace authorization", () => {
       status: "connected",
       roleId: f.role.id,
       bindingEffectId: f.binding.id,
-      target: { ...f.target, serverRevision: 99 },
+      target: { ...f.target, serverRevision: 0 },
     };
     await expect(read()).rejects.toThrow(IsolationError);
     f.role.crmBindingEffectId = null;
     await expect(read()).resolves.toMatchObject({ crmTarget: null });
   });
-  it.each([
-    "binding-role",
-    "binding-space",
-    "source-owner",
-    "receipt-revision",
-    "current-revision",
-  ])("rejects a workspace CRM target with an invalid %s proof", async (boundary) => {
-    const f = crmFixture();
-    if (boundary === "binding-role") f.binding.request = { ...f.bindingInput, roleId: "other" };
-    if (boundary === "binding-space") f.binding.spaceId = "other";
-    if (boundary === "source-owner") f.run.userId = "other";
-    if (boundary === "receipt-revision") {
-      const read = f.effects.get("crm-read")!;
-      read.request = boundDirectApprovalRequest(
-        {
-          connectorId: "mcp",
-          resourceId: f.target.mcpServerId,
-          resourceRevision: 99,
-          toolName: "get_crm_role",
-        },
-        { p_org: f.target.organizationId, p_role: f.target.crmRoleId },
-        "__rakazoCatalogTool",
-      );
-    }
-    if (boundary === "current-revision")
-      f.tx.recruitingRoleRevision.findFirst.mockResolvedValue(null as never);
-    await expect(
-      recruiting.getRecruitingWorkspace(f.prisma, actor, { threadId: "thread" }),
-    ).rejects.toThrow(IsolationError);
-  });
+  it.each(["binding-role", "binding-space", "source-owner", "current-revision"])(
+    "rejects a workspace CRM target with an invalid %s proof",
+    async (boundary) => {
+      const f = crmFixture();
+      if (boundary === "binding-role")
+        f.binding.result = { ...(f.binding.result as object), roleId: "other" };
+      if (boundary === "binding-space") f.binding.spaceId = "other";
+      if (boundary === "source-owner") f.run.userId = "other";
+      if (boundary === "current-revision")
+        f.tx.recruitingRoleRevision.findFirst.mockResolvedValue(null as never);
+      await expect(
+        recruiting.getRecruitingWorkspace(f.prisma, actor, { threadId: "thread" }),
+      ).rejects.toThrow(IsolationError);
+    },
+  );
   it.each(["same", "different", "thread-owner", "thread-space", "bot-owner", "bot-space"])(
     "reuses only the authorized source thread at the %s boundary",
     async (boundary) => {
@@ -5933,9 +5900,15 @@ describe("calibration round view", () => {
           candidateKeys: ["a", "b", "c"],
           createdAt: new Date(1),
           approvedAt: null,
+          effectId: "recording-call",
         })),
       },
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
+      externalEffect: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === "recording-call" ? { runId: "round-run" } : null,
+        ),
+      },
     });
     Object.assign(f.tx.recruitingCandidate, {
       findMany: vi.fn(async () => [
@@ -5951,5 +5924,7 @@ describe("calibration round view", () => {
       "pass",
       undefined,
     ]);
+    // The card that takes this round's votes is the one of the run whose call recorded it.
+    expect(view.runId).toBe("round-run");
   });
 });

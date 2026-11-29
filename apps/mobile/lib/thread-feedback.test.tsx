@@ -266,7 +266,7 @@ describe("scoped mobile outbox", () => {
     expect(request.mock.calls.filter(([proc]) => proc === "artifacts/create")).toHaveLength(1);
     const sends = request.mock.calls.filter(([proc]) => proc === "threads/send");
     expect(sends[0]).toEqual(sends[1]);
-    expect(sends[0]?.[1].interrupt).toBe(true);
+    expect(sends[0]?.[1]).not.toHaveProperty("interrupt");
   });
   it.each([false, true])("pauses the ordered queue on HTTP 429 (wrapped: %s)", async (wrapped) => {
     reachable = false;
