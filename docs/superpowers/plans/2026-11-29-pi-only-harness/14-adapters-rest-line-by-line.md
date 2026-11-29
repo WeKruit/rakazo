@@ -1,0 +1,148 @@
+# Adapters (rest) + adapter-kit: line-by-line classification
+
+Code read: rakazo `claude/project-thread-s66edx` at c935238 (853a66a + one commit that touches only `run-projection.ts`, `executor.ts`, `pi-runtime.ts`, none of them in this scope; `git diff --stat 853a66a HEAD -- packages/adapters/src packages/adapter-kit/src`). Read only.
+References: Pi 0.87.1 `packages/adapters/node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js` (`prepareArguments` :467, `validateToolArguments` :490, tool error results `isError` :352-521), `harness/*` as cited in `0-own-harness-inventory.md`; Workloop PRD §1.6/1.7 (job end → one steer, wait), §5.4 (automations); Claude Code permission rules / TodoWrite / AskUserQuestion as cited in the inventory. Project rules: rakazo AGENTS.md P3, P4, P8, P9, P17, Dev standard 7; BRIEF addendum 13:55.
+
+**Scope.** Every non-test `.ts` in `packages/adapters/src` except: `recruiting-*`, `instantly-*`, `*memory*` (8-recruiting-side-inventory.md), `agent-session/*`, `executor.ts`, `pi-runtime.ts` (read line by line in 0-own-harness-inventory.md), and the hand-off files `child-jobs.ts`, `bot-messages.ts`, `group-handoff.ts`, `delegate-work.ts`, `stop-work.ts`, `background-wait.ts` (handoff-session-behaviour-20261129.md). Plus all of `packages/adapter-kit/src` (7 files). 232 adapters files + 7 adapter-kit files, 62,009 LOC.
+
+**Evidence.**
+- **R** = every line read in this session (5,619 LOC).
+- **S** = every top-level declaration and class method signature, every comment line, every string literal of 28+ characters, every regex literal, and every line matching the harness sweeps below was read; plain logic lines between them were not (56,078 LOC, mostly sandboxes, OAuth, provider clients, emulators). Sweeps run over all 239 files, each hit read in context: (1) code-written text with "do not / never / use the / try again / retry / instead / call X / tell the / ask the"; (2) session inputs and wakes (`submitConversation*`, `wakeSessions`, `steer(`, `followUp`, `enqueue(`); (3) regex `.test/.match/.exec` on variables holding text, and word-list regexes `(?:a|b|c)`; (4) run-row state reads and writes (`prisma.run.*`, `status: { in:`, `waiting_input`, `waiting_takeover`, `"running"`), message creation and event appends. Every flag in section 3 and every OWN row marked R was read line by line; OWN rows marked S are whole files whose OWN verdict the inventory already gave and the skim confirmed. What would settle the remaining S lines: running sweep (4) found 30 files; all hits were read; a reviewer who wants R everywhere reads the S files in `perfile` order below (no staging read needed: nothing here depends on production config, except `RAKAZO_AUTO_REVIEW*` and `RAKAZO_FAST_MODEL`, settled by `needs staging read: printenv | grep -E 'RAKAZO_(AUTO_REVIEW|FAST_MODEL)'` on the api and worker services).
+- **inv** = taken from the inventory's own R read (312 LOC: `background-job-handlers.ts`, `mcp-connector.ts:733-816`).
+
+## 1. Totals
+
+| Class | LOC | Rows | Of which R |
+|---|---|---|---|
+| (a) Pi / Workloop used as is | 375 | 4 | 375 |
+| (b) instruction text | 93 | 2 | 29 |
+| (c) tool implementation or guardrail | 20,227 | 82 | 2,098 |
+| (d) ordinary product code (sandboxes, OAuth, providers, voice, billing, push, emulators) | 33,473 | 150 | 877 |
+| **OWN harness** | **7,841** | **54** | **2,240** (the other 5,601 OWN LOC: 5,289 in 12 whole files the inventory already called OWN, confirmed here at S: work-estimate, stuck-work, pi-image-context, pi-session, skill-tools, lazy-tool-catalog, cloud-agent-poll, job-reconciler, runtime-context, context-selection, teaching-session, child-bots; and 312 inv) |
+| total | 62,009 | 292 | 5,619 |
+
+Against the inventory: 7,841 OWN LOC here versus the inventory's OWN rows for the same files. New OWN found in files the inventory called (c)/(d): 370 LOC (`computer-tools.ts:135-234`, `completion-email.ts:72-174`, `provider-credits.ts:54-95`, `task-catalog.ts:30-82`, `computer-update.ts:428-455`, `computer-control.ts:76-86`, `run-secret.ts:120-145`, `builtin-tools.ts:970-976`). Moved out of OWN after reading (inventory said OWN, code says otherwise): `ticket-wake.ts` and `poll-close.ts` (already one session input, inventory O93/O72 are done), `discovery-prewarm.ts` (perf cache, d), `turn-end-guard.ts` (domain list text, c; MOVE), `release-watch.ts` (eval helper, MOVE to testkit), and the kept parts of `approval-effect.ts` (send receipts, card pause result), `pi-runtime-limits.ts` (Pi spill/prepareArguments), `routine-precondition.ts` (credit skip, structured condition), `silent-reply.ts`, `turn-model.ts`, `turn-report.ts`.
+
+## 2. OWN rows (verdict = REPLACE WITH named mechanism, or DELETE)
+
+| # | File:lines | LOC | What it does | Verdict (mechanism) | Ev |
+|---|---|---|---|---|---|
+| A1 | `reply-line.ts`:1-7 | 7 | oneLineNote: length test on model text used at executor.ts:1871,1882 | DELETE with executor history reload (O42) | R |
+| A2 | `tool-loop.ts`:1-21 | 21 | identical-call loop guard + stop text 'Try rephrasing this' | DELETE (no prod importer) | R |
+| A3 | `approval-key-after-denial.ts`:1-27 | 27 | re-keys effect idempotency after a denied card | REPLACE: denial = card tool result; a new call is a new card (Claude Code permission prompt) | R |
+| A4 | `deadline.ts`:1-30 | 30 | 90 s record-tool deadline, 30 s save wait, late text | REPLACE WITH per-tool AbortSignal timeout in AgentHarnessTool.execute | R |
+| A5 | `model-context.ts`:1-30 | 30 | own token estimate | DELETE (Pi usage + compaction) | R |
+| A6 | `runtime-stream.ts`:1-30 | 30 | executor cleanup wrapper | DELETE (no prod importer) | R |
+| A7 | `scripted-auto-review.ts`:1-36 | 36 | test adapter | DELETE with auto-review | R |
+| A8 | `computer-lifecycle-guard.ts`:1-40 | 40 | kill-word regex over the MODEL's shell command (not human text) | REPLACE WITH one Pi before_tool deny entry (Claude Code permission deny rule) | R |
+| A9 | `thought.ts`:1-42 | 42 | VENDOR_WORDS regex over model reasoning for the thinking line | DELETE with PiAgentRuntime (only importer pi-runtime.ts:611) | R |
+| A10 | `turn-report.ts`:1-28 | 28 | READ_OPERATIONS + verb regex over tool names | DELETE with executor steering texts (executor.ts:1095) | R |
+| A11 | `turn-report.ts`:40-47 | 8 | readsOnly | DELETE | R |
+| A12 | `auto-review-factory.ts`:1-54 | 54 | - | DELETE with auto-review | R |
+| A13 | `takeover-resume.ts`:1-67 | 67 | STEER promptNote 'Do not request takeover again' | DELETE: takeover = card, answer arrives as input | R |
+| A14 | `scratchpad-context.ts`:1-69 | 69 | preamble steers 'keep each item's id' | REPLACE WITH TodoWrite-style tool result only (no per-run injection) | R |
+| A15 | `task-catalog.ts`:30-82 | 53 | - | REPLACE WITH Pi skills listing + tool search + TodoWrite | R |
+| A16 | `user-progress.ts`:1-82 | 82 | - | DELETE (Pi message_update stream) | R |
+| A17 | `turn-model.ts`:1-60 | 60 | fast-model routing: user text length<300, peerIntent, answersQuestion | DELETE (one model per lane, Pi setModel) | R |
+| A18 | `provider-credits.ts`:54-95 | 42 | retryWhileOutOfCredits | REPLACE WITH the error as tool result (Pi isError) and Pi retry; no 8-minute waits in a tool | R |
+| A19 | `reply-suggestion.ts`:1-104 | 104 | composer next-message LLM call + instructions | DELETE (no prod importer) | R |
+| A20 | `silent-reply.ts`:1-115 | 115 | NO_RESPONSE sentinel parse over model text | DELETE (Pi: a run may end with no text) | R |
+| A21 | `run-context-notice.ts`:1-156 | 156 | per-turn 'memory/skills/tools changed' notice | DELETE | R |
+| A22 | `completion-email.ts`:72-173 | 102 | counts runs queued/leased/running | REPLACE 'all work finished' run-row count WITH Pi lane idle (agent_end) + child-job list | R |
+| A23 | `jev-auto-review.ts`:1-179 | 179 | LLM auto-approver | DELETE | R |
+| A24 | `pi-image-context.ts`:1-226 | 226 | - | DELETE with PiAgentRuntime | S |
+| A25 | `background-job-handlers.ts`:1-228 | 228 | - | inventory O25 (R there); :214 thread.reply_check no-op | inv |
+| A26 | `routine-precondition.ts`:1-27 | 27 | DIRECTIVE regex over the routine prompt decides whether the model wakes | REPLACE WITH the structured routine.condition / recordTrigger field (P9) | R |
+| A27 | `computer-tools.ts`:135-234 | 100 | visual-loop guard + STEER 'Stop repeating it and use browser_snapshot' | DELETE (code refuses a repeated step; P8) | R |
+| A28 | `run-secret.ts`:120-145 | 26 | - | REPLACE: secret card answer accepted by the card tool call, not by run status waiting_input (G4) | R |
+| A29 | `pi-session.ts`:1-265 | 265 | - | DELETE with PiAgentRuntime | S |
+| A30 | `pi-runtime-limits.ts`:1-46 | 46 | - | REPLACE WITH pi-ai provider timeouts + Pi retry (feeds pi-runtime.ts 2315-3172) | R |
+| A31 | `skill-tools.ts`:1-303 | 303 | skill CRUD over agentSkill rows | REPLACE WITH SKILL.md files as Pi resources.skills | S |
+| A32 | `computer-control.ts`:76-86 | 11 | - | DELETE run-row close (run records, G4); keep the session input below | R |
+| A33 | `lazy-tool-catalog.ts`:1-312 | 312 | - | REPLACE WITH agent-session/tool-search.ts only | S |
+| A34 | `cloud-agent-poll.ts`:1-335 | 335 | - | REPLACE WITH background job end -> one followUp | S |
+| A35 | `stuck-work.ts`:1-378 | 378 | 4h/24h notify/expire runs | DELETE | S |
+| A36 | `auto-review.ts`:1-398 | 398 | LLM auto-approver, env, prompt | DELETE | R |
+| A37 | `work-estimate.ts`:1-402 | 402 | countdown rows + notes injected into tool results | DELETE | S |
+| A38 | `approval-effect.ts`:1-44 | 44 | approved-effect replay queue | DELETE | R |
+| A39 | `approval-effect.ts`:45-145 | 101 | catalog/bound approval route matching | DELETE (keep the resourceRevision equality inside the send tool) | R |
+| A40 | `approval-effect.ts`:146-159 | 14 | deniedCardsSince | DELETE | R |
+| A41 | `approval-effect.ts`:270-278 | 9 | uncertainEffectResult STEER | REWRITE as fact (drop 'Verify the destination before proposing another action') | R |
+| A42 | `approval-effect.ts`:369-422 | 54 | deniedEarlierThisTurn CHECKPOINT | DELETE: denial is the card's result; no turn-wide re-gate | R |
+| A43 | `job-reconciler.ts`:1-465 | 465 | - | REPLACE WITH Graphile job keys + session lease sweep | S |
+| A44 | `runtime-context.ts`:1-473 | 473 | STEER :163 'use read_history for exact facts' | DELETE | S |
+| A45 | `context-selection.ts`:1-633 | 633 | STEER :193,:246,:308,:324 | DELETE | S |
+| A46 | `teaching-session.ts`:1-644 | 644 | - | REPLACE WITH SKILL.md written by the agent | S |
+| A47 | `computer-update.ts`:428-455 | 28 | resumeBoundTakeoverRun | REPLACE: hand-back = one session input; drop run status/checkpoint 'takeover' writes (with takeover-resume.ts) | R |
+| A48 | `child-bots.ts`:1-772 | 772 | archive guards :210-260 move with it | REPLACE WITH onboarding provisioning + delegate_work (inventory O32) | S |
+| A49 | `builtin-tools.ts`:451-467 | 17 | - | DELETE message_user (inventory O28) | S |
+| A50 | `builtin-tools.ts`:807-829 | 23 | - | REPLACE wait_for_work (hand-off thread) | S |
+| A51 | `builtin-tools.ts`:970-976 | 7 | - | DELETE task_catalog with task-catalog.ts | S |
+| A52 | `builtin-tools.ts`:1143-1166 | 24 | - | REPLACE spawn_bot (inventory O30) | S |
+| A53 | `builtin-tools.ts`:1272-1281 | 10 | - | stop_work (hand-off thread) | S |
+| A54 | `mcp-connector.ts`:733-816 | 84 | - | inventory O57 | inv |
+## 3. Flags
+
+### 3a. Code-written text the model reads that steers it (Dev standard 7: facts only)
+| File:line | Text (abridged) | Fix |
+|---|---|---|
+| `takeover-resume.ts:26,32` | "Continue from where you left off. Do not request takeover again." | DELETE with the file |
+| `approval-effect.ts:275` | "...Verify the destination before proposing another action." | keep the fact, drop the instruction |
+| `approval-effect.ts:371` | "already denied this kind of action in this turn" | DELETE with the checkpoint |
+| `product-sends.ts:43` | "say plainly that nothing was sent ... and keep that answer when the recruiter insists" | counts only; behaviour goes to the instruction/eval `did-you-really-send` |
+| `task-catalog.ts:23-29` | generic rules in a tool result: "If a tool returns an error, do not repeat the same tool call...", "Never mark work done before verification" | DELETE (Pi returns tool errors; rules belong in instructions) |
+| `pi-runtime-limits.ts:163-165` | "To count, filter, sort or join it, copy it ... write_file ... python3" | keep the pointer (where the full result is), move the how-to to a skill |
+| `computer-tools.ts:210,232` | "Stop repeating it and use browser_snapshot or a different action." | DELETE with the loop guard |
+| `browser-tools.ts:145` | "Inspect the current state before continuing with computer_act ..., otherwise request_takeover. Do not replay..." | fact only ("page browser could not complete this step") |
+| `scratchpad-tools.ts:13` | "Keep only the current decisions and next steps ... and retry once." | fact only (limit and length) |
+| `context-selection.ts:193,246,308,324`; `runtime-context.ts:163` | "Retry the same request with limit 1", "Never repeat writes.", "inspect original evidence before claiming omitted details", "use read_history for exact facts" | DELETE with the files |
+| `mcp-connector.ts:175,2264,2401` | "across roles use recruiting_candidates, and for one role delegate_work" | fact ("CRM reads are scoped to this conversation's role") |
+| `mcp-connector.ts:2041,2222`; `bot-secrets.ts:577,674` | "call request_connection with serverId ..."; "Use request_secret to save it first." | fact ("not connected" / "no saved credential") |
+| `mcp-connector.ts:1350,2460,2590,2640,2695,2757,671` | find_emails routing, "answer a thread here with reply_to_email", "retry with a smaller limit", "pause_campaign with their email..." | fact only; argument hints stay in the tool schema description |
+| `shell-command-stream.ts:14` | "Still running. Tell the user any one-time code..." | fact ("still running; output so far") |
+| `computer-screens.ts:5`, `cloud-agent-service.ts:130`, `agent-connections.ts:124,172` | "Retry in a moment", "check its status and try again" | low; fact only |
+Not steering (facts, kept): `poll` wake (core `polls.ts:64-73`), ticket wake, hand-back wake, `cloud-agent-poll.ts:302`, `provider-credits.ts:21-22`, `campaign-send-record.ts:31,41`, `reply-open-questions.ts:97-99`, `deadline.ts:16-17`. Tool descriptions in `builtin-tools.ts`, `completion-email.ts:22`, `reply-open-questions.ts:14` and skill bodies in `builtin-skills.ts` are instruction text (b) in the right place.
+
+### 3b. Checkpoints on information (code blocks, rejects or re-gates a step that is not an outside send)
+| File:line | What it blocks | Verdict |
+|---|---|---|
+| `approval-effect.ts:369-422` | after one denied card, every call of the same kind in the run is refused until the recruiter writes | DELETE (a denial is the card's result; Claude Code: deny → tool result, the model may ask again) |
+| `approval-key-after-denial.ts:9-27` | a re-sent call after a denial matches the old denied card unless a newer human message exists | REPLACE: each card is its own tool call |
+| `approval-ask.ts:36-85, 370-450` | builds approval cards for internal actions: `recruiting_shortlist`, `recruiting_feedback` hold/pass/resume, CRM bind/import, `memory` writes, `schedule_update`, `create_space`, `allow_computer_site` | P17 says internal actions run without approval; whether these cards fire is decided in `core/src/action-approval.ts` (APPROVAL_REQUIRED/UNATTENDED sets, core auditor). Report before change (P12) |
+| `computer-tools.ts:135-234` | refuses an identical visual action after 3 unchanged frames | DELETE (P8: our control code blocking a step) |
+| `named-address.ts:99-120` | refuses an address no person typed (regex over messages, see 3c) | REPLACE mechanism; the outside send is already confirmed on its card |
+| `routine-precondition.ts:22-27,79-161` | skips a routine wake when a prompt line says `precondition:` and nothing changed | REPLACE the prompt-line parse with the structured `routine.condition`/`recordTrigger`; credit skip stays (spend limit) |
+| `run-secret.ts:120-145`, `schedule-tools.ts:352-377` | accept a secret answer / schedule write only while the run row is `waiting_input` / `running` | REPLACE with the card tool call / session scope (goes with run records, inventory G4) |
+| `completion-email.ts:72-142` | "all work finished" decided by counting run rows | REPLACE WITH Pi lane idle |
+Kept on purpose (outside sends, spend, isolation): `mcp-connector.ts:1758-1817` (interview invite needs the confirmed plan), `campaign-send-record.ts:37-42` (no second first-email to someone already emailed from another campaign), `provider-credits.ts:24-43` (per-run credit guard), `routine-precondition.ts` credits skip, every `IsolationError` in `mcp-connector.ts`, `artifact-read.ts`, `bot-secrets.ts`, `child-bots.ts:221-251`.
+
+### 3c. Regex or keyword lists over human-written text (P9)
+| File:line | Text read | Decides | Verdict |
+|---|---|---|---|
+| `named-address.ts:9-97` | recruiter/teammate messages, 3 conversations deep, 7 days of own messages | whether an address may be used (refusal) | REPLACE (structured recipient + send card) |
+| `routine-precondition.ts:22-27` | routine prompt text (`precondition: …` line) | whether the model is woken | REPLACE with the structured field |
+| `team-chat-messaging.ts:42-45` | team-chat message text, `@word` | mention vs ambient (routing input for team-chat-judge, inventory O3) | REPLACE with platform mention metadata or DELETE with team-chat routing |
+| `release-watch.ts:84-133` | routine prompt | eval diagnosis only | MOVE to testkit (test code, not product) |
+| core (read for this flag, core auditor owns): `core/src/farewell.ts` FILLER/CLOSING lists, used by `apps/web/src/lib/call-session-engine.ts:334` and `apps/mobile/lib/call-session.ts:419` | caller speech | hangs up after the reply | DELETE (the model already ends calls with `end_call`, `builtin-tools.ts:1108`) |
+| core: `core/src/barge-in.ts` INTERRUPT_WORDS {stop, wait, hold on, pause, no} | caller speech | cuts playback | audio UX, not a decision on meaning; maintainer call |
+| core: `core/src/messaging-commands.ts` exact YES/NO/LEAVE, used `apps/api/src/messaging-inbound.ts:102` | owner SMS | approve/decline an agent connection | exact-token command (like a slash command); maintainer call under P9 |
+Not human text (fine): `computer-lifecycle-guard.ts` (model's shell command), `thought.ts` (model reasoning, supplier-name scrub), `silent-reply.ts` (model sentinel), `turn-end-guard.ts:184-200` and `judge.ts` (search snippets, profiles to the judge), `provider-credits.ts:7`, `contact-lookup.ts:311`, `connector-safety.ts:21,71,78`, `mcp-connector.ts:868` (provider/DB text), `company-site.ts:17-80` (company names for logo lookup), `lazy-tool-catalog.ts:266` and `turn-report.ts:28` (tool names).
+
+### 3d. Recruiting-domain findings in this scope (not harness)
+- `judge.ts:61-78` PLACE_TAGS hard-code "a neighbouring city ... within about two hours of that place" (P4: no fixed distances in code) and `:79-97` five levels strong/medium/weak/silent/opposite against P3's four (strong, partial, not stated, no). Report to the maintainer (P12).
+- `judge.ts:103-164` `languageCheck`/`language()`: no caller anywhere (`grep -rn "\.language(" packages apps`), P10 leftover → DELETE.
+- `adapter-kit/src/background-jobs.ts` job `thread.reply_check` ("make sure the person's newest message got a reply"): handler is `async () => {}` (`background-job-handlers.ts:214`) and nothing enqueues it (`threadReplyCheckJob` has no caller) → DELETE.
+- `turn-end-guard.ts` is the recruiting round list, not a turn guard: MOVE into the recruiting tool module so its name matches.
+
+## 4. Per-file list (class by line range; S/R evidence)
+**mixed** (18 files): `product-sends.ts` 45: 1-39 c, 40-45 c; `turn-report.ts` 47: 1-28 OWN, 29-39 c, 40-47 OWN; `task-catalog.ts` 82: 1-29 b, 30-82 OWN; `turn-model.ts` 91: 1-60 OWN, 61-91 d; `provider-credits.ts` 95: 1-53 c, 54-95 OWN; `silent-reply.ts` 123: 1-115 OWN, 116-123 d; `named-address.ts` 128: 1-120 c, 121-128 c; `completion-email.ts` 173: 1-71 c, 72-173 OWN; `routine-precondition.ts` 240: 1-27 OWN, 28-78 d, 79-161 c, 162-240 d; `computer-tools.ts` 247: 1-134 c, 135-234 OWN, 235-247 c; `run-secret.ts` 264: 1-119 d, 120-145 OWN, 146-264 d; `pi-runtime-limits.ts` 283: 1-46 OWN, 47-90 c, 91-150 d, 151-165 c, 166-263 a, 264-283 a; `computer-control.ts` 311: 1-75 d, 76-86 OWN, 87-311 a; `judge.ts` 362: 1-102 c, 103-164 c, 165-362 c; `approval-effect.ts` 422: 1-44 OWN, 45-145 OWN, 146-159 OWN, 160-191 a, 192-269 c, 270-278 OWN, 279-368 c, 369-422 OWN; `computer-update.ts` 687: 1-427 d, 428-455 OWN, 456-687 d; `builtin-tools.ts` 1327: 1-160 c, 161-450 c, 451-467 OWN, 468-806 c, 807-829 OWN, 830-969 c, 970-976 OWN, 977-1142 c, 1143-1166 OWN, 1167-1271 c, 1272-1281 OWN, 1282-1327 c; `mcp-connector.ts` 3283: 1-732 c, 733-816 OWN, 817-3283 c
+
+**OWN** (30 files): `reply-line.ts` 7 R (oneLineNote: length test on model text used at executor.ts:1871,1882); `tool-loop.ts` 21 R (identical-call loop guard + stop text 'Try rephrasing this'); `approval-key-after-denial.ts` 27 R (re-keys effect idempotency after a denied card); `deadline.ts` 30 R (90 s record-tool deadline, 30 s save wait, late text); `model-context.ts` 30 R (own token estimate); `runtime-stream.ts` 30 R (executor cleanup wrapper); `scripted-auto-review.ts` 36 R (test adapter); `computer-lifecycle-guard.ts` 40 R (kill-word regex over the MODEL's shell command (not human text)); `thought.ts` 42 R (VENDOR_WORDS regex over model reasoning for the thinking line); `auto-review-factory.ts` 54 R; `takeover-resume.ts` 67 R (STEER promptNote 'Do not request takeover again'); `scratchpad-context.ts` 69 R (preamble steers 'keep each item's id'); `user-progress.ts` 82 R; `reply-suggestion.ts` 104 R (composer next-message LLM call + instructions); `run-context-notice.ts` 156 R (per-turn 'memory/skills/tools changed' notice); `jev-auto-review.ts` 179 R (LLM auto-approver); `pi-image-context.ts` 226 S; `background-job-handlers.ts` 228 inv; `pi-session.ts` 265 S; `skill-tools.ts` 303 S (skill CRUD over agentSkill rows); `lazy-tool-catalog.ts` 312 S; `cloud-agent-poll.ts` 335 S; `stuck-work.ts` 378 S (4h/24h notify/expire runs); `auto-review.ts` 398 R (LLM auto-approver, env, prompt); `work-estimate.ts` 402 S (countdown rows + notes injected into tool results); `job-reconciler.ts` 465 S; `runtime-context.ts` 473 S (STEER :163 'use read_history for exact facts'); `context-selection.ts` 633 S (STEER :193,:246,:308,:324); `teaching-session.ts` 644 S; `child-bots.ts` 772 S (archive guards :210-260 move with it)
+
+**a** (0 files): 
+
+**b** (1 files): `builtin-skills.ts` 64 S
+
+**c** (56 files): `plot-tool.ts` 12 S; `open-recruiting-roles.ts` 13 S; `tool-text.ts` 13 S; `web-limits.ts` 17 S; `cloud-agent-tools-select.ts` 18 S; `role-links.ts` 23 S; `thread-role-link.ts` 27 S; `organization-logos.ts` 42 S; `web-tools.ts` 46 S; `campaign-own-emails.ts` 50 S; `cloud-agent-tools.ts` 51 S; `exa-page-reader.ts` 56 S; `role-contact-batch.ts` 61 S; `composio-catalog-cache.ts` 64 S; `profile-photo.ts` 84 S; `campaign-send-record.ts` 86 S; `pi-tool-call-guard.ts` 90 S; `connector-safety.ts` 98 S; `reply-open-questions.ts` 99 S; `campaign-send-card.ts` 110 S; `connector-http.ts` 110 S; `openai-tool-parameters.ts` 116 S; `calendar-approval.ts` 121 S; `scratchpad-tools.ts` 141 S; `browser-tools.ts` 149 S; `mcp-server-tool.ts` 150 S; `google-calendar-approval.ts` 151 S; `global-role-writes.ts` 152 S; `artifact-read.ts` 153 S; `thread-artifacts.ts` 160 S; `own-mailbox-sends.ts` 172 S; `request-connection.ts` 183 S; `shell-command-stream.ts` 191 S; `turn-end-guard.ts` 200 R (round list text from saved rows; roundPassage regex over SEARCH snippets); `calendar-preflight.ts` 224 S; `outreach-stops.ts` 259 S; `email-attachments.ts` 262 S; `ticket-tools.ts` 288 S; `keyless-http-web.ts` 294 S; `mail-reply.ts` 326 S; `company-site.ts` 341 S; `web-ssrf.ts` 357 S; `artifacts.ts` 371 S; `contact-lookup.ts` 428 S; `agent-connections.ts` 429 S; `favicon.ts` 445 S; `mcp-transport.ts` 473 S; `remote-mcp.ts` 515 S; `pipedream-connector.ts` 526 S; `graphql-connectors.ts` 549 S; `installed-connectors.ts` 605 S; `bot-secrets.ts` 712 S; `schedule-tools.ts` 771 S (assertScheduleRun :352-377 depends on run rows); `approval-ask.ts` 815 R (20-135 R, rest S); `composio-connector.ts` 1010 S; `mcp-oauth.ts` 1446 S
+
+**d** (140 files): `test-runtime.ts` 4 S (test/emulator code in src); `credential-digest.ts` 6 S; `box-emulator.ts` 8 S (test/emulator code in src); `daytona-emulator.ts` 8 S (test/emulator code in src); `messaging-context.ts` 14 S; `edit-distance.ts` 15 S; `browser-emulator.ts` 19 S (test/emulator code in src); `one-at-a-time.ts` 22 S; `private-endpoint.ts` 22 S; `cloud-agent-provider-env.ts` 23 S; `e2b-emulator.ts` 23 S (test/emulator code in src); `current-time.ts` 24 S; `linux-desktop.test-support.ts` 24 S (test/emulator code in src); `recruiter-name.ts` 24 S; `sandbox-command-environment.ts` 25 S; `model-modalities.ts` 29 S; `email-emulator.ts` 32 S (test/emulator code in src); `file-handle-path.ts` 32 S; `cloudflare-ai-gateway.ts` 35 S; `ticket-changes.ts` 36 S; `web-provider-factory.ts` 37 S; `recruiter-language.ts` 41 S; `cloud-agent-factory.ts` 42 S; `run-computer.ts` 42 S; `testing/receipt-query.ts` 42 S (test/emulator code in src); `browser-provider-factory.ts` 44 S; `secret-changes.ts` 46 S; `ticket-wake.ts` 48 R (text 'Ticket X is assigned to you.' fact); `desktop-sandbox-paths.ts` 50 S; `github-webhook-emulator.ts` 50 S (test/emulator code in src); `embeddings.ts` 53 S; `poll-close.ts` 53 R (prompt text from core polls.ts:64-73); `ai-consent.ts` 54 S; `fake-web.ts` 58 S (test/emulator code in src); `pi-cache-retention.ts` 60 S; `pi-catalog-availability.ts` 60 S; `deployment-model.ts` 62 S; `pi-current-models.ts` 62 S; `scripted-voice.ts` 62 S (test/emulator code in src); `sandbox-test-support.ts` 63 S (test/emulator code in src); `mcp-emulator.ts` 66 S (test/emulator code in src); `sandbox-provider-env.ts` 68 S; `sender-missing-notice.ts` 68 S; `box-errors.ts` 70 S; `shared-dispatcher.ts` 70 S; `bot-avatar.ts` 74 S; `reply-context.ts` 77 S; `computer-screens.ts` 82 S; `discovery-prewarm.ts` 88 R (boot + new-bot MCP tool list warm); `team-chat-messaging.ts` 91 R; `secret-migration.ts` 92 S; `extra-displays.ts` 96 S; `voice-factory.ts` 97 S; `agent-skills.ts` 99 S; `sandbox-factory.ts` 101 S; `secret-store-fake.ts` 101 S (test/emulator code in src); `pi-credentials.ts` 102 S; `computer-network.ts` 103 S; `openai-voice.ts` 104 S; `testing/cursor-cloud-agent-emulator.ts` 110 S (test/emulator code in src); `elevenlabs-voice.ts` 113 S; `destination-emulator.ts` 114 S (test/emulator code in src); `model-vision.ts` 114 S; `pi-local-provider.ts` 116 S; `cloud-agent-emulator.ts` 118 S (test/emulator code in src); `openai-compatible-url.ts` 120 S; `cartesia-voice.ts` 130 S; `none-sandbox.ts` 138 S; `undici-fetch.ts` 139 S; `billing-emulator.ts` 148 S (test/emulator code in src); `secrets.ts` 150 S; `pi-anthropic-oauth.ts` 153 S; `agent-environment.ts` 155 S; `voice-http.ts` 156 S; `expo-push-fake.ts` 164 S (test/emulator code in src); `computer-support.ts` 165 S; `fake-browser.ts` 169 S (test/emulator code in src); `smtp-email.ts` 169 S; `cloud-agent-service.ts` 175 S; `home-authoritative-store.ts` 179 S; `secret-store-factory.ts` 180 S; `index.ts` 185 S; `integration-provider-settings.ts` 204 S; `host-aware-sandbox.ts` 209 S; `sendblue-emulator.ts` 209 S (test/emulator code in src); `messaging-team-chat-emulator.ts` 214 S (test/emulator code in src); `computer-browser.ts` 218 S; `home-replicated.ts` 222 S; `release-watch.ts` 224 R (regex over a routine prompt for eval diagnosis); `testing/stripe-emulator.ts` 225 S (test/emulator code in src); `cursor-cloud-agent.ts` 227 S; `secret-persistence.ts` 230 S; `fake-terminal.ts` 234 S (test/emulator code in src); `pi-oauth-durable.ts` 258 S; `realtime.ts` 274 S; `desktop-sandbox-win32-path.ts` 282 S; `expo-push.ts` 284 S; `model-connect.ts` 286 S; `network-address.ts` 293 S; `pi-models.ts` 294 S; `page-browser-session.ts` 311 S (test/emulator code in src); `messaging-platforms.ts` 314 S; `home-authority.ts` 318 S; `fake-sandbox.ts` 319 S (test/emulator code in src); `chat-sdk-surface.ts` 343 S; `fish-audio-voice.ts` 362 S; `role-start.ts` 365 S; `computer-idle.ts` 369 S; `stripe-billing.ts` 375 S; `third-party-connector-emulator.ts` 380 S (test/emulator code in src); `infisical-secret-store.ts` 386 S; `linux-desktop.ts` 395 S; `home.ts` 482 S; `pi-openai-compatible-provider.ts` 491 S; `model-selection.ts` 495 S; `messaging-delivery.ts` 496 S; `pi-usage.ts` 509 S; `wakeup.ts` 541 S; `railway-sandbox.ts` 566 S; `pi-codex-catalog.ts` 568 S; `scripted-runtime.ts` 568 S (test/emulator code in src); `google-calendar-emulator.ts` 589 S (test/emulator code in src); `serenity-client.ts` 595 S; `daytona-sandbox.ts` 634 S; `computer-workspace.ts` 687 S; `docker-sandbox.ts` 692 S; `e2b-sandbox.ts` 717 S; `composio-emulator.ts` 731 S (test/emulator code in src); `desktop-sandbox.ts` 825 S; `box-sandbox.ts` 876 S; `computer-lifecycle.ts` 948 S; `pi-oauth.ts` 1391 S; `createos-sandbox.ts` 1736 S; `adapter-kit/background-jobs.ts` 264 R (job catalog: thread.reply_check dead (handler no-op)); `adapter-kit/cloud-agents.ts` 7 R; `adapter-kit/index.ts` 6 R; `adapter-kit/interfaces.ts` 522 S; `adapter-kit/registry.ts` 40 R; `adapter-kit/secret-errors.ts` 17 R; `adapter-kit/types.ts` 1192 S
