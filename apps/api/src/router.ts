@@ -253,7 +253,6 @@ import {
   lockOwnedGroup,
   mapRoutine,
   markRecruitingInbox,
-  mirroredAskSource,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
   openVerifiedRecruitingCrmWorkspace,
@@ -3238,39 +3237,10 @@ export function createRouter(deps: RouterDeps) {
           username: input.username,
         });
         if (!answered) {
-          // A role team's card copied here answers the team's own card.
-          const source = await mirroredAskSource(deps.prisma, {
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            threadId: target.threadId,
-            messageId: input.messageId,
-          });
-          if (
-            source &&
-            (await deps.events.answerRunInput({
-              spaceId: context.actor.spaceId,
-              threadId: source.threadId,
-              runId: source.runId,
-              messageId: source.messageId,
-              answeredByUserId: context.actor.userId,
-              answer: input.answer,
-              clientNonce: input.clientNonce,
-              username: input.username,
-            }))
-          )
-            return { ok: true as const };
           // The card's paused call can no longer take the press (its run ended or moved on, or
           // it was answered): the press reaches the agent as the person's words, as typed text
           // does, replying to the card. Nothing is refused but a secret, which is never text.
-          const where = source
-            ? await deps.prisma.thread.findFirst({
-                where: { id: source.threadId, spaceId: context.actor.spaceId },
-                select: { groupId: true, botId: true },
-              })
-            : null;
-          const card = source
-            ? { threadId: source.threadId, runId: source.runId, messageId: source.messageId }
-            : { threadId: target.threadId, runId: input.runId, messageId: input.messageId };
+          const card = { threadId: target.threadId, runId: input.runId, messageId: input.messageId };
           const closed = await findClosedAskAnswer(deps.prisma, {
             spaceId: context.actor.spaceId,
             ...card,
@@ -3280,7 +3250,7 @@ export function createRouter(deps: RouterDeps) {
             throw new ORPCError("CONFLICT", {
               message: "This prompt is no longer awaiting an answer",
             });
-          const groupId = where ? where.groupId : target.kind === "group" ? target.groupId : null;
+          const groupId = target.kind === "group" ? target.groupId : null;
           await sendAsActor(context.actor, {
             ...(groupId
               ? {
@@ -3288,7 +3258,7 @@ export function createRouter(deps: RouterDeps) {
                   addressing: "mentions" as const,
                   mentions: [{ kind: "bot" as const, id: closed.botId }],
                 }
-              : { botId: where?.botId ?? closed.botId }),
+              : { botId: closed.botId }),
             text: closed.text,
             replyToMessageId: card.messageId,
             clientNonce: closedAskClientNonce(card.messageId),

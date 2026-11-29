@@ -62,7 +62,7 @@ import {
   shouldRenderToolCard,
 } from "../lib/tool-activity-view";
 import { ReplyLine } from "./shell/chat-context";
-import { useHandoffSource } from "./shell/handoff-source";
+import { useHandoffSource, useRoleAttention } from "./shell/handoff-source";
 
 const AppConnectCard = lazyPanel(() =>
   withFeatureMessages(() => import("./shell/message-cards")).then((m) => m.AppConnectCard),
@@ -836,11 +836,24 @@ function RoleLinkCard({
   title: string;
   messageId?: string;
 }) {
+  // The role's cards are shown only in its own conversation; here the link says one waits.
+  const attention = useRoleAttention()(groupId);
   return (
     <div className="flex justify-start">
       <div className="flex w-[min(360px,90%)] items-center justify-between gap-3 rounded-[18px] border border-border bg-muted px-[18px] py-3.5">
-        <span className="min-w-0 truncate text-[15px] font-medium text-foreground" dir="auto">
-          {title}
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[15px] font-medium text-foreground" dir="auto">
+            {title}
+          </span>
+          {attention ? (
+            <span data-role-attention={attention} className="text-[12.5px] text-warning">
+              {attention === "approval" ? (
+                <Trans>Needs approval</Trans>
+              ) : (
+                <Trans>Needs your response</Trans>
+              )}
+            </span>
+          ) : null}
         </span>
         {/* The shell opens it stacked beside this chat; a modified click opens the page. */}
         <a

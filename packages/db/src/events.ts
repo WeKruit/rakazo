@@ -43,7 +43,6 @@ import {
   createThreadMessageInTransaction,
   RunHistoryWriteError,
 } from "./messages.js";
-import { syncMirroredAsksInTransaction } from "./mirrored-asks.js";
 import { authorizeRecruitingFeedbackMessage } from "./recruiting.js";
 import { retriedReplyInTransaction } from "./retried-reply.js";
 import { IsolationError } from "./scope.js";
@@ -1150,14 +1149,6 @@ async function commitAnswerRunInput(
     runId: input.runId,
     payload: { messageId: message.id, role: "bot", blocks },
   });
-  // Copies of this card in the conversation that delegated the work close with it.
-  const mirrors = await syncMirroredAsksInTransaction(tx, {
-    spaceId: input.spaceId,
-    sourceThreadId: input.threadId,
-    sourceMessageId: message.id,
-    runId: input.runId,
-    blocks,
-  });
   if (ordinaryAsk) {
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
@@ -1172,7 +1163,7 @@ async function commitAnswerRunInput(
         answeredByUserId: input.answeredByUserId,
       },
     });
-    return { threadId: proof.threadId, seq: proof.seq, mirrors, sessionId: cardInput.sessionId };
+    return { threadId: proof.threadId, seq: proof.seq, sessionId: cardInput.sessionId };
   }
   if (approvalAsk) {
     const proof = await appendEventInTransaction(tx, {
@@ -1195,9 +1186,9 @@ async function commitAnswerRunInput(
           .digest("hex"),
       },
     });
-    return { threadId: proof.threadId, seq: proof.seq, mirrors, sessionId: cardInput.sessionId };
+    return { threadId: proof.threadId, seq: proof.seq, sessionId: cardInput.sessionId };
   }
-  return { threadId: updated.threadId, seq: updated.seq, mirrors, sessionId: cardInput.sessionId };
+  return { threadId: updated.threadId, seq: updated.seq, sessionId: cardInput.sessionId };
 }
 
 /**
@@ -1208,23 +1199,20 @@ export type CardAnswerResult =
   | { result: Record<string, unknown> }
   | { effectId: string; approved: boolean };
 
-/** The answered card's event, plus the events of its copies in other conversations. */
+/** The answered card's event. */
 export type AnsweredCard = {
   threadId: string;
   seq: number;
-  mirrors?: { threadId: string; seq: number }[];
   /** The session the answer was submitted to. */
   sessionId?: string;
 };
 
-/** Tell open clients about an answered card and every copy of it. */
+/** Tell open clients about an answered card. */
 export async function notifyAnsweredCard(
   realtime: RealtimeFanout | undefined,
   answered: AnsweredCard,
 ): Promise<void> {
   await notifyRealtime(realtime, answered.threadId, answered.seq);
-  for (const mirror of answered.mirrors ?? [])
-    await notifyRealtime(realtime, mirror.threadId, mirror.seq);
 }
 
 export async function answerRunInput(
