@@ -3778,14 +3778,12 @@ const MessageBubble = memo(function MessageBubble({
           }}
         >
           {askBlock.mailReply ? (
-            <>
-              <MailReplyAskContent
-                reply={askBlock.mailReply}
-                canAnswer={canAnswer}
-                pending={askBlock.status !== "answered"}
-                onAnswer={(answer) => onAnswer(message, answer)}
-              />
-            </>
+            <MailReplyAskContent
+              reply={askBlock.mailReply}
+              canAnswer={canAnswer}
+              pending={askBlock.status !== "answered"}
+              onAnswer={(answer) => onAnswer(message, answer)}
+            />
           ) : (
             <>
               {askBlock.text ? (

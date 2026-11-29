@@ -124,26 +124,25 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
         data: { status: "interrupted", finishedAt: new Date() },
       }),
     );
-    const [bot, thread, source, agentSecretRows, commandEnvironment, context] =
-      await Promise.all([
-        deps.prisma.bot.findFirstOrThrow({
-          where: { id: run.botId, ...account },
-          include: { computer: true },
-        }),
-        deps.prisma.thread.findFirstOrThrow({ where: { id: run.threadId, ...account } }),
-        run.sourceMessageId
-          ? deps.prisma.message.findFirst({
-              where: { id: run.sourceMessageId, threadId: run.threadId },
-              select: { blocks: true, seq: true, clientNonce: true },
-            })
-          : null,
-        deps.prisma.agentSecret.findMany({
-          where: { spaceId: run.spaceId },
-          select: { name: true, secret: { select: { id: true, ciphertext: true } } },
-        }),
-        loadBotCommandEnvironment(deps.prisma, deps.secretStore, run),
-        adapterContext(scope, call),
-      ]);
+    const [bot, thread, source, agentSecretRows, commandEnvironment, context] = await Promise.all([
+      deps.prisma.bot.findFirstOrThrow({
+        where: { id: run.botId, ...account },
+        include: { computer: true },
+      }),
+      deps.prisma.thread.findFirstOrThrow({ where: { id: run.threadId, ...account } }),
+      run.sourceMessageId
+        ? deps.prisma.message.findFirst({
+            where: { id: run.sourceMessageId, threadId: run.threadId },
+            select: { blocks: true, seq: true, clientNonce: true },
+          })
+        : null,
+      deps.prisma.agentSecret.findMany({
+        where: { spaceId: run.spaceId },
+        select: { name: true, secret: { select: { id: true, ciphertext: true } } },
+      }),
+      loadBotCommandEnvironment(deps.prisma, deps.secretStore, run),
+      adapterContext(scope, call),
+    ]);
     const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
     const values = [
       ...deps.secrets,

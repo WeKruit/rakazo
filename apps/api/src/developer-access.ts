@@ -12,7 +12,10 @@ export function requireDeploymentOwner(actor: Actor) {
 }
 
 /** A recruiter adds a server only to connect their own Gmail or Google Calendar (P18). */
-export function assertUserConnection(actor: Actor, input: { transport: string; endpoint?: string }) {
+export function assertUserConnection(
+  actor: Actor,
+  input: { transport: string; endpoint?: string },
+) {
   if (actor.isDeploymentOwner) return;
   if (input.transport !== "streamable_http" || !userConnectionAt(input.endpoint))
     throw new ORPCError("FORBIDDEN");
