@@ -1,7 +1,6 @@
 import type { BackgroundWorkTiming, MessageBlock } from "@rakazo/contracts";
 import { isSkillFilePath } from "./agent-skill.js";
 import { recruitingBotKey, screenLanguage } from "./recruiting-defaults.js";
-import { hideVendorNames } from "./vendor-names.js";
 
 /**
  * What an agent is doing, in categories every client can word for people. Derived only
@@ -210,7 +209,7 @@ export function workStepDetail(name: string, args: unknown): string | undefined 
   if (!field || !args || typeof args !== "object") return undefined;
   const value = (args as Record<string, unknown>)[field];
   if (typeof value !== "string") return undefined;
-  const text = hideVendorNames(value).replaceAll(/\s+/g, " ").trim();
+  const text = value.replaceAll(/\s+/g, " ").trim();
   if (!text || /https?:|www\.|@|[0-9a-f]{8,}|\d{6,}|[a-z]+_[a-z_]+|[{}[\]<>]/i.test(text))
     return undefined;
   if (text.length <= DETAIL_LIMIT) return text;
@@ -615,7 +614,7 @@ function observeForegroundWorkSession(
     if (marker?.kind === "progress" && marker.phase && (row?.seq ?? 0) >= progressSeq) {
       progress = {
         phase: marker.phase,
-        ...(marker.summary ? { summary: hideVendorNames(marker.summary) } : {}),
+        ...(marker.summary ? { summary: marker.summary } : {}),
       };
       progressSeq = row?.seq ?? 0;
     }

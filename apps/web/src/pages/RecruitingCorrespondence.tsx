@@ -10,7 +10,7 @@ import {
   RecruitingCorrespondenceReferenceSchema,
   RecruitingOutreachSequenceSchema,
 } from "@rakazo/contracts";
-import { hideVendorNames, isVendorService } from "@rakazo/core";
+import { isVendorService, vendorNeutralServiceName } from "@rakazo/core";
 import { Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ArrowRight, CalendarDays, ChevronRight, Inbox, Mail, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -948,7 +948,7 @@ function SavedCorrespondenceView({
                 >
                   {[...sources].map(([key, email]) => (
                     <NativeSelectOption key={key} value={key}>
-                      {hideVendorNames(email.sourceName)}
+                      {vendorNeutralServiceName(email.sourceName)}
                       {email.eaccount ? ` · ${email.eaccount}` : ""}
                     </NativeSelectOption>
                   ))}

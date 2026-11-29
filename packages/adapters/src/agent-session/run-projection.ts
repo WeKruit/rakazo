@@ -16,8 +16,6 @@ import {
   callIdFromClientNonce,
   completeToolStep,
   createStreamingRedactor,
-  createVendorNameStream,
-  hideVendorBlocks,
   isBackgroundRunTrigger,
   redactSecrets,
   truncatedPlainText,
@@ -53,8 +51,8 @@ export interface RunProjectionDeps {
   notifications?: NotificationProvider;
   /** Secret values that never reach a projected row. */
   secrets?: string[];
-  /** Supplier names are hidden from what the recruiter sees. */
-  hideVendors?: boolean;
+  /** A tool's stored name from the name the model called it by (events, steps, screens). */
+  storedToolName?(name: string): string;
 }
 
 /** The (thread, agent) whose lane this projection writes for. */
@@ -410,12 +408,8 @@ export function completionNotificationPreview(text: string): string {
   return truncatedPlainText(text, COMPLETION_NOTIFICATION_MAX_CHARS);
 }
 
-export function redactBlocks(
-  blocks: MessageBlock[],
-  secrets: string[],
-  hideVendors = false,
-): MessageBlock[] {
-  const redacted = blocks.map((block) => {
+export function redactBlocks(blocks: MessageBlock[], secrets: string[]): MessageBlock[] {
+  return blocks.map((block) => {
     if (block.kind === "text") {
       return {
         kind: "text" as const,
@@ -427,7 +421,6 @@ export function redactBlocks(
     }
     return block;
   });
-  return hideVendors ? hideVendorBlocks(redacted) : redacted;
 }
 
 export async function publishMessage(
@@ -553,17 +546,6 @@ export async function recordRunUsage(
     );
 }
 
-/** Streamed text with secrets, and for recruiters supplier names, held back until safe. */
-export function createProgressRedactor(secrets: string[], hideVendors: boolean) {
-  const redactor = createStreamingRedactor(secrets);
-  if (!hideVendors) return redactor;
-  const vendors = createVendorNameStream();
-  return {
-    push: (chunk: string) => vendors.push(redactor.push(chunk)),
-    finish: () => vendors.push(redactor.finish()) + vendors.finish(),
-  };
-}
-
 /** The tokens come from Pi's row; its cost is Pi's own, set below. */
 const UNPRICED = { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
 
@@ -655,7 +637,7 @@ interface LiveRun {
   posted: MessageBlock[];
   lastText: string;
   toolStartedAt: Map<string, number>;
-  progress: ReturnType<typeof createProgressRedactor>;
+  progress: ReturnType<typeof createStreamingRedactor>;
   pendingProgress: string;
   streamed: boolean;
 }
@@ -668,7 +650,7 @@ const PROGRESS_FLUSH_MS = 250;
  */
 export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionKey) {
   const secrets = deps.secrets ?? [];
-  const hideVendors = deps.hideVendors ?? false;
+  const storedName = deps.storedToolName ?? ((name: string) => name);
   const runs = new Map<string, LiveRun>();
   /** The run the lane is in, for a usage row that names no answer Pi reported. */
   let current: LiveRun | undefined;
@@ -713,7 +695,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       posted: [],
       lastText: "",
       toolStartedAt: new Map(),
-      progress: createProgressRedactor(secrets, hideVendors),
+      progress: createStreamingRedactor(secrets),
       pendingProgress: "",
       streamed: false,
     };
@@ -839,10 +821,10 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     const text = assistantText(message);
     if (!text) return;
     // The durable reply replaces the streamed preview.
-    run.progress = createProgressRedactor(secrets, hideVendors);
+    run.progress = createStreamingRedactor(secrets);
     run.pendingProgress = "";
     run.streamed = false;
-    const blocks = redactBlocks(appendTextSegment(run.steps, text), secrets, hideVendors);
+    const blocks = redactBlocks(appendTextSegment(run.steps, text), secrets);
     run.steps = [];
     run.posted.push(...blocks);
     run.lastText = blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("");
@@ -872,7 +854,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     const startedAt = run.toolStartedAt.get(event.toolCallId) ?? Date.now();
     run.toolStartedAt.delete(event.toolCallId);
     const base = {
-      name: event.toolName,
+      name: storedName(event.toolName),
       executionId: event.toolCallId,
       durationMs: Date.now() - startedAt,
     };
@@ -897,7 +879,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
           ? "failed"
           : "cancelled";
     const error = event.status === "failed" ? event.error.message : null;
-    const leftover = run ? redactBlocks(run.steps, secrets, hideVendors) : [];
+    const leftover = run ? redactBlocks(run.steps, secrets) : [];
     const committed = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
         // Thread row first, then the run row: the order clearThread and finalizeRun lock in.
@@ -1051,7 +1033,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
           run.pendingProgress += run.progress.push(runtimeEvent.text);
           await flushProgress(run);
         } else if (runtimeEvent.type === "tool") {
-          await startTool(run, runtimeEvent);
+          await startTool(run, { ...runtimeEvent, name: storedName(runtimeEvent.name) });
         }
       }
     },

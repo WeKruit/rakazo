@@ -1,6 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingSequenceOutput } from "@rakazo/contracts";
-import { hideVendorNames } from "@rakazo/core";
 import {
   Button,
   Dialog,
@@ -96,7 +95,7 @@ export function AddToSequenceDialog({
               groupId: role.groupId,
               serverId: entry.serverId,
               campaignId: entry.campaign.id,
-              name: hideVendorNames(entry.campaign.name),
+              name: entry.campaign.name,
             });
           }
         }

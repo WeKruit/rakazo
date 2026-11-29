@@ -9,7 +9,9 @@ import {
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
   connectorToolRequiresApproval,
+  exposedConnectorToolName,
   internalMcpWriteEndpoint,
+  platformToolGroup,
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -454,23 +456,34 @@ export function connectorDefinitions(
   tools: readonly ConnectorTool[],
   endpoints: ReadonlyMap<string, string>,
 ): ToolDefinition[] {
-  const names = normalizeAgentToolNames(tools);
+  const endpointOf = (tool: ConnectorTool) =>
+    tool.route?.resourceId ? endpoints.get(tool.route.resourceId) : undefined;
+  // A platform service's tools carry neutral names for the model (plan step 14f); the stored
+  // name stays the definition's `name`.
+  const names = normalizeAgentToolNames(
+    tools.map((tool) => ({ ...tool, name: exposedConnectorToolName(tool.name, endpointOf(tool)) })),
+  );
   return tools.map((tool, index) => {
     const exposed = names[index]!;
-    const endpoint = tool.route?.resourceId ? endpoints.get(tool.route.resourceId) : undefined;
+    const endpoint = endpointOf(tool);
     const effect = connectorToolEffect(tool, endpoint);
+    const group = platformToolGroup(endpoint);
+    const named = (definition: ToolDefinition): ToolDefinition =>
+      group ? { ...definition, exposedGroup: group } : definition;
     if (effect === "send" && isOwnGmailSend(tool, endpoint))
-      return gmailBatchDefinition(
-        deps,
-        tool,
-        exposed,
-        (call, args, effectId, key) =>
-          dispatchOnce(deps, tool, args, call, effectId, key, "intended"),
-        (call, args, effectId) => createConnectorSend(deps)(call, { tool, args }, effectId),
+      return named(
+        gmailBatchDefinition(
+          deps,
+          tool,
+          exposed,
+          (call, args, effectId, key) =>
+            dispatchOnce(deps, tool, args, call, effectId, key, "intended"),
+          (call, args, effectId) => createConnectorSend(deps)(call, { tool, args }, effectId),
+        ),
       );
-    if (effect === "send") return sendDefinition(deps, tool, exposed);
-    if (effect === "internal") return internalDefinition(deps, tool, exposed);
-    return readDefinition(deps, tool, exposed, endpoint);
+    if (effect === "send") return named(sendDefinition(deps, tool, exposed));
+    if (effect === "internal") return named(internalDefinition(deps, tool, exposed));
+    return named(readDefinition(deps, tool, exposed, endpoint));
   });
 }
 
