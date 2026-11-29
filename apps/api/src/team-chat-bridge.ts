@@ -8,7 +8,6 @@ import { AutomatedSenderPoliciesSchema, type MessageBlock } from "@rakazo/contra
 import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 import {
   MESSAGE_ROUTING_REARMED_REASON,
   MESSAGE_ROUTING_REASON,
@@ -58,7 +57,6 @@ interface TeamChatBridgeDeps {
   send: (request: TeamChatSendRequest) => Promise<TeamChatSendResult>;
   providerId: string;
   botId: string;
-  judge?: TeamChatEngagementJudge;
   reconcileIntervalMs?: number;
   ambientDebounceMs?: number;
 }
@@ -868,42 +866,20 @@ export class TeamChatBridge {
           (message) =>
             message.senderIsBot && automatedSenderPolicies[message.senderId]?.mode === "action",
         );
-      const decision = actionable
-        ? {
-            act: true,
-            reason: `${actionable.senderName} is configured as actionable.`,
-            askedByEventId: actionable.providerEventId,
-          }
-        : this.deps.judge
-          ? await this.deps.judge.decide({
-              bot: policy,
-              channelId: latest.externalConversation.conversationId,
-              channelName: latest.externalConversation.displayName ?? undefined,
-              rules,
-              messages: judgedMessages.map((message) => ({
-                eventId: message.providerEventId,
-                senderId: message.senderId,
-                senderName: message.senderName,
-                content: message.content,
-              })),
-            })
-          : { act: false, reason: "Ambient engagement judge is unavailable." };
-      const trigger =
-        judgedMessages.find((message) => message.providerEventId === decision.askedByEventId) ??
-        latest;
-      if (!decision.act) {
+      if (!actionable) {
         await this.markAmbientIgnored(evaluated, now);
         continue;
       }
-      const promoted = await this.promoteAmbientTrigger(trigger.id, {
+      const reason = `${actionable.senderName} is configured as actionable.`;
+      const promoted = await this.promoteAmbientTrigger(actionable.id, {
         judgedAt: now,
-        engagementReason: decision.reason ?? null,
+        engagementReason: reason,
         batchContext: teamChatAmbientPrompt({
           provider: this.deps.providerId,
           channelId: latest.externalConversation.conversationId,
           channelName: latest.externalConversation.displayName,
           rules,
-          reason: decision.reason,
+          reason,
           messages: judgedMessages.map((message) => ({
             senderId: message.senderId,
             senderName: message.senderName,
@@ -913,7 +889,7 @@ export class TeamChatBridge {
       });
       if (promoted)
         await this.markAmbientIgnored(
-          evaluated.filter(({ id }) => id !== trigger.id),
+          evaluated.filter(({ id }) => id !== actionable.id),
           now,
         );
     }

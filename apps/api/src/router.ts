@@ -728,8 +728,6 @@ export interface RouterDeps {
   env: {
     ticketBoardEnabled?: boolean;
     agentRuntime: string;
-    teamChatJudgeProvider?: string;
-    teamChatJudgeModel?: string;
     defaultProvider: string;
     defaultModel: string;
     deploymentModelConfigured?: boolean;
