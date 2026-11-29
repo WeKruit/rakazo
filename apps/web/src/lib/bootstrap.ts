@@ -3,18 +3,6 @@ import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./performance";
 import { rpc } from "./rpc";
 
-let ticketBoardEnabled = false;
-const capabilityListeners = new Set<() => void>();
-export function getTicketBoardEnabled() {
-  return ticketBoardEnabled;
-}
-export function subscribeTicketBoardEnabled(listener: () => void) {
-  capabilityListeners.add(listener);
-  return () => {
-    capabilityListeners.delete(listener);
-  };
-}
-
 let primedBootstrap: { botId?: string; groupId?: string; promise: Promise<AppBootstrap> } | null =
   null;
 let bootstrapGeneration = 0;
@@ -71,7 +59,6 @@ export function takeInitialBootstrap(botId?: string, groupId?: string) {
 }
 
 function requestBootstrap(botId?: string, groupId?: string) {
-  const generation = bootstrapGeneration;
   markOnce("rk:renderer:bootstrap-request-start");
   return (
     rpc
@@ -79,10 +66,6 @@ function requestBootstrap(botId?: string, groupId?: string) {
       .bootstrap({ activeOnly: true, ...(botId ? { botId } : {}), ...(groupId ? { groupId } : {}) })
       .then((bootstrap) => {
         markOnce("rk:renderer:bootstrap-response");
-        if (generation === bootstrapGeneration) {
-          ticketBoardEnabled = bootstrap.me.ticketBoardEnabled;
-          for (const listener of capabilityListeners) listener();
-        }
         return bootstrap;
       })
   );

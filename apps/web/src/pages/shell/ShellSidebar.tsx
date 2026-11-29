@@ -1,14 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
-import {
-  FolderOpen,
-  Gauge,
-  LayoutGrid,
-  LifeBuoy,
-  LogOut,
-  Settings,
-  SquareKanban,
-} from "lucide-react";
+import { FolderOpen, Gauge, LayoutGrid, LifeBuoy, LogOut, Settings } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useMemo } from "react";
 import { DeferredPopover } from "../../components/DeferredPopover";
@@ -290,20 +282,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
         label={userName}
         className="w-[calc(316px-1.5rem)] max-w-[calc(100vw-3rem)] gap-0 p-1 data-closed:animate-none"
       >
-        {showToolActivity && bootstrapMe?.ticketBoardEnabled ? (
-          <Button
-            variant="ghost"
-            className="w-full justify-start font-normal"
-            onClick={() => {
-              setMenuOpen(false);
-              setMobileSidebarOpen(false);
-              navigate("/app/board");
-            }}
-          >
-            <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-            <Trans>Board</Trans>
-          </Button>
-        ) : null}
         <Button
           variant="ghost"
           className="w-full justify-start font-normal"
