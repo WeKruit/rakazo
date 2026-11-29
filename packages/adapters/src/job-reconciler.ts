@@ -137,6 +137,69 @@ export function createPostgresReconciliationLeadership(
   };
 }
 
+/** A delegated run's terminal row, as the outcome return reads it. */
+export const DELEGATED_RUN_SELECT = {
+  id: true,
+  spaceId: true,
+  threadId: true,
+  botId: true,
+  userId: true,
+  sourceMessageId: true,
+  status: true,
+  error: true,
+  stopKind: true,
+  bot: { select: { name: true } },
+} as const satisfies Prisma.RunSelect;
+
+type DelegatedRun = Prisma.RunGetPayload<{ select: typeof DELEGATED_RUN_SELECT }>;
+
+/**
+ * Returns a finished delegated run's outcome to the conversation that asked for it. Called when
+ * the run ends and again by the reconciler for one whose return did not go through.
+ */
+export async function returnDelegatedRunOutcome(
+  deps: { prisma: PrismaClient; jobs: JobPublisher; events: ThreadEvents },
+  run: DelegatedRun,
+): Promise<void> {
+  const stuckCancel = run.status === "cancelled";
+  const transcript =
+    run.status === "failed" || stuckCancel
+      ? { text: "", progressOnly: false }
+      : await botRunOutcomeText(deps.prisma, run.id);
+  const text = stuckCancel
+    ? run.error === STOPPED_TURN
+      ? "The recruiter stopped this work in the role's conversation."
+      : (run.error ?? "")
+    : run.status === "failed"
+      ? `Could not complete the delegated request: ${run.error ?? "unknown error"}`
+      : transcript.text || "The delegated bot completed its turn without a written summary.";
+  const loopGuardStop = run.stopKind === "loop_guard";
+  // Same stable delivery key as the executor path (auto-outcome:<runId>), so a
+  // concurrent or earlier return is replayed instead of double-posted. Progress-only
+  // transcripts (all mid-turn user-progress messages) return as status.
+  const intent =
+    run.status === "failed" || stuckCancel || !transcript.text.trim() || transcript.progressOnly
+      ? "status"
+      : ("result" as const);
+  const returned = await returnBotMessageOutcome(
+    deps,
+    run,
+    { id: run.botId, name: run.bot.name },
+    text,
+    intent,
+    { forceUnread: run.status === "failed" || stuckCancel || loopGuardStop },
+  ).catch((error) => {
+    getLogger().error("bot message outcome reconciliation", error);
+    return false;
+  });
+  if (!returned) {
+    await deps.prisma.run.updateMany({
+      where: { id: run.id, botOutcomeReturnedAt: null },
+      data: { updatedAt: new Date() },
+    });
+  }
+}
+
 export function createJobReconciler(
   deps: {
     prisma: PrismaClient;
@@ -350,63 +413,12 @@ export function createJobReconciler(
           },
           orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
           take: batchSize,
-          select: {
-            id: true,
-            spaceId: true,
-            threadId: true,
-            botId: true,
-            userId: true,
-            sourceMessageId: true,
-            status: true,
-            error: true,
-            stopKind: true,
-            bot: { select: { name: true } },
-          },
+          select: DELEGATED_RUN_SELECT,
         });
         await Promise.all(
-          outcomes.map(async (run) => {
-            const stuckCancel = run.status === "cancelled";
-            const transcript =
-              run.status === "failed" || stuckCancel
-                ? { text: "", progressOnly: false }
-                : await botRunOutcomeText(deps.prisma, run.id);
-            const text = stuckCancel
-              ? run.error === STOPPED_TURN
-                ? "The recruiter stopped this work in the role's conversation."
-                : (run.error ?? "")
-              : run.status === "failed"
-                ? `Could not complete the delegated request: ${run.error ?? "unknown error"}`
-                : transcript.text ||
-                  "The delegated bot completed its turn without a written summary.";
-            const loopGuardStop = run.stopKind === "loop_guard";
-            // Same stable delivery key as the executor path (auto-outcome:<runId>), so a
-            // concurrent or earlier return is replayed instead of double-posted. Progress-only
-            // transcripts (all mid-turn user-progress messages) return as status.
-            const intent =
-              run.status === "failed" ||
-              stuckCancel ||
-              !transcript.text.trim() ||
-              transcript.progressOnly
-                ? "status"
-                : ("result" as const);
-            const returned = await returnBotMessageOutcome(
-              { prisma: deps.prisma, jobs: deps.jobs, events },
-              run,
-              { id: run.botId, name: run.bot.name },
-              text,
-              intent,
-              { forceUnread: run.status === "failed" || stuckCancel || loopGuardStop },
-            ).catch((error) => {
-              getLogger().error("bot message outcome reconciliation", error);
-              return false;
-            });
-            if (!returned) {
-              await deps.prisma.run.updateMany({
-                where: { id: run.id, botOutcomeReturnedAt: null },
-                data: { updatedAt: new Date() },
-              });
-            }
-          }),
+          outcomes.map((run) =>
+            returnDelegatedRunOutcome({ prisma: deps.prisma, jobs: deps.jobs, events }, run),
+          ),
         );
       }
 
