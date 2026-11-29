@@ -307,6 +307,48 @@ describe("session host", () => {
       { type: "text", text: expect.stringContaining("Tuesday 2026-12-01") },
     ]);
   });
+  it("places each run's facts after its prompt, where the model reads them", async () => {
+    const { faux, models, model } = fauxModels();
+    const read: string[][] = [];
+    await settle(faux, [
+      (context: TranscriptContext) => {
+        read.push(userTexts(context));
+        return fauxAssistantMessage("ok");
+      },
+    ]);
+    const prompts: string[][] = [];
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models,
+            model,
+            systemPrompt: "Test agent.",
+            tools: [],
+            runFacts: async (prompt) => {
+              prompts.push(
+                prompt.map((message) =>
+                  String((message as { rakazoInputId?: unknown }).rakazoInputId),
+                ),
+              );
+              return {
+                role: "user",
+                content: [{ type: "text", text: "<run_facts>facts</run_facts>" }],
+                timestamp: 0,
+              };
+            },
+          }),
+      }),
+    );
+    const input = inputs.submit("message", "find ten");
+    host.notify();
+    await vi.waitFor(() => expect(read).toHaveLength(1));
+    expect(prompts).toEqual([[input.id]]);
+    expect(read[0]).toEqual(["find ten", "<run_facts>facts</run_facts>"]);
+  });
   it("releases an idle session once its run has ended", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [fauxAssistantMessage("hi")]);
