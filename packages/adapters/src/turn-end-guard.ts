@@ -2,7 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { readRecruitingAssessments } from "@rakazo/db";
 import { inGroupOrder } from "./recruiting-round-check.js";
 
-type RoundPrisma = Pick<PrismaClient, "externalEffect" | "recruitingAssessment"> & {
+type RoundPrisma = Pick<PrismaClient, "recruitingAssessment"> & {
   recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;
 };
 type RoundPerson = {
@@ -21,19 +21,7 @@ export async function recruitingRoundPeople(
   prisma: RoundPrisma,
   input: { threadId: string; spaceId: string; roleId: string; candidateKeys: readonly string[] },
 ) {
-  // Any saved search in this conversation: the round is often recorded by a later run.
-  const [searches, occurrences, assessments] = await Promise.all([
-    prisma.externalEffect.findMany({
-      where: {
-        spaceId: input.spaceId,
-        run: { threadId: input.threadId },
-        kind: "recruiting_research",
-        status: "completed",
-        request: { path: ["operation"], equals: "save_search" },
-      },
-      select: { request: true, result: true },
-      orderBy: { createdAt: "asc" },
-    }),
+  const [occurrences, assessments] = await Promise.all([
     prisma.recruitingCandidateOccurrence.findMany({
       where: { roleId: input.roleId, candidateKey: { in: [...input.candidateKeys] } },
       select: {
@@ -42,6 +30,7 @@ export async function recruitingRoundPeople(
         title: true,
         company: true,
         location: true,
+        reason: true,
       },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
     }),
@@ -49,22 +38,15 @@ export async function recruitingRoundPeople(
   ]);
   const people = new Map<string, RoundPerson>();
   const judged = new Map<string, RoundPerson["verdicts"]>();
-  for (const row of occurrences)
-    if (!people.has(row.candidateKey)) people.set(row.candidateKey, row);
+  // Newest saved row first; the search's reason is the newest one a search gave.
+  for (const { reason, ...row } of occurrences) {
+    const person = people.get(row.candidateKey);
+    if (!person) people.set(row.candidateKey, { ...row, reason });
+    else if (!person.reason && reason) person.reason = reason;
+  }
   for (const [key, assessment] of assessments) {
     const criteria = assessment.criteria as RoundPerson["verdicts"] | null;
     if (criteria?.length) judged.set(key, criteria);
-  }
-  for (const search of searches) {
-    const rows = (search.result as { candidateRows?: unknown } | null)?.candidateRows;
-    if (!Array.isArray(rows)) continue;
-    for (const row of rows as Array<RoundPerson & { candidateKey?: unknown }>)
-      if (typeof row.candidateKey === "string" && row.reason)
-        people.set(row.candidateKey, {
-          ...row,
-          ...people.get(row.candidateKey),
-          reason: row.reason,
-        });
   }
   for (const [key, verdicts] of judged) {
     const person = people.get(key);

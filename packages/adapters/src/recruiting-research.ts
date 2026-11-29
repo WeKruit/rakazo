@@ -612,27 +612,28 @@ async function importedContactEmails(
   actor: Pick<AdapterContext, "userId" | "spaceId">,
   into: Map<string, FoundEmail[]>,
 ) {
-  const imports = await prisma.externalEffect.findMany({
+  // Each imported row keeps the address the list gave, on the list's own saved page.
+  const rows = await prisma.recruitingCandidateOccurrence.findMany({
     where: {
-      spaceId: actor.spaceId,
-      run: { userId: actor.userId },
-      kind: "recruiting_research",
-      status: "completed",
-      request: { path: ["operation"], equals: "import_csv" },
+      email: { not: null },
+      page: {
+        effect: {
+          spaceId: actor.spaceId,
+          run: { userId: actor.userId },
+          kind: "recruiting_research",
+          status: "completed",
+          request: { path: ["operation"], equals: "import_csv" },
+        },
+      },
     },
-    select: { result: true },
-    orderBy: { createdAt: "desc" },
-    take: 500,
+    select: { candidateKey: true, linkedinUrl: true, email: true },
+    orderBy: { page: { observedAt: "desc" } },
+    take: 5000,
   });
-  for (const { result } of imports) {
-    const rows = record(result)?.candidateRows;
-    for (const row of Array.isArray(rows) ? rows : []) {
-      const entry = record(row);
-      const address = typeof entry?.email === "string" ? entry.email : undefined;
-      const key = linkedinPersonKey(entry?.linkedinUrl) ?? entry?.candidateKey;
-      if (!address || typeof key !== "string" || into.has(key)) continue;
-      into.set(key, [{ address, type: "personal", status: null }]);
-    }
+  for (const row of rows) {
+    const key = linkedinPersonKey(row.linkedinUrl) ?? row.candidateKey;
+    if (!row.email || into.has(key)) continue;
+    into.set(key, [{ address: row.email, type: "personal", status: null }]);
   }
 }
 

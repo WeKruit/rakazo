@@ -1027,7 +1027,9 @@ export async function projectRecruitingCandidateProfiles(
     include: {
       role: true,
       artifact: true,
-      occurrences: { select: { candidateKey: true, rowIndex: true } },
+      occurrences: {
+        select: { candidateKey: true, profileFacts: true, profileSourceEffectId: true },
+      },
       effect: { include: { run: { include: { bot: true, thread: true } } } },
     },
   });
@@ -1051,39 +1053,15 @@ export async function projectRecruitingCandidateProfiles(
     page.artifact.botId !== run.botId
   )
     return;
-  const receipts = await prisma.externalEffect.findMany({
-    where: {
-      spaceId,
-      runId: run.id,
-      kind: "recruiting_research",
-      status: "completed",
-      AND: [
-        { result: { path: ["profileFactsVersion"], equals: 1 } },
-        { result: { path: ["sourceEffectId"], equals: page.effectId } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 1,
-  });
-  const receipt = receipts[0]?.result;
-  if (!isRecord(receipt) || !Array.isArray(receipt.candidateRows)) return;
   const actor = { userId, spaceId } as Actor;
-  const entries = receipt.candidateRows.flatMap((row) => {
-    if (
-      !isRecord(row) ||
-      !page.occurrences.some(
-        (item) => item.rowIndex === row.rowIndex && item.candidateKey === row.candidateKey,
-      )
-    )
-      return [];
-    const parsed = factsSchema.safeParse(row._profile);
-    return parsed.success &&
-      typeof row.candidateKey === "string" &&
-      typeof row._profileSourceEffectId === "string"
+  // Each saved row keeps its own profile facts and the search call they came from.
+  const entries = page.occurrences.flatMap((row) => {
+    const parsed = factsSchema.safeParse(row.profileFacts);
+    return parsed.success && row.profileSourceEffectId
       ? [
           {
             personKey: row.candidateKey,
-            sourceEffectId: row._profileSourceEffectId,
+            sourceEffectId: row.profileSourceEffectId,
             profile: parsed.data,
             provider: "people_search",
             fetchedAt: page.observedAt,
