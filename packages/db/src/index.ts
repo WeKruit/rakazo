@@ -42,6 +42,7 @@ export * from "./recruiting-global-inbox.js";
 export * from "./recruiting-referents.js";
 export * from "./recruiting-history-import.js";
 export * from "./recruiting-inbox.js";
+export * from "./recruiting-person-record.js";
 export * from "./recruiting-reminders.js";
 export * from "./recruiting-saved-profiles.js";
 export * from "./recruiting-scheduling.js";
