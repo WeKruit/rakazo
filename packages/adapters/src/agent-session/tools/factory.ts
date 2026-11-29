@@ -54,6 +54,25 @@ function sendParameters(
   }) as unknown as TSchema;
 }
 
+/** A send tool's call that sent nothing, recorded once under its invocation id. */
+async function recordSettled(
+  definition: SendToolDefinition,
+  args: Record<string, unknown>,
+  call: ToolCall,
+  result: ToolOutput,
+): Promise<ToolOutput> {
+  const claimed = await call.services.effects.claim({
+    scope: call.scope,
+    runId: call.operationId,
+    kind: definition.name,
+    idempotencyKey: call.invocationId,
+    request: args as JsonValue,
+  });
+  if (claimed.duplicate) return claimed.duplicate.result as ToolOutput;
+  await call.services.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
+  return result;
+}
+
 /** The send step inside `execute`: confirmation decides, then the tool dispatches once. */
 async function runSend(
   definition: SendToolDefinition,
@@ -62,6 +81,8 @@ async function runSend(
 ): Promise<ToolOutput> {
   const { args, confirmation } = call.services.confirmation.split(params);
   const send = await definition.prepareSend(args, call);
+  // Sends nothing: no card and no confirmation used; the ledger keeps the call's result.
+  if ("settled" in send) return recordSettled(definition, args, call, send.settled);
   const decision = await call.services.confirmation.decide({
     call,
     toolName: definition.name,
@@ -146,10 +167,14 @@ export function buildToolSet(
  */
 export async function dispatchApproved(
   set: SessionToolSet,
-  effect: { id: string; kind: string; request: JsonValue },
+  effect: { id: string; kind: string; request: JsonValue; result?: JsonValue | null },
   call: ToolCall,
 ): Promise<AgentToolResult<unknown>> {
-  const definition = set.byName.get(effect.kind);
+  const stored = { kind: effect.kind, request: effect.request, result: effect.result ?? null };
+  const owner = [...set.byName.values()].find(
+    (candidate) => candidate.effect === "send" && candidate.dispatches?.(stored) === true,
+  );
+  const definition = owner ?? set.byName.get(effect.kind);
   if (definition?.effect !== "send") throw new Error(`No send tool ${effect.kind} for this card.`);
   return toToolResult((await definition.dispatch(effect.request, call, effect.id)).result);
 }
