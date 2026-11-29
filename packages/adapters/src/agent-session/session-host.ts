@@ -5,6 +5,7 @@ import type {
   Context,
   HarnessEvent,
   HarnessEventType,
+  OpenOperation,
   Session,
 } from "@earendil-works/pi-agent-core";
 import {
@@ -91,6 +92,11 @@ export interface SessionHostDeps {
   onEvent?(event: HarnessEvent, context: SessionEventContext): void | Promise<void>;
   /** Stop named a run this lane is not running: its row outlived its operation. */
   endStaleRun?(runId: string): Promise<void>;
+  /**
+   * An unfinished run this owner restored from storage, before the lane continues it. Pi emits
+   * no run_start for it (the run started under the previous owner), so its bookkeeping is set up here.
+   */
+  resumeRun?(runId: string): Promise<void>;
   /** Runs an allowed approval's tool for the answer's run, before the run starts. */
   runApproved?: RunApprovedCall;
   timing?: Partial<typeof SESSION_HOST_TIMING>;
@@ -469,7 +475,7 @@ export async function runSessionHost(
       harness,
       lane,
       config,
-      resumeOpen: created.open.some((operation) => operation.lane === SESSION_LANE),
+      resumeOpen: created.open.find((operation) => operation.lane === SESSION_LANE),
     });
   } catch (error) {
     logger.error("Session host failed to open its session", { error });
@@ -487,7 +493,7 @@ interface Ownership {
   harness: AgentHarnessInstance<RakazoToolContext>;
   lane: AgentLane;
   config: SessionConfig;
-  resumeOpen: boolean;
+  resumeOpen: OpenOperation | undefined;
 }
 
 async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
@@ -650,8 +656,15 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   if (own.signal.aborted) void quiesce();
   else own.signal.addEventListener("abort", () => void quiesce(), { once: true });
 
-  if (own.resumeOpen) {
-    void lane.resume(context).then(() => schedule(), failed);
+  const open = own.resumeOpen;
+  if (open) {
+    void (
+      open.kind === "run"
+        ? (deps.resumeRun?.(open.operationId) ?? Promise.resolve())
+        : Promise.resolve()
+    )
+      .then(() => lane.resume(context))
+      .then(() => schedule(), failed);
   }
   schedule();
   return outcome;

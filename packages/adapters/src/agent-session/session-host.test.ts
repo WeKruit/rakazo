@@ -178,6 +178,7 @@ function startHost(options: {
   onEvent?: (event: HarnessEvent, lane: AgentLane) => void;
   endStaleRun?: (runId: string) => Promise<void>;
   runApproved?: SessionHostDeps["runApproved"];
+  resumeRun?: SessionHostDeps["resumeRun"];
   idleEvictMs?: number;
 }): HostHandle {
   const events: HarnessEvent[] = [];
@@ -207,6 +208,7 @@ function startHost(options: {
     },
     ...(options.endStaleRun ? { endStaleRun: options.endStaleRun } : {}),
     ...(options.runApproved ? { runApproved: options.runApproved } : {}),
+    ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
       renewMs: 5,
       quiesceMs: 2_000,
@@ -515,10 +517,24 @@ describe("session host", () => {
     first.alive.value = false;
     await first.done;
 
+    // Pi emits no run_start for a run restored from storage; the new owner is told before the
+    // lane continues it, so the run's tools and reply have somewhere to go.
+    const resumed: Array<{ runId: string; eventsSoFar: number }> = [];
     const second = track(
-      startHost({ openSession, inputs, config: simpleConfig(models, model, [read]) }),
+      startHost({
+        openSession,
+        inputs,
+        config: simpleConfig(models, model, [read]),
+        resumeRun: async (runId) => {
+          resumed.push({ runId, eventsSoFar: second.events.length });
+        },
+      }),
     );
     await vi.waitFor(() => expect(ofType(second.events, "run_end")).toHaveLength(1));
+    expect(ofType(second.events, "run_start")).toHaveLength(0);
+    expect(resumed).toEqual([
+      { runId: ofType(first.events, "run_start")[0]!.runId, eventsSoFar: 0 },
+    ]);
     expect(read.calls).toHaveLength(2);
     // The effect key is the harness invocation id, unchanged across the replay.
     expect(read.calls[1]).toBe(read.calls[0]);
@@ -640,17 +656,18 @@ describe("session guardrails", () => {
   it("a tool the search finds is offered from the next step and called by its own name", async () => {
     const { faux, models, model } = fauxModels();
     const offered: string[][] = [];
-    const step = (message: ReturnType<typeof fauxAssistantMessage>) => (context: TranscriptContext) => {
-      // Pi states each tool set change as a system message in place (toolsAdded/toolsRemoved).
-      const names = new Set<string>();
-      for (const message of context.messages) {
-        if (message.role !== "system") continue;
-        for (const added of message.toolsAdded ?? []) names.add(added.name);
-        for (const removed of message.toolsRemoved ?? []) names.delete(removed.name);
-      }
-      offered.push([...names].sort());
-      return message;
-    };
+    const step =
+      (message: ReturnType<typeof fauxAssistantMessage>) => (context: TranscriptContext) => {
+        // Pi states each tool set change as a system message in place (toolsAdded/toolsRemoved).
+        const names = new Set<string>();
+        for (const message of context.messages) {
+          if (message.role !== "system") continue;
+          for (const added of message.toolsAdded ?? []) names.add(added.name);
+          for (const removed of message.toolsRemoved ?? []) names.delete(removed.name);
+        }
+        offered.push([...names].sort());
+        return message;
+      };
     await settle(faux, [
       step(fauxAssistantMessage(fauxToolCall("connectors_search_tools", { query: "lookup" }))),
       step(fauxAssistantMessage(fauxToolCall("lookup_contact", {}))),
@@ -906,7 +923,8 @@ describe("account models", () => {
   it("leaves repeating the same model to the lane's own retry", async () => {
     const primary = fauxProvider({ provider: "acct-only", models: [{ id: "p1" }] });
     // The runtime caches the first catalog it reads, so this provider joins it.
-    const shared = (catalog.models as ReturnType<typeof createModels> | undefined) ?? createModels();
+    const shared =
+      (catalog.models as ReturnType<typeof createModels> | undefined) ?? createModels();
     shared.setProvider(primary.provider);
     catalog.models = shared;
     primary.setResponses([
