@@ -21,6 +21,7 @@ import {
   Type,
 } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const catalog = vi.hoisted(() => ({ models: undefined as unknown }));
@@ -476,6 +477,61 @@ describe("session host", () => {
     const named = inputs.submit("stop");
     named.payload = { text: "", runId: live };
     host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(ofType(host.events, "run_end")[0]?.status).toBe("aborted");
+  });
+
+  it("logs a listener that failed on an event", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [fauxAssistantMessage("done")]);
+    const logged = vi.spyOn(getLogger(), "error");
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model),
+        onEvent: (event) => {
+          if (event.type === "run_end") throw new Error("run row not written");
+        },
+      }),
+    );
+    inputs.submit("message", "hi");
+    host.notify();
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        "session.handler_error",
+        expect.objectContaining({ event: "run_end", error: "run row not written" }),
+      ),
+    );
+    logged.mockRestore();
+  });
+
+  it("stop during a slow tool that ignores the signal still ends the run", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [fauxAssistantMessage(fauxToolCall("agent_run", {}))]);
+    const gate = deferred();
+    const poll = tool("agent_run", async () => {
+      await gate.promise;
+      return "still running";
+    });
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [poll]),
+      }),
+    );
+    inputs.submit("message", "find ten");
+    host.notify();
+    await vi.waitFor(() => expect(poll.calls).toHaveLength(1));
+    const live = ofType(host.events, "run_start")[0]!.runId;
+    const stop = inputs.submit("stop");
+    stop.payload = { text: "", runId: live };
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
+    gate.resolve();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
     expect(ofType(host.events, "run_end")[0]?.status).toBe("aborted");
   });
