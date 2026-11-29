@@ -252,7 +252,15 @@ it.each(["read", "pause", "save"] as const)(
     const blocked = new Promise<number>((resolve) => {
       release = resolve;
     });
-    const write = vi.fn(async () => blocked);
+    // The Sequence page's own deferred observation write waits; a saved draft's readback is
+    // written with the save.
+    const drafts: unknown[] = [];
+    const write = vi.fn(async (_query: { sql: string; values: unknown[] }) => blocked);
+    const executeRaw = vi.fn(async (query: { sql: string; values: unknown[] }) => {
+      if (query.sql.includes("WITH owned")) return write(query);
+      drafts.push(JSON.parse(String(query.values[0])));
+      return 1;
+    });
     const roleCampaigns = {
       findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
         const entry = entries.get(where.key) as
@@ -298,9 +306,13 @@ it.each(["read", "pause", "save"] as const)(
       ),
     };
     Object.assign(deps.prisma, {
-      $executeRaw: write,
+      $executeRaw: executeRaw,
       externalEffect: effects,
       recruitingRoleCampaign: roleCampaigns,
+      recruitingSendingMailbox: {
+        findMany: vi.fn(async () => []),
+        findFirst: vi.fn(async () => null),
+      },
       recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
       run: { findFirst: vi.fn(async () => ({ id: "existing-run" })) },
     });
@@ -383,16 +395,13 @@ it.each(["read", "pause", "save"] as const)(
       expect(write).not.toHaveBeenCalled();
       if (operation === "save") {
         expect(work).toHaveLength(1);
-        expect(
-          [...entries.values()].find((effect) => effect.kind === "instantly_sequence_draft")
-            ?.result,
-        ).toMatchObject({
-          __rakazoSequenceObservation: {
+        expect(drafts).toMatchObject([
+          {
             sourceRevision: 1,
             observedAt: "2031-01-01T00:00:00.000Z",
             campaign: { name: "Verified renamed", status: 0 },
           },
-        });
+        ]);
       } else {
         expect(work).toHaveLength(1);
         let finished = false;

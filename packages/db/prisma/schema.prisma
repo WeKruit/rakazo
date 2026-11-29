@@ -30,6 +30,7 @@ model User {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingRoleCampaigns RecruitingRoleCampaign[]
+  recruitingSendingMailboxes RecruitingSendingMailbox[]
   aiDataConsents AiDataConsent[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
@@ -237,6 +238,7 @@ model Space {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingRoleCampaigns RecruitingRoleCampaign[]
+  recruitingSendingMailboxes RecruitingSendingMailbox[]
   aiDataConsents AiDataConsent[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
@@ -1372,6 +1374,7 @@ model Secret {
 model McpServer {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingRoleCampaigns RecruitingRoleCampaign[]
+  recruitingSendingMailboxes RecruitingSendingMailbox[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingTasks RecruitingResearchTask[]
   recruitingCrmRoles RecruitingCrmRole[]
@@ -2306,6 +2309,31 @@ model RecruitingRoleCampaign {
   @@index([spaceId, roleId])
   @@index([mcpServerId, userId])
   @@map("recruiting_role_campaigns")
+}
+
+/// A sending address this account confirmed (or adopted) for outreach. The receipt of setting it
+/// up stays in external_effects as the guard against ordering it twice; this row is the fact.
+model RecruitingSendingMailbox {
+  /// The id of the receipt that set it up.
+  id String @id
+  email String @unique
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mcpServerId String?
+  mcpServer McpServer? @relation(fields: [mcpServerId], references: [id], onDelete: SetNull)
+  displayName String
+  domain String
+  attached Boolean @default(false)
+  emailProvider Int?
+  /// When the recruiter chose it as the default; the latest choice is the default.
+  defaultAt DateTime?
+  createdAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, spaceId])
+  @@map("recruiting_sending_mailboxes")
 }
 
 /// One stored lead of a campaign: who (CRM candidate) and how the outreach went.

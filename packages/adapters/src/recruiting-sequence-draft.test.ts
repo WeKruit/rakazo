@@ -358,6 +358,11 @@ function draftStores(entries = new Map<string, Record<string, unknown>>()) {
   return {
     externalEffect: draftEffects(entries),
     recruitingRoleCampaign: roleCampaignsOver(entries),
+    recruitingSendingMailbox: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+    },
+    $executeRaw: vi.fn(async () => 1),
   };
 }
 /** A binding key's entry, read and written as the role campaign row it now is. */
@@ -495,6 +500,11 @@ it("returns a configuration revision and rejects a second client's stale save wi
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
     externalEffect: effects,
     recruitingRoleCampaign: roleCampaignsOver(effects.entries),
+    recruitingSendingMailbox: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+    },
+    $executeRaw: vi.fn(async () => 1),
   };
   const rest = vi.fn(async (method: string, path: string, body?: unknown) => {
     if (path === "/accounts?limit=100") return { items: [{ email: "team@example.test" }] };
@@ -667,6 +677,11 @@ it("refuses success when PATCH is ignored despite the old email remaining nonemp
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
     externalEffect: effects,
     recruitingRoleCampaign: roleCampaignsOver(effects.entries),
+    recruitingSendingMailbox: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+    },
+    $executeRaw: vi.fn(async () => 1),
   };
   const rest = vi.fn(async (_method: string, path: string) =>
     path.startsWith("/accounts/")

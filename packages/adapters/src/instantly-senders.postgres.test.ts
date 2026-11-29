@@ -64,6 +64,13 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       }
       throw new Error(`Unexpected fake provider request ${method} ${path}`);
     };
+    // This proof sets addresses up itself, which a deployment allows only with self setup on.
+    const settings = await p.deploymentSettings.findUnique({ where: { id: "default" } });
+    await p.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", senderSelfSetup: true },
+      update: { senderSelfSetup: true },
+    });
     try {
       await p.user.create({ data: { id, name: "Sender proof", email: `${id}@test.invalid` } });
       await p.organization.create({ data: { id, name: id, slug: id, createdAt: new Date() } });
@@ -104,7 +111,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
             botId: id,
             threadId: id,
             taskId: id,
-            status: "running",
+            // One live run per agent and conversation; an approval does not need its run live.
+            status: "completed",
             trigger: "user",
           },
         });
@@ -259,7 +267,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           EXPLAIN (ANALYZE, FORMAT JSON) SELECT e.kind,e.result FROM runs r
           CROSS JOIN LATERAL (
             SELECT e.kind,e.result FROM external_effects e WHERE e."runId"=r.id AND e."spaceId"=$1
-              AND e.status='completed' AND e.kind IN ('instantly_role_campaign','instantly_sender_account')
+              AND e.status='completed' AND e.kind='instantly_role_campaign'
               AND e.request->>'serverId'=$1 OFFSET 0
           ) e WHERE r."spaceId"=$1 AND r."userId"=$1
         `,
@@ -341,11 +349,19 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           existing_email: legacyEmail,
         }),
       ).rejects.toThrow("exclusively owned");
+      // A reply in the role campaign's own thread is still this account's: the campaign row names
+      // its owner, whoever ran the run that once linked it.
       await expect(
         requireReplySendingMailboxReady(p, rest, contexts[1]!, id, original, legacyEmail),
-      ).rejects.toThrow("sender_unavailable");
+      ).resolves.toMatchObject({ usable: true });
       expect(patches).toBe(0);
     } finally {
+      if (settings)
+        await p.deploymentSettings.update({
+          where: { id: "default" },
+          data: { senderSelfSetup: settings.senderSelfSetup },
+        });
+      else await p.deploymentSettings.delete({ where: { id: "default" } });
       await p.space.deleteMany({ where: { id } });
       await p.organization.deleteMany({ where: { id } });
       await p.user.deleteMany({ where: { id } });

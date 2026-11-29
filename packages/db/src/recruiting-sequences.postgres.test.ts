@@ -6,6 +6,7 @@ import {
   readSavedRecruitingSequences,
   rememberRecruitingSequenceObservation,
 } from "./recruiting-sequences.js";
+import { rememberDraftObservation } from "./role-campaigns.js";
 
 const url = process.env.SEQUENCE_TEST_DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(url).hostname);
@@ -304,7 +305,19 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             }),
           ).toBe(0);
           await tx.$executeRaw`UPDATE mcp_servers SET revision=2 WHERE id='native'`;
-          await tx.$executeRaw`INSERT INTO external_effects VALUES ('saved-native-write','run-1','space','instantly_sequence_draft','completed','{"input":{"role_id":"role-1"}}','{"campaignId":"campaign-1","__rakazoSequenceObservation":{"version":1,"serverId":"native","sourceRevision":2,"observedAt":"2033-01-01T00:00:00.000Z","campaign":{"id":"campaign-1","name":"Verified saved draft","status":0}}}','2033-01-01')`;
+          // A saved draft's verified readback lands on its role campaign rows.
+          expect(
+            await rememberDraftObservation(
+              tx,
+              { spaceId: "space", userId: "owner", roleId: "role-1", mcpServerId: "native" },
+              {
+                version: 1,
+                sourceRevision: 2,
+                observedAt: "2033-01-01T00:00:00.000Z",
+                campaign: { id: "campaign-1", name: "Verified saved draft", status: 0 },
+              },
+            ),
+          ).toBeGreaterThan(0);
           expect(
             (
               await readSavedRecruitingSequences(tx, actor, {

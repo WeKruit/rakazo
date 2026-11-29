@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "./client.js";
+import { Prisma, type PrismaClient } from "./client.js";
 
 /**
  * A role's campaigns on a sending connection, one row each (audit 11 D12): the role, connection
@@ -84,4 +84,36 @@ export async function listRoleCampaigns(
 ) {
   const rows = await prisma.recruitingRoleCampaign.findMany({ where, orderBy });
   return rows.map((row) => ({ row, binding: roleCampaignBinding(row) }));
+}
+
+/**
+ * A saved draft's verified readback becomes its role campaigns' observation, unless theirs is
+ * from a newer source revision or later. Stats read for the same revision are kept. Like the
+ * Sequence page's own observation write, it leaves `updatedAt` alone.
+ */
+export async function rememberDraftObservation(
+  prisma: Pick<PrismaClient, "$executeRaw">,
+  owner: { spaceId: string; userId: string; roleId: string; mcpServerId: string },
+  observation: {
+    version: number;
+    sourceRevision: number;
+    observedAt: string;
+    campaign: Record<string, unknown> & { id: string };
+  },
+) {
+  return prisma.$executeRaw(Prisma.sql`
+    UPDATE recruiting_role_campaigns c
+    SET state=jsonb_set(c.state,'{__rakazoSequenceObservation}',${JSON.stringify(observation)}::jsonb ||
+      CASE WHEN c.state->'__rakazoSequenceObservation'->>'sourceRevision'=${String(observation.sourceRevision)}
+        AND jsonb_typeof(c.state->'__rakazoSequenceObservation'->'stats')='object'
+        THEN jsonb_build_object('stats',c.state->'__rakazoSequenceObservation'->'stats','statsObservedAt',c.state->'__rakazoSequenceObservation'->'statsObservedAt')
+        ELSE '{}'::jsonb END)
+    WHERE c."spaceId"=${owner.spaceId} AND c."userId"=${owner.userId} AND c."roleId"=${owner.roleId}
+      AND c."mcpServerId"=${owner.mcpServerId} AND c."campaignId"=${observation.campaign.id}
+      AND (c.state->'__rakazoSequenceObservation'->>'sourceRevision' IS NULL
+        OR (c.state->'__rakazoSequenceObservation'->>'sourceRevision')::int<${observation.sourceRevision}
+        OR ((c.state->'__rakazoSequenceObservation'->>'sourceRevision')::int=${observation.sourceRevision}
+          AND (c.state->'__rakazoSequenceObservation'->>'observedAt' IS NULL
+            OR c.state->'__rakazoSequenceObservation'->>'observedAt'<=${observation.observedAt})))
+  `);
 }

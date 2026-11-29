@@ -3,7 +3,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import { fakeRoleCampaigns } from "@rakazo/db/test-support";
+import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { InstantlyRestError, runInstantlyWrite } from "./instantly-native-writes.js";
@@ -99,6 +99,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     create: vi.fn(async ({ data }: any) => {
       const row: Row = {
         id: `effect-${rows.length}`,
+        createdAt: new Date(rows.length),
         ...data,
         run: { userId: context.userId, spaceId: context.spaceId },
       };
@@ -127,9 +128,11 @@ function fixture(limit = 2, senderSelfSetup = true) {
     }),
   };
   const roles = fakeRoleCampaigns();
+  const senders = fakeSendingMailboxes();
   const fake = {
     externalEffect: effect,
     recruitingRoleCampaign: roles.delegate,
+    recruitingSendingMailbox: senders.delegate,
     sendingMailboxAssignment: {
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),
@@ -245,6 +248,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     effect,
     rows,
     roles,
+    senders,
     assignments,
     rest,
     observed,
@@ -667,21 +671,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
 
 it("tells an account with a product mailbox that it never sends from the recruiter's own email", async () => {
   const f = fixture();
-  vi.mocked(f.prisma.externalEffect.findMany).mockImplementation((async (args: {
-    where: { kind?: string };
-  }) =>
-    args.where.kind === "instantly_sender_account"
-      ? [
-          {
-            result: {
-              email: "jo@send.example.test",
-              displayName: "Jo",
-              domain: "send.example.test",
-              attached: true,
-            },
-          },
-        ]
-      : []) as never);
+  f.senders.seed({ email: "jo@send.example.test", displayName: "Jo", attached: true });
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });
@@ -706,7 +696,7 @@ it("does not send an account with a hand-assigned mailbox to its own Gmail", asy
     user: {
       findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: assigned } })),
     },
-    externalEffect: { findMany: vi.fn(async () => []) },
+    recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
   });
   const scope = { userId: "user", spaceId: "space" };
   expect(await ownMailboxSendingAllowed(prisma(1) as never, scope)).toBe(false);
@@ -720,7 +710,7 @@ it("sends from the recruiter's own Gmail whenever no outreach mailbox is set up"
     user: {
       findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })),
     },
-    externalEffect: { findMany: vi.fn(async () => []) },
+    recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
   };
   expect(
     await ownMailboxSendingAllowed(prisma as never, { userId: "user", spaceId: "space" }),

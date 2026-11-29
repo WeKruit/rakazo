@@ -61,7 +61,7 @@ export function noSelfSetup(ownEmail: boolean) {
  * own connected email.
  */
 export async function ownMailboxSendingAllowed(
-  prisma: Pick<PrismaClient, "externalEffect" | "user">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "user">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ): Promise<boolean> {
   const user = await prisma.user.findUnique({
@@ -92,56 +92,97 @@ const sender = (value: unknown): Sender | undefined => {
 const is404 = (error: unknown) =>
   error instanceof Error && "status" in error && error.status === 404;
 
+const stored = (row: Prisma.RecruitingSendingMailboxGetPayload<object>): Sender => ({
+  email: row.email,
+  displayName: row.displayName,
+  domain: row.domain,
+  ...(row.attached ? { attached: true } : {}),
+  ...(row.emailProvider !== null ? { emailProvider: row.emailProvider } : {}),
+});
+
+/**
+ * The setup receipt completed: the address is this account's sender. The receipt stays as the
+ * guard against ordering the address twice; this row is what readers use.
+ */
+async function recordSender(
+  db: Pick<PrismaClient, "recruitingSendingMailbox">,
+  receipt: { id: string; createdAt: Date },
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+  serverId: string,
+  value: Sender,
+) {
+  await db.recruitingSendingMailbox.upsert({
+    where: { id: receipt.id },
+    create: {
+      id: receipt.id,
+      email: value.email,
+      spaceId: context.spaceId,
+      userId: context.userId,
+      mcpServerId: serverId,
+      displayName: value.displayName,
+      domain: value.domain,
+      attached: value.attached === true,
+      emailProvider: value.emailProvider ?? null,
+      createdAt: receipt.createdAt,
+    },
+    update: {},
+  });
+}
+
+/** Marks the setup receipt completed and records the sender, together. */
+async function completeSender(
+  prisma: PrismaClient,
+  receipt: { id: string; createdAt: Date },
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+  serverId: string,
+  value: Sender,
+) {
+  await prisma.$transaction(async (tx) => {
+    const done = await tx.externalEffect.updateMany({
+      where: { id: receipt.id, status: { in: ["executing", "unknown"] } },
+      data: { status: "completed" },
+    });
+    if (done.count) await recordSender(tx, receipt, context, serverId, value);
+  });
+}
+
 export async function confirmedSendingMailbox(
-  prisma: Pick<PrismaClient, "externalEffect">,
-  context: AdapterContext,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
   email: string,
 ) {
-  const row = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: key(email), ...receiptScope(context), status: "completed" },
-    select: { result: true },
+  const row = await prisma.recruitingSendingMailbox.findFirst({
+    where: {
+      email: { equals: email.trim(), mode: "insensitive" },
+      userId: context.userId,
+      spaceId: context.spaceId,
+    },
   });
-  const value = sender(row?.result);
-  return value?.email.trim().toLowerCase() === email.trim().toLowerCase() ? value : undefined;
+  return row ? stored(row) : undefined;
 }
 
 export async function confirmedSendingMailboxes(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
-  const rows = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: context.spaceId,
-      run: { userId: context.userId, spaceId: context.spaceId },
-      kind: "instantly_sender_account",
-      status: "completed",
-    },
+  const rows = await prisma.recruitingSendingMailbox.findMany({
+    where: { userId: context.userId, spaceId: context.spaceId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { result: true },
   });
-  return rows.flatMap((row) => {
-    const value = sender(row.result);
-    return value ? [value] : [];
-  });
+  return rows.map(stored);
 }
 
 export async function defaultSendingMailbox(
-  prisma: Pick<PrismaClient, "externalEffect">,
-  context: AdapterContext,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
   const senders = await confirmedSendingMailboxes(prisma, context);
-  const selected = await prisma.externalEffect.findFirst({
-    where: {
-      spaceId: context.spaceId,
-      run: own(context),
-      kind: "instantly_sender_default",
-      status: "completed",
-    },
-    orderBy: { updatedAt: "desc" },
-    select: { result: true },
+  const selected = await prisma.recruitingSendingMailbox.findFirst({
+    where: { userId: context.userId, spaceId: context.spaceId, defaultAt: { not: null } },
+    orderBy: { defaultAt: "desc" },
+    select: { email: true },
   });
-  const email = (selected?.result as { email?: unknown } | null)?.email;
-  return senders.find((row) => row.email === email)?.email ?? senders[0]?.email ?? null;
+  return senders.find((row) => row.email === selected?.email)?.email ?? senders[0]?.email ?? null;
 }
 
 /** Provisioning and warmup are distinct: active warmup is ongoing, never a promised ready date. */
@@ -181,7 +222,7 @@ export async function sendingMailboxState(rest: InstantlyRest, email: string) {
 }
 
 export async function requireSendingMailboxReady(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   rest: InstantlyRest,
   context: AdapterContext,
   email: string,
@@ -340,7 +381,7 @@ async function requireSenderApproval(
 }
 
 export async function senderApprovalDisplay(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   context: AdapterContext,
   args: unknown,
 ) {
@@ -455,7 +496,7 @@ export async function adoptAssignedSenders(
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
       const now = await heldBy(tx, email);
       if (now) return now;
-      await tx.externalEffect.create({
+      const receipt = await tx.externalEffect.create({
         data: {
           spaceId: context.spaceId,
           runId,
@@ -466,6 +507,7 @@ export async function adoptAssignedSenders(
           result: value as unknown as Prisma.InputJsonValue,
         },
       });
+      await recordSender(tx, receipt, context, serverId, value);
       return "new" as const;
     });
     if (recorded !== "other") adopted.push(email);
@@ -525,7 +567,7 @@ export async function adoptLegacySender(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
     if (await tx.externalEffect.findUnique({ where: { idempotencyKey: key(value.email) } }))
       return null;
-    await tx.externalEffect.create({
+    const receipt = await tx.externalEffect.create({
       data: {
         spaceId: context.spaceId,
         runId,
@@ -536,6 +578,7 @@ export async function adoptLegacySender(
         result: value as unknown as Prisma.InputJsonValue,
       },
     });
+    await recordSender(tx, receipt, context, serverId, value);
     return value.email;
   });
 }
@@ -562,7 +605,7 @@ export async function ensureSendingIdentity(
   if (input.operation === "read") {
     const pending = await prisma.externalEffect.findMany({
       where: { ...receiptScope(context), status: { in: ["executing", "unknown"] } },
-      select: { id: true, result: true },
+      select: { id: true, status: true, result: true, createdAt: true },
     });
     if (pending.length) {
       const observed = await orderedAccounts(rest);
@@ -570,14 +613,12 @@ export async function ensureSendingIdentity(
         const value = sender(row.result);
         if (
           value &&
+          row.status === "unknown" &&
           observed.some(
             (account) => account.email === value.email && account.displayName === value.displayName,
           )
         )
-          await prisma.externalEffect.updateMany({
-            where: { id: row.id, ...receiptScope(context), status: "unknown" },
-            data: { status: "completed" },
-          });
+          await completeSender(prisma, row, context, serverId, value);
       }
     }
     const current = await confirmedSendingMailboxes(prisma, context);
@@ -618,19 +659,10 @@ export async function ensureSendingIdentity(
   if (input.operation === "select") {
     const selected = mine.find((row) => row.email === input.email.toLowerCase());
     if (!selected) throw new IsolationError();
-    const confirmation = await requireSenderApproval(prisma, context, serverId, raw);
-    await prisma.externalEffect.upsert({
-      where: { idempotencyKey: `instantly-sender-default:${context.userId}:${context.spaceId}` },
-      create: {
-        spaceId: context.spaceId,
-        runId: context.runId!,
-        kind: "instantly_sender_default",
-        status: "completed",
-        idempotencyKey: `instantly-sender-default:${context.userId}:${context.spaceId}`,
-        request: { serverId, confirmation },
-        result: { email: selected.email },
-      },
-      update: { status: "completed", result: { email: selected.email } },
+    await requireSenderApproval(prisma, context, serverId, raw);
+    await prisma.recruitingSendingMailbox.updateMany({
+      where: { email: selected.email, userId: context.userId, spaceId: context.spaceId },
+      data: { defaultAt: new Date() },
     });
     return { email: selected.email, displayName: selected.displayName, default: true };
   }
@@ -788,10 +820,7 @@ export async function ensureSendingIdentity(
       await context.reauthorize?.();
       const state = await refreshMailbox(rest, email, value.displayName);
       await context.reauthorize?.();
-      await prisma.externalEffect.update({
-        where: { id: outcome.effect.id },
-        data: { status: "completed" },
-      });
+      await completeSender(prisma, outcome.effect, context, serverId, value);
       return { email, ...state };
     }
     if (accounts.some((row) => row.email === email))
@@ -832,10 +861,7 @@ export async function ensureSendingIdentity(
         "The sending-address setup was not confirmed. Check its saved status before trying again.",
       );
     await context.reauthorize?.();
-    await prisma.externalEffect.update({
-      where: { id: outcome.effect.id },
-      data: { status: "completed" },
-    });
+    await completeSender(prisma, outcome.effect, context, serverId, value);
     return { email, ...(await refreshMailbox(rest, email, value.displayName)) };
   } catch (error) {
     await prisma.externalEffect.updateMany({

@@ -99,16 +99,17 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     };
     // An account with no product sending mailbox.
     const account = {};
-    const mailboxes: { result: unknown }[] = [];
+    const mailboxes: Record<string, unknown>[] = [];
     /** Earlier sends from this mailbox, as their effects record them. */
     const ownSends: { result: unknown; updatedAt: Date }[] = [];
     const prisma = {
       mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => account) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => mailboxes) },
       externalEffect: {
         findMany: vi.fn(async ({ where }: { where: { kind?: unknown } }) =>
-          typeof where.kind === "object" ? ownSends : mailboxes,
+          typeof where.kind === "object" ? ownSends : [],
         ),
         // The recruiter asked that stopped@example.test never be contacted again.
         findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) =>
@@ -221,12 +222,11 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     // An account with an outreach mailbox set up sends through it, never the recruiter's own email.
     const sends = requests.length;
     mailboxes.push({
-      result: {
-        email: "jo@send.example.test",
-        displayName: "Jo",
-        domain: "send.example.test",
-        attached: true,
-      },
+      email: "jo@send.example.test",
+      displayName: "Jo",
+      domain: "send.example.test",
+      attached: true,
+      emailProvider: null,
     });
     expect(await run({ to: ["a@example.test"], subject: "Hi", body: "Hello" })).toEqual([
       { type: "error", message: expect.stringMatching(/outreach mailbox/) },
@@ -272,6 +272,7 @@ describe("Gmail send outcome and reply threading", () => {
       mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => ({})) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
       externalEffect: {
         findMany: vi.fn(async ({ where }: { where: { kind?: unknown; status?: unknown } }) =>
           typeof where.kind === "object"
