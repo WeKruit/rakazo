@@ -535,6 +535,7 @@ export async function deliverInput(
         if (requested.error._tag === "OperationMismatch") return {};
         throw requested.error;
       }
+      if (!requested.value.newlyRequested) return { operationId: current.id };
       // A write, not a prompt: it joins the transcript at the next run and starts none itself.
       await lane.appendMessage(
         { role: "user", content: [{ type: "text", text: STOPPED_FACT }], timestamp: Date.now() },

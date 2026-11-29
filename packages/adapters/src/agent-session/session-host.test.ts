@@ -505,6 +505,10 @@ describe("session host", () => {
     const stop = inputs.submit("stop");
     host.notify();
     await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
+    // Pressed twice while stopping: still one stop.
+    const again = inputs.submit("stop");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(again.id)).toBe(true));
     const typed = inputs.submit("message", "change it to find A");
     host.notify();
     await vi.waitFor(() => expect(inputs.delivered.has(typed.id)).toBe(true));
