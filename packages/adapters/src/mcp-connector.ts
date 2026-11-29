@@ -829,23 +829,6 @@ export function peopleSearchRetryDelay(attempt: number, random = Math.random): n
   const base = Math.min(PEOPLE_SEARCH_RETRY_CAP_MS, PEOPLE_SEARCH_RETRY_BASE_MS * 2 ** attempt);
   return Math.round(base * (0.8 + 0.4 * random()));
 }
-/**
- * The people search allows ten requests a second per key. Starts from this process are spaced
- * so a wave of parallel searches stays under it instead of failing and retrying.
- */
-const PEOPLE_SEARCH_SPACING_MS = 125;
-let peopleSearchNextStart = 0;
-/** Forget the spacing between searches; tests move the clock. */
-export function resetPeopleSearchSpacing(): void {
-  peopleSearchNextStart = 0;
-}
-async function peopleSearchTurn(signal: AbortSignal): Promise<void> {
-  const now = Date.now();
-  const start = Math.max(now, peopleSearchNextStart);
-  peopleSearchNextStart = start + PEOPLE_SEARCH_SPACING_MS;
-  if (start > now) await abortableDelay(start - now, signal);
-}
-
 // A contact lookup takes about a minute; wait for it here so the agent never stops on a
 // half-finished lookup. The final status is the record the Contacts view reads.
 const ENRICHMENT_POLL_MS = 5_000;
@@ -1541,7 +1524,6 @@ export class McpConnector implements ConnectorProvider {
       let reconnected = false;
       for (let attempt = 0; ; attempt += 1) {
         context.signal.throwIfAborted();
-        if (peopleSearch) await peopleSearchTurn(context.signal);
         // A read that never answers fails here instead of holding the run until its stall guard.
         const readTimeout = REMOTE_READ.test(call.route.toolName)
           ? AbortSignal.timeout(REMOTE_READ_MS)
