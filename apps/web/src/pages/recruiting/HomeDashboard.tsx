@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Group, RecruitingOverviewRole } from "@rakazo/contracts";
 import { RecruitingOverviewRoleSchema } from "@rakazo/contracts";
+import { mergeOverviewRole } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -171,7 +172,13 @@ function useOverview(
         fresh.add(id);
         // A failed refresh keeps the numbers that were already read.
         if (event.kind === "failed" && reads.has(id) && reads.get(id) !== "failed") continue;
-        reads = new Map(reads).set(id, event.kind === "role" ? event.role : "failed");
+        const shown = reads.get(id);
+        reads = new Map(reads).set(
+          id,
+          event.kind === "role"
+            ? mergeOverviewRole(shown === "failed" ? undefined : shown, event.role)
+            : "failed",
+        );
         // Kept as each role arrives, so leaving Home before the read ends still helps next time.
         storeOverview(scope, reads);
         setState({ scope, reads, done: false });

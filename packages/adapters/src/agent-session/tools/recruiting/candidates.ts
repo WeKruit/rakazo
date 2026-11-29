@@ -88,16 +88,6 @@ export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
       turn.run.trigger === "bot_message"
     )
       return undefined;
-    // The recruiter sees each round once, already checked: while the team works, Kruit gets no
-    // rows to list, only the team's progress.
-    const job = await openJob(turn, args.roleId);
-    if (job)
-      return {
-        items: [],
-        total: page?.total,
-        openJob: job,
-        note: `The role's rows are listed here after job ${job.id} ends.`,
-      };
     // The agent says when a page is for the recruiter.
     if (args.show !== true) return undefined;
     const role = await deps.prisma.recruitingRole.findFirst({
@@ -193,6 +183,8 @@ export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
             artifacts: deps.artifacts,
             ...(deps.connector ? { connector: deps.connector } : {}),
             ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
+            ...(deps.judge ? { judge: deps.judge } : {}),
+            ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
           },
           {
             actor: turn.actor,

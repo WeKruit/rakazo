@@ -3,16 +3,24 @@ import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingSequenceInput, RecruitingSequenceOutput } from "@rakazo/contracts";
 import { RecruitingSequenceInputSchema, RecruitingSequenceOutputSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   getRecruitingWorkspace,
   IsolationError,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
+import { confirmedRecipients } from "./campaign-send-record.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
 import { getRecruitingRoleCampaign } from "./recruiting-reads.js";
 
-/** Web drafts share native REST authorization. This closed operation set cannot activate or send. */
+/** The mail service's status for a lead whose email bounced. */
+const BOUNCED = -1;
+
+/**
+ * Web drafts share native REST authorization. This closed operation set cannot activate or send,
+ * except send_now: people already confirmed on a send card and waiting in the campaign go now,
+ * confirmed by the recruiter's press on the page's dialog that listed them.
+ */
 export async function executeRecruitingSequence(
   deps: {
     prisma: PrismaClient;
@@ -66,7 +74,10 @@ export async function executeRecruitingSequence(
       throw new IsolationError();
   };
   const run =
-    input.operation === "create" || input.operation === "clone" || input.operation === "save"
+    input.operation === "create" ||
+    input.operation === "clone" ||
+    input.operation === "save" ||
+    input.operation === "send_now"
       ? await deps.prisma.run.findFirst({
           where: {
             threadId: target.threadId,
@@ -127,6 +138,7 @@ export async function executeRecruitingSequence(
       | "update_role_draft"
       | "clone_role_draft"
       | "pause_campaign"
+      | "activate_campaign"
       | "list_leads"
       | "update_lead_interest",
     args: Record<string, unknown>,
@@ -254,6 +266,76 @@ export async function executeRecruitingSequence(
     );
     if (current.campaign?.id !== input.campaignId) throw new IsolationError();
     await call("pause_campaign", { campaign_id: input.campaignId });
+  }
+  if (input.operation === "send_now") {
+    const source = await getRecruitingRoleCampaign(deps, actor, target, {
+      serverId: input.serverId,
+      campaignId: input.campaignId,
+    });
+    await guard();
+    if (
+      !run ||
+      source.status !== "ready" ||
+      source.serverId !== input.serverId ||
+      source.campaign?.id !== input.campaignId
+    )
+      throw new IsolationError();
+    const lower = (email: string) => email.trim().toLowerCase();
+    const queued = source.leads
+      .filter((lead) => !lead.contactedAt && lead.status !== BOUNCED)
+      .map((lead) => lower(lead.email));
+    const shown = new Set(input.recipients.map(lower));
+    // The press confirms exactly the people its dialog listed: the whole queue, read in full.
+    if (
+      source.nextLeadCursor ||
+      source.leadsComplete === false ||
+      queued.length !== shown.size ||
+      queued.some((email) => !shown.has(email))
+    )
+      throw new Error("Nothing was sent: the people waiting are not the ones the page showed.");
+    const confirmed = await confirmedRecipients(deps.prisma, actor, input.campaignId);
+    const unconfirmed = queued.filter((email) => !confirmed.has(email));
+    if (unconfirmed.length)
+      throw new Error(
+        `Nothing was sent: no send card confirmed ${unconfirmed.join(", ")} for this campaign.`,
+      );
+    // One press, one send-now: the same press arriving again changes nothing.
+    const idempotencyKey = `instantly-send-now:${actor.spaceId}:${input.campaignId}:${input.clientNonce}`;
+    const pressed = await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey } });
+    if (pressed && pressed.spaceId !== actor.spaceId) throw new IsolationError();
+    if (!pressed) {
+      await deps.prisma.externalEffect.create({
+        data: {
+          spaceId: actor.spaceId,
+          runId: run.id,
+          kind: "instantly_send_now",
+          status: "executing",
+          idempotencyKey,
+          request: {
+            serverId: input.serverId,
+            campaignId: input.campaignId,
+            recipients: queued,
+            confirmedOn: "page",
+          },
+        },
+      });
+      try {
+        const sent = await call("activate_campaign", {
+          campaign_id: input.campaignId,
+          send_now: true,
+        });
+        await deps.prisma.externalEffect.update({
+          where: { idempotencyKey },
+          data: { status: "completed", result: (sent ?? {}) as Prisma.InputJsonValue },
+        });
+      } catch (error) {
+        await deps.prisma.externalEffect.update({
+          where: { idempotencyKey },
+          data: { status: "failed" },
+        });
+        throw error;
+      }
+    }
   }
   if (input.operation === "clone") {
     // Existing imported campaigns must first prove the exact role association through the

@@ -1,0 +1,257 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
+import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
+import {
+  bindRecruitingSchedulingOperation,
+  IsolationError,
+  listRecruitingSchedulingPlans,
+  loadVerifiedRecruitingSchedulingPlan,
+  prepareRecruitingSchedulingPlan,
+} from "@rakazo/db";
+import { calendarEvidenceHash } from "../../../calendar-approval.js";
+import { sanitizeConnectorError } from "../../../connector-safety.js";
+import { requireMcpToolAssignment } from "../../../mcp-connector.js";
+import {
+  assertSchedulingCall,
+  SchedulingApprovalEvidenceSchema,
+  schedulingBookingArguments,
+  schedulingPlanHash,
+  schedulingPlanReview,
+} from "../../../recruiting-scheduling.js";
+import type { SendToolDefinition, ToolCall } from "../contract.js";
+import { recruitingToolText } from "./definition.js";
+import type { ConnectorSend } from "./sends.js";
+import { boundSend, boundTarget, resolveSend, resultHas, storedEffect } from "./sends.js";
+import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
+import { loadTurn } from "./turn.js";
+
+// recruiting_scheduling: the executor's case (applyToolNow) and its booking card (the
+// `schedulingSelection` steps), moved. Reading and preparing a plan are internal; booking and
+// confirming are outside sends on one card each (P17), stored under the calendar or mail tool
+// the plan names, with the plan's approval evidence in the card's effect.
+
+const INSTANTLY_MCP_ENDPOINT = "https://mcp.instantly.ai/mcp";
+
+type Operation = "book" | "confirm";
+
+/** A scheduling failure, as the executor returned it: facts and the plan's state. */
+function unavailable(error: unknown, code: string): Error {
+  return new Error(`${sanitizeConnectorError(error)} (${code}; nothing was sent)`);
+}
+
+export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): SendToolDefinition {
+  const name = "recruiting_scheduling";
+
+  /** Whether a calendar exists is a fact the agent needs before anything else. */
+  const requireCalendar = async (turn: RecruitingTurn) => {
+    const calendar = await deps.prisma.mcpServer.findFirst({
+      where: {
+        spaceId: turn.run.spaceId,
+        userId: turn.run.userId,
+        enabled: true,
+        endpoint: GOOGLE_CALENDAR_ENDPOINT,
+        OR: [{ secretId: { not: null } }, { transport: "stdio" }],
+      },
+      select: { id: true, revision: true },
+    });
+    if (!calendar)
+      throw new Error(
+        "No calendar is connected to this account, so no free times can be read and nothing can be booked.",
+      );
+    return calendar;
+  };
+
+  const planOf = (turn: RecruitingTurn, planId: string) =>
+    loadVerifiedRecruitingSchedulingPlan(deps.prisma, turn.actor, {
+      threadId: turn.thread.id,
+      planId,
+    });
+
+  return {
+    name,
+    ...recruitingToolText(name),
+    family: "recruiting",
+    effect: "send",
+    confirms: (args) => args.operation === "book" || args.operation === "confirm",
+    async run(args, call) {
+      const turn = await loadTurn(deps, call);
+      const calendar = await requireCalendar(turn);
+      try {
+        const input = RecruitingSchedulingToolInputSchema.parse(args);
+        if (input.operation === "prepare") {
+          const { operation: _operation, ...prepare } = input;
+          return await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
+            ...prepare,
+            threadId: turn.thread.id,
+            runId: turn.run.id,
+            calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
+          });
+        }
+        if (input.operation === "read" && input.planId) return await planOf(turn, input.planId);
+        // Bounded: the full plans and reads are many kilobytes each; read one by planId.
+        const listed = await listRecruitingSchedulingPlans(deps.prisma, turn.actor, {
+          threadId: turn.thread.id,
+        });
+        return {
+          plans: listed.plans.map((plan) => ({
+            planId: plan.id,
+            candidate: plan.candidate.name,
+            interviewer: plan.interviewer.name,
+            start: plan.calendar.start,
+            lengthInMinutes: plan.calendar.lengthInMinutes,
+            bookingStatus: plan.bookingStatus,
+            confirmationStatus: plan.confirmationStatus,
+          })),
+          freeTimes: listed.slots.map(({ start, lengthInMinutes }) => ({ start, lengthInMinutes })),
+          partial: listed.partial,
+        };
+      } catch (error) {
+        throw unavailable(error, "SCHEDULING_PLAN_UNAVAILABLE");
+      }
+    },
+    async prepareSend(args, call) {
+      const turn = await loadTurn(deps, call);
+      await requireCalendar(turn);
+      try {
+        const input = RecruitingSchedulingToolInputSchema.parse(args);
+        if (input.operation !== "book" && input.operation !== "confirm")
+          throw new Error(`Operation ${input.operation} is not a booking.`);
+        const operation: Operation = input.operation;
+        const plan = await planOf(turn, input.planId!);
+        // A booking or confirmation this plan already has is its outcome; it is never sent twice.
+        const linkedId = operation === "book" ? plan.bookingEffectId : plan.confirmationEffectId;
+        if (linkedId) {
+          const linked = await deps.prisma.externalEffect.findFirst({
+            where: {
+              id: linkedId,
+              spaceId: turn.run.spaceId,
+              run: { threadId: turn.thread.id, userId: turn.run.userId },
+            },
+          });
+          if (!linked) throw new IsolationError();
+          if (
+            linked.runId !== call.operationId ||
+            ["completed", "uncertain", "executing", "denied"].includes(linked.status)
+          )
+            return {
+              settled: {
+                plan,
+                operation,
+                status: linked.status,
+                effectId: linked.id,
+                automaticRetry: false,
+              } as unknown as JsonValue,
+            };
+        }
+        const original = plan.originalEmail;
+        if (
+          operation === "confirm" &&
+          (!original || !plan.mailSourceId || !plan.mailSourceRevision)
+        )
+          throw new IsolationError(
+            "This candidate never wrote, so there is no email to confirm in: the calendar's invitation already told them.",
+          );
+        const route =
+          operation === "book"
+            ? {
+                connectorId: "mcp",
+                resourceId: plan.calendar.sourceId,
+                resourceRevision: plan.calendar.sourceRevision,
+                toolName: "create_event",
+              }
+            : {
+                connectorId: "mcp",
+                resourceId: plan.mailSourceId!,
+                resourceRevision: plan.mailSourceRevision!,
+                toolName: "native_instantly_reply_to_email",
+              };
+        const providerArgs =
+          input.operation === "book"
+            ? (input.arguments ?? schedulingBookingArguments(plan))
+            : {
+                eaccount: original!.eaccount,
+                reply_to_uuid: original!.providerMessageId,
+                subject: input.subject,
+                body: input.body,
+              };
+        assertSchedulingCall(plan, operation, route, providerArgs);
+        const assigned = await requireMcpToolAssignment(
+          deps.prisma,
+          turn.context,
+          route,
+          route.toolName,
+        );
+        const url = assigned.server.endpoint ? URL.parse(assigned.server.endpoint) : null;
+        const expected = operation === "book" ? GOOGLE_CALENDAR_ENDPOINT : INSTANTLY_MCP_ENDPOINT;
+        if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
+          throw new IsolationError();
+        const resolved = await resolveSend(deps, turn.context, route, providerArgs, {
+          exactArgs: true,
+        });
+        return boundSend(
+          resolved,
+          {
+            title: operation === "book" ? "Interview" : "Interview confirmation",
+            recipients: [plan.candidate.email].filter((email): email is string => Boolean(email)),
+            content: schedulingPlanReview(plan, operation),
+            sendAt: plan.calendar.start,
+          },
+          (request) =>
+            ({
+              schedulingApprovalEvidence: SchedulingApprovalEvidenceSchema.parse({
+                kind: "recruiting_scheduling",
+                version: 1,
+                planId: plan.id,
+                operation,
+                requestHash: calendarEvidenceHash(request),
+                planHash: schedulingPlanHash(plan),
+                bookingEffectId: operation === "confirm" ? plan.bookingEffectId : null,
+              }),
+            }) as unknown as JsonValue,
+        );
+      } catch (error) {
+        throw unavailable(error, "SCHEDULING_PLAN_UNAVAILABLE");
+      }
+    },
+    dispatches: (effect) => resultHas(effect.result, "schedulingApprovalEvidence"),
+    async dispatch(request, call: ToolCall, effectId) {
+      if (!send) throw new Error("Native scheduling sends are unavailable");
+      const turn = await loadTurn(deps, call);
+      const effect = await storedEffect(deps, call, effectId);
+      let operation: Operation;
+      let target: ReturnType<typeof boundTarget>;
+      try {
+        // The time booked is the time on the card: the plan, its hash and this request are the
+        // ones the card showed, or nothing is sent (R4 E20).
+        const evidence = SchedulingApprovalEvidenceSchema.parse(
+          (effect.result as { schedulingApprovalEvidence?: unknown } | null)
+            ?.schedulingApprovalEvidence,
+        );
+        const plan = await planOf(turn, evidence.planId);
+        if (
+          evidence.requestHash !== calendarEvidenceHash(request) ||
+          evidence.planHash !== schedulingPlanHash(plan) ||
+          (evidence.operation === "confirm" && evidence.bookingEffectId !== plan.bookingEffectId)
+        )
+          throw new IsolationError();
+        operation = evidence.operation;
+        target = boundTarget(request, effect.kind);
+        assertSchedulingCall(plan, operation, target.route, target.args);
+        await bindRecruitingSchedulingOperation(deps.prisma, turn.actor, {
+          threadId: turn.thread.id,
+          planId: plan.id,
+          operation,
+          effectId,
+        });
+      } catch (error) {
+        throw unavailable(error, "SCHEDULING_PLAN_CHANGED");
+      }
+      return send(
+        call,
+        { tool: target.tool, args: target.args },
+        effectId,
+        operation === "confirm" ? { schedulingConfirmationEffectId: effectId } : {},
+      );
+    },
+  };
+}

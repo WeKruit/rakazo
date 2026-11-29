@@ -483,4 +483,32 @@ describePostgres("run projection (PostgreSQL)", () => {
     ]);
     await t.harness.close(C);
   });
+
+  it("records the cost Pi's ledger gave the call, the number the spend limits read", async () => {
+    const t = await setup([fauxAssistantMessage("Done.")]);
+    const answers: string[] = [];
+    t.on.push((event) => {
+      if (event.type === "message_end" && event.message.role === "assistant" && event.entryId)
+        answers.push(event.entryId);
+    });
+    await (await t.run("op-cost-1", "hello")).driven;
+    await t.settle();
+    const usage = {
+      input: 1000,
+      output: 200,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 1200,
+      cost: { input: 0.03, output: 0.012, cacheRead: 0, cacheWrite: 0, total: 0.042 },
+    };
+    await t.projection.onEvent({
+      type: "usage",
+      lane: "main",
+      row: { id: "cost-usage-1", seq: 998, usage, entryId: answers[0]!, adjustment: false },
+      totals: usage,
+    });
+    const [row] = await prisma.usageRecord.findMany({ where: { callId: "cost-usage-1" } });
+    expect(row?.costUsd).toBe(0.042);
+    await t.harness.close(C);
+  });
 });

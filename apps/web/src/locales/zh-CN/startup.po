@@ -241,10 +241,6 @@ msgstr "{name} 已完成"
 msgid "{name} stopped"
 msgstr "{name} 已停止"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "{peopleAdded, plural, one {# person added} other {# people added}}"
-msgstr "{peopleAdded, plural, other {已新增 # 人}}"
-
 #. placeholder {0}: waiting.length
 #: src/pages/shell/KruitDock.tsx
 msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
@@ -606,15 +602,6 @@ msgstr "询问撰写助手"
 msgid "Ask the assistant to draft this sequence or rewrite the email you have open."
 msgstr "请助手起草此邮件序列，或改写当前打开的邮件。"
 
-#. placeholder {0}: workspace.role.title
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr "请按「{0}」最新的要求重新核对全部 {count} 位入围候选人，保存结果；不要发送外联，也不要改动审批。"
-
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr "请按这个岗位最新的要求只重新核对这 {count} 位选中的候选人，保存结果；不要发送外联，也不要改动审批。"
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Ask the server owner to configure this provider."
 msgstr "请联系服务器管理员配置这项服务。"
@@ -830,10 +817,6 @@ msgstr ""
 msgid "Calendar days"
 msgstr "自然日"
 
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Calibration round"
-msgstr "校准轮次"
-
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -844,6 +827,7 @@ msgstr "无法连接服务器。"
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/NotesTab.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Cancel"
@@ -1564,6 +1548,10 @@ msgstr "无法保存提醒。"
 msgid "Could not send"
 msgstr "发送失败"
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not send now. Try again."
+msgstr "没能立即发送，请再试一次。"
+
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
 msgstr "无法发送重置邮件"
@@ -1801,10 +1789,6 @@ msgstr "发送时段和时区适用于整个邮件序列。"
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "送达尚未确认。请先查看对话，再决定是否重试。"
-
-#: src/components/MailReplyAskContent.tsx
-msgid "The candidate asked what you haven't told me. Answer it in the reply:"
-msgstr "候选人问了你还没告诉我的事，请在回复里答上："
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -2167,6 +2151,10 @@ msgid "Fast"
 msgstr "快速"
 
 #: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback on these people:"
+msgstr "对这批人的反馈："
+
+#: src/pages/recruiting/CalibrationRound.tsx
 msgid "Feedback sent"
 msgstr "反馈已发送"
 
@@ -2491,10 +2479,6 @@ msgstr "感兴趣比例"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Interested"
 msgstr "感兴趣"
-
-#: src/pages/WorkMetricsSettingsPanel.tsx
-msgid "Interjection picked up p50 · p95"
-msgstr "插话响应 p50 · p95"
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Interrupted, resuming…"
@@ -2974,6 +2958,7 @@ msgstr "需要回答"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs approval"
 msgstr "需要确认"
 
@@ -2999,6 +2984,7 @@ msgid "Needs your attention"
 msgstr "需要你处理"
 
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs your response"
 msgstr "需要你回复"
 
@@ -3630,6 +3616,10 @@ msgstr "已暂停"
 msgid "People"
 msgstr "人员"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "People to review"
+msgstr "待看的人"
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "People, deduplicated by saved identity."
 msgstr "按已保存身份去重后的人数。"
@@ -3755,6 +3745,15 @@ msgstr "引用"
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Rank"
 msgstr "排名"
+
+#. placeholder {0}: workspace.role.title
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr "请按「{0}」最新的要求重新核对全部 {count} 位入围候选人，保存结果；不要发送外联，也不要改动审批。"
+
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr "请按这个岗位最新的要求只重新核对这 {count} 位选中的候选人，保存结果；不要发送外联，也不要改动审批。"
 
 #: src/pages/ShellMessage.tsx
 msgid "React"
@@ -4225,6 +4224,11 @@ msgstr "请检查提供方设置并重新测试。"
 msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr "审核此岗位已保存的邮件序列“{0}”，并根据确切的已保存邮件和收件人准备发送确认。如果无法唯一确定此序列，请让我选择，不要替换为其他序列。"
 
+#. placeholder {0}: round.candidates.length
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Review these {0} people first"
+msgstr "先看这 {0} 人"
+
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
 msgstr "此草稿编辑器不支持修改富文本格式、回复线程、签名、附件、摘要、退订设置及按工作日计算的延迟。"
@@ -4278,22 +4282,6 @@ msgstr "岗位：{0}"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Roles"
 msgstr "岗位"
-
-#. placeholder {0}: round.round
-#. placeholder {1}: round.candidates.length
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} · Review these {1} first"
-msgstr "第 {0} 轮 · 先看这 {1} 人"
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} feedback:"
-msgstr "第 {0} 轮反馈："
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} looks good. Start finding more people."
-msgstr "第 {0} 轮这批人可以，开始扩大搜索。"
 
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Routine"
@@ -4652,8 +4640,8 @@ msgid "Send reset link"
 msgstr "发送重置链接"
 
 #: src/pages/recruiting/SendQueue.tsx
-msgid "Send the queued emails now."
-msgstr "现在就把排队中的邮件发出去。"
+msgid "Send these emails now?"
+msgstr "现在就发这些邮件吗？"
 
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Send times are not available yet."
@@ -5134,6 +5122,10 @@ msgstr "主题"
 msgid "Subject unavailable."
 msgstr "暂无主题。"
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Subject:"
+msgstr "主题："
+
 #. placeholder {0}: draft.email.subject
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Subject: {0}"
@@ -5243,6 +5235,10 @@ msgstr "正在测试…"
 msgid "The API did not come back. Refresh this page."
 msgstr "API 未恢复。请刷新此页面。"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "The candidate asked what you haven't told me. Answer it in the reply:"
+msgstr "候选人问了你还没告诉我的事，请在回复里答上："
+
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
 msgid "The computer could not start. Reset it to continue."
@@ -5281,9 +5277,17 @@ msgstr "发件地址已变更。请重新准备回复供确认。"
 msgid "The workspace changed. Open the role again."
 msgstr "工作区已变更，请重新打开岗位。"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "These people look good. Find more."
+msgstr "这批人可以，再找更多。"
+
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "These totals cover all time."
 msgstr "这些是全部时间的总数。"
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "They go out now instead of at the scheduled time."
+msgstr "邮件现在就发出，不再等预定时间。"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Thinking"
@@ -5396,6 +5400,7 @@ msgstr "收件人"
 msgid "To do"
 msgstr "待办"
 
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
 msgstr "至:"

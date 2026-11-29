@@ -64,6 +64,7 @@ function fixture() {
   };
   const tx = {
     $queryRaw: vi.fn(async () => [{ id: "thread" }]),
+    $executeRaw: vi.fn(async () => 1),
     run: {
       findFirst: vi.fn(async (_query: unknown) => ({
         ...actor,

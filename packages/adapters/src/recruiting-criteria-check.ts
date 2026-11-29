@@ -1,9 +1,10 @@
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { CriterionQuestion, CriterionVerdict, LanguageSignal, TextJudge } from "./judge.js";
 import type { PageReader } from "./keyless-http-web.js";
 import type { RoundCriterion } from "./recruiting-round-check.js";
-import { roundCriteria } from "./recruiting-round-check.js";
+import { NOT_CHECKED, roundCriteria } from "./recruiting-round-check.js";
 
 /**
  * Each person a search returned is checked against every requirement the role has saved: one
@@ -14,9 +15,18 @@ import { roundCriteria } from "./recruiting-round-check.js";
 
 /** A Worker keeps six outgoing requests open at once, so six people are judged together. */
 const TOGETHER = 6;
-const PROFILE_CHARS = 6_000;
-/** A search that returns more people than this is left without verdicts. */
-const MOST_PEOPLE = 120;
+/**
+ * The page reader needs a size; this is above any profile's length, so the judge reads the whole
+ * profile (P3: never a snippet or a cut profile).
+ */
+const WHOLE_PROFILE_CHARS = 200_000;
+
+type NotChecked = "profile not read" | "check did not answer" | "no check available";
+/**
+ * A person the check could not judge carries this in place of an assessment, with why, so they
+ * read as not checked rather than as checked with nothing found (P11).
+ */
+const notChecked = (why: NotChecked) => `${NOT_CHECKED} - ${why}`;
 
 export type CriteriaCheck = {
   /** The role revision whose requirements judged this person. */
@@ -36,6 +46,8 @@ export type CriteriaCheck = {
 
 const ASSESSED = {
   strong: "Met",
+  partial: "Partial",
+  // The names judgements saved before the four levels carry; they stay as they were judged (P2).
   medium: "Partial",
   weak: "Partial",
   silent: "Unknown",
@@ -81,8 +93,8 @@ type PersonRequirement = CriterionQuestion & { language?: boolean };
  */
 const SPOKEN_LEVEL: Record<LanguageSignal, CriterionVerdict["level"]> = {
   confirmed: "strong",
-  strong: "medium",
-  possible: "weak",
+  strong: "partial",
+  possible: "partial",
   unknown: "silent",
   "no sign": "silent",
 };
@@ -127,7 +139,7 @@ export async function personRequirements(
 function profileState(row: Record<string, unknown>): Record<string, unknown> | undefined {
   const full = row._profile_text;
   return typeof full === "string" && full
-    ? { name: row.name, location: row.location, profile: full.slice(0, PROFILE_CHARS) }
+    ? { name: row.name, location: row.location, profile: full }
     : undefined;
 }
 
@@ -147,7 +159,7 @@ async function readMissingProfiles(
   await Promise.all(
     entries.map(async ({ row }) => {
       if (row._profile_text || typeof row.linkedin_url !== "string" || !row.linkedin_url) return;
-      const page = await read(row.linkedin_url, PROFILE_CHARS, signal).catch((error) => {
+      const page = await read(row.linkedin_url, WHOLE_PROFILE_CHARS, signal).catch((error) => {
         getLogger().warn("recruiting.criteria.profile not read", { error: String(error) });
         return undefined;
       });
@@ -158,8 +170,9 @@ async function readMissingProfiles(
 
 /**
  * Judges the entries' people on the role's saved requirements and writes each one's verdicts
- * beside their row. Any failure, a role with no saved requirements yet, or a deployment without a
- * judge leaves the entries as they were.
+ * beside their row. A role with no saved requirements yet leaves the entries as they were; once
+ * it has some, everyone the check could not judge (no judge, an unread profile, a failure or the
+ * time running out) is marked not checked, with why.
  */
 export async function checkPeopleCriteria(
   judgeSettings: { resolve(): Promise<TextJudge | undefined> } | undefined,
@@ -168,20 +181,27 @@ export async function checkPeopleCriteria(
   entries: Array<{ row: Record<string, unknown>; check?: CriteriaCheck }>,
   readProfile?: PageReader,
 ): Promise<void> {
+  if (!entries.length) return;
+  // Set once the role has requirements on the person: from then on nobody is left unmarked.
+  let why: NotChecked | undefined;
   try {
-    const judge = await judgeSettings?.resolve();
-    if (!judge?.criteria || !entries.length || entries.length > MOST_PEOPLE) {
-      getLogger().info("recruiting.criteria.check skipped", {
-        judge: !!judge?.criteria,
-        people: entries.length,
-      });
+    const criteria = await roundCriteria(prisma, role);
+    if (!criteria.length) {
+      getLogger().info("recruiting.criteria.check skipped", { requirements: 0 });
       return;
     }
-    const requirements = await personRequirements(judge, await roundCriteria(prisma, role));
+    const judge = await judgeSettings?.resolve();
+    if (!judge?.criteria) {
+      why = "no check available";
+      getLogger().info("recruiting.criteria.check skipped", { judge: false });
+      return;
+    }
+    const requirements = await personRequirements(judge, criteria);
     if (!requirements.length) {
       getLogger().info("recruiting.criteria.check skipped", { requirements: 0 });
       return;
     }
+    why = "check did not answer";
     // The recruiter's choice (11-25, again 11-26): a language goes to the deployment's own
     // language check, a second request per person, when the deployment has one.
     const spoken = judge.language ? requirements.filter((requirement) => requirement.language) : [];
@@ -196,7 +216,7 @@ export async function checkPeopleCriteria(
             {
               id: String(index),
               ...(typeof row.name === "string" ? { name: row.name } : {}),
-              profile: row._profile_text.slice(0, PROFILE_CHARS),
+              profile: row._profile_text,
             },
           ]
         : [],
@@ -213,7 +233,10 @@ export async function checkPeopleCriteria(
       await Promise.all(
         entries.slice(at, at + TOGETHER).map(async (entry) => {
           const profile = profileState(entry.row);
-          if (!profile) return;
+          if (!profile) {
+            entry.row.requirements_assessment = notChecked("profile not read");
+            return;
+          }
           const verdicts =
             (questions.length ? await judge.criteria?.(profile, questions, deadline) : undefined) ??
             new Map<string, CriterionVerdict>();
@@ -256,11 +279,109 @@ export async function checkPeopleCriteria(
       people: entries.length,
       checked: entries.filter((entry) => entry.check).length,
       withoutFullProfile: entries.filter((entry) => !entry.row._profile_text).length,
+      timedOut: deadline.aborted,
     });
   } catch (error) {
     getLogger().warn("recruiting.criteria.check failed", { error: String(error) });
+  } finally {
+    if (why)
+      for (const entry of entries)
+        if (!entry.check && typeof entry.row.requirements_assessment !== "string")
+          entry.row.requirements_assessment = notChecked(why);
   }
 }
+
+type SavedRow = {
+  pageId: string;
+  rowIndex: number;
+  candidateKey: string;
+  name: string | null;
+  location: string | null;
+  linkedinUrl: string | null;
+  matchFields: Prisma.JsonValue;
+  report: Prisma.JsonValue;
+};
+
+/** The role's revision and each person's newest saved row, optionally only the people named. */
+async function newestRows(prisma: PrismaClient, roleId: string, candidateKeys?: string[]) {
+  const [saved, occurrences] = await Promise.all([
+    prisma.recruitingRole.findUnique({ where: { id: roleId }, select: { revision: true } }),
+    prisma.recruitingCandidateOccurrence.findMany({
+      where: { roleId, ...(candidateKeys ? { candidateKey: { in: candidateKeys } } : {}) },
+      orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
+      select: {
+        pageId: true,
+        rowIndex: true,
+        candidateKey: true,
+        name: true,
+        location: true,
+        linkedinUrl: true,
+        matchFields: true,
+        report: true,
+      },
+    }),
+  ]);
+  const newest = new Map<string, SavedRow>();
+  for (const row of occurrences as SavedRow[])
+    if (!newest.has(row.candidateKey)) newest.set(row.candidateKey, row);
+  return { revision: saved?.revision, newest, occurrences: occurrences as SavedRow[] };
+}
+
+/**
+ * Writes a judgement on the person's saved row, only over the row as it was read: a save that
+ * changed it meanwhile (another pass's judgement, the search's own cells) is kept, and this write
+ * is dropped. Returns whether it was written.
+ */
+async function writeJudgement(
+  prisma: PrismaClient,
+  saved: SavedRow,
+  { row, check }: { row: Record<string, unknown>; check?: CriteriaCheck },
+): Promise<boolean> {
+  const { pageId, rowIndex, matchFields, report } = saved;
+  const fields = (report as { fields?: Array<{ label?: unknown }> } | null)?.fields;
+  const added = [
+    ["Requirements assessment", row.requirements_assessment],
+    ["Location tag", row.location_tag],
+  ].flatMap(([label, value]) =>
+    typeof value === "string" ? [{ label, value, sourceUrls: [] }] : [],
+  );
+  if (!check && !(Array.isArray(fields) && added.length)) return false;
+  // A line this pass writes replaces the one an earlier pass wrote ("Not checked").
+  const replaced = new Set(added.map((field) => field.label));
+  const written = await prisma.recruitingCandidateOccurrence.updateMany({
+    where: {
+      pageId,
+      rowIndex,
+      matchFields:
+        matchFields === null
+          ? { equals: Prisma.DbNull }
+          : { equals: matchFields as Prisma.InputJsonValue },
+    },
+    data: {
+      ...(check
+        ? {
+            matchFields: {
+              ...(matchFields as object | null),
+              ...check,
+            } as Prisma.InputJsonObject,
+          }
+        : {}),
+      ...(Array.isArray(fields)
+        ? {
+            report: {
+              ...(report as object),
+              fields: [...fields.filter((field) => !replaced.has(field.label as string)), ...added],
+            } as Prisma.InputJsonObject,
+          }
+        : {}),
+    },
+  });
+  return written.count > 0;
+}
+
+const entryOf = (row: SavedRow): { row: Record<string, unknown>; check?: CriteriaCheck } => ({
+  row: { name: row.name, location: row.location, linkedin_url: row.linkedinUrl },
+});
 
 /**
  * People saved before the role had requirements were never judged: the first quick searches run
@@ -279,27 +400,8 @@ export async function checkUnjudgedPeople(
   if (judgingRoles.has(role.roleId)) return;
   judgingRoles.add(role.roleId);
   try {
-    const [saved, occurrences] = await Promise.all([
-      prisma.recruitingRole.findUnique({ where: { id: role.roleId }, select: { revision: true } }),
-      prisma.recruitingCandidateOccurrence.findMany({
-        where: { roleId: role.roleId },
-        orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
-        select: {
-          pageId: true,
-          rowIndex: true,
-          candidateKey: true,
-          name: true,
-          location: true,
-          linkedinUrl: true,
-          matchFields: true,
-          report: true,
-        },
-      }),
-    ]);
-    if (!saved) return;
-    const newest = new Map<string, (typeof occurrences)[number]>();
-    for (const row of occurrences)
-      if (!newest.has(row.candidateKey)) newest.set(row.candidateKey, row);
+    const { revision, newest, occurrences } = await newestRows(prisma, role.roleId);
+    if (revision === undefined) return;
     const judged = new Set(
       occurrences
         .filter((row) =>
@@ -308,48 +410,63 @@ export async function checkUnjudgedPeople(
         .map((row) => row.candidateKey),
     );
     const unjudged = [...newest.values()].filter((row) => !judged.has(row.candidateKey));
-    const entries = unjudged.map(
-      (row): { row: Record<string, unknown>; check?: CriteriaCheck } => ({
-        row: { name: row.name, location: row.location, linkedin_url: row.linkedinUrl },
-      }),
-    );
-    await checkPeopleCriteria(
-      judgeSettings,
-      prisma,
-      { ...role, revision: saved.revision },
-      entries,
-      readProfile,
-    );
-    await Promise.all(
-      entries.map(async ({ row, check }, at) => {
-        if (!check) return;
-        const { pageId, rowIndex, matchFields, report } = unjudged[at]!;
-        const fields = (report as { fields?: unknown[] } | null)?.fields;
-        const added = [
-          ["Requirements assessment", row.requirements_assessment],
-          ["Location tag", row.location_tag],
-        ].flatMap(([label, value]) =>
-          typeof value === "string" ? [{ label, value, sourceUrls: [] }] : [],
-        );
-        await prisma.recruitingCandidateOccurrence.update({
-          where: { pageId_rowIndex: { pageId, rowIndex } },
-          data: {
-            matchFields: { ...(matchFields as object | null), ...check } as Prisma.InputJsonObject,
-            ...(Array.isArray(fields)
-              ? {
-                  report: {
-                    ...(report as object),
-                    fields: [...fields, ...added],
-                  } as Prisma.InputJsonObject,
-                }
-              : {}),
-          },
-        });
-      }),
-    );
+    const entries = unjudged.map(entryOf);
+    await checkPeopleCriteria(judgeSettings, prisma, { ...role, revision }, entries, readProfile);
+    await Promise.all(entries.map((entry, at) => writeJudgement(prisma, unjudged[at]!, entry)));
   } catch (error) {
     getLogger().warn("recruiting.criteria.unjudged failed", { error: String(error) });
   } finally {
     judgingRoles.delete(role.roleId);
   }
+}
+
+export type RecheckResult = {
+  /** The role revision whose requirements the people were checked against. */
+  requirementsRevision: number;
+  checked: Array<{ candidateKey: string; name: string | null }>;
+  /** People who keep the judgement they had, with why this check did not replace it. */
+  notChecked: Array<{ candidateKey: string; name: string | null; why: string }>;
+};
+
+/**
+ * The recruiter's re-check (P3): the named people's full profiles are read again and judged on
+ * the role's latest requirements, one judge request per person, and the new verdicts replace the
+ * old on their newest saved row. A person the check could not judge keeps the judgement they had.
+ */
+export async function recheckPeople(
+  judgeSettings: { resolve(): Promise<TextJudge | undefined> } | undefined,
+  prisma: PrismaClient,
+  role: { roleId: string; spaceId: string },
+  candidateKeys: string[],
+  readProfile?: PageReader,
+): Promise<RecheckResult> {
+  const keys = [...new Set(candidateKeys)];
+  const { revision, newest } = await newestRows(prisma, role.roleId, keys);
+  if (revision === undefined) throw new Error("The role was not found.");
+  const result: RecheckResult = { requirementsRevision: revision, checked: [], notChecked: [] };
+  const found = keys.flatMap((key) => {
+    const saved = newest.get(key);
+    if (!saved)
+      result.notChecked.push({ candidateKey: key, name: null, why: "not in this role's results" });
+    return saved ? [saved] : [];
+  });
+  const entries = found.map(entryOf);
+  await checkPeopleCriteria(judgeSettings, prisma, { ...role, revision }, entries, readProfile);
+  await Promise.all(
+    entries.map(async (entry, at) => {
+      const saved = found[at]!;
+      const person = { candidateKey: saved.candidateKey, name: saved.name };
+      if (!entry.check) {
+        const why = entry.row.requirements_assessment;
+        result.notChecked.push({
+          ...person,
+          why: typeof why === "string" ? why : "the role has no saved requirements",
+        });
+        return;
+      }
+      if (await writeJudgement(prisma, saved, entry)) result.checked.push(person);
+      else result.notChecked.push({ ...person, why: "their row changed while being checked" });
+    }),
+  );
+  return result;
 }

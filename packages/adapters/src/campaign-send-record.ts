@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { CAMPAIGN_SEND_RECEIPT_ID_SQL } from "@rakazo/db";
+import { CAMPAIGN_SEND_RECEIPT_ID_SQL, campaignSendReceipt } from "@rakazo/db";
 
 /** What a campaign has sent and who confirmed it, from the provider's records and our cards. */
 
@@ -33,6 +33,31 @@ export async function confirmedSends(
     : {};
 }
 
+/**
+ * Everyone this user confirmed a send of this campaign to, on its one-time card: the recipients of
+ * each completed activate_campaign receipt, lowercased.
+ */
+export async function confirmedRecipients(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: { spaceId: string; userId: string },
+  campaignId: string,
+): Promise<Set<string>> {
+  const rows = await prisma.$queryRaw<{ result: unknown }[]>`
+    SELECT result FROM external_effects
+    WHERE "spaceId" = ${actor.spaceId} AND status = 'completed'
+      AND kind LIKE '%activate_campaign'
+      AND "runId" IN (SELECT id FROM runs WHERE "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId})
+      AND ${CAMPAIGN_SEND_RECEIPT_ID_SQL} = ${campaignId}`;
+  return new Set(
+    rows.flatMap((row) => {
+      const receipt = campaignSendReceipt(row.result);
+      return receipt?.campaignId === campaignId
+        ? receipt.recipients.map((email) => email.trim().toLowerCase())
+        : [];
+    }),
+  );
+}
+
 /** What the agent is told instead of a card when people were already emailed elsewhere. */
 export function repeatedSendRefusal(repeats: Map<string, string>): string {
   const who = [...repeats].map(
@@ -44,7 +69,8 @@ export function repeatedSendRefusal(repeats: Map<string, string>): string {
 /**
  * People of a send whom another of this account's role campaigns already holds while it is
  * sending or has sent, so they are or were emailed from it; keyed by email, valued by its name.
- * Read from the provider at send time, so two cards confirmed side by side cannot both send.
+ * Read from the provider at send time, so two cards confirmed side by side cannot both send; a
+ * campaign that cannot be read throws, so the send stops instead of skipping the check.
  */
 export async function sendingElsewhere(
   prisma: Pick<PrismaClient, "externalEffect">,
@@ -76,7 +102,12 @@ export async function sendingElsewhere(
         : [],
     );
     if (!held.length) continue;
-    const campaign = await readCampaign(binding.campaignId).catch(() => undefined);
+    // Unread is not "not sending": a send that cannot rule out a second first email stops.
+    const campaign = await readCampaign(binding.campaignId).catch(() => {
+      throw new Error(
+        `Nothing was sent: whether ${held.join(", ")} already ${held.length === 1 ? "gets" : "get"} a first email from another of this account's campaigns could not be read.`,
+      );
+    });
     // Active (1) or completed (3): its people are being or have been emailed.
     if (campaign?.status !== 1 && campaign?.status !== 3) continue;
     const name = typeof campaign.name === "string" ? campaign.name : "another campaign";
