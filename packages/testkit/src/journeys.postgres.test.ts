@@ -19,8 +19,8 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
-import type { BotIntroHarness } from "./discard-bot-intro.js";
-import { discardBotIntroFromCreate } from "./discard-bot-intro.js";
+import type { BotIntroHarness } from "./bot-intro.js";
+import { waitForBotIntroFromCreate } from "./bot-intro.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
@@ -2996,7 +2996,7 @@ async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}
   if (res.status >= 400 || parsed.error) {
     throw new Error(`${proc} ${res.status}: ${parsed.error?.message ?? text}`);
   }
-  return discardBotIntroFromCreate(botIntroHarness, cookie, proc, parsed.json as T);
+  return waitForBotIntroFromCreate(botIntroHarness, proc, parsed.json as T);
 }
 
 async function answerPendingApproval(

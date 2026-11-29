@@ -18,8 +18,8 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
-import type { BotIntroHarness } from "./discard-bot-intro.js";
-import { discardBotIntroFromCreate } from "./discard-bot-intro.js";
+import type { BotIntroHarness } from "./bot-intro.js";
+import { waitForBotIntroFromCreate } from "./bot-intro.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -2148,7 +2148,7 @@ async function rpc<T>(
   if (response.status >= 400 || payload.error) {
     throw new Error(`${procedure} ${response.status}: ${payload.error?.message ?? text}`);
   }
-  return discardBotIntroFromCreate(botIntroHarness, cookie, procedure, payload.json as T);
+  return waitForBotIntroFromCreate(botIntroHarness, procedure, payload.json as T);
 }
 
 async function expectDenied(

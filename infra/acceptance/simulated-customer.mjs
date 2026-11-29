@@ -10,7 +10,7 @@
 // Usage (the deployment owner's sign-in creates the throwaway accounts):
 //   RAKAZO_URL=<direct backend> RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
 //     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" | --calibrate <gold dir>] [--paid] [--samples 1]
-//       [--concurrency 6] [--out <dir>] [--bench <dir>] [--model sonnet] [--judge-model sonnet]
+//       [--concurrency 6] [--out <dir>] [--bench <dir>] [--history <dir>] [--model sonnet] [--judge-model sonnet]
 // Without --journeys it plays every journey that needs no paid search (with --paid, all of them),
 // side by side, each on its own brand-new account, and writes one scoreboard, <out>/summary.md,
 // with a report per journey beside it. Run it before saying a change to Kruit is done. --gate plays
@@ -23,7 +23,8 @@
 // The two models are called through RAKAZO_SIM_MODEL_COMMAND, a command that reads a prompt on
 // stdin and prints the reply; by default the Claude Code CLI (`claude -p`).
 // Exit code 0 when every journey passes, 1 when the product failed one, 2 when only the
-// environment did.
+// environment did. With --gate, 1 only when a journey that passed in two earlier runs (--history,
+// journey-gate.mjs) failed; the others report without blocking.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -65,8 +66,7 @@ import {
   requestCompletion,
 } from "./request-completion.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
-
-const BLOCKS = new Set(WRITTEN.filter((journey) => journey.blocks).map((journey) => journey.name));
+import { graduated, playNotRun, readHistory } from "./journey-gate.mjs";
 
 import { closeBrowser, openUi, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
@@ -1295,7 +1295,7 @@ async function judge(journey, result, requests = []) {
   const readings = (
     await Promise.all([0, 1, 2].map(() => askJson(JUDGE_RULES, prompt, JUDGE).catch(() => null)))
   ).filter(Boolean);
-  if (!readings.length) throw new Error("the judge gave no reading");
+  if (!readings.length) throw new InfraError("the judge gave no reading");
   return majority(readings);
 }
 /** One verdict from several readings of a play: the median reading, with each finding by vote. */
@@ -1371,7 +1371,7 @@ function latencyLine(turns) {
 
 /** Plays one journey, has it judged, and writes its report; returns its scoreboard row. */
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
-function strictBar(journey, verdict, result) {
+function strictBar(journey, verdict, result, error) {
   // The rule checks in real-user-checks.mjs apply to every play.
   const recruiter = (result?.chats ?? []).flatMap(({ messages }) =>
     messages.filter((m) => m.role === "user"),
@@ -1397,8 +1397,9 @@ function strictBar(journey, verdict, result) {
       ...(turn.answered === false && move?.action === "say" ? ["not answered"] : []),
     ].map((issue) => `step ${turn.turn}: ${issue} — ${turn.note ?? ""}`);
   });
-  // A play the harness or the environment broke has no verdict: it is "not run", never a score.
-  const notRun = !verdict;
+  // A play the environment broke has no verdict: it is "not run", never a score. Any other error
+  // (the product answering 500, a request it refused) fails the play.
+  const notRun = playNotRun(verdict, error, (caught) => caught instanceof InfraError);
   const pass =
     !notRun &&
     verdict.score >= PASS_SCORE &&
@@ -1435,6 +1436,7 @@ async function runOne(journey, sample, owner, mailbox) {
     journey,
     verdict,
     result,
+    error,
   );
   // Each request for people, with whether its people came (request-completion.mjs).
   for (const request of requests)
@@ -1475,7 +1477,7 @@ async function runOne(journey, sample, owner, mailbox) {
     JSON.stringify({ journey: journey.name, result, verdict, checks }, null, 1),
   );
   const report = [
-    `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : "NOT RUN (harness or environment)"}`,
+    `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN (environment)" : "FAIL (product error)"}`,
     "",
     ...(result?.variation ? [`客户这次：${result.variation}`, ""] : []),
     ...(blocking.length ? ["## 一票否决", ...blocking.map((b) => `- ${b}`), ""] : []),
@@ -1525,7 +1527,7 @@ async function runOne(journey, sample, owner, mailbox) {
     latencyLine(result?.turns ?? []),
   ].join("\n");
   fs.writeFileSync(path.join(out, "report.md"), `${report}\n`);
-  log(`${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : "NOT RUN"}`);
+  log(`${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN" : "FAIL"}`);
   return row;
 }
 
@@ -1692,6 +1694,9 @@ if (CALIBRATE) {
 }
 
 const GATE = args.includes("--gate");
+// Earlier runs' results (--history <dir>): a journey that passed in two of them is in the regression
+// set and its failure blocks a release; the others are capability journeys and only report.
+const BLOCKS = graduated(readHistory(option("--history")));
 const selected = JOURNEYS.filter(
   (journey) =>
     (named ? named.includes(journey.name) : GATE ? journey.gate : !journey.paid || PAID) &&
@@ -1867,5 +1872,6 @@ log(
 await closeBrowser();
 if (args.includes("--learn")) await learn(rows);
 compareBaseline(rows);
-const productFailed = rows.some((row) => !row.pass && !row.infra);
+// The gate fails on a regression journey only; outside the gate any failed play fails the run.
+const productFailed = GATE ? blocking.length > 0 : rows.some((row) => !row.pass && !row.infra);
 process.exit(productFailed ? 1 : rows.some((row) => row.infra) ? 2 : 0);
