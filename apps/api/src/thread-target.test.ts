@@ -1623,7 +1623,9 @@ describe("stopThreadRuns", () => {
             : [],
       ),
     },
-    externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    externalEffect: {
+      updateManyAndReturn: vi.fn(async (): Promise<Array<{ idempotencyKey: string | null }>> => []),
+    },
     cloudAgent: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -2205,15 +2207,29 @@ describe("stopThreadRuns", () => {
     await stopThreadRuns(deps, actor, target);
     expect(tables.routine.updateMany).not.toHaveBeenCalled();
 
+    // The conversation's search still running at the provider is cancelled there after commit.
+    transaction.externalEffect.updateManyAndReturn.mockResolvedValueOnce([
+      { idempotencyKey: "work_estimate:agent_run_left" },
+    ]);
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("EXA_API_KEY", "key");
     await stopThreadRuns(deps, actor, target, undefined, "all");
-    expect(transaction.externalEffect.updateMany).toHaveBeenCalledWith({
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://api.exa.ai/agent/runs/agent_run_left/cancel",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(transaction.externalEffect.updateManyAndReturn).toHaveBeenCalledWith({
       where: {
         kind: "work_estimate",
         status: "running",
         spaceId: "space-1",
-        run: { threadId: "thread-1", userId: "user-1" },
+        run: { is: { threadId: "thread-1", userId: "user-1" } },
       },
       data: { status: "cancelled" },
+      select: { idempotencyKey: true },
     });
     // Pending one-shot wakes in this conversation are disarmed; repeating routines are kept.
     expect(tables.routine.updateMany).toHaveBeenCalledExactlyOnceWith({
