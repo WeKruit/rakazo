@@ -641,8 +641,8 @@ if (paid.length && !args.includes("--paid"))
 
 // These touch shared state (the account's Kruit memory, a fixture chat's card, the server itself),
 // so they run only on the test environment, whose data the next sync replaces.
-const STAGING_ONLY = ["memory", "approval", "resume", "ui", "simulated"].filter(
-  (name) => wanted.has(name),
+const STAGING_ONLY = ["memory", "approval", "resume", "ui", "simulated"].filter((name) =>
+  wanted.has(name),
 );
 if (STAGING_ONLY.length && !args.includes("--staging"))
   throw new Error(`${STAGING_ONLY.join(", ")} run only on the test environment; pass --staging`);

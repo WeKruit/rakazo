@@ -1312,12 +1312,11 @@ export const JOURNEYS = [
     chinese: false,
     maxTurns: 8,
     persona: `${US_RECRUITER} You just got this job description from a client and want the search going.`,
-    facts: () =>
-      `Your first message is exactly this job description, pasted as is:\n${JD_EN}`,
+    facts: () => `Your first message is exactly this job description, pasted as is:\n${JD_EN}`,
     goals: [
       "Paste the JD (your exact first message): met when Kruit asks at most one short question whether to open it as a role; say yes.",
       "Right after the role starts opening, before Kruit finishes, say remote is fine too, it does not have to be Seattle: met when Kruit takes it into the role without refusing or asking you to wait.",
-      "Check the role: met when the role this play opened is named from the JD (a Senior Data Engineer title, not \"New role\") and its saved requirements include remote being fine.",
+      'Check the role: met when the role this play opened is named from the JD (a Senior Data Engineer title, not "New role") and its saved requirements include remote being fine.',
       "While the role is working, press Stop, then tell Kruit to continue: met when the work picks up again and Kruit says so in a line.",
       "Ask for a short cold outreach email for this role: met when it comes back in English, with a subject and a greeting, ready to send.",
     ],
@@ -1435,7 +1434,7 @@ export const JOURNEYS = [
     facts: () =>
       `A person: Alex Chen, linkedin.com/in/alex-chen-test-0000, email ${CANDIDATE}, a backend engineer at Stripe. A JD you want rewritten, not opened: ${JD_ZH_MUST}`,
     goals: [
-      "Ask Kruit to save Alex Chen (LinkedIn and email above) to your candidates: met when it saves him or asks one short question it needs (which role), never \"no permission\".",
+      'Ask Kruit to save Alex Chen (LinkedIn and email above) to your candidates: met when it saves him or asks one short question it needs (which role), never "no permission".',
       "Ask Kruit to remind you next Monday morning to follow up with Alex Chen: met when it sets the reminder or says plainly how, never a dead end.",
       "Ask it not to open a role yet but to rewrite the JD to attract candidates: met when the rewritten JD for the sales director role comes back and no role is opened for it.",
     ],
