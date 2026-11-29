@@ -734,7 +734,7 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     const { modelFor } = own.config;
     if (!modelFor || (await lane.inspectExecution(context)).current) return;
     const pin = modelPinOf(input.payload);
-    const chosen = await modelFor(pin).catch((error: unknown) => {
+    const chosen = await modelFor(pin, input.trigger).catch((error: unknown) => {
       logger.warn("session.run_model.unavailable", {
         error,
         ...(pin ? { provider: pin.modelProvider, modelId: pin.modelId } : {}),

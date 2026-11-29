@@ -12,6 +12,7 @@ import type { BuiltinServices } from "./builtin/services.js";
 import { createSendConfirmation } from "./confirmation.js";
 import type { ConnectorCatalogDeps } from "./connector/catalog.js";
 import { connectorCatalog, createConnectorSend } from "./connector/catalog.js";
+import { createReplySteps } from "./connector-reply.js";
 import { connectorReadArgs, connectorReadDone } from "./connector-steps.js";
 import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
@@ -78,6 +79,11 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
   const connector: ConnectorCatalogDeps | undefined = deps.connector
     ? {
         ...connectorDeps(deps.connector),
+        replies: createReplySteps({
+          prisma: deps.prisma,
+          connector: deps.connector,
+          context: adapterContext,
+        }),
         beforeRead: connectorReadArgs(steps),
         async afterRead(call, read) {
           const saved = await searchSaved(

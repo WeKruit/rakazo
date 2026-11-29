@@ -5,6 +5,7 @@ import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
+import { createReplySteps } from "../connector-reply.js";
 import { connectorCatalog, connectorDefinitions, connectorToolEffect } from "./catalog.js";
 
 const tool = (toolName: string, extra: Partial<ConnectorTool> = {}): ConnectorTool => ({
@@ -169,7 +170,11 @@ describe("the names the model sees", () => {
       hideVendors: true,
     });
     expect(
-      definitions.map(({ name, exposedName, exposedGroup }) => ({ name, exposedName, exposedGroup })),
+      definitions.map(({ name, exposedName, exposedGroup }) => ({
+        name,
+        exposedName,
+        exposedGroup,
+      })),
     ).toEqual([
       {
         name: "people-search__web_search_advanced_exa",
@@ -288,5 +293,62 @@ describe("a connector read through the runner", () => {
     expect(replaced).toHaveLength(2);
     expect(replaced[1]).toEqual(replaced[0]);
     expect(world.calls()).toBe(1);
+  });
+});
+
+// A reply's card and stored request come from the reply steps (connector-reply.ts); a Gmail reply
+// keeps the sending card of send-cards.ts.
+describe("a reply's send through the runner", () => {
+  const scope = {
+    spaceId: "space",
+    userId: "user",
+    threadId: "thread",
+    botId: "bot",
+    roleId: null,
+  };
+  const call = { scope, invocationId: "inv-1" } as unknown as Parameters<
+    ReturnType<typeof createReplySteps>["prepare"]
+  >[0];
+  const steps = (reads: Array<{ tool: string; args: unknown }>, original: unknown) =>
+    createReplySteps({
+      prisma: {
+        thread: { findFirst: async () => ({ activeRecruitingRoleId: "role-1" }) },
+      } as unknown as Parameters<typeof createReplySteps>[0]["prisma"],
+      connector: {
+        async *execute(request: { tool: string; args: unknown }) {
+          reads.push({ tool: request.tool, args: request.args });
+          yield { type: "result", data: { structuredContent: { result: original } } };
+        },
+      } as unknown as ConnectorProvider,
+      context: async () => ({}) as AdapterContext,
+    });
+
+  it("refuses an Instantly reply its mailbox cannot send, before any card", async () => {
+    const reads: Array<{ tool: string; args: unknown }> = [];
+    const original = {
+      id: "0193a5f0-0000-7000-8000-000000000001",
+      subject: "Staff engineer",
+      from_address_email: "candidate@example.test",
+      replySenderCheck: { ready: false, error: "sender_unavailable" },
+    };
+    await expect(
+      steps(reads, original).prepare(call, tool("native_instantly_reply_to_email"), {
+        reply_to_uuid: "0193a5f0-0000-7000-8000-000000000001",
+        eaccount: "recruiter@example.test",
+        subject: "Re: Staff engineer",
+        body: { text: "Thanks" },
+        open_questions: ["What is the salary?"],
+      }),
+    ).rejects.toThrow("Nothing was sent.");
+    expect(reads).toEqual([
+      { tool: "native_instantly_get_email", args: { id: "0193a5f0-0000-7000-8000-000000000001", check_sender: true } },
+    ]);
+  });
+
+  it("leaves a Gmail reply and any other send to the sending cards", async () => {
+    const reads: Array<{ tool: string; args: unknown }> = [];
+    for (const args of [{ to: "a@example.test" }, { to: "a@example.test", replyThreadId: "t-1" }])
+      expect(await steps(reads, {}).prepare(call, tool("send_message"), args)).toBeUndefined();
+    expect(reads).toEqual([]);
   });
 });
