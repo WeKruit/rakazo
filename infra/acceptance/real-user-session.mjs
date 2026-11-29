@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serverFailure } from "./journey-gate.mjs";
 import { AGENT_BRIEF, botText } from "./real-user-checks.mjs";
 
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
@@ -104,7 +105,8 @@ export function client() {
     try {
       body = JSON.parse(text);
     } catch {}
-    if (INFRA.includes(response.status))
+    // The app answering with a server error is the product failing; only the edge's is the environment.
+    if (serverFailure(response.status, response.headers.get("content-type")) === "environment")
       throw new InfraError(`${route} ${response.status} ${edgeDetail(response.headers, text, attempts, startedAt)}`);
     if (!response.ok) {
       const detail =
