@@ -159,6 +159,8 @@ function prismaWith(bot: {
   return {
     bot: { findFirst: vi.fn(async () => bot) },
     thread: { findFirst: vi.fn(async () => ({ groupId: null })) },
+    // An owner's own bot: every recruiting tool is offered.
+    deploymentSettings: { findUnique: vi.fn(async () => ({ ownerUserId: "user" })) },
   } as unknown as PrismaClient;
 }
 
@@ -213,6 +215,7 @@ describe("recruitingCatalog", () => {
 
 function turnPrisma() {
   return {
+    deploymentSettings: { findUnique: vi.fn(async () => ({ ownerUserId: "user" })) },
     bot: {
       findFirst: vi.fn(async () => ({
         name: "Helper",
