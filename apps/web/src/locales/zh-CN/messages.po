@@ -3867,6 +3867,7 @@ msgid "Name this routine"
 msgstr "给这个例行任务命名"
 
 #: src/components/AskCard.tsx
+msgctxt "opens a new role"
 msgid "Open role"
 msgstr "开岗位"
 

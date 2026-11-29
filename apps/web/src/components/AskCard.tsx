@@ -67,7 +67,7 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Create address") return t`Create address`;
   if (id === "allow" && fallback === "Use this address") return t`Use this address`;
   if (id === "deny" && fallback === "Change the address") return t`Change the address`;
-  if (id === "allow" && fallback === "Open role") return t`Open role`;
+  if (id === "allow" && fallback === "Open role") return t({ message: "Open role", context: "opens a new role" });
   if (id === "deny" && fallback === "Not now") return t`Not now`;
   if (outcome === "created") return t`Create space`;
   if (outcome === "cancelled") return t`Cancel`;

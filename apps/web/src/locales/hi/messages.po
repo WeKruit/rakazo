@@ -3866,6 +3866,7 @@ msgid "Name this routine"
 msgstr ""
 
 #: src/components/AskCard.tsx
+msgctxt "opens a new role"
 msgid "Open role"
 msgstr "भूमिका खोलें"
 
