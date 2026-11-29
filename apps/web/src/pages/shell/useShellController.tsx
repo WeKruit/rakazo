@@ -1074,7 +1074,6 @@ export function useShellController() {
     cancelFocusPrompt,
     clearReply,
     bootstrapMe,
-    showToolActivity,
     terminalRunReceipts,
     refreshBots,
   });

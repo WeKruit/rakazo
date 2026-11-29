@@ -284,7 +284,6 @@ const threadSendInput = threadTarget
     /** The sender's interface language, so replies can name controls as the screen shows them. */
     uiLocale: UiLocaleTag.optional(),
     artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
-    addressing: z.enum(["coordinator", "mentions"]).optional(),
     /** Steer the current reply, or wait until it has finished speaking. */
     queueMode: z.enum(["steer", "follow_up"]).optional(),
     /** Bare bot ids (legacy) or typed mention chips from the composer. */
@@ -297,24 +296,8 @@ const threadSendInput = threadTarget
     replyToMessageId: Id.optional(),
     replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
     clientNonce: z.string().min(1).max(200).optional(),
-    /** Interject: interrupt the bot's live reply with this message instead of waiting for it. */
-    interrupt: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
-    if (input.queueMode === "follow_up" && input.interrupt) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A follow-up cannot interrupt the current reply",
-        path: ["interrupt"],
-      });
-    }
-    if (input.addressing && !input.groupId) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Addressing mode requires a group",
-        path: ["addressing"],
-      });
-    }
     const text = input.text?.trim() ?? "";
     const artifactIds = input.artifactIds ?? [];
     if (!text && artifactIds.length === 0) {

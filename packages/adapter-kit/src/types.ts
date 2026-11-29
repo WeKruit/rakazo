@@ -456,8 +456,6 @@ export interface AgentSteeringMessage {
   /** Persisted history text before attachment paths are appended. */
   historyText?: string;
   images?: AgentInputImage[];
-  /** Interject: abort the live model stream and inject now instead of at the next turn boundary. */
-  interrupt?: true;
 }
 
 /** Adapter-supplied cache policy metadata; absent fields mean unknown. */
