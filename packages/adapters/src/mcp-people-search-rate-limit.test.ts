@@ -374,19 +374,30 @@ describe("people search rate limits", () => {
 });
 
 describe("people search agent runs", () => {
-  it("offers the agent run only with a key and sends it a new people request", async () => {
+  it("offers the agent run only with a key and starts it over REST, answering at once", async () => {
+    const created: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      created.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+      return Response.json({ id: "agent_run_1", status: "queued" });
+    });
     const f = fixture([], { toolName: "agent_run" });
     const reading = f.read();
     await vi.advanceTimersByTimeAsync(1_000);
     const events = await reading;
-    expect(events.at(-1)?.type).toBe("result");
+    vi.unstubAllGlobals();
+    expect(events.at(-1)).toMatchObject({ type: "result" });
+    expect(JSON.stringify(events.at(-1))).toContain("agent_run_1");
     expect(new URL(f.urls[0]!).searchParams.get("tools")).toBe(
       "web_search_exa,web_search_advanced_exa,agent_run",
     );
-    expect(f.calls[0]).toMatchObject({
-      name: "agent_run",
-      args: { query: "test role", outputSchema: { required: ["people"] } },
-    });
+    // Nothing waits in the MCP call: the run is created at the provider and followed in the job.
+    expect(f.calls).toEqual([]);
+    expect(created).toMatchObject([
+      {
+        url: "https://api.exa.ai/agent/runs",
+        body: { query: "test role", outputSchema: { required: ["people"] } },
+      },
+    ]);
     vi.stubEnv("EXA_API_KEY", "");
     const keyless = fixture([]);
     await keyless.read();

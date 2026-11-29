@@ -434,7 +434,7 @@ import {
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import { createCreditGuard, retryWhileOutOfCredits, withCreditNote } from "./provider-credits.js";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
-import { RECRUITING_AGENT_RUN_WAIT_MS, runningAgentRunId } from "./recruiting-agent-run-wait.js";
+import { RECRUITING_AGENT_RUN_POLL_MS, runningAgentRunId } from "./recruiting-agent-run-wait.js";
 import type { RecruiterListItem } from "./recruiting-candidates-tool.js";
 import {
   executeRecruitingCandidatesTool,
@@ -8717,8 +8717,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
               });
             }
             const finished = await finish(result);
-            // A people search still working when its call window closes is collected later by
-            // the same agent, even after this turn ends.
+            // A people search answers at once with its run id; the background job follows the
+            // run and tells the same agent when it ends, even after this turn ends.
             const stillRunning =
               connectorCall.route?.toolName === "agent_run"
                 ? runningAgentRunId(finished)
@@ -8732,7 +8732,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       botId: bot.id,
                       agentRunId: stillRunning,
                     },
-                    new Date(Date.now() + RECRUITING_AGENT_RUN_WAIT_MS),
+                    new Date(Date.now() + RECRUITING_AGENT_RUN_POLL_MS),
                   ),
                 )
                 .catch((error) => {
