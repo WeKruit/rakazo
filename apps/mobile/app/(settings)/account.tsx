@@ -105,7 +105,6 @@ export default function Account() {
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [archivedBots, setArchivedBots] = useState<MobileBot[]>([]);
   const [usage, setUsage] = useState<UsageCosts | null>(null);
   const { avatarStyle, updateAvatarStyle } = useAvatarStyle();
   const appearance = getCachedAppearancePreference();
@@ -156,20 +155,6 @@ export default function Account() {
           : undefined
       }
     />
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      void rpc<MobileBot[]>("bots/listArchived")
-        .then((bots) => {
-          if (active) setArchivedBots(bots);
-        })
-        .catch(() => undefined);
-      return () => {
-        active = false;
-      };
-    }, []),
   );
 
   async function selectAvatarStyle(next: AvatarStyle) {
@@ -582,18 +567,6 @@ export default function Account() {
             ) : null}
           </SettingsGroup>
         </View>
-
-        {me?.isDeploymentOwner && archivedBots.length > 0 ? (
-          <SettingsGroup>
-            <SettingsRow
-              accessibilityRole="button"
-              chevron="right"
-              onPress={() => router.push("/archived-bots")}
-              title={t("Archived bots")}
-              value={String(archivedBots.length)}
-            />
-          </SettingsGroup>
-        ) : null}
 
         <View style={styles.about}>
           <AppMark />

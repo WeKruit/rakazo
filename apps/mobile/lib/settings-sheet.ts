@@ -6,7 +6,6 @@ let closeSheet: (() => void) | null = null;
 const settingsScreens = new Set([
   "account",
   "ai-data-sharing",
-  "archived-bots",
   "change-password",
   "integration-setup",
   "integrations",
