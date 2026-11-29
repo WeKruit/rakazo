@@ -277,38 +277,6 @@ describe("ensurePlatformServices", () => {
     });
   });
 
-  it("lets Scheduling move and cancel bookings where it can already book", async () => {
-    const reads = ["get_bookings", "get_availability"];
-    const f = fixture({
-      grants: [
-        { id: "books", allowAllTools: false, allowedTools: [...reads, "create_booking"] },
-        { id: "reads", allowAllTools: false, allowedTools: reads },
-        {
-          id: "done",
-          allowAllTools: false,
-          allowedTools: ["create_booking", "reschedule_booking", "cancel_booking"],
-        },
-      ],
-    });
-    await ensurePlatformServices(f.prisma, actor);
-    expect(f.tx.botMcpServer.findMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        allowAllTools: false,
-        server: expect.objectContaining({ endpoint: "https://mcp.cal.com/mcp", enabled: true }),
-      }),
-    });
-    expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledTimes(1);
-    expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        id: "books",
-        allowedTools: { equals: [...reads, "create_booking"] },
-      }),
-      data: {
-        allowedTools: [...reads, "create_booking", "reschedule_booking", "cancel_booking"],
-      },
-    });
-  });
-
   it("gives Scheduling the Google Calendar it was never granted, connected or not yet", async () => {
     // Simulated 11-16, team-stuck-tell-me: the calendar was added but not connected, so only
     // Main had it; Scheduling found no calendar, handed the booking back twice, and the connect

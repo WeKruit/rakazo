@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { AdapterContext, ArtifactStore, MemoryCommitRequest } from "@rakazo/adapter-kit";
+import type { MemoryCommitRequest } from "@rakazo/adapter-kit";
 import type {
   Actor,
   CreateRecruitingRoleInput,
@@ -199,7 +199,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     owner: Actor,
     context: { runId: string; sourceMessageId: string | null },
     input: recruiting.RecruitingRoleMutationInput,
-    material?: recruiting.RecruitingRoleMaterialContext,
   ) {
     const run = await prisma.run.update({
       where: { id: context.runId },
@@ -227,7 +226,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         effectRequest: input,
       },
       input,
-      material,
     );
   }
 
@@ -264,18 +262,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         locator: "text",
       },
     };
-    const reader = {
-      artifacts: { get: async () => bytes } as unknown as ArtifactStore,
-      context: {
-        spaceId,
-        userId,
-        botId,
-        runId: f.run.id,
-        operationId: f.run.id,
-        traceId: f.run.id,
-        signal: new AbortController().signal,
-      },
-    };
     const input = {
       operation: "revise",
       roleId: f.role.role.id,
@@ -292,7 +278,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { kind: "recruiting_role", request: input as Prisma.InputJsonValue },
     });
     const context = { ...f.context, sourceMessageId: f.message.id, effectRequest: input };
-    return { ...f, input, context, reader };
+    return { ...f, input, context };
   }
 
   // Staging 11-10: the recruiter wrote "must speak Mandarin" while the round was still running; the
@@ -321,7 +307,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       actor,
       { ...f.context, effectRequest: input },
       input,
-      f.reader,
     );
     expect(result).toMatchObject({
       status: "saved",
@@ -571,7 +556,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         },
       } as unknown as PrismaClient;
       await expect(
-        recruiting.executeRecruitingRoleMutation(lostAck, actor, f.context, f.input, f.reader),
+        recruiting.executeRecruitingRoleMutation(lostAck, actor, f.context, f.input),
       ).rejects.toThrow("commit ACK loss");
       const effect = await prisma.externalEffect.findUniqueOrThrow({
         where: { id: f.context.effectId },
@@ -615,7 +600,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
             actor,
             f.context,
             f.input,
-            f.reader,
           ),
         ).toEqual(saved);
         expect(
@@ -649,14 +633,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
             },
           }),
         ).toBe(1);
-        await expect(
-          recruiting.executeRecruitingRoleMutation(restored.prisma, actor, f.context, f.input, {
-            ...f.reader,
-            artifacts: {
-              get: async () => Buffer.from("corrupted original bytes"),
-            } as unknown as ArtifactStore,
-          }),
-        ).rejects.toThrow(IsolationError);
         expect(
           (
             await restored.prisma.externalEffect.findUniqueOrThrow({
@@ -688,13 +664,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         where: { id: context.effectId },
         data: { request: input as Prisma.InputJsonValue },
       });
-      const saved = await recruiting.executeRecruitingRoleMutation(
-        prisma,
-        actor,
-        context,
-        input,
-        f.reader,
-      );
+      const saved = await recruiting.executeRecruitingRoleMutation(prisma, actor, context, input);
       expect(saved).toMatchObject(
         kind === "inferred"
           ? { status: "needs_clarification", changed: false }
@@ -709,9 +679,9 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         where: { id: f.run.id },
         data: { status: "completed" },
       });
-      expect(
-        await recruiting.executeRecruitingRoleMutation(prisma, actor, context, input, f.reader),
-      ).toEqual(saved);
+      expect(await recruiting.executeRecruitingRoleMutation(prisma, actor, context, input)).toEqual(
+        saved,
+      );
       expect(
         (await recruiting.getRecruitingWorkspace(prisma, actor, { threadId: f.thread.id }))?.role
           .id,
@@ -758,7 +728,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           ),
       } as unknown as PrismaClient;
       await expect(
-        recruiting.executeRecruitingRoleMutation(failing, actor, f.context, f.input, f.reader),
+        recruiting.executeRecruitingRoleMutation(failing, actor, f.context, f.input),
       ).rejects.toThrow();
       expect(await prisma.recruitingRole.count()).toBe(before);
       expect(
@@ -786,7 +756,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           actor,
           { ...f.context, ...change },
           f.input,
-          f.reader,
         ),
       ).rejects.toThrow(IsolationError);
     await expect(
@@ -795,24 +764,17 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         { ...actor, userId: otherUserId },
         f.context,
         f.input,
-        f.reader,
       ),
     ).rejects.toThrow(IsolationError);
     await prisma.run.update({ where: { id: f.run.id }, data: { status: "cancelled" } });
     await expect(
-      recruiting.executeRecruitingRoleMutation(prisma, actor, f.context, f.input, f.reader),
+      recruiting.executeRecruitingRoleMutation(prisma, actor, f.context, f.input),
     ).rejects.toThrow(IsolationError);
     await prisma.run.update({
       where: { id: f.run.id },
       data: { status: "running" },
     });
-    const saved = await recruiting.executeRecruitingRoleMutation(
-      prisma,
-      actor,
-      f.context,
-      f.input,
-      f.reader,
-    );
+    const saved = await recruiting.executeRecruitingRoleMutation(prisma, actor, f.context, f.input);
     expect(
       (await prisma.externalEffect.findUniqueOrThrow({ where: { id: f.context.effectId } })).result,
     ).toEqual(saved);
@@ -1485,7 +1447,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         actor,
         { ...f.context, effectRequest: input },
         input as recruiting.RecruitingRoleMutationInput,
-        f.reader,
       ),
     ).rejects.toThrow("Known brief facts require a value.");
     expect(
@@ -1518,7 +1479,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         actor,
         { ...f.context, effectRequest: stale },
         stale,
-        f.reader,
       ),
     ).rejects.toThrow(/sha256 is not this file's fingerprint/);
     const foreign = await recruiting.fillRecruitingRoleArgs(
@@ -1549,7 +1509,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       actor,
       { ...f.context, effectRequest: foreign },
       foreign as recruiting.RecruitingRoleMutationInput,
-      f.reader,
     );
     await expect(refused).rejects.toThrow(IsolationError);
     await expect(refused).rejects.not.toBeInstanceOf(recruiting.RecruitingSourceCheckError);
@@ -1585,13 +1544,11 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(created.revision.sourceRefs[0]?.anchor.kind).toBe("artifact");
     await recruiting.bindRecruitingRole(prisma, actor, { threadId, roleId: firstRoleId });
   });
-  it("authenticates role quotes against native web material on both create and revise", async () => {
-    const f = await roleRunFixture();
-    const text =
-      "Build geometry systems 👩🏽‍💻. Keep existing sensor tooling. Require seven years of experience.";
-    const bytes = Buffer.from(
-      JSON.stringify({ text, title: "Role", url: "https://example.test/jd" }),
-    );
+  // A citation records where a fact came from; the session holds every read, so a save does not
+  // prove the quote against the file, its read receipt or its message block.
+  it("saves role citations of the person's own page and message as written, on create and revise", async () => {
+    const f = await roleRunFixture("At least seven years");
+    const bytes = Buffer.from(JSON.stringify({ text: "Build geometry systems 👩🏽‍💻." }));
     const hash = createHash("sha256").update(bytes).digest("hex");
     const readAt = "2026-10-16T00:00:00.000Z";
     const material = await recruiting.recordRecruitingWebMaterial(prisma, actor, f.context, {
@@ -1607,120 +1564,46 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       url: "https://example.test/jd",
       readAt,
     });
-    const ref: RecruitingSourceRef = {
+    const page: RecruitingSourceRef = {
       id: "jd",
-      kind: "original_material",
+      kind: "provider_report",
       anchor: {
         kind: "artifact",
         artifact: { artifactId: material.artifact.id, sha256: hash },
         locator: "text",
       },
       readState: "read",
-      readAt,
-      url: "https://example.test/jd",
-      quote: "geometry systems 👩🏽‍💻",
+      readAt: "2026-10-17T00:00:00.000Z",
+      url: "https://example.test/other",
+      quote: "words the page does not hold",
     };
-    const get = vi.fn(async () => bytes);
-    const reader = {
-      artifacts: { get } as unknown as ArtifactStore,
-      context: {
-        spaceId,
-        userId,
-        botId,
-        runId: f.run.id,
-        operationId: "role-source-check",
-        traceId: "role-source-check",
-        signal: new AbortController().signal,
-      } satisfies AdapterContext,
+    const said: RecruitingSourceRef = {
+      ...source(f.message.id),
+      id: "said",
+      anchor: { kind: "message", messageId: f.message.id, locator: "blocks[9].text" },
+      quote: "At least seven years",
     };
-    for (const operation of ["create", "revise"] as const) {
-      const { sourceThreadId: _, ...definition } = roleInput(ref);
-      const write = (sourceRef: RecruitingSourceRef, trusted = reader) => {
-        const input = {
-          ...definition,
-          sourceRefs: [sourceRef],
-          criteria: [{ ...definition.criteria[0]!, sourceRefs: [sourceRef] }],
-        };
-        return operation === "create"
-          ? recruiting.createRecruitingRole(
-              prisma,
-              actor,
-              { ...input, sourceThreadId: f.thread.id },
-              trusted,
-            )
-          : recruiting.reviseRecruitingRole(
-              prisma,
-              actor,
-              {
-                ...input,
-                roleId: f.role.role.id,
-                expectedRevision: 1,
-              },
-              trusted,
-            );
-      };
-      const count = await prisma.recruitingRoleRevision.count();
-      await expect(write({ ...ref, readAt: "2026-10-17T00:00:00.000Z" })).rejects.toThrow(
-        IsolationError,
-      );
-      expect(await prisma.recruitingRoleRevision.count()).toBe(count);
-      await expect(
-        write(ref, {
-          ...reader,
-          artifacts: { get: async () => Buffer.from("wrong bytes") } as unknown as ArtifactStore,
-        }),
-      ).rejects.toThrow(IsolationError);
-      const saved = await write(ref);
-      expect(saved.revision.sourceRefs).toEqual([ref]);
-      expect(saved.revision.criteria[0]?.sourceRefs).toEqual([ref]);
-    }
-    await expect(recruiting.createRecruitingRole(prisma, actor, roleInput(ref))).rejects.toThrow(
-      IsolationError,
-    );
-    const { sourceThreadId: _, expectedRevision: _revision, ...definition } = roleInput(ref);
-    // The conversation's own role, as the agent saves it.
-    const current = (await recruiting.getRecruitingWorkspace(prisma, actor, {
-      threadId: f.thread.id,
-    }))!;
-    const nativeInput = {
+    const { sourceThreadId: _, ...definition } = roleInput(page);
+    const input = {
       ...definition,
-      operation: "revise" as const,
-      roleId: current.role.id,
-      expectedRevision: current.role.revision,
-      intent: {
-        basis: "direct" as const,
-        quote: "Candidate personally implemented geometry transforms",
-      },
+      sourceRefs: [page, said],
+      criteria: [{ ...definition.criteria[0]!, sourceRefs: [said] }],
     };
-    const nativeContext = { runId: f.run.id, sourceMessageId: f.message.id };
-    const native = await mutateRole(prisma, actor, nativeContext, nativeInput, reader);
-    expect(native.status).toBe("saved");
-    expect(native.workspace?.revision.sourceRefs).toEqual(expect.arrayContaining([ref]));
-    // Role-level and criterion references share the same exact Artifact read.
-    expect(get).toHaveBeenCalledTimes(5);
-    const count = await prisma.recruitingRoleRevision.count();
-    try {
-      await expect(
-        recruiting.createRecruitingRole(prisma, actor, roleInput(ref), {
-          ...reader,
-          artifacts: {
-            get: async () => {
-              await prisma.artifact.update({
-                where: { id: material.artifact.id },
-                data: { hash: "b".repeat(64) },
-              });
-              return bytes;
-            },
-          } as unknown as ArtifactStore,
-        }),
-      ).rejects.toThrow(IsolationError);
-      expect(await prisma.recruitingRoleRevision.count()).toBe(count);
-    } finally {
-      await prisma.artifact.update({ where: { id: material.artifact.id }, data: { hash } });
-    }
+    const created = await recruiting.createRecruitingRole(prisma, actor, {
+      ...input,
+      sourceThreadId: f.thread.id,
+    });
+    expect(created.revision.sourceRefs).toEqual([page, said]);
+    const revised = await recruiting.reviseRecruitingRole(prisma, actor, {
+      ...input,
+      roleId: created.role.id,
+      expectedRevision: 1,
+    });
+    expect(revised.revision.sourceRefs).toEqual([page, said]);
+    expect(revised.revision.criteria[0]?.sourceRefs).toEqual([said]);
   });
   it.each(["foreign", "hash", "bucket"])(
-    "rejects unauthorized role material before loading bytes: %s",
+    "rejects unauthorized role material: %s",
     async (boundary) => {
       const ref: RecruitingSourceRef = {
         ...source(),
@@ -1739,228 +1622,11 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           locator: "text",
         },
       };
-      const get = vi.fn(async () => Buffer.from("At least seven years"));
-      await expect(
-        recruiting.createRecruitingRole(prisma, actor, roleInput(ref), {
-          artifacts: { get } as unknown as ArtifactStore,
-          context: {
-            spaceId,
-            userId,
-            operationId: "role-source-check",
-            traceId: "role-source-check",
-            signal: new AbortController().signal,
-          },
-        }),
-      ).rejects.toThrow(IsolationError);
-      expect(get).not.toHaveBeenCalled();
+      await expect(recruiting.createRecruitingRole(prisma, actor, roleInput(ref))).rejects.toThrow(
+        IsolationError,
+      );
     },
   );
-  it.each(["artifact", "message"])(
-    "reads one native %s once for distinct source excerpts in a mutation",
-    async (kind) => {
-      const f = await roleRunFixture();
-      const excerpts = Array.from(
-        { length: 8 },
-        (_, index) =>
-          `Requirement ${index + 1}: implement and maintain reliable data processing systems with clear ownership.`,
-      );
-      await prisma.message.update({
-        where: { id: f.message.id },
-        data: {
-          blocks: [
-            { kind: "text", text: "Candidate personally implemented geometry transforms" },
-            ...excerpts.map((text) => ({ kind: "text", text })),
-          ],
-        },
-      });
-      const bytes = Buffer.from(
-        JSON.stringify({ text: excerpts.join("\n"), title: "Synthetic role" }),
-      );
-      const sha256 = createHash("sha256").update(bytes).digest("hex");
-      const readAt = "2026-10-16T00:00:00.000Z";
-      const material = await recruiting.recordRecruitingWebMaterial(prisma, actor, f.context, {
-        artifact: {
-          name: "distinct-excerpts.json",
-          mimeType: "application/json",
-          size: bytes.length,
-          hash: sha256,
-          storageKey: `distinct-excerpts-${f.run.id}`,
-          clientNonce: `distinct-excerpts-${f.run.id}`,
-        },
-        reader: "web_fetch",
-        url: "https://example.test/role",
-        readAt,
-      });
-      const reader = {
-        artifacts: { get: async () => bytes } as unknown as ArtifactStore,
-        context: {
-          spaceId,
-          userId,
-          botId,
-          runId: f.run.id,
-          operationId: f.run.id,
-          traceId: f.run.id,
-          signal: new AbortController().signal,
-        },
-      };
-      const ref = (index: number): RecruitingSourceRef => ({
-        id: "jd",
-        kind: "original_material",
-        readState: "read",
-        readAt,
-        url: "https://example.test/role",
-        quote: excerpts[index],
-        anchor:
-          kind === "artifact"
-            ? {
-                kind: "artifact",
-                artifact: { artifactId: material.artifact.id, sha256 },
-                locator: "text",
-              }
-            : { kind: "message", messageId: f.message.id, locator: `blocks[${index + 1}].text` },
-      });
-      // Each save below is the role's next revision.
-      let revision = 1;
-      const input = (distinct: boolean) => ({
-        operation: "revise" as const,
-        roleId: f.role.role.id,
-        expectedRevision: revision,
-        title: "Synthetic role",
-        sourceRefs: [ref(0)],
-        criteria: Array.from({ length: 7 }, (_, index) => ({
-          id: `criterion-${index}`,
-          priority: "hard" as const,
-          expression: {
-            kind: "atom" as const,
-            id: `atom-${index}`,
-            statement: `Requirement ${index + 1}`,
-          },
-          sourceRefs: [ref(distinct ? index + 1 : 0)],
-          definitionQuestions: [],
-        })),
-        preferences: [],
-        definitionQuestions: [],
-        intent: {
-          basis: "direct" as const,
-          quote: "Candidate personally implemented geometry transforms",
-        },
-      });
-      const context = { runId: f.run.id, sourceMessageId: f.message.id };
-      const counts: number[] = [];
-      // The first save replaces the role's opening definition; the next two compare like with like.
-      for (const distinct of [false, false, true]) {
-        sourceQueries = [];
-        let queries: string[];
-        try {
-          const result = await mutateRole(prisma, actor, context, input(distinct), reader);
-          expect(result.status).toBe("saved");
-          revision += 1;
-          queries = sourceQueries;
-        } finally {
-          sourceQueries = undefined;
-        }
-        counts.push(queries.length);
-        expect(
-          queries.filter(
-            (sql) =>
-              sql.includes(`"${kind === "artifact" ? "artifacts" : "messages"}"`) &&
-              sql.includes("FOR SHARE"),
-          ),
-        ).toHaveLength(1);
-        if (kind === "artifact")
-          expect(
-            queries.filter((sql) => sql.includes('FROM "public"."recruiting_research_actions"')),
-          ).toHaveLength(1);
-      }
-      expect(counts[2]).toBe(counts[1]);
-      for (const state of ["unread", "unavailable", "read-noquote"] as const) {
-        const { quote: _quote, ...reference } = ref(0);
-        const mixed = {
-          ...input(true),
-          sourceRefs: [
-            {
-              ...reference,
-              readState: state === "read-noquote" ? ("read" as const) : state,
-              readAt: state === "unread" ? null : readAt,
-            },
-          ],
-        };
-        const result = await mutateRole(prisma, actor, context, mixed, reader);
-        revision += 1;
-        expect(result.workspace?.revision.sourceRefs[0]).toEqual(mixed.sourceRefs[0]);
-        expect(result.workspace?.revision.sourceRefs[0]?.quote).toBeUndefined();
-      }
-      const request = input(true);
-      const revisions = await prisma.recruitingRoleRevision.count();
-      const selected = (await prisma.thread.findUniqueOrThrow({ where: { id: f.thread.id } }))
-        .activeRecruitingRoleId;
-      const boundaries =
-        kind === "artifact"
-          ? (["readAt", "url", "hash", "kind"] as const)
-          : (["kind", "locator"] as const);
-      for (const boundary of boundaries) {
-        let later = ref(7);
-        if (boundary === "readAt") later = { ...later, readAt: "2026-10-17T00:00:00.000Z" };
-        if (boundary === "url") later = { ...later, url: "https://example.test/other" };
-        if (boundary === "hash")
-          later = {
-            ...later,
-            anchor: {
-              kind: "artifact",
-              artifact: { artifactId: material.artifact.id, sha256: "b".repeat(64) },
-              locator: "text",
-            },
-          };
-        if (boundary === "kind")
-          later = {
-            ...later,
-            kind: kind === "artifact" ? "candidate_statement" : "provider_report",
-          };
-        if (boundary === "locator")
-          later = {
-            ...later,
-            anchor: { ...later.anchor, locator: "blocks[99].text" },
-          };
-        const invalid = {
-          ...request,
-          criteria: request.criteria.map((criterion, index) =>
-            index === 6 ? { ...criterion, sourceRefs: [later] } : criterion,
-          ),
-        };
-        await expect(mutateRole(prisma, actor, context, invalid, reader)).rejects.toThrow(
-          IsolationError,
-        );
-        expect(await prisma.recruitingRoleRevision.count()).toBe(revisions);
-        expect(
-          (await prisma.thread.findUniqueOrThrow({ where: { id: f.thread.id } }))
-            .activeRecruitingRoleId,
-        ).toBe(selected);
-      }
-    },
-  );
-  it("checks a role message source names a text block of that message", async () => {
-    const f = await roleRunFixture("At least seven years");
-    const ref: RecruitingSourceRef = {
-      ...source(f.message.id),
-      anchor: { kind: "message", messageId: f.message.id, locator: "blocks[0].text" },
-      quote: "At least seven years",
-    };
-    const input = (sourceRef: RecruitingSourceRef) => ({
-      ...roleInput(sourceRef),
-      sourceThreadId: f.thread.id,
-    });
-    const count = await prisma.recruitingRoleRevision.count();
-    await expect(
-      recruiting.createRecruitingRole(
-        prisma,
-        actor,
-        input({ ...ref, anchor: { ...ref.anchor, locator: "blocks[1].text" } }),
-      ),
-    ).rejects.toThrow(IsolationError);
-    expect(await prisma.recruitingRoleRevision.count()).toBe(count);
-    const saved = await recruiting.createRecruitingRole(prisma, actor, input(ref));
-    expect(saved.revision.sourceRefs[0]).toEqual(ref);
-  });
   it("does not read the card of a stopped wait as waiting", async () => {
     const f = await pauseFixture();
     await recruiting.pauseRunForInput(prisma, f.pause);
