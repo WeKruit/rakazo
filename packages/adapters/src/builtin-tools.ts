@@ -1225,7 +1225,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "delegate_work",
     description:
-      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown where the recruiter is. The turn ends with the call.",
+      "Give work to the agent that owns it, as a job: the agent receives the recruiter's newest words exactly as written and the people and round you pass; nothing else is passed. In a role's conversation (or any group), pass agent: the teammate there who does it. In your own conversation, pass agent: another of the person's agents, and the job runs in its conversation. In the account-wide conversation every request belongs to a role: pass the role's roleId (or groupId); the role's lead, Main, receives it and its team does the work, so everything the role learns stays in one place; for a new role pass new_role with its title (once the recruiter chooses to open it on the card the call shows, it opens the role's conversation with its role, copies the recruiter's message there, and shows its card); with earlier_messages the recruiter's earlier messages and the files of their latest go too. When their words name no role, there is no role to pass until they answer which one. The job's final answer comes back here once, when its conversation is idle; a card it waits on is shown where the recruiter is. The turn ends with the call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1245,13 +1245,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         new_role: {
           type: "string",
           description:
-            'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD names it, a short title from it such as "Agent Engineer (new grad)".',
-        },
-        opens_because: {
-          type: "string",
-          enum: ["recruiter_confirmed", "recruiter_asked_to_open"],
-          description:
-            "Required with new_role: the recruiter answered yes when asked whether to open a role for the JD or job link they gave (or chose a new role when asked which one), or their own words asked to open a role. Nothing else opens a role.",
+            'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD names it, a short title from it such as "Agent Engineer (new grad)". The recruiter is shown a card asking whether to open it; the role opens only when they choose to open it, and the result says whether it opened.',
         },
         earlier_messages: {
           type: "integer",

@@ -3,24 +3,6 @@ import { builtinAgentTools } from "./builtin-tools.js";
 import type { DelegateWorkContext } from "./delegate-work.js";
 import { delegateWork, delegateWorkToolFor } from "./delegate-work.js";
 
-describe("delegateWork new_role", () => {
-  // Branch play 11-28 14:43 (send-which-role): "发封邮件，聊聊机会" opened a role named 「机会洽谈」.
-  it("opens no role without what the recruiter gave to open it", async () => {
-    const ctx = {
-      groupId: "recruiting-global-1",
-      visible: (text: string) => text,
-      redact: (text: string) => text,
-    } as unknown as DelegateWorkContext;
-    await expect(delegateWork(ctx, { new_role: "机会洽谈" })).resolves.toEqual({
-      error:
-        "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
-    });
-    await expect(
-      delegateWork(ctx, { new_role: "机会洽谈", opens_because: "a guess" }),
-    ).resolves.toMatchObject({ error: expect.stringContaining("Not opened") });
-  });
-});
-
 vi.mock("./bot-messages.js", () => ({
   messageBot: vi.fn(async () => ({ ok: true, replayed: true })),
 }));
@@ -77,7 +59,7 @@ describe("delegate_work as each conversation offers it", () => {
   it("offers roles in the account-wide conversation and no agent", () => {
     const shaped = delegateWorkToolFor(tool, { accountWide: true });
     expect(keys(shaped)).not.toContain("agent");
-    expect(keys(shaped)).toEqual(expect.arrayContaining(["role_id", "new_role", "opens_because"]));
+    expect(keys(shaped)).toEqual(expect.arrayContaining(["role_id", "new_role"]));
   });
 
   it("offers only the other teammates in a role's conversation", () => {

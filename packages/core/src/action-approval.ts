@@ -232,6 +232,9 @@ export function toolRequiresExplicitApproval(
     (args?.operation === "confirm" || args?.operation === "select")
   )
     return true;
+  // Opening a role is the recruiter's decision: the card pauses the call and their tap is its result.
+  if (toolName === "delegate_work" && typeof args?.new_role === "string" && args.new_role.trim())
+    return true;
   if (
     EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName) ||
     (route?.connectorId === "mcp" && EXPLICIT_APPROVAL_MCP_OPERATIONS.has(route.toolName))
