@@ -698,14 +698,11 @@ function platformMcpCredential(server: Pick<McpServer, "secretId" | "transport" 
 /** Tools listed outside the lazy catalog even when an agent has many connected tools. */
 const directTools = new WeakSet<ConnectorTool>();
 /**
- * A calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
+ * The calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
  * resolves it): never listed to an agent, so the one booking route is the only one it sees.
  */
 const planOnlyTools = new WeakSet<ConnectorTool>();
-const PLAN_ONLY = {
-  "https://mcp.cal.com/mcp": "create_booking",
-  [GOOGLE_CALENDAR_ENDPOINT]: "create_event",
-} as Record<string, string>;
+const PLAN_ONLY = { [GOOGLE_CALENDAR_ENDPOINT]: "create_event" } as Record<string, string>;
 const endpointBase = (endpoint: string | null | undefined) => {
   const url = endpoint ? URL.parse(endpoint) : null;
   return url ? `${url.origin}${url.pathname.replace(/\/$/, "")}` : "";
@@ -741,31 +738,10 @@ const OUTREACH_CORE = [
 export const CORE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   // Kruit answers candidates and books calls from the conversation itself (a reply wake runs it,
   // not a specialist), so those tools need no catalog search and load first either. A booking is
-  // made with recruiting_scheduling on either calendar, so the calendars' own creates are not here.
-  main: [
-    ...OUTREACH_CORE,
-    "get_availability",
-    "reschedule_booking",
-    "cancel_booking",
-    "list_events",
-    "update_event",
-    "delete_event",
-    "suggest_time",
-  ],
+  // made with recruiting_scheduling, so the calendar's own create is not here.
+  main: [...OUTREACH_CORE, "list_events", "update_event", "delete_event", "suggest_time"],
   outreach: OUTREACH_CORE,
-  scheduling: [
-    "get_event_types",
-    "get_event_type",
-    "get_availability",
-    "reschedule_booking",
-    "cancel_booking",
-    "get_booking",
-    "get_bookings",
-    "suggest_time",
-    "list_events",
-    "update_event",
-    "delete_event",
-  ],
+  scheduling: ["suggest_time", "get_event", "list_events", "update_event", "delete_event"],
 };
 const coreName = (tool: ConnectorTool) =>
   (tool.route?.toolName ?? tool.name).replace(/^native_(?:instantly_)?/, "");
@@ -1948,10 +1924,7 @@ export class McpConnector implements ConnectorProvider {
         );
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
-      if (!token)
-        throw new Error(
-          `${server.name} is not connected, so nothing was sent.`,
-        );
+      if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);
       redactions.push(token);
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(

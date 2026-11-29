@@ -49,7 +49,6 @@ import {
   RecruitingCrmRoleReferenceSchema,
   RecruitingCrmUnassignedReadSchema,
   RecruitingNativeCorrespondenceSchema,
-  recruitingInterviewStatus,
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
@@ -205,8 +204,6 @@ function correspondenceProvider(
         kind: "calendar",
         tools: ["list_events", "get_event", "search_events", "suggest_time"],
       };
-    if (address === "https://mcp.cal.com/mcp")
-      return { kind: "cal", tools: ["get_bookings", "get_booking", "get_availability"] };
   } else if (address === "https://mcp.fullenrich.com/mcp") {
     return { kind: "fullenrich", tools: ["get_enrichment_results", FIND_EMAILS] };
   }
@@ -271,18 +268,6 @@ function instantlyEmailObservation(
       email.ue_type === 2 ? ("received" as const) : email.ue_type === 1 ? ("sent" as const) : null,
     observedAt: observedAt.toISOString(),
   };
-}
-
-function calAvailabilitySubject(args: Record<string, unknown>) {
-  return [
-    "eventTypeId",
-    "eventTypeSlug",
-    "username",
-    "teamSlug",
-    "organizationSlug",
-    "usernames",
-    "bookingUidToReschedule",
-  ].map((key) => args[key] ?? null);
 }
 
 async function nativeRecruitingCorrespondence(
@@ -1253,7 +1238,6 @@ export async function getRecruitingCorrespondence(
         throw new ORPCError("SERVICE_UNAVAILABLE");
       return output;
     }
-    let assertCalendarLineageCurrent: (() => Promise<void>) | undefined;
     const finish = async () => {
       timer?.mark("mailSavedReadsMs");
       const contactEmails: string[] = [];
@@ -1443,7 +1427,6 @@ export async function getRecruitingCorrespondence(
       }
       timer?.mark("mailInboxMs");
       await assertNativeCurrent?.();
-      await assertCalendarLineageCurrent?.();
       if (workspace && view === "interview") {
         const outcomes = await recruitingReplyOutcomes(
           prisma,
@@ -1578,15 +1561,7 @@ export async function getRecruitingCorrespondence(
             "list_crm_candidate_roles",
           ]
         : view === "interview"
-          ? [
-              "get_bookings",
-              "get_booking",
-              "get_availability",
-              "list_events",
-              "get_event",
-              "search_events",
-              "suggest_time",
-            ]
+          ? ["list_events", "get_event", "search_events", "suggest_time"]
           : ["get_enrichment_results", FIND_EMAILS];
     const querySources = sourceRows.filter(
       (source) =>
@@ -1750,13 +1725,11 @@ export async function getRecruitingCorrespondence(
             : query
           : source.provider?.kind === "crm"
             ? { p_org: call.args.p_org, p_candidate: call.args.p_candidate }
-            : source.provider?.kind === "cal" && call.route.toolName === "get_availability"
-              ? calAvailabilitySubject(call.args)
-              : source.provider?.kind === "gmail" && call.route.toolName !== "search_threads"
-                ? call.route.toolName === "get_message"
-                  ? { messageId: call.args.messageId }
-                  : { threadId: call.args.threadId }
-                : query,
+            : source.provider?.kind === "gmail" && call.route.toolName !== "search_threads"
+              ? call.route.toolName === "get_message"
+                ? { messageId: call.args.messageId }
+                : { threadId: call.args.threadId }
+              : query,
       ]);
       // ponytail: Inbox shows the latest campaign check, not accumulated mailbox history; native cursor coverage stays explicit.
       // A new check replaces the prior observation, including empty/error.
@@ -1780,182 +1753,6 @@ export async function getRecruitingCorrespondence(
       select: { id: true, result: true },
     });
     const byId = new Map(results.map((result) => [result.id, result.result]));
-    // A read made in this role's run can contain the whole calendar. Only an actual
-    // completed creation in this exact role establishes initial ownership. A successful
-    // reschedule receipt may then prove the provider's replacement UID, never a name/time guess.
-    const bookingProofs = new Set<string>();
-    const supersededBookings = new Set<string>();
-    if (
-      reads.some(
-        ({ provider, call }) =>
-          provider.kind === "cal" && call.route.toolName !== "get_availability",
-      )
-    ) {
-      const receipts = await prisma.externalEffect.findMany({
-        where: {
-          ...scope,
-          status: "completed",
-          run: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            threadId: target.threadId,
-            botId: { in: botIds },
-            initialRecruitingRoleRevision: { roleId: workspace.role.id },
-          },
-          OR: querySources
-            .filter((source) => source.provider?.kind === "cal")
-            .flatMap((source) =>
-              ["create_booking", "reschedule_booking"].flatMap((tool) => [
-                {
-                  AND: [
-                    { request: { path: ["2", "route", "resourceId"], equals: source.id } },
-                    { request: { path: ["2", "route", "toolName"], equals: tool } },
-                  ],
-                },
-                {
-                  AND: [
-                    { request: { path: ["3", "resourceId"], equals: source.id } },
-                    { request: { path: ["3", "toolName"], equals: tool } },
-                  ],
-                },
-              ]),
-            ),
-        },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        take: 201,
-        select: {
-          request: true,
-          result: true,
-          status: true,
-          run: {
-            select: {
-              userId: true,
-              spaceId: true,
-              threadId: true,
-              botId: true,
-              initialRecruitingRoleRevision: { select: { roleId: true } },
-            },
-          },
-        },
-      });
-      output.partial ||= receipts.length > 200;
-      const lineage: {
-        sourceId: string;
-        revision: number;
-        botId: string;
-        from: string;
-        to: string;
-      }[] = [];
-      for (const receipt of receipts.slice(0, 200)) {
-        const call = correspondenceCall(receipt.request);
-        const source = querySources.find((source) => source.id === call?.route.resourceId);
-        const result = correspondenceRecord(receipt.result);
-        const body = mcpObject(receipt.result);
-        const booking = correspondenceRecord(body?.data);
-        if (
-          receipt.status !== "completed" ||
-          receipt.run.userId !== actor.userId ||
-          receipt.run.spaceId !== actor.spaceId ||
-          receipt.run.threadId !== target.threadId ||
-          !botIds.includes(receipt.run.botId) ||
-          receipt.run.initialRecruitingRoleRevision?.roleId !== workspace.role.id ||
-          call?.route.connectorId !== "mcp" ||
-          !["create_booking", "reschedule_booking"].includes(call.route.toolName) ||
-          source?.provider?.kind !== "cal" ||
-          call.route.resourceRevision !== source.revision ||
-          result?.isError === true ||
-          result?.uncertain === true ||
-          result?.error !== undefined ||
-          body?.status !== "success" ||
-          typeof booking?.uid !== "string" ||
-          !booking.uid.trim()
-        )
-          continue;
-        const permission = source.assignments.find(
-          (assignment) => assignment.botId === receipt.run.botId,
-        );
-        if (
-          !permission ||
-          !["get_booking", "get_bookings"].some((tool) => correspondenceAllows(permission, tool))
-        )
-          continue;
-        if (call.route.toolName === "create_booking") {
-          bookingProofs.add(stableJsonValue([source.id, source.revision, booking.uid]));
-        } else if (
-          typeof call.args.bookingUid === "string" &&
-          call.args.bookingUid.trim() &&
-          booking.rescheduledFromUid === call.args.bookingUid &&
-          booking.uid !== call.args.bookingUid
-        ) {
-          lineage.push({
-            sourceId: source.id,
-            revision: source.revision,
-            botId: receipt.run.botId,
-            from: call.args.bookingUid,
-            to: booking.uid,
-          });
-        }
-      }
-      const adopted: typeof lineage = [];
-      // Receipts arrive newest-first. Resolve only chains rooted in an owned creation.
-      let remaining = lineage;
-      while (remaining.length) {
-        const deferred: typeof lineage = [];
-        let advanced = false;
-        for (const link of remaining) {
-          if (!bookingProofs.has(stableJsonValue([link.sourceId, link.revision, link.from]))) {
-            deferred.push(link);
-            continue;
-          }
-          bookingProofs.add(stableJsonValue([link.sourceId, link.revision, link.to]));
-          adopted.push(link);
-          supersededBookings.add(stableJsonValue([link.sourceId, link.revision, link.from]));
-          advanced = true;
-        }
-        if (!advanced) break;
-        remaining = deferred;
-      }
-      if (adopted.length)
-        assertCalendarLineageCurrent = async () => {
-          const currentSources = await prisma.mcpServer.findMany({
-            where: {
-              userId: actor.userId,
-              spaceId: actor.spaceId,
-              id: { in: [...new Set(adopted.map((link) => link.sourceId))] },
-            },
-            select: {
-              id: true,
-              endpoint: true,
-              enabled: true,
-              revision: true,
-              assignments: {
-                where: { userId: actor.userId, spaceId: actor.spaceId, botId: { in: botIds } },
-                select: { botId: true, allowAllTools: true, allowedTools: true },
-              },
-            },
-          });
-          for (const link of adopted) {
-            const source = currentSources.find((source) => source.id === link.sourceId);
-            const permission = source?.assignments.find(
-              (assignment) => assignment.botId === link.botId,
-            );
-            if (
-              !source?.enabled ||
-              source.revision !== link.revision ||
-              correspondenceProvider(source.endpoint, "interview")?.kind !== "cal" ||
-              !permission ||
-              !["get_booking", "get_bookings"].some((tool) =>
-                correspondenceAllows(permission, tool),
-              )
-            )
-              throw new IsolationError();
-          }
-          const current = await recruiting.getRecruitingWorkspace(prisma, actor, {
-            threadId: target.threadId,
-          });
-          if (current?.role.id !== workspace.role.id) throw new IsolationError();
-        };
-    }
     const contactKeys = new Set<string>();
     // Only check identities present in a retained provider result, 200 keys per query. Reading
     // every key in the role makes the contact view grow with the whole candidate pool.
@@ -2373,106 +2170,6 @@ export async function getRecruitingCorrespondence(
             ...new Map(contact.data.emails.map((email) => [email.address, email])).values(),
           ];
           output.contacts.push(contact.data);
-        }
-        continue;
-      }
-      if (provider.kind === "cal" && body) {
-        if (body.status !== "success") {
-          checkIssue(source.id, effect.updatedAt);
-          continue;
-        }
-        const availability = call.route.toolName === "get_availability";
-        let rows: unknown[];
-        if (availability) {
-          const days = correspondenceRecord(body.data);
-          if (!days) {
-            checkIssue(source.id, effect.updatedAt);
-            continue;
-          }
-          rows = Object.values(days).flatMap((slots) => {
-            if (Array.isArray(slots)) return slots;
-            checkIssue(source.id, effect.updatedAt);
-            return [];
-          });
-        } else {
-          rows = call.route.toolName === "get_booking" ? [body.data] : (body.data as unknown[]);
-          if (!Array.isArray(rows)) {
-            checkIssue(source.id, effect.updatedAt);
-            continue;
-          }
-          if (call.route.toolName === "get_bookings") {
-            const pagination = correspondenceRecord(body.pagination);
-            output.partial ||=
-              pagination?.hasNextPage !== false ||
-              pagination.hasPreviousPage === true ||
-              (typeof call.args.skip === "number" && call.args.skip > 0);
-          }
-        }
-        parsed = true;
-        for (const value of rows) {
-          const row = correspondenceRecord(value);
-          const start = availability && typeof value === "string" ? value : row?.start;
-          const end = row?.end ?? null;
-          if (
-            !availability &&
-            (typeof row?.uid !== "string" ||
-              !row.uid.trim() ||
-              (call.route.toolName === "get_booking" && row.uid !== call.args.bookingUid))
-          ) {
-            checkIssue(source.id, effect.updatedAt);
-            continue;
-          }
-          if (
-            !availability &&
-            !bookingProofs.has(stableJsonValue([source.id, source.revision, row!.uid]))
-          ) {
-            checkIssue(source.id, effect.updatedAt);
-            continue;
-          }
-          const id = availability
-            ? stableJsonValue([
-                source.id,
-                "slot",
-                ...calAvailabilitySubject(call.args),
-                start ?? null,
-                end,
-              ])
-            : `${source.id}:booking:${row!.uid}`;
-          const location = availability ? null : (row?.location ?? null);
-          const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
-            id,
-            kind: availability ? "availability" : "event",
-            title: availability ? null : (row?.title ?? null),
-            start,
-            end,
-            timeZone: availability ? (call.args.timeZone ?? "UTC") : null,
-            attendees: availability
-              ? []
-              : Array.isArray(row?.attendees)
-                ? row.attendees.map(
-                    (attendee) =>
-                      correspondenceRecord(attendee)?.email ?? correspondenceRecord(attendee)?.name,
-                  )
-                : [],
-            // Exact successful replacement lineage retires the old observation without claiming
-            // that the provider cancelled it. Retain it as history, never as an upcoming booking.
-            status: availability
-              ? null
-              : supersededBookings.has(stableJsonValue([source.id, source.revision, row!.uid]))
-                ? "rescheduled"
-                : recruitingInterviewStatus(row?.status),
-            location,
-            url: typeof location === "string" && /^https?:\/\//u.test(location) ? location : null,
-          });
-          if (
-            !event.success ||
-            (!availability && !event.data.end) ||
-            (event.data.end && Date.parse(event.data.end) <= Date.parse(event.data.start))
-          ) {
-            checkIssue(source.id, effect.updatedAt);
-            continue;
-          }
-          if (!events.has(id)) events.set(id, event.data);
         }
         continue;
       }
