@@ -261,7 +261,6 @@ describe("runtime context policy", () => {
       const { request, context } = fixture(0);
       const body = JSON.stringify({
         roleContext: "Current role revision 4",
-        contextArtifact: { artifactId: "context-4" },
       });
       context.messages.push(
         {
@@ -316,11 +315,9 @@ describe("runtime context policy", () => {
       };
       const older = {
         roleContext: "Superseded role revision 4. ".repeat(600),
-        contextArtifact: { artifactId: "context-4" },
       };
       const latest = {
         roleContext: "Exact current role revision 5. ".repeat(600),
-        contextArtifact: { artifactId: "context-5" },
       };
       append("older-role", olderTool, older);
       append("latest-role", latestTool, latest);

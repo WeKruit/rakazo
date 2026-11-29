@@ -2077,7 +2077,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   ? unchangedRecruitingContextText
                   : (adopted?.text ??
                     [NO_RECRUITING_ROLE_CONTEXT, memoryContext.text].filter(Boolean).join("\n\n")),
-              ...(adopted ? { contextArtifact: adopted.contextArtifact } : {}),
             },
             runSecrets,
           );
