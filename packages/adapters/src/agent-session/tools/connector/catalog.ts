@@ -44,7 +44,7 @@ export interface ConnectorCatalogDeps {
   context(
     scope: Omit<ToolScope, "roleId"> & { roleId?: string | null },
     call?: ToolCall,
-  ): AdapterContext;
+  ): Promise<AdapterContext>;
   /** Secret values never shown in a failure message. */
   secrets?: readonly string[];
   /** Records a provider log id against the run (`effect.recorded`), as the executor did. */
@@ -98,7 +98,7 @@ async function execute(
     executionId,
     ...(tool.route ? { route: tool.route } : {}),
   };
-  const context = { ...deps.context(call.scope, call), ...extra, signal: call.signal };
+  const context = { ...(await deps.context(call.scope, call)), ...extra, signal: call.signal };
   const once = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
     let result: unknown = { error: `unknown tool ${tool.name}` };
     for await (const event of deps.connector.execute(connectorCall, context)) {
@@ -328,7 +328,7 @@ export function connectorCatalog(deps: ConnectorCatalogDeps): ToolCatalog {
   return {
     family: "connector",
     async load(scope) {
-      const tools = await deps.connector.discoverTools(deps.context(scope));
+      const tools = await deps.connector.discoverTools(await deps.context(scope));
       const resourceIds = [
         ...new Set(
           tools.flatMap((tool) =>
