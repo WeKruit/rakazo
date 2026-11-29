@@ -255,6 +255,8 @@ export interface ConnectorTool {
   readOnly?: boolean;
   /** In-process routing metadata. It is never exposed to the model. */
   route?: ConnectorRoute;
+  /** Offered once found with the tool search, then called by its own name. */
+  deferred?: boolean;
 }
 
 export interface ConnectorRoute {
@@ -262,7 +264,7 @@ export interface ConnectorRoute {
   toolName: string;
   resourceId?: string;
   resourceRevision?: string | number;
-  /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
+  /** Source label the tool search groups names by. Never exposed as a model schema field. */
   catalogGroup?: string;
 }
 

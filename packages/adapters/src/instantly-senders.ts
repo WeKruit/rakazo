@@ -44,11 +44,9 @@ type Sender = {
   attached?: boolean;
   default?: boolean;
 };
-/** A call that reads this account's sending email, by tool name or catalog id. */
+/** A call that reads this account's sending email. */
 export function isSenderRead(name: string, args: Record<string, unknown>): boolean {
-  const catalog = name === "connectors_execute_tool" || name === "mcp_execute_tool";
-  const target = catalog ? String(args.id ?? "") : name;
-  return /ensure_sender$/.test(target) && toolOperation(args) === "read";
+  return /ensure_sender$/.test(name) && toolOperation(args) === "read";
 }
 
 function noSelfSetup(ownEmail: boolean) {

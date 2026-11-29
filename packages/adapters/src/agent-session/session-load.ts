@@ -1,4 +1,5 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
 import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
@@ -266,13 +267,18 @@ export async function loadSessionConfig(
   const models = createAccountModels({ ...model, tools });
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
   const toolHost = deps.toolHost(models);
+  const agentTools = toAgentTools(tools, toolHost, { perCallSignal: true });
+  const exposed = new Map(agentTools.map((tool) => [tool.label, tool.name]));
   return buildSessionConfig({
     ...models,
     hideVendors,
     beforeExecute: (operationId) => toolHost.ready(operationId),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
-    tools: toAgentTools(tools, toolHost, { perCallSignal: true }),
+    tools: agentTools,
+    deferred: tools
+      .filter((tool) => (tool as ConnectorTool).deferred === true)
+      .map((tool) => ({ ...tool, name: exposed.get(tool.name) ?? tool.name })),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
     guardrails: {
       checkTool: createToolGate({

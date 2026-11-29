@@ -27,16 +27,11 @@ import {
 } from "./connector-safety.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
 import {
-  CATALOG_EXECUTE,
-  catalogEntries,
   catalogGroupLabel,
-  DIRECT_TOOL_LIMIT,
+  deferTools,
   disambiguateInstalledToolNames,
-  executeLazyCatalogControl,
-  isLazyCatalogControlRoute,
-  lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
-  resolveCatalogCall,
+  resolveRoutedCall,
 } from "./lazy-tool-catalog.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "./remote-mcp.js";
@@ -130,18 +125,14 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.authorizedTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools("installed", "installed", "API", catalogEntries(tools));
+    return deferTools(await this.authorizedTools(context));
   }
 
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    // Wrappers have no resourceId; real tools always do.
-    if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
-    return resolveCatalogCall(call, catalogEntries(await this.authorizedTools(context)));
+    return resolveRoutedCall(call, await this.authorizedTools(context));
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
@@ -239,18 +230,6 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    if (call.route?.connectorId === "installed" && isLazyCatalogControlRoute(call.route)) {
-      try {
-        yield* executeLazyCatalogControl(
-          call,
-          catalogEntries(await this.authorizedTools(context)),
-          (resolved) => this.execute(resolved, context),
-        );
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-      }
-      return;
-    }
     const installId = call.route?.resourceId;
     if (!installId) {
       yield { type: "error", message: "Installed connector route is missing" };

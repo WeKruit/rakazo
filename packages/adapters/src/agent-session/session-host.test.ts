@@ -637,6 +637,57 @@ describe("session guardrails", () => {
     );
   });
 
+  it("a tool the search finds is offered from the next step and called by its own name", async () => {
+    const { faux, models, model } = fauxModels();
+    const offered: string[][] = [];
+    const step = (message: ReturnType<typeof fauxAssistantMessage>) => (context: TranscriptContext) => {
+      // Pi states each tool set change as a system message in place (toolsAdded/toolsRemoved).
+      const names = new Set<string>();
+      for (const message of context.messages) {
+        if (message.role !== "system") continue;
+        for (const added of message.toolsAdded ?? []) names.add(added.name);
+        for (const removed of message.toolsRemoved ?? []) names.delete(removed.name);
+      }
+      offered.push([...names].sort());
+      return message;
+    };
+    await settle(faux, [
+      step(fauxAssistantMessage(fauxToolCall("connectors_search_tools", { query: "lookup" }))),
+      step(fauxAssistantMessage(fauxToolCall("lookup_contact", {}))),
+      step(fauxAssistantMessage("found")),
+    ]);
+    const lookup = tool("lookup_contact", async () => "Ada");
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models,
+            model,
+            systemPrompt: "Test agent.",
+            tools: [lookup],
+            deferred: [
+              {
+                name: "lookup_contact",
+                description: "Look up a contact",
+                inputSchema: { type: "object" },
+                deferred: true,
+                route: { connectorId: "mcp", resourceId: "crm", toolName: "lookup_contact" },
+              },
+            ],
+          }),
+      }),
+    );
+    inputs.submit("message", "who is Ada");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(offered[0]).toEqual(["connectors_search_tools"]);
+    expect(offered[1]).toEqual(["connectors_search_tools", "lookup_contact"]);
+    expect(lookup.calls).toHaveLength(1);
+  });
+
   it("card tool terminates the run and its answer is the result of the call that asked", async () => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];

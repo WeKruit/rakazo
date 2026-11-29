@@ -81,7 +81,6 @@ import {
   CALL_CLIENT_NONCE_PREFIX,
   callIdFromClientNonce,
   catalogApprovalDetails,
-  catalogApprovalRequest,
   connectorKindFromToolName,
   containsSecret,
   EMAIL_SEND_TOOLS,
@@ -254,15 +253,11 @@ import { expandForcedSkill, expandRoutineSkills } from "./agent-skills.js";
 import { buildApprovalAskBlock } from "./approval-ask.js";
 import {
   approvalPausedToolResult,
-  approvalReplayPathError,
   approvalReplayResourceError,
   approvalRoutesMatch,
-  approvedCatalogReplay,
   approvedReplayArgs,
   catalogApprovalInnerArgs,
   catalogApprovalMatchesLiveRoute,
-  catalogExecuteToolName,
-  catalogIdForRoute,
   claimApprovedEffect,
   claimIntendedEffect,
   completeExternalEffect,
@@ -398,10 +393,7 @@ import {
 import { isSenderRead, senderApprovalDisplay } from "./instantly-senders.js";
 import type { TextJudge } from "./judge.js";
 import type { PageReader } from "./keyless-http-web.js";
-import {
-  assertConnectorToolArgs,
-  CATALOG_EXECUTE,
-} from "./lazy-tool-catalog.js";
+import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 import {
   gmailReplyRoute,
   mailReplyFromAnchor,
@@ -3550,12 +3542,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 throw new IsolationError();
               const resolved = await deps.connector.resolveCall(
                 {
-                  tool: catalogExecuteToolName("mcp"),
-                  route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-                  args: {
-                    id: catalogIdForRoute(route),
-                    arguments: providerArgs,
-                  },
+                  tool: route.toolName,
+                  route: route,
+                  args: providerArgs,
                   executionId,
                 },
                 context,
@@ -3636,12 +3625,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 if (!deps.connector?.resolveCall) throw new IsolationError();
                 const resolved = await deps.connector.resolveCall(
                   {
-                    tool: catalogExecuteToolName("mcp"),
-                    route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-                    args: {
-                      id: catalogIdForRoute(selected.route),
-                      arguments: args,
-                    },
+                    tool: selected.route.toolName,
+                    route: selected.route,
+                    args: args,
                     executionId,
                   },
                   context,
@@ -3698,12 +3684,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 if (!deps.connector?.resolveCall) throw new IsolationError();
                 const resolved = await deps.connector.resolveCall(
                   {
-                    tool: catalogExecuteToolName("mcp"),
-                    route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-                    args: {
-                      id: catalogIdForRoute(selection.route),
-                      arguments: selection.args,
-                    },
+                    tool: selection.route.toolName,
+                    route: selection.route,
+                    args: selection.args,
                     executionId,
                   },
                   context,
@@ -3728,71 +3711,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
               return { error: sanitizeConnectorError(error, runSecrets) };
             }
           }
-          const onCatalogExecuteRoute = Boolean(
-            connectorCall.route &&
-              !connectorCall.route.resourceId &&
-              connectorCall.route.toolName === CATALOG_EXECUTE,
-          );
-          const approvedReplay = approvedCatalogReplay(
-            approvedEffectReplays,
-            name,
-            CATALOG_APPROVAL_TOOL,
-            onCatalogExecuteRoute,
-          );
-          if (approvedReplay.error) return { error: approvedReplay.error };
-          if (approvedReplay.args) connectorCall.args = approvedReplay.args;
-          let catalogRemapped = false;
           if (name.startsWith("cloud_agent_") && !validCloudAgentArgs(name, args)) {
             return {
               error: "Invalid cloud agent arguments. Raw environment variables are not supported.",
             };
           }
           let effectRequest: unknown = args;
-          if (
-            !crmImportSelection &&
-            !schedulingSelection &&
-            connectorCall.route &&
-            deps.connector?.resolveCall
-          ) {
-            try {
-              const resolved = await deps.connector.resolveCall(connectorCall, context);
-              if (resolved) {
-                if (BUILTIN_AGENT_TOOL_NAMES.has(resolved.tool.name)) {
-                  return {
-                    error: "Connector tool name conflicts with a built-in tool",
-                  };
-                }
-                name = resolved.tool.name;
-                args = resolved.call.args;
-                catalogRemapped = true;
-                resolvedTool = resolved.tool;
-                effectRequest = catalogApprovalRequest(
-                  connectorCall.tool,
-                  connectorCall.args,
-                  CATALOG_APPROVAL_TOOL,
-                  resolved.tool.route?.resourceId &&
-                    resolved.tool.route.connectorId &&
-                    resolved.tool.route.toolName
-                    ? {
-                        connectorId: resolved.tool.route.connectorId,
-                        resourceId: resolved.tool.route.resourceId,
-                        resourceRevision: resolved.tool.route.resourceRevision,
-                        toolName: resolved.tool.route.toolName,
-                      }
-                    : undefined,
-                );
-                connectorCall = resolved.call;
-              }
-            } catch (error) {
-              return { error: sanitizeConnectorError(error) };
-            }
-          }
-          if (approvedReplay.args && !catalogRemapped) {
-            return {
-              error:
-                "Approved catalog request could not be resolved to a tool. Deny and retry the direct tool call.",
-            };
-          }
           if (
             connectorCall.route?.connectorId === "composio" &&
             connectorCall.route.toolName.toUpperCase() === "COMPOSIO_MULTI_EXECUTE_TOOL" &&
@@ -3855,7 +3779,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             connectorCall = { ...connectorCall, args: takeOpenQuestions(connectorCall.args).args };
           }
           if (
-            !catalogRemapped &&
             connectorCall.route?.resourceId &&
             connectorCall.route.connectorId &&
             connectorCall.route.toolName
@@ -4159,17 +4082,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
             nextApprovedTool &&
             (nextApprovedTool === name || sameBoundResource || sameCatalogTarget)
           ) {
-            const pathError = approvalReplayPathError(
-              name,
-              catalogRemapped,
-              nextApprovedRequest,
-              CATALOG_APPROVAL_TOOL,
-              liveRoute,
-            );
-            if (pathError) return { error: pathError };
             const resourceError = approvalReplayResourceError(
               name,
-              catalogRemapped,
               nextApprovedRequest,
               liveRoute,
               CATALOG_APPROVAL_TOOL,
@@ -4177,8 +4091,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
             if (resourceError) return { error: resourceError };
             const approvedRequest = nextApprovedRequest;
             const approvedCatalog = catalogApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL);
-            if (approvedCatalog && !catalogRemapped) {
-              // Shrink-to-direct: restore approved inner arguments, not the wrapper envelope.
+            if (approvedCatalog) {
+              // An approval stored in the retired catalog form replays as the tool itself.
               const innerArgs = catalogApprovalInnerArgs(approvedCatalog);
               if (!innerArgs) {
                 return {
@@ -4187,16 +4101,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               args = innerArgs;
             } else {
-              // Catalog wrappers keep resolveCall's parsed args so Zod stripping/coercion
-              // still matches the first-approval effect key and execute payload.
-              args = approvedReplayArgs(approvedRequest, args, CATALOG_APPROVAL_TOOL);
+              args = approvedReplayArgs(approvedRequest, CATALOG_APPROVAL_TOOL);
             }
-            // Bound / shrink-direct approvals may skip catalog parse — reject before execute
-            // if they no longer match the live schema.
-            if (
-              boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) ||
-              (approvedCatalog && !catalogRemapped)
-            ) {
+            // An approval may no longer match the live schema: refuse it before execute.
+            if (boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) || approvedCatalog) {
               const liveSchema = (resolvedTool ?? connectorTools.get(name))?.inputSchema;
               if (liveSchema) {
                 try {
@@ -9339,26 +9247,14 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // left for the model, the send was never made). A booking and a reply run below.
           if (booking?.operation !== "book" && !reply) {
             const effect = approvedEffects.find((entry) => entry.request === request)!;
-            // Through the catalog wrapper only while this turn offers it; otherwise as the
-            // connector tool itself (gate 06e70043: the resumed turn listed the tools directly
-            // and the wrapper call was refused "must be replayed before connectors_execute_tool").
+            // An approval stored in the retired catalog form replays as the connector tool itself
+            // (gate 06e70043), with the arguments it approved.
             const inner = catalog?.args.arguments;
-            // A wrapper this turn hides (before a role's first round) still carries the send it
-            // approved (gate 94b302cd: "must be replayed via its catalog execute tool").
-            const hiddenWrapper =
-              catalog && !connectorTools.has(catalog.toolName)
-                ? discovered.find((tool) => tool.name === catalog.toolName)
-                : undefined;
-            if (hiddenWrapper) connectorTools.set(hiddenWrapper.name, hiddenWrapper);
-            const viaWrapper = !catalog || connectorTools.has(catalog.toolName);
-            const sendName =
-              catalog && viaWrapper ? catalog.toolName : approvedEffectReplays.nextToolName()!;
+            const sendName = approvedEffectReplays.nextToolName()!;
             const sendArgs = catalog
-              ? viaWrapper
-                ? catalog.args
-                : inner && typeof inner === "object" && !Array.isArray(inner)
-                  ? (inner as Record<string, unknown>)
-                  : {}
+              ? inner && typeof inner === "object" && !Array.isArray(inner)
+                ? (inner as Record<string, unknown>)
+                : {}
               : (direct?.args ??
                 (request && typeof request === "object" && !Array.isArray(request)
                   ? (request as Record<string, unknown>)
@@ -9369,9 +9265,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               operation === "native_instantly_activate_campaign"
                 ? `send-approval:${effect.id}`
                 : `approval:${effect.id}`,
-            ).finally(() => {
-              if (hiddenWrapper) connectorTools.delete(hiddenWrapper.name);
-            });
+            );
             if (approvedEffectReplays.nextRequest() === request) {
               // Not taken: never leave it for the model to repeat (gate 245ab70b: it called six
               // other tools, each refused, and the run failed). Close it and say why.
@@ -9414,11 +9308,16 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const replyDraft = MailReplySchema.parse(
             (result as { mailReplyApproval?: unknown }).mailReplyApproval,
           );
-          const name = catalog?.toolName ?? approvedEffectReplays.nextToolName()!;
+          const name = approvedEffectReplays.nextToolName()!;
           const effect = approvedEffects.find((effect) => effect.request === request)!;
+          const inner = catalog?.args.arguments;
           const outcome = await applyApproved(
             name,
-            catalog?.args ?? direct!.args,
+            catalog
+              ? inner && typeof inner === "object" && !Array.isArray(inner)
+                ? (inner as Record<string, unknown>)
+                : {}
+              : direct!.args,
             `reply-approval:${effect.id}`,
           );
           const replayPending = approvedEffectReplays.nextRequest() === request;

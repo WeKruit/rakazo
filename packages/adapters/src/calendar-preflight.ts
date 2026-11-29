@@ -1,12 +1,11 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { catalogExecuteToolName, catalogIdForRoute } from "./approval-effect.js";
 import {
   CalendarApprovalEvidenceSchema,
   calendarApprovalRoute,
   readCalBookingSnapshot,
 } from "./calendar-approval.js";
-import { assertConnectorToolArgs, CATALOG_EXECUTE } from "./lazy-tool-catalog.js";
+import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 import { mcpObject } from "./recruiting-research.js";
 
 /**
@@ -120,9 +119,9 @@ export async function preflightCalBooking(input: {
         }
       : await input.connector.resolveCall?.(
           {
-            tool: catalogExecuteToolName("mcp"),
-            route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-            args: { id: catalogIdForRoute(route), arguments: readArgs },
+            tool: route.toolName,
+            route: route,
+            args: readArgs,
             executionId: `${input.context.operationId}:calendar-preflight`,
           },
           input.context,
