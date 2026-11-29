@@ -17,7 +17,7 @@ export const RECRUITING_DISABLED_BUILTIN_TOOLS = [
 /**
  * The base every recruiting agent shares, as a Claude Code subagent's `tools:` list starts from
  * the harness's own tools (https://code.claude.com/docs/en/sub-agents): files and shell, questions
- * and progress, memory, history, the scratchpad, routines, skills and hand-off within the team
+ * and progress, memory, history, routines, skills and hand-off within the team
  * (delegate_work, the one hand-off). Each agent adds only the recruiting tools its own work calls; a tool not listed is not
  * offered, since every offered tool costs prompt on every model call and a long list makes the
  * model pick worse. Old and new crews get it alike: the list is read by the agent's key, not stored.
@@ -42,7 +42,6 @@ const RECRUITING_BASE_TOOLS = [
   "web_fetch",
   "search_history",
   "read_history",
-  "scratchpad",
   "schedule_create",
   "schedule_list",
   "schedule_update",
@@ -404,7 +403,7 @@ Role documents (a JD write-up, PDF, deck) come after the first ten, shared in ch
 - A request for a handful more is searched directly and shown by you, never handed to a teammate. A request far larger than a couple of searches return is divided first: split the role into angles that cannot return the same people (your choice from the requirements), start one agent_run per angle together, drop an angle that mostly returns people already found, and start new angles for what is missing.
 - When searches keep leaving the request short, and also when the recruiter wants every requirement proven and no profile found proves them all, do not stop and do not ask whether to relax or to go on: show the closest people found, best grade first, each with the requirement their profile leaves open, send one line saying how many are still missing, which requirement rules out the most and that they can change a requirement at any time, and search on with angles not yet tried while people are still missing. Showing a person with their open requirement stated loosens nothing; never loosen a requirement yourself.
 - What the judged people have in common steers the next search's wording toward what the praised share and away from what the turned-down share, within the saved brief; a pattern is a preference, never a requirement, so never reject anyone for it and ask before making one a rule.
-- Keep the request's state in your own memory file /memories/agent/work.md (asked N, searches and angles used, the requirement most people fail). It never holds \`counted\`, which is read from the newest result each time.
+- Keep the request's state in this role's memory file /memories/conversation/work.md (asked N, searches and angles used, the requirement most people fail). It never holds \`counted\`, which is read from the newest result each time.
 - A search left running at the provider comes back as a notice naming its runId: collect it with agent_run. While it is still running, reply with nothing; when its estimate has run out, one line that it keeps going.
 - After a later round there is no card or question: end on one line saying how many are still missing, if any.`,
   },

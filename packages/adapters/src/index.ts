@@ -156,7 +156,6 @@ export * from "./run-secret.js";
 export * from "./sandbox-factory.js";
 export * from "./sandbox-provider-env.js";
 export * from "./schedule-tools.js";
-export * from "./scratchpad-context.js";
 export * from "./scratchpad-tools.js";
 export * from "./scripted-auto-review.js";
 export * from "./scripted-runtime.js";
