@@ -239,7 +239,7 @@ for (const width of [1440, 390]) {
       const conversation = inbox.getByTestId("email-conversation");
       if (width === 390)
         await inbox
-          .getByRole("button", { name: "Candidate details unavailable", exact: true })
+          .getByRole("button", { name: "avery@example.test", exact: true })
           .click();
       await expect(
         conversation.getByText("Tuesday afternoon works", { exact: false }).first(),
@@ -393,7 +393,7 @@ for (const width of [1440, 390]) {
     const inbox = page.getByTestId("account-recruiting-view");
     if (width === 390)
       await inbox
-        .getByRole("button", { name: "Candidate details unavailable", exact: true })
+        .getByRole("button", { name: "avery@example.test", exact: true })
         .click();
     await expect(
       inbox
@@ -411,7 +411,7 @@ for (const width of [1440, 390]) {
     ).toBeVisible();
     await capture(page, testInfo, `app-sequence-observed-${width}`);
     await openRoute(page, "home");
-    const bookings = page.getByRole("list", { name: "Upcoming recorded bookings", exact: true });
+    const bookings = page.getByRole("list", { name: "Upcoming interviews", exact: true });
     await expect(bookings.getByRole("button")).toHaveCount(1);
     await expect(bookings).toContainText("Avery · Platform interview");
     await bookings.scrollIntoViewIfNeeded();
