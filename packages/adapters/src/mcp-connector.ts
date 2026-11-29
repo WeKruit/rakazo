@@ -60,7 +60,6 @@ import {
   nativeInstantlyWrites,
   SERVICE_ONLY_INSTANTLY_WRITES,
   ownedInstantly,
-  requireReplySendingMailboxReady,
   roleCampaignIds,
   runInstantlyWrite,
 } from "./instantly-native-writes.js";
@@ -527,13 +526,10 @@ const GmailSendInput = GmailSendFields.refine((input) => input.replyThreadId || 
 });
 
 /**
- * Google's Gmail MCP server reads and drafts but cannot send, so a grant that allows
- * send_message gets it over Gmail's REST API with the same authorized connection.
+ * The recruiter's own Gmail sends through one route: a grant that allows send_message gets it
+ * over Gmail's REST API with the same authorized connection, whatever Google's server lists.
  */
-function localGmailTools(
-  assignment: Parameters<typeof localInstantlyTools>[0],
-  listed: readonly { name: string }[],
-): ConnectorTool[] {
+function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0]): ConnectorTool[] {
   if (
     assignment.server.transport !== "streamable_http" ||
     assignment.server.endpoint !== GMAIL_MCP ||
@@ -543,8 +539,7 @@ function localGmailTools(
     !(
       assignment.allowAllTools ||
       (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(GMAIL_SEND))
-    ) ||
-    listed.some((tool) => tool.name === GMAIL_SEND)
+    )
   )
     return [];
   return [
@@ -573,7 +568,7 @@ function localTools(
   return [
     ...localInstantlyTools(assignment, listed),
     ...localContactTools(assignment, listed),
-    ...(ownMailbox ? localGmailTools(assignment, listed) : []),
+    ...(ownMailbox ? localGmailTools(assignment) : []),
   ];
 }
 
@@ -900,7 +895,7 @@ export function sharedInstantlyAccount(
 }
 
 /** Remote tools a shared-account connection may call; each one is campaign-scoped below. */
-const SHARED_INSTANTLY_REMOTE = ["get_email", "list_emails", "reply_to_email"];
+const SHARED_INSTANTLY_REMOTE = ["get_email", "list_emails"];
 
 export async function loadMcpCredentialRecord(
   prisma: PrismaClient,
@@ -1112,16 +1107,30 @@ export class McpConnector implements ConnectorProvider {
           const listed = await this.listServerTools(assignment.server, context);
           reportAllowlistDrift(
             assignment,
-            // Gmail's send names stay allowed for when Google offers them; send_message is served
-            // here meanwhile, so none of them is drift.
+            // Gmail's send names stay in grants; only the local send_message is offered for them,
+            // so none of them is drift.
             assignment.server.endpoint === GMAIL_MCP
               ? [...listed.tools, ...GMAIL_SEND_TOOLS.map((name) => ({ name }))]
               : listed.tools,
             context,
           );
+          const local = localTools(
+            assignment,
+            listed.tools,
+            assignment.server.endpoint === GMAIL_MCP && (await ownMailbox()),
+          );
+          // One route per capability: a send or read the local integration serves (the reply with
+          // its uncertain outcome and thread headers, the email read) is never offered twice.
+          const served = new Set(local.map((tool) => tool.name.split("__").at(-1)));
           const remoteTools: ConnectorTool[] = listed.tools
             .filter(
               (tool) =>
+                !served.has(tool.name) &&
+                // The recruiter's own Gmail sends only through the local send_message above.
+                !(
+                  assignment.server.endpoint === GMAIL_MCP &&
+                  (GMAIL_SEND_TOOLS as readonly string[]).includes(tool.name)
+                ) &&
                 (assignment.allowAllTools ||
                   (assignment.allowedTools as unknown[]).includes(tool.name)) &&
                 (!sharedInstantlyAccount(assignment.server) ||
@@ -1138,14 +1147,11 @@ export class McpConnector implements ConnectorProvider {
             .map((tool) => ({
               name: `mcp__${assignment.server.slug}__${tool.name}`,
               description: tool.description ?? tool.name,
-              inputSchema:
-                tool.name === "reply_to_email" && assignment.server.endpoint === INSTANTLY_MCP
-                  ? withOpenQuestions(tool.inputSchema as Record<string, unknown>)
-                  : searchSchemaForAgent(
-                      assignment.server,
-                      tool.name,
-                      tool.inputSchema as Record<string, unknown>,
-                    ),
+              inputSchema: searchSchemaForAgent(
+                assignment.server,
+                tool.name,
+                tool.inputSchema as Record<string, unknown>,
+              ),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,
@@ -1156,11 +1162,6 @@ export class McpConnector implements ConnectorProvider {
             }));
           if (assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
             for (const tool of remoteTools) directTools.add(tool);
-          const local = localTools(
-            assignment,
-            listed.tools,
-            assignment.server.endpoint === GMAIL_MCP && (await ownMailbox()),
-          );
           // Contact lookups go through find_emails, which never pays twice for one person.
           const lookup = local.some((tool) => tool.route?.toolName === FIND_EMAILS);
           return withCore([
@@ -1332,6 +1333,9 @@ export class McpConnector implements ConnectorProvider {
         };
         return;
       }
+      // A reply goes out only through the local reply_to_email, with its scope, outcome and card.
+      if (assignment.server.endpoint === INSTANTLY_MCP && call.route.toolName === "reply_to_email")
+        throw new IsolationError("This reply route is not offered, so nothing was sent");
       if (
         sharedInstantlyAccount(assignment.server) &&
         !SHARED_INSTANTLY_REMOTE.includes(call.route.toolName)
@@ -1383,7 +1387,7 @@ export class McpConnector implements ConnectorProvider {
       try {
         emailScope =
           assignment.server.endpoint === INSTANTLY_MCP &&
-          ["get_email", "list_emails", "reply_to_email"].includes(call.route.toolName)
+          ["get_email", "list_emails"].includes(call.route.toolName)
             ? await this.instantlyCampaignScope(context, assignment.server.id)
             : null;
       } catch (error) {
@@ -1420,32 +1424,6 @@ export class McpConnector implements ConnectorProvider {
             "This email list cannot filter by role campaign; use the scoped mailbox or contact email tool",
           );
         args = { ...args, campaign_id: campaignId };
-      }
-
-      let replyMailbox: string | undefined;
-      let replyOriginal: Record<string, unknown> | undefined;
-      if (emailScope && call.route.toolName === "reply_to_email") {
-        await requireMcpToolAssignment(this.prisma, context, call.route, "get_email");
-        if (typeof args.reply_to_uuid !== "string" || !UUID.test(args.reply_to_uuid))
-          throw new IsolationError();
-        const original = await session.callTool(
-          "get_email",
-          { id: args.reply_to_uuid },
-          { signal: context.signal },
-        );
-        const email = original.isError ? null : readInstantlyEmail(mcpObject(original));
-        if (
-          !email?.campaign_id ||
-          !emailScope.campaignIds.includes(email.campaign_id) ||
-          email.id !== args.reply_to_uuid ||
-          (args.eaccount !== undefined &&
-            !sameInstantlyAddresses(email.eaccount, String(args.eaccount)))
-        )
-          throw new IsolationError(
-            "Reply anchor does not belong to the current role campaign and mailbox",
-          );
-        replyMailbox = email.eaccount;
-        replyOriginal = email as unknown as Record<string, unknown>;
       }
 
       if (crmTarget) {
@@ -1498,32 +1476,10 @@ export class McpConnector implements ConnectorProvider {
       }
       if (
         assignment.server.endpoint === INSTANTLY_MCP &&
-        ["get_email", "list_emails", "reply_to_email"].includes(call.route.toolName)
+        ["get_email", "list_emails"].includes(call.route.toolName)
       ) {
         await this.assertInstantlyScope(context, assignment.server.id, emailScope);
         await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
-      }
-      if (replyMailbox && sharedInstantlyAccount(assignment.server)) {
-        if (!replyOriginal) throw new IsolationError();
-        const credential = await this.authorizeInstantlyRest(call, context, []);
-        const rest = instantlyRest(
-          createSafeRemoteFetch(this.options.network?.fetch, this.options.network?.resolveHostname),
-          credential.key,
-          context.signal,
-        );
-        await requireReplySendingMailboxReady(
-          this.prisma,
-          rest,
-          context,
-          assignment.server.id,
-          replyOriginal,
-          replyMailbox,
-        );
-        await context.reauthorize?.();
-        await this.assertInstantlyScope(context, assignment.server.id, emailScope);
-        const current = await this.authorizeInstantlyRest(call, context, []);
-        if (current.secretId !== credential.secretId || current.digest !== credential.digest)
-          throw new IsolationError();
       }
       callStarted = true;
       calledAt = Date.now();
@@ -1639,7 +1595,7 @@ export class McpConnector implements ConnectorProvider {
             "CRM email page does not prove the requested role and candidate scope",
           );
       }
-      if (emailScope && call.route.toolName !== "reply_to_email" && !result.isError) {
+      if (emailScope && !result.isError) {
         const body = mcpObject(result);
         const emails =
           call.route.toolName === "get_email"
@@ -2037,7 +1993,7 @@ export class McpConnector implements ConnectorProvider {
       const token = (await provider?.tokens())?.access_token;
       if (!token)
         throw new Error(
-          `${server.name} is not connected; call request_connection with serverId "${server.id}".`,
+          `${server.name} is not connected, so nothing was sent.`,
         );
       redactions.push(token);
       const gmail = async (path: string, init?: RequestInit) => {
