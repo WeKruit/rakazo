@@ -15,7 +15,6 @@ import {
   ByteLimitError,
   computerControlExpireJobKey,
   discoveryWarmJob,
-  messagingDeliverJob,
   pollCloseJob,
   routineJobKey,
   routineWakeupJob,
@@ -60,7 +59,6 @@ import {
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
-  commentTicket,
   computerSupportsTerminal,
   computerSupportsUpdate,
   computerUpdateIsCurrent,
@@ -68,7 +66,6 @@ import {
   createCompanySiteResolver,
   createFaviconResolver,
   createPrismaOrganizationLogoStore,
-  createTicket,
   createVoiceProvider,
   currentWorkEstimate,
   defaultCatalogModelId,
@@ -146,7 +143,6 @@ import {
   touchRunningComputer,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
   updateRoutine,
-  updateTicket,
   validateConnectedModelChoice,
   validateModelAuthAvailability,
   validateStoredModelAuth,
@@ -164,7 +160,6 @@ import {
 import type {
   ActionApprovalRule,
   Actor,
-  BoardEvent,
   Bot,
   BotSecretMetadata,
   ComputerReleaseReason,
@@ -185,7 +180,6 @@ import {
   foldComputerCommands,
   IntegrationProviderIdSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  parseTicketRef,
   SIDEBAR_PREVIEW_MAX_LENGTH,
   usableModelId,
 } from "@rakazo/contracts";
@@ -204,7 +198,7 @@ import {
   routineIntervalError,
   streamRecruitingOverview,
 } from "@rakazo/core";
-import type { BoardEvents, Board as BoardRow, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   authorizeRecruitingCrmRoleReference,
@@ -226,7 +220,6 @@ import {
   defaultModelCredentialCandidates,
   deleteEmptySpaceForMember,
   deleteUnreferencedCredentialSecret,
-  ensureBoard,
   ensurePlatformServices,
   ensureRecruitingWorkspace,
   findClosedAskAnswer,
@@ -234,20 +227,15 @@ import {
   findDefaultVoiceCredential,
   findModelCredential,
   findSpaceMemoryConfig,
-  findTicket,
-  formatMessagingLinkCode,
   getRecruitingGroupCrmReferences,
   getRecruitingWorkspaceRoleId,
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
-  issueMessagingLinkCode,
-  listBoards,
   listRecruitingContacts,
   listRecruitingInbox,
   listRecruitingShortlistDates,
   listRoutinesDto,
-  listTicketComments,
   lockOwnedGroup,
   mapRoutine,
   markRecruitingInbox,
@@ -282,9 +270,6 @@ import {
   summarizeInternalUsageCosts,
   summarizeUsageCosts,
   summarizeWorkMetrics,
-  toBoardDto,
-  toTicketCommentDto,
-  toTicketDto,
   touchGroupUpdatedAt,
   updateRecruitingContactTags,
   upgradeRecruitingWorkspace,
@@ -868,18 +853,6 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
 }
 
-async function resolveSpaceBoard(
-  prisma: PrismaClient,
-  spaceId: string,
-  boardId?: string,
-): Promise<BoardRow> {
-  const board = await ensureBoard(prisma, spaceId);
-  if (boardId === undefined || boardId === board.id) return board;
-  const found = await prisma.board.findFirst({ where: { id: boardId, spaceId } });
-  if (!found) throw new ORPCError("BAD_REQUEST", { message: "Unknown board." });
-  return found;
-}
-
 export function createRouter(deps: RouterDeps) {
   const os = implement(appContract).$context<{
     actor: Actor | null;
@@ -1147,24 +1120,6 @@ export function createRouter(deps: RouterDeps) {
     requireDeploymentOwner(context.actor);
     return next();
   });
-
-  const boardEnabled = os
-    .use(async ({ next }) => {
-      if (!deps.env?.ticketBoardEnabled) throw new ORPCError("NOT_FOUND");
-      return next();
-    })
-    .use(async ({ context, next, path }, input) => {
-      if (!context.actor) throw new ORPCError("UNAUTHORIZED");
-      return withDatabaseActor(context.actor, async () => {
-        const result = await next({ context: { ...context, actor: context.actor! } });
-        return { ...result, output: paginateListOutput(path, input, result.output) };
-      });
-    });
-  const ticketDeps = {
-    prisma: deps.prisma,
-    ticketBoardEnabled: deps.env?.ticketBoardEnabled,
-    onTicketChange: deps.ticketChanges,
-  };
 
   return os.router({
     aiConsent: {
@@ -4660,163 +4615,6 @@ export function createRouter(deps: RouterDeps) {
         return { ok: true as const };
       }),
     },
-    boards: {
-      list: boardEnabled.boards.list.handler(async ({ context, input }) => {
-        await ensureBoard(deps.prisma, context.actor.spaceId);
-        const rows = await listBoards(deps.prisma, context.actor.spaceId, input?.offset ?? 0);
-        return rows.map(toBoardDto);
-      }),
-      get: boardEnabled.boards.get.handler(async ({ context }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        return toBoardDto(board);
-      }),
-      rename: boardEnabled.boards.rename.handler(async ({ context, input }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        const nextPrefix = input.ticketPrefix?.toUpperCase();
-        if (nextPrefix !== undefined && nextPrefix !== board.ticketPrefix) {
-          const tickets = await deps.prisma.ticket.count({
-            where: { boardId: board.id, spaceId: context.actor.spaceId },
-          });
-          if (tickets > 0) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "Cannot change the ticket prefix once tickets exist.",
-            });
-          }
-        }
-        const row = await deps.prisma.board.update({
-          where: { id: board.id },
-          data: {
-            ...(input.name !== undefined ? { name: input.name } : {}),
-            ...(nextPrefix !== undefined ? { ticketPrefix: nextPrefix } : {}),
-          },
-        });
-        return toBoardDto(row);
-      }),
-      subscribe: boardEnabled.boards.subscribe.handler(async function* ({ context }) {
-        const spaceId = context.actor.spaceId;
-        const follow = deps.boardEvents.follow(spaceId, context.signal);
-        // Board signals are transient, so a heartbeat stands in for liveness and
-        // gives the client a periodic catch-up reload if a push was missed.
-        let pending: Promise<IteratorResult<BoardEvent>> | undefined;
-        let authorizedAt = Date.now();
-        const assertStillAuthorized = async () => {
-          if (!context.stillAuthorized || Date.now() - authorizedAt < SESSION_RECHECK_MS) return;
-          if (!(await context.stillAuthorized())) throw new ORPCError("UNAUTHORIZED");
-          authorizedAt = Date.now();
-        };
-        try {
-          while (!context.signal?.aborted) {
-            pending ??= follow.next();
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            const next = await Promise.race([
-              pending,
-              new Promise<"silent">((resolve) => {
-                timer = setTimeout(() => resolve("silent"), HEARTBEAT_MS);
-              }),
-            ]).finally(() => clearTimeout(timer));
-            await assertStillAuthorized();
-            if (next === "silent") {
-              yield { spaceId, createdAt: new Date().toISOString() };
-              continue;
-            }
-            pending = undefined;
-            if (next.done) return;
-            yield next.value;
-          }
-        } finally {
-          void follow.return(undefined).catch(() => {});
-        }
-      }),
-    },
-    tickets: {
-      list: boardEnabled.tickets.list.handler(async ({ context, input }) => {
-        const board = await resolveSpaceBoard(deps.prisma, context.actor.spaceId, input.boardId);
-        const q = input.q?.trim();
-        const where: Prisma.TicketWhereInput = {
-          spaceId: context.actor.spaceId,
-          boardId: board.id,
-          ...(input.status ? { status: input.status } : {}),
-          ...(input.assigneeBotId ? { assigneeBotId: input.assigneeBotId } : {}),
-          ...(q
-            ? {
-                OR: [
-                  { title: { contains: q, mode: "insensitive" } },
-                  { description: { contains: q, mode: "insensitive" } },
-                ],
-              }
-            : {}),
-        };
-        const rows = await deps.prisma.ticket.findMany({
-          take: 200,
-          skip: input?.offset ?? 0,
-          where,
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        });
-        return { tickets: rows.map((row) => toTicketDto(row, board.ticketPrefix)) };
-      }),
-      get: boardEnabled.tickets.get.handler(async ({ context, input }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        const row = await findTicket(deps.prisma, context.actor.spaceId, board, input);
-        if (!row) {
-          if (input.ref && !parseTicketRef(input.ref, board.ticketPrefix)) {
-            throw new ORPCError("BAD_REQUEST", { message: "Invalid ticket reference." });
-          }
-          throw new IsolationError();
-        }
-        return toTicketDto(row, board.ticketPrefix);
-      }),
-      create: boardEnabled.tickets.create.handler(async ({ context, input }) => {
-        await resolveSpaceBoard(deps.prisma, context.actor.spaceId, input.boardId);
-        await repos.getBot(context.actor, input.assigneeBotId);
-        const result = await createTicket(ticketDeps, {
-          ...input,
-          spaceId: context.actor.spaceId,
-          userId: context.actor.userId,
-          ownerBotId: input.assigneeBotId,
-        });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.ticket;
-      }),
-      update: boardEnabled.tickets.update.handler(async ({ context, input }) => {
-        if (input.assigneeBotId) await repos.getBot(context.actor, input.assigneeBotId);
-        const result = await updateTicket(ticketDeps, {
-          ...input,
-          spaceId: context.actor.spaceId,
-          ownerBotId: input.assigneeBotId,
-        });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.ticket;
-      }),
-      move: boardEnabled.tickets.move.handler(async ({ context, input }) => {
-        const result = await updateTicket(ticketDeps, { ...input, spaceId: context.actor.spaceId });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.ticket;
-      }),
-      comment: boardEnabled.tickets.comment.handler(async ({ context, input }) => {
-        const result = await commentTicket(ticketDeps, {
-          id: input.ticketId,
-          body: input.body,
-          spaceId: context.actor.spaceId,
-          userId: context.actor.userId,
-        });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.comment;
-      }),
-      comments: boardEnabled.tickets.comments.handler(async ({ context, input }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        const ticket = await deps.prisma.ticket.findFirst({
-          where: { id: input.ticketId, spaceId: context.actor.spaceId, boardId: board.id },
-        });
-        if (!ticket) throw new IsolationError();
-        const rows = await listTicketComments(
-          deps.prisma,
-          context.actor.spaceId,
-          ticket.id,
-          input.offset ?? 0,
-        );
-        return rows.map(toTicketCommentDto);
-      }),
-    },
     skills: {
       list: authed.skills.list.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
@@ -6509,259 +6307,6 @@ export function createRouter(deps: RouterDeps) {
           ),
         };
       }),
-      link: {
-        start: authed.messaging.link.start.handler(async ({ context, input }) => {
-          const bot = await deps.prisma.bot.findFirst({
-            where: {
-              id: input.botId,
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              archivedAt: null,
-            },
-            select: { id: true },
-          });
-          if (!bot) throw new ORPCError("NOT_FOUND");
-          // One chat identity per bot: delivery mirrors a bot's replies to
-          // exactly one conversation.
-          const linked = await deps.prisma.messagingIdentity.findUnique({
-            where: { botId: bot.id },
-            select: { id: true },
-          });
-          if (linked) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "That bot is already linked to a chat app; unlink it first.",
-            });
-          }
-          const issued = await issueMessagingLinkCode(deps.prisma, {
-            userId: context.actor.userId,
-            spaceId: context.actor.spaceId,
-            botId: bot.id,
-          });
-          return {
-            code: formatMessagingLinkCode(issued.code),
-            expiresAt: issued.expiresAt.toISOString(),
-          };
-        }),
-      },
-      identities: {
-        setBot: authed.messaging.identities.setBot.handler(async ({ context, input }) => {
-          const identity = await deps.prisma.messagingIdentity.findFirst({
-            where: { id: input.identityId, userId: context.actor.userId },
-          });
-          if (!identity) throw new ORPCError("NOT_FOUND");
-          const bot = await deps.prisma.bot.findFirst({
-            where: {
-              id: input.botId,
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              archivedAt: null,
-            },
-            select: { id: true },
-          });
-          if (!bot) throw new ORPCError("NOT_FOUND");
-          try {
-            const updated = await deps.prisma.messagingIdentity.update({
-              where: { id: identity.id },
-              // The identity must live in the bot's space: runs resolve
-              // credentials, memory, and approval rules from run.spaceId.
-              data: { botId: bot.id, spaceId: context.actor.spaceId },
-            });
-            return messagingIdentityDto(deps.prisma, updated);
-          } catch (error) {
-            // botId is unique: the target bot is already linked elsewhere.
-            if (isUniqueViolation(error)) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: "That bot is already linked to a chat app.",
-              });
-            }
-            throw error;
-          }
-        }),
-        unlink: authed.messaging.identities.unlink.handler(async ({ context, input }) => {
-          const { count } = await deps.prisma.messagingIdentity.deleteMany({
-            where: { id: input.identityId, userId: context.actor.userId },
-          });
-          if (count === 0) throw new ORPCError("NOT_FOUND");
-          return { ok: true as const };
-        }),
-      },
-      channels: {
-        list: authed.messaging.channels.list.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          if (identities.length === 0) return [];
-          const memberships = await deps.prisma.messagingChannelMember.findMany({
-            take: 200,
-            skip: input?.offset ?? 0,
-            where: { identityId: { in: identities.map((identity) => identity.id) } },
-            include: { channel: { include: { members: ACTIVE_CHANNEL_MEMBERS } } },
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          });
-          return memberships.map((membership) => messagingChannelDto(membership));
-        }),
-        respond: authed.messaging.channels.respond.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const membership = identities.length
-            ? await deps.prisma.messagingChannelMember.findFirst({
-                where: {
-                  id: input.membershipId,
-                  identityId: { in: identities.map((identity) => identity.id) },
-                },
-                include: { channel: { include: { members: ACTIVE_CHANNEL_MEMBERS } } },
-              })
-            : null;
-          if (membership?.status !== "invited") {
-            throw new ORPCError("NOT_FOUND");
-          }
-          const { count } = await deps.prisma.messagingChannelMember.updateMany({
-            where: { id: membership.id, status: "invited" },
-            data: { status: input.accept ? "approved" : "declined" },
-          });
-          if (count === 0) {
-            // Lost a race with leave/sweep: approval must not resurrect a
-            // departed member.
-            throw new ORPCError("NOT_FOUND");
-          }
-          const updated = await deps.prisma.messagingChannelMember.findUniqueOrThrow({
-            where: { id: membership.id },
-            include: { channel: { include: { members: ACTIVE_CHANNEL_MEMBERS } } },
-          });
-          return messagingChannelDto(updated);
-        }),
-        leave: authed.messaging.channels.leave.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const membership = identities.length
-            ? await deps.prisma.messagingChannelMember.findFirst({
-                where: {
-                  id: input.membershipId,
-                  identityId: { in: identities.map((identity) => identity.id) },
-                },
-              })
-            : null;
-          if (!membership) throw new ORPCError("NOT_FOUND");
-          await deps.prisma.messagingChannelMember.update({
-            where: { id: membership.id },
-            data: { status: "left" },
-          });
-          return { ok: true as const };
-        }),
-      },
-      connections: {
-        list: authed.messaging.connections.list.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          if (identities.length === 0) return [];
-          const botIds = identities.map((identity) => identity.botId);
-          const connections = await deps.prisma.agentConnection.findMany({
-            take: 200,
-            skip: input?.offset ?? 0,
-            where: {
-              OR: [{ requesterBotId: { in: botIds } }, { targetBotId: { in: botIds } }],
-            },
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          });
-          const myBotIds = new Set(botIds);
-          return Promise.all(
-            connections.map((connection) =>
-              messagingConnectionDto(deps.prisma, myBotIds, connection),
-            ),
-          );
-        }),
-        respond: authed.messaging.connections.respond.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const myBotIds = new Set(identities.map((identity) => identity.botId));
-          const connection = identities.length
-            ? await deps.prisma.agentConnection.findFirst({
-                where: {
-                  id: input.connectionId,
-                  targetBotId: { in: [...myBotIds] },
-                  status: "pending",
-                },
-              })
-            : null;
-          if (!connection) throw new ORPCError("NOT_FOUND");
-          const { updated, notifyRequester } = await deps.prisma.$transaction(async (tx) => {
-            // The claim holds the connection row lock through commit, so a
-            // revoke either beats it or waits — it can never interleave with
-            // the confirmation write below.
-            const { count } = await tx.agentConnection.updateMany({
-              where: { id: connection.id, status: "pending" },
-              data: { status: input.accept ? "approved" : "declined" },
-            });
-            if (count === 0) {
-              // Lost a race with revoke: approval must never overwrite it.
-              throw new ORPCError("NOT_FOUND");
-            }
-            const row = await tx.agentConnection.findUniqueOrThrow({
-              where: { id: connection.id },
-            });
-            if (!input.accept) return { updated: row, notifyRequester: false };
-            // Parity with the text-command path: the requester hears about it.
-            const requesterIdentity = await tx.messagingIdentity.findUnique({
-              where: { botId: connection.requesterBotId },
-            });
-            if (!requesterIdentity) return { updated: row, notifyRequester: false };
-            const key = `command:connected:${connection.id}`;
-            // A re-approved pair starts a fresh cycle; clear the stale row or
-            // skipDuplicates would swallow the new confirmation.
-            await tx.messagingOutbound.deleteMany({ where: { idempotencyKey: key } });
-            await tx.messagingOutbound.createMany({
-              data: [
-                {
-                  idempotencyKey: key,
-                  kind: "dm",
-                  identityId: requesterIdentity.id,
-                  body: "Your connection request was accepted. Your agents can now message each other.",
-                },
-              ],
-              skipDuplicates: true,
-            });
-            return { updated: row, notifyRequester: true };
-          });
-          if (notifyRequester) {
-            await deps.jobs.enqueue(messagingDeliverJob()).catch((error) => {
-              getLogger().error("messaging connection confirmation enqueue error", error);
-            });
-          }
-          return messagingConnectionDto(deps.prisma, myBotIds, updated);
-        }),
-        revoke: authed.messaging.connections.revoke.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const botIds = identities.map((identity) => identity.botId);
-          const connection = identities.length
-            ? await deps.prisma.agentConnection.findFirst({
-                where: {
-                  id: input.connectionId,
-                  OR: [{ requesterBotId: { in: botIds } }, { targetBotId: { in: botIds } }],
-                },
-              })
-            : null;
-          if (!connection) throw new ORPCError("NOT_FOUND");
-          // Claim + invite cancel in one transaction. The status update holds
-          // the connection row lock through commit, so a concurrent reconnect
-          // (FOR UPDATE) waits until both the revoke and the invite delete
-          // finish — otherwise it could reopen and create a fresh invite that
-          // a post-commit deleteMany would then wipe while leaving the row
-          // pending with no approval prompt.
-          await deps.prisma.$transaction(async (tx) => {
-            const { count } = await tx.agentConnection.updateMany({
-              where: { id: connection.id, status: connection.status },
-              data: { status: "revoked" },
-            });
-            if (count === 0) throw new ORPCError("NOT_FOUND");
-            // Cancel undelivered invites, including rows the drain already
-            // claimed (status sent, no providerHandle yet). Connect-invite
-            // delivery holds this connection row FOR UPDATE through
-            // sendDirect, so revoke either waits until the DM is sent or
-            // deletes the claim before send starts.
-            await tx.messagingOutbound.deleteMany({
-              where: {
-                idempotencyKey: `connect:${connection.requesterBotId}:${connection.targetBotId}`,
-                OR: [{ status: "pending" }, { status: "sent", providerHandle: null }],
-              },
-            });
-          });
-          return { ok: true as const };
-        }),
-      },
     },
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
@@ -8088,7 +7633,7 @@ function duplicateBotName(name: string) {
   return `${name.slice(0, 75)} copy`;
 }
 
-const ACTIVE_CHANNEL_MEMBERS = {
+const _ACTIVE_CHANNEL_MEMBERS = {
   where: { status: { in: ["invited", "approved"] } },
   select: { id: true },
 };
@@ -8099,7 +7644,7 @@ type MessagingIdentityRecord = {
 };
 
 /** Every linked chat app counts: channels and connections span identities. */
-async function messagingIdentitiesFor(
+async function _messagingIdentitiesFor(
   prisma: PrismaClient,
   userId: string,
 ): Promise<MessagingIdentityRecord[]> {
@@ -8131,7 +7676,7 @@ function isUniqueViolation(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
 }
 
-function messagingChannelDto(membership: {
+function _messagingChannelDto(membership: {
   id: string;
   channelId: string;
   // Never null here: every membership reaching this DTO was matched by one of
@@ -8151,7 +7696,7 @@ function messagingChannelDto(membership: {
   };
 }
 
-async function messagingConnectionDto(
+async function _messagingConnectionDto(
   prisma: PrismaClient,
   myBotIds: ReadonlySet<string>,
   connection: {

@@ -257,11 +257,8 @@ export function useShellController() {
     commitSnapshot(update(snapshotRef.current));
   }
   const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [mcpOpen, setMcpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
-  const [messagingSettingsOpen, setMessagingSettingsOpen] = useState(false);
-  const [messagingSurfaceEnabled, setMessagingSurfaceEnabled] = useState(false);
   const [messagingProviders, setMessagingProviders] = useState<string[]>([]);
   const [memoryProviderConfig, setMemoryProviderConfig] = useState<
     SpaceMemoryConfig | null | undefined
@@ -474,10 +471,7 @@ export function useShellController() {
     void rpc.messaging
       .status()
       .then((status) => {
-        if (!cancelled) {
-          setMessagingSurfaceEnabled(status.enabled);
-          setMessagingProviders(status.providers);
-        }
+        if (!cancelled) setMessagingProviders(status.providers);
       })
       .catch(() => undefined);
     return () => {
@@ -1366,15 +1360,10 @@ export function useShellController() {
     updateSnapshot,
     pluginsOpen,
     setPluginsOpen,
-    mcpOpen,
-    setMcpOpen,
     settingsOpen,
     setSettingsOpen,
     settingsSection,
     setSettingsSection,
-    messagingSettingsOpen,
-    setMessagingSettingsOpen,
-    messagingSurfaceEnabled,
     messagingProviders,
     memoryProviderConfig,
     setMemoryProviderConfig,
