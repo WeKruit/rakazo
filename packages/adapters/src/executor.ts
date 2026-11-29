@@ -10375,9 +10375,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 status: "pending",
                 actions: safeActions,
                 ...(event.multiple && safeActions?.length ? { multiple: true } : {}),
-                ...(event.opensRole && safeActions?.length
-                  ? { opensRole: visible(redactSecrets(event.opensRole, runSecrets)) }
-                  : {}),
                 requestedSchema: event.requestedSchema,
               },
             ],

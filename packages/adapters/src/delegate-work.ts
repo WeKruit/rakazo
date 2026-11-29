@@ -1,4 +1,3 @@
-import type { MessageBlock } from "@rakazo/contracts";
 import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { roleReferents } from "@rakazo/db";
 import { messageBot } from "./bot-messages.js";
@@ -81,10 +80,6 @@ export async function delegateWork(
       error:
         "Not opened: a role opens only when the recruiter confirmed opening it or asked to open one (opens_because).",
     };
-  if (newRole && args.opens_because === "recruiter_confirmed") {
-    const refused = await openRoleCardRefusal(ctx);
-    if (refused) return { error: refused };
-  }
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id || args.group_id
@@ -176,34 +171,6 @@ export async function delegateWork(
     groupId: target.groupId,
     ...(referents.unknown.length ? { notSavedPeople: referents.unknown } : {}),
   };
-}
-
-/**
- * A confirmed opening rests on the card that asked (ask_user with opens_role): its first option is
- * the yes, so a recruiter who picked another option opened nothing (free play 11-28, one-off-email:
- * 「先不新建岗位」 picked, then a role opened). Words typed on the card go to the model, as ever.
- */
-async function openRoleCardRefusal(ctx: DelegateWorkContext): Promise<string | undefined> {
-  const recent = await ctx.deps.prisma.message.findMany({
-    where: { threadId: ctx.run.threadId, role: "bot" },
-    orderBy: { seq: "desc" },
-    take: 20,
-    select: { blocks: true },
-  });
-  const card = recent
-    .flatMap((message) => (Array.isArray(message.blocks) ? (message.blocks as MessageBlock[]) : []))
-    .find(
-      (block): block is Extract<MessageBlock, { kind: "ask" }> =>
-        block.kind === "ask" && Boolean(block.opensRole),
-    );
-  if (!card)
-    return "Not opened: a confirmed role opens from the recruiter's answer on the card that asks (ask_user with opens_role and the option that opens it first).";
-  if (card.status !== "answered" || !card.answer)
-    return "Not opened: the recruiter has not answered the card asking whether to open it.";
-  const picked = card.actions?.find((action) => action.id === card.answer);
-  if (picked && picked.id !== card.actions?.[0]?.id)
-    return `Not opened: on the card the recruiter chose 「${picked.label}」, not to open the role.`;
-  return undefined;
 }
 
 const earlierCount = (args: DelegateWorkArgs) =>

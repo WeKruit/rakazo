@@ -707,9 +707,6 @@ function toAgentTool(
                     ...("multiple" in parsed.data && parsed.data.multiple
                       ? { multiple: true }
                       : {}),
-                    ...("opens_role" in parsed.data && parsed.data.opens_role
-                      ? { opensRole: parsed.data.opens_role }
-                      : {}),
                   }),
             });
             return {

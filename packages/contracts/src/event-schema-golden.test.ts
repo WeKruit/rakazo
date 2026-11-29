@@ -53,8 +53,6 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   19: "c6e572a87498808a1b0ef672441c29019e8ec7c7709093945e56d0a828eb0401",
   // 20: optional recruiterWords on bot_message_received (the words a role request hands over).
   20: "fa320ad45ca8b85a2b59a1d312749024bf16dfebcc16706647d6c5737f9ebaa5",
-  // 21: optional opensRole on ask blocks (the card asks whether to open this role).
-  21: "21de245c63551f7161408ecf6bbfdf57d4655c758c3b928ab016c411f714dee5",
 };
 
 const OLD_ROWS: unknown[] = [

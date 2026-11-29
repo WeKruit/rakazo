@@ -347,16 +347,6 @@ export const AskUserInputSchema = z.union([
       .max(4)
       .refine((values) => new Set(values).size === values.length),
     multiple: AskMultiple.optional(),
-    /** The card asks whether to open this new role; its first option opens it. */
-    opens_role: z
-      .string()
-      .trim()
-      .min(1)
-      .max(120)
-      .describe(
-        "Only when the card asks whether to open a new role: its title. The first option opens it; picking any other opens nothing.",
-      )
-      .optional(),
   }),
   z.strictObject({ ...askQuestion, requestedSchema: AskRequestedSchema }),
 ]);
@@ -493,8 +483,6 @@ export const AskBlockSchema = z
     status: z.enum(["pending", "answered", "expired"]).optional(),
     /** The options are checkboxes: the answer is every picked label plus any typed text. */
     multiple: z.boolean().optional(),
-    /** The card asks whether to open this new role; its first action opens it. */
-    opensRole: z.string().optional(),
     answer: z.string().optional(),
     /** The answer was typed in the chat while the card was open, not given on the card. */
     answeredInChat: z.literal(true).optional(),
@@ -955,7 +943,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 21;
+export const EVENT_FORMAT_VERSION = 20;
 
 export const ProductEventSchema = z
   .object({
