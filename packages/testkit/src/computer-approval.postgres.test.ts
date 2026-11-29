@@ -4,9 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioEmulator, FakeSandboxProvider } from "@rakazo/adapters";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { CARD_NOT_AVAILABLE_REFUSAL } from "../../adapters/src/agent-session/hooks/before-tool-guards.js";
 import { waitForBotIntro } from "./bot-intro.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
-import { type ModelEmulatorStep, startModelEmulator } from "./model-emulator.js";
+import { startModelEmulator } from "./model-emulator.js";
+import type { ThreadSent } from "./sent-run.js";
+import { runOfSend } from "./sent-run.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
 const databaseAvailable = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
@@ -20,216 +24,144 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
   });
   afterAll(() => vi.unstubAllEnvs());
 
-  it.each(["allow", "deny"] as const)(
-    "%s enforces the persisted computer action before any sandbox effect",
-    async (answer) => {
-      let sandbox: FakeSandboxProvider;
-      const approvedArgs = {
-        actions: [{ kind: "type", text: "approved clipboard content" }],
-        observe: false,
-        settle_ms: 0,
-      };
-      const resultStep =
-        (id: string): ModelEmulatorStep["expect"] =>
-        (request) => {
-          const result = request.messages.findLast((message) => message.role === "tool");
-          expect(result?.tool_call_id).toBe(id);
-          const body = JSON.parse(String(result?.content));
-          if (answer === "allow") expect(body).toMatchObject({ ok: true, completed: 1 });
-          else expect(JSON.stringify(body)).toMatch(/denied/i);
-          // Inspect the provider state while the run still owns its screen;
-          // completed runs release that screen and discard its placeholder state.
-          const screens = [...sandbox.boxes.values()].flatMap((box) => [...box.screens.values()]);
-          expect(screens).not.toContain("unapproved replacement");
-          if (answer === "allow") expect(screens).toContain("approved clipboard content");
-          else expect(screens).not.toContain("approved clipboard content");
-        };
-      const fixtureKey = "offline-computer-approval-key";
-      const model = await startModelEmulator({
-        apiKey: fixtureKey,
-        steps: [
-          {
-            expect(request) {
-              expect(request.tools).toContainEqual(
-                expect.objectContaining({
-                  function: expect.objectContaining({ name: "computer_act" }),
-                }),
-              );
-            },
-            response: {
-              type: "tool",
-              id: "pending-action",
-              name: "computer_act",
-              arguments: approvedArgs,
-            },
+  // The runner shows confirmation cards only for sends (hooks/before-tool-guards.ts): an owner
+  // rule that asks before a computer action keeps that action from running at all.
+  it("an owner rule on computer actions stops the action before any sandbox effect", async () => {
+    let sandbox: FakeSandboxProvider;
+    const requestedArgs = {
+      actions: [{ kind: "type", text: "unconfirmed clipboard content" }],
+      observe: false,
+      settle_ms: 0,
+    };
+    const fixtureKey = "offline-computer-approval-key";
+    const model = await startModelEmulator({
+      apiKey: fixtureKey,
+      introReply: "Ready to use the computer.",
+      steps: [
+        {
+          expect(request) {
+            expect(request.tools).toContainEqual(
+              expect.objectContaining({
+                function: expect.objectContaining({ name: "computer_act" }),
+              }),
+            );
           },
-          {
-            expect(request) {
-              expect(JSON.stringify(request.messages)).toContain("approved clipboard content");
-            },
-            response: {
-              type: "tool",
-              id: "resumed-action",
-              name: "computer_act",
-              // The executor must restore exactly what the user approved, even if
-              // the model reconstructs different arguments after its run resumes.
-              arguments:
-                answer === "allow"
-                  ? {
-                      ...approvedArgs,
-                      actions: [{ kind: "type", text: "unapproved replacement" }],
-                    }
-                  : approvedArgs,
-            },
+          response: {
+            type: "tool",
+            id: "ruled-action",
+            name: "computer_act",
+            arguments: requestedArgs,
           },
-          {
-            // A later identical computer_act in this same resume is a new occurrence,
-            // not a replay. This fixture only checks the approved request is restored.
-            expect: resultStep("resumed-action"),
-            response: { type: "text", text: "Finished the approval fixture." },
+        },
+        {
+          expect(request) {
+            const result = request.messages.findLast((message) => message.role === "tool");
+            expect(result?.tool_call_id).toBe("ruled-action");
+            expect(String(result?.content)).toBe(CARD_NOT_AVAILABLE_REFUSAL);
+            // Inspect the provider while the run still owns its screen.
+            const screens = [...sandbox.boxes.values()].flatMap((box) => [...box.screens.values()]);
+            expect(screens).not.toContain("unconfirmed clipboard content");
           },
-        ],
+          response: { type: "text", text: "That action needs your confirmation first." },
+        },
+      ],
+    });
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-computer-approval-"));
+    let stop: (() => Promise<void>) | undefined;
+    try {
+      const { createApp } = await import("../../../apps/api/src/app.ts");
+      const handles = await createApp({
+        databaseUrl: process.env.DATABASE_URL!,
+        realtimeDatabaseUrl: process.env.DATABASE_URL!,
+        authUrl: fixtureOrigin,
+        webOrigin: fixtureOrigin,
+        dataDir,
+        sandboxProvider: "fake",
+        agentRuntime: "pi",
+        wakeupDriver: "memory",
+        signupsEnabled: "true",
+        composio: new ComposioEmulator(),
+        encryptionKey: "offline-computer-fixture-encryption-key",
       });
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-computer-approval-"));
-      let stop: (() => Promise<void>) | undefined;
-      try {
-        const { createApp } = await import("../../../apps/api/src/app.ts");
-        const handles = await createApp({
-          databaseUrl: process.env.DATABASE_URL!,
-          realtimeDatabaseUrl: process.env.DATABASE_URL!,
-          authUrl: fixtureOrigin,
-          webOrigin: fixtureOrigin,
-          dataDir,
-          sandboxProvider: "fake",
-          agentRuntime: "pi",
-          wakeupDriver: "memory",
-          signupsEnabled: "true",
-          composio: new ComposioEmulator(),
-          encryptionKey: "offline-computer-fixture-encryption-key",
-        });
-        stop = handles.stop;
-        expect(handles.sandbox).toBeInstanceOf(FakeSandboxProvider);
-        sandbox = handles.sandbox as FakeSandboxProvider;
-        // Keep the real fake-provider implementation; observe calls and its state
-        // independently of the model's claims and the persisted effect record.
-        const act = vi.spyOn(sandbox, "act");
-        const signup = await handles.app.request("/api/auth/sign-up/email", {
-          method: "POST",
-          headers: { "content-type": "application/json", origin: fixtureOrigin },
-          body: JSON.stringify({
-            email: `computer-approval-${randomUUID()}@rakazo.test`,
-            password: "password12",
-            name: "Computer approval fixture",
-          }),
-        });
-        expect(signup.status).toBeLessThan(400);
-        const cookie = sessionCookieHeader(signup);
-        await rpc(handles.app, cookie, "models/connect", {
-          provider: model.model.provider,
-          modelId: model.model.id,
-          baseUrl: model.baseUrl,
-          apiKey: fixtureKey,
-          contextWindow: 160_000,
-          maxTokens: 4096,
-        });
-        const bot = await rpc<{ id: string }>(handles.app, cookie, "bots/create", {
-          name: "Computer fixture",
-          title: "",
-          description: "",
-          instructions: "Complete the computer task.",
-          notifyOnFinish: false,
-        });
-        await waitForBotIntro(handles, bot.id);
-        await rpc(handles.app, cookie, "bots/update", {
+      stop = handles.stop;
+      expect(handles.sandbox).toBeInstanceOf(FakeSandboxProvider);
+      sandbox = handles.sandbox as FakeSandboxProvider;
+      // Keep the real fake-provider implementation; observe calls and its state
+      // independently of the model's claims and the persisted effect record.
+      const act = vi.spyOn(sandbox, "act");
+      const email = `computer-approval-${randomUUID()}@rakazo.test`;
+      const signup = await handles.app.request("/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: fixtureOrigin },
+        body: JSON.stringify({ email, password: "password12", name: "Computer approval fixture" }),
+      });
+      expect(signup.status).toBeLessThan(400);
+      const cookie = sessionCookieHeader(signup);
+      // This account builds its own bot, which only the deployment owner may do.
+      await makeDeploymentOwner(handles, email);
+      await rpc(handles.app, cookie, "models/connect", {
+        provider: model.model.provider,
+        modelId: model.model.id,
+        baseUrl: model.baseUrl,
+        apiKey: fixtureKey,
+        contextWindow: 160_000,
+        maxTokens: 4096,
+      });
+      const bot = await rpc<{ id: string }>(handles.app, cookie, "bots/create", {
+        name: "Computer fixture",
+        title: "",
+        description: "",
+        instructions: "Complete the computer task.",
+        notifyOnFinish: false,
+      });
+      await waitForBotIntro(handles, bot.id);
+      await rpc(handles.app, cookie, "bots/update", {
+        botId: bot.id,
+        modelProvider: model.model.provider,
+        modelId: model.model.id,
+      });
+      const storedBot = await handles.prisma.bot.findUniqueOrThrow({ where: { id: bot.id } });
+      await handles.prisma.actionApprovalRule.create({
+        data: {
+          spaceId: storedBot.spaceId,
+          createdByUserId: storedBot.userId,
+          effect: "require_approval",
+          matchKind: "tool",
+          matchValue: "computer_act",
+        },
+      });
+      const runId = await runOfSend(
+        handles,
+        await rpc<ThreadSent>(handles.app, cookie, "threads/send", {
           botId: bot.id,
-          modelProvider: model.model.provider,
-          modelId: model.model.id,
-        });
-        const storedBot = await handles.prisma.bot.findUniqueOrThrow({ where: { id: bot.id } });
-        await handles.prisma.actionApprovalRule.create({
-          data: {
-            spaceId: storedBot.spaceId,
-            createdByUserId: storedBot.userId,
-            effect: "require_approval",
-            matchKind: "tool",
-            matchValue: "computer_act",
+          text: "Put unconfirmed clipboard content on the computer clipboard.",
+        }),
+        { botId: bot.id },
+      );
+      await expect
+        .poll(
+          async () => {
+            const run = await handles.prisma.run.findUniqueOrThrow({ where: { id: runId } });
+            if (run.status === "failed") model.assertComplete();
+            return run.status;
           },
-        });
-        const sent = await rpc<{ runId: string }>(handles.app, cookie, "threads/send", {
-          botId: bot.id,
-          text: "Put approved clipboard content on the computer clipboard.",
-        });
-        const waitForRun = async (status: string) => {
-          await expect
-            .poll(
-              async () => {
-                const run = await handles.prisma.run.findUniqueOrThrow({
-                  where: { id: sent.runId },
-                });
-                if (run.status === "failed") model.assertComplete();
-                return run.status;
-              },
-              { timeout: 15_000, interval: 100 },
-            )
-            .toBe(status);
-        };
-        await waitForRun("waiting_input");
-        expect(model.requests).toHaveLength(1);
-        expect(act).not.toHaveBeenCalled();
-        const effects = await handles.prisma.externalEffect.findMany({
-          where: { runId: sent.runId },
-        });
-        expect(effects).toHaveLength(1);
-        expect(effects[0]).toMatchObject({
-          kind: "computer_act",
-          status: "intended",
-          request: approvedArgs,
-        });
-        const card = await handles.prisma.message.findFirstOrThrow({
-          where: { runId: sent.runId, role: "bot" },
-          orderBy: { seq: "desc" },
-        });
-        expect(card.blocks).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ kind: "ask", approvalEffectId: effects[0]!.id }),
-          ]),
-        );
-        await rpc(handles.app, cookie, "threads/answer", {
-          botId: bot.id,
-          runId: sent.runId,
-          messageId: card.id,
-          answer,
-        });
-        await waitForRun("completed");
-        model.assertComplete();
-        expect(act).toHaveBeenCalledTimes(answer === "allow" ? 1 : 0);
-        if (answer === "allow") {
-          expect(act.mock.calls[0]![1]).toEqual({
-            actions: [{ kind: "clipboard", text: "approved clipboard content" }],
-            observe: false,
-            settleMs: 0,
-          });
-        }
-        const settledEffects = await handles.prisma.externalEffect.findMany({
-          where: { runId: sent.runId },
-        });
-        expect(settledEffects).toHaveLength(1);
-        expect(settledEffects[0]).toMatchObject({
-          id: effects[0]!.id,
-          status: answer === "allow" ? "completed" : "denied",
-          request: approvedArgs,
-        });
+          { timeout: 15_000, interval: 100 },
+        )
+        .toBe("completed");
+      model.assertComplete();
+      expect(act).not.toHaveBeenCalled();
+      expect(
+        await handles.prisma.externalEffect.count({ where: { runId, kind: "computer_act" } }),
+      ).toBe(0);
+    } finally {
+      try {
+        await stop?.();
       } finally {
-        try {
-          await stop?.();
-        } finally {
-          await model.close();
-          await rm(dataDir, { recursive: true, force: true });
-        }
+        await model.close();
+        await rm(dataDir, { recursive: true, force: true });
       }
-    },
-    45_000,
-  );
+    }
+  }, 45_000);
 });
 
 async function rpc<T>(

@@ -6,6 +6,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BotIntroHarness } from "./bot-intro.js";
 import { waitForBotIntroFromCreate } from "./bot-intro.js";
+import type { DeploymentOwnerHarness } from "./deployment-owner.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
@@ -16,7 +18,7 @@ process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeVoice = hasDb ? describe : describe.skip;
-let botIntroHarness: BotIntroHarness | undefined;
+let botIntroHarness: (BotIntroHarness & DeploymentOwnerHarness) | undefined;
 
 describeVoice("voice credentials and speech HTTP", () => {
   let app: App;
@@ -44,8 +46,11 @@ describeVoice("voice credentials and speech HTTP", () => {
   });
 
   it("connects a scripted key, speaks, and transcribes without leaking the secret", async () => {
-    const cookie = await signup(app, `voice-${stamp}@rakazo.test`, "Voice User");
+    const email = `voice-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "Voice User");
     const other = await signup(app, `voice-other-${stamp}@rakazo.test`, "Other Voice");
+    // The scenario builds with the first account.
+    await makeDeploymentOwner(botIntroHarness!, email);
 
     const before = await rpc<{ ready: boolean; utterances: string[] }>(
       app,
@@ -196,6 +201,8 @@ async function signup(app: App, email: string, name: string) {
     body: JSON.stringify({ email, password: "test-password-123", name }),
   });
   expect(response.status).toBeLessThan(400);
+  // The new account is the one the scenario builds bots and spaces with.
+  if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
   return sessionCookieHeader(response);
 }
 

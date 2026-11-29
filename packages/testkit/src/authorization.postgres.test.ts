@@ -20,6 +20,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
 import type { BotIntroHarness } from "./bot-intro.js";
 import { waitForBotIntroFromCreate } from "./bot-intro.js";
+import type { DeploymentOwnerHarness } from "./deployment-owner.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -39,7 +41,7 @@ process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeWithDatabase = hasDb ? describe : describe.skip;
-let botIntroHarness: BotIntroHarness | undefined;
+let botIntroHarness: (BotIntroHarness & DeploymentOwnerHarness) | undefined;
 
 describeWithDatabase("API authorization and resource isolation", () => {
   let handles: AppHandles;
@@ -239,7 +241,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
   });
 
   it("prevents one user from reading or mutating another user's resources", async () => {
-    const owner = await signup(app, `owner-authz-${stamp}@rakazo.test`, "Authorization Owner");
+    const ownerEmail = `owner-authz-${stamp}@rakazo.test`;
+    const owner = await signup(app, ownerEmail, "Authorization Owner");
     const intruder = await signup(
       app,
       `intruder-authz-${stamp}@rakazo.test`,
@@ -249,8 +252,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const intruderActor = await rpc<Actor>(app, intruder, "me");
     expect(ownerActor.spaceId).not.toBe(intruderActor.spaceId);
 
-    const ownerBot = await rpc<Bot>(app, owner, "bots/create", botInput("Owner Bot"));
+    // Each account builds its own bot while it holds the owner's seat; the owner keeps it after.
     const intruderBot = await rpc<Bot>(app, intruder, "bots/create", botInput("Intruder Bot"));
+    await makeDeploymentOwner(botIntroHarness!, ownerEmail);
+    const ownerBot = await rpc<Bot>(app, owner, "bots/create", botInput("Owner Bot"));
     const ownerRoutine = await rpc<{ id: string }>(
       app,
       owner,
@@ -1312,7 +1317,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
   });
 
   it("deletes only empty, non-default spaces", async () => {
-    const cookie = await signup(app, `space-delete-${stamp}@rakazo.test`, "Space Delete");
+    const email = `space-delete-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "Space Delete");
     const actor = await rpc<Actor>(app, cookie, "me");
     const empty = await rpc<Space>(app, cookie, "spaces/create", { name: "Temporary" });
     const busy = await rpc<Space>(app, cookie, "spaces/create", { name: "Busy" });
@@ -1355,6 +1361,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     await expect(
       raw(app, intruder, "spaces/rename", { spaceId: busy.id, name: "Stolen" }),
     ).resolves.toMatchObject({ status: 404 });
+    // The intruder signed up last and holds the owner's seat; it goes back to this account.
+    await makeDeploymentOwner(botIntroHarness!, email);
     const renamedBusy = await rpc<{ id: string; name: string }>(app, cookie, "spaces/rename", {
       spaceId: busy.id,
       name: "  Busy renamed  ",
@@ -1403,6 +1411,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     await expect(
       handles.prisma.space.findUnique({ where: { id: shared.id }, select: { name: true } }),
     ).resolves.toEqual({ name: "Shared empty" });
+    // The member held the owner's seat, so its refusals came from its space role; seat goes back.
+    await makeDeploymentOwner(botIntroHarness!, email);
     const renamedShared = await rpc<{ id: string; name: string }>(app, cookie, "spaces/rename", {
       spaceId: shared.id,
       name: "Shared renamed",
@@ -1871,9 +1881,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
   it("never hands out session tokens and asks for the password before account deletion", async () => {
     const email = `sessions-${stamp}@rakazo.test`;
     const cookie = await signup(app, email, "Sessions");
+    // A browser sign-in hands back no token (browser-token.ts); a native app's does.
     const second = await app.request("/api/auth/sign-in/email", {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
+      headers: { "content-type": "application/json", origin: "rakazo://" },
       body: JSON.stringify({ email, password: "password12" }),
     });
     const { token } = (await second.json()) as { token: string };
@@ -2073,6 +2084,8 @@ async function signup(app: App, email: string, name: string) {
   if (response.status >= 400) {
     throw new Error(`signup failed ${response.status}: ${await response.text()}`);
   }
+  // The new account is the one the scenario builds bots and spaces with.
+  if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
   return sessionCookieHeader(response);
 }
 

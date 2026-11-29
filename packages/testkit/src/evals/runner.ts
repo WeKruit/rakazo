@@ -5,7 +5,9 @@ import { MessagingTeamChatEmulator } from "@rakazo/adapters";
 import type { ModelConnectInput, RunStatus } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, isTerminal } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
+import { formatMessagingLinkCode, issueMessagingLinkCode } from "@rakazo/db";
 import { waitForBotIntro } from "../bot-intro.js";
+import { makeDeploymentOwner } from "../deployment-owner.js";
 import { sessionCookieHeader } from "../index.js";
 import type { EvalCase, Evidence } from "./cases.js";
 import type { ClarificationBlock } from "./clarification.js";
@@ -134,17 +136,16 @@ export async function runTrial(
     const trial = handles;
     const { app, prisma } = trial;
     const setupActor = async () => {
+      const email = `eval-${randomUUID()}@example.test`;
       const signup = await app.request("/api/auth/sign-up/email", {
         method: "POST",
         headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
-        body: JSON.stringify({
-          email: `eval-${randomUUID()}@example.test`,
-          password: "synthetic-eval-password-12",
-          name: "Eval User",
-        }),
+        body: JSON.stringify({ email, password: "synthetic-eval-password-12", name: "Eval User" }),
       });
       if (!signup.ok) throw new EvalFailure("harness", `Fixture signup failed (${signup.status})`);
       cookie = sessionCookieHeader(signup);
+      // The trial builds its own bot below, which only the deployment owner may do.
+      await makeDeploymentOwner(trial, email);
       await rpc(app, cookie, "models/connect", options.connection);
       for (const provider of scenario.connections ?? ["GMAIL", "CRM", "GITHUB"])
         await rpc(app, cookie, "connections/begin", {
@@ -365,12 +366,19 @@ export async function runTrial(
           ));
       } else if ("slack" in step) {
         if (!messagingLinked) {
-          const link = await rpc<{ code: string }>(app, cookie, "messaging/link/start", { botId });
+          // The chat-app settings page that issued link codes is gone (#2014); the inbound
+          // redemption of a code is unchanged, so the fixture issues the code itself.
+          const actor = actors[actors.length - 1]!;
+          const link = await issueMessagingLinkCode(prisma, {
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            botId,
+          });
           await messaging.emitInbound({
             isDirect: true,
             from: messagingAddress,
             fromLabel: "Teammate",
-            content: link.code,
+            content: formatMessagingLinkCode(link.code),
           });
           await poll(async () => (messaging.sent.length > 0 ? true : undefined), deadline);
           messaging.resetWitnesses();
