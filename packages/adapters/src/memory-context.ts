@@ -5,7 +5,6 @@ import type {
   MemorySnapshot,
   MemoryStore,
 } from "@rakazo/adapter-kit";
-import type { TextJudge } from "./judge.js";
 import { memoryDisplayPath } from "./memory-tools.js";
 
 const MAX_AGENT_MEMORY_BYTES = 32 * 1024;
@@ -162,29 +161,4 @@ function updatedLabel(updatedAt: string | undefined): string {
 function memoryTimestamp(updatedAt: string | undefined): number {
   const timestamp = Date.parse(updatedAt ?? "");
   return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
-const LASTING_PREFERENCE_QUESTION =
-  "A recruiter wrote `message` to their recruiting assistant. Does it state a lasting preference, rule or fact the assistant should remember for future conversations? Answer no for a one-off request, a question, a reaction, a decision about a single candidate, or a new role's job description and its requirements (those belong to that role, not memory).";
-const LASTING_PREFERENCE_AT = 0.6;
-// Read beside the run's other setup loads, so a quick judge adds no wait.
-const LASTING_PREFERENCE_TIMEOUT_MS = 1_500;
-
-/**
- * A nudge for the turn context when the recruiter's message reads as something to remember.
- * The agent still decides: it checks memory first and saves the recruiter's own words.
- */
-export async function lastingPreferenceNote(
-  judge: TextJudge | undefined,
-  message: string,
-): Promise<string | undefined> {
-  if (!judge || !message.trim()) return undefined;
-  const p = await judge.yes(
-    LASTING_PREFERENCE_QUESTION,
-    { message },
-    AbortSignal.timeout(LASTING_PREFERENCE_TIMEOUT_MS),
-  );
-  return p !== undefined && p >= LASTING_PREFERENCE_AT
-    ? "The recruiter's latest message reads as a lasting preference or rule. If memory does not already hold it, save their exact words in this turn with the memory tool (/memories/account for a recruiting preference that applies to every role) and, in the same reply, do what they asked (for example rewrite what they asked to change); the save is never the whole answer, so do not just say you saved it. A requirement for one role goes on that role with recruiting_role update, and a new role's job description opens the role; neither is a preference."
-    : undefined;
 }

@@ -43,7 +43,6 @@ The three return mostly different people (overlap 4–53).
 
 | Limit | Where |
 |---|---|
-| Same tool with the same input six times in a row stops the turn | `tool-loop.ts` |
 | Handoff chains have a hop limit | `botMessageHopExhausted`, `packages/core/src/bot-messages.ts` |
 | At most two corrections per gap, then report | finished-stage report text, `group-handoff.ts` |
 | Grading turn: 60 tool calls, stopped at 180 | `recruiting-grading.ts` |
