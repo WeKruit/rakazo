@@ -94,7 +94,6 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { getLogger } from "@rakazo/logging";
-import { STOPPED_TURN } from "./cancel-runs.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
@@ -4116,10 +4115,8 @@ export async function saveRecruitingCandidatePeopleSearch(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    // Stop clears the lease, but a search the provider already answered was paid for: keep its
-    // people. Stop everything and other cancels still save nothing.
-    if (!(run.status === "cancelled" && run.error === STOPPED_TURN))
-      requireLiveRun(run);
+    // A search the provider answered was paid for: its people are the account's and the role's,
+    // whatever became of the run that asked (a stop, a lost lease), so the run's state is not read.
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     if (!role.currentRevisionId || role.revision !== input.expectedRoleRevision)
@@ -4310,7 +4307,7 @@ async function saveUnassessedCandidatePage(
       })),
     }),
   };
-  // The caller checked the run under its lock: a stopped turn still keeps the people it paid for.
+  // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
     data: { status: "completed", result },

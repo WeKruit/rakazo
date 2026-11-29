@@ -3,12 +3,7 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
-import {
-  isRecruitingSpawnKey,
-  RECRUITER_LANGUAGE,
-  recruitingBotKey,
-  screenNote,
-} from "@rakazo/core";
+import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
 import { parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -22,10 +17,10 @@ import { delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
-import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { createAccountModels } from "./harness-models.js";
+import { runFactsFor } from "./run-facts.js";
 import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
@@ -62,6 +57,7 @@ export type SessionLoadDeps = ModelDeps &
     | "sandbox"
     | "browser"
     | "connector"
+    | "memory"
     | "memoryProviders"
     | "cloudAgent"
     | "messaging"
@@ -234,16 +230,11 @@ export async function loadSessionConfig(
       (!bot.spawnKey && recruitingBotKey(bot) && recruitingBotKey(bot) !== "main") ||
       assembled.recruitingSearch,
   );
-  const [groupContext, botDirectory, screen] = await Promise.all([
+  const [groupContext, botDirectory] = await Promise.all([
     thread.groupId
       ? loadGroupContext(deps.prisma, thread.groupId, { id: bot.id, name: bot.name })
       : undefined,
     loadBotDirectory(deps.prisma, { ...botScope, groupId: thread.groupId }),
-    // The language the recruiter's screen shows, from the UI locale their client sends: the
-    // default when their words give none (Claude Code's language setting is a fact in its prompt).
-    hideVendors
-      ? recruiterScreenLanguage(deps.prisma, scope).catch(() => undefined)
-      : Promise.resolve(undefined),
   ]);
   const systemPrompt = runSystemPrompt({
     botInstructions: botInstructionsFor(thread.groupId, bot, SESSION_TRIGGER),
@@ -277,9 +268,7 @@ export async function loadSessionConfig(
     }),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
-    recruiterLanguage: hideVendors
-      ? `${RECRUITER_LANGUAGE}\n\nThe recruiter's screen is in ${(screen ?? "en") === "zh" ? "Chinese" : "English"}. ${screenNote(screen ?? "en")}`
-      : undefined,
+    recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
     accountName: owner?.name,
   });
   const models = createAccountModels({ ...model, tools });
@@ -307,6 +296,12 @@ export async function loadSessionConfig(
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
     beforeExecute: (operationId) => toolHost.ready(operationId),
+    // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
+    // read when each run starts (the screen language is the one their client sent with it).
+    runFacts: runFactsFor(
+      { prisma: deps.prisma, memory: deps.memory },
+      { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
+    ),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
     tools: agentTools,

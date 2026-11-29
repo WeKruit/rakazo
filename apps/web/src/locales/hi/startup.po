@@ -1509,6 +1509,10 @@ msgstr "टर्मिनल नहीं खोला जा सका"
 msgid "Could not open this role."
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not pause. Try again."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
 msgstr "मॉडल सर्वर तक नहीं पहुँच सके।"
@@ -3605,6 +3609,10 @@ msgstr ""
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Pause consideration"
+msgstr ""
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Pause sending"
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
