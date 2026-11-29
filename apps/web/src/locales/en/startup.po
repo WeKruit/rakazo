@@ -214,10 +214,6 @@ msgstr "{hidden, plural, one {+# earlier step} other {+# earlier steps}}"
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
 
-#: src/components/CreditsNotice.tsx
-msgid "{left} credits left"
-msgstr "{left} credits left"
-
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{loadedCount} loaded"
 msgstr "{loadedCount} loaded"
@@ -1226,10 +1222,6 @@ msgstr "Contact layout"
 msgid "Contact us"
 msgstr "Contact us"
 
-#: src/components/CreditsNotice.tsx
-msgid "Contact us to add more"
-msgstr "Contact us to add more"
-
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
@@ -1661,10 +1653,6 @@ msgstr "credits"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Credits"
 msgstr "Credits"
-
-#: src/components/CreditsNotice.tsx
-msgid "Credits used up"
-msgstr "Credits used up"
 
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Criteria"
@@ -5843,14 +5831,6 @@ msgstr "You"
 #: src/pages/Shell.tsx
 msgid "You have control"
 msgstr "You have control"
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Contact us to add more."
-msgstr "Your credits are used up. Contact us to add more."
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Email {email} to add more."
-msgstr "Your credits are used up. Email {email} to add more."
 
 #: src/pages/Auth.tsx
 msgid "Your email address"

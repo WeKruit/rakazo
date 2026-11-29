@@ -267,7 +267,6 @@ import {
   recruitingCrmConversationId,
   recruitingPresetId,
   releaseSpaceDeletionClaim,
-  remainingUsageCredits,
   renameSpaceForMember,
   renewSpaceDeletionClaim,
   replaceSpaceBackupModels,
@@ -291,7 +290,6 @@ import {
   touchGroupUpdatedAt,
   updateRecruitingContactTags,
   upgradeRecruitingWorkspace,
-  usageRemaining,
   votePoll,
   withDatabaseActor,
 } from "@rakazo/db";
@@ -1082,7 +1080,7 @@ export function createRouter(deps: RouterDeps) {
     input: Parameters<typeof sendThreadMessage>[3] & Parameters<typeof resolveThreadTarget>[2],
   ) {
     const startedAt = performance.now();
-    // The three admission reads are independent and all complete before any write.
+    // The admission reads are independent and all complete before any write.
     // Outcomes are reported in the original order (model gate, ownership, teaching) so an
     // unowned bot still answers with the isolation error rather than its teaching state.
     const settled = <T>(promise: Promise<T>) =>
@@ -1090,9 +1088,8 @@ export function createRouter(deps: RouterDeps) {
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
-    const [needsModel, remaining, resolvedTarget, teaching] = await Promise.all([
+    const [needsModel, resolvedTarget, teaching] = await Promise.all([
       sendNeedsModel(deps, actor),
-      remainingUsageCredits(deps.prisma, actor.userId),
       settled(resolveThreadTarget(deps.prisma, actor, input)),
       input.botId
         ? settled(assertTeachingSendAllowed(deps.prisma, actor.spaceId, input.botId))
@@ -1100,12 +1097,6 @@ export function createRouter(deps: RouterDeps) {
     ]);
     if (needsModel) {
       throw new ORPCError("BAD_REQUEST", { message: "Connect a model to start a run." });
-    }
-    if (remaining === 0) {
-      throw new ORPCError("CREDITS_EXHAUSTED", {
-        status: 402,
-        message: "Your credits are used up.",
-      });
     }
     if ("error" in resolvedTarget) throw resolvedTarget.error;
     if ("error" in teaching) throw teaching.error;
@@ -7114,9 +7105,6 @@ export function createRouter(deps: RouterDeps) {
         summarizeUsageCosts(deps.prisma, context.actor, {
           priceTokens: estimateCatalogTokenCostUsd,
         }),
-      ),
-      remaining: authed.usage.remaining.handler(({ context }) =>
-        usageRemaining(deps.prisma, context.actor, { priceTokens: estimateCatalogTokenCostUsd }),
       ),
       internalCosts: authed.usage.internalCosts.handler(async ({ context }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))

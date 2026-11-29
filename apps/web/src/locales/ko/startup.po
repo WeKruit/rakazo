@@ -214,10 +214,6 @@ msgstr ""
 msgid "{hours}h ago"
 msgstr "{hours}시간 전"
 
-#: src/components/CreditsNotice.tsx
-msgid "{left} credits left"
-msgstr ""
-
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{loadedCount} loaded"
 msgstr "{loadedCount} loaded"
@@ -1226,10 +1222,6 @@ msgstr ""
 msgid "Contact us"
 msgstr ""
 
-#: src/components/CreditsNotice.tsx
-msgid "Contact us to add more"
-msgstr ""
-
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
@@ -1660,10 +1652,6 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Credits"
-msgstr ""
-
-#: src/components/CreditsNotice.tsx
-msgid "Credits used up"
 msgstr ""
 
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -5843,14 +5831,6 @@ msgstr "나"
 #: src/pages/Shell.tsx
 msgid "You have control"
 msgstr "직접 조작 중"
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Contact us to add more."
-msgstr ""
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Email {email} to add more."
-msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Your email address"

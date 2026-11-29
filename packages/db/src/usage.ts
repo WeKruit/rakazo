@@ -266,19 +266,6 @@ export async function seesOperatorSpend(prisma: Pick<PrismaClient, "user">, user
   );
 }
 
-/** Credits an account with a starting grant has left; null means it is not limited. */
-export async function remainingUsageCredits(prisma: UsageDb, userId: string) {
-  // An unlimited account skips summing its whole ledger.
-  const [row] = await prisma.$queryRaw<Array<{ limit: number | null; spent: number | null }>>`
-    SELECT a."usageCreditLimit" AS "limit",
-      CASE WHEN a."usageCreditLimit" IS NOT NULL THEN
-        (SELECT SUM(u."costUsd"::numeric * u."creditRate"::numeric)::float8 FROM "usage_records" u
-          WHERE u."userId" = a."id" AND ${SPEND_UNITS}) END AS "spent"
-    FROM "user" a WHERE a."id" = ${userId}`;
-  if (row?.limit == null || (await seesOperatorSpend(prisma, userId))) return null;
-  return Math.max(0, rounded(row.limit - (row.spent ?? 0)));
-}
-
 /** The default of `deployment_settings.accountMonthlySpendCapUsd`, before the row exists. */
 export const ACCOUNT_MONTHLY_SPEND_CAP_USD = 200;
 
@@ -336,16 +323,6 @@ export async function accountSpend(
   return { spentUsd, capUsd, reached: spentUsd >= capUsd };
 }
 
-/** The account's remaining credits without the per-day and per-role breakdown. */
-export async function usageRemaining(
-  prisma: UsageDb,
-  actor: Scope,
-  options: { priceTokens?: TokenPricer } = {},
-) {
-  await snapshotPendingModelCosts(prisma, options.priceTokens, actor);
-  return { remaining: await remainingUsageCredits(prisma, actor.userId) };
-}
-
 export async function summarizeUsageCosts(
   prisma: UsageDb,
   actor: Scope,
@@ -353,10 +330,9 @@ export async function summarizeUsageCosts(
 ): Promise<UsageCosts> {
   await snapshotPendingModelCosts(prisma, options.priceTokens, actor);
   const now = options.now ?? new Date();
-  const [groups, canViewInternalCosts, remaining] = await Promise.all([
+  const [groups, canViewInternalCosts] = await Promise.all([
     usageGroups(prisma, actor),
     seesOperatorSpend(prisma, actor.userId),
-    remainingUsageCredits(prisma, actor.userId),
   ]);
   const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
   const daysStart =
@@ -400,7 +376,6 @@ export async function summarizeUsageCosts(
   );
   return {
     canViewInternalCosts,
-    remaining,
     total: { credits: rounded(total), pending: pending.has("total") },
     month: { credits: rounded(month), pending: pending.has("month") },
     days: [...days]

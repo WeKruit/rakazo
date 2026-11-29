@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useMemo } from "react";
-import { CreditsNotice } from "../../components/CreditsNotice";
 import { DeferredPopover } from "../../components/DeferredPopover";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
@@ -260,7 +259,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
         </>
       ) : null}
       {showToolActivity ? <DeveloperSidebar model={model} /> : null}
-      {botsSidebarCollapsed && !showToolActivity ? null : <CreditsNotice />}
       <DeferredPopover
         open={menuOpen}
         onOpenChange={setMenuOpen}
