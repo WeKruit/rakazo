@@ -351,7 +351,10 @@ describe("live role correspondence", () => {
       yield {
         type: "result",
         data: {
-          structuredContent: { events: later ? [row] : [], ...(later ? {} : { nextPageToken: "next" }) },
+          structuredContent: {
+            events: later ? [row] : [],
+            ...(later ? {} : { nextPageToken: "next" }),
+          },
         },
       } as const;
     });

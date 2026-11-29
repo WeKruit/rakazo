@@ -483,9 +483,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         }),
         result: {
           structuredContent: {
-            timeSlots: [
-              { start: { dateTime: campaign.start }, end: { dateTime: campaign.end } },
-            ],
+            timeSlots: [{ start: { dateTime: campaign.start }, end: { dateTime: campaign.end } }],
           },
         },
       },
@@ -639,9 +637,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
           "mcp.instantly.ai",
           "mcp.exa.ai",
           "mcp.fullenrich.com",
-        ].includes(
-          url.hostname,
-        )
+        ].includes(url.hostname)
       ) {
         const body = parseBody(init?.body);
         if (body.method === "notifications/initialized") return new Response(null, { status: 202 });

@@ -1561,12 +1561,7 @@ export async function getRecruitingCorrespondence(
             "list_crm_candidate_roles",
           ]
         : view === "interview"
-          ? [
-              "list_events",
-              "get_event",
-              "search_events",
-              "suggest_time",
-            ]
+          ? ["list_events", "get_event", "search_events", "suggest_time"]
           : ["get_enrichment_results", FIND_EMAILS];
     const querySources = sourceRows.filter(
       (source) =>

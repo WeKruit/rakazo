@@ -167,9 +167,7 @@ test("multiple recorded times customize a draft and keep every external action u
   await expect(page.locator('textarea[name="chat-message"]')).toHaveValue(/Bring the design doc/);
   await expect(page.locator('textarea[name="chat-message"]')).toHaveValue(/panel@example.test/);
   expect(
-    fixture.calls.some((call) =>
-      /saveSchedulingPlan|threads\/send|create_event/.test(call.method),
-    ),
+    fixture.calls.some((call) => /saveSchedulingPlan|threads\/send|create_event/.test(call.method)),
   ).toBe(false);
   expect(fixture.unknown).toEqual([]);
 });

@@ -741,21 +741,9 @@ export const CORE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   // Kruit answers candidates and books calls from the conversation itself (a reply wake runs it,
   // not a specialist), so those tools need no catalog search and load first either. A booking is
   // made with recruiting_scheduling, so the calendar's own create is not here.
-  main: [
-    ...OUTREACH_CORE,
-    "list_events",
-    "update_event",
-    "delete_event",
-    "suggest_time",
-  ],
+  main: [...OUTREACH_CORE, "list_events", "update_event", "delete_event", "suggest_time"],
   outreach: OUTREACH_CORE,
-  scheduling: [
-    "suggest_time",
-    "get_event",
-    "list_events",
-    "update_event",
-    "delete_event",
-  ],
+  scheduling: ["suggest_time", "get_event", "list_events", "update_event", "delete_event"],
 };
 const coreName = (tool: ConnectorTool) =>
   (tool.route?.toolName ?? tool.name).replace(/^native_(?:instantly_)?/, "");
@@ -1969,10 +1957,7 @@ export class McpConnector implements ConnectorProvider {
         );
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
-      if (!token)
-        throw new Error(
-          `${server.name} is not connected, so nothing was sent.`,
-        );
+      if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);
       redactions.push(token);
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(

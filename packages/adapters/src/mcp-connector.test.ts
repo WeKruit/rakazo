@@ -6,8 +6,8 @@ import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
-import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
   allowlistDrift,
   CONNECTION_REFUSED_TTL_MS,
@@ -63,8 +63,7 @@ describe("scope refusals", () => {
   // 11-12: "Check the current assigned connection and requested scope" read as a missing
   // permission, and a one-off email ended as "the current permission does not support it".
   it("keeps the server's reason and says it is about the path, never a permission", () => {
-    const reason =
-      "Not created: a role's campaign comes only from ensure_role_campaign";
+    const reason = "Not created: a role's campaign comes only from ensure_role_campaign";
     const text = scopeRefusal(new IsolationError(reason));
     expect(text.startsWith(`${reason}. `)).toBe(true);
     expect(text).toContain("not a permission the recruiter lacks");
@@ -379,9 +378,7 @@ describe("local native Instantly thread history", () => {
     f.state.tools.push({ name: "reply_to_email", inputSchema: { type: "object" } });
     (f.assignment.allowedTools as string[]).push("reply_to_email");
     try {
-      const names = (await f.connector.discoverTools(f.context as never)).map(
-        (tool) => tool.name,
-      );
+      const names = (await f.connector.discoverTools(f.context as never)).map((tool) => tool.name);
       expect(names).toContain("instantly__demo__reply_to_email");
       expect(names).toContain("instantly__demo__get_email");
       expect(names.filter((name) => name.endsWith("__reply_to_email"))).toHaveLength(1);

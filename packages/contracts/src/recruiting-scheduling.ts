@@ -92,7 +92,9 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
     email: z
       .email()
       .optional()
-      .describe("The candidate's address as the recruiter gave it, when there is no email to read."),
+      .describe(
+        "The candidate's address as the recruiter gave it, when there is no email to read.",
+      ),
     candidateKey: Id.optional().describe(
       "The candidate's saved candidateKey in this role; leave it out for a person the recruiter gave by email.",
     ),
