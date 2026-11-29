@@ -43,7 +43,7 @@ import { readRecruitingRoleRepliesSince } from "./recruiting-tools.js";
 export const RECRUITING_CHECKIN_NONCE_PREFIX = "recruiting-checkin:";
 export const RECRUITING_CHECKIN_INTERVAL_MS = 5 * 60_000;
 /** Roles nobody has worked on for this long are not checked. */
-const ACTIVE_WITHIN_MS = 14 * 24 * 60 * 60_000;
+export const CHECKIN_ACTIVE_WITHIN_MS = 14 * 24 * 60 * 60_000;
 /** A busy conversation, or one that was just woken, is checked again this soon. */
 export const RECRUITING_CHECKIN_RETRY_MS = 30_000;
 /** The first check-in on a role looks back this far, so it never replays a role's history. */
@@ -68,7 +68,7 @@ export async function sweepRecruitingCheckins(deps: {
   /** Only these recruiters' conversations, when a mail notice names whose mailbox changed. */
   owners?: readonly { spaceId: string; userId: string }[];
 }): Promise<number> {
-  const recent = new Date(deps.now.getTime() - ACTIVE_WITHIN_MS);
+  const recent = new Date(deps.now.getTime() - CHECKIN_ACTIVE_WITHIN_MS);
   // Campaigns that are set up: their candidates' replies land in the role's mailbox, or, for an
   // email sent outside a role, in the campaign of the conversation that sent it.
   const campaigns = await deps.prisma.externalEffect.findMany({
@@ -309,7 +309,11 @@ export async function startRecruitingCheckin(
   // Outside a role, the conversation's own one-off campaigns are where its candidates answer;
   // an email sent from the recruiter's own Gmail is answered in its Gmail thread.
   const direct = role ? [] : await directCampaigns(deps.prisma, thread);
-  const calls = await conversationCalls(deps.prisma, thread, new Date(now - ACTIVE_WITHIN_MS));
+  const calls = await conversationCalls(
+    deps.prisma,
+    thread,
+    new Date(now - CHECKIN_ACTIVE_WITHIN_MS),
+  );
   const gmail = await gmailSends(deps.prisma, thread, calls);
   if (!role && !direct.length && !gmail.length) return skipped("nothing sent");
   const offerAgain = () =>

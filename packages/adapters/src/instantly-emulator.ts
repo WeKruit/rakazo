@@ -82,13 +82,16 @@ export class InstantlyEmulator {
     if (resource === "leads") return this.lead(method, id, body);
     if (resource === "accounts") return this.account(method, id, action, query, body);
     if (resource === "emails") return this.email(method, id, query, body);
-    if (resource === "webhooks" && !id) {
-      if (method === "GET") return { items: [...this.webhooks], next_starting_after: null };
-      if (method === "POST") {
+    if (resource === "webhooks") {
+      if (!id && method === "GET") return { items: [...this.webhooks], next_starting_after: null };
+      if (!id && method === "POST") {
         const hook = { ...body, id: randomUUID(), organization: ORGANIZATION, status: 1 };
         this.webhooks.push(hook);
         return hook;
       }
+      const at = this.webhooks.findIndex((hook) => hook.id === id);
+      if (at < 0) throw new Refused(404, "Webhook not found");
+      if (method === "DELETE") return this.webhooks.splice(at, 1)[0];
     }
     if (resource === "dfy-email-account-orders") {
       if (method === "GET") return { items: [], next_starting_after: null };
@@ -382,7 +385,10 @@ export class InstantlyEmulator {
         lead.status = 3;
       }
     for (const hook of this.webhooks)
-      if (["reply_received", "all_events"].includes(String(hook.event_type)))
+      if (
+        ["reply_received", "all_events"].includes(String(hook.event_type)) &&
+        (!hook.campaign || hook.campaign === reply.campaign_id)
+      )
         void fetch(String(hook.target_hook_url), {
           method: "POST",
           headers: {
