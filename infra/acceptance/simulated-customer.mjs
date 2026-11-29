@@ -504,7 +504,11 @@ const UI_RULES = `${SIMULATOR_RULES}
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
 - {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
-Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Approve or deny a send only with approve_send / deny_send.`;
+Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
+
+/** The label of an approval card's allow or deny button, as the card lists it. */
+const buttonLabel = (card, id) =>
+  `"${card.actions.find((action) => action.id === id)?.label ?? id}"`;
 
 /** What the recruiter is told about the open cards. */
 const describeCards = (cards) =>
@@ -512,7 +516,7 @@ const describeCards = (cards) =>
     ? cards
         .map(
           (card, i) =>
-            `[${i}] in "${card.chat}"${card.send ? " SEND CONFIRMATION" : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${Object.keys(card.schema.properties ?? {}).join(", ")} (type your answer)` : ""}`,
+            `[${i}] in "${card.chat}"${card.send ? " SEND CONFIRMATION" : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : card.approval ? ` APPROVAL (approve_send presses ${buttonLabel(card, "allow")}, deny_send presses ${buttonLabel(card, "deny")}; answer_card types your words under it instead)` : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${Object.keys(card.schema.properties ?? {}).join(", ")} (type your answer)` : ""}`,
         )
         .join("\n")
     : "(none)";
