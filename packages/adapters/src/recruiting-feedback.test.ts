@@ -179,7 +179,6 @@ describe("recruiting feedback", () => {
       sourceRefs: [],
       roleId: "role",
       expectedRoleRevision: 1,
-      recordKeeping: true,
     });
   });
 

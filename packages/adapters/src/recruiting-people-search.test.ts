@@ -129,6 +129,14 @@ describe("saveRecruitingPeopleSearch", () => {
     expect(saved()).toEqual(["second"]);
   });
 
+  it("saves a person once when two searches return the same LinkedIn profile", async () => {
+    const twice = call("search-2", 5, "first");
+    twice.result.content[0]!.text = "Title: first\nURL: https://linkedin.com/in/first/\n";
+    db.listRunToolResults.mockResolvedValue([twice, call("search-1", 1, "first")]);
+    await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);
+    expect(saved()).toEqual(["first"]);
+  });
+
   const autoSave = (search: string, minute: number, key: string): Save => ({
     createdAt: new Date(2026, 9, 26, 3, minute),
     idempotencyKey: `people-search-autosave:${search}`,

@@ -306,9 +306,6 @@ export async function keepProfileText(
   }
 }
 
-/** Most saved people sent as one agent run's exclusion list. */
-const AGENT_RUN_EXCLUSION_LIMIT = 500;
-
 /**
  * The people search's tools as the agent sees them. agent_run comes without the options
  * prepareAgentRun sets or leaves out itself (its own return format, its own system prompt for the
@@ -425,7 +422,6 @@ export async function prepareAgentRun(
   const saved = await prisma.recruitingCandidate.findMany({
     where: { roleId, role: { id: roleId, spaceId: actor.spaceId, userId: actor.userId } },
     select: { candidateKey: true },
-    take: AGENT_RUN_EXCLUSION_LIMIT,
   });
   const exclusion = saved.flatMap(({ candidateKey }) =>
     candidateKey.startsWith("linkedin:")
