@@ -1,7 +1,12 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
+import {
+  isRecruitingSpawnKey,
+  RECRUITER_LANGUAGE,
+  recruitingBotKey,
+  screenNote,
+} from "@rakazo/core";
 import { parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -14,6 +19,7 @@ import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
+import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { createAccountModels } from "./harness-models.js";
@@ -208,11 +214,16 @@ export async function loadSessionConfig(
       (!bot.spawnKey && recruitingBotKey(bot) && recruitingBotKey(bot) !== "main") ||
       assembled.recruitingSearch,
   );
-  const [groupContext, botDirectory] = await Promise.all([
+  const [groupContext, botDirectory, screen] = await Promise.all([
     thread.groupId
       ? loadGroupContext(deps.prisma, thread.groupId, { id: bot.id, name: bot.name })
       : undefined,
     loadBotDirectory(deps.prisma, { ...botScope, groupId: thread.groupId }),
+    // The language the recruiter's screen shows, from the UI locale their client sends: the
+    // default when their words give none (Claude Code's language setting is a fact in its prompt).
+    hideVendors
+      ? recruiterScreenLanguage(deps.prisma, scope).catch(() => undefined)
+      : Promise.resolve(undefined),
   ]);
   const systemPrompt = runSystemPrompt({
     botInstructions: botInstructionsFor(thread.groupId, bot, SESSION_TRIGGER),
@@ -247,7 +258,9 @@ export async function loadSessionConfig(
     taughtSkillsLine: taughtSkillsLineFor(savedSkills),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
-    recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
+    recruiterLanguage: hideVendors
+      ? `${RECRUITER_LANGUAGE}\n\nThe recruiter's screen is in ${(screen ?? "en") === "zh" ? "Chinese" : "English"}. ${screenNote(screen ?? "en")}`
+      : undefined,
     accountName: owner?.name,
   });
   const models = createAccountModels({ ...model, tools });
