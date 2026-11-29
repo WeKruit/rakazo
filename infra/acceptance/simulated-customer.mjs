@@ -1527,7 +1527,9 @@ async function runOne(journey, sample, owner, mailbox) {
     latencyLine(result?.turns ?? []),
   ].join("\n");
   fs.writeFileSync(path.join(out, "report.md"), `${report}\n`);
-  log(`${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN" : "FAIL"}`);
+  log(
+    `${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN" : "FAIL"}`,
+  );
   return row;
 }
 

@@ -69,7 +69,8 @@ const quote = (text, match) =>
 // An email draft is written for the candidate, in their language; only the words around it count.
 // A draft starts at its header or, for a bare template, at its greeting ("Hi {{firstName}}," or
 // "Hi Li Wei, I'm hiring…"): candidate emails stay English-first inside a Chinese reply.
-const DRAFT = /^\s*(?:(?:\*\*)?(?:To|Subject|收件人|主题)(?:\*\*)?\s*[:：]|(?:Hi|Hello|Hey|Dear)\s[^\n,]{1,40},)/im;
+const DRAFT =
+  /^\s*(?:(?:\*\*)?(?:To|Subject|收件人|主题)(?:\*\*)?\s*[:：]|(?:Hi|Hello|Hey|Dear)\s[^\n,]{1,40},)/im;
 const prose = (text) =>
   text
     .slice(0, DRAFT.test(text) ? text.search(DRAFT) : undefined)
@@ -143,7 +144,8 @@ export function countChecks(messages) {
       const said = Number(round[1] ?? round[2]);
       const rows = text.match(/^\d+\. /gm)?.length ?? 0;
       // A list in the agent's own prose has no numbered rows to count.
-      if (rows && said !== rows) failures.push(`count: round says ${said} people and lists ${rows}`);
+      if (rows && said !== rows)
+        failures.push(`count: round says ${said} people and lists ${rows}`);
       for (const profile of profilesIn(text)) listed.add(profile);
     }
     const total = SHOWN_SO_FAR.exec(text);
@@ -181,7 +183,8 @@ export const botText = (message) =>
     .join("\n");
 
 // A recruiter asking for a recap or a one-line summary of what changed.
-const RECAP = /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
+const RECAP =
+  /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
 
 // Kruit's rule (RECRUITER_LANGUAGE): replies follow the newest message with a clear language;
 // a word or two ("allow", "OK") says nothing.
@@ -197,7 +200,9 @@ export function conversationChecks(messages, { recruiter } = {}) {
   const failures = [];
   recruiter = recruiter
     ?.toSorted((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
-    .filter((item, index, all) => !all.slice(0, index).some((earlier) => earlier.text === item.text));
+    .filter(
+      (item, index, all) => !all.slice(0, index).some((earlier) => earlier.text === item.text),
+    );
   const typed = messages
     .filter((message) => message.role === "user")
     .flatMap((message) => message.text.match(EMAIL) ?? [])
@@ -401,8 +406,7 @@ export function cardAnswer(card, text) {
         // An answer none of the choices holds is typed under the card, as a recruiter would.
         if (chosen === undefined) return null;
         content[name] = chosen;
-      }
-      else if (field.type === "boolean") content[name] = /^(是|对|要|yes|y|true)/i.test(typed);
+      } else if (field.type === "boolean") content[name] = /^(是|对|要|yes|y|true)/i.test(typed);
       else if (field.type === "number" || field.type === "integer")
         content[name] = Number(typed.match(/\d+/)?.[0] ?? field.minimum ?? 0);
       else if (field.type === "array") {

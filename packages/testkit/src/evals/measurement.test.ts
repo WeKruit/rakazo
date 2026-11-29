@@ -1,9 +1,6 @@
 import { expect, it } from "vitest";
 import { gradeHistory, historyFixture } from "./history-fixtures.js";
-import {
-  measureCalls,
-  validatePricing,
-} from "./measurement.js";
+import { measureCalls, validatePricing } from "./measurement.js";
 
 const pricing = {
   source: "fixture",
@@ -103,4 +100,3 @@ it("leaves known one-hour write charges unknown without their price", () => {
     ).costUsd,
   ).toBeNull();
 });
-

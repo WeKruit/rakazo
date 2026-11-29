@@ -96,8 +96,7 @@ suite("first-batch RLS with a real restricted role", () => {
         ),
         "utf8",
       )
-    )
-      .replace(/ALTER TABLE space_memory_configs ENABLE[\s\S]*?(?=\n\s*ALTER TABLE )/, "");
+    ).replace(/ALTER TABLE space_memory_configs ENABLE[\s\S]*?(?=\n\s*ALTER TABLE )/, "");
     for (const [, table] of userTablesMigration.matchAll(/ALTER TABLE (\w+) ENABLE/g)) {
       await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
       await sql.query(`DROP POLICY IF EXISTS rakazo_actor_share ON "${table}"`);

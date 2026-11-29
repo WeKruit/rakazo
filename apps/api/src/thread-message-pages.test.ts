@@ -1338,7 +1338,10 @@ describe("provider names in saved connect cards", () => {
     expect(
       (await projectRecruitingApprovalFiles(prisma, actor, "thread", [saved]))[0]!.blocks,
     ).toEqual(saved.blocks);
-    const plain = { ...saved, blocks: [{ kind: "text" as const, text: "已回复到同一个 Autumn 任务。" }] };
+    const plain = {
+      ...saved,
+      blocks: [{ kind: "text" as const, text: "已回复到同一个 Autumn 任务。" }],
+    };
     const quiet = prismaFor(null);
     await projectRecruitingApprovalFiles(quiet, actor, "thread", [plain]);
     expect(quiet.thread.findUnique).not.toHaveBeenCalled();

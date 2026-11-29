@@ -341,7 +341,10 @@ describe("a reply's send through the runner", () => {
       }),
     ).rejects.toThrow("Nothing was sent.");
     expect(reads).toEqual([
-      { tool: "native_instantly_get_email", args: { id: "0193a5f0-0000-7000-8000-000000000001", check_sender: true } },
+      {
+        tool: "native_instantly_get_email",
+        args: { id: "0193a5f0-0000-7000-8000-000000000001", check_sender: true },
+      },
     ]);
   });
 

@@ -77,13 +77,7 @@ describe("recruitingAgentScope", () => {
     // Staging handoff3: "Write an email or template" listed there had Kruit draft in the main chat.
     expect(kruit?.skills).toEqual([]);
     expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work"]));
-    for (const work of [
-      "recruiting_feedback",
-      "recruiting_role",
-      "shell",
-      "write_file",
-      "memory",
-    ])
+    for (const work of ["recruiting_feedback", "recruiting_role", "shell", "write_file", "memory"])
       expect(kruit?.tools).not.toContain(work);
   });
 

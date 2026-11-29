@@ -25,12 +25,27 @@ describe("waitForBotIntro", () => {
   });
 
   it("returns at once for a bot that was given no intro", async () => {
-    await expect(waitForBotIntro(harness(() => 0, () => 0), "bot-1")).resolves.toBeUndefined();
+    await expect(
+      waitForBotIntro(
+        harness(
+          () => 0,
+          () => 0,
+        ),
+        "bot-1",
+      ),
+    ).resolves.toBeUndefined();
   });
 
   it("fails when the intro never finishes", async () => {
-    await expect(waitForBotIntro(harness(() => 0, () => 1), "bot-1", 40)).rejects.toThrow(
-      "Bot creation intro did not finish",
-    );
+    await expect(
+      waitForBotIntro(
+        harness(
+          () => 0,
+          () => 1,
+        ),
+        "bot-1",
+        40,
+      ),
+    ).rejects.toThrow("Bot creation intro did not finish");
   });
 });

@@ -1090,8 +1090,7 @@ async function commitAnswerRunInput(
         text: secretAsk
           ? ""
           : approvalAsk
-            ? (pendingAsk.actions?.find((action) => action.id === answerText)?.label ??
-              answerText)
+            ? (pendingAsk.actions?.find((action) => action.id === answerText)?.label ?? answerText)
             : (choiceLabel ?? (formResponse ? JSON.stringify(formResponse) : answerText)),
       },
     },

@@ -124,9 +124,11 @@ it("requires approval for an exact tool and keeps failed edits retryable without
 
 it("limits the computer to allowed sites and adds a site", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  api.list.mockReset().mockResolvedValue([
-    { id: "lock", effect: "block", matchKind: "egress", matchValue: "*", createdAt: "" },
-  ]);
+  api.list
+    .mockReset()
+    .mockResolvedValue([
+      { id: "lock", effect: "block", matchKind: "egress", matchValue: "*", createdAt: "" },
+    ]);
   api.autoReview.mockReset().mockResolvedValue({ enabled: false, checkerAvailable: false });
   api.set.mockReset().mockImplementation(async (input) => ({ id: input.matchValue, ...input }));
   const container = document.createElement("div");

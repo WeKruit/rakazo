@@ -297,48 +297,48 @@ export function IntegrationSetup({
           ) : null}
           {productView ? null : (
             <>
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(async (current) => {
-                const response = await rpc.capabilities.catalogSearch({
-                  query,
-                  usePublicCatalog: true,
-                });
-                if (!current()) return;
-                setResults(response.results);
-                setSearched(true);
-              });
-            }}
-          >
-            <Input
-              aria-label={t`Search apps`}
-              placeholder={t`Search apps`}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <Button type="submit" disabled={busy || !query.trim()}>
-              <Trans>Search integrations.sh</Trans>
-            </Button>
-          </form>
-          {remoteResults.map((result) => (
-            <div key={result.endpoint} className="flex items-center justify-between gap-3">
-              <span className="min-w-0 truncate">{result.name}</span>
-              <Button
-                variant="outline"
-                disabled={busy || connected.includes(result.endpoint)}
-                onClick={() => void connect(result.name, result.endpoint)}
+              <form
+                className="flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run(async (current) => {
+                    const response = await rpc.capabilities.catalogSearch({
+                      query,
+                      usePublicCatalog: true,
+                    });
+                    if (!current()) return;
+                    setResults(response.results);
+                    setSearched(true);
+                  });
+                }}
               >
-                {connected.includes(result.endpoint) ? t`Connected` : t`Connect`}
-              </Button>
-            </div>
-          ))}
-          {searched && !remoteResults.length ? (
-            <p className="text-sm text-muted-foreground">
-              <Trans>No remote MCP servers found</Trans>
-            </p>
-          ) : null}
+                <Input
+                  aria-label={t`Search apps`}
+                  placeholder={t`Search apps`}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <Button type="submit" disabled={busy || !query.trim()}>
+                  <Trans>Search integrations.sh</Trans>
+                </Button>
+              </form>
+              {remoteResults.map((result) => (
+                <div key={result.endpoint} className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 truncate">{result.name}</span>
+                  <Button
+                    variant="outline"
+                    disabled={busy || connected.includes(result.endpoint)}
+                    onClick={() => void connect(result.name, result.endpoint)}
+                  >
+                    {connected.includes(result.endpoint) ? t`Connected` : t`Connect`}
+                  </Button>
+                </div>
+              ))}
+              {searched && !remoteResults.length ? (
+                <p className="text-sm text-muted-foreground">
+                  <Trans>No remote MCP servers found</Trans>
+                </p>
+              ) : null}
             </>
           )}
           {!productView ? (

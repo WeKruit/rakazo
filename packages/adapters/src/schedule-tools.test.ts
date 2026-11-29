@@ -191,7 +191,7 @@ describe("native routine updates", () => {
       [
         "foreign bot",
         "foreign group",
-            "cancelled run",
+        "cancelled run",
         "wrong run bot",
         "removed group member",
         "missing approval target",
@@ -238,7 +238,7 @@ describe("native routine updates", () => {
         "armed replacement",
         "foreign bot",
         "foreign group",
-            "run ended while waiting",
+        "run ended while waiting",
         "cancelled run",
         "wrong run bot",
         "removed group member",

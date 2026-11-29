@@ -20,8 +20,14 @@ export const INFRA = [429, 500, 502, 503, 504];
  * with its own headers and a non-JSON body, the app with JSON. */
 export const edgeDetail = (headers, text, attempts, startedAt) =>
   ["server", "cf-ray", "x-envoy-upstream-service-time", "retry-after"]
-    .map((name) => `${name === "x-envoy-upstream-service-time" ? "envoy" : name}=${headers.get(name)}`)
-    .concat(`attempts=${attempts}`, `elapsed=${Math.round((Date.now() - startedAt) / 1000)}s`, `body=${text.slice(0, 200)}`)
+    .map(
+      (name) => `${name === "x-envoy-upstream-service-time" ? "envoy" : name}=${headers.get(name)}`,
+    )
+    .concat(
+      `attempts=${attempts}`,
+      `elapsed=${Math.round((Date.now() - startedAt) / 1000)}s`,
+      `body=${text.slice(0, 200)}`,
+    )
     .join(" ");
 // Requests this process made, so a run can say what it cost the server.
 let requests = 0;
@@ -33,7 +39,10 @@ export const requestCount = () => requests;
 // readable only by this user.
 const SESSIONS = path.join(os.tmpdir(), "rakazo-test-sessions");
 const sessionFile = (email) =>
-  path.join(SESSIONS, `${createHash("sha256").update(`${BASE}\n${email.toLowerCase()}`).digest("hex")}.cookie`);
+  path.join(
+    SESSIONS,
+    `${createHash("sha256").update(`${BASE}\n${email.toLowerCase()}`).digest("hex")}.cookie`,
+  );
 async function savedSession(email) {
   let saved;
   try {
@@ -107,7 +116,9 @@ export function client() {
     } catch {}
     // The app answering with a server error is the product failing; only the edge's is the environment.
     if (serverFailure(response.status, response.headers.get("content-type")) === "environment")
-      throw new InfraError(`${route} ${response.status} ${edgeDetail(response.headers, text, attempts, startedAt)}`);
+      throw new InfraError(
+        `${route} ${response.status} ${edgeDetail(response.headers, text, attempts, startedAt)}`,
+      );
     if (!response.ok) {
       const detail =
         body?.json?.message ?? body?.message ?? body?.error?.message ?? JSON.stringify(body);
@@ -151,7 +162,9 @@ export function client() {
   };
   /** The signed-in account's own display name, as the product shows it and Kruit signs with it. */
   const name = async () => {
-    const response = await fetch(`${BASE}/api/auth/get-session`, { headers: { origin: ORIGIN, cookie } });
+    const response = await fetch(`${BASE}/api/auth/get-session`, {
+      headers: { origin: ORIGIN, cookie },
+    });
     return response.ok ? ((await response.json().catch(() => null))?.user?.name ?? null) : null;
   };
   return { auth, rpc, name, cookie: () => cookie };

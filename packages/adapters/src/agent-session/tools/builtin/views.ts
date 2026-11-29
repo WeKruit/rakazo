@@ -223,9 +223,7 @@ export function viewTools(services: BuiltinServices): ToolDefinition[] {
       const env = await services.operation(call);
       const { run, secrets } = env;
       const options = Array.isArray(args.options)
-        ? [...new Set(args.options.map((option) => String(option).trim()))].filter(
-            Boolean,
-          )
+        ? [...new Set(args.options.map((option) => String(option).trim()))].filter(Boolean)
         : [];
       const question = redactSecrets(String(args.question ?? ""), secrets.values).trim();
       if (!question) return { error: "question is required" };

@@ -133,10 +133,7 @@ export async function cancelRunningSearchesInTransaction(
  * at the provider after commit.
  */
 export async function endThreadWorkInTransaction(
-  tx: Pick<
-    Prisma.TransactionClient,
-    "externalEffect" | "run" | "routine" | "cloudAgent"
-  >,
+  tx: Pick<Prisma.TransactionClient, "externalEffect" | "run" | "routine" | "cloudAgent">,
   scope: {
     spaceId: string;
     userId: string;

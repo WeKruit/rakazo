@@ -755,9 +755,6 @@ function mapSpaceLifecycleError(error: unknown): unknown {
   return error;
 }
 
-
-
-
 const BOT_INTRO_PROMPT =
   "You were just created. In one reply, say what you understood your role to be from your title, description and instructions, and ask for anything you need to get started.";
 
@@ -3033,7 +3030,11 @@ export function createRouter(deps: RouterDeps) {
           // The card's paused call can no longer take the press (its run ended or moved on, or
           // it was answered): the press reaches the agent as the person's words, as typed text
           // does, replying to the card. Nothing is refused but a secret, which is never text.
-          const card = { threadId: target.threadId, runId: input.runId, messageId: input.messageId };
+          const card = {
+            threadId: target.threadId,
+            runId: input.runId,
+            messageId: input.messageId,
+          };
           const closed = await findClosedAskAnswer(deps.prisma, {
             spaceId: context.actor.spaceId,
             ...card,

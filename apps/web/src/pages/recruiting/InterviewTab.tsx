@@ -186,7 +186,8 @@ export function InterviewTab({
                 </span>
                 <span className="text-muted-foreground">
                   {" "}
-                  · {vendorNeutralServiceName(operation.sourceName)} · {formatDate(operation.checkedAt)}
+                  · {vendorNeutralServiceName(operation.sourceName)} ·{" "}
+                  {formatDate(operation.checkedAt)}
                 </span>
               </li>
             ))}
