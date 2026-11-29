@@ -129,29 +129,58 @@ async function withBudget<T>(
 }
 
 /**
- * A role's saved numbers, sent before its slower sources (CRM, campaign, calendar) answer. The
- * last finished overview's numbers for the same role stand in until those sources answer.
+ * A role's saved numbers, sent before its slower sources (CRM, campaign, calendar) answer. Those
+ * sources are listed as unread, so the client keeps its own last numbers for them meanwhile.
  */
 function savedRole(
   group: OverviewGroup,
   roleId: string,
   list: { total: number; dates: (string | null)[] },
-  last: RecruitingOverviewRole | undefined,
-  now: number,
 ): RecruitingOverviewRole {
-  const previous = last?.roleId === roleId ? last : undefined;
   return {
     groupId: group.id,
     roleId,
     shortlisted: list.total,
     shortlistedDates: list.dates,
-    replied: previous?.replied ?? null,
-    contacted: previous?.contacted ?? null,
-    interested: previous?.interested ?? null,
-    interestedPartial: previous?.interestedPartial ?? false,
+    replied: null,
+    contacted: null,
+    interested: null,
+    interestedPartial: false,
     incomplete: true,
-    bookings: (previous?.bookings ?? []).filter((event) => Date.parse(event.start) > now),
-    bookingUnknown: previous?.bookingUnknown ?? true,
+    bookings: [],
+    bookingUnknown: true,
+    unread: ["candidates", "campaign", "calendar"],
+  };
+}
+
+/**
+ * Applies one streamed role read to the numbers this client already shows for that role: a source
+ * the read lists as unread keeps the shown numbers (past bookings dropped). Another role's numbers
+ * are never carried over.
+ */
+export function mergeOverviewRole(
+  shown: RecruitingOverviewRole | undefined,
+  read: RecruitingOverviewRole,
+  now = Date.now(),
+): RecruitingOverviewRole {
+  const unread = new Set(read.unread ?? []);
+  if (shown?.roleId !== read.roleId || !unread.size) return read;
+  return {
+    ...read,
+    ...(unread.has("candidates") ? { replied: shown.replied } : {}),
+    ...(unread.has("campaign")
+      ? {
+          contacted: shown.contacted,
+          interested: shown.interested,
+          interestedPartial: shown.interestedPartial,
+        }
+      : {}),
+    ...(unread.has("calendar")
+      ? {
+          bookings: shown.bookings.filter((event) => Date.parse(event.start) > now),
+          bookingUnknown: shown.bookingUnknown,
+        }
+      : {}),
   };
 }
 
@@ -168,7 +197,7 @@ async function funnelRole(
     optional(external, (budget) => reads.candidates(group, budget), signal, sourceMs),
     optional(external, (budget) => reads.campaign(group, budget), signal, sourceMs),
   ]);
-  // A source that did not answer keeps the last finished overview's numbers, marked incomplete.
+  // A source that did not answer stays unread and its numbers unknown, marked incomplete.
   const stages = campaign ? campaignStages(campaign) : base;
   return {
     ...base,
@@ -177,6 +206,11 @@ async function funnelRole(
     interested: stages.interested,
     interestedPartial: stages.interestedPartial,
     incomplete: !candidates || !campaign,
+    unread: [
+      ...(candidates ? [] : (["candidates"] as const)),
+      ...(campaign ? [] : (["campaign"] as const)),
+      "calendar",
+    ],
   };
 }
 
@@ -189,7 +223,7 @@ async function bookingsRole(
   now: number,
   sourceMs: number,
   external: Limit,
-): Promise<Pick<RecruitingOverviewRole, "bookings" | "bookingUnknown">> {
+): Promise<Pick<RecruitingOverviewRole, "bookings" | "bookingUnknown"> & { read: boolean }> {
   const calendar = await optional(
     external,
     (budget) => reads.calendar(group, budget),
@@ -201,8 +235,10 @@ async function bookingsRole(
     calendar?.roleId === base.roleId && ["ready", "empty"].includes(calendar.status)
       ? calendar
       : undefined;
-  if (!calendar) return { bookings: base.bookings, bookingUnknown: base.bookingUnknown };
+  if (!calendar)
+    return { bookings: base.bookings, bookingUnknown: base.bookingUnknown, read: false };
   return {
+    read: true,
     bookings: (calendarRead?.events ?? []).filter(
       (event) =>
         event.kind === "event" && event.status === "booked" && Date.parse(event.start) > now,
@@ -216,13 +252,8 @@ export async function* streamRecruitingOverview(
   groups: readonly OverviewGroup[],
   reads: OverviewReads,
   signal: AbortSignal,
-  {
-    now = Date.now(),
-    sourceMs = OVERVIEW_SOURCE_MS,
-    last = [],
-  }: { now?: number; sourceMs?: number; last?: readonly RecruitingOverviewRole[] } = {},
+  { now = Date.now(), sourceMs = OVERVIEW_SOURCE_MS }: { now?: number; sourceMs?: number } = {},
 ): AsyncGenerator<RecruitingOverviewEvent> {
-  const lastRoles = new Map(last.map((role) => [role.groupId, role]));
   const external = limiter(EXTERNAL_CONCURRENCY);
   const ready: RecruitingOverviewEvent[] = [];
   let wake: (() => void) | undefined;
@@ -240,7 +271,7 @@ export async function* streamRecruitingOverview(
       const roleId = await reads.roleId(group, signal);
       if (!roleId) return;
       const list = await reads.shortlist(roleId, signal);
-      const base = savedRole(group, roleId, list, lastRoles.get(group.id), now);
+      const base = savedRole(group, roleId, list);
       push({ kind: "role", role: base });
       const funnel = funnelRole(base, group, reads, signal, sourceMs, external);
       const bookings = bookingsRole(base, group, reads, signal, now, sourceMs, external);
@@ -250,7 +281,13 @@ export async function* streamRecruitingOverview(
           () => undefined,
         ),
         Promise.all([funnel, bookings]).then(
-          ([role, booked]) => push({ kind: "role", role: { ...role, ...booked } }),
+          ([{ unread = [], ...role }, { read, ...booked }]) => {
+            const left = read ? unread.filter((source) => source !== "calendar") : unread;
+            push({
+              kind: "role",
+              role: { ...role, ...booked, ...(left.length ? { unread: left } : {}) },
+            });
+          },
           () => undefined,
         ),
       );

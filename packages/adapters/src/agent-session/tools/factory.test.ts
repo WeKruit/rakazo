@@ -9,6 +9,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
+import { effectKey } from "./effects.js";
 import { buildToolSet, dispatchApproved } from "./factory.js";
 
 const scope: ToolScope = {
@@ -145,7 +146,7 @@ describe("buildToolSet", () => {
     expect(result.details).toEqual({ plans: [] });
     expect(ledger.confirmation.decide).not.toHaveBeenCalled();
     expect(ledger.effects.claim).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "send_email", idempotencyKey: "inv-1" }),
+      expect.objectContaining({ kind: "send_email", idempotencyKey: effectKey("inv-1") }),
     );
     expect(ledger.effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { plans: [] });
   });
