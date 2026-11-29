@@ -66,8 +66,6 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
             visible,
             showRoleCard: (role) =>
               publishMessage(deps, run, "bot", [{ kind: "role_link", ...role }]),
-            given: env.delegation.given,
-            overruled: env.delegation.overruled,
           },
           args,
         );

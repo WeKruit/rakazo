@@ -117,8 +117,6 @@ export interface BuiltinOperation {
   recruiterMessage?: { id: string; text: string };
   /** The recruiter's newest message delivered into this operation while it ran. */
   steeredMessage?: { id: string; text: string };
-  /** Conversations this operation gave the request to, and roles it was told are open. */
-  delegation: { given: Set<string>; overruled: Set<string> };
   /** The voice call this turn was spoken on (`end_call`). */
   voiceCall?: { clientNonce: string | null; ended: boolean };
 }

@@ -89,7 +89,6 @@ function operation(overrides: Partial<BuiltinOperation> = {}): BuiltinOperation 
     channelId: undefined,
     historySearchBeforeSeq: 4,
     tools: [],
-    delegation: { given: new Set(), overruled: new Set() },
     ...overrides,
   };
 }
