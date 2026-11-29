@@ -1,14 +1,72 @@
+import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import {
   cancelRunningSearchesInTransaction,
   endThreadWorkInTransaction,
+  type Prisma,
+  type PrismaClient,
   stopRunsInTransaction,
+  type ThreadEvents,
   threadStopRunWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { ExecutorDeps } from "./executor.js";
+import { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
 import { cancelPeopleSearchRuns } from "./people-search-cancel.js";
 
-type Deps = Pick<ExecutorDeps, "prisma" | "events">;
+type Deps = { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions" | "notify"> };
+
+/**
+ * Stops every live run `where` selects through the stop button's path, conversation by
+ * conversation: a session's run gets its `stop` input and its owner aborts it, so the call in
+ * flight ends and its spend is recorded; only a run no session owns is cancelled here.
+ *
+ * `untilEnded` is for a caller that deletes the sessions next (deleting a bot, its group or the
+ * conversation's history): it waits until the stopped runs have ended, for at most two session
+ * lease renewals (a live owner hears a stop whose notify was lost within one), and logs the runs
+ * still live when that runs out. Returns the ids of the runs it stopped.
+ */
+export async function stopRuns(
+  deps: Deps,
+  where: Prisma.RunWhereInput,
+  by: { spaceId: string; userId: string },
+  options: { untilEnded?: boolean } = {},
+): Promise<string[]> {
+  const live = {
+    ...where,
+    status: { in: [...ACTIVE_RUN_STATUSES] },
+  } satisfies Prisma.RunWhereInput;
+  const runs = await deps.prisma.run.findMany({
+    where: live,
+    select: { id: true, threadId: true },
+  });
+  for (const threadId of new Set(runs.map((run) => run.threadId)))
+    await stopIn(deps, threadId, (tx) =>
+      stopRunsInTransaction(
+        tx,
+        { ...live, threadId },
+        { spaceId: by.spaceId, stoppedByUserId: by.userId, error: null },
+      ),
+    );
+  const runIds = runs.map((run) => run.id);
+  if (options.untilEnded && runIds.length) await untilRunsEnded(deps.prisma, runIds);
+  return runIds;
+}
+
+const RUN_END_POLL_MS = 100;
+
+async function untilRunsEnded(prisma: PrismaClient, runIds: string[]) {
+  const deadline = Date.now() + 2 * SESSION_HOST_TIMING.renewMs;
+  const stillLive = () =>
+    prisma.run.findMany({
+      where: { id: { in: runIds }, status: { in: [...ACTIVE_RUN_STATUSES] } },
+      select: { id: true },
+    });
+  let live = await stillLive();
+  while (live.length && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, RUN_END_POLL_MS));
+    live = await stillLive();
+  }
+  if (live.length) getLogger().warn("stop.runs_still_live", { runIds: live.map((run) => run.id) });
+}
 
 /**
  * The agent's stop, the way Claude Code's TaskStop and Pi's abort end a task and the work it

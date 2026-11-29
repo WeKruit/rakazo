@@ -7,11 +7,10 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { routineJobKey, runJobKey } from "@rakazo/adapter-kit";
+import { routineJobKey } from "@rakazo/adapter-kit";
 import { type Actor, type Bot, type ComputerMode, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import {
-  cancelRunsInTransaction,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -36,6 +35,7 @@ import {
   withCleanupDeadline,
 } from "./computer-workspace.js";
 import { LocalAgentHomeStore, resolveAgentHomePath } from "./home.js";
+import { stopRuns } from "./stop-work.js";
 
 export function confirmSpawnedBotName(confirmName: string, botName: string) {
   if (confirmName !== botName) {
@@ -187,6 +187,7 @@ async function ensureSpawnInput(
 
 type BotLifecycleDeps = {
   prisma: PrismaClient;
+  events: Pick<ThreadEvents, "wakeSessions" | "notify">;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
   jobs: JobPublisher;
@@ -259,20 +260,23 @@ export async function archiveBot(
   bot: LifecycleBot,
   context: AdapterContext,
 ) {
-  const [dedicated, activeRuns, activeRoutines] = await Promise.all([
+  const [dedicated, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
       where: { scopeKey: computerScopeKey("dedicated", bot.spaceId, bot.id) },
-    }),
-    deps.prisma.run.findMany({
-      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true },
     }),
     deps.prisma.routine.findMany({
       where: { botId: bot.id, active: true },
       select: { id: true },
     }),
   ]);
-  const runIds = activeRuns.map((run) => run.id);
+  if (dedicated?.maintenanceId) throw new ComputerBusyError();
+  // An archived bot's session does not open again, so its runs' stops land first.
+  await stopRuns(
+    deps,
+    { botId: bot.id },
+    { spaceId: bot.spaceId, userId: context.userId },
+    { untilEnded: true },
+  );
   const now = new Date();
   await deps.prisma.$transaction(async (tx) => {
     if (dedicated) {
@@ -280,14 +284,6 @@ export async function archiveBot(
       const current = await tx.computer.findUnique({ where: { id: dedicated.id } });
       if (current?.maintenanceId) throw new ComputerBusyError();
     }
-    await tx.run.updateMany({
-      where: { id: { in: runIds } },
-      data: { status: "cancelled", completedAt: now },
-    });
-    await tx.task.updateMany({
-      where: { runs: { some: { id: { in: runIds } } } },
-      data: { status: "cancelled" },
-    });
     await tx.routine.updateMany({
       where: { botId: bot.id },
       data: { active: false, nextRunAt: null },
@@ -310,10 +306,9 @@ export async function archiveBot(
       data: { archivedAt: bot.archivedAt ?? now, pinned: false },
     });
   });
-  await Promise.allSettled([
-    ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
-    ...activeRoutines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
-  ]);
+  await Promise.allSettled(
+    activeRoutines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
+  );
   await releaseTeamComputerScreen(deps, bot, dedicated?.id, context);
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
@@ -343,25 +338,25 @@ export async function destroyBot(
   context: AdapterContext,
   options: { deleteMemories: boolean },
 ) {
-  const [dedicated, activeRuns, routines] = await Promise.all([
+  const [dedicated, routines] = await Promise.all([
     deps.prisma.computer.findUnique({
       where: { scopeKey: computerScopeKey("dedicated", bot.spaceId, bot.id) },
     }),
-    deps.prisma.run.findMany({
-      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true },
-    }),
     deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
   ]);
-  const runIds = activeRuns.map((run) => run.id);
-  await deps.prisma.run.updateMany({
-    where: { id: { in: runIds } },
-    data: { status: "cancelled", completedAt: new Date() },
-  });
-  await Promise.allSettled([
-    ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
-    ...routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
-  ]);
+  // Deleting the bot deletes its sessions, so their stops land first.
+  await stopRuns(
+    deps,
+    {
+      OR: [
+        { botId: bot.id },
+        { threadId: { in: await groupThreadsDissolvedBy(deps.prisma, bot.id) } },
+      ],
+    },
+    { spaceId: bot.spaceId, userId: context.userId },
+    { untilEnded: true },
+  );
+  await Promise.allSettled(routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))));
   const sharedComputer = await releaseTeamComputerScreen(deps, bot, dedicated?.id, context, {
     cancelRunWork: true,
   });
@@ -425,19 +420,13 @@ export async function destroyBot(
           ...botArtifacts.map((artifact) => artifact.storageKey),
           ...groupCleanup.artifactKeys,
         ],
-        cancelledGroupRuns: groupCleanup.cancelledRuns,
+        liveGroupRuns: groupCleanup.liveRuns,
       };
     }),
   );
-  await Promise.allSettled(
-    deletion.cancelledGroupRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
-  );
   const stoppedGroupBots = [
     ...new Map(
-      deletion.cancelledGroupRuns.map((run) => [
-        run.botId,
-        { id: run.botId, computer: run.computer },
-      ]),
+      deletion.liveGroupRuns.map((run) => [run.botId, { id: run.botId, computer: run.computer }]),
     ).values(),
   ];
   await Promise.all(
@@ -470,6 +459,33 @@ export async function destroyBot(
   }
 }
 
+/** The groups that fall below their minimum without this bot, and their conversations. */
+async function groupsDissolvedBy(db: Pick<Prisma.TransactionClient, "chatGroup">, botId: string) {
+  const affectedGroups = await db.chatGroup.findMany({
+    where: { members: { some: { botId } } },
+    include: {
+      members: {
+        select: { botId: true, bot: { select: { archivedAt: true } } },
+      },
+      thread: { select: { id: true } },
+    },
+  });
+  const dissolved = affectedGroups.filter(
+    (group) =>
+      group.members.filter((member) => member.botId !== botId && member.bot.archivedAt === null)
+        .length < GROUP_MEMBER_MIN,
+  );
+  return {
+    affectedGroups,
+    dissolvedGroupIds: dissolved.map((group) => group.id),
+    dissolvedThreadIds: dissolved.flatMap((group) => (group.thread ? [group.thread.id] : [])),
+  };
+}
+
+async function groupThreadsDissolvedBy(prisma: PrismaClient, botId: string) {
+  return (await groupsDissolvedBy(prisma, botId)).dissolvedThreadIds;
+}
+
 async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) {
   await tx.$queryRaw<Array<{ id: string }>>`
     SELECT groups.id
@@ -479,29 +495,13 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
     ORDER BY groups.id
     FOR UPDATE OF groups
   `;
-  const affectedGroups = await tx.chatGroup.findMany({
-    where: { members: { some: { botId } } },
-    include: {
-      members: {
-        select: { botId: true, bot: { select: { archivedAt: true } } },
-      },
-      thread: { select: { id: true } },
-    },
-  });
-  const dissolvedGroupIds: string[] = [];
-  for (const group of affectedGroups) {
-    const activeMembersAfterDeletion = group.members.filter(
-      (member) => member.botId !== botId && member.bot.archivedAt === null,
-    ).length;
-    if (activeMembersAfterDeletion < GROUP_MEMBER_MIN) {
-      dissolvedGroupIds.push(group.id);
-    }
-  }
-  const dissolvedGroupIdSet = new Set(dissolvedGroupIds);
-  const dissolvedThreadIds = affectedGroups
-    .filter((group) => dissolvedGroupIdSet.has(group.id))
-    .flatMap((group) => (group.thread ? [group.thread.id] : []));
-  const activeRuns = dissolvedThreadIds.length
+  const { affectedGroups, dissolvedGroupIds, dissolvedThreadIds } = await groupsDissolvedBy(
+    tx,
+    botId,
+  );
+  // Their runs were stopped through their sessions before this; one still live past that wait
+  // ends with its conversation, and gives back the computer it holds.
+  const liveRuns = dissolvedThreadIds.length
     ? await tx.run.findMany({
         where: {
           threadId: { in: dissolvedThreadIds },
@@ -509,7 +509,6 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
         },
         select: {
           id: true,
-          taskId: true,
           botId: true,
           bot: {
             select: {
@@ -519,10 +518,8 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
         },
       })
     : [];
-  if (activeRuns.length) {
-    const now = new Date();
-    const runIds = activeRuns.map((run) => run.id);
-    await cancelRunsInTransaction(tx, activeRuns, now);
+  if (liveRuns.length) {
+    const runIds = liveRuns.map((run) => run.id);
     await expireComputerExecutionLeases(tx, { runId: { in: runIds } });
     await tx.computer.updateMany({
       where: { executionRunId: { in: runIds } },
@@ -548,7 +545,7 @@ async function detachBotFromGroups(tx: Prisma.TransactionClient, botId: string) 
   }
   return {
     artifactKeys: groupArtifacts.map((artifact) => artifact.storageKey),
-    cancelledRuns: activeRuns.map((run) => ({
+    liveRuns: liveRuns.map((run) => ({
       id: run.id,
       botId: run.botId,
       computer: run.bot.computer,

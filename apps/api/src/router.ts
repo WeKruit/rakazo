@@ -18,7 +18,6 @@ import {
   pollCloseJob,
   routineJobKey,
   routineWakeupJob,
-  runJobKey,
   SecretStoreUnavailableError,
 } from "@rakazo/adapter-kit";
 import type {
@@ -130,6 +129,7 @@ import {
   scriptedCatalogEntry,
   selectDefaultCredentialId,
   serializeModelSecret,
+  stopRuns,
   submitRoutineInput,
   takeoverLeaseMs,
   toComputerRef,
@@ -2264,6 +2264,7 @@ export function createRouter(deps: RouterDeps) {
         await archiveBot(
           {
             prisma: deps.prisma,
+            events: deps.events,
             sandbox: deps.sandbox,
             home: deps.home,
             jobs: deps.jobs,
@@ -2298,6 +2299,7 @@ export function createRouter(deps: RouterDeps) {
         await destroyBot(
           {
             prisma: deps.prisma,
+            events: deps.events,
             sandbox: deps.sandbox,
             home: deps.home,
             jobs: deps.jobs,
@@ -2466,21 +2468,43 @@ export function createRouter(deps: RouterDeps) {
           });
           if (!section) throw new IsolationError();
         }
+        if (input.botIds) {
+          // A bot taken out of the group is stopped there through its session, as Stop does.
+          const kept = new Set(input.botIds);
+          const members = await deps.prisma.chatGroupMember.findMany({
+            where: { groupId: input.groupId },
+            select: { botId: true },
+          });
+          const removed = members.map((member) => member.botId).filter((id) => !kept.has(id));
+          if (removed.length)
+            await stopRuns(
+              deps,
+              {
+                spaceId: context.actor.spaceId,
+                userId: context.actor.userId,
+                thread: { groupId: input.groupId },
+                botId: { in: removed },
+              },
+              context.actor,
+              { untilEnded: true },
+            );
+        }
         const updated = await groupRepos.updateGroup(context.actor, input);
-        await Promise.all(
-          updated.cancelledRunIds.map((runId) =>
-            deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
-          ),
-        );
         return updated.group;
       }),
       archive: authed.groups.archive.handler(async ({ context, input }) => {
-        const archived = await groupRepos.archiveGroup(context.actor, input.groupId);
-        await Promise.all(
-          archived.cancelledRunIds.map((runId) =>
-            deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
-          ),
+        // The group's runs stop through their sessions first, as Stop does.
+        await stopRuns(
+          deps,
+          {
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            thread: { groupId: input.groupId },
+          },
+          context.actor,
+          { untilEnded: true },
         );
+        const archived = await groupRepos.archiveGroup(context.actor, input.groupId);
         await Promise.all(
           archived.computers.map(async (computer) => {
             if (!computer.providerRef) return;
@@ -2770,15 +2794,24 @@ export function createRouter(deps: RouterDeps) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const contextBotId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
         if (!contextBotId) throw new IsolationError();
-        const { cancelledRunIds } = await deps.events.clearThread({
+        // Clearing deletes the conversation's sessions, so their runs' stops land first.
+        await stopRuns(
+          deps,
+          {
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            threadId: target.threadId,
+            ...(target.kind === "bot" ? { botId: target.botId } : {}),
+          },
+          context.actor,
+          { untilEnded: true },
+        );
+        await deps.events.clearThread({
           spaceId: context.actor.spaceId,
           threadId: target.threadId,
           botId: contextBotId,
           ...(target.kind === "group" ? { groupId: target.groupId } : {}),
         });
-        await Promise.all(
-          cancelledRunIds.map((runId) => deps.jobs.cancel(runJobKey(runId)).catch(() => undefined)),
-        );
         return { ok: true as const };
       }),
       followUp: authed.threads.followUp.handler(async ({ context, input }) => {
