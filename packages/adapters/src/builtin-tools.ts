@@ -1245,7 +1245,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         new_role: {
           type: "string",
           description:
-            'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD or request names it, a short title from it in the language they wrote, such as "Agent Engineer (new grad)". The recruiter is shown a card asking whether to open it; the role opens only when they choose to open it, and the result says whether it opened.',
+            'Only for a new role: its name as the recruiter gave it, word for word (for example the text before a colon or inside 「」); when only their JD or request names it, a short title from it in the language they wrote, such as "Agent Engineer (new grad)". Pass it only once the recruiter has said to open this role; it opens at once, and the result says whether it opened.',
         },
         earlier_messages: {
           type: "integer",
