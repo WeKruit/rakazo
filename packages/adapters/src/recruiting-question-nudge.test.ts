@@ -3,9 +3,36 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 
-vi.mock("@rakazo/db", () => ({ appendEventInTransaction: vi.fn(async () => ({ seq: 9 })) }));
+const appended = vi.hoisted(() => [] as { payload: Record<string, unknown> }[]);
+vi.mock("@rakazo/db", () => ({
+  appendEventInTransaction: vi.fn(
+    async (_tx: unknown, event: { payload: Record<string, unknown> }) => {
+      appended.push(event);
+      return { seq: 8 + appended.length };
+    },
+  ),
+}));
+vi.mock("./recruiter-language.js", () => ({
+  recruiterScreenLanguage: vi.fn(async () => language.current),
+}));
+const language = vi.hoisted(() => ({ current: undefined as "zh" | "en" | undefined }));
 
-function fixture(options: { approval?: boolean; answered?: boolean; previous?: boolean } = {}) {
+type CardOptions = { approval?: boolean; id?: string };
+
+function fixture(
+  options: {
+    approval?: boolean;
+    answered?: boolean;
+    previous?: boolean;
+    cards?: CardOptions[];
+    role?: { id: string; title: string } | null;
+  } = {},
+) {
+  appended.length = 0;
+  language.current = undefined;
+  const role =
+    options.role === undefined ? { id: "role-1", title: "Staff Engineer" } : options.role;
+  const cards = options.cards ?? [{ approval: options.approval }];
   const run = {
     id: "run",
     threadId: "thread",
@@ -17,19 +44,24 @@ function fixture(options: { approval?: boolean; answered?: boolean; previous?: b
     $queryRaw: vi.fn(async () => [{ id: "thread" }]),
     run: { findFirst: vi.fn(async () => (options.answered ? null : { id: run.id })) },
     message: {
-      findFirst: vi.fn(async () => ({
-        id: "card",
-        blocks: [
-          {
-            kind: "ask",
-            status: "pending",
-            ...(options.approval ? { approvalEffectId: "effect" } : {}),
-          },
-        ],
-      })),
+      findMany: vi.fn(async () =>
+        cards.map((card, index) => ({
+          id: card.id ?? (index ? `card-${index}` : "card"),
+          blocks: [
+            {
+              kind: "ask",
+              status: "pending",
+              ...(card.approval ? { approvalEffectId: `effect-${index}` } : {}),
+            },
+          ],
+        })),
+      ),
     },
     event: { findFirst: vi.fn(async () => (options.previous ? { id: "notice" } : null)) },
-    thread: { update: vi.fn(async () => ({})) },
+    thread: {
+      update: vi.fn(async () => ({})),
+      findUnique: vi.fn(async () => ({ activeRecruitingRoleId: role?.id ?? null })),
+    },
   };
   const prisma = {
     run: { findMany: vi.fn(async () => [run]) },
@@ -37,7 +69,7 @@ function fixture(options: { approval?: boolean; answered?: boolean; previous?: b
       findUnique: vi.fn(async () => ({
         userId: "user",
         group: { id: "group" },
-        activeRecruitingRole: { title: "Staff Engineer" },
+        activeRecruitingRole: role ? { title: role.title } : null,
       })),
     },
     user: {
@@ -77,6 +109,38 @@ describe("recruiting question nudge", () => {
     });
     expect(f.notify).toHaveBeenCalledWith("thread", 9);
   });
+  // E7: confirmation cards and main-chat cards got no reminder; only role questions did.
+  it("records one reminder per waiting card, confirmations and main chat included, approving none", async () => {
+    const f = fixture({ cards: [{ approval: true }, { id: "question" }], role: null });
+    await reconcileRecruitingQuestions(f.deps);
+    expect(f.prisma.run.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.not.objectContaining({ thread: expect.anything() }),
+      }),
+    );
+    expect(appended.map((event) => event.payload)).toEqual([
+      { questionNudgeCardId: "card", attention: "approval", roleId: null, unread: true },
+      { questionNudgeCardId: "question", attention: "question", roleId: null, unread: true },
+    ]);
+    expect(f.tx.thread.update).toHaveBeenCalledTimes(1);
+    expect(f.notify).toHaveBeenCalledWith("thread", 10);
+  });
+  it("names the role on the reminder record", async () => {
+    const f = fixture({ approval: true });
+    await reconcileRecruitingQuestions(f.deps);
+    expect(appended.map((event) => event.payload.roleId)).toEqual(["role-1"]);
+  });
+  it("emails a waiting confirmation in the recruiter's language under the role name", async () => {
+    const f = fixture({ approval: true });
+    language.current = "zh";
+    const send = vi.fn(async () => undefined);
+    await reconcileRecruitingQuestions({ ...f.deps, email: mailer(send) });
+    expect(send).toHaveBeenCalledWith({
+      to: "recruiter@example.test",
+      subject: "Staff Engineer：需要你的回复",
+      text: "Kruit 在等你确认。你确认之前不会发出任何内容。",
+    });
+  });
   it("skips a thread another transaction holds instead of waiting on it", async () => {
     const f = fixture();
     f.tx.$queryRaw.mockResolvedValueOnce([]);
@@ -84,8 +148,8 @@ describe("recruiting question nudge", () => {
     expect(f.tx.run.findFirst).not.toHaveBeenCalled();
     expect(f.tx.thread.update).not.toHaveBeenCalled();
   });
-  it.each([{ approval: true }, { answered: true }, { previous: true }])(
-    "does not nudge an approval, answered card or duplicate: %j",
+  it.each([{ answered: true }, { previous: true }])(
+    "does not nudge an answered card or a duplicate: %j",
     async (options) => {
       const f = fixture(options);
       const send = vi.fn(async () => undefined);

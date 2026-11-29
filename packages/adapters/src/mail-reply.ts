@@ -126,6 +126,11 @@ export async function readMailReplyOutcomeReport(
     text: [...new Set(facts.map((fact) => mailReplyOutcome(fact)))].join("\n"),
   };
 }
+/** Mail providers treat a whole address case-insensitively (RFC 5321 §2.4 allows either). */
+const sameAddress = (left: unknown, right: unknown): boolean =>
+  typeof left === "string" &&
+  typeof right === "string" &&
+  left.trim().toLowerCase() === right.trim().toLowerCase();
 export const replyAddresses = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.flatMap(replyAddresses)
@@ -299,15 +304,17 @@ export async function readGmailReplyCard(
     const message = object(value);
     return (
       (!expected || (message?.messageId ?? message?.id) === expected.inReplyTo.emailId) &&
-      replyAddresses(message?.sender ?? message?.from).includes(String(args.recipient_email))
+      replyAddresses(message?.sender ?? message?.from).some((address) =>
+        sameAddress(address, args.recipient_email),
+      )
     );
   });
   const original = object(anchor);
   if (
     !email ||
     !original ||
-    !replyAddresses(original.to ?? original.to_address).some(
-      (address) => address.trim().toLowerCase() === email,
+    !replyAddresses(original.to ?? original.to_address).some((address) =>
+      sameAddress(address, email),
     )
   )
     throw new Error("The original email does not match this mailbox and recipient.");
@@ -318,7 +325,7 @@ export async function readGmailReplyCard(
     expected &&
     (email !== expected.from ||
       original.subject !== expected.subject ||
-      args.recipient_email !== expected.to[0])
+      !sameAddress(args.recipient_email, expected.to[0]))
   )
     throw new Error("The original email or sending mailbox changed. Create a new reply draft.");
   return {

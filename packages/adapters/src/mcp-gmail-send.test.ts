@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createToolGate } from "./agent-session/tool-gate.js";
 import { buildApprovalAskBlock } from "./approval-ask.js";
-import { gmailRawMessage } from "./gmail-message.js";
+import { GMAIL_THREAD_SIGNALS, gmailRawMessage } from "./gmail-message.js";
 import { gmailReplyApprovalArgs } from "./gmail-reply-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
@@ -103,7 +103,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     /** Earlier sends from this mailbox, as their effects record them. */
     const ownSends: { result: unknown; updatedAt: Date }[] = [];
     const prisma = {
-      mcpServer: { count: vi.fn(async () => 1) },
+      mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => account) },
       externalEffect: {
@@ -262,7 +262,7 @@ describe("Gmail send outcome and reply threading", () => {
       { id: string; spaceId: string; status: string; result: unknown }
     >();
     const prisma = {
-      mcpServer: { count: vi.fn(async () => 1) },
+      mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => ({ usageCreditLimit: 10_000 })) },
       externalEffect: {
@@ -482,5 +482,64 @@ describe("Gmail send outcome and reply threading", () => {
     expect(mail.head).toContain("Subject: Re: Data role");
     expect(mail.head).toContain("In-Reply-To: <m1@x.test>");
     expect(mail.head).not.toContain("m9@x.test");
+  });
+});
+
+describe("Gmail thread signals for the reply check-in", () => {
+  it("reads a thread's automatic-mail headers with a read grant, without send rights", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        urls.push(String(input instanceof Request ? input.url : input));
+        return Response.json({
+          id: "t1",
+          messages: [
+            { id: "m1", payload: { headers: [{ name: "Auto-Submitted", value: "auto-replied" }] } },
+            { id: "m2", payload: { headers: [] } },
+          ],
+        });
+      }),
+    );
+    const prisma = {
+      mcpServer: { count: vi.fn(async () => 1) },
+      botMcpServer: {
+        findFirst: vi.fn(async () => ({
+          allowAllTools: false,
+          allowedTools: ["get_thread"],
+          server: GMAIL,
+        })),
+      },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network }, {
+      providerFor: vi.fn(async () => ({ tokens: async () => ({ access_token: "tok-1" }) })),
+    } as never);
+    const events = [];
+    for await (const event of connector.execute(
+      {
+        tool: GMAIL_THREAD_SIGNALS,
+        route: { ...route, toolName: GMAIL_THREAD_SIGNALS },
+        args: { threadId: "t1" },
+        executionId: "signals",
+      },
+      context as never,
+    ))
+      events.push(event);
+    expect(events).toEqual([
+      {
+        type: "result",
+        data: {
+          threadId: "t1",
+          messages: [
+            { id: "m1", headers: { "auto-submitted": "auto-replied" } },
+            { id: "m2", headers: {} },
+          ],
+        },
+      },
+    ]);
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe("/gmail/v1/users/me/threads/t1");
+    expect(url.searchParams.get("format")).toBe("metadata");
+    expect(url.searchParams.getAll("metadataHeaders")).toContain("Auto-Submitted");
   });
 });

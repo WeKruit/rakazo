@@ -8,6 +8,12 @@ import {
   readGmailReplyCard,
   readMailReplyOutcomeReport,
 } from "./mail-reply.js";
+import {
+  openQuestionsForEmail,
+  takeOpenQuestions,
+  withOpenQuestions,
+  withoutOpenQuestions,
+} from "./reply-open-questions.js";
 
 const context = {
   userId: "owner",
@@ -101,6 +107,24 @@ describe("mail reply provenance", () => {
         inReplyTo: { ...draft.inReplyTo, emailId: "another-anchor" },
       }),
     ).rejects.toThrow();
+  });
+  it("finds the candidate's email when their address differs only in letter case", async () => {
+    const draft = await readGmailReplyCard(
+      connector(),
+      route,
+      { ...args, recipient_email: "Candidate@Example.test" },
+      context,
+    );
+    expect(draft.inReplyTo.emailId).toBe("original");
+    await expect(
+      readGmailReplyCard(
+        connector(),
+        route,
+        { ...args, recipient_email: "CANDIDATE@example.test" },
+        context,
+        draft,
+      ),
+    ).resolves.toMatchObject({ inReplyTo: { emailId: "original" } });
   });
   // Branch play 11-29, candidate-long-conversation: an id copied with one character dropped was
   // told only "The original email is unavailable." and retried three times unchanged.
@@ -327,5 +351,61 @@ describe("verified reply outcome handoff", () => {
     const h = setup();
     h.effects.mockResolvedValue([]);
     expect(await readMailReplyOutcomeReport(h.db as never, current)).toBeUndefined();
+  });
+});
+
+// A candidate's question nothing the recruiter said or saved answers goes to the recruiter on the
+// reply card (E37): the model lists it, code only carries the list and never guesses an answer.
+describe("a candidate question the agent cannot answer", () => {
+  const draft = {
+    from: "mailbox@example.test",
+    to: ["candidate@example.test"],
+    cc: [],
+    bcc: [],
+    subject: "Re: Role",
+    body: "Thanks for asking.",
+    inReplyTo: {
+      emailId: "email-1",
+      sourceId: "connection",
+      threadId: "thread",
+      subject: "Role",
+      sender: "candidate@example.test",
+    },
+    status: "needs_approval" as const,
+    sentAt: null,
+  };
+
+  it("is a required field of every reply tool and never reaches the mail service", () => {
+    const schema = withOpenQuestions({
+      type: "object",
+      properties: { body: {} },
+      required: ["body"],
+    });
+    expect(schema.required).toEqual(["body", "open_questions"]);
+    expect(withoutOpenQuestions(schema).required).toEqual(["body"]);
+    expect(
+      takeOpenQuestions({ body: "Hi", open_questions: ["Is relocation paid?", " ", 3] }),
+    ).toEqual({ args: { body: "Hi" }, open: ["Is relocation paid?"] });
+  });
+
+  it("stays listed for the recruiter across every card for that email", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      { result: { mailReplyApproval: { ...draft, openQuestions: ["What is the client?"] } } },
+      {
+        result: {
+          mailReplyApproval: {
+            ...draft,
+            inReplyTo: { ...draft.inReplyTo, emailId: "another-email" },
+            openQuestions: ["Unrelated"],
+          },
+        },
+      },
+    ]);
+    const open = await openQuestionsForEmail({ externalEffect: { findMany } } as never, {
+      spaceId: "space",
+      threadId: "thread",
+      draft: { ...draft, openQuestions: ["Is relocation paid?"] },
+    });
+    expect(open).toEqual(["Is relocation paid?", "What is the client?"]);
   });
 });

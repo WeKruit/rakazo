@@ -14,7 +14,6 @@ import {
   isPeerReceiptBlocks,
   isToolActivityBlock,
   projectMessageReactions,
-  stuckWorkExpiresAt,
   timeSeparatorIds,
   trackWork,
   workStageKind,
@@ -100,7 +99,6 @@ export const Transcript = memo(function Transcript({
   olderCursor,
   loadingOlder,
   answerableAskMessageIds,
-  waitingRuns,
   running,
   tailPhase,
   workingBots,
@@ -139,7 +137,6 @@ export const Transcript = memo(function Transcript({
   olderCursor: number | null;
   loadingOlder: boolean;
   answerableAskMessageIds: string[];
-  waitingRuns: ReadonlyArray<{ id: string; status: string; updatedAt: string }>;
   running: boolean;
   tailPhase: ThreadTailPhase | null;
   workingBots: GroupAvatarMember[];
@@ -610,10 +607,6 @@ export const Transcript = memo(function Transcript({
                           artifactTarget={artifactTarget}
                           message={message}
                           canAnswer={answerableAskMessageIds.includes(message.id)}
-                          askExpiresAt={(() => {
-                            const run = waitingRuns.find((run) => run.id === message.runId);
-                            return run ? stuckWorkExpiresAt(run.status, run.updatedAt) : null;
-                          })()}
                           onOpenBot={onOpenBot}
                           onOpenPeerMessages={onOpenPeerMessages}
                           onAnswer={onAnswer}
