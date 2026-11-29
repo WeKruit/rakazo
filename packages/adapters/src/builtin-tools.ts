@@ -757,7 +757,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "web_fetch",
     description:
-      "Fetch a public http(s) page and return readable text (title + content). Read-only; no JavaScript. Use after web_search when you need the page itself.",
+      "Fetch a public http(s) page, or a linked PDF or Word (.docx) file, and return its readable text (title + content). Read-only; no JavaScript. Use after web_search when you need the page itself.",
     inputSchema: {
       type: "object",
       properties: {
