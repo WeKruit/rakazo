@@ -162,7 +162,6 @@ const UNATTENDED_SAFE_BUILTIN_TOOLS = new Set([
   "list_secrets",
   "read_file",
   "artifact_read",
-  "recall_memory",
   "request_takeover",
   "task_catalog",
   "wait_for_work",

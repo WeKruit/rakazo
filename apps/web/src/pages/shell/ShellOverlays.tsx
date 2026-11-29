@@ -106,9 +106,6 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
     setSettingsOpen,
     settingsSection,
     setSettingsSection,
-    memoryProviderConfig,
-    setMemoryProviderConfig,
-    memoryProviderConfigRevision,
     setVoiceStatus,
     setMobileSidebarOpen,
     newSpaceOpen,
@@ -623,11 +620,6 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
             onAvatarStyleChange={async (avatarStyle) => {
               const nextMe = await rpc.preferences.update({ avatarStyle });
               setBootstrapMe(nextMe);
-            }}
-            memoryConfig={memoryProviderConfig}
-            onMemoryConfigChange={(config) => {
-              memoryProviderConfigRevision.current += 1;
-              setMemoryProviderConfig(config);
             }}
             onVoiceStatusMaybeChanged={async () => {
               try {

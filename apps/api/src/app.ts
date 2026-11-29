@@ -67,7 +67,6 @@ import {
   reconcileComputerUpdates,
   ScriptedAgentRuntime,
   SmtpEmailProvider,
-  SpaceMemoryProviderResolver,
   StripeBillingProvider,
   sandboxProviderOptionsFromEnv,
   stripeBillingConfigFromEnv,
@@ -327,7 +326,6 @@ export async function createApp(
     remoteConnectors,
     env.mcpAllowPrivateEndpoint,
   );
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new DurablePiOAuthLogins(prisma, secrets, realtime);
   await assertHomeStorageConfiguration(prisma, env.artifactStorage);
   const home = createAgentHomeStore(env.dataDir, env.artifactStorage, prisma);
@@ -542,7 +540,6 @@ export async function createApp(
     replySuggestions: true,
     sandbox,
     memory,
-    memoryProviders,
     home,
     artifacts,
     connector: stack.connector,
@@ -604,7 +601,6 @@ export async function createApp(
     workerId: "api",
     runtime,
     secretStore: secrets,
-    memoryProviders,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,
@@ -663,9 +659,6 @@ export async function createApp(
     jobs,
     sandbox,
     memory: actorDb ? new MarkdownMemoryStore(actorPrisma) : memory,
-    memoryProviders: actorDb
-      ? new SpaceMemoryProviderResolver(actorPrisma, secrets)
-      : memoryProviders,
     home,
     secrets,
     oauthLogins,

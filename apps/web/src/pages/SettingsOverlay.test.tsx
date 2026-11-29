@@ -13,7 +13,6 @@ vi.mock("./AccountSettingsOverlay", () => ({
   UsageSettingsPanel: () => null,
 }));
 vi.mock("./VoiceSettingsOverlay", () => ({ VoiceSettingsOverlay: () => <p>Voice controls</p> }));
-vi.mock("./MemorySettingsOverlay", () => ({ MemorySettingsOverlay: () => null }));
 vi.mock("./BillingSettingsPanel", () => ({ BillingSettingsPanel: () => null }));
 vi.mock("./InternalCostsSettingsPanel", () => ({ InternalCostsSettingsPanel: () => null }));
 vi.mock("./ModelSettingsOverlay", () => ({ ModelSettingsOverlay: () => <p>Model controls</p> }));
@@ -38,8 +37,6 @@ async function mount(isDeploymentOwner: boolean, initialSection: SettingsSection
         avatarStyle="organic"
         onAvatarStyleChange={async () => {}}
         onUsageOpen={() => {}}
-        memoryConfig={null}
-        onMemoryConfigChange={() => {}}
         onClose={() => {}}
         isDeploymentOwner={isDeploymentOwner}
         initialSection={initialSection}
@@ -56,7 +53,6 @@ it.each(["models", "voice", "updates"] as const)(
     for (const hidden of ["models", "voice", "updates"])
       expect(view.querySelector(`[data-testid="settings-nav-${hidden}"]`)).toBeNull();
     expect(view.textContent).toContain("Account preferences");
-    expect(view.querySelector('[data-testid="settings-nav-memory"]')).not.toBeNull();
     expect(view.querySelector('[data-testid="settings-nav-usage"]')).not.toBeNull();
   },
 );

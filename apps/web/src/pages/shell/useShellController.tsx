@@ -23,7 +23,6 @@ import type {
   Group,
   Routine,
   Space,
-  SpaceMemoryConfig,
   TaughtSkill,
   ThreadMessage,
   ThreadSnapshot,
@@ -260,10 +259,6 @@ export function useShellController() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [messagingProviders, setMessagingProviders] = useState<string[]>([]);
-  const [memoryProviderConfig, setMemoryProviderConfig] = useState<
-    SpaceMemoryConfig | null | undefined
-  >(undefined);
-  const memoryProviderConfigRevision = useRef(0);
   const pendingGroupCreations = useRef(new Map<string, Promise<Group>>());
   // Settles once the first server read has handed over its conversation, if any.
   const bootstrapThreadSettled = useRef<Promise<void>>(Promise.resolve());
@@ -275,8 +270,6 @@ export function useShellController() {
     groupId,
     navigate,
     searchParamsRef,
-    memoryProviderConfigRevision,
-    setMemoryProviderConfig,
     setMobileSidebarOpen: (open) => setMobileSidebarOpen(open),
     onBootstrapThread: (bootstrap) => {
       if (!bootstrap.thread) return;
@@ -1365,9 +1358,6 @@ export function useShellController() {
     settingsSection,
     setSettingsSection,
     messagingProviders,
-    memoryProviderConfig,
-    setMemoryProviderConfig,
-    memoryProviderConfigRevision,
     dismissedRunErrorIds,
     menuOpen,
     setMenuOpen,

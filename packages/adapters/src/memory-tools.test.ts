@@ -12,7 +12,6 @@ import {
   memoryWriteTarget,
   parseMemoryPath,
   runMemoryCommand,
-  selectMemoryTools,
 } from "./memory-tools.js";
 
 function tool(name: string): ConnectorTool {
@@ -307,17 +306,5 @@ describe("applyMemoryEdit", () => {
     expect(insertMemoryLines("a\nb", 0, "top")).toEqual({ content: "top\na\nb" });
     expect(insertMemoryLines("", 0, "first")).toEqual({ content: "first" });
     expect(insertMemoryLines("a", 2, "x")).toHaveProperty("error");
-  });
-});
-
-describe("selectMemoryTools", () => {
-  it("offers semantic recall only with a semantic provider", () => {
-    const tools = [tool("memory"), tool("recall_memory"), tool("shell")];
-    expect(selectMemoryTools(tools, false).map((t) => t.name)).toEqual(["memory", "shell"]);
-    expect(selectMemoryTools(tools, true).map((t) => t.name)).toEqual([
-      "memory",
-      "recall_memory",
-      "shell",
-    ]);
   });
 });

@@ -403,11 +403,3 @@ export async function runMemoryCommand(
     return conflict(error, target);
   }
 }
-
-/** The semantic recall tool is offered only when this Space has a semantic memory provider. */
-export function selectMemoryTools(
-  tools: ConnectorTool[],
-  semanticMemoryConfigured: boolean,
-): ConnectorTool[] {
-  return semanticMemoryConfigured ? tools : tools.filter((tool) => tool.name !== "recall_memory");
-}
