@@ -351,6 +351,9 @@ model DeploymentSettings {
   computerHost                    String?
   usageCreditsPerUsd              Float    @default(100)
   usageGrossMargin                Float    @default(0.5)
+  /// Each account's spend in a calendar month (UTC), in USD across model calls, people search
+  /// and contact lookups; the deployment owner and operator accounts are not held to it.
+  accountMonthlySpendCapUsd       Float    @default(200)
   sendingMailboxLimit             Int      @default(2)
   senderSelfSetup                 Boolean  @default(false)
   /// Where customers reach a person (credits, turning on sending, help). Null hides contact links.

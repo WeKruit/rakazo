@@ -13,6 +13,8 @@ export interface ApprovedEffectReplay {
 export interface ApprovedEffectReplayQueue {
   nextToolName(): string | undefined;
   nextRequest(): unknown;
+  /** A confirmation the model named runs next (send-confirmation.ts). */
+  unshift(effect: ApprovedEffectReplay): void;
   take(toolName: string): unknown;
   assertDrained(): void;
 }
@@ -28,6 +30,9 @@ export function createApprovedEffectReplayQueue(
     },
     nextRequest() {
       return pending[0]?.request;
+    },
+    unshift(effect) {
+      pending.unshift(effect);
     },
     take(toolName) {
       const next = pending[0];
@@ -158,11 +163,19 @@ export function deniedCardsSince(
   return resumed && runStarted && runStarted > since ? runStarted : since;
 }
 
-export function approvalPausedToolResult(): ApprovalPausedToolResult {
+/** A send card's paused call; its result names the card, so a confirmation can name it too. */
+export function approvalPausedToolResult(effectId?: string): ApprovalPausedToolResult {
   return {
     kind: "agent_tool_result",
-    content: [{ type: "text", text: "Waiting for approval." }],
-    details: { approval: "paused" },
+    content: [
+      {
+        type: "text",
+        text: effectId
+          ? JSON.stringify({ waiting: "approval", card: effectId })
+          : "Waiting for approval.",
+      },
+    ],
+    details: { approval: "paused", ...(effectId ? { effectId } : {}) },
     terminate: true,
   };
 }
@@ -365,58 +378,4 @@ export async function replaceCompletedExternalEffectResult(
     data: { result: result as never },
   });
   return replaced.count === 1;
-}
-
-export const DENIED_THIS_TURN_RESULT = {
-  error: "The user already denied this kind of action in this turn; nothing was done.",
-  dispatched: false,
-} as const;
-
-/**
- * Whether the person denied an action of this kind earlier in this turn and has not written
- * since. send-through-blip 11-16: denied, the turn rewrote the email and asked again on a new
- * card, because a changed request is a new approval. A message from the person lifts it.
- */
-export async function deniedEarlierThisTurn(
-  prisma: {
-    externalEffect: {
-      findFirst: (args: {
-        where: { runId: string; kind: string; status: "denied"; id: { not: string } };
-        orderBy: { updatedAt: "desc" };
-        select: { updatedAt: true };
-      }) => Promise<{ updatedAt: Date } | null>;
-    };
-    message: {
-      findFirst: (args: {
-        where: {
-          threadId: string;
-          role: "user";
-          createdAt: { gt: Date };
-        };
-        select: { id: true };
-      }) => Promise<{ id: string } | null>;
-    };
-  },
-  input: { threadId: string; effect: { id: string; runId: string; kind: string } },
-): Promise<boolean> {
-  const denied = await prisma.externalEffect.findFirst({
-    where: {
-      runId: input.effect.runId,
-      kind: input.effect.kind,
-      status: "denied",
-      id: { not: input.effect.id },
-    },
-    orderBy: { updatedAt: "desc" },
-    select: { updatedAt: true },
-  });
-  if (!denied) return false;
-  const spoke = await prisma.message.findFirst({
-    where: {
-      threadId: input.threadId,
-      role: "user",
-      createdAt: { gt: denied.updatedAt },
-    },
-    select: { id: true },
-  });
-  return !spoke;
 }

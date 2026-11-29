@@ -18,6 +18,7 @@ import {
   RecruitingSequenceOutputSchema,
 } from "@rakazo/contracts";
 import {
+  AUTOMATIC_REPLY_HEADERS,
   abortableDelay,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
@@ -50,7 +51,13 @@ import {
 } from "./connector-safety.js";
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
-import { GmailAnswerError, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
+import {
+  GMAIL_THREAD_SIGNALS,
+  GmailAnswerError,
+  gmailRawMessage,
+  gmailReplyHeaders,
+  gmailSignalHeaders,
+} from "./gmail-message.js";
 import { GMAIL_REPLY_HEADERS, savedGmailReplyHeaders } from "./gmail-reply-approval.js";
 import {
   InstantlyRestError,
@@ -58,10 +65,10 @@ import {
   isNativeInstantlyWrite,
   MailReplySendingError,
   nativeInstantlyWrites,
-  SERVICE_ONLY_INSTANTLY_WRITES,
   ownedInstantly,
   roleCampaignIds,
   runInstantlyWrite,
+  SERVICE_ONLY_INSTANTLY_WRITES,
 } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
@@ -817,23 +824,6 @@ export function peopleSearchRetryDelay(attempt: number, random = Math.random): n
   const base = Math.min(PEOPLE_SEARCH_RETRY_CAP_MS, PEOPLE_SEARCH_RETRY_BASE_MS * 2 ** attempt);
   return Math.round(base * (0.8 + 0.4 * random()));
 }
-/**
- * The people search allows ten requests a second per key. Starts from this process are spaced
- * so a wave of parallel searches stays under it instead of failing and retrying.
- */
-const PEOPLE_SEARCH_SPACING_MS = 125;
-let peopleSearchNextStart = 0;
-/** Forget the spacing between searches; tests move the clock. */
-export function resetPeopleSearchSpacing(): void {
-  peopleSearchNextStart = 0;
-}
-async function peopleSearchTurn(signal: AbortSignal): Promise<void> {
-  const now = Date.now();
-  const start = Math.max(now, peopleSearchNextStart);
-  peopleSearchNextStart = start + PEOPLE_SEARCH_SPACING_MS;
-  if (start > now) await abortableDelay(start - now, signal);
-}
-
 // A contact lookup takes about a minute; wait for it here so the agent never stops on a
 // half-finished lookup. The final status is the record the Contacts view reads.
 const ENRICHMENT_POLL_MS = 5_000;
@@ -1281,7 +1271,9 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       if (
-        (call.route.toolName === GMAIL_SEND || call.route.toolName === GMAIL_REPLY_HEADERS) &&
+        (call.route.toolName === GMAIL_SEND ||
+          call.route.toolName === GMAIL_REPLY_HEADERS ||
+          call.route.toolName === GMAIL_THREAD_SIGNALS) &&
         (await this.prisma.mcpServer.count({
           where: {
             id: call.route.resourceId,
@@ -1292,7 +1284,9 @@ export class McpConnector implements ConnectorProvider {
           },
         }))
       ) {
-        yield* this.sendGmail(call, context);
+        yield* call.route.toolName === GMAIL_THREAD_SIGNALS
+          ? this.readGmailThreadSignals(call, context)
+          : this.sendGmail(call, context);
         return;
       }
       const localInstantlyServer =
@@ -1393,10 +1387,7 @@ export class McpConnector implements ConnectorProvider {
       } catch (error) {
         // Simulated 11-16: "was it sent?" read this as a failure and Kruit could not say. An
         // account with no campaign has sent nothing, so its mail list is an empty answer.
-        if (
-          call.route.toolName !== "list_emails" ||
-          !(error instanceof NoOutreachCampaignError)
-        )
+        if (call.route.toolName !== "list_emails" || !(error instanceof NoOutreachCampaignError))
           throw error;
         yield {
           type: "result",
@@ -1489,7 +1480,6 @@ export class McpConnector implements ConnectorProvider {
       let reconnected = false;
       for (let attempt = 0; ; attempt += 1) {
         context.signal.throwIfAborted();
-        if (peopleSearch) await peopleSearchTurn(context.signal);
         // A read that never answers fails here instead of holding the run until its stall guard.
         const readTimeout = REMOTE_READ.test(call.route.toolName)
           ? AbortSignal.timeout(REMOTE_READ_MS)
@@ -2082,6 +2072,50 @@ export class McpConnector implements ConnectorProvider {
             outcome: "uncertain",
           }
         : { type: "error", message: `Email not sent.${detail}` };
+    } finally {
+      await safeFetch.close().catch(() => undefined);
+    }
+  }
+
+  /** A thread's automatic-mail headers, read with the connection's token like a reply's headers. */
+  private async *readGmailThreadSignals(
+    call: ConnectorCall,
+    context: AdapterContext,
+  ): AsyncIterable<ConnectorEvent> {
+    const redactions: string[] = [];
+    const safeFetch = createSafeRemoteFetch(
+      this.options.network?.fetch,
+      this.options.network?.resolveHostname,
+    );
+    try {
+      const { threadId } = z.object({ threadId: z.string().min(1) }).parse(call.args);
+      const { server } = await requireMcpToolAssignment(
+        this.prisma,
+        context,
+        call.route!,
+        "get_thread",
+      );
+      const token = (await (await this.oauth?.providerFor(server, context))?.tokens())
+        ?.access_token;
+      if (!token) throw new Error(`${server.name} is not connected.`);
+      redactions.push(token);
+      const url = new URL(
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`,
+      );
+      url.searchParams.set("format", "metadata");
+      for (const name of AUTOMATIC_REPLY_HEADERS) url.searchParams.append("metadataHeaders", name);
+      const response = await safeFetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(REMOTE_READ_MS)]),
+      });
+      const { text } = await readBoundedText(response, 1_000_000);
+      if (!response.ok) throw new GmailAnswerError(response.status, text);
+      yield { type: "result", data: gmailSignalHeaders(JSON.parse(text)) };
+    } catch (error) {
+      yield {
+        type: "error",
+        message: `Gmail thread not read. ${error instanceof Error ? sanitizeConnectorError(error, redactions) : ""}`,
+      };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }

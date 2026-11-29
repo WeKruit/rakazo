@@ -5,7 +5,6 @@ import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AskDeadline } from "./AskDeadline";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 
@@ -13,12 +12,10 @@ import { InactiveAsk } from "./InactiveAsk";
 export function MailReplyAskContent({
   reply,
   canAnswer,
-  expiresAt,
   onAnswer,
 }: {
   reply: MailReply;
   canAnswer: boolean;
-  expiresAt?: string | null;
   onAnswer: (answer: AskAnswer) => Promise<void>;
 }) {
   const { t, i18n } = useLingui();
@@ -266,7 +263,6 @@ export function MailReplyAskContent({
       ) : null}
       {editable ? (
         <>
-          {expiresAt ? <AskDeadline expiresAt={expiresAt} /> : null}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => void submit("discard")}>
               <Trans>Discard</Trans>

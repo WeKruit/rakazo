@@ -188,6 +188,22 @@ describe("Instantly existing-thread reply proof", () => {
     ).toBe(true);
   });
 
+  // Mail providers treat the whole address case-insensitively; a candidate whose mail client
+  // writes "Candidate@Example.com" is the same person the card names.
+  it("matches recipient and account addresses whatever their letter case", () => {
+    expect(
+      instantReplyAnchorMatches(
+        { ...request, to: "candidate@example.com", eaccount: "recruiter@example.com" },
+        {
+          ...anchor,
+          from_address_email: "Candidate@Example.com",
+          eaccount: "Recruiter@example.com",
+          to_address_email_list: "RECRUITER@example.com",
+        },
+      ),
+    ).toBe(true);
+  });
+
   it.each([
     { id: outgoingId },
     { ue_type: 3 },

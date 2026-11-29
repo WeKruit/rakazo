@@ -88,3 +88,42 @@ export function gmailRawMessage(input: {
   const body = Buffer.from(input.body, "utf8").toString("base64").replace(/.{76}/g, "$&\r\n");
   return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8").toString("base64url");
 }
+
+/**
+ * The Gmail connector's internal read of a thread's automatic-mail headers (RFC 3834, RFC 3464),
+ * for the reply check-in; never offered as a tool. Gmail's threads.get with format=metadata
+ * returns only the named headers of each message.
+ */
+export const GMAIL_THREAD_SIGNALS = "native_gmail_thread_signals";
+
+/** A Gmail API thread read with format=metadata, as each message's headers by lower-case name. */
+export function gmailSignalHeaders(thread: Record<string, unknown>) {
+  const messages = (Array.isArray(thread.messages) ? thread.messages : []) as {
+    id?: unknown;
+    payload?: { headers?: unknown };
+  }[];
+  return {
+    threadId: thread.id,
+    messages: messages.flatMap((message) => {
+      if (typeof message.id !== "string") return [];
+      const headers: Record<string, string> = {};
+      for (const entry of (Array.isArray(message.payload?.headers)
+        ? message.payload.headers
+        : []) as { name?: unknown; value?: unknown }[])
+        if (typeof entry.name === "string" && typeof entry.value === "string")
+          headers[entry.name.toLowerCase()] = entry.value;
+      return [{ id: message.id, headers }];
+    }),
+  };
+}
+
+/** What `GMAIL_THREAD_SIGNALS` answered for `threadId`: each message's headers, by message id. */
+export function gmailThreadSignals(
+  result: unknown,
+  threadId: string,
+): Map<string, Record<string, string>> {
+  const read = result as ReturnType<typeof gmailSignalHeaders> | undefined;
+  if (read?.threadId !== threadId || !Array.isArray(read.messages))
+    throw new Error("unreadable thread headers");
+  return new Map(read.messages.map((message) => [message.id, message.headers]));
+}
