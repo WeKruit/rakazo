@@ -211,37 +211,6 @@ function resumeChoiceLabel(
  * Keep authoritative task state, including resolved private choice labels. The
  * executor separately projects native goals/questions/answers into conversation turns.
  */
-/**
- * The bot's last question, when a message typed in the chat closed its card and the bot has said
- * nothing since. A teammate's report back then reminds the bot to act on that reply or ask again;
- * once the bot has replied after it, the reply is handled and a reminder would only repeat it.
- */
-export async function questionClosedByChat(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; botId: string },
-): Promise<{ question: string; reply: string } | undefined> {
-  const latest = await tx.message.findFirst({
-    where: {
-      threadId: input.threadId,
-      botId: input.botId,
-      role: "bot",
-      blocks: { array_contains: [{ kind: "ask" }] },
-    },
-    orderBy: { seq: "desc" },
-    select: { blocks: true, seq: true },
-  });
-  const parsed = MessageBlockSchema.array().safeParse(latest?.blocks);
-  const ask = parsed.success ? parsed.data.findLast((block) => block.kind === "ask") : undefined;
-  if (!latest || ask?.kind !== "ask" || ask.status !== "answered" || !ask.answeredInChat) return;
-  if (typeof ask.answer !== "string") return;
-  const spokeSince = await tx.message.findFirst({
-    where: { threadId: input.threadId, botId: input.botId, role: "bot", seq: { gt: latest.seq } },
-    select: { id: true },
-  });
-  if (spokeSince) return;
-  return { question: ask.text, reply: ask.answer };
-}
-
 export interface PauseRunForTakeover {
   spaceId: string;
   threadId: string;
