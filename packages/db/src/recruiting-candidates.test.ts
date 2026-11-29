@@ -196,7 +196,7 @@ describe("candidate listing and shortlist boundaries", () => {
       try {
         await db.query(`
           CREATE TEMP TABLE recruiting_roles (id text, "currentRevisionId" text);
-          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb);
+          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, grade text, "gradedPageId" text);
           CREATE TEMP TABLE recruiting_candidate_pages ("effectId" text, "roleId" text, "roleRevisionId" text, "observedAt" timestamptz, "actionId" text);
           CREATE TEMP TABLE runs (id text, "clientNonce" text);
           CREATE TEMP TABLE external_effects (id text, kind text, status text, request jsonb, result jsonb, "runId" text);
@@ -212,19 +212,21 @@ describe("candidate listing and shortlist boundaries", () => {
         const candidates = [
           // Graded before the brief changed: the grade still stands and sorts as Strong.
           ["old-brief", "old", "Strong", 100],
+          // The search grades the people it returns: its Strong sorts with the other Strongs.
+          ["provider", "provider", "Strong", 7],
           ["strong", "current", "Strong", 1],
           ["promising-a", "current", "Promising", 98],
           ["promising-b", "current", "Promising", 98],
           ["partial", "current", "Partial", 99],
           ["uncertain", "current", "Uncertain", 100],
-          ["provider", "provider", "Strong", 7],
           ["zero", "provider", null, 0],
           ["missing", "provider", null, null],
         ] as const;
         for (const [index, [key, page, tier, score]] of candidates.entries()) {
+          // The person's grade lives on their role row, with the saved page that gave it.
           await db.query(
-            'INSERT INTO recruiting_candidates ("roleId", "candidateKey") VALUES ($1, $2)',
-            ["role", key],
+            'INSERT INTO recruiting_candidates ("roleId", "candidateKey", grade, "gradedPageId") VALUES ($1, $2, $3, $4)',
+            ["role", key, tier, tier ? page : null],
           );
           await db.query(
             'INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", "matchFields", name) VALUES ($1, $2, $3, $4, $5, $2)',

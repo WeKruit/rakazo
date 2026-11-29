@@ -72,8 +72,6 @@ const developerCalls: Array<[string, unknown]> = [
   ["capabilities/catalogSearch", { query: "crm", usePublicCatalog: true }],
   ["mcp/servers/create", { ...gmail, slug: "any", endpoint: "https://mcp.example.test/mcp" }],
   ["mcp/servers/update", { id: "server-1", enabled: false }],
-  ["botSecrets/list", { botId: "bot-1" }],
-  ["agentSecrets/list", {}],
   ["computer/boot", { botId: "bot-1" }],
   ["computer/commands", { botId: "bot-1" }],
 ];

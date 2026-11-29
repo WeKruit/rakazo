@@ -30,7 +30,6 @@ import type {
   ConnectorRegistry,
   DurablePiOAuthLogins,
   FaviconResolver,
-  getBotSecretMetadata,
   IntegrationProviderSettings,
   JudgeSettings,
   MemoryProviderResolver,
@@ -45,7 +44,6 @@ import {
   applyTeachingDesktopInput,
   archiveBot,
   assertSafeRemoteUrl,
-  BotSecretInputError,
   bindImportedCampaigns,
   blockNewConnections,
   buildMcpCredentialBlob,
@@ -82,7 +80,6 @@ import {
   expandRoutineSkills,
   expireComputerControl,
   fillRecruitingRoleProfiles,
-  forgetBotSecret,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
   hasActiveComputerControl,
@@ -96,7 +93,6 @@ import {
   isScratchpadStatus,
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
-  listBotSecretMetadata,
   listPiCatalog,
   listScratchpadItems,
   McpOAuthBroker,
@@ -104,7 +100,6 @@ import {
   modelCredentialAuthKindsForSpace,
   modelCredentialDto,
   nextRoutineDate as nextScheduleDate,
-  normalizeSecretDestination,
   PushSessionEndedError,
   parseModelSecret,
   persistPreparedSecret,
@@ -136,7 +131,6 @@ import {
   scriptedCatalogEntry,
   selectDefaultCredentialId,
   serializeModelSecret,
-  storeBotSecret,
   submitRoutineInput,
   takeoverLeaseMs,
   toComputerRef,
@@ -161,7 +155,6 @@ import type {
   ActionApprovalRule,
   Actor,
   Bot,
-  BotSecretMetadata,
   ComputerReleaseReason,
   ComputerStatus,
   ExportManifest,
@@ -175,7 +168,6 @@ import type {
 import {
   ATTACHMENT_MAX_BYTES,
   appContract,
-  BotSecretAuth,
   ComputerCommandSchema,
   foldComputerCommands,
   IntegrationProviderIdSchema,
@@ -277,7 +269,6 @@ import {
   withDatabaseActor,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "./agent-secrets.js";
 import { createAgentSkillsService } from "./agent-skills.js";
 import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
 import {
@@ -718,8 +709,6 @@ export interface RouterDeps {
   env: {
     ticketBoardEnabled?: boolean;
     agentRuntime: string;
-    teamChatJudgeProvider?: string;
-    teamChatJudgeModel?: string;
     defaultProvider: string;
     defaultModel: string;
     deploymentModelConfigured?: boolean;
@@ -775,51 +764,8 @@ function mapSpaceLifecycleError(error: unknown): unknown {
   return error;
 }
 
-/** Map credential validation failures to a bad request without echoing the submitted value. */
-function mapBotSecretStoreError(error: unknown): unknown {
-  if (error instanceof ORPCError) return error;
-  if (error instanceof BotSecretInputError) {
-    return new ORPCError("BAD_REQUEST", { message: error.message });
-  }
-  // Login decoding failures: a JSON parse message can quote the submitted value, so never forward it.
-  if (error instanceof SyntaxError || (error instanceof Error && error.name === "ZodError")) {
-    return new ORPCError("BAD_REQUEST", {
-      message: "A website login needs a username and password",
-    });
-  }
-  return error;
-}
 
-function botSecretScope(actor: Actor, botId: string) {
-  return { userId: actor.userId, spaceId: actor.spaceId, botId };
-}
 
-function botSecretMetadataDto(row: {
-  name: string;
-  origin: string;
-  auth: unknown;
-  createdAt: Date;
-  updatedAt: Date;
-}): BotSecretMetadata {
-  // Unreadable or no-longer-storable destinations become auth:null so the owner UI stays remove-only.
-  const parsed = BotSecretAuth.safeParse(row.auth);
-  let auth: BotSecretMetadata["auth"] = null;
-  if (parsed.success) {
-    try {
-      normalizeSecretDestination({ name: row.name, origin: row.origin, auth: parsed.data });
-      auth = parsed.data;
-    } catch {
-      auth = null;
-    }
-  }
-  return {
-    name: row.name,
-    origin: row.origin,
-    auth,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
 
 const BOT_INTRO_PROMPT =
   "You were just created. In one reply, say what you understood your role to be from your title, description and instructions, and ask for anything you need to get started.";
@@ -6306,71 +6252,6 @@ export function createRouter(deps: RouterDeps) {
             identities.map((identity) => messagingIdentityDto(deps.prisma, identity)),
           ),
         };
-      }),
-    },
-    externalConversations: {
-      updatePolicy: authed.externalConversations.updatePolicy.handler(
-        async ({ context, input }) => {
-          const { externalConversationId, ...policy } = input;
-          return createExternalConversationRepos(deps.prisma).updatePolicy(
-            context.actor,
-            externalConversationId,
-            policy,
-          );
-        },
-      ),
-    },
-    agentSecrets: {
-      list: ownerOnly.agentSecrets.list.handler(async ({ context, input }) =>
-        listAgentSecrets(
-          { prisma: deps.prisma, secrets: deps.secrets },
-          context.actor,
-          input?.offset ?? 0,
-        ),
-      ),
-      put: ownerOnly.agentSecrets.put.handler(async ({ context, input, signal }) =>
-        putAgentSecret(
-          { prisma: deps.prisma, secrets: deps.secrets },
-          context.actor,
-          input,
-          signal,
-        ),
-      ),
-      remove: ownerOnly.agentSecrets.remove.handler(async ({ context, input }) =>
-        deleteAgentSecret({ prisma: deps.prisma, secrets: deps.secrets }, context.actor, input.id),
-      ),
-    },
-    botSecrets: {
-      list: ownerOnly.botSecrets.list.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        const rows = await listBotSecretMetadata(
-          deps.prisma,
-          botSecretScope(context.actor, bot.id),
-        );
-        return rows.map(botSecretMetadataDto);
-      }),
-      put: ownerOnly.botSecrets.put.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        const scope = botSecretScope(context.actor, bot.id);
-        let row: Awaited<ReturnType<typeof getBotSecretMetadata>>;
-        try {
-          row = await storeBotSecret({
-            prisma: deps.prisma,
-            secretStore: deps.secrets,
-            scope,
-            destination: input.destination,
-            plaintext: input.value,
-          });
-        } catch (error) {
-          throw mapBotSecretStoreError(error);
-        }
-        if (!row) throw new ORPCError("CONFLICT", { message: "Credential was not saved" });
-        return botSecretMetadataDto(row);
-      }),
-      remove: ownerOnly.botSecrets.remove.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        await forgetBotSecret(deps.prisma, botSecretScope(context.actor, bot.id), input.name);
-        return { ok: true as const };
       }),
     },
     approvalRules: {

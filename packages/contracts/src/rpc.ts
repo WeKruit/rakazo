@@ -7,12 +7,9 @@ import {
   ATTACHMENT_MAX_BASE64_LENGTH,
   ATTACHMENT_MAX_COUNT,
 } from "./attachments.js";
-import { BotSecretMetadata, BotSecretPutInput, StoredBotSecretName } from "./bot-secrets.js";
 import {
   ActionApprovalRuleSchema,
   ActionAutoReviewSettingsSchema,
-  AgentSecretInputSchema,
-  AgentSecretSchema,
   AgentSkillCatalogEntrySchema,
   AgentSkillSchema,
   AppBootstrapSchema,
@@ -39,7 +36,6 @@ import {
   DeploymentSettingsSchema,
   EffortModeSchema,
   ExportManifestSchema,
-  ExternalConversationPolicySchema,
   GroupDetailSchema,
   GroupSchema,
   IntegrationCatalogResultSchema,
@@ -77,7 +73,6 @@ import {
   ThreadSnapshotSchema,
   UpdateAgentSkillInput,
   UpdateBotInput,
-  UpdateExternalConversationPolicyInput,
   UpdateGroupInput,
   UpdateRoutineInput,
   UsageCostsSchema,
@@ -1467,25 +1462,6 @@ export const appContract = {
         }),
       )
       .output(z.object({ ready: z.boolean(), utterances: z.array(z.string()) })),
-  },
-  externalConversations: {
-    updatePolicy: oc
-      .input(UpdateExternalConversationPolicyInput)
-      .output(ExternalConversationPolicySchema),
-  },
-  agentSecrets: {
-    list: oc.input(z.object(listPageFields).nullish()).output(z.array(AgentSecretSchema)),
-    put: oc.input(AgentSecretInputSchema).output(AgentSecretSchema),
-    remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
-  },
-  botSecrets: {
-    list: oc
-      .input(z.object({ botId: Id }).safeExtend(listPageFields))
-      .output(z.array(BotSecretMetadata)),
-    put: oc.input(BotSecretPutInput).output(BotSecretMetadata),
-    remove: oc
-      .input(z.object({ botId: Id, name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
   },
 };
 
