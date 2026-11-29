@@ -237,6 +237,8 @@ interface CardAnswerPayload {
   text?: string;
   /** The hand-back of a takeover (computer-control.ts `enqueueTakeoverContinuation`). */
   takeover?: boolean;
+  /** The run whose card this answers. */
+  runId?: string;
 }
 
 /** What an allowed approval's own tool returned, run before its result is placed. */
@@ -479,6 +481,8 @@ export interface InputDelivery extends SessionInputDelivery {
   started?: string;
   /** Stop named a run that is not this lane's live operation. */
   stale?: string;
+  /** Not delivered: it waits, with every input after it, for the live run to end. */
+  waiting?: true;
 }
 
 /**
@@ -508,8 +512,12 @@ export async function deliverInput(
       // A live run means the conversation moved on: the answer is the recruiter's words with the
       // card's id, steered into that run, which alone may confirm the send with it.
       const live = (await lane.inspectExecution(context)).current;
+      const payload = (input.payload ?? {}) as CardAnswerPayload;
+      // The card's own run is still ending (its card call terminated it): the answer waits for
+      // that run's end and is then the paused call's result (OpenAI Agents SDK: an interruption
+      // resumes once its run has stopped).
+      if (live && live.id === payload.runId) return { waiting: true };
       if (live) {
-        const payload = (input.payload ?? {}) as CardAnswerPayload;
         if (typeof payload.effectId === "string" && payload.approved)
           await hooks.offerConfirmation?.({
             runId: live.id,
@@ -781,6 +789,8 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         ...(deps.answeredInChat ? { answeredInChat: deps.answeredInChat } : {}),
       });
       if (result.started !== operationId) runInputs.delete(operationId);
+      // That run's run_end schedules the next pass, which delivers it.
+      if (result.waiting) return;
       delivered.add(input.id);
       if (result.stale) await deps.endStaleRun?.(result.stale);
       await deps.inputs.markDelivered(input.id, {

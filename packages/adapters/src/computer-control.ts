@@ -109,6 +109,7 @@ export async function enqueueTakeoverContinuation(
         trigger: run.trigger,
         payload: {
           takeover: true,
+          runId,
           result,
           text: outcome.promptNote,
           internal: true,

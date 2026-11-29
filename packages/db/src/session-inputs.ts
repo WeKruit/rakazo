@@ -19,7 +19,10 @@ export interface SessionInputPayload {
   scheduledFor?: string;
   /** Model chosen by the sender (a routine or a native inbound sender). */
   modelPin?: { modelProvider: string; modelId: string; thinkingLevel: string | null };
-  /** For `stop`: the run the person stopped, when they stopped one in particular. */
+  /**
+   * For `stop`: the run the person stopped, when they stopped one in particular. For a card
+   * answer: the run whose card it answers.
+   */
   runId?: string;
   /** A wake that reaches the session once: the source it was started for. */
   wakeKey?: string;

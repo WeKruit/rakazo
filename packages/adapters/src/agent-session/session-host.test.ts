@@ -1042,6 +1042,45 @@ describe("session guardrails", () => {
     expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: '{"answer":"Berlin"}' }]);
   });
 
+  it("an answer that arrives while its card's run is still ending waits and is that call's result", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("ask_user", {}, { id: "ask-1" })),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("going with Berlin");
+      },
+    ]);
+    const ask = tool("ask_user", async () => "Question shown.");
+    const inputs = memoryInputs();
+    let answered = false;
+    const host: ReturnType<typeof startHost> = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [ask], { cardTools: new Set(["ask_user"]) }),
+        onEvent: (event) => {
+          // The card is shown and its run is still ending when the recruiter answers it.
+          if (event.type === "tool_end" && event.terminate && !answered) {
+            answered = true;
+            inputs.submit("cardAnswer", "Berlin", "person", {
+              result: { answer: "Berlin" },
+              runId: event.runId,
+            });
+            host.notify();
+          }
+        },
+      }),
+    );
+    inputs.submit("message", "find engineers");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(faux.state.callCount).toBe(2);
+    expect(userTexts(seen[0]!)).toEqual(["find engineers"]);
+    expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: '{"answer":"Berlin"}' }]);
+  });
+
   it("a takeover's hand-back is the result of the call that asked", async () => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];
