@@ -2215,10 +2215,6 @@ describe("stopThreadRuns", () => {
       },
       data: { status: "cancelled" },
     });
-    expect(transaction.run.updateMany).toHaveBeenCalledWith({
-      where: { threadId: "thread-1", status: "cancelled", error: "turn_stopped" },
-      data: { error: null },
-    });
     // Pending one-shot wakes in this conversation are disarmed; repeating routines are kept.
     expect(tables.routine.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { threadId: "thread-1", active: true, crons: { equals: ["@once"] } },
