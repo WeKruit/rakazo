@@ -1,6 +1,6 @@
 import type { AccountSecurity, AvatarStyle, UsageCosts } from "@rakazo/contracts";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -27,7 +27,7 @@ import {
   SettingsSwitch,
   useStackedSettings,
 } from "../../components/settings-group";
-import type { MobileBot, MobileMe } from "../../lib/api";
+import type { MobileMe } from "../../lib/api";
 import {
   currentApiBase,
   deleteAccount,
