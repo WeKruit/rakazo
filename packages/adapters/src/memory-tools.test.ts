@@ -1,8 +1,4 @@
-import type {
-  AdapterContext,
-  MemoryCommitRequest,
-  MemoryReadRequest,
-} from "@rakazo/adapter-kit";
+import type { AdapterContext, MemoryCommitRequest, MemoryReadRequest } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
