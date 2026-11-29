@@ -637,35 +637,22 @@ export async function getRecruitingGroupCrmReferences(
       groupId: string;
       roleId: string | null;
       bindingEffectId: string | null;
-      bindingRequest: unknown;
       bindingResult: unknown;
-      readStatus: string | null;
-      readRequest: unknown;
-      readResult: unknown;
       ownerMatches: boolean;
       reference: unknown;
       sourceRevision: number | null;
     }>
   >(Prisma.sql`
     SELECT g.id AS "groupId", r.id AS "roleId", r."crmBindingEffectId" AS "bindingEffectId",
-      e.request AS "bindingRequest", e.result AS "bindingResult", re.status AS "readStatus",
-      re.request AS "readRequest", re.result AS "readResult",
+      e.result AS "bindingResult",
       COALESCE(e.kind='recruiting_crm_target' AND e.status='completed'
-        AND er."userId"=${actor.userId} AND er."spaceId"=${actor.spaceId}
-        AND eb."userId"=${actor.userId} AND eb."spaceId"=${actor.spaceId}
-        AND rt."userId"=${actor.userId} AND rt."spaceId"=${actor.spaceId}
-        AND rr."userId"=${actor.userId} AND rr."spaceId"=${actor.spaceId}
-        AND rr."threadId"=er."threadId" AND rr."botId"=er."botId", false) AS "ownerMatches",
+        AND er."userId"=${actor.userId} AND er."spaceId"=${actor.spaceId}, false) AS "ownerMatches",
       selected.reference, s.revision AS "sourceRevision"
     FROM chat_groups g JOIN threads t ON t."groupId"=g.id
     LEFT JOIN recruiting_roles r ON r.id=t."activeRecruitingRoleId"
       AND r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId}
     LEFT JOIN external_effects e ON e.id=r."crmBindingEffectId" AND e."spaceId"=${actor.spaceId}
     LEFT JOIN runs er ON er.id=e."runId"
-    LEFT JOIN bots eb ON eb.id=er."botId"
-    LEFT JOIN threads rt ON rt.id=er."threadId"
-    LEFT JOIN external_effects re ON re.id=e.request->>'crmRoleReadEffectId' AND re."spaceId"=${actor.spaceId}
-    LEFT JOIN runs rr ON rr.id=re."runId"
     LEFT JOIN LATERAL (
       SELECT ev.payload->'crmRoleReference' AS reference FROM events ev
       WHERE ev."threadId"=t.id AND ev."spaceId"=${actor.spaceId}
@@ -681,26 +668,10 @@ export async function getRecruitingGroupCrmReferences(
   const result = new Map<string, RecruitingCrmRoleReference>();
   for (const row of rows) {
     if (row.bindingEffectId) {
-      const request = RecruitingCrmBindingInputSchema.safeParse(row.bindingRequest);
-      const target = extractRecruitingCrmTarget({
-        status: row.readStatus ?? "",
-        request: row.readRequest,
-        result: row.readResult,
-      });
-      if (
-        !row.ownerMatches ||
-        !request.success ||
-        request.data.roleId !== row.roleId ||
-        !target ||
-        stableJsonValue(row.bindingResult) !==
-          stableJsonValue({
-            status: "connected",
-            roleId: row.roleId,
-            bindingEffectId: row.bindingEffectId,
-            target,
-          })
-      )
-        continue;
+      const saved = row.bindingResult as { roleId?: unknown; target?: unknown } | null;
+      const parsed = RecruitingCrmTargetSchema.safeParse(saved?.target);
+      if (!row.ownerMatches || saved?.roleId !== row.roleId || !parsed.success) continue;
+      const target = parsed.data;
       result.set(row.groupId, {
         sourceId: target.mcpServerId,
         serverRevision: target.serverRevision,
@@ -2388,6 +2359,37 @@ export type RecruitingRoleMutationContext = {
   effectRequest: unknown;
 };
 
+/**
+ * What a completed role save keeps in its effect row: the outcome and which role revision it
+ * saved. The role itself lives in its own record.
+ */
+type RoleSaveReceipt = Pick<RecruitingRoleToolResult, "status" | "changed" | "source"> & {
+  roleId: string | null;
+  roleRevisionId: string | null;
+};
+
+function roleSaveReceipt(value: unknown): RoleSaveReceipt {
+  const saved = value as Partial<RoleSaveReceipt> | null;
+  if (
+    !saved ||
+    typeof saved !== "object" ||
+    Object.keys(saved).sort().join() !== "changed,roleId,roleRevisionId,source,status" ||
+    (saved.status !== "saved" && saved.status !== "needs_clarification") ||
+    typeof saved.changed !== "boolean" ||
+    (saved.roleId === null) !== (saved.roleRevisionId === null) ||
+    (saved.roleId !== null &&
+      (typeof saved.roleId !== "string" || typeof saved.roleRevisionId !== "string"))
+  )
+    throw new IsolationError();
+  return {
+    status: saved.status,
+    changed: saved.changed,
+    source: saved.source === null ? null : RecruitingSourceRefSchema.parse(saved.source),
+    roleId: saved.roleId,
+    roleRevisionId: saved.roleRevisionId,
+  } as RoleSaveReceipt;
+}
+
 export async function executeRecruitingRoleMutation(
   prisma: PrismaClient,
   actor: Actor,
@@ -2435,66 +2437,34 @@ export async function executeRecruitingRoleMutation(
     if (!effect || stableJsonValue(effect.request) !== stableJsonValue(context.effectRequest))
       throw new IsolationError();
     if (effect.status === "completed") {
-      const saved = effect.result as RecruitingRoleToolResult | null;
+      const saved = roleSaveReceipt(effect.result);
+      const { status, changed, source, roleId, roleRevisionId } = saved;
       if (
-        !saved ||
-        !["saved", "needs_clarification"].includes(saved.status) ||
-        typeof saved.changed !== "boolean"
+        source &&
+        (source.anchor.kind !== "message" ||
+          !(await threadMessage(tx, source.anchor.messageId, run.threadId)))
       )
         throw new IsolationError();
-      const source = saved.source === null ? null : RecruitingSourceRefSchema.parse(saved.source);
-      if (source) {
-        if (
-          source.anchor.kind !== "message" ||
-          !(await threadMessage(tx, source.anchor.messageId, run.threadId))
-        )
-          throw new IsolationError();
-      }
-      const workspace = saved.workspace
-        ? {
-            role: RecruitingRoleSchema.parse(saved.workspace.role),
-            revision: RecruitingRoleRevisionSchema.parse(saved.workspace.revision),
-          }
-        : null;
-      if (workspace) {
-        const role = await requireRole(tx, actor, workspace.role.id);
+      // The role is read from its own record; the receipt only names the revision it saved.
+      let workspace: RoleSnapshot | null = null;
+      if (roleId) {
+        const role = await requireRole(tx, actor, roleId);
         const row = await tx.recruitingRoleRevision.findFirst({
-          where: {
-            id: workspace.revision.id,
-            roleId: role.id,
-            revision: workspace.revision.revision,
-          },
+          where: { id: roleRevisionId!, roleId: role.id },
         });
+        if (row?.roleId !== role.id) throw new IsolationError();
         if (
-          !row ||
-          workspace.role.spaceId !== role.spaceId ||
-          workspace.role.userId !== role.userId ||
-          workspace.role.sourceThreadId !== role.sourceThreadId ||
-          workspace.role.currentRevisionId !== row.id ||
-          workspace.role.revision !== row.revision ||
-          // Pre-brief immutable receipts omitted this newly nullable column. Normalize only
-          // that legacy absence for comparison; preserve the saved receipt and all other checks.
-          stableJsonValue({ ...workspace.revision, brief: workspace.revision.brief ?? null }) !==
-            stableJsonValue(
-              RecruitingRoleRevisionSchema.parse({
-                ...row,
-                createdAt: row.createdAt.toISOString(),
-              }),
-            )
+          status === "saved" &&
+          input.operation !== "bind" &&
+          (role.id !== input.roleId ||
+            row.revision !== input.expectedRevision + (archiveInput ? 0 : 1))
         )
           throw new IsolationError();
-        await validateDefinition(tx, actor, workspace.revision);
+        workspace = await roleSnapshot(tx, role);
       }
-      if (
-        saved.status === "saved" &&
-        (input.operation === "bind"
-          ? (workspace?.role.id ?? null) !== input.roleId
-          : !workspace ||
-            workspace.role.id !== input.roleId ||
-            workspace.role.revision !== input.expectedRevision + (archiveInput ? 0 : 1))
-      )
+      if (status === "saved" && (input.operation === "bind" ? roleId !== input.roleId : !roleId))
         throw new IsolationError();
-      return { status: saved.status, workspace, source, changed: saved.changed };
+      return { status, workspace, source, changed };
     }
     requireLiveRun(run);
     if (effect.status !== "executing") throw new IsolationError();
@@ -2565,6 +2535,13 @@ export async function executeRecruitingRoleMutation(
           input.operation !== "bind" || current?.role.id !== (workspace?.role.id ?? undefined),
       };
     }
+    const receipt: RoleSaveReceipt = {
+      status: result.status,
+      changed: result.changed,
+      source: result.source,
+      roleId: result.workspace?.role.id ?? null,
+      roleRevisionId: result.workspace?.revision.id ?? null,
+    };
     const completed = await tx.externalEffect.updateMany({
       where: {
         id: effect.id,
@@ -2575,7 +2552,7 @@ export async function executeRecruitingRoleMutation(
           status: "running",
         },
       },
-      data: { status: "completed", result: result as unknown as Prisma.InputJsonValue },
+      data: { status: "completed", result: receipt as unknown as Prisma.InputJsonValue },
     });
     if (completed.count !== 1) throw new IsolationError();
     await appendEventInTransaction(tx, {
@@ -2588,10 +2565,10 @@ export async function executeRecruitingRoleMutation(
         effectId: effect.id,
         tool: "recruiting_role",
         operation: input.operation,
-        status: result.status,
-        changed: result.changed,
-        roleId: result.workspace?.role.id ?? null,
-        roleRevisionId: result.workspace?.revision.id ?? null,
+        status: receipt.status,
+        changed: receipt.changed,
+        roleId: receipt.roleId,
+        roleRevisionId: receipt.roleRevisionId,
       },
     });
     getLogger().info("recruiting.role.mutation.timing", {
@@ -3955,10 +3932,6 @@ async function saveUnassessedCandidatePage(
         ).map((candidate) => candidate.candidateKey)
       : [],
   );
-  if (rows.length) {
-    await tx.recruitingCandidateOccurrence.createMany({ data: rows });
-    await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
-  }
   const result = {
     status: "saved",
     roleId: role.id,
@@ -3974,6 +3947,30 @@ async function saveUnassessedCandidatePage(
       })),
     }),
   };
+  if (rows.length) {
+    // Each person's saved profile facts and the search's reason live on their own row too.
+    type Described = { rowIndex?: unknown; _profile?: unknown; reason?: unknown } | null;
+    const listed = (result as { candidateRows?: unknown }).candidateRows;
+    const described = new Map(
+      (Array.isArray(listed) ? (listed as Described[]) : []).map(
+        (entry) => [entry?.rowIndex, entry] as const,
+      ),
+    );
+    await tx.recruitingCandidateOccurrence.createMany({
+      data: rows.map((row) => {
+        const entry = described.get(row.rowIndex);
+        return {
+          ...row,
+          profileFacts:
+            entry?._profile && typeof entry._profile === "object"
+              ? (entry._profile as Prisma.InputJsonObject)
+              : Prisma.DbNull,
+          reason: typeof entry?.reason === "string" ? entry.reason : null,
+        };
+      }),
+    });
+    await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
+  }
   // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
@@ -4458,6 +4455,10 @@ async function internalCrmEffectRun(
   return { run, requiresHumanApproval };
 }
 
+/**
+ * A role's CRM binding as its completed receipt saved it. The target was checked when the binding
+ * was saved; reading it does not re-derive it from the CRM read it came from.
+ */
 async function crmBindingReceipt(tx: Tx, actor: Actor, roleId: string, effectId: string) {
   const effect = await tx.externalEffect.findFirst({
     where: {
@@ -4469,13 +4470,22 @@ async function crmBindingReceipt(tx: Tx, actor: Actor, roleId: string, effectId:
   });
   if (effect?.kind !== "recruiting_crm_target" || effect.status !== "completed")
     throw new IsolationError();
-  const parsed = RecruitingCrmBindingInputSchema.safeParse(effect.request);
-  if (!parsed.success || parsed.data.roleId !== roleId) throw new IsolationError();
-  const { run } = await internalCrmEffectRun(tx, actor, effect);
-  const target = await crmReadTarget(tx, actor, run, parsed.data.crmRoleReadEffectId);
-  const result = { status: "connected" as const, roleId, bindingEffectId: effect.id, target };
-  if (stableJsonValue(effect.result) !== stableJsonValue(result)) throw new IsolationError();
-  return result;
+  await requireRun(tx, actor, effect.runId);
+  const saved = effect.result as {
+    status?: unknown;
+    roleId?: unknown;
+    bindingEffectId?: unknown;
+    target?: unknown;
+  } | null;
+  const target = RecruitingCrmTargetSchema.safeParse(saved?.target);
+  if (
+    saved?.status !== "connected" ||
+    saved.roleId !== roleId ||
+    saved.bindingEffectId !== effect.id ||
+    !target.success
+  )
+    throw new IsolationError();
+  return { status: "connected" as const, roleId, bindingEffectId: effect.id, target: target.data };
 }
 
 async function currentCrmServer(

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioEmulator } from "@rakazo/adapters";
 import { describe, expect, it } from "vitest";
-import { discardBotIntroRun } from "./discard-bot-intro.js";
+import { waitForBotIntro } from "./bot-intro.js";
 import { sessionCookieHeader } from "./index.js";
 import { startModelEmulator } from "./model-emulator.js";
 
@@ -109,7 +109,7 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
         instructions: "Complete the task.",
         notifyOnFinish: false,
       });
-      await discardBotIntroRun(handles, cookie, bot.id);
+      await waitForBotIntro(handles, bot.id);
       await rpc(handles.app, cookie, "bots/update", {
         botId: bot.id,
         modelProvider: model.model.provider,

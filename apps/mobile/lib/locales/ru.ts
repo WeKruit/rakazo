@@ -885,7 +885,6 @@ export const RU_MESSAGES: Record<string, string> = {
   Vote: "Голосовать",
   "Closes in {time}": "Закроется через {time}",
   "Could not record your vote": "Не удалось учесть ваш голос",
-  "{credits} remaining": "Осталось {credits}",
   "All accounts": "Все аккаунты",
   "All time": "За всё время",
   "Average / 1M tokens": "В среднем / 1 млн токенов",

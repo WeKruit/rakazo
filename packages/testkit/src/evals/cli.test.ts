@@ -43,10 +43,6 @@ it("records explicit not-run reasons without live execution", async () => {
           "--import",
           "tsx",
           path.resolve(import.meta.dirname, "../cli/evals.ts"),
-          "--strategy",
-          "current",
-          "--strategy",
-          "retrieval",
           "--suite",
           "history",
           "--case",
@@ -63,11 +59,11 @@ it("records explicit not-run reasons without live execution", async () => {
     expect(report.trials[0].status).toBe("not-run");
     expect(report.trials[0].reason).toContain("--live");
     expect(report.trials[0].costUsd).toBeNull();
-    expect(report.trials).toHaveLength(2);
-    expect(report.summary.map((row: { strategy: string }) => row.strategy)).toEqual([
-      "current",
-      "retrieval",
+    expect(report.trials).toHaveLength(1);
+    expect(report.summary.map((row: { caseId: string }) => row.caseId)).toEqual([
+      "history-100-exact",
     ]);
+    expect(report.summary[0].allTrialsPassed).toBe(false);
     expect(report.spendCapUsd).toBe(5);
     expect(report.caseFixtureVersions).toEqual({ "history-100-exact": "history-v1-seed-73" });
   } finally {

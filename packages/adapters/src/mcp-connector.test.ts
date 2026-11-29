@@ -6705,7 +6705,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({ usageCreditLimit: null }) },
+      user: { findUnique: vi.fn().mockResolvedValue({}) },
       externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const sink = createTestSink();
@@ -6754,7 +6754,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({ usageCreditLimit: 10_000 }) },
+      user: { findUnique: vi.fn().mockResolvedValue({}) },
       externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });

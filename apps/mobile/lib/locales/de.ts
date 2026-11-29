@@ -882,7 +882,6 @@ export const DE_MESSAGES: Record<string, string> = {
   Vote: "Abstimmen",
   "Closes in {time}": "Endet in {time}",
   "Could not record your vote": "Deine Stimme konnte nicht gespeichert werden",
-  "{credits} remaining": "{credits} übrig",
   "All accounts": "Alle Konten",
   "All time": "Gesamter Zeitraum",
   "Average / 1M tokens": "Durchschnitt / 1 Mio. Tokens",

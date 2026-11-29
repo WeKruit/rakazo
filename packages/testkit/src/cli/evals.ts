@@ -10,10 +10,8 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { EVAL_CASES, HISTORY_EVAL_CASES } from "../evals/cases.js";
 import { HISTORY_FIXTURE_VERSION } from "../evals/history-fixtures.js";
-import type { DiagnosticToolObservation, HistoryDiagnostic } from "../evals/history-observer.js";
-import { observeSyntheticHistory } from "../evals/history-observer.js";
-import type { CacheDecisionMeasurement, EvalPricing } from "../evals/measurement.js";
-import { measureCalls, SpendBudget, validatePricing } from "../evals/measurement.js";
+import type { EvalPricing } from "../evals/measurement.js";
+import { validatePricing } from "../evals/measurement.js";
 import { emptyTrial, redact, summarize, validateControls } from "../evals/report.js";
 import type { DiagnosticWireObservation } from "../evals/wire-observer.js";
 import { installDiagnosticWireObserver } from "../evals/wire-observer.js";
@@ -22,9 +20,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       suite: { type: "string", default: "product" },
-      strategy: { type: "string", multiple: true },
       pricing: { type: "string" },
-      "cache-probe": { type: "boolean", default: false },
       "cache-capabilities": { type: "string" },
       "spend-cap-usd": { type: "string", default: "5" },
       live: { type: "boolean", default: false },
@@ -50,13 +46,6 @@ async function main() {
   if (!cases.length) throw new Error("Unknown suite; use product or history");
   if (values["wire-diagnostics"] && values.suite !== "history")
     throw new Error("Synthetic wire diagnostics require the history suite");
-  const strategies = [...new Set(values.strategy?.length ? values.strategy : ["current"])];
-  if (
-    strategies.some(
-      (strategy) => !["current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
-    )
-  )
-    throw new Error("Unknown context strategy");
   if (values.list) {
     for (const scenario of cases) console.log(`${scenario.id}: ${scenario.purpose}`);
     return;
@@ -70,19 +59,10 @@ async function main() {
   const selected = values.case?.length ? cases.filter((c) => values.case!.includes(c.id)) : cases;
   if (!selected.length || values.case?.some((id) => !cases.some((c) => c.id === id)))
     throw new Error("Unknown eval case; use --list");
-  const trials = selected
-    .flatMap((c, caseIndex) =>
-      Array.from({ length: controls.trials }, (_, i) =>
-        strategies.map((_, position) => {
-          const strategy = strategies[(position + caseIndex + i) % strategies.length]!;
-          return { ...emptyTrial(c.id, i + 1), strategy };
-        }),
-      ),
-    )
-    .flat();
+  const trials = selected.flatMap((c) =>
+    Array.from({ length: controls.trials }, (_, i) => emptyTrial(c.id, i + 1)),
+  );
   const output = path.resolve(values.output!);
-  let budget: SpendBudget | undefined;
-  let probeTotals: { costUsd: number | null; modelCalls: number } | undefined;
   const report = {
     version: 2,
     kind: "real-model-product-eval",
@@ -94,10 +74,8 @@ async function main() {
       maxOutputTokens: values["max-output-tokens"] ? Number(values["max-output-tokens"]) : null,
     },
     controls,
-    strategy: strategies.length === 1 ? strategies[0] : "comparison",
-    strategies,
-    executionOrder:
-      "Rotate strategy order deterministically within each seeded case and trial; provider cache state is not controlled.",
+    runtime:
+      "The product's own app and Pi AgentHarness sessions, with the deployment's context and limits; provider cache state is not controlled.",
     historyPreparation:
       values.suite === "history"
         ? "Short chats use originals. Larger ordinary cases use a synthetic prepared summary retaining common facts and omitting rare identifiers; backlog, failed-summary and oversized cases retain raw compaction stress."
@@ -115,10 +93,6 @@ async function main() {
     pricing: null as EvalPricing | null,
     spendCapUsd: Number(values["spend-cap-usd"]),
     workflowTotals: { modelCalls: 0, costUsd: null as number | null },
-    guardAccounting: {
-      settledUpperBoundUsd: null as number | null,
-      reservedUsd: null as number | null,
-    },
     costSource:
       "Per-call provider reported charge when available, otherwise explicit pricing estimate; unavailable remains null",
     firstResponseDefinition:
@@ -129,7 +103,7 @@ async function main() {
       "Does not evaluate browser perception, native recording perception, or real external services.",
       "Release routine grades a scheduled new-release read; unchanged-release notification deduplication is not covered.",
       "Deterministic fact checks are deliberately narrow; they do not grade overall writing quality.",
-      "Cost uses provider-reported charges where available and explicit pricing estimates otherwise. Spend reservations are a guard, not a billing guarantee.",
+      "Cost comes from the product's usage ledger, priced with the explicit pricing. The shared cap is checked before each step; a run inside a step is bounded by the product's per-run limit.",
       "Tool trace contains names and statuses only; raw requests and responses are omitted.",
     ],
     trials,
@@ -138,23 +112,14 @@ async function main() {
   const save = () => {
     report.summary = summarize(report.trials);
     const attempted = trials.filter((trial) => trial.status !== "not-run");
-    const costs = [
-      ...attempted.map((trial) => trial.costUsd),
-      ...(probeTotals ? [probeTotals.costUsd] : []),
-    ];
+    const costs = attempted.map((trial) => trial.costUsd);
     report.workflowTotals = {
-      modelCalls:
-        attempted.reduce((n, trial) => n + trial.modelCalls, 0) + (probeTotals?.modelCalls ?? 0),
+      modelCalls: attempted.reduce((n, trial) => n + trial.modelCalls, 0),
       costUsd:
         costs.length && costs.every((cost) => cost !== null)
           ? costs.reduce<number>((n, cost) => n + cost!, 0)
           : null,
     };
-    if (budget)
-      report.guardAccounting = {
-        settledUpperBoundUsd: budget.usedUsd,
-        reservedUsd: budget.reservedUsd,
-      };
     mkdirSync(path.dirname(output), { recursive: true });
     writeFileSync(`${output}.tmp`, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
     renameSync(`${output}.tmp`, output);
@@ -200,8 +165,8 @@ async function main() {
     );
   }
   report.pricing = pricing;
-  budget = new SpendBudget(report.spendCapUsd, pricing);
-  const liveBudget = budget;
+  if (!Number.isFinite(report.spendCapUsd) || report.spendCapUsd <= 0)
+    return notRun("--spend-cap-usd must be a positive number. All trials remain not-run.");
   const connection = parsedConnection.data;
   report.model = connection.modelId!;
   report.provider = connection.provider;
@@ -211,76 +176,6 @@ async function main() {
     maxOutputTokens: connection.maxTokens ?? null,
   };
   save();
-  if (values["cache-probe"]) {
-    const { PiAgentRuntime } = await import("../../../adapters/src/pi-runtime.ts");
-    const { runCachePrefixProbe } = await import("../evals/cache-probe.js");
-    const decisions: CacheDecisionMeasurement[] = [];
-    const runtime = new PiAgentRuntime({
-      onContextDecision: (decision) => {
-        const measured = measureCalls([{ id: "call", ...decision.usage }], pricing);
-        decisions.push({
-          predictedCache: decision.predictedCache,
-          observedReuse: decision.observedReuse,
-          estimatedInputTokens: decision.estimatedInputTokens,
-          droppedMessages: decision.droppedMessages,
-          truncatedToolResults: decision.truncatedToolResults,
-          costUsd: measured.costUsd,
-          cacheReadTokens: decision.usage.cacheReadTokens ?? null,
-        });
-      },
-      modelCallObserver: {
-        beforeCall: (call) => {
-          if (call.provider !== connection.provider || call.modelId !== connection.modelId)
-            throw new Error("Eval model has no configured pricing");
-          return liveBudget.reserve(
-            call.inputTokensEstimate,
-            call.maxOutputTokens,
-            call.cacheWriteRetention,
-          );
-        },
-        afterCall: (id, usage) => liveBudget.settleUsage(id, usage),
-      },
-    });
-    const probe = await runCachePrefixProbe(
-      runtime,
-      {
-        ...connection,
-        id: connection.modelId!,
-        maxImagesPerPrompt: connection.maxImagesPerPrompt ?? undefined,
-        maxTokens: connection.maxTokens ?? undefined,
-      },
-      pricing,
-      decisions,
-    );
-    trials.length = 0;
-    probeTotals = probe;
-    Object.assign(report, {
-      kind: "cache-prefix-probe",
-      fixtureVersion: probe.fixtureVersion,
-      caseFixtureVersions: {},
-      modelLimits: probe.modelLimits,
-      firstResponseDefinition:
-        "First direct runtime text event after starting each probe call; no database or polling timestamps.",
-      fixtures: "Direct synthetic prefixes; no database, service emulators, or tools.",
-      limitations: [
-        "Four direct synthetic model calls; does not evaluate product workflows, database persistence, or tools.",
-        "Immediate replay measures observed warm versus fresh changed-prefix reuse; provider routing and eviction are uncontrolled, live expiry is not tested, and four calls are not a reliability estimate.",
-        "Cost uses provider-reported charges where available and explicit pricing estimates otherwise; spend reservations are a guard, not a billing guarantee.",
-      ],
-      cacheProbe: probe,
-    });
-    for (const key of [
-      "controls",
-      "executionOrder",
-      "historyPreparation",
-      "promptOrder",
-      "assistedRetries",
-    ])
-      Reflect.deleteProperty(report, key);
-    save();
-    if (probe.phases.some((phase) => phase.failed)) process.exitCode = 1;
-    return;
-  }
   // This CLI owns a disposable database. Never migrate or evaluate against an inherited database.
   const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-evals-"));
   let postgres: StartedPostgreSqlContainer | undefined;
@@ -336,8 +231,17 @@ async function main() {
     // Import runtime modules only after generation; their barrel exports load Prisma.
     const { createApp } = await import("../../../../apps/api/src/app.ts");
     const { runTrial } = await import("../evals/runner.js");
-    const { PiAgentRuntime } = await import("@rakazo/adapters");
     const { EvalSandboxProvider } = await import("../evals/sandbox.js");
+    /** Spend of the trials run so far, from the product's usage ledger; null when unpriced. */
+    const spentUsd = () => {
+      let total = 0;
+      for (const trial of trials) {
+        if (trial.status === "not-run") continue;
+        if (trial.costUsd === null) return null;
+        total += trial.costUsd;
+      }
+      return total;
+    };
     for (let i = 0; i < trials.length; i++) {
       if (stopRequested) {
         for (const remaining of trials.slice(i))
@@ -364,62 +268,15 @@ async function main() {
             ...controls,
             connection,
             pricing,
+            spendRoomUsd: report.spendCapUsd - (spentUsd() ?? report.spendCapUsd),
             createApp: async (composio, messaging) => {
               const sandbox = new EvalSandboxProvider();
-              let acceptingCalls = true;
-              const cacheDecisions: CacheDecisionMeasurement[] = [];
-              const runtime = new PiAgentRuntime({
-                onContextDecision: (decision) => {
-                  const measured = measureCalls([{ id: "call", ...decision.usage }], pricing);
-                  cacheDecisions.push({
-                    predictedCache: decision.predictedCache,
-                    observedReuse: decision.observedReuse,
-                    estimatedInputTokens: decision.estimatedInputTokens,
-                    droppedMessages: decision.droppedMessages,
-                    truncatedToolResults: decision.truncatedToolResults,
-                    costUsd: measured.costUsd,
-                    cacheReadTokens: decision.usage.cacheReadTokens ?? null,
-                  });
-                },
-                modelCallObserver: {
-                  beforeCall: ({
-                    inputTokensEstimate,
-                    maxOutputTokens,
-                    provider,
-                    modelId,
-                    cacheWriteRetention,
-                  }) => {
-                    if (provider !== connection.provider || modelId !== connection.modelId)
-                      throw new Error("Eval model has no configured pricing");
-                    if (!acceptingCalls) throw new Error("Eval trial stopped scheduling inference");
-                    return liveBudget.reserve(
-                      inputTokensEstimate,
-                      maxOutputTokens,
-                      cacheWriteRetention,
-                    );
-                  },
-                  afterCall: (id, usage) => liveBudget.settleUsage(id, usage),
-                },
-              });
-              const historyDiagnostics: HistoryDiagnostic[] = [];
-              const toolLoopDiagnostics: DiagnosticToolObservation[] = [];
-              const observedRuntime = observeSyntheticHistory(
-                runtime,
-                historyDiagnostics,
-                [connection.apiKey ?? "", connection.baseUrl ?? ""],
-                toolLoopDiagnostics,
-              );
+              // No runtime or context override: the trial runs the app exactly as deployed.
               const handles = await createApp({
-                runtime: observedRuntime,
-                contextStrategy: planned.strategy as
-                  | "current"
-                  | "retrieval"
-                  | "snapshots"
-                  | "cache-aware",
                 sandbox,
                 databaseUrl,
                 realtimeDatabaseUrl: databaseUrl,
-                dataDir: path.join(dataDir, `${scenario.id}-${planned.strategy}-${planned.trial}`),
+                dataDir: path.join(dataDir, `${scenario.id}-${planned.trial}`),
                 sandboxProvider: "fake",
                 agentRuntime: "pi",
                 wakeupDriver: "memory",
@@ -454,15 +311,10 @@ async function main() {
               return {
                 ...handles,
                 harnessIssues: sandbox.harnessIssues,
-                cacheDecisions,
-                historyDiagnostics,
-                toolLoopDiagnostics,
                 finalizeBackground: async () => {
-                  acceptingCalls = false;
                   await handles.jobs.close();
                 },
                 stop: async () => {
-                  acceptingCalls = false;
                   await handles.stop();
                 },
                 awaitIdle: async () => {
@@ -472,7 +324,6 @@ async function main() {
               };
             },
           })),
-          strategy: planned.strategy,
           ...(observeWire ? { wireDiagnostics } : {}),
         };
       } finally {
@@ -481,7 +332,7 @@ async function main() {
       save();
       const result = trials[i]!;
       console.log(
-        `${result.caseId} ${result.strategy} trial ${result.trial}: ${result.status}${result.category ? ` (${result.category})` : ""}; ${result.toolCalls} tool calls; ${result.latencyMs}ms`,
+        `${result.caseId} trial ${result.trial}: ${result.status}${result.category ? ` (${result.category})` : ""}; ${result.toolCalls} tool calls; ${result.latencyMs}ms`,
       );
       if (values["stop-on-failure"] && result.status === "failed") {
         for (const remaining of trials.slice(i + 1))
@@ -490,11 +341,12 @@ async function main() {
         process.exitCode = 1;
         break;
       }
-      if (result.cleanupFailed || /spend cap|no configured pricing/i.test(result.reason ?? "")) {
+      const spent = spentUsd();
+      if (result.cleanupFailed || spent === null || spent >= report.spendCapUsd) {
         for (const remaining of trials.slice(i + 1))
           remaining.reason = result.cleanupFailed
             ? "Not run because fixture cleanup failed"
-            : "Not run because the shared comparison spend cap or pricing guard stopped scheduling";
+            : "Not run because the shared spend cap was reached or spend could not be priced";
         save();
         process.exitCode = 1;
         break;

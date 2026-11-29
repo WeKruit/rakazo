@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioEmulator, FakeSandboxProvider } from "@rakazo/adapters";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { discardBotIntroRun } from "./discard-bot-intro.js";
+import { waitForBotIntro } from "./bot-intro.js";
 import { sessionCookieHeader } from "./index.js";
 import { type ModelEmulatorStep, startModelEmulator } from "./model-emulator.js";
 
@@ -139,7 +139,7 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
           instructions: "Complete the computer task.",
           notifyOnFinish: false,
         });
-        await discardBotIntroRun(handles, cookie, bot.id);
+        await waitForBotIntro(handles, bot.id);
         await rpc(handles.app, cookie, "bots/update", {
           botId: bot.id,
           modelProvider: model.model.provider,

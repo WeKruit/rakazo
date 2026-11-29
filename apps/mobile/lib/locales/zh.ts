@@ -856,7 +856,6 @@ export const ZH_MESSAGES: Record<string, string> = {
   Vote: "投票",
   "Closes in {time}": "{time} 后结束",
   "Could not record your vote": "无法记录你的投票",
-  "{credits} remaining": "剩余 {credits}",
   "All accounts": "所有账户",
   "All time": "全部时间",
   "Average / 1M tokens": "平均 / 100 万 token",
