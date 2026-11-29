@@ -229,7 +229,6 @@ import type { RunTurnBinding } from "./agent-session/run-turns.js";
 import { approvedCallOutcome } from "./agent-session/run-turns.js";
 import type { ApprovedCallOutcome } from "./agent-session/session-host.js";
 import {
-  loadBackupModels,
   MISSING_MODEL_MESSAGE,
   resolveBotModel,
   resolveConnectedModelFor,
@@ -281,7 +280,6 @@ import {
 import { createAutoReviewProvider } from "./auto-review-factory.js";
 import { waitForBackgroundWork } from "./background-wait.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "./bot-avatar.js";
-import { loadBotMessageContext } from "./bot-messages.js";
 import {
   allowPrivateHttpSecretOrigins,
   botSecretToolView,
@@ -422,7 +420,7 @@ import {
 } from "./model-vision.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
-import { estimateCatalogTokenCostUsd, listPiCatalog } from "./pi-models.js";
+import { estimateCatalogTokenCostUsd } from "./pi-models.js";
 import { isRetiredModelCredentialError } from "./pi-oauth.js";
 import type { PlotSpec } from "./plot-tool.js";
 import {
@@ -436,7 +434,7 @@ import {
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import { createCreditGuard, retryWhileOutOfCredits, withCreditNote } from "./provider-credits.js";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
-import { RECRUITING_AGENT_RUN_WAIT_MS, runningAgentRunId } from "./recruiting-agent-run-wait.js";
+import { RECRUITING_AGENT_RUN_POLL_MS, runningAgentRunId } from "./recruiting-agent-run-wait.js";
 import type { RecruiterListItem } from "./recruiting-candidates-tool.js";
 import {
   executeRecruitingCandidatesTool,
@@ -566,7 +564,7 @@ import {
 } from "./ticket-tools.js";
 import { textContentArg } from "./tool-text.js";
 import { recruitingRoundListText } from "./turn-end-guard.js";
-import { chooseTurnModel, effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
+import { effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
 import { readsOnly } from "./turn-report.js";
 import {
   clampUserProgressMessage,
@@ -588,7 +586,6 @@ import {
 } from "./work-estimate.js";
 
 /** Built-in tools that reach the outside network for the run. */
-const CAL_COM_ENDPOINT = "https://mcp.cal.com/mcp";
 const EGRESS_BUILTIN_TOOLS = new Set(["web_fetch", "web_search", "browser_navigate"]);
 const runEgressWindow = new RateWindow(RUN_EGRESS_PER_MINUTE, 60_000);
 const SECRET_IN_OUTBOUND_ARGS_REFUSAL =
@@ -1258,9 +1255,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
     provider: string,
     modelId: string,
     registerSecrets?: (values: string[]) => void,
-    requireStoredSecret = false,
-  ) =>
-    resolveConnectedModelFor(deps, scope, provider, modelId, registerSecrets, requireStoredSecret);
+  ) => resolveConnectedModelFor(deps, scope, provider, modelId, registerSecrets);
   return {
     resolveConnectedModel,
     contextStrategy,
@@ -1498,7 +1493,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           bot,
           thread,
           messages,
-          peerMessage,
           task,
           storedConnections,
           defaultCredential,
@@ -1535,9 +1529,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             channelId,
             residentHistory,
           ),
-          run.trigger === "bot_message"
-            ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
-            : Promise.resolve(undefined),
           deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
           deps.prisma.connection.findMany({
             where: { userId: run.userId, spaceId: run.spaceId },
@@ -2278,7 +2269,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           pageBrowserAllowed,
           disabledBuiltinTools,
           recruitingSearch,
-          firstRoundPending,
           connectorTools,
           tools,
         } = await assembleRunTools({
@@ -3347,15 +3337,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 spaceId: run.spaceId,
                 userId: run.userId,
                 enabled: true,
-                endpoint: { in: [GOOGLE_CALENDAR_ENDPOINT, CAL_COM_ENDPOINT] },
+                endpoint: GOOGLE_CALENDAR_ENDPOINT,
                 OR: [{ secretId: { not: null } }, { transport: "stdio" }],
               },
-              select: { id: true },
+              select: { id: true, revision: true },
             });
             if (!calendar)
               return {
                 error:
-                  "No calendar is connected to this account (Google Calendar or Cal.com), so no free times can be read and nothing can be booked.",
+                  "No calendar is connected to this account, so no free times can be read and nothing can be booked.",
                 calendarConnected: false,
               };
             try {
@@ -3365,6 +3355,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 return await prepareRecruitingSchedulingPlan(deps.prisma, researchActor.actor, {
                   ...prepare,
                   threadId: thread.id,
+                  runId,
+                  calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
                 });
               }
               if (input.operation === "read" && !input.planId) {
@@ -3422,8 +3414,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               if (!deps.connector?.resolveCall)
                 throw new Error("Native scheduling tools are unavailable");
-              // One booking path for either calendar: the plan's own calendar takes the booking.
-              const google = plan.calendar.provider === "google_calendar";
               const original = plan.originalEmail;
               if (
                 input.operation === "confirm" &&
@@ -3438,7 +3428,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       connectorId: "mcp",
                       resourceId: plan.calendar.sourceId,
                       resourceRevision: plan.calendar.sourceRevision,
-                      toolName: google ? "create_event" : "create_booking",
+                      toolName: "create_event",
                     }
                   : {
                       connectorId: "mcp",
@@ -3465,9 +3455,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               const url = assigned.server.endpoint ? URL.parse(assigned.server.endpoint) : null;
               const expected =
                 input.operation === "book"
-                  ? google
-                    ? GOOGLE_CALENDAR_ENDPOINT
-                    : CAL_COM_ENDPOINT
+                  ? GOOGLE_CALENDAR_ENDPOINT
                   : "https://mcp.instantly.ai/mcp";
               if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
                 throw new IsolationError();
@@ -8728,8 +8716,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
               });
             }
             const finished = await finish(result);
-            // A people search still working when its call window closes is collected later by
-            // the same agent, even after this turn ends.
+            // A people search answers at once with its run id; the background job follows the
+            // run and tells the same agent when it ends, even after this turn ends.
             const stillRunning =
               connectorCall.route?.toolName === "agent_run"
                 ? runningAgentRunId(finished)
@@ -8743,7 +8731,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       botId: bot.id,
                       agentRunId: stillRunning,
                     },
-                    new Date(Date.now() + RECRUITING_AGENT_RUN_WAIT_MS),
+                    new Date(Date.now() + RECRUITING_AGENT_RUN_POLL_MS),
                   ),
                 )
                 .catch((error) => {
@@ -9373,27 +9361,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
         if (!leaseValid || runAbortController?.signal.aborted || !(await runIsLive(deps, runId)))
           return;
 
-        const fallbackModels = scripted ? [] : await loadBackupModels(deps.prisma, run);
-        const fallbackModelKeys = new Set(
-          fallbackModels
-            .filter(
-              (candidate) =>
-                candidate.provider !== runModelProvider || candidate.modelId !== runModelId,
-            )
-            .map((candidate) => JSON.stringify([candidate.provider, candidate.modelId])),
-        );
         const configuredRunModel = runModelFromResolved(
           runModelProvider,
           runModelId,
           resolved,
           thinkingLevel,
         );
-        const turnUserText = turnBlocks
-          ? turnBlocks
-              .filter((block) => block.kind === "text")
-              .map((block) => block.text)
-              .join("\n")
-          : taskPrompt;
         // The chat's effort mode applies to the recruiter's own turns. Only operator
         // accounts can pick one; every other turn runs fast.
         // A model or thinking level set in the bot's own settings is used as set.
@@ -9405,94 +9378,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             (await seesOperatorSpend(deps.prisma, run.userId).catch(() => false)),
           botChosen,
         );
-        // Light turns run on the fast model; the configured model becomes the first backup.
-        let turnModel: ReturnType<typeof chooseTurnModel> = scripted
-          ? {
-              model: { provider: runModelProvider, id: runModelId },
-              routed: "configured" as const,
-              reason: "scripted",
-            }
-          : effortMode === "deep"
-            ? {
-                model: { provider: runModelProvider, id: runModelId },
-                routed: "configured" as const,
-                reason: "effort_deep",
-              }
-            : chooseTurnModel({
-                configured: { provider: runModelProvider, id: runModelId },
-                trigger: run.trigger,
-                answersQuestion: Boolean(nativeSources?.currentAnswer),
-                peerIntent: peerMessage?.intent,
-                userText: turnUserText,
-                hasAttachments:
-                  (turnBlocks?.some((block) => block.kind !== "text") ?? false) ||
-                  (currentTurnImages?.length ?? 0) > 0,
-                pendingToolLoop: Boolean(takeoverResume?.checkpoint),
-                botChosen,
-                // A role team whose role is not saved yet is still in intake: its questions
-                // are what the recruiter waits on, so they skip reasoning too.
-                recruitingIntake:
-                  firstRoundPending ||
-                  (Boolean(thread.groupId) &&
-                    // Kruit's account-wide conversation is never a role's intake.
-                    !thread.groupId?.startsWith("recruiting-global-") &&
-                    !thread.activeRecruitingRoleId &&
-                    recruitingSearch &&
-                    Boolean(recruitingBotKey(bot))),
-              });
         let runModel = configuredRunModel;
-        let runFallbackModels = fallbackModels.map(({ provider, modelId }) => ({
-          provider,
-          id: modelId,
-        }));
-        const configuredModelKey = JSON.stringify([runModelProvider, runModelId]);
-        if (turnModel.routed === "fast") {
-          try {
-            const fast: AgentRunRequest["model"] =
-              turnModel.model.provider === runModelProvider
-                ? { ...configuredRunModel, id: turnModel.model.id }
-                : await resolveConnectedModel(
-                    { userId: run.userId, spaceId: run.spaceId },
-                    turnModel.model.provider,
-                    turnModel.model.id,
-                    (values) => runSecrets.push(...values),
-                    true,
-                  );
-            if (
-              !listPiCatalog().some(
-                (entry) => entry.provider === fast.provider && entry.id === fast.id,
-              )
-            )
-              throw new Error(`Fast model ${fast.provider}/${fast.id} is not in the catalog`);
-            runModel = {
-              ...fast,
-              routed: "fast",
-              routeReason: turnModel.reason,
-            };
-            runFallbackModels = [
-              { provider: runModelProvider, id: runModelId },
-              ...runFallbackModels,
-            ];
-            fallbackModelKeys.add(configuredModelKey);
-          } catch (error) {
-            getLogger().warn("Fast model unavailable; using configured model", {
-              runId,
-              error,
-            });
-            turnModel = {
-              ...turnModel,
-              routed: "configured",
-              reason: "fast_model_unavailable",
-            };
-          }
-        }
-        if (runModel === configuredRunModel) {
-          runModel = {
-            ...configuredRunModel,
-            routed: "configured",
-            routeReason: turnModel.reason,
-          };
-        }
         if (!scripted && run.trigger === "user")
           runModel = {
             ...runModel,
@@ -9573,7 +9459,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             contextStrategy,
             tools,
             model: runModel,
-            fallbackModels: runFallbackModels,
             executeTool: scripted ? undefined : applyTool,
             storeToolOutput:
               scripted || !deps.artifacts

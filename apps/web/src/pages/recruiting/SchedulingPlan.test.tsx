@@ -56,7 +56,7 @@ const person = {
 const slot = {
   sourceId: "calendar-source",
   sourceRevision: 2,
-  eventTypeId: 42,
+  provider: "google_calendar" as const,
   availabilityEffectId: "availability-effect",
   start: "2026-11-01T05:30:00Z",
   end: "2026-11-01T06:00:00Z",
@@ -171,7 +171,7 @@ it("reviews both explicit zones and date-specific DST offsets, saves exact proof
       calendar: {
         sourceId: slot.sourceId,
         sourceRevision: 2,
-        eventTypeId: 42,
+        provider: "google_calendar",
         availabilityEffectId: slot.availabilityEffectId,
         start: slot.start,
         end: slot.end,

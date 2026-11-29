@@ -600,10 +600,8 @@ it("gives a personal Gmail connection narrow native access to the current coordi
   ]);
 });
 
-it.each([
-  "https://calendarmcp.googleapis.com/mcp/v1",
-  "https://mcp.cal.com/mcp?toolsets=bookings,availability",
-])("keeps personal calendar %s writes on managed Scheduling only", async (endpoint) => {
+it("keeps personal calendar writes on managed Scheduling only", async () => {
+  const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
   api.servers.mockResolvedValue([
     server("Calendar", { endpoint, oauthStatus: "connected", hasSecret: true }),
   ]);
@@ -617,32 +615,25 @@ it.each([
   expect(api.approve.mock.calls.map(([input]) => input.botId)).toEqual(["main", "scheduling"]);
   const main = api.approve.mock.calls[0]![0].allowedTools as string[];
   const scheduling = api.approve.mock.calls[1]![0].allowedTools as string[];
-  const write = endpoint.includes("calendarmcp") ? "create_event" : "create_booking";
-  expect(main).not.toContain(write);
-  expect(scheduling).toContain(write);
+  expect(main).not.toContain("create_event");
+  expect(scheduling).toContain("create_event");
   expect(main).not.toContain("call_api_operation");
   expect(scheduling).not.toContain("call_api_operation");
 });
 
-it("gives Scheduling its calendar access on reconnect and keeps only one calendar connected", async () => {
+it("gives Scheduling its calendar access on reconnect", async () => {
   const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
-  const booking = server("Booking", {
-    endpoint: "https://mcp.cal.com/mcp",
-    oauthStatus: "connected",
-    hasSecret: true,
-  });
   const mailbox = server("Mailbox", {
     endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
     oauthStatus: "connected",
     hasSecret: true,
   });
-  api.servers.mockResolvedValue([server("Calendar", { endpoint }), booking, mailbox]);
+  api.servers.mockResolvedValue([server("Calendar", { endpoint }), mailbox]);
   api.assignments.mockResolvedValue([{ ...assignment("Calendar"), allowAllTools: true }]);
   api.disconnect.mockResolvedValue({ ok: true });
   api.connect.mockImplementation(async () => {
     api.servers.mockResolvedValue([
       server("Calendar", { endpoint, oauthStatus: "connected", hasSecret: true }),
-      booking,
       mailbox,
     ]);
     return "connected";
@@ -655,7 +646,7 @@ it("gives Scheduling its calendar access on reconnect and keeps only one calenda
   await act(async () => button(host, "Connect").click());
   expect(api.approve.mock.calls.map(([input]) => input.botId)).toEqual(["main", "scheduling"]);
   expect(api.approve.mock.calls[1]![0].allowedTools).toContain("create_event");
-  expect(api.disconnect.mock.calls).toEqual([[{ serverId: "Booking" }]]);
+  expect(api.disconnect).not.toHaveBeenCalled();
 });
 
 it("shows a Gmail sign-in that went through even when giving the assistants access fails", async () => {

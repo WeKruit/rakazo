@@ -11,7 +11,6 @@ import { parseCsv } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type {
   PrismaClient,
-  RecruitingRoleMaterialContext,
   RecruitingRoleMutationContext,
   RecruitingRoleToolResult,
 } from "@rakazo/db";
@@ -322,7 +321,8 @@ export async function executeRecruitingRoleTool(
     mutation?: Omit<RecruitingRoleMutationContext, "runId" | "sourceMessageId">;
   },
   untrusted: unknown,
-  material?: RecruitingRoleMaterialContext,
+  /** Still passed by executor.ts, which this change does not touch; role saves read no files. */
+  _material?: unknown,
 ): Promise<RecruitingRoleToolResult> {
   const input = RecruitingRoleToolInputSchema.parse(untrusted);
   const { actor, runId, sourceMessageId } = context;
@@ -332,7 +332,7 @@ export async function executeRecruitingRoleTool(
     // Searches saving into a new role lock it as they save. A deadlock with one rolls the role
     // save back whole (staging branch play), so it runs again instead of failing the agent.
     return withTransactionRetry(() =>
-      executeRecruitingRoleMutation(prisma, actor, mutation, input, material),
+      executeRecruitingRoleMutation(prisma, actor, mutation, input),
     );
   }
   const run = scoped(

@@ -1,10 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import type { ReplyLanguage } from "@rakazo/core";
-import { screenLanguage, screenNote, waitingApprovalCards } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { waitingCardBlocks } from "@rakazo/db";
+import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
+import {
+  RUN_COST_LIMIT_USD,
+  RUN_WALL_CLOCK_LIMIT_MS,
+  screenLanguage,
+  screenNote,
+  waitingApprovalCards,
+} from "@rakazo/core";
+import type { AccountSpend, PrismaClient } from "@rakazo/db";
+import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { loadAgentMemoryContext } from "../memory-context.js";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
@@ -25,6 +31,13 @@ export interface RunFacts {
   waitingCards: string[];
   /** The agent's memory as each run starts with it (`loadAgentMemoryContext`, facts only). */
   memory?: string;
+  /**
+   * A recruiter's spending: the account's monthly cap this month, or null when the account has
+   * none (the deployment owner and operators); undefined when not read.
+   */
+  spend?: AccountSpend | null;
+  /** The limit the previous finished run in this conversation stopped at. */
+  previousRunLimit?: RunBudgetLimit;
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -53,8 +66,18 @@ const KIND_TEXT: Record<RunKind, string> = {
   job_result: "a background job's result",
 };
 
+function spendText(spend: AccountSpend | null, now: Date): string {
+  const run = `Spending limits: a run starts no more tools once it has cost $${RUN_COST_LIMIT_USD} or run ${RUN_WALL_CLOCK_LIMIT_MS / 60_000} minutes.`;
+  if (!spend) return `${run} This account has no monthly spending cap.`;
+  const resets = accountSpendPeriodStart(
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+  );
+  const left = Math.max(0, spend.capUsd - spend.spentUsd);
+  return `${run} This account's monthly cap is $${spend.capUsd.toFixed(2)}: $${spend.spentUsd.toFixed(2)} spent this month, $${left.toFixed(2)} left; it resets on ${resets.toISOString().slice(0, 10)} (UTC).`;
+}
+
 /** The facts as the model reads them; empty when there are none. */
-export function runFactsText(facts: RunFacts): string {
+export function runFactsText(facts: RunFacts, now = new Date()): string {
   const lines = facts.kinds.length
     ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
     : [];
@@ -66,6 +89,11 @@ export function runFactsText(facts: RunFacts): string {
     lines.push(
       "Approval cards waiting for the person's press:",
       ...facts.waitingCards.map((title) => `- ${title}`),
+    );
+  if (facts.spend !== undefined) lines.push(spendText(facts.spend, now));
+  if (facts.previousRunLimit)
+    lines.push(
+      `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
@@ -84,7 +112,10 @@ export function runFactsMessage(facts: RunFacts): AgentMessage | undefined {
 }
 
 export interface RunFactsDeps {
-  prisma: Pick<PrismaClient, "sessionInput" | "message" | "chatGroup" | "run">;
+  prisma: Pick<
+    PrismaClient,
+    "sessionInput" | "message" | "chatGroup" | "run" | "user" | "$queryRaw"
+  >;
   memory: Pick<MemoryStore, "read">;
 }
 
@@ -149,7 +180,7 @@ export async function loadRunFacts(
       return fallback;
     }
   };
-  const [memory, typedLocale, waitingCards] = await Promise.all([
+  const [memory, typedLocale, waitingCards, spend, previousRun] = await Promise.all([
     attempt(
       "the memory",
       async () =>
@@ -189,7 +220,26 @@ export async function loadRunFacts(
           [],
         )
       : Promise.resolve([]),
+    scope.recruiting
+      ? attempt("the account's spending", () => accountSpend(deps.prisma, scope.userId), undefined)
+      : Promise.resolve(undefined),
+    scope.recruiting
+      ? attempt(
+          "how the previous run ended",
+          () =>
+            deps.prisma.run.findFirst({
+              where: { threadId: scope.threadId, botId: scope.botId, completedAt: { not: null } },
+              orderBy: { completedAt: "desc" },
+              select: { stopKind: true },
+            }),
+          null,
+        )
+      : Promise.resolve(null),
   ]);
+  const previousRunLimit =
+    previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
+      ? previousRun.stopKind
+      : undefined;
   const screen = scope.recruiting
     ? (screenLanguage(typedLocale) ??
       (await recruiterScreenLanguage(deps.prisma, scope).catch(() => undefined)) ??
@@ -200,13 +250,15 @@ export async function loadRunFacts(
     ...(screen ? { screen } : {}),
     waitingCards,
     ...(memory ? { memory } : {}),
+    ...(spend !== undefined ? { spend } : {}),
+    ...(previousRunLimit ? { previousRunLimit } : {}),
     unread,
   };
 }
 
 /** Facts nobody could read are said to be missing, never silently left out (P11). */
 const UNREAD_FACTS =
-  "<run_facts>\nThis run's facts (why it started, memory, screen language, waiting cards) could not be read.\n</run_facts>";
+  "<run_facts>\nThis run's facts (why it started, memory, screen language, waiting cards, spending) could not be read.\n</run_facts>";
 
 /** Pi `before_run` for one session: its facts, or a statement that they could not be read. */
 export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {

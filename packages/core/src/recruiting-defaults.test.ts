@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   creditEstimateNote,
+  RECRUITER_LANGUAGE,
+  RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
   recruitingAgentScope,
@@ -8,6 +10,7 @@ import {
   screenNote,
   unfilledPlaceholder,
 } from "./recruiting-defaults.js";
+import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
   // Same budget Workloop uses: a longer prompt dilutes every rule in it. Shorten before adding.
@@ -22,6 +25,17 @@ describe("maintained recruiting defaults", () => {
   // Agent Skills' description limit, which Pi's loader enforces (pi-agent-core harness/skills.js).
   it.each(RECRUITING_DEFAULT_SKILLS)("$name description fits the skill listing", (skill) => {
     expect(skill.description.length).toBeLessThanOrEqual(1024);
+  });
+
+  // P8/P13: the model never reads a supplier's brand, so it never repeats one (plan step 14e).
+  it("names no supplier in any instruction or skill the agents read", () => {
+    const texts = [
+      RECRUITER_LANGUAGE,
+      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+      ...RECRUITING_DEFAULT_BOTS.flatMap((bot) => [bot.instructions, bot.description ?? ""]),
+      ...RECRUITING_DEFAULT_SKILLS.flatMap((skill) => [skill.description, skill.body]),
+    ];
+    expect(texts.filter(namesSupplier)).toEqual([]);
   });
 });
 

@@ -94,8 +94,8 @@ export function instantlyInboxRow(
   if (!full) row.body = row.body.slice(0, 50000);
   return row;
 }
-/** The calendar writes that put an interview on a calendar, Google's and Cal.com's. */
-const CALENDAR_BOOKINGS = ["create_event", "update_event", "create_booking", "reschedule_booking"];
+/** The calendar writes that put an interview on the recruiter's Google Calendar. */
+const CALENDAR_BOOKINGS = ["create_event", "update_event"];
 /** The event a completed calendar write made, by the id the calendar read gives it. */
 function calendarBooking(effect: { request: unknown; result: unknown }) {
   const direct = boundDirectApprovalDetails(effect.request, "__rakazoCatalogTool");
@@ -108,13 +108,8 @@ function calendarBooking(effect: { request: unknown; result: unknown }) {
     !CALENDAR_BOOKINGS.includes(route.toolName)
   )
     return undefined;
-  const body = mcpObject(effect.result);
-  if (route.toolName.endsWith("_event")) {
-    const id = body?.id ?? args.eventId;
-    return typeof id === "string" && id ? `${route.resourceId}:${id}` : undefined;
-  }
-  const uid = record(body?.data)?.uid;
-  return typeof uid === "string" && uid ? `${route.resourceId}:booking:${uid}` : undefined;
+  const id = mcpObject(effect.result)?.id ?? args.eventId;
+  return typeof id === "string" && id ? `${route.resourceId}:${id}` : undefined;
 }
 
 export async function refreshRecruitingCorrespondence(
@@ -450,11 +445,9 @@ export async function refreshRecruitingCorrespondence(
   for (const source of sources) {
     const tool =
       scope.view === "interview"
-        ? source.provider?.kind === "cal"
-          ? "get_bookings"
-          : source.provider?.kind === "calendar"
-            ? "list_events"
-            : null
+        ? source.provider?.kind === "calendar"
+          ? "list_events"
+          : null
         : source.provider?.kind === "instantly"
           ? scope.message
             ? "get_email"
@@ -618,40 +611,27 @@ export async function refreshRecruitingCorrespondence(
         const day = Math.floor(Date.now() / 86400000) * 86400000;
         const from = new Date(day - 30 * 86400000).toISOString();
         const to = new Date(day + 90 * 86400000).toISOString();
-        let skip = 0;
         let pageToken: string | undefined;
         const seenTokens = new Set<string>();
-        const seenEvents = new Set<string>();
         for (;;) {
-          const args =
-            tool === "get_bookings"
-              ? { take: 100, skip }
-              : // Google Calendar MCP's list_events: primary calendar by default, events in `events`.
-                {
-                  startTime: from,
-                  endTime: to,
-                  pageSize: 250,
-                  orderBy: "startTime",
-                  ...(pageToken ? { pageToken } : {}),
-                };
-          const raw = await execute(source, tool, args);
-          const body = record(raw);
-          if (tool === "get_bookings" && body?.status !== "success")
-            throw new Error("Calendar read failed");
-          const rows = tool === "get_bookings" ? body?.data : (body?.events ?? []);
+          // Google Calendar MCP's list_events: primary calendar by default, events in `events`.
+          const args = {
+            startTime: from,
+            endTime: to,
+            pageSize: 250,
+            orderBy: "startTime",
+            ...(pageToken ? { pageToken } : {}),
+          };
+          const body = record(await execute(source, tool, args));
+          const rows = body?.events ?? [];
           if (!Array.isArray(rows)) throw new Error("Invalid calendar page");
-          let newEvents = 0;
           for (const value of rows) {
             const row = record(value);
-            const google = tool === "list_events";
-            const providerId = google ? row?.id : row?.uid;
-            if (!row || typeof providerId !== "string" || !providerId.trim()) {
+            if (!row || typeof row.id !== "string" || !row.id.trim()) {
               output.partial = true;
               continue;
             }
-            const id = google ? `${source.id}:${providerId}` : `${source.id}:booking:${providerId}`;
-            if (!seenEvents.has(id)) newEvents += 1;
-            seenEvents.add(id);
+            const id = `${source.id}:${row.id}`;
             const attendees = Array.isArray(row.attendees)
               ? row.attendees.flatMap((value) =>
                   typeof record(value)?.email === "string" ? [record(value)!.email as string] : [],
@@ -662,40 +642,30 @@ export async function refreshRecruitingCorrespondence(
               !attendees.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
-            const start = google ? record(row.start)?.dateTime : row.start;
-            const end = google ? record(row.end)?.dateTime : row.end;
+            const start = record(row.start)?.dateTime;
+            const end = record(row.end)?.dateTime;
             const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
               id,
               roleAssociation: bookingIds.has(id) ? "booking" : "contact",
               kind: "event",
-              title: google ? (row.summary ?? null) : (row.title ?? null),
+              title: row.summary ?? null,
               start,
               end: end ?? null,
-              timeZone: google ? (record(row.start)?.timeZone ?? null) : null,
+              timeZone: record(row.start)?.timeZone ?? null,
               attendees,
               status: recruitingInterviewStatus(row.status),
               location: typeof row.location === "string" ? row.location : null,
-              url: google ? (row.htmlLink ?? null) : null,
+              url: row.htmlLink ?? null,
             });
             if (event.success) events.set(event.data.id, event.data);
             else output.partial = true;
           }
-          if (tool === "get_bookings") {
-            const more = record(body?.pagination)?.hasNextPage;
-            if (more !== true) {
-              output.partial ||= more !== false;
-              break;
-            }
-            if (!rows.length || !newEvents) throw new Error("Invalid calendar continuation");
-            skip += rows.length;
-          } else {
-            const next = body?.nextPageToken;
-            if (next === undefined || next === null) break;
-            if (typeof next !== "string" || !next || seenTokens.has(next))
-              throw new Error("Invalid calendar continuation");
-            seenTokens.add(next);
-            pageToken = next;
-          }
+          const next = body?.nextPageToken;
+          if (next === undefined || next === null) break;
+          if (typeof next !== "string" || !next || seenTokens.has(next))
+            throw new Error("Invalid calendar continuation");
+          seenTokens.add(next);
+          pageToken = next;
         }
         output.status = "ready";
       }

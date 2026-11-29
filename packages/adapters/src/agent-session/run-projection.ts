@@ -38,7 +38,7 @@ import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../approval-effect.js";
 import { sanitizeConnectorError } from "../connector-safety.js";
 import { estimateCatalogTokenCostUsd } from "../pi-models.js";
-import { normalizePiUsage } from "../pi-usage.js";
+import { normalizePiUsage, PI_PRICING_VERSION } from "../pi-usage.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
@@ -564,7 +564,7 @@ export function createProgressRedactor(secrets: string[], hideVendors: boolean) 
   };
 }
 
-/** Pi rates are not carried on events; a null cost is priced from the catalog when recorded. */
+/** The tokens come from Pi's row; its cost is Pi's own, set below. */
 const UNPRICED = { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
 
 /**
@@ -603,6 +603,15 @@ export function harnessEventToRuntimeEvents(
               model: model.model,
               callId: event.row.id,
               ...normalizePiUsage(event.row.usage, UNPRICED),
+              // Pi's ledger priced the call from the lane's model (harness-models `targetOf`):
+              // the usage record and the spend limits read this one number.
+              ...(Number.isFinite(event.row.usage.cost?.total)
+                ? {
+                    costUsd: event.row.usage.cost.total,
+                    costSource: "pi-ledger",
+                    pricingVersion: PI_PRICING_VERSION,
+                  }
+                : {}),
             },
           ]
         : [];

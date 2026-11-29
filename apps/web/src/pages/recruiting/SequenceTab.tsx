@@ -643,6 +643,26 @@ export function SequenceTab(
               }
             : undefined
         }
+        subject={
+          campaign?.status === "ready" && nativeDrafts.data?.campaign?.id === campaign.campaign?.id
+            ? (nativeDrafts.data?.campaign?.steps[0]?.subject ?? null)
+            : null
+        }
+        onSendNow={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async (recipients, pressId) => {
+                await executeDraft({
+                  operation: "send_now",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                  clientNonce: pressId,
+                  recipients,
+                });
+                setReload((value) => value + 1);
+              }
+            : undefined
+        }
       />
       {!live && !nativeDrafts.data?.campaign && nativeDrafts.data?.savedEmail?.length ? (
         <section aria-label={t`Saved email`} className="space-y-4 rounded-xl border p-5">

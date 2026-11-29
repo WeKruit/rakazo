@@ -817,10 +817,6 @@ msgstr "Cache write (1h)"
 msgid "Calendar days"
 msgstr "Calendar days"
 
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Calibration round"
-msgstr "Calibration round"
-
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -831,6 +827,7 @@ msgstr "Can't reach the server."
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/NotesTab.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Cancel"
@@ -1551,6 +1548,10 @@ msgstr "Could not save the reminder."
 msgid "Could not send"
 msgstr "Could not send"
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not send now. Try again."
+msgstr "Could not send now. Try again."
+
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
 msgstr "Could not send reset email"
@@ -2148,6 +2149,10 @@ msgstr "Failure handling"
 #: src/pages/shell/effort-picker.tsx
 msgid "Fast"
 msgstr "Fast"
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback on these people:"
+msgstr "Feedback on these people:"
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Feedback sent"
@@ -3611,6 +3616,10 @@ msgstr "Paused"
 msgid "People"
 msgstr "People"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "People to review"
+msgstr "People to review"
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "People, deduplicated by saved identity."
 msgstr "People, deduplicated by saved identity."
@@ -4215,6 +4224,11 @@ msgstr "Review provider settings and test again."
 msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 
+#. placeholder {0}: round.candidates.length
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Review these {0} people first"
+msgstr "Review these {0} people first"
+
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
 msgstr "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
@@ -4268,22 +4282,6 @@ msgstr "Role: {0}"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Roles"
 msgstr "Roles"
-
-#. placeholder {0}: round.round
-#. placeholder {1}: round.candidates.length
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} · Review these {1} first"
-msgstr "Round {0} · Review these {1} first"
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} feedback:"
-msgstr "Round {0} feedback:"
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} looks good. Start finding more people."
-msgstr "Round {0} looks good. Start finding more people."
 
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Routine"
@@ -4642,8 +4640,8 @@ msgid "Send reset link"
 msgstr "Send reset link"
 
 #: src/pages/recruiting/SendQueue.tsx
-msgid "Send the queued emails now."
-msgstr "Send the queued emails now."
+msgid "Send these emails now?"
+msgstr "Send these emails now?"
 
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Send times are not available yet."
@@ -5124,6 +5122,10 @@ msgstr "Subject"
 msgid "Subject unavailable."
 msgstr "Subject unavailable."
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Subject:"
+msgstr "Subject:"
+
 #. placeholder {0}: draft.email.subject
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Subject: {0}"
@@ -5275,9 +5277,17 @@ msgstr "The sending address changed. Prepare a new reply for review."
 msgid "The workspace changed. Open the role again."
 msgstr "The workspace changed. Open the role again."
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "These people look good. Find more."
+msgstr "These people look good. Find more."
+
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "These totals cover all time."
 msgstr "These totals cover all time."
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "They go out now instead of at the scheduled time."
+msgstr "They go out now instead of at the scheduled time."
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Thinking"
@@ -5390,6 +5400,7 @@ msgstr "To"
 msgid "To do"
 msgstr "To do"
 
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
 msgstr "To:"

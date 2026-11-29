@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
@@ -387,3 +387,107 @@ it.each(["read", "pause", "save"] as const)(
     }
   },
 );
+
+describe("send now from the page", () => {
+  const campaignId = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
+  const waiting = (email: string) => ({
+    candidateKey: null,
+    email,
+    status: 1,
+    interestStatus: null,
+    contactedAt: null,
+  });
+  function sendNow(confirmed: string[][]) {
+    const deps = dependencies();
+    const effects = new Map<string, Record<string, unknown>>();
+    Object.assign(deps.prisma, {
+      run: { findFirst: vi.fn(async () => ({ id: "run" })) },
+      // Completed activate_campaign receipts of this user's runs for this campaign.
+      $queryRaw: vi.fn(async () =>
+        confirmed.map((recipients) => ({ result: { campaignId, recipients } })),
+      ),
+      externalEffect: {
+        findUnique: vi.fn(
+          async ({ where }: { where: { idempotencyKey: string } }) =>
+            effects.get(where.idempotencyKey) ?? null,
+        ),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          effects.set(String(data.idempotencyKey), data);
+          return data;
+        }),
+        update: vi.fn(
+          async ({ where, data }: { where: { idempotencyKey: string }; data: object }) =>
+            Object.assign(effects.get(where.idempotencyKey)!, data),
+        ),
+      },
+    });
+    vi.mocked(getRecruitingRoleCampaign).mockResolvedValue({
+      status: "ready",
+      serverId: "server",
+      campaign: {
+        id: campaignId,
+        name: "Engineer",
+        eaccount: null,
+        status: 1,
+        stopOnReply: true,
+      },
+      leads: [waiting("ada@x.test"), waiting("bo@x.test")],
+    });
+    const command = {
+      operation: "send_now" as const,
+      roleId: "role",
+      serverId: "server",
+      campaignId,
+      clientNonce: "press-1",
+      recipients: ["ada@x.test", "Bo@x.test"],
+    };
+    const tools = () =>
+      (deps.execute.mock.calls as unknown as [{ tool: string }][]).map(([call]) => call.tool);
+    return { deps, effects, command, tools };
+  }
+
+  // Plan R4 E13: Send now on the page wrote a chat message for the recruiter and brought a second
+  // card; the page's own dialog press is the one confirmation, for a send already confirmed.
+  it("sends a confirmed queue now once, however often the press arrives", async () => {
+    const { deps, effects, command, tools } = sendNow([["ada@x.test"], ["bo@x.test"]]);
+    await executeRecruitingSequence(deps, actor, target, command);
+    await executeRecruitingSequence(deps, actor, target, command);
+    expect(tools().filter((tool) => tool === "native_instantly_activate_campaign")).toHaveLength(1);
+    const calls = deps.execute.mock.calls as unknown as [{ tool: string; args: unknown }][];
+    expect(
+      calls.find(([call]) => call.tool === "native_instantly_activate_campaign")?.[0],
+    ).toMatchObject({
+      args: { campaign_id: campaignId, send_now: true },
+    });
+    expect([...effects.values()]).toMatchObject([
+      { kind: "instantly_send_now", status: "completed", runId: "run" },
+    ]);
+  });
+
+  it("refuses people the recruiter never confirmed, or a different list than the page showed", async () => {
+    const unconfirmed = sendNow([["ada@x.test"]]);
+    await expect(
+      executeRecruitingSequence(unconfirmed.deps, actor, target, unconfirmed.command),
+    ).rejects.toThrow("bo@x.test");
+    expect(unconfirmed.tools()).not.toContain("native_instantly_activate_campaign");
+    const changed = sendNow([["ada@x.test", "bo@x.test"]]);
+    await expect(
+      executeRecruitingSequence(changed.deps, actor, target, {
+        ...changed.command,
+        recipients: ["ada@x.test"],
+      }),
+    ).rejects.toThrow();
+    expect(changed.tools()).not.toContain("native_instantly_activate_campaign");
+  });
+
+  it("refuses another role's or another connection's campaign", async () => {
+    const other = sendNow([["ada@x.test", "bo@x.test"]]);
+    await expect(
+      executeRecruitingSequence(other.deps, actor, target, {
+        ...other.command,
+        campaignId: "11111111-2222-4333-8444-555555555555",
+      }),
+    ).rejects.toThrow();
+    expect(other.tools()).not.toContain("native_instantly_activate_campaign");
+  });
+});

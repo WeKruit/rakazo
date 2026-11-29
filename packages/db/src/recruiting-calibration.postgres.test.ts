@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Actor } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
@@ -305,6 +306,16 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         ],
       },
     });
+    // Verdicts saved before they lived on the person are carried over by the migration.
+    const migration = await readFile(
+      new URL(
+        "../prisma/migrations/20261129200000_person_verdict_and_first_grade/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const statement of migration.split(/;\n/))
+      if (statement.replace(/--.*$/gm, "").trim()) await prisma.$executeRawUnsafe(statement);
     const quality = await recruiting.readRecruitingSearchQuality(prisma, actor, { roleId });
     expect(quality.rounds[0]).toEqual({
       round: 1,
@@ -375,6 +386,25 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       ]),
     );
     expect(patterns.allRoles).toEqual(patterns.role);
+    // A later word on a person replaces the one stored on them.
+    await recruiting.recordRecruitingVerdict(prisma, actor, {
+      roleId,
+      candidateKeys: ["first-1"],
+      fit: "good_example",
+      messageId: null,
+    });
+    expect(
+      await recruiting.readRecruiterVerdicts(prisma, actor, { roleId, candidateKeys: ["first-1"] }),
+    ).toEqual(new Map([["first-1", "good_example"]]));
+    // Another account's call changes nothing.
+    await recruiting.recordRecruitingVerdict(
+      prisma,
+      { ...actor, userId: `someone-else-${suffix}` },
+      { roleId, candidateKeys: ["first-1"], fit: "not_fit", messageId: null },
+    );
+    expect(
+      await recruiting.readRecruiterVerdicts(prisma, actor, { roleId, candidateKeys: ["first-1"] }),
+    ).toEqual(new Map([["first-1", "good_example"]]));
     await expect(
       recruiting.readRecruitingSearchQuality(
         prisma,

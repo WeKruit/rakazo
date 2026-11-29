@@ -22,6 +22,9 @@ import { estimateModelContextTokens } from "./model-context.js";
 import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
 import { fetchPairedWithDispatcher } from "./undici-fetch.js";
 
+/** The price table the costs Pi computes come from. */
+export const PI_PRICING_VERSION = "pi-ai-0.87.1";
+
 /** Pi initializes absent usage to zero. Only raw numeric fields can prove reported zero. */
 export type ReportedUsageFields = Set<keyof AgentUsage>;
 const reportedCosts = new WeakMap<ReportedUsageFields, number>();
@@ -79,7 +82,7 @@ export function normalizePiUsage(
         : null),
     costSource:
       providerCost !== undefined ? "provider-reported" : costKnown ? "pi-catalog-estimate" : null,
-    pricingVersion: providerCost !== undefined ? null : costKnown ? "pi-ai-0.87.1" : null,
+    pricingVersion: providerCost !== undefined ? null : costKnown ? PI_PRICING_VERSION : null,
     usageSource: reported.size ? "provider-reported-via-pi" : "pi-normalized",
   };
 }
@@ -231,8 +234,6 @@ export function observedPiStream(
   attribution: {
     operationKind: UsageOperationKind;
     agentId?: string;
-    routed?: "fast" | "configured";
-    routeReason?: string;
   } = { operationKind: "answer" },
   hooks?: {
     prepareContext?: (context: Context, model: Model<Api>) => Context;
@@ -477,8 +478,6 @@ export function observedPiStream(
           provider: model.provider,
           model: model.id,
           operationKind: attribution.operationKind,
-          routed: attribution.routed ?? "configured",
-          routeReason: attribution.routeReason ?? null,
           outcome,
           streamOutcome,
           firstStreamEventMs,

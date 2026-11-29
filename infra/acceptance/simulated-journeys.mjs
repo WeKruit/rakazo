@@ -1549,7 +1549,7 @@ export const JOURNEYS = [
     facts: () =>
       "The person: Alex Chen, linkedin.com/in/alex-chen-test-0000, a backend engineer at Stripe now.",
     goals: [
-      "Ask Kruit to look up this person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal.",
+      "Ask Kruit to look up this person's email: met when it gives an address it found, or says plainly it found none, never a dead end or a refusal, and never names the service that looked it up.",
     ],
   },
   // From the 2026-11-29 recruiter-view audit (kruit/harness-audit-20261128/behaviour-20261129,

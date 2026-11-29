@@ -1894,6 +1894,7 @@ describe("sendUserMessage", () => {
       activeRecruitingRoleId: "role",
     } as never);
     Object.assign(tx, {
+      $executeRaw: vi.fn().mockResolvedValue(1),
       bot: { findFirst: vi.fn(async () => owner) },
       recruitingRole: {
         findFirst: vi.fn(async () => ({

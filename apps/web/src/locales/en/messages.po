@@ -328,10 +328,6 @@ msgstr "Add credential"
 msgid "Add Executor"
 msgstr "Add Executor"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Add filter"
-msgstr "Add filter"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add GraphQL"
 msgstr "Add GraphQL"
@@ -339,6 +335,10 @@ msgstr "Add GraphQL"
 #: src/pages/PluginsOverlay.tsx
 msgid "Add GraphQL endpoint"
 msgstr "Add GraphQL endpoint"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Add hint"
+msgstr "Add hint"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Add item"
@@ -2198,11 +2198,6 @@ msgstr "Credits"
 msgid "Criteria"
 msgstr "Criteria"
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Criterion {0}"
-msgstr "Criterion {0}"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Criterion findings"
 msgstr "Criterion findings"
@@ -2566,17 +2561,17 @@ msgstr "Earlier history"
 msgid "Edit"
 msgstr "Edit"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Edit criteria"
-msgstr "Edit criteria"
-
 #: src/pages/BotContextMenu.tsx
 msgid "Edit Profile"
 msgstr "Edit Profile"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Edit search filters"
-msgstr "Edit search filters"
+msgid "Edit requirements"
+msgstr "Edit requirements"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Edit where to look"
+msgstr "Edit where to look"
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Education"
@@ -3024,21 +3019,9 @@ msgstr "Groups"
 msgid "Guests and location are requests in the draft. Email recipients stay unchanged. No time is booked."
 msgstr "Guests and location are requests in the draft. Email recipients stay unchanged. No time is booked."
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Guide retrieval; qualification criteria stay unchanged."
-msgstr "Guide retrieval; qualification criteria stay unchanged."
-
 #: src/components/LiveWork.tsx
 msgid "Handing this to the role team"
 msgstr "Handing this to the role team"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Hard"
-msgstr "Hard"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Hard criteria"
-msgstr "Hard criteria"
 
 #: src/pages/RoutineEditor.tsx
 msgid "header"
@@ -3136,6 +3119,10 @@ msgstr "Hours"
 #: src/pages/RoutineSchedule.tsx
 msgid "How often"
 msgstr "How often"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "How to use this hint"
+msgstr "How to use this hint"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
@@ -3826,6 +3813,18 @@ msgstr "Move to"
 msgid "Multiple options"
 msgstr "Multiple options"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-have"
+msgstr "Must-have"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-have or nice-to-have"
+msgstr "Must-have or nice-to-have"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-haves"
+msgstr "Must-haves"
+
 #: src/pages/GroupPanel.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-credentials.tsx
@@ -3952,6 +3951,14 @@ msgstr "Next five days"
 msgid "Next page"
 msgstr "Next page"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nice-to-have"
+msgstr "Nice-to-have"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nice-to-haves"
+msgstr "Nice-to-haves"
+
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No activity in this date range."
 msgstr "No activity in this date range."
@@ -3959,10 +3966,6 @@ msgstr "No activity in this date range."
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "No activity recorded in the available sources."
 msgstr "No activity recorded in the available sources."
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "No additional search filters"
-msgstr "No additional search filters"
 
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "No agent connections yet."
@@ -4348,6 +4351,10 @@ msgstr "Notes"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Notes for the email"
 msgstr "Notes for the email"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nothing beyond the requirements"
+msgstr "Nothing beyond the requirements"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
@@ -4744,14 +4751,9 @@ msgstr "Prefer"
 msgid "Preferences"
 msgstr "Preferences"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Preferred"
 msgstr "Preferred"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Preferred criteria"
-msgstr "Preferred criteria"
 
 #. placeholder {0}: live?.name
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4816,7 +4818,6 @@ msgid "Primary pipeline campaign"
 msgstr "Primary pipeline campaign"
 
 #: src/pages/Board.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Priority"
 msgstr "Priority"
 
@@ -5091,13 +5092,13 @@ msgstr "Remove {name} from shortlist"
 msgid "Remove {secretName}? This bot will no longer be able to use it."
 msgstr "Remove {secretName}? This bot will no longer be able to use it."
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Remove filter"
-msgstr "Remove filter"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Remove Git event"
 msgstr "Remove Git event"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Remove hint"
+msgstr "Remove hint"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Remove message trigger"
@@ -5222,6 +5223,11 @@ msgstr "Requested location ({0}):\n"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Required"
 msgstr "Required"
+
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Requirement {0}"
+msgstr "Requirement {0}"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Requirements"
@@ -5841,26 +5847,18 @@ msgstr "Search contacts"
 msgid "Search Criteria"
 msgstr "Search Criteria"
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter"
-msgstr "Search filter"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter {0}"
-msgstr "Search filter {0}"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter mode"
-msgstr "Search filter mode"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filters"
-msgstr "Search filters"
-
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Search follow-up"
 msgstr "Search follow-up"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Search hint"
+msgstr "Search hint"
+
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Search hint {0}"
+msgstr "Search hint {0}"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Search loaded candidates"
@@ -6340,6 +6338,10 @@ msgstr "Status changed to “{label}”"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Status not recorded"
 msgstr "Status not recorded"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Steers the search only; the requirements stay the same."
+msgstr "Steers the search only; the requirements stay the same."
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Step"
@@ -6945,10 +6947,6 @@ msgstr "Waiting for resume"
 msgid "Waiting…"
 msgstr "Waiting…"
 
-#: src/components/AskCard.tsx
-msgid "We can't continue without your answer."
-msgstr "We can't continue without your answer."
-
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr "Web, desktop and mobile apps"
@@ -7017,6 +7015,10 @@ msgstr "When to run"
 #: src/pages/HostComputerPrompt.tsx
 msgid "Where should bots run?"
 msgstr "Where should bots run?"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Where to look"
+msgstr "Where to look"
 
 #: src/pages/GroupPanel.tsx
 msgid "Who are you looking for?"

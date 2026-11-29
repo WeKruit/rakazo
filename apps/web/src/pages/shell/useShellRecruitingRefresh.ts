@@ -105,7 +105,7 @@ export function useShellRecruitingRefresh({
   const lastRecruitingRefreshAt = useRef(0);
   /** Set when a resync could not reach the backend, whose workbench reads may have failed too. */
   const recruitingOutage = useRef(false);
-  /** A reconnect re-reads the workbench only if it missed events, or to retry after a while. */
+  /** A snapshot read retried after a failure re-reads the workbench if it missed events, or after a while. */
   const reconnectNeedsRecruitingRead = (
     before: { threadId: string; cursor: number } | null | undefined,
     fresh: { threadId: string; cursor: number },

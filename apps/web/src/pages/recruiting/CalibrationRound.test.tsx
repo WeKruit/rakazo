@@ -81,7 +81,7 @@ it("sends feedback on a few people and the direction as one message", async () =
   await act(async () => send.click());
   expect(onSendFeedback).toHaveBeenCalledTimes(1);
   expect(onSendFeedback.mock.calls[0]![0]).toBe(
-    "Round 2 feedback:\n👍 Person 1\n👎 Person 4: Too retail\nOverall: More cross-dock sites",
+    "Feedback on these people:\n👍 Person 1\n👎 Person 4: Too retail\nOverall: More cross-dock sites",
   );
   expect(container!.textContent).toContain("Feedback sent");
 });
@@ -89,7 +89,7 @@ it("sends feedback on a few people and the direction as one message", async () =
 it("accepts the round with the recruiter's words", async () => {
   const { onApprove, onSendFeedback } = await mount(round());
   await act(async () => button("Looks good, find more").click());
-  expect(onApprove).toHaveBeenCalledWith("Round 2 looks good. Start finding more people.");
+  expect(onApprove).toHaveBeenCalledWith("These people look good. Find more.");
   expect(onSendFeedback).not.toHaveBeenCalled();
 });
 
