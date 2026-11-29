@@ -26,49 +26,27 @@ describe("inferScript ask resumes", () => {
   });
 });
 
-describe("inferScript message_bot", () => {
-  const messageBotScript = (confirmName: string, message: string) => [
+describe("inferScript delegate_work", () => {
+  const delegateScript = (agent: string) => [
     {
-      assistant: "messaging that bot now.",
-      toolCalls: [
-        {
-          name: "message_bot",
-          args: {
-            confirm_name: confirmName,
-            message,
-            intent: "request",
-          },
-        },
-      ],
+      assistant: "giving that bot the work now.",
+      toolCalls: [{ name: "delegate_work", args: { agent } }],
       complete: true,
     },
   ];
 
-  it("messages another bot by name", () => {
+  it("gives another bot the work by name", () => {
     expect(inferScript("message the bot named Researcher saying peer-exchange-alpha")).toEqual(
-      messageBotScript("Researcher", "peer-exchange-alpha"),
+      delegateScript("Researcher"),
     );
   });
 
-  it("keeps message_bot when the payload mentions delete or subagent", () => {
+  it("keeps the hand-off when the words mention delete or sign in", () => {
     expect(
-      inferScript(
-        "message the bot named Researcher saying please delete the bot named Scout and use a subagent",
-      ),
-    ).toEqual(
-      messageBotScript("Researcher", "please delete the bot named Scout and use a subagent"),
-    );
-  });
-
-  it("keeps message_bot when the payload mentions sign in", () => {
+      inferScript("message the bot named Researcher saying please delete the bot named Scout"),
+    ).toEqual(delegateScript("Researcher"));
     expect(inferScript("message the bot named Researcher saying please sign in")).toEqual(
-      messageBotScript("Researcher", "please sign in"),
-    );
-  });
-
-  it("preserves multiline message content", () => {
-    expect(inferScript("message the bot named Researcher saying line one\nline two")).toEqual(
-      messageBotScript("Researcher", "line one\nline two"),
+      delegateScript("Researcher"),
     );
   });
 });

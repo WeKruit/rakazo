@@ -466,7 +466,6 @@ describe("Pi runtime transport", () => {
 
   it("keeps a stable conversation session id per bot thread", () => {
     expect(conversationSessionId("thread-1", "bot-1")).toBe("thread-1:bot-1");
-    expect(conversationSessionId("thread-1", "bot-1", "sub-1")).toBe("thread-1:bot-1:sub-1");
   });
 
   it.each(["none", "short", "long"] as const)(

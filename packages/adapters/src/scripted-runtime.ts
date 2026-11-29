@@ -58,34 +58,6 @@ export class ScriptedAgentRuntime implements AgentRuntime {
         }
         for (const call of turn.toolCalls ?? []) {
           const executionId = `${request.runId}:${call.name}:${toolCallSeq++}`;
-          if (call.name === "run_subagent") {
-            const agentId = `${request.runId}:subagent`;
-            const name = String(call.args.name ?? "helper");
-            const task = String(call.args.task ?? request.prompt);
-            yield {
-              type: "subagent",
-              agentId,
-              name,
-              task,
-              status: "running",
-              progress: "working…",
-            };
-            yield {
-              type: "tool",
-              name: call.name,
-              args: call.args,
-              executionId,
-            };
-            yield {
-              type: "subagent",
-              agentId,
-              name,
-              task,
-              status: "completed",
-              result: `done. i handled: ${task.slice(0, 180)}`,
-            };
-            continue;
-          }
           yield {
             type: "tool",
             name: call.name,
@@ -170,24 +142,10 @@ export function inferScript(
     ];
   }
   if (lower.includes("message the bot named") || lower.includes("message bot named")) {
-    const name = namedBot(prompt) ?? "Peer";
-    const message =
-      /named\s+[A-Za-z0-9][A-Za-z0-9_-]{0,39}\s+(?:saying|with|:)\s*([\s\S]+)$/i
-        .exec(prompt)?.[1]
-        ?.trim() ?? `Please help with: ${prompt}`;
     return [
       {
-        assistant: "messaging that bot now.",
-        toolCalls: [
-          {
-            name: "message_bot",
-            args: {
-              confirm_name: name,
-              message,
-              intent: "request",
-            },
-          },
-        ],
+        assistant: "giving that bot the work now.",
+        toolCalls: [{ name: "delegate_work", args: { agent: namedBot(prompt) ?? "Peer" } }],
         complete: true,
       },
     ];
@@ -439,15 +397,6 @@ code-b
       },
     ];
   }
-  if (lower.includes("subagent") || lower.includes("delegate to a helper")) {
-    return [
-      {
-        assistant: "spinning up a helper for that.",
-        toolCalls: [{ name: "run_subagent", args: { name: "helper", task: prompt } }],
-        complete: true,
-      },
-    ];
-  }
   if (
     lower.includes("hand this to") ||
     lower.includes("hand off to") ||
@@ -458,15 +407,7 @@ code-b
     return [
       {
         assistant: "handing this off in the group thread.",
-        toolCalls: [
-          {
-            name: "handoff_to_bot",
-            args: {
-              confirm_name: target,
-              message: prompt,
-            },
-          },
-        ],
+        toolCalls: [{ name: "delegate_work", args: { agent: target } }],
         complete: true,
       },
     ];

@@ -7,11 +7,9 @@ const fakeAgentState = vi.hoisted(() => ({
     | "empty"
     | "two-boundaries"
     | "silent-continuation"
-    | "subagent-limit"
     | "parent-limit"
     | "parent-parallel"
     | "ask-pause"
-    | "nested-ask-pause"
     | "tools-then-empty-failure"
     | "tools-then-final-text"
     | "tool-terminates",
@@ -291,20 +289,7 @@ vi.mock("@earendil-works/pi-agent-core", async (importOriginal) => ({
         return;
       }
 
-      if (fakeAgentState.mode === "ask-pause" || fakeAgentState.mode === "nested-ask-pause") {
-        if (fakeAgentState.mode === "nested-ask-pause") {
-          const delegation = this.tools.find((tool) => tool.name === "run_subagent");
-          if (delegation) {
-            const args = { name: "helper", task: "ask the user" };
-            this.emit({
-              type: "tool_execution_start",
-              toolName: delegation.name,
-              args,
-            });
-            await delegation.execute("delegate-1", args);
-            return;
-          }
-        }
+      if (fakeAgentState.mode === "ask-pause") {
         const shell = this.tools.find((tool) => tool.name === "shell");
         const askUser = this.tools.find((tool) => tool.name === "ask_user");
         if (!shell) throw new Error("shell was not exposed");
@@ -332,20 +317,8 @@ vi.mock("@earendil-works/pi-agent-core", async (importOriginal) => ({
         return;
       }
 
-      const delegation = this.tools.find((tool) => tool.name === "run_subagent");
-      if (delegation) {
-        const args = { name: "loop", task: "keep calling shell" };
-        this.emit({
-          type: "tool_execution_start",
-          toolName: delegation.name,
-          args,
-        });
-        await delegation.execute("delegate-1", args);
-        return;
-      }
-
       const shell = this.tools.find((tool) => tool.name === "shell");
-      if (!shell) throw new Error("shell was not exposed to the subagent");
+      if (!shell) throw new Error("shell was not exposed");
       for (let index = 0; index < 100; index += 1) {
         const args = { command: `echo ${index}` };
         this.emit({ type: "tool_execution_start", toolName: shell.name, args });
@@ -1603,75 +1576,6 @@ describe("Pi connector tool dispatch", () => {
       type: "done",
       text: "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
     });
-  });
-
-  it("shares an optional tool-call fuse with subagents and still emits a final message", async () => {
-    process.env.MAX_TOOL_CALLS_PER_TURN = "80";
-    fakeAgentState.mode = "subagent-limit";
-    const executeTool = vi.fn(async () => ({ ok: true }));
-    const runtime = new PiAgentRuntime();
-    const events: unknown[] = [];
-
-    for await (const event of runtime.run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "limited",
-        prompt: "delegate the loop",
-        instructions: "Use run_subagent.",
-        history: [],
-        tools: [
-          {
-            name: "run_subagent",
-            description: "Delegate work",
-            inputSchema: { type: "object", properties: {} },
-          },
-          shellTool,
-        ],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool,
-      },
-      {
-        operationId: "2",
-        traceId: "2",
-        spaceId: "w",
-        userId: "u",
-        signal: new AbortController().signal,
-      },
-    )) {
-      events.push(event);
-    }
-
-    expect(executeTool).toHaveBeenCalledTimes(79);
-    expect(fakeAgentState.abortCount).toBeGreaterThanOrEqual(1);
-    expect(events).toContainEqual({
-      type: "progress",
-      text: "Stopped: more than 80 tool calls in one turn.",
-    });
-    expect(events).toContainEqual({
-      type: "text",
-      text: "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
-    });
-    expect(events).toContainEqual({
-      type: "done",
-      text: "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
-    });
-    const subagentEvents = events.filter(
-      (event): event is { type: "subagent"; status: string; result?: string } =>
-        typeof event === "object" &&
-        event !== null &&
-        "type" in event &&
-        (event as { type?: string }).type === "subagent",
-    );
-    expect(subagentEvents.some((event) => event.status === "failed")).toBe(false);
-    expect(subagentEvents).toContainEqual(
-      expect.objectContaining({
-        type: "subagent",
-        status: "completed",
-        result:
-          "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
-      }),
-    );
   });
 
   it("treats unset, empty, and non-positive MAX_TOOL_CALLS_PER_TURN as unlimited", () => {

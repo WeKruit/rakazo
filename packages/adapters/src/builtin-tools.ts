@@ -80,7 +80,6 @@ function secretAskToolSurface() {
 }
 
 export const DELEGATION_TOOL_NAMES = new Set([
-  "run_subagent",
   "spawn_bot",
   "archive_bot",
   "delete_bot",
@@ -890,7 +889,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "wait_for_work",
     description:
-      'Wait, without spending tokens, for what is running for this conversation: teammates\' turns, handed-off work, work in conversations it sent a request to, cloud agents and automations. A people-search agent run is not waited on here: collect it with agent_run and its runId. mode "all" (default) returns when all of it is done, "any" when the first finishes. Returns done and still running, with ids, kinds and seconds waited. Use it instead of checking again and again. On a long job, wait up to 30 minutes, tell the user the progress, and wait again. A new message from the user ends the wait early so you can answer it. For helpers started with run_subagent, use run_subagent wait instead.',
+      'Wait, without spending tokens, for what is running for this conversation: teammates\' turns, handed-off work, work in conversations it sent a request to, cloud agents and automations. A people-search agent run is not waited on here: collect it with agent_run and its runId. mode "all" (default) returns when all of it is done, "any" when the first finishes. Returns done and still running, with ids, kinds and seconds waited. Use it instead of checking again and again. On a long job, wait up to 30 minutes, tell the user the progress, and wait again. A new message from the user ends the wait early so you can answer it.',
     inputSchema: {
       type: "object",
       properties: {
@@ -1344,64 +1343,6 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   {
-    name: "run_subagent",
-    description:
-      "Run a short-lived helper inside this turn only. It is not a bot: no list entry, no thread, no computer of its own, and it disappears when this turn ends. By default the call waits for the result; set background to keep working while it runs. A turn may start up to 32 helpers, at most 8 working at once. Never call this because the user asked to create a bot — that is spawn_bot, and spawn_bot alone.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: {
-          type: "string",
-          description: "Short label shown in the thread, e.g. scout or reviewer.",
-        },
-        task: { type: "string", description: "The work the helper should complete." },
-        tools: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Optional: the only tools the helper gets, by name, for a helper with one narrow job. Left out, it gets yours.",
-        },
-        instructions: {
-          type: "string",
-          description: "Optional extra system instructions for the helper.",
-        },
-        model_provider: {
-          type: "string",
-          description: "Optional connected model provider. Set together with model_id.",
-        },
-        model_id: {
-          type: "string",
-          description: "Optional connected model ID. Set together with model_provider.",
-        },
-        background: {
-          type: "boolean",
-          description:
-            "Return a handle at once instead of waiting. The result arrives in this conversation once, when the helper finishes, so you can reply to the user meanwhile.",
-        },
-        handle: {
-          type: "string",
-          description:
-            "Send task as a follow-up to the helper with this handle, which keeps what it already did.",
-        },
-        wait: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Block until the helpers with these handles finish (empty: all working helpers) and return their results. Set only wait and timeout_seconds.",
-        },
-        timeout_seconds: {
-          type: "number",
-          description: "With wait: stop waiting after this many seconds (default 60, at most 600).",
-        },
-        output_schema: {
-          type: "object",
-          description:
-            "Optional JSON Schema the helper's result must match. The result comes back as that JSON; a result that does not match gets one correction turn.",
-        },
-      },
-    },
-  },
-  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. This always shows the user a confirmation card before creation. Creating the space is the whole action; do not create bots in it unless the user asks later.",
@@ -1421,7 +1362,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "spawn_bot",
     description:
-      "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, computer, and memory, and appears as a peer in the bot list. Do not also call run_subagent. Creating the bot is the whole action. Only set prompt if the user asked that new bot to start work immediately.",
+      "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, computer, and memory, and appears as a peer in the bot list. Creating the bot is the whole action. Only set prompt if the user asked that new bot to start work immediately.",
     inputSchema: {
       type: "object",
       properties: {

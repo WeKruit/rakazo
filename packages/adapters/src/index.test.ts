@@ -89,11 +89,6 @@ describe("scripted runtime", () => {
     ).toBe(true);
   });
 
-  it("runs an in-thread subagent", () => {
-    const script = inferScript("run a subagent to summarize the notes");
-    expect(script?.some((t) => t.toolCalls?.some((c) => c.name === "run_subagent"))).toBe(true);
-  });
-
   it("asks when it needs a decision", () => {
     const script = inferScript("ask me which city to use");
     expect(script?.some((t) => t.ask?.text.toLowerCase().includes("city"))).toBe(true);
@@ -186,7 +181,6 @@ describe("builtin tools", () => {
         "ask_user",
         "message_user",
         "request_secret",
-        "run_subagent",
         "create_space",
         "spawn_bot",
         "update_bot",

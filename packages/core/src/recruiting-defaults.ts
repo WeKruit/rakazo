@@ -60,7 +60,6 @@ const RECRUITING_BASE_TOOLS = [
   "skill_create",
   "skill_update",
   "skill_delete",
-  "run_subagent",
   "handoff_to_bot",
 ] as const;
 

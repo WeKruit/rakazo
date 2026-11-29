@@ -236,7 +236,6 @@ describe("workActivityForTool", () => {
     ["Mcp  autumn  get rows", "research"],
     ["recruiting_reply", "drafting"],
     ["handoff_to_bot", "specialist"],
-    ["run_subagent", "specialist"],
     ["read_file", "files"],
     ["Web search", "search"],
     ["mcp__personal-mail__get_email", "emails"],

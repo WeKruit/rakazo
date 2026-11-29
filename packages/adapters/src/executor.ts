@@ -1162,7 +1162,6 @@ const READ_ONLY_AGENT_TOOLS = new Set([
   "read_history",
   "search_history",
   "request_takeover",
-  "run_subagent",
   "task_catalog",
   "recall_memory",
   "schedule_list",
@@ -8686,12 +8685,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             return pauseForSecret();
           }
           if (name === "request_takeover") return { ok: true };
-          if (name === "run_subagent") {
-            return {
-              ok: true,
-              result: String(args.task ?? "done."),
-            };
-          }
           if (name === "create_space") {
             try {
               const space = await createSpaceForMember(deps.prisma, {

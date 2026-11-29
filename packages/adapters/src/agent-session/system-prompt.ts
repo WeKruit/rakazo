@@ -218,8 +218,7 @@ function scratchpadClause(disabled?: ReadonlySet<string>): string | undefined {
 
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
-  const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
-  return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.${demo}`;
+  return "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.";
 }
 
 function offeredBuiltinClause(
@@ -280,7 +279,6 @@ export function userTurnInstructions(parts: {
     parts.workspaceInstruction,
     parts.agentEnvironmentInstruction,
     parts.accountName?.trim() ? `This account's name: ${parts.accountName.trim()}.` : undefined,
-    "A bot and a subagent are different. Never use both for the same request.",
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "create_space",
@@ -291,11 +289,6 @@ export function userTurnInstructions(parts: {
       parts.disabledBuiltinTools,
       "update_bot",
       "update_bot updates this bot's own name (chat header / list label), title, description, avatar, and notifyOnFinish. When the user asks you to rename yourself, change your title or description, change your profile picture, or turn finish notifications on or off, call update_bot — do not claim you changed them without the tool. Pass color for a hex or encoded shape, artifact_id for an image in this space, or use_attached_image when they attached a picture on this message.",
-    ),
-    offeredBuiltinClause(
-      parts.disabledBuiltinTools,
-      "run_subagent",
-      "run_subagent is a short helper inside this turn only. It is not a bot, has no thread, and does not show in the list. Use it for parallel work you will summarize here.",
     ),
     parts.botDirectory,
     offeredBuiltinClause(

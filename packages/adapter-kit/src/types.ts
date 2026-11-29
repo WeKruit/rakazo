@@ -693,15 +693,6 @@ export type AgentRuntimeEvent =
       agentId?: string;
     } & AgentUsage)
   | { type: "checkpoint"; blob: string }
-  | {
-      type: "subagent";
-      agentId: string;
-      name: string;
-      task: string;
-      status: "running" | "completed" | "failed";
-      progress?: string;
-      result?: string;
-    }
   | { type: "done"; text?: string; failed?: true };
 
 export interface AgentRuntimeCapabilities {

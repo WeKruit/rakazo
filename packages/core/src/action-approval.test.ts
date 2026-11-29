@@ -348,7 +348,6 @@ describe("toolRequiresApproval", () => {
       "remember",
       "save_shared_memory",
       "spawn_bot",
-      "run_subagent",
     ]) {
       expect(toolRequiresApproval(name, false)).toBe(false);
     }
@@ -593,7 +592,6 @@ describe("unattendedTriggerToolRequiresApproval", () => {
       "web_search",
       "browser_snapshot",
       "request_takeover",
-      "run_subagent",
       "recruiting_candidates",
       "recruiting_crm_target",
       "recruiting_crm_import",

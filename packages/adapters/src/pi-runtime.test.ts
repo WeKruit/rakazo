@@ -27,9 +27,6 @@ describe("describeToolActivity", () => {
     expect(describeToolActivity("add_mcp_server", { name: "Linear" })).toBe(
       "Connecting MCP server: Linear",
     );
-    expect(describeToolActivity("run_subagent", { name: "scout", task: "…" })).toBe(
-      "Delegating to helper: scout",
-    );
     expect(describeToolActivity("create_space", { name: "Customer support" })).toBe(
       "Creating space: Customer support",
     );

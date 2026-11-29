@@ -79,7 +79,6 @@ export const BUILTIN_TOOL_NAMES = [
   "skill_create",
   "skill_update",
   "skill_delete",
-  "run_subagent",
   "create_space",
   "spawn_bot",
   "update_bot",

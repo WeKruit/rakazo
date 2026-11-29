@@ -117,7 +117,6 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   recruiting_crm_target: "crm",
   recruiting_crm_import: "crm",
   ask_user: "question",
-  run_subagent: "specialist",
   wait_for_work: "waiting",
   message_bot: "specialist",
   handoff_to_bot: "specialist",

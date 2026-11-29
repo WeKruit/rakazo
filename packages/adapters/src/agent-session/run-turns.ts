@@ -2,12 +2,7 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import type { ToolHost } from "../pi-runtime.js";
-import {
-  createGate,
-  isAgentToolExecutionResult,
-  MAX_PARALLEL_SUBAGENTS,
-  serializeToolResult,
-} from "../pi-runtime.js";
+import { isAgentToolExecutionResult, serializeToolResult } from "../pi-runtime.js";
 import { toolResultError } from "./run-projection.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 
@@ -207,8 +202,6 @@ export function createRunTurns(open: OpenRunTurn) {
         models: base.models,
         model: base.model,
         apiKey: undefined,
-        nestedAgents: new Set(),
-        subagentGate: createGate(MAX_PARALLEL_SUBAGENTS),
         toolCallBudget: { count: 0, exceeded: false, limit: 0, inFlight: 0 },
         toolCallSeq: { value: 0 },
         dispatchedToolCalls: new Set(),
@@ -216,11 +209,8 @@ export function createRunTurns(open: OpenRunTurn) {
         get signal() {
           return current?.abort.signal ?? AbortSignal.abort(new Error("No live turn"));
         },
-        depth: 0,
         pausePending: false,
         pendingShells: [],
-        subagents: new Map(),
-        subagentCount: { value: 0 },
         async ready(operationId: string) {
           const turn = turns.get(operationId);
           if (!turn) throw new Error("This turn has ended.");

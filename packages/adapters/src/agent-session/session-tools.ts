@@ -36,13 +36,11 @@ import {
   beginToolCall,
   boundAgentToolResult,
   endToolCall,
-  executeSubagent,
   isAgentToolExecutionResult,
   normalizeAgentToolNames,
   parametersFor,
   prepareRequestSecretArguments,
   serializeToolResult,
-  subagentResultsBeforePause,
   toolOutputStore,
   toolResultJson,
   untilStopped,
@@ -597,19 +595,6 @@ function toAgentTool(
           ...(raw.cwd ? { cwd: String(raw.cwd) } : {}),
         };
       }
-      if (tool.name === "run_subagent") {
-        return {
-          name: String(raw.name ?? "helper"),
-          task: String(raw.task ?? ""),
-          instructions: raw.instructions ? String(raw.instructions) : "",
-          model_provider: raw.model_provider ? String(raw.model_provider) : "",
-          model_id: raw.model_id ? String(raw.model_id) : "",
-          ...(raw.background === true ? { background: true } : {}),
-          ...(raw.handle ? { handle: String(raw.handle) } : {}),
-          ...(Array.isArray(raw.wait) ? { wait: raw.wait.map(String) } : {}),
-          ...(raw.timeout_seconds !== undefined ? { timeout_seconds: raw.timeout_seconds } : {}),
-        };
-      }
       if (tool.name === "spawn_bot") {
         return {
           name: String(raw.name ?? ""),
@@ -651,8 +636,8 @@ function toAgentTool(
       const args = (params ?? {}) as Record<string, unknown>;
       const rawCallId =
         toolCallId || `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
-      // Backend idempotency includes the agent namespace; Pi wire IDs remain untouched.
-      const executionId = JSON.stringify(["pi-tool", host.agentNamespace ?? "main", rawCallId]);
+      // Backend idempotency keys on this id; Pi wire IDs remain untouched.
+      const executionId = JSON.stringify(["pi-tool", "main", rawCallId]);
       if (!beginToolCall(host)) {
         return {
           content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
@@ -667,8 +652,6 @@ function toAgentTool(
       try {
         result = await (async () => {
           if (tool.name === "request_takeover") {
-            const helped = await subagentResultsBeforePause(host);
-            if (helped) return helped;
             host.pausePending = true;
             host.queue.push({
               type: "takeover",
@@ -687,8 +670,6 @@ function toAgentTool(
                 "ask_user requires two to four unique, non-empty options or a valid requestedSchema. Add two to four short options (the card already offers a custom answer) and ask again; never ask in plain text instead.",
               );
             const { question } = parsed.data;
-            const helped = await subagentResultsBeforePause(host);
-            if (helped) return helped;
             const options = "options" in parsed.data ? parsed.data.options : undefined;
             const requestedSchema =
               "requestedSchema" in parsed.data ? parsed.data.requestedSchema : undefined;
@@ -741,13 +722,6 @@ function toAgentTool(
               content: [{ type: "text", text: "Protected input requested." }],
               details: args,
               terminate: true,
-            };
-          }
-          if (tool.name === "run_subagent") {
-            const result = await executeSubagent(host, executionId, args);
-            return {
-              content: [{ type: "text", text: result }],
-              details: { result },
             };
           }
           if (host.request.executeTool) {

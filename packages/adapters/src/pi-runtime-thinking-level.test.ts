@@ -13,8 +13,6 @@ const fakeAgentState = vi.hoisted(() => ({
     maxTokens?: number;
   }>,
   sessionIds: [] as Array<string | undefined>,
-  subagentArgs: { name: "helper", task: "help" } as Record<string, unknown>,
-  lastSubagentResult: undefined as unknown,
   failPrompt: false,
   abortCalls: 0,
   emitAssistantMessage: false,
@@ -64,11 +62,6 @@ vi.mock("@earendil-works/pi-agent-core", async (importOriginal) => ({
         fakeAgentState.levelAfterFirstMessage = this.state.thinkingLevel;
         return;
       }
-      const runSubagent = this.tools.find((tool) => tool.name === "run_subagent");
-      fakeAgentState.lastSubagentResult = await runSubagent?.execute(
-        "subagent-call",
-        fakeAgentState.subagentArgs,
-      );
     }
     async waitForIdle() {}
     abort() {
@@ -195,20 +188,17 @@ describe("Pi agent thinking level", () => {
     fakeAgentState.transforms = [];
     fakeAgentState.models = [];
     fakeAgentState.sessionIds = [];
-    fakeAgentState.subagentArgs = { name: "helper", task: "help" };
-    fakeAgentState.lastSubagentResult = undefined;
     fakeAgentState.failPrompt = false;
     fakeAgentState.emitAssistantMessage = false;
     fakeAgentState.levelAfterFirstMessage = undefined;
     vi.unstubAllEnvs();
   });
 
-  it("uses medium reasoning for the main agent and subagent", async () => {
+  it("uses medium reasoning for the agent", async () => {
     // Regression for OpenRouter mandatory-reasoning models (#114): forcing
     // thinkingLevel "off" becomes effort "none" and the provider returns 400.
     const levels = await runWithModel("reasoning-model");
-    expect(levels).toEqual(["medium", "medium"]);
-    expect(levels.every((level) => level !== "off")).toBe(true);
+    expect(levels).toEqual(["medium"]);
   });
 
   it("thinks low for the first step only when asked, then at the run's level", async () => {
@@ -248,130 +238,11 @@ describe("Pi agent thinking level", () => {
 
   it("honors a per-bot thinking level on reasoning models", async () => {
     const levels = await runWithModel("grok-4.6", "xai", new AbortController().signal, "high");
-    expect(levels).toEqual(["high", "high"]);
+    expect(levels).toEqual(["high"]);
   });
 
-  it("resolves and runs an explicitly selected subagent model", async () => {
-    fakeAgentState.subagentArgs = {
-      name: "helper",
-      task: "help",
-      model_provider: "xai",
-      model_id: "grok-4.6",
-    };
-    const resolveModel = vi.fn(async (provider: string, modelId: string) => ({
-      provider,
-      id: modelId,
-      apiKey: "subagent-key",
-      thinkingLevel: "high" as const,
-    }));
-
-    const levels = await runWithModel(
-      "plain-model",
-      "test",
-      new AbortController().signal,
-      null,
-      resolveModel,
-    );
-
-    expect(resolveModel).toHaveBeenCalledWith("xai", "grok-4.6");
-    expect(fakeAgentState.models.map((model) => `${model.provider}/${model.id}`)).toEqual([
-      "test/plain-model",
-      "xai/grok-4.6",
-    ]);
-    expect(levels).toEqual(["off", "high"]);
-  });
-
-  it.each([
-    { parentLimit: 2, childLimit: 1, expected: 1 },
-    { parentLimit: 1, childLimit: 2, expected: 2 },
-    { parentLimit: 2, childLimit: 0, expected: 0 },
-    { parentLimit: 0, childLimit: undefined, expected: 2 },
-  ])(
-    "uses the selected subagent image budget: $parentLimit -> $childLimit",
-    async ({ parentLimit, childLimit, expected }) => {
-      fakeAgentState.subagentArgs = {
-        name: "helper",
-        task: "inspect screenshots",
-        model_provider: "test",
-        model_id: "plain-model",
-      };
-      await runWithModel(
-        "plain-model",
-        "test",
-        new AbortController().signal,
-        null,
-        async () => ({
-          provider: "test",
-          id: "plain-model",
-          maxImagesPerPrompt: childLimit,
-        }),
-        parentLimit,
-      );
-      const screenshots: AgentMessage[] = [0, 1].map((index) => ({
-        role: "toolResult",
-        toolCallId: `capture-${index}`,
-        toolName: "computer_observe",
-        content: [{ type: "image", data: "fake-image", mimeType: "image/png" }],
-        details: { frameId: `frame-${index}` },
-        isError: false,
-        timestamp: index,
-      }));
-      const countImages = (messages: AgentMessage[]) =>
-        messages.reduce(
-          (count, message) =>
-            count +
-            ("content" in message && Array.isArray(message.content)
-              ? message.content.filter((part) => part.type === "image").length
-              : 0),
-          0,
-        );
-      const [parentTransform, childTransform] = fakeAgentState.transforms;
-      if (!parentTransform || !childTransform) throw new Error("missing agent transforms");
-      expect(countImages(await parentTransform(screenshots))).toBe(parentLimit);
-      expect(countImages(await childTransform(screenshots))).toBe(expected);
-    },
-  );
-
-  it("rejects an incomplete per-call subagent model pair", async () => {
-    fakeAgentState.subagentArgs = {
-      name: "helper",
-      task: "help",
-      model_provider: "xai",
-    };
-    const resolveModel = vi.fn();
-
-    await runWithModel("plain-model", "test", new AbortController().signal, null, resolveModel);
-
-    expect(resolveModel).not.toHaveBeenCalled();
-    expect(fakeAgentState.lastSubagentResult).toMatchObject({
-      details: {
-        result: "Subagent failed: model_provider and model_id must both be set",
-      },
-    });
-  });
-
-  it("surfaces a scoped model-resolution failure without starting the helper", async () => {
-    fakeAgentState.subagentArgs = {
-      name: "helper",
-      task: "help",
-      model_provider: "anthropic",
-      model_id: "claude-opus-4-6",
-    };
-    const resolveModel = vi.fn(async () => {
-      throw new Error("Connect that model provider first");
-    });
-
-    await runWithModel("plain-model", "test", new AbortController().signal, null, resolveModel);
-
-    expect(resolveModel).toHaveBeenCalledWith("anthropic", "claude-opus-4-6");
-    expect(fakeAgentState.models).toHaveLength(1);
-    expect(fakeAgentState.lastSubagentResult).toMatchObject({
-      details: { result: "Subagent failed: Connect that model provider first" },
-    });
-  });
-
-  it("keeps reasoning off for the main agent and subagent", async () => {
-    expect(await runWithModel("plain-model")).toEqual(["off", "off"]);
+  it("keeps reasoning off for a plain model", async () => {
+    expect(await runWithModel("plain-model")).toEqual(["off"]);
   });
 
   it("normalizes and runs a configured OpenRouter model absent from the static catalog", async () => {
@@ -380,7 +251,7 @@ describe("Pi agent thinking level", () => {
 
     const levels = await runWithModel("  stealth/ox-alpha  ", "openrouter");
 
-    expect(fakeAgentState.models).toHaveLength(2);
+    expect(fakeAgentState.models).toHaveLength(1);
     expect(fakeAgentState.models[0]).toMatchObject({
       id: "stealth/ox-alpha",
       provider: "openrouter",
@@ -391,8 +262,7 @@ describe("Pi agent thinking level", () => {
       maxTokens: 8192,
     });
     // Unknown OpenRouter PI_DEFAULT_MODEL must not force thinking off (#114).
-    expect(levels).toEqual(["medium", "medium"]);
-    expect(levels.every((level) => level !== "off")).toBe(true);
+    expect(levels).toEqual(["medium"]);
   });
 
   it("uses the trimmed configured default for scripted requests", async () => {
