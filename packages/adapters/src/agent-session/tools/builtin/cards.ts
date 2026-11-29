@@ -105,7 +105,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
       const env = await services.operation(call);
       const { run, bot, thread, computer, recruiterMessage, steeredMessage } = env;
       const hideVendors = call.scope.hideVendors;
-      let notLive = false;
       const result = await requestConnection(
         deps.prisma,
         { spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: thread.id },
@@ -122,10 +121,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             attemptId: run.attemptId,
             blocks: [block],
           });
-          if (!paused) {
-            notLive = true;
-            return;
-          }
+          if (!paused) throw new Error("Could not pause this run for the connection card.");
           await notifyRun(deps, run, {
             kind: "help",
             title: hideVendors ? block.text : `${bot.name} needs ${block.connection.name}`,
@@ -138,7 +134,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
         hideVendors,
       );
       if (result) return result;
-      return notLive ? secretPausedToolResult() : inputPausedToolResult();
+      return inputPausedToolResult();
     }),
     // Protected input: a saved credential's value, or a one-time code for this run. The value is
     // stored by the card's answer and never reaches the model; the next call takes it.

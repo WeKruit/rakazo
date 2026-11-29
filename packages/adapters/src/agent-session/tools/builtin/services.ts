@@ -128,6 +128,9 @@ export interface BuiltinServices {
   web: WebProvider;
   browser: BrowserProvider;
   cloudAgent?: CloudAgentConnection | null;
-  /** The operation's facts, read once per operation by the session runner and kept by its id. */
+  /**
+   * The operation's facts, read once per operation by the session runner and kept by its id. The
+   * catalog checks the run, bot and thread against `call.scope` and puts `call.signal` on the context.
+   */
   operation(call: ToolCall): Promise<BuiltinOperation>;
 }

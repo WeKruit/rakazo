@@ -5,6 +5,7 @@ import { agentConnectionTools, builtinAgentTools } from "../../../builtin-tools.
 import { completionEmailTool } from "../../../completion-email.js";
 import { parametersFor } from "../../../pi-runtime.js";
 import { userProgressClientNonce } from "../../../user-progress.js";
+import type * as RunProjection from "../../run-projection.js";
 import { publishMessage } from "../../run-projection.js";
 import { selectBuiltinToolsForRun } from "../../session-tools.js";
 import type { ToolScope, ToolServices } from "../contract.js";
@@ -14,7 +15,7 @@ import { orThrow } from "./define.js";
 import type { BuiltinOperation, BuiltinServices } from "./services.js";
 
 vi.mock("../../run-projection.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../run-projection.js")>()),
+  ...(await importOriginal<typeof RunProjection>()),
   publishMessage: vi.fn(async () => ({ id: "message" })),
   notifyRun: vi.fn(async () => undefined),
 }));
@@ -279,5 +280,33 @@ describe("message_user", () => {
       expect.stringMatching(/^user-progress:run-1:1:/),
     );
     await expect(definition.run({ message: " " }, call)).rejects.toThrow("message is required");
+  });
+});
+
+describe("a builtin's operation", () => {
+  it("is refused when its run belongs to another conversation", async () => {
+    vi.mocked(publishMessage).mockClear();
+    const other = operation();
+    const services = builtinServices(
+      { prisma: { message: { findMany: async () => [] } } },
+      { ...other, run: { ...other.run, spaceId: "other-space" } },
+    );
+    const definition = builtinDefinitions(services).find(
+      (candidate) => candidate.name === "message_user",
+    )!;
+    if (definition.effect === "send") throw new Error("message_user is not a send");
+    const call = {
+      scope,
+      invocationId: "inv-1",
+      operationId: "run-1",
+      signal: new AbortController().signal,
+      progress: () => undefined,
+      memo: invocation,
+      services: toolServices,
+    };
+    await expect(definition.run({ message: "Searching now." }, call)).rejects.toThrow(
+      "does not belong to this conversation",
+    );
+    expect(publishMessage).not.toHaveBeenCalled();
   });
 });

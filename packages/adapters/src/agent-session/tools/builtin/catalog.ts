@@ -1,4 +1,4 @@
-import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
+import type { ToolCall, ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { coordinationTools } from "../coordination/index.js";
 import { botAdminTools } from "./bot-admin.js";
 import { cardTools } from "./cards.js";
@@ -7,7 +7,7 @@ import { fileTools } from "./files.js";
 import { memoryTools } from "./memory.js";
 import { scheduleTools } from "./schedules.js";
 import { secretTools } from "./secrets.js";
-import type { BuiltinServices } from "./services.js";
+import type { BuiltinOperation, BuiltinServices } from "./services.js";
 import { viewTools } from "./views.js";
 import { webTools } from "./web.js";
 
@@ -15,8 +15,31 @@ import { webTools } from "./web.js";
 // decided where it is today (session-tools.ts `assembleRunTools`: the bot's own list, as Claude
 // Code subagent `tools`, plus the run's facts); the catalog maps those names to definitions.
 
+/**
+ * The operation a call runs in, checked against the call's scope (P20: a run row resolved from
+ * another space, user, bot or thread is refused), with the call's own signal so a stop cancels it.
+ */
+async function scopedOperation(
+  services: BuiltinServices,
+  call: ToolCall,
+): Promise<BuiltinOperation> {
+  const operation = await services.operation(call);
+  const { run, bot, thread } = operation;
+  const { scope } = call;
+  if (
+    run.spaceId !== scope.spaceId ||
+    run.userId !== scope.userId ||
+    run.botId !== scope.botId ||
+    bot.id !== scope.botId ||
+    thread.id !== scope.threadId
+  )
+    throw new Error(`Operation ${call.operationId} does not belong to this conversation.`);
+  return { ...operation, context: { ...operation.context, signal: call.signal } };
+}
+
 /** Every builtin and coordination definition, by stored name. */
-export function builtinDefinitions(services: BuiltinServices): ToolDefinition[] {
+export function builtinDefinitions(base: BuiltinServices): ToolDefinition[] {
+  const services: BuiltinServices = { ...base, operation: (call) => scopedOperation(base, call) };
   return [
     ...memoryTools(services),
     ...fileTools(services),
