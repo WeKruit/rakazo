@@ -16,7 +16,7 @@ import { createSendConfirmation } from "../confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
 import { createEffectLedger, effectKey } from "../effects.js";
 import { buildToolSet, dispatchApproved } from "../factory.js";
-import { connectorDefinitions } from "./catalog.js";
+import { connectorDefinitions, createConnectorSend } from "./catalog.js";
 
 // The send path of the runner on a real database (plan step 5, workstream C): a connector write
 // no list classifies shows a card; one invocation sends once; a confirmation named in another run
@@ -348,6 +348,38 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       context,
     );
     expect(choose.terminate).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+  it("a write its domain service already took is sent once, under that effect", async () => {
+    const { execute, services } = harness(() => [{ type: "result", data: { imported: 1 } }]);
+    const current = await run();
+    const effect = await p.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId: current.id,
+        kind: "crm_import_candidate",
+        idempotencyKey: `${id}:${randomUUID()}`,
+        status: "executing",
+        request: REQUEST,
+      },
+    });
+    const send = createConnectorSend({
+      prisma: p,
+      connector: { describe: () => ({}) as never, discoverTools: async () => [], execute },
+      effects: createEffectLedger(p),
+      context: () => ({
+        operationId: "op",
+        traceId: "trace",
+        spaceId: id,
+        userId: id,
+        signal: new AbortController().signal,
+      }),
+    });
+    const target = { tool: { name: "crm_import_candidate" }, args: REQUEST };
+    const first = await send(call(services, current.id), target, effect.id, {}, { begun: true });
+    const again = await send(call(services, current.id), target, effect.id, {}, { begun: true });
+    expect(first).toEqual({ status: "sent", result: { imported: 1 } });
+    expect(again).toEqual({ status: "sent", result: { imported: 1 } });
     expect(execute).toHaveBeenCalledTimes(1);
   });
 });

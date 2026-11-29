@@ -230,17 +230,21 @@ export type ConnectorSend = (
   target: { tool: ConnectorTarget; args: Record<string, unknown> },
   effectId: string,
   extra?: Partial<AdapterContext>,
+  /** `begun`: a domain service already moved the effect to `executing` in its own transaction. */
+  options?: { begun?: true },
 ) => Promise<SendOutcome>;
 
 export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
-  return async (call, { tool, args }, effectId, extra = {}) => {
+  return async (call, { tool, args }, effectId, extra = {}, options = {}) => {
     const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
       where: { id: effectId },
-      select: { idempotencyKey: true, spaceId: true },
+      select: { idempotencyKey: true, spaceId: true, status: true },
     });
     if (effect.spaceId !== call.scope.spaceId)
       throw new Error("This send does not belong to this space.");
-    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, "approved", extra);
+    // A row the caller did not actually take reads its stored outcome instead of sending.
+    const from = options.begun && effect.status === "executing" ? "begun" : "approved";
+    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra);
   };
 }
 
@@ -256,10 +260,10 @@ async function dispatchOnce(
   call: ToolCall,
   effectId: string,
   key: string,
-  from: "approved" | "intended",
+  from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
 ): Promise<SendOutcome> {
-  if (!(await deps.effects.begin(effectId, from))) {
+  if (from !== "begun" && !(await deps.effects.begin(effectId, from))) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
     const current = await deps.effects.outcome(effectId, tool.name);
     if (current.status === "uncertain") return { status: "unknown", result: current.result };
