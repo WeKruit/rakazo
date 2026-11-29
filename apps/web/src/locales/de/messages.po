@@ -6944,10 +6944,6 @@ msgstr ""
 msgid "Waiting…"
 msgstr "Warten…"
 
-#: src/components/AskCard.tsx
-msgid "We can't continue without your answer."
-msgstr ""
-
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr ""

@@ -31,10 +31,10 @@ import type {
 } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import {
-  answerableAskMessageIds,
   attachmentsForThread,
   buildComposerMentionOptions,
   isActive,
+  openAskMessageIds,
   runRecoveryAction,
   withLiveStreamingProgress,
 } from "@rakazo/core";
@@ -807,13 +807,14 @@ export function useShellController() {
     setReplyQuote(null);
   }, []);
   const currentRuns = activeThreadRuns(activeSnapshot);
-  const currentAnswerableAskIds = answerableAskMessageIds(
+  // The cards that take a press, as the server wrote each card's state.
+  const currentAnswerableAskIds = openAskMessageIds(
     validatedThreadEpoch.current === historyEpoch.current &&
       (inGroup
         ? snapshotRef.current?.groupId === groupId
         : snapshotRef.current?.botId === active?.id)
-      ? snapshotRef.current
-      : null,
+      ? (snapshotRef.current?.messages ?? [])
+      : [],
   );
   // A waiting question or confirmation reopens a collapsed role chat once per new card.
   const pendingAskKey = currentAnswerableAskIds.join(",");

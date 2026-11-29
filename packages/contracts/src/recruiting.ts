@@ -2897,5 +2897,7 @@ export type RecruitingCalibrationRound = z.infer<typeof RecruitingCalibrationRou
 export const RecruitingCalibrationRoundOutput = z.strictObject({
   roleId: RecruitingId.nullable(),
   round: RecruitingCalibrationRoundSchema.nullable(),
+  /** The run that recorded the round; its card is the one that takes the round's votes. */
+  runId: Id.nullable().optional(),
 });
 export type RecruitingCalibrationRoundOutput = z.infer<typeof RecruitingCalibrationRoundOutput>;

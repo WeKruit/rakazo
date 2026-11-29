@@ -7750,17 +7750,32 @@ export async function readRecruitingCalibrationRound(
   prisma: PrismaClient,
   actor: Actor,
   input: { threadId: string; roleId?: string; round?: number },
-): Promise<{ roleId: string | null; round: RecruitingCalibrationRound | null }> {
+): Promise<{
+  roleId: string | null;
+  round: RecruitingCalibrationRound | null;
+  runId: string | null;
+}> {
   return prisma.$transaction(async (tx) => {
     const thread = await requireThread(tx, actor, input.threadId);
     // A role conversation reads its own role; the global conversation names one.
     const roleId = thread.activeRecruitingRoleId ?? input.roleId;
-    if (!roleId) return { roleId: null, round: null };
+    if (!roleId) return { roleId: null, round: null, runId: null };
     const role = await requireRole(tx, actor, roleId, false, thread);
-    return {
-      roleId: role.id,
-      round: await calibrationRoundView(tx, actor, role.id, input.round),
-    };
+    const round = await calibrationRoundView(tx, actor, role.id, input.round);
+    // The run whose recording call saved the round: the card that takes its votes is that run's.
+    const recorded = round
+      ? await tx.recruitingCalibrationRound.findFirst({
+          where: { roleId: role.id, round: round.round },
+          select: { effectId: true },
+        })
+      : null;
+    const effect = recorded
+      ? await tx.externalEffect.findUnique({
+          where: { id: recorded.effectId },
+          select: { runId: true },
+        })
+      : null;
+    return { roleId: role.id, round, runId: effect?.runId ?? null };
   });
 }
 

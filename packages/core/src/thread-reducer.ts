@@ -512,10 +512,20 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     // it up in activeRuns as well or its error would be dropped with it.
     const endedRun =
       primaryEnded ?? prev.activeRuns?.find((candidate) => candidate.id === event.runId) ?? null;
+    // The server closes the cards the ended run still showed open and sends them with the end.
+    const closedCards = new Map(
+      (Array.isArray(payload.closedCards) ? payload.closedCards : []).flatMap((card) =>
+        card && typeof card.messageId === "string" && Array.isArray(card.blocks)
+          ? [[card.messageId, card.blocks as MessageBlock[]] as const]
+          : [],
+      ),
+    );
     return {
       ...prev,
       cursor,
       messages: prev.messages.flatMap((message) => {
+        const closed = closedCards.get(message.id);
+        if (closed) return [{ ...message, blocks: closed }];
         if (message.id !== progressMessageId(event)) return [message];
         const marker = message.blocks.at(-1);
         let blocks = closeAllToolCalls(message).blocks.filter((block) => block.kind === "steps");

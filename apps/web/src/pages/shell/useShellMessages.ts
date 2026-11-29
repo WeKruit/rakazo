@@ -13,13 +13,11 @@ import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import {
   addPendingUserMessage,
-  answerableAskMessageIds,
   attachmentsForThread,
   inferAttachmentMimeType,
   isXlsxFileName,
   pendingUserMessageId,
   removePendingUserMessage,
-  reopenedAskMessageIds,
   resolveComposerSendPlan,
   retrySend,
 } from "@rakazo/core";
@@ -198,8 +196,6 @@ export function useShellMessages({
         !current ||
         current.threadId !== message.threadId ||
         (groupId ? current.groupId !== groupId : current.botId !== botId) ||
-        (!answerableAskMessageIds(current).includes(message.id) &&
-          !reopenedAskMessageIds(current).includes(message.id)) ||
         !current.messages.some((item) => item.id === message.id && item.runId === message.runId)
       )
         return;
@@ -211,12 +207,8 @@ export function useShellMessages({
         ...(username ? { username } : {}),
       });
       answering.current = answered.catch(() => undefined);
+      // The server decides what the press does; its events update the card and the run.
       await answered;
-      if (groupId && activeGroupId.current === groupId) {
-        await refreshGroupThreadRef.current(groupId);
-      } else if (botId && activeBotId.current === botId) {
-        await refreshThreadRef.current(botId);
-      }
     },
     [],
   );
