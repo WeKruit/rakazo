@@ -1,6 +1,5 @@
 import type {
   AdapterContext,
-  ConnectorTool,
   MemoryCommitRequest,
   MemoryReadRequest,
 } from "@rakazo/adapter-kit";
@@ -13,10 +12,6 @@ import {
   parseMemoryPath,
   runMemoryCommand,
 } from "./memory-tools.js";
-
-function tool(name: string): ConnectorTool {
-  return { name, description: name, inputSchema: { type: "object", properties: {} } };
-}
 
 const context = {
   spaceId: "space",

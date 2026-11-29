@@ -1,14 +1,6 @@
-import type {
-  Bot,
-  BotSection,
-  Group,
-  Me,
-  ProductEvent,
-  SearchHit,
-  Space,
-} from "@rakazo/contracts";
+import type { Bot, BotSection, Group, Me, ProductEvent, SearchHit, Space } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
-import type { RefObject, } from "react";
+import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { takeInitialBootstrap } from "../../lib/bootstrap";

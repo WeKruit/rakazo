@@ -97,7 +97,11 @@ describe("keyless HTTP web provider", () => {
 
   // A JD link is often the PDF or Word file itself; without a shell the server reads its text.
   it.each([
-    ["application/pdf", "https://example.test/jobs/Staff%20ML%20Engineer.pdf", "Staff ML Engineer.pdf"],
+    [
+      "application/pdf",
+      "https://example.test/jobs/Staff%20ML%20Engineer.pdf",
+      "Staff ML Engineer.pdf",
+    ],
     [DOCX_MIME_TYPE, "https://example.test/files/jd.docx?download=1", "jd.docx"],
   ])("reads the text of a linked %s document", async (mime, url, title) => {
     const bytes = new Uint8Array([1, 2, 3]);
@@ -107,7 +111,10 @@ describe("keyless HTTP web provider", () => {
     try {
       const provider = new KeylessHttpWebProvider({
         fetch: async () =>
-          new Response(bytes, { status: 200, headers: { "content-type": `${mime}; charset=binary` } }),
+          new Response(bytes, {
+            status: 200,
+            headers: { "content-type": `${mime}; charset=binary` },
+          }),
         resolveHostname: publicResolver,
       });
       const result = await provider.fetch({ url, maxChars: 8000 }, ctx);

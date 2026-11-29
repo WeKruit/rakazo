@@ -8,6 +8,7 @@ import {
   formatWorkDuration,
   observeWorkSession,
   runWorkSteps,
+  screenIsChinese,
   specialistWorkLabel,
   trackWork,
   workActivityForTool,
@@ -21,7 +22,6 @@ import {
   workStageMessages,
   workStepDetail,
   workTimeline,
-  screenIsChinese,
 } from "./live-work.js";
 import type { LiveThread, LiveThreadEvent } from "./thread-reducer.js";
 import { reduceThreadEvent } from "./thread-reducer.js";
