@@ -1,4 +1,4 @@
-import { INSTANTLY_MCP_ENDPOINT, isVendorService, sendRecipients } from "@rakazo/core";
+import { sendRecipients, USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
 import {
   connectAskBlock,
   findAccountConnectAsk,
@@ -12,44 +12,12 @@ import { hasPlatformMcpCredential } from "./mcp-connector.js";
 type ConnectBlock = ReturnType<typeof connectAskBlock>;
 type Scope = { spaceId: string; userId: string; botId: string; threadId: string };
 
-// ponytail: the official remote MCP endpoints the product already targets; add a row when a provider ships one.
-const CONNECTOR_CATALOG = [
-  {
-    slug: "gmail",
-    name: "Gmail",
-    endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-    aliases: ["google mail"],
-  },
-  {
-    slug: "google-calendar",
-    name: "Google Calendar",
-    endpoint: "https://calendarmcp.googleapis.com/mcp/v1",
-    aliases: ["gcal"],
-  },
-  { slug: "instantly", name: "Instantly", endpoint: INSTANTLY_MCP_ENDPOINT, aliases: [] },
-  { slug: "hubspot", name: "HubSpot", endpoint: "https://mcp.hubspot.com", aliases: [] },
-  {
-    slug: "fullenrich",
-    name: "FullEnrich",
-    endpoint: "https://mcp.fullenrich.com/mcp",
-    aliases: [],
-  },
-];
-
 const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
-const address = (value: string | null) => {
-  try {
-    const url = new URL(value ?? "");
-    return `${url.origin}${url.pathname.replace(/\/$/, "")}`;
-  } catch {
-    return null;
-  }
-};
 
 /** A provider name → the user's server row, creating it (unconnected, assigned to this bot) from the catalog. */
 async function resolveProvider(prisma: PrismaClient, scope: Scope, provider: string) {
   const wanted = key(provider);
-  const entry = CONNECTOR_CATALOG.find((item) =>
+  const entry = USER_CONNECTIONS.find((item) =>
     [item.slug, item.name, ...item.aliases].some((name) => key(name) === wanted),
   );
   const rows = await prisma.mcpServer.findMany({
@@ -60,12 +28,12 @@ async function resolveProvider(prisma: PrismaClient, scope: Scope, provider: str
     (server) =>
       key(server.slug) === wanted ||
       key(server.name) === wanted ||
-      (entry !== undefined && address(server.endpoint) === address(entry.endpoint)),
+      (entry !== undefined && userConnectionAt(server.endpoint) === entry),
   );
   if (row) return { serverId: row.id };
   if (!entry)
     return {
-      error: `No connector named "${provider}". Available: ${CONNECTOR_CATALOG.map((item) => item.name).join(", ")}.`,
+      error: `No connector named "${provider}". Available: ${USER_CONNECTIONS.map((item) => item.name).join(", ")}.`,
     };
   try {
     // Same row add_mcp_server/Integrations create: no credential yet; the card's Connect supplies it.
@@ -120,8 +88,6 @@ export async function requestConnection(
   args: Record<string, unknown>,
   pause: (block: ConnectBlock) => Promise<void>,
   recruiterText = "",
-  /** A recruiter connects only their own accounts (Gmail, calendar), never a product service. */
-  recruiter = false,
 ) {
   let serverId = typeof args.serverId === "string" ? args.serverId.trim() : "";
   const provider = typeof args.provider === "string" ? args.provider.trim() : "";
@@ -142,11 +108,10 @@ export async function requestConnection(
       status: "connected" as const,
       message: `${server.name} is already connected and assigned to you (connectors_search_tools group "${server.slug}").`,
     };
-  // One-off-email on 7c5c1c30: a card for the product's email sending sat beside the Gmail card,
-  // so the recruiter saw two Connect buttons and an English reason.
-  if (recruiter && isVendorService(server))
+  const connection = userConnectionAt(server.endpoint);
+  if (!connection)
     return {
-      error: `Not shown: ${server.name} is run for the recruiter by the product, never theirs to connect. Recruiters connect only their own Gmail and calendar.`,
+      error: `Not shown: ${server.name} cannot be connected here. Only Gmail and Google Calendar can be connected.`,
     };
   if (!server.assigned)
     return {
@@ -170,7 +135,7 @@ export async function requestConnection(
       askId: elsewhere.askId,
       message: `The recruiter already has a ${server.name} Connect card open in another conversation, waiting for them; no second card was shown.`,
     };
-  const mail = key(server.slug ?? "") === "gmail" || key(server.name) === "gmail";
+  const mail = connection.slug === "gmail";
   await pause(
     connectAskBlock({
       serverId,

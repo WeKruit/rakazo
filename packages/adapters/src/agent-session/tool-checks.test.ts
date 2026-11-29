@@ -55,6 +55,13 @@ describe("account spend cap", () => {
     expect(await call(account(199), "agent_run", "server-search", { query: "x" })).toBeUndefined();
   });
 
+  it("runs a paid search for an account above $50 this month, and holds it at $200", async () => {
+    expect(await call(account(120), "agent_run", "server-search", { query: "x" })).toBeUndefined();
+    expect(await call(account(200), "agent_run", "server-search", { query: "x" })).toContain(
+      "$200.00 spent of $200.00",
+    );
+  });
+
   it("follows the deployment's cap", async () => {
     expect(await call(account(60, { cap: 50 }), "agent_run", "server-search")).toBeDefined();
   });

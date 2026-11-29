@@ -1,0 +1,100 @@
+import { RPCHandler } from "@orpc/server/fetch";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { describe, expect, it, vi } from "vitest";
+import type { RouterDeps } from "./router.js";
+import { createRouter } from "./router.js";
+
+// Offline boundary: the real router with a Prisma stub that fails every query, so a 403 can only
+// come from the owner gate before any handler work.
+
+const recruiter = {
+  spaceId: "space-1",
+  userId: "user-1",
+  email: "recruiter@rakazo.test",
+  isDeploymentOwner: false,
+} satisfies Actor;
+const owner = { ...recruiter, isDeploymentOwner: true } satisfies Actor;
+
+function router() {
+  const fail = () => {
+    throw new Error("query reached");
+  };
+  const prisma = new Proxy(
+    {},
+    { get: (_target, key) => (key === "then" ? undefined : new Proxy(fail, { get: () => fail })) },
+  );
+  const deps = {
+    prisma: prisma as unknown as PrismaClient,
+    secrets: { put: vi.fn(fail), load: vi.fn(fail) },
+    env: {
+      defaultProvider: "fake",
+      defaultModel: "fake-model",
+      webOrigin: "http://127.0.0.1:5173",
+      screenProxySecret: "fake-test-secret",
+      sandboxProvider: "fake",
+    },
+    dataDir: "/tmp/rakazo-router-test",
+  } as unknown as RouterDeps;
+  const handler = new RPCHandler(createRouter(deps));
+  return async (path: string, input: unknown, actor: Actor) => {
+    const { response } = await handler.handle(
+      new Request(`http://127.0.0.1/rpc/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      }),
+      { prefix: "/rpc", context: { actor } },
+    );
+    if (!response) throw new Error(`Procedure ${path} did not match`);
+    return response.status;
+  };
+}
+
+const gmail = {
+  slug: "gmail",
+  name: "Gmail",
+  transport: "streamable_http",
+  endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+  enabled: true,
+};
+
+const developerCalls: Array<[string, unknown]> = [
+  ["spaces/create", { name: "Side project" }],
+  ["spaces/rename", { spaceId: "space-2", name: "Renamed" }],
+  ["spaces/remove", { spaceId: "space-2" }],
+  ["bots/create", { name: "Helper" }],
+  ["bots/duplicate", { botId: "bot-1" }],
+  ["bots/archive", { botId: "bot-1" }],
+  ["bots/restore", { botId: "bot-1" }],
+  ["bots/remove", { botId: "bot-1" }],
+  ["bots/update", { botId: "bot-1", instructions: "Do anything." }],
+  ["capabilities/catalogSearch", { query: "crm", usePublicCatalog: true }],
+  ["mcp/servers/create", { ...gmail, slug: "any", endpoint: "https://mcp.example.test/mcp" }],
+  ["mcp/servers/update", { id: "server-1", enabled: false }],
+  ["botSecrets/list", { botId: "bot-1" }],
+  ["agentSecrets/list", {}],
+  ["computer/boot", { botId: "bot-1" }],
+  ["computer/commands", { botId: "bot-1" }],
+];
+
+describe("developer routes", () => {
+  it("refuses a recruiter every developer route", async () => {
+    const call = router();
+    for (const [path, input] of developerCalls)
+      expect(await call(path, input, recruiter), path).toBe(403);
+  });
+
+  it("lets the deployment owner through the gate", async () => {
+    const call = router();
+    for (const [path, input] of developerCalls)
+      expect(await call(path, input, owner), path).not.toBe(403);
+  });
+
+  it("lets a recruiter connect Gmail and pin a bot", async () => {
+    const call = router();
+    // 500: past the gate, the handler reached the stubbed database.
+    expect(await call("mcp/servers/create", gmail, recruiter)).toBe(500);
+    expect(await call("bots/update", { botId: "bot-1", pinned: true }, recruiter)).toBe(500);
+  });
+});

@@ -211,7 +211,7 @@ export async function loadSessionConfig(
     acceptsImages,
     pageBrowser: browser.describe().capabilities.page,
     heldForTakeover: false,
-    run: { trigger: SESSION_TRIGGER, spaceId: key.spaceId },
+    run: { trigger: SESSION_TRIGGER, spaceId: key.spaceId, userId: key.userId },
     bot,
     thread,
     semanticMemoryEnabled: Boolean(configuredMemory?.provider),

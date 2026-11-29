@@ -5,13 +5,12 @@ import { MessagingTeamChatEmulator } from "@rakazo/adapters";
 import type { ModelConnectInput, RunStatus } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, isTerminal } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
-import { discardBotIntroRun } from "../discard-bot-intro.js";
+import { waitForBotIntro } from "../bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
 import type { EvalCase, Evidence } from "./cases.js";
 import type { ClarificationBlock } from "./clarification.js";
 import { expectedClarificationText } from "./clarification.js";
-import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
-import type { CacheDecisionMeasurement, EvalPricing } from "./measurement.js";
+import type { EvalPricing } from "./measurement.js";
 import { measureCalls } from "./measurement.js";
 import type { FailureCategory, TrialResult } from "./report.js";
 import { emptyTrial, redact } from "./report.js";
@@ -29,9 +28,6 @@ export type EvalApp = {
   connector?: { records: readonly unknown[] };
   awaitIdle?: () => Promise<void>;
   finalizeBackground?: () => Promise<void>;
-  cacheDecisions?: readonly CacheDecisionMeasurement[];
-  historyDiagnostics?: readonly HistoryDiagnostic[];
-  toolLoopDiagnostics?: readonly DiagnosticToolObservation[];
   backgroundFailures?: () => Array<{ name: string; count: number }>;
   stop: () => Promise<void>;
 };
@@ -46,6 +42,11 @@ export type TrialOptions = {
   connection: ModelConnectInput;
   timeoutMs: number;
   maxToolCalls: number;
+  /**
+   * What this trial may still spend of the shared cap, in USD. Checked from the product's own usage
+   * ledger before each step; a run inside a step is bounded by the product's per-run limit.
+   */
+  spendRoomUsd?: number;
   createApp: (services: EvalServices, messaging: MessagingTeamChatEmulator) => Promise<EvalApp>;
 };
 class EvalFailure extends Error {
@@ -163,9 +164,9 @@ export async function runTrial(
         where: { id: botId },
         select: { userId: true, spaceId: true },
       });
-      // Register before discard so a timeout still reaches cleanupActors.
+      // Register before waiting so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
-      await discardBotIntroRun(trial, cookie, botId);
+      await waitForBotIntro(trial, botId);
       await rpc(app, cookie, "bots/update", {
         botId,
         modelProvider: options.connection.provider,
@@ -188,6 +189,10 @@ export async function runTrial(
         select: { id: true },
       });
       seededThreadId = thread.id;
+      // The bot's intro opened its session; clearing ends that session with its transcript, so the
+      // seeded messages are the thread's history when the first ask opens a new one, as on a
+      // thread that predates sessions (session-seed.ts).
+      await rpc(app, cookie, "threads/clear", { botId });
       // Direct synthetic fixture setup, never pay a model to author filler.
       for (let offset = 0; offset < scenario.history.messages.length; offset += 500) {
         await prisma.message.createMany({
@@ -308,6 +313,13 @@ export async function runTrial(
     const replies: string[] = [];
     for (const [stepIndex, step] of scenario.steps.entries()) {
       if (Date.now() >= deadline) throw new EvalFailure("incomplete", "Trial time budget exceeded");
+      if (options.spendRoomUsd !== undefined) {
+        await captureUsage();
+        const spent = measureCalls([...seenUsage.values()], options.pricing).costUsd;
+        // Unknown spend is not room: without a price the cap cannot be kept.
+        if (spent === null ? seenUsage.size > 0 : spent >= options.spendRoomUsd)
+          throw new EvalFailure("incomplete", "Eval spend cap reached");
+      }
       if ("newWorkspace" in step) {
         priorMemory = (await rpc<Array<{ content: string }>>(app, cookie, "memory/list", { botId }))
           .map((m) => m.content)
@@ -323,9 +335,31 @@ export async function runTrial(
       }
       let runId: string;
       if ("ask" in step) {
-        runId = (
-          await rpc<{ runId: string }>(app, cookie, "threads/send", { botId, text: step.ask })
-        ).runId;
+        // The message becomes input of the agent's session; the run is the operation the session
+        // started for it (session_inputs.operationId).
+        const clientNonce = `eval-${randomUUID()}`;
+        const sent = await rpc<{ runId: string | null }>(app, cookie, "threads/send", {
+          botId,
+          text: step.ask,
+          clientNonce,
+        });
+        runId =
+          sent.runId ??
+          (await poll(
+            async () =>
+              (
+                await prisma.sessionInput.findFirst({
+                  where: {
+                    messageId: (
+                      await prisma.message.findFirst({ where: { clientNonce }, select: { id: true } })
+                    )?.id,
+                    operationId: { not: null },
+                  },
+                  select: { operationId: true },
+                })
+              )?.operationId ?? undefined,
+            deadline,
+          ));
       } else if ("slack" in step) {
         if (!messagingLinked) {
           const link = await rpc<{ code: string }>(app, cookie, "messaging/link/start", { botId });
@@ -536,8 +570,6 @@ export async function runTrial(
         lastText = [lastText, clarification].filter(Boolean).join("\n");
       }
       replies.push(lastText);
-      if (/Eval spend cap|stopped scheduling inference|no configured pricing/i.test(lastText))
-        throw new EvalFailure("incomplete", lastText);
       if (
         /unknown model|invalid api.?key|authentication.*(?:failed|error)|\b(?:401|402|403|429)\b/i.test(
           lastText,
@@ -676,11 +708,6 @@ export async function runTrial(
         options.pricing,
         options.connection.cacheCapabilities?.minimumTokens,
       );
-      result.cacheDecisions = handles.cacheDecisions ? [...handles.cacheDecisions] : [];
-      result.historyDiagnostics = handles.historyDiagnostics ? [...handles.historyDiagnostics] : [];
-      result.toolLoopDiagnostics = handles.toolLoopDiagnostics
-        ? [...handles.toolLoopDiagnostics]
-        : [];
       // Include interrupted and cleared-run calls without retaining raw arguments or ids in reports.
       await captureTools().catch(() => undefined);
       const events = [...seenTools.values()];

@@ -487,10 +487,9 @@ describe("model setup gate", () => {
     deploymentModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     deploymentModelCredentialCipher?: string;
-    credits?: { limit: number; spent: number };
   }) {
     const prisma = {
-      $queryRaw: vi.fn().mockResolvedValue(options.credits ? [options.credits] : []),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       user: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
@@ -559,21 +558,6 @@ describe("model setup gate", () => {
         code: "BAD_REQUEST",
         message: "Connect a model to start a run.",
       }),
-    });
-  });
-
-  it("refuses to start a run once the account's credits are used up", async () => {
-    const { actor, handler } = modelGateDeps({
-      agentRuntime: "pi",
-      deploymentModelConfigured: true,
-      credits: { limit: 10_000, spent: 10_000.5 },
-    });
-
-    const response = await call(handler, actor, "threads/send", { botId: "bot-1", text: "hi" });
-
-    expect(response.status).toBe(402);
-    await expect(response.json()).resolves.toEqual({
-      json: expect.objectContaining({ code: "CREDITS_EXHAUSTED" }),
     });
   });
 
@@ -1409,7 +1393,7 @@ describe("MCP loopback endpoints", () => {
             transport: "streamable_http",
             endpoint: server.endpoint,
           }),
-          { prefix: "/rpc", context: { actor: actor(false) } },
+          { prefix: "/rpc", context: { actor: actor(true) } },
         );
         expect(created.response.status).toBe(200);
         const createdBody = await created.response.json();
@@ -1428,7 +1412,7 @@ describe("MCP loopback endpoints", () => {
               endpoint: server.endpoint,
             },
           }),
-          { prefix: "/rpc", context: { actor: actor(false) } },
+          { prefix: "/rpc", context: { actor: actor(true) } },
         );
         expect(updated.response.status).toBe(200);
         const updatedBody = await updated.response.json();
@@ -1459,7 +1443,7 @@ describe("MCP loopback endpoints", () => {
       context: { actor: actor(false) },
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -1667,14 +1651,11 @@ describe("private API connectors", () => {
     },
   };
 
-  it.each([
-    ["the deployment owner", true, false],
-    ["every user under the instance flag", false, true],
-  ])("lets %s install a loopback API connector", async (_label, owner, flag) => {
-    const { create, handler } = privateDeps(flag);
+  it("lets the deployment owner install a loopback API connector", async () => {
+    const { create, handler } = privateDeps();
     const { response } = await handler.handle(rpc("capabilities/install", installInput), {
       prefix: "/rpc",
-      context: { actor: actor(owner) },
+      context: { actor: actor(true) },
     });
 
     expect(response.status).toBe(200);
@@ -1682,13 +1663,13 @@ describe("private API connectors", () => {
   });
 
   it("refuses a loopback API connector from a user who is not the deployment owner", async () => {
-    const { create, handler } = privateDeps();
+    const { create, handler } = privateDeps(true);
     const { response } = await handler.handle(rpc("capabilities/install", installInput), {
       prefix: "/rpc",
       context: { actor: actor(false) },
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 });

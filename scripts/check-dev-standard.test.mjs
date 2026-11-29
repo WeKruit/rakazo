@@ -53,8 +53,18 @@ describe("development standard", () => {
   it("asks an agent-instruction change for the eval that proves it", () => {
     const files = [modified("packages/core/src/recruiting-defaults.ts", 552, 6, 1)];
     expect(rules({ files })).toEqual(["eval"]);
-    const body = `${TESTED}\nEval: one-off-email journey, 6/10 before, 9/10 and 9/10 after.`;
+    const body = `${TESTED}\nEval: one-off-email journey, 6/10 before, 9/10 and 9/10 after ([report](https://example.test/runs/1/summary.md)).`;
     expect(rules({ files, body })).toEqual([]);
+    // An Eval line carries the run: its result and a link to the run's report.
+    expect(
+      rules({ files, body: `${TESTED}\nEval: one-off-email journey, 6/10 before, 9/10 after.` }),
+    ).toEqual(["eval"]);
+    expect(
+      rules({ files, body: `${TESTED}\nEval: one-off-email, see https://example.test/runs/1.` }),
+    ).toEqual(["eval"]);
+    expect(
+      rules({ files, body: `${TESTED}\nEval: one-off-email, not run.\nStandard-Exception: eval — runs in the final gate` }),
+    ).toEqual([]);
     expect(
       rules({ files: [modified("packages/core/src/recruiting-playbook.ts", 900, 4, 4)] }),
     ).toEqual(["eval"]);
@@ -63,7 +73,7 @@ describe("development standard", () => {
   it("asks a change to the code that decides Kruit's turns for the branch plays that prove it", () => {
     const files = [modified("packages/adapters/src/turn-end-guard.ts", 400, 10, 3)];
     expect(rules({ files })).toEqual(["eval"]);
-    const body = `${TESTED}\nEval: pnpm sim:branch, 9/12 on stage before, 10/12 after.`;
+    const body = `${TESTED}\nEval: pnpm sim:branch, 9/12 on stage before, 10/12 after, https://example.test/plays/2/summary.md`;
     expect(rules({ files, body })).toEqual([]);
     expect(rules({ files: [modified("packages/adapters/src/turn-end-guard.test.ts", 400, 10, 3)] })).toEqual([]);
   });

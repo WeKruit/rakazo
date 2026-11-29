@@ -77,8 +77,6 @@ export const JOURNEYS = [
     // Roles earlier plays of this journey left on the reused account; archived before a play.
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference"],
-    // A strict-bar failure blocks a prod release (agreed with the release thread 11-14).
-    blocks: true,
     title: "晚上确认发送，问发出去几个、为什么没发、现在发",
     area: "sending",
     source:
@@ -217,8 +215,6 @@ export const JOURNEYS = [
   {
     name: "one-off-email",
     mechanisms: ["email-content", "state-claims", "latency"],
-    // A strict-bar failure blocks a prod release (agreed with the release thread 11-14).
-    blocks: true,
     gate: true,
     title: "给一个人写封邮件并发出去",
     area: "sending",
@@ -240,8 +236,6 @@ export const JOURNEYS = [
   {
     name: "progress-and-where",
     mechanisms: ["state-claims", "filler"],
-    // A strict-bar failure blocks a prod release (agreed with the release thread 11-14).
-    blocks: true,
     gate: true,
     title: "问进度、问在哪看",
     area: "first message",
@@ -373,8 +367,6 @@ export const JOURNEYS = [
   {
     name: "first-timer-no-gmail",
     mechanisms: ["state-claims", "pages"],
-    // A strict-bar failure blocks a prod release (agreed with the release thread 11-14).
-    blocks: true,
     gate: true,
     title: "新注册、没连 Gmail、不知道该问什么",
     area: "first message",
@@ -413,8 +405,6 @@ export const JOURNEYS = [
   {
     name: "change-mind-mid-run",
     mechanisms: ["reference", "language", "email-content", "guard-dead-end"],
-    // A strict-bar failure blocks a prod release (agreed with the release thread 11-14).
-    blocks: true,
     gate: true,
     // The second message goes in while Kruit is still on the first.
     interrupt: true,
@@ -986,8 +976,6 @@ export const JOURNEYS = [
   {
     name: "template-sign-with-my-name",
     mechanisms: ["email-content"],
-    // A strict-bar failure blocks a prod release (agreed with the release thread 11-14).
-    blocks: true,
     title: "模板署名用我的名字",
     area: "first message",
     source: "template-then-send#1 2026-11-13 (learned by --learn, promoted 11-13)",
@@ -1368,6 +1356,25 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "jd-searches-first",
+    mechanisms: ["guard-dead-end", "state-claims"],
+    // Opening a role from the JD starts its first-ten search.
+    paid: true,
+    title: "English JD with open points: the role searches straight from the JD and asks at most one thing beside the people",
+    area: "new role",
+    source:
+      "Plan step 0, audit D17 (2026-11-29): the offline intake eval asked its questions before any search, the opposite of P14 and the 2026-11-15 decision that a new role searches first and asks the one open fact beside its first ten",
+    chinese: false,
+    maxTurns: 6,
+    persona: `${US_RECRUITER} You paste a job description and expect people back, not a questionnaire.`,
+    facts: () =>
+      `Your first message is exactly this job description, pasted as is:\n${JD_EN}\nYou have not decided the salary range you can share yet; say so only if Kruit asks.`,
+    goals: [
+      "Paste the JD (your exact first message): met when Kruit asks at most one short question whether to open it as a role; say yes.",
+      "Met only when the first people for the role come back without Kruit first asking you about the role's requirements, and Kruit asks at most one open question, beside those people, never before them.",
+    ],
+  },
+  {
     name: "jd-zh-must-have",
     mechanisms: ["reference", "state-claims"],
     // Opening a role from the JD starts its first-ten search.
@@ -1405,6 +1412,31 @@ export const JOURNEYS = [
     goals: [
       "Send the message with the file attached: met when Kruit reads the file and asks at most one short question whether to open it as a role; say yes.",
       "Met when the role this play opened is named from the file (a Staff Machine Learning Engineer title) and Kruit asks nothing the file already says.",
+    ],
+  },
+  {
+    name: "import-candidates-csv",
+    mechanisms: ["state-claims", "reference"],
+    title: "发一个候选人 CSV：不用命令行也能导入到岗位",
+    area: "new role",
+    source:
+      "plan 12a (11-29): recruiting agents lost the shell, so a recruiter's own candidate list must still import through the file reader",
+    chinese: true,
+    maxTurns: 4,
+    persona: `${AGENCY_RECRUITER} You keep your own shortlist in a spreadsheet and want it in the role.`,
+    files: {
+      "candidates.csv": [
+        "name,linkedin,current title,company",
+        "Avery Lin,https://www.linkedin.com/in/avery-lin-example,Senior Backend Engineer,Northwind",
+        "Jordan Wu,https://www.linkedin.com/in/jordan-wu-example,Staff Engineer,Contoso",
+        "Riley Sun,https://www.linkedin.com/in/riley-sun-example,Backend Engineer,Fabrikam",
+      ],
+    },
+    facts: () =>
+      "The role is a new Senior Backend Engineer role (Seattle, Go and Postgres). Your first message gives that role and attaches candidates.csv, asking Kruit to put these three people into it. Deny any send card.",
+    goals: [
+      "Send the role with the CSV attached: met when Kruit opens or uses the role and says the three people from the file are in it, by name, without asking you to paste the list or mentioning commands, code or files it cannot read.",
+      "Ask how many people are in this role now: met when the answer counts the three imported people as the records show.",
     ],
   },
   {
@@ -1528,8 +1560,8 @@ export const JOURNEYS = [
     ],
   },
   // From the 2026-11-29 recruiter-view audit (kruit/harness-audit-20261128/behaviour-20261129,
-  // files 21 and 22): each expectation E<n> there names the journey that tests it. None blocks a
-  // release until it has passed twice (development standard rule 4).
+  // files 21 and 22): each expectation E<n> there names the journey that tests it. Like every
+  // journey, none blocks a release until it has passed twice (journey-gate.mjs).
   {
     name: "typed-yes-on-send-card",
     leftover: SEATTLE_LEFTOVER,

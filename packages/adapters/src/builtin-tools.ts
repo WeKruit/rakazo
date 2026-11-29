@@ -425,15 +425,14 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "request_connection",
     description:
-      "When a task needs a service (e.g. Gmail, Google Calendar) or MCP integration that is not connected to you, show a Connect card and wait; the task resumes after the user connects. Pass serverId for a known server, or provider with the service name when there is none. Use instead of asking the user to open settings.",
+      "When a task needs the user's Gmail or Google Calendar and it is not connected to you, show a Connect card and wait; the task resumes after the user connects. These are the only services a user connects. Pass serverId for a known server, or provider gmail or google-calendar when there is none. Use instead of asking the user to open settings.",
     inputSchema: {
       type: "object",
       properties: {
         serverId: { type: "string", minLength: 1 },
         provider: {
           type: "string",
-          minLength: 1,
-          description: "Service name or slug, e.g. gmail, google-calendar.",
+          enum: ["gmail", "google-calendar"],
         },
         reason: {
           type: "string",
@@ -758,7 +757,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "web_fetch",
     description:
-      "Fetch a public http(s) page and return readable text (title + content). Read-only; no JavaScript. Use after web_search when you need the page itself.",
+      "Fetch a public http(s) page, or a linked PDF or Word (.docx) file, and return its readable text (title + content). Read-only; no JavaScript. Use after web_search when you need the page itself.",
     inputSchema: {
       type: "object",
       properties: {

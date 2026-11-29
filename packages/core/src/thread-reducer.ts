@@ -667,7 +667,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     const blocks = (payload.blocks as MessageBlock[] | undefined) ?? [];
     const base =
       event.type === "thread.message.created" && payload.role === "user"
-        ? settlePendingUserMessage(prev, blocks)
+        ? settlePendingUserMessage(prev, payload.clientNonce)
         : prev;
     const id = String(payload.messageId ?? event.id ?? `msg:${event.seq ?? 0}`);
     const known = base.messages.find((message) => message.id === id);
@@ -753,18 +753,7 @@ export function hasPendingUserMessage(thread: Pick<LiveThread, "messages"> | nul
   return Boolean(thread?.messages.some(isPendingUserMessage));
 }
 
-function messageText(blocks: readonly MessageBlock[]): string {
-  return blocks
-    .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-    .join("\n")
-    .trim();
-}
-
-/** The durable user message replaces its echo: same text first, else the oldest echo. */
-function settlePendingUserMessage(thread: LiveThread, blocks: readonly MessageBlock[]): LiveThread {
-  const pending = thread.messages.filter(isPendingUserMessage);
-  if (!pending.length) return thread;
-  const text = messageText(blocks);
-  const settled = pending.find((message) => messageText(message.blocks) === text) ?? pending[0];
-  return { ...thread, messages: thread.messages.filter((message) => message !== settled) };
+/** The durable user message replaces the echo the same send made, matched by its nonce. */
+function settlePendingUserMessage(thread: LiveThread, clientNonce: unknown): LiveThread {
+  return typeof clientNonce === "string" ? removePendingUserMessage(thread, clientNonce) : thread;
 }

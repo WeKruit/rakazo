@@ -7,7 +7,7 @@ import type { InternalUsageCosts, UsageCosts } from "@rakazo/contracts";
 import { recordUsage } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { runAutoReviewJudge } from "../../adapters/src/auto-review.js";
-import { discardBotIntroRun } from "./discard-bot-intro.js";
+import { waitForBotIntro } from "./bot-intro.js";
 import { sessionCookieHeader } from "./index.js";
 import { startModelEmulator } from "./model-emulator.js";
 
@@ -129,7 +129,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         instructions: "Complete the synthetic task.",
         notifyOnFinish: false,
       });
-      await discardBotIntroRun(handles, cookie, bot.id);
+      await waitForBotIntro(handles, bot.id);
       await rpc("bots/update", {
         botId: bot.id,
         modelProvider: model.model.provider,

@@ -258,8 +258,6 @@ export interface SendUserMessageInput {
    * does not take the message (it would only see it once that card is answered), so a new run starts.
    */
   skipWaitingRuns?: boolean;
-  /** Interject: interrupt the busy run's live model stream with this message. */
-  interrupt?: boolean;
   queueMode?: "steer" | "follow_up";
   /** Server-only: recheck and claim this saved event routine in the message transaction. */
   routineEvent?: {
