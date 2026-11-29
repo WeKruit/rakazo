@@ -6,7 +6,8 @@ import { nextSendWindow } from "./instantly-native-writes.js";
  * for a test backend that plays send journeys without the real account: campaigns, people and
  * mailboxes are kept in memory, and an active campaign "sends" its queued people over time, one
  * per email_gap minutes inside its sending hours, after a short pickup. Nothing leaves the
- * process. Only the requests this product makes are answered; anything else is a 404.
+ * process except reply notices to the webhooks it was given. Only the requests this product makes
+ * are answered; anything else is a 404.
  */
 export type InstantlyMailbox = { email: string; first_name?: string; last_name?: string };
 
@@ -29,6 +30,8 @@ export class InstantlyEmulator {
   private readonly leads = new Map<string, Lead>();
   private readonly mailboxes = new Map<string, Row>();
   private readonly emails: Row[] = [];
+  /** Webhooks set up through the API; a candidate's reply is delivered to each, as the service does. */
+  private readonly webhooks: Row[] = [];
   /** When each active campaign may send its next email. */
   private readonly nextSend = new Map<string, number>();
 
@@ -79,6 +82,14 @@ export class InstantlyEmulator {
     if (resource === "leads") return this.lead(method, id, body);
     if (resource === "accounts") return this.account(method, id, action, query, body);
     if (resource === "emails") return this.email(method, id, query, body);
+    if (resource === "webhooks" && !id) {
+      if (method === "GET") return { items: [...this.webhooks], next_starting_after: null };
+      if (method === "POST") {
+        const hook = { ...body, id: randomUUID(), organization: ORGANIZATION, status: 1 };
+        this.webhooks.push(hook);
+        return hook;
+      }
+    }
     if (resource === "dfy-email-account-orders") {
       if (method === "GET") return { items: [], next_starting_after: null };
       throw new Refused(400, "Buying mailboxes is not available here.");
@@ -370,6 +381,24 @@ export class InstantlyEmulator {
         // stop_on_reply: a person who answered gets no further sequence email.
         lead.status = 3;
       }
+    for (const hook of this.webhooks)
+      if (["reply_received", "all_events"].includes(String(hook.event_type)))
+        void fetch(String(hook.target_hook_url), {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(hook.headers as Record<string, string>),
+          },
+          body: JSON.stringify({
+            timestamp: reply.timestamp_created,
+            event_type: "reply_received",
+            workspace: ORGANIZATION,
+            campaign_id: reply.campaign_id,
+            lead_email: original.lead,
+            email_account: original.eaccount,
+            reply_subject: reply.subject,
+          }),
+        }).catch(() => undefined);
     return reply;
   }
 

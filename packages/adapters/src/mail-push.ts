@@ -1,0 +1,221 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { sweepRecruitingCheckins } from "./recruiting-checkin.js";
+
+/**
+ * Reply push: the mail service says a candidate answered, and that conversation's reply check-in
+ * runs now instead of at its next sweep. Notify, then fetch, as Gmail's push guide and Instantly's
+ * webhooks are meant to be used: the notice only names which campaign or mailbox changed, and the check-in
+ * reads the mail through the recruiter's own connection exactly as the sweep does, so a forged
+ * notice can at most cause one extra quiet read.
+ */
+export const INSTANTLY_PUSH_PATH = "/api/v1/mail-push/instantly";
+const INSTANTLY_WEBHOOKS = "https://api.instantly.ai/api/v2/webhooks";
+const REPLY_EVENT = "reply_received";
+
+/** The bearer Instantly sends with each delivery, derived from the deployment's own key. */
+export function instantlyPushToken(apiKey: string): string {
+  return createHmac("sha256", apiKey).update("rakazo reply push v1").digest("hex");
+}
+
+export function isInstantlyPush(authorization: string | undefined, apiKey: string): boolean {
+  const expected = Buffer.from(`Bearer ${instantlyPushToken(apiKey)}`);
+  const supplied = Buffer.from(authorization ?? "");
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+/** The conversations whose check-in reads this campaign's replies (a role's, or a one-off's). */
+export async function checkinThreadsForCampaign(
+  prisma: PrismaClient,
+  campaignId: string,
+): Promise<string[]> {
+  const effects = await prisma.externalEffect.findMany({
+    where: {
+      kind: "instantly_role_campaign",
+      status: "completed",
+      result: { path: ["campaignId"], equals: campaignId },
+    },
+    take: 20,
+    select: { request: true, run: { select: { threadId: true } } },
+  });
+  const roleIds = new Set<string>();
+  const threads = new Set<string>();
+  for (const effect of effects) {
+    const request = effect.request as { roleId?: unknown; direct?: unknown } | null;
+    if (typeof request?.roleId === "string") roleIds.add(request.roleId);
+    else if (request?.direct === true) threads.add(effect.run.threadId);
+  }
+  if (roleIds.size) {
+    const roles = await prisma.recruitingRole.findMany({
+      where: { id: { in: [...roleIds] }, archivedAt: null },
+      select: { sourceThreadId: true },
+    });
+    for (const role of roles) threads.add(role.sourceThreadId);
+  }
+  return [...threads];
+}
+
+/** One Instantly delivery: a reply to one of this deployment's campaigns starts its check-in. */
+export async function receiveInstantlyPush(
+  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
+  payload: unknown,
+): Promise<number> {
+  const event = payload as { event_type?: unknown; campaign_id?: unknown } | null;
+  if (event?.event_type !== REPLY_EVENT || typeof event.campaign_id !== "string") return 0;
+  // The workspace is shared between deployments: a campaign this one did not set up is not its own.
+  const threads = await checkinThreadsForCampaign(deps.prisma, event.campaign_id);
+  for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
+  getLogger().info("mail_push.instantly", { campaigns: 1, conversations: threads.length });
+  return threads.length;
+}
+
+/**
+ * Makes sure the deployment's Instantly workspace sends reply notices to this deployment, adding
+ * the webhook once. Other webhooks in the workspace are left as they are.
+ */
+export async function ensureInstantlyReplyWebhook(input: {
+  fetch: (url: URL, init: RequestInit) => Promise<Response>;
+  apiKey: string;
+  apiUrl: string;
+  signal?: AbortSignal;
+}): Promise<"present" | "created" | { refused: number }> {
+  const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
+  const headers = { authorization: `Bearer ${input.apiKey}`, "content-type": "application/json" };
+  let after: string | undefined;
+  do {
+    const url = new URL(INSTANTLY_WEBHOOKS);
+    url.searchParams.set("limit", "100");
+    if (after) url.searchParams.set("starting_after", after);
+    const listed = await input.fetch(url, { method: "GET", headers, signal: input.signal });
+    if (!listed.ok) return { refused: listed.status };
+    const page = (await listed.json()) as {
+      items?: { target_hook_url?: unknown; event_type?: unknown; campaign?: unknown }[];
+      next_starting_after?: unknown;
+    };
+    if (
+      page.items?.some(
+        (hook) =>
+          hook.target_hook_url === target &&
+          (hook.event_type === REPLY_EVENT || hook.event_type === "all_events") &&
+          !hook.campaign,
+      )
+    )
+      return "present";
+    after = typeof page.next_starting_after === "string" ? page.next_starting_after : undefined;
+  } while (after);
+  const created = await input.fetch(new URL(INSTANTLY_WEBHOOKS), {
+    method: "POST",
+    headers,
+    signal: input.signal,
+    body: JSON.stringify({
+      name: "Rakazo candidate replies",
+      target_hook_url: target,
+      event_type: REPLY_EVENT,
+      headers: { authorization: `Bearer ${instantlyPushToken(input.apiKey)}` },
+    }),
+  });
+  return created.ok ? "created" : { refused: created.status };
+}
+
+export const GMAIL_PUSH_PATH = "/api/v1/mail-push/gmail";
+const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
+
+type GmailServer = { id: string; spaceId: string; userId: string };
+type GmailToken = (
+  server: GmailServer & { endpoint: string | null; secretId: string | null; revision: number },
+) => Promise<string | undefined>;
+
+/**
+ * Asks Gmail to notify the deployment's topic about each connected recruiter mailbox, and keeps
+ * which connection each address belongs to. Gmail stops after 7 days unless the watch is renewed.
+ */
+export async function watchGmailMailboxes(input: {
+  prisma: PrismaClient;
+  token: GmailToken;
+  fetch: (url: URL, init: RequestInit) => Promise<Response>;
+  topic: string;
+  signal?: AbortSignal;
+}): Promise<Map<string, GmailServer[]>> {
+  const servers = await input.prisma.mcpServer.findMany({
+    where: { endpoint: GMAIL_MCP_ENDPOINT, enabled: true },
+    select: {
+      id: true,
+      spaceId: true,
+      userId: true,
+      endpoint: true,
+      secretId: true,
+      revision: true,
+    },
+  });
+  const mailboxes = new Map<string, GmailServer[]>();
+  for (const server of servers) {
+    try {
+      const token = await input.token(server);
+      if (!token) continue;
+      const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      const profile = await input.fetch(new URL(`${GMAIL_API}/profile`), {
+        method: "GET",
+        headers,
+        signal: input.signal,
+      });
+      const address = profile.ok
+        ? ((await profile.json()) as { emailAddress?: unknown }).emailAddress
+        : undefined;
+      if (typeof address !== "string") continue;
+      const watched = await input.fetch(new URL(`${GMAIL_API}/watch`), {
+        method: "POST",
+        headers,
+        signal: input.signal,
+        body: JSON.stringify({ topicName: input.topic, labelIds: ["INBOX"] }),
+      });
+      if (!watched.ok) {
+        getLogger().warn("mail_push.gmail.watch_refused", { status: watched.status });
+        continue;
+      }
+      const key = address.toLowerCase();
+      mailboxes.set(key, [
+        ...(mailboxes.get(key) ?? []),
+        { id: server.id, spaceId: server.spaceId, userId: server.userId },
+      ]);
+    } catch (error) {
+      getLogger().warn("mail_push.gmail.watch_failed", { reason: String(error) });
+    }
+  }
+  return mailboxes;
+}
+
+/** One Gmail notice: the recruiters who own that mailbox get their check-ins now. */
+export async function receiveGmailPush(
+  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
+  mailboxes: ReadonlyMap<string, readonly GmailServer[]>,
+  payload: unknown,
+): Promise<number> {
+  const data = (payload as { message?: { data?: unknown } } | null)?.message?.data;
+  if (typeof data !== "string") return 0;
+  let address: unknown;
+  try {
+    address = (
+      JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as {
+        emailAddress?: unknown;
+      }
+    ).emailAddress;
+  } catch {
+    return 0;
+  }
+  if (typeof address !== "string") return 0;
+  const owners = mailboxes.get(address.toLowerCase()) ?? [];
+  if (!owners.length) return 0;
+  const offered = await sweepRecruitingCheckins({
+    prisma: deps.prisma,
+    jobs: deps.jobs,
+    now: new Date(),
+    batchSize: 50,
+    owners: owners.map(({ spaceId, userId }) => ({ spaceId, userId })),
+  });
+  getLogger().info("mail_push.gmail", { conversations: offered });
+  return offered;
+}
