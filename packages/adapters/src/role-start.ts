@@ -111,90 +111,15 @@ export function roleGroupId(key: string): string {
   return `role-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
 }
 
-/** Title letters and digits only, so "Senior Data Engineer — Seattle" is "Senior Data Engineer Seattle". */
-function titleCore(title: string): string {
-  return title
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
 /**
- * The key a new role is opened under: one recruiter message opens one role, so a later turn or
- * call that asks for it again (a follow-up check, a retry with a reworded title) gets the same
- * role. Staging 11-14: a follow-up turn opened a second "Senior Data Engineer — Seattle" from the
- * same message and both teams emailed the same people. A different role asked for in the same
- * message gets its own key; without a recruiter message the call's own key is used.
+ * The key a new role is opened under: one recruiter message and title open one role, so a retry of
+ * the call gets the same role, and roles asked for in parallel from one message each get their own.
+ * Without a recruiter message the call's own key is used. Staging 11-14: a follow-up turn opened a
+ * second role from the same message and both teams emailed the same people.
  */
-export async function roleStartKey(
-  prisma: Pick<PrismaClient, "message" | "chatGroup">,
-  input: {
-    spaceId: string;
-    userId: string;
-    threadId: string;
-    title: string;
-    fallback: string;
-    /** The recruiter's latest message, when the caller already read it. */
-    asked?: { id: string } | null;
-  },
-): Promise<string> {
-  const asked =
-    input.asked === undefined ? await latestRecruiterMessage(prisma, input.threadId) : input.asked;
-  if (!asked) return input.fallback;
-  const opened = await prisma.chatGroup.findFirst({
-    where: { id: roleGroupId(asked.id), spaceId: input.spaceId, userId: input.userId },
-    select: { name: true },
-  });
-  if (!opened) return asked.id;
-  const [a, b] = [titleCore(opened.name), titleCore(input.title)];
-  return a.includes(b) || b.includes(a) ? asked.id : `${asked.id}:${b}`;
+function roleStartKey(asked: { id: string } | null, title: string, fallback: string): string {
+  return asked ? `${asked.id}:${title.trim().toLowerCase()}` : fallback;
 }
-
-/**
- * A role this conversation already opened under the same title, from an earlier recruiter
- * message. Simulated 11-20 (feedback-on-some-people, 3 of 5 runs): "these three are not a fit,
- * next batch like this" opened a new role again, a second and third "Senior Data
- * Engineer" role; each started empty, so the turned-down people came back, the location in the
- * JD was asked again, and Results showed no marks.
- */
-export async function roleAlreadyOpenedHere(
-  prisma: Pick<PrismaClient, "message" | "chatGroup">,
-  input: {
-    spaceId: string;
-    userId: string;
-    threadId: string;
-    title: string;
-    /** The recruiter's latest message, when the caller already read it. */
-    asked?: { id: string } | null;
-  },
-): Promise<{ groupId: string; title: string } | undefined> {
-  const asked = await prisma.message.findMany({
-    where: { threadId: input.threadId, role: "user", botId: null },
-    orderBy: { seq: "desc" },
-    take: 20,
-    select: { id: true },
-  });
-  const latest =
-    input.asked === undefined ? await latestRecruiterMessage(prisma, input.threadId) : input.asked;
-  const core = titleCore(input.title);
-  const ids = asked
-    .filter((message) => message.id !== latest?.id)
-    .flatMap((message) => [roleGroupId(message.id), roleGroupId(`${message.id}:${core}`)]);
-  if (!core || !ids.length) return undefined;
-  const groups = await prisma.chatGroup.findMany({
-    where: { id: { in: ids }, spaceId: input.spaceId, userId: input.userId, archivedAt: null },
-    select: { id: true, name: true },
-  });
-  const same = groups.find((group) => {
-    const opened = titleCore(group.name);
-    return opened.includes(core) || core.includes(opened);
-  });
-  return same ? { groupId: same.id, title: same.name } : undefined;
-}
-
-/** Model-facing: a new role refused because this role is already open. */
-export const roleAlreadyOpenNote = (role: { groupId: string; title: string }) =>
-  `Not opened: "${role.title}" is already open (group_id "${role.groupId}"), with its people and the recruiter's earlier requirements. A second call opens a second role with the same title.`;
 
 /**
  * Open (or find) the role conversation for one new role (delegate_work new_role). The key is chosen under the
@@ -202,8 +127,8 @@ export const roleAlreadyOpenNote = (role: { groupId: string; title: string }) =>
  * parallel calls for Java, Android and Data Engineer each found no role yet, all took the
  * message's first-role key, and only "Java" was opened while Kruit said all three were.
  *
- * The recruiter's latest message is read once here, and the already-open check, the key and the
- * words the role starts from all use that one reading. Staging 11-26: a second message arrived
+ * The recruiter's latest message is read once here, and the key and the words the role starts
+ * from use that one reading. Staging 11-26: a second message arrived
  * between the check and the key, so a role already open from the JD was opened again under the
  * new message and started with only 「对了，远程也可以」, no JD.
  */
@@ -216,17 +141,13 @@ export async function openRoleGroup(
     title: string;
     fallback: string;
     botIds: string[];
-    /** Roles this turn was already told are open; asking again opens a second one. */
-    overruled: ReadonlySet<string>;
   },
 ) {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockSpaceForContentCreation(tx, input);
       const asked = (await latestRecruiterMessage(tx, input.threadId)) ?? null;
-      const openHere = await roleAlreadyOpenedHere(tx, { ...input, asked });
-      if (openHere && !input.overruled.has(openHere.groupId)) return { openHere };
-      const roleKey = await roleStartKey(tx, { ...input, asked });
+      const roleKey = roleStartKey(asked, input.title, input.fallback);
       const actor = {
         spaceId: input.spaceId,
         userId: input.userId,
@@ -253,23 +174,6 @@ export async function openRoleGroup(
           : undefined);
       return { roleKey, group, roleId, askedMessageId: asked?.id };
     }),
-  );
-}
-
-/**
- * Whether a role conversation was opened from the recruiter's latest message here, so its team
- * already has that request. Staging 11-14: a follow-up turn delegated the same message to the
- * role just opened from it, and two runs each made a Send card for the same people.
- */
-export async function roleOpenedFromLatestMessage(
-  prisma: Pick<PrismaClient, "message">,
-  threadId: string,
-  role: { groupId: string; title: string },
-): Promise<boolean> {
-  const asked = await latestRecruiterMessage(prisma, threadId);
-  if (!asked) return false;
-  return [asked.id, `${asked.id}:${titleCore(role.title)}`].some(
-    (key) => roleGroupId(key) === role.groupId,
   );
 }
 

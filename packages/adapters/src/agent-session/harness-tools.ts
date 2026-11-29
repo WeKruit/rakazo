@@ -1,8 +1,9 @@
 import type { AgentHarnessTool, AgentTool } from "@earendil-works/pi-agent-core";
 import { builtinAgentTools } from "../builtin-tools.js";
+import type { ToolScope } from "./tools/contract.js";
 
-/** Per-turn tool context handed to every harness tool. Nothing is carried yet. */
-export type RakazoToolContext = Record<string, never>;
+/** Per-turn tool context handed to every harness tool: who and where it runs for (ids only). */
+export type RakazoToolContext = ToolScope;
 
 export type ReplayPolicy = "never" | "safe";
 

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import type { TextJudge } from "./judge.js";
 import { JudgeSettings, typeSafeJudge } from "./judge.js";
-import { criteriaAssessment } from "./recruiting-criteria-check.js";
+import {
+  checkPeopleCriteria,
+  checkUnjudgedPeople,
+  criteriaAssessment,
+} from "./recruiting-criteria-check.js";
 
 const answer = (body: unknown, status = 200) =>
   vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
@@ -175,5 +180,166 @@ describe("JudgeSettings", () => {
         { statement: "no Kafka", level: "opposite", avoid: true },
       ]),
     ).toBe("Met - Location: Shanghai\nUnknown - years: 5+; Spark\nGap - no Kafka");
+  });
+});
+
+describe("checkPeopleCriteria", () => {
+  const hard = (id: string, statement: string) => ({
+    id,
+    priority: "hard",
+    expression: { kind: "atom", statement },
+  });
+  const prismaWith = (criteria: unknown[]) =>
+    ({
+      recruitingRole: {
+        findUnique: vi.fn(async () => ({
+          revision: 3,
+          currentRevision: { criteria },
+        })),
+      },
+    }) as never;
+  const role = { roleId: "role-1", spaceId: "space-1", revision: 3 };
+  const judgeOf = (judge: Partial<TextJudge>) => ({
+    resolve: async () => ({ yes: async () => undefined, ...judge }) as TextJudge,
+  });
+
+  it("judges the whole profile, sends the language check on its own, and marks who was not judged", async () => {
+    const long = `Spark at Ant Group in Shanghai. ${"x".repeat(9_000)} studied in Beijing`;
+    const criteria = vi.fn(
+      async () => new Map([["spark", { level: "partial", confidence: 0.8, against: 0 }]]),
+    );
+    const language = vi.fn(async () => new Map([["0", "confirmed" as const]]));
+    const entries: Parameters<typeof checkPeopleCriteria>[3] = [
+      {
+        row: {
+          name: "Ann",
+          _profile_text: long,
+          match_tier: "Strong",
+          match_score: 81,
+        },
+      },
+      { row: { name: "Bo", linkedin_url: "https://www.linkedin.com/in/bo" } },
+    ];
+    await checkPeopleCriteria(
+      judgeOf({
+        criteria: criteria as TextJudge["criteria"],
+        language,
+        yesAll: async (questions) =>
+          new Map(
+            Object.keys(questions).map((id) => [
+              id,
+              id === "language:mandarin" ? 0.9 : id.includes(":") ? 0.1 : 0.9,
+            ]),
+          ),
+      }),
+      prismaWith([hard("spark", "hands-on Spark"), hard("mandarin", "speaks Mandarin")]),
+      role,
+      entries,
+      async () => {
+        throw new Error("unreadable");
+      },
+    );
+    expect(criteria).toHaveBeenCalledTimes(1);
+    expect((criteria.mock.calls[0] as unknown[])[0]).toMatchObject({
+      profile: long,
+    });
+    expect(language).toHaveBeenCalledWith(
+      "speaks Mandarin",
+      [expect.objectContaining({ profile: long })],
+      expect.anything(),
+    );
+    expect(entries[0]!.check).toMatchObject({
+      match_tier: "Strong",
+      match_score: 81,
+    });
+    expect(entries[0]!.row.requirements_assessment).toBe(
+      "Partial - hands-on Spark\nMet - speaks Mandarin",
+    );
+    expect(entries[1]!.check).toBeUndefined();
+    expect(entries[1]!.row.requirements_assessment).toBe("Not checked - profile not read");
+  });
+
+  it("marks everyone not checked when there is no judge, and nobody when the role has no requirements", async () => {
+    const entries = [
+      {
+        row: { name: "Ann", _profile_text: "Spark" } as Record<string, unknown>,
+      },
+    ];
+    await checkPeopleCriteria(undefined, prismaWith([hard("spark", "Spark")]), role, entries);
+    expect(entries[0]!.row.requirements_assessment).toBe("Not checked - no check available");
+    const before = [
+      {
+        row: { name: "Ann", _profile_text: "Spark" } as Record<string, unknown>,
+      },
+    ];
+    await checkPeopleCriteria(undefined, prismaWith([]), role, before);
+    expect(before[0]!.row.requirements_assessment).toBeUndefined();
+  });
+
+  it("writes a later judgement only over the row as it was read, replacing its not-checked line", async () => {
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const prisma = {
+      recruitingRole: (
+        prismaWith([hard("spark", "hands-on Spark")]) as {
+          recruitingRole: unknown;
+        }
+      ).recruitingRole,
+      recruitingCandidateOccurrence: {
+        findMany: vi.fn(async () => [
+          {
+            pageId: "page-1",
+            rowIndex: 0,
+            candidateKey: "linkedin:ann",
+            name: "Ann",
+            location: null,
+            linkedinUrl: "https://www.linkedin.com/in/ann",
+            matchFields: { match_tier: "Strong", match_score: 81 },
+            report: {
+              fields: [
+                { label: "Match tier", value: "Strong" },
+                {
+                  label: "Requirements assessment",
+                  value: "Not checked - check did not answer",
+                },
+              ],
+            },
+          },
+        ]),
+        updateMany,
+      },
+    };
+    await checkUnjudgedPeople(
+      judgeOf({
+        criteria: async () =>
+          new Map([["spark", { level: "strong", confidence: 0.9, against: 0 }]]),
+      }),
+      prisma as never,
+      { roleId: "role-1", spaceId: "space-1" },
+      async (url) => ({ url, title: "Ann", text: "Spark lead" }),
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        pageId: "page-1",
+        rowIndex: 0,
+        matchFields: { equals: { match_tier: "Strong", match_score: 81 } },
+      },
+      data: {
+        matchFields: expect.objectContaining({
+          match_tier: "Strong",
+          match_score: 81,
+          requirementsRevision: 3,
+        }),
+        report: {
+          fields: [
+            { label: "Match tier", value: "Strong" },
+            {
+              label: "Requirements assessment",
+              value: "Met - hands-on Spark",
+              sourceUrls: [],
+            },
+          ],
+        },
+      },
+    });
   });
 });

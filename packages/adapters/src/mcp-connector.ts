@@ -87,16 +87,14 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
-import { recordOwnMailboxSend } from "./own-mailbox-sends.js";
+import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import {
   lookedUpContacts,
   prepareAgentRun,
   profileLookupArgs,
   recordAgentRunCost,
-  requireFullEnrichJobOwnership,
   requireRoleForPeopleSearch,
-  savedContactLookups,
   searchSchemaForAgent,
 } from "./recruiting-research.js";
 import {
@@ -479,7 +477,7 @@ function localContactTools(
   const tool: ConnectorTool = {
     name: `mcp__${assignment.server.slug}__find_emails`,
     description:
-      "Find email addresses for saved candidates. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For everyone in Results (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes). Returns, per person, the emails found (type work or personal, and the source's delivery check, e.g. DELIVERABLE, or null when unchecked) and what each source did, plus a summary. Its results are the saved contacts. Does not send anything.",
+      "Find email addresses for saved candidates. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For everyone in Results (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes); people whose lookup is still running then are counted as still_looking, and calling again for them reads that same lookup at no cost. Returns, per person, the emails found (type work or personal, and the source's delivery check, e.g. DELIVERABLE, or null when unchecked) and what each source did, plus a summary. Its results are the saved contacts. Does not send anything.",
     inputSchema: z.toJSONSchema(FindEmailsInput, { io: "input" }),
     readOnly: true,
     route: {
@@ -524,7 +522,7 @@ const GmailSendFields = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only when the recruiter asks for a new separate email to someone this account already emailed, or when the mailbox shows that an earlier email whose outcome was unknown did not go out.",
+      "Only when the recruiter asks for a new separate email to someone this account already emailed, or asks to send again after an earlier email to them had an unknown outcome; that earlier email is looked up in the Sent folder first, and nothing goes out when it is there.",
     ),
 });
 const GmailSendInput = GmailSendFields.refine((input) => input.replyThreadId || input.subject, {
@@ -823,15 +821,6 @@ const PEOPLE_SEARCH_RETRY_BUDGET_MS = 120_000;
 export function peopleSearchRetryDelay(attempt: number, random = Math.random): number {
   const base = Math.min(PEOPLE_SEARCH_RETRY_CAP_MS, PEOPLE_SEARCH_RETRY_BASE_MS * 2 ** attempt);
   return Math.round(base * (0.8 + 0.4 * random()));
-}
-// A contact lookup takes about a minute; wait for it here so the agent never stops on a
-// half-finished lookup. The final status is the record the Contacts view reads.
-const ENRICHMENT_POLL_MS = 5_000;
-const ENRICHMENT_WAIT_MS = 240_000;
-function enrichmentPending(result: Awaited<ReturnType<McpSession["callTool"]>>): boolean {
-  if (result.isError) return false;
-  const status = mcpObject(result)?.status;
-  return typeof status === "string" && /progress|pending|created|queued/i.test(status);
 }
 
 class PeopleSearchRateLimitError extends Error {
@@ -1152,10 +1141,9 @@ export class McpConnector implements ConnectorProvider {
             }));
           if (assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
             for (const tool of remoteTools) directTools.add(tool);
-          // Contact lookups go through find_emails, which never pays twice for one person.
-          const lookup = local.some((tool) => tool.route?.toolName === FIND_EMAILS);
+          // Contact lookups have one route, find_emails, which never pays twice for one person.
           return withCore([
-            ...remoteTools.filter((tool) => !lookup || tool.route?.toolName !== "enrich_bulk"),
+            ...(assignment.server.endpoint === FULLENRICH_MCP ? [] : remoteTools),
             ...local,
           ]);
         } catch (error) {
@@ -1317,8 +1305,7 @@ export class McpConnector implements ConnectorProvider {
       );
       if (
         assignment.server.endpoint === FULLENRICH_MCP &&
-        assignment.server.transport === "streamable_http" &&
-        call.route.toolName === "enrich_bulk"
+        assignment.server.transport === "streamable_http"
       ) {
         yield {
           type: "error",
@@ -1350,17 +1337,6 @@ export class McpConnector implements ConnectorProvider {
         assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
         ["web_search_exa", "web_search_advanced_exa", "agent_run"].includes(call.route.toolName);
       const searchRead = peopleSearchRead(assignment.server, call.route.toolName);
-      const enrichmentResults =
-        assignment.server.transport === "streamable_http" &&
-        assignment.server.endpoint === "https://mcp.fullenrich.com/mcp" &&
-        call.route.toolName === "get_enrichment_results";
-      const ownedArgs = await requireFullEnrichJobOwnership(
-        this.prisma,
-        context,
-        assignment.server,
-        call.route.toolName,
-        call.args,
-      );
       await requireRoleForPeopleSearch(
         this.prisma,
         context,
@@ -1403,7 +1379,7 @@ export class McpConnector implements ConnectorProvider {
           context,
           assignment.server,
           call.route.toolName,
-          ownedArgs,
+          call.args,
         ),
       );
       if (emailScope && call.route.toolName === "list_emails") {
@@ -1475,7 +1451,6 @@ export class McpConnector implements ConnectorProvider {
       callStarted = true;
       calledAt = Date.now();
       let result: Awaited<ReturnType<McpSession["callTool"]>>;
-      const enrichmentDeadline = Date.now() + ENRICHMENT_WAIT_MS;
       const retryDeadline = Date.now() + PEOPLE_SEARCH_RETRY_BUDGET_MS;
       let reconnected = false;
       for (let attempt = 0; ; attempt += 1) {
@@ -1489,14 +1464,6 @@ export class McpConnector implements ConnectorProvider {
             signal: readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
             ...(call.route.toolName === "agent_run" ? { timeoutMs: AGENT_RUN_CALL_MS } : {}),
           });
-          if (
-            enrichmentResults &&
-            enrichmentPending(result) &&
-            Date.now() + ENRICHMENT_POLL_MS < enrichmentDeadline
-          ) {
-            await abortableDelay(ENRICHMENT_POLL_MS, context.signal);
-            continue;
-          }
           if (!peopleSearch || !peopleSearchRateLimited(result)) break;
         } catch (error) {
           if (readTimeout?.aborted && !context.signal.aborted)
@@ -2015,6 +1982,22 @@ export class McpConnector implements ConnectorProvider {
         yield { type: "result", data: reply };
         return;
       }
+      // An earlier email to them with an unknown outcome is settled from the Sent folder first.
+      const settled = await settleUnknownOwnMailboxSends(
+        this.prisma,
+        context,
+        input.to[0]!,
+        async (to, after) =>
+          (
+            (await gmail(
+              `messages?q=${encodeURIComponent(`in:sent to:${to} after:${Math.floor(after.getTime() / 1000)}`)}&maxResults=1`,
+            )) as { messages?: { id: string; threadId?: unknown }[] }
+          ).messages?.[0],
+      );
+      if (settled) {
+        yield { type: "error", message: settled };
+        return;
+      }
       const subject = reply?.subject ?? input.subject!;
       posted = true;
       const sent = await gmail("messages/send", {
@@ -2157,12 +2140,13 @@ export class McpConnector implements ConnectorProvider {
       const contactout = process.env.CONTACTOUT_API_KEY?.trim();
       const leadmagic = process.env.LEADMAGIC_API_KEY?.trim();
       redactions.push(...[fullenrich, contactout, leadmagic].filter((key): key is string => !!key));
+      // Every lookup connection of this account, so a person is never paid for twice.
       const saved = await lookedUpContacts(this.prisma, context);
-      await savedContactLookups(this.prisma, context, server, FIND_EMAILS, saved);
       const result = await findEmails(input, {
         fetch: safeFetch,
         signal: context.signal,
         keys: { fullenrich, contactout, leadmagic },
+        account: `${context.spaceId}\u0000${context.userId}`,
         ...saved,
       });
       yield {

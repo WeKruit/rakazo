@@ -25,26 +25,34 @@ export const FindEmailsInput = z.strictObject({
 export const LOOKUP_BATCH = 50;
 export type FindEmailsInput = z.infer<typeof FindEmailsInput>;
 
+/** The paid contact sources, in the order they run. Keys are configured by these names. */
 export type ContactProvider = "fullenrich" | "contactout" | "leadmagic";
+const PROVIDERS: readonly ContactProvider[] = ["fullenrich", "contactout", "leadmagic"];
+/**
+ * A source as results name it: its place in the order. Results never carry a supplier's name
+ * (P13); the receipt is what later lookups read to reuse what a source already did.
+ */
+export type ContactSource = 1 | 2 | 3;
+const sourceOf = (provider: ContactProvider) => (PROVIDERS.indexOf(provider) + 1) as ContactSource;
 export type FoundEmail = {
   address: string;
   type: "work" | "personal";
-  /** The provider's own delivery check, e.g. DELIVERABLE; null when it gives none. */
+  /** The source's own delivery check, e.g. DELIVERABLE; null when it gives none. */
   status: string | null;
-  /** "import": the address came on a list the recruiter imported. */
-  provider: ContactProvider | "import";
 };
-/** What each provider did for this person, in the order they ran. */
-export type ProviderAttempt = {
-  provider: ContactProvider | "saved";
+/** What each source did for this person, in the order they ran. */
+export type SourceAttempt = {
+  source: ContactSource | "saved";
   outcome: "found" | "not_found" | "skipped" | "failed" | "pending";
   detail?: string;
+  /** A lookup still running: its id, read again by the next ask instead of a new paid lookup. */
+  job?: string;
 };
 export type PersonContacts = {
   name: string;
   linkedin_url: string;
   emails: FoundEmail[];
-  lookups: ProviderAttempt[];
+  lookups: SourceAttempt[];
 };
 export type FindEmailsResult = {
   people: PersonContacts[];
@@ -56,6 +64,8 @@ export type FindEmailsResult = {
     already_looked_up?: number;
     /** People sent to at least one paid source in this call. */
     paid_lookups: number;
+    /** People whose lookup is still running; asking again reads the same lookup, unpaid. */
+    still_looking?: number;
     /** People past the first {@link LOOKUP_BATCH}, left for the next call. */
     not_looked_up?: number;
     next_step?: string;
@@ -70,7 +80,11 @@ export type ContactLookupOptions = {
   /** Emails this account already paid for, by LinkedIn key; reused instead of a new lookup. */
   emails?: ReadonlyMap<string, FoundEmail[]>;
   /** Sources that already found nothing for a person, by LinkedIn key; not charged again. */
-  searched?: ReadonlyMap<string, ReadonlySet<ContactProvider>>;
+  searched?: ReadonlyMap<string, ReadonlySet<ContactSource>>;
+  /** Lookups an earlier call left running, by LinkedIn key: read again, never paid again. */
+  jobs?: ReadonlyMap<string, string>;
+  /** The account: a lookup another call of the same account is running is read, not repeated. */
+  account?: string;
   waitMs?: number;
   pollMs?: number;
   /** Longest wait for one provider request; a source that stops answering never holds the run. */
@@ -119,12 +133,12 @@ const failure = (error: unknown) =>
       ? NO_ANSWER
       : "request failed";
 
-async function json(response: Response, provider: string) {
-  if (response.status === 402) throw new ProviderError(`${provider} has no credits left`);
+async function json(response: Response) {
+  if (response.status === 402) throw new ProviderError("no credits left");
   if (response.status === 401 || response.status === 403)
-    throw new ProviderError(`${provider} refused the key (HTTP ${response.status})`);
+    throw new ProviderError(`key refused (HTTP ${response.status})`);
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new ProviderError(`${provider} HTTP ${response.status}`);
+  if (!response.ok) throw new ProviderError(`HTTP ${response.status}`);
   return record(await response.json().catch(() => undefined));
 }
 
@@ -138,11 +152,15 @@ function splitName(name: string) {
   return { firstname: parts[0] ?? name, lastname: parts.slice(1).join(" ") || parts[0] || name };
 }
 
+/** Lookups running now in this process, by account and LinkedIn key, so a second ask reads them. */
+const running = new Map<string, Promise<string | undefined>>();
+
 /**
- * Finds emails for saved candidates, one provider after another, and keeps what each one did.
- * Order follows measured value: the first provider returns work and personal emails with its own
- * delivery check; the next two only fill people still without an email. A provider that has no
- * key, no credits or fails is recorded and skipped; it never stops the lookup.
+ * Finds emails for saved candidates, one source after another, and keeps what each one did.
+ * Order follows measured value: the first source returns work and personal emails with its own
+ * delivery check; the next two only fill people still without an email. A source that has no
+ * key, no credits or fails is recorded and skipped; it never stops the lookup. A person whose
+ * first-source lookup is still running is read from that lookup, never paid for again (P18).
  */
 export async function findEmails(
   input: FindEmailsInput,
@@ -151,54 +169,60 @@ export async function findEmails(
   const sleep = options.sleep ?? defaultSleep;
   const asked = input.people ?? [];
   const later = asked.slice(LOOKUP_BATCH);
-  const people: Array<PersonContacts & { key: string | null; company?: string }> = asked
-    .slice(0, LOOKUP_BATCH)
-    .map((person) => ({
-      name: person.name,
-      linkedin_url: person.linkedin_url,
-      company: person.company,
-      key: linkedinPersonKey(person.linkedin_url),
-      emails: [],
-      lookups: [],
-    }));
+  const people: Person[] = asked.slice(0, LOOKUP_BATCH).map((person) => ({
+    name: person.name,
+    linkedin_url: person.linkedin_url,
+    company: person.company,
+    key: linkedinPersonKey(person.linkedin_url),
+    emails: [],
+    lookups: [],
+  }));
+  const charged = new Set<Person>();
   const add = (person: PersonContacts, email: FoundEmail) => {
     const address = email.address.trim().toLowerCase();
     if (!EMAIL.safeParse(address).success) return;
     if (person.emails.some((saved) => saved.address === address)) return;
-    person.emails.push({ ...email, address });
+    person.emails.push({ address, type: email.type, status: email.status });
   };
   for (const person of people) {
     if (!person.key)
       person.lookups.push({
-        provider: "saved",
+        source: "saved",
         outcome: "skipped",
         detail: "no LinkedIn profile link",
       });
     const saved = person.key ? options.emails?.get(person.key) : undefined;
     if (saved?.length) {
       for (const email of saved) add(person, email);
-      person.lookups.push({ provider: "saved", outcome: "found" });
+      person.lookups.push({ source: "saved", outcome: "found" });
     }
   }
   // A source that already searched a person and found nothing is never charged for them again.
   const open = (provider: ContactProvider) =>
     people.filter((person) => {
       if (!person.key || person.emails.length) return false;
-      if (input.recheck || !options.searched?.get(person.key)?.has(provider)) return true;
-      person.lookups.push({ provider, outcome: "not_found", detail: SEARCHED_BEFORE });
+      // The next sources wait for a first-source lookup still running.
+      if (person.lookups.some((lookup) => lookup.outcome === "pending")) return false;
+      const source = sourceOf(provider);
+      if (input.recheck || !options.searched?.get(person.key)?.has(source)) return true;
+      person.lookups.push({ source, outcome: "not_found", detail: SEARCHED_BEFORE });
       return false;
     });
 
-  await fullEnrich(open("fullenrich"), options, sleep, add);
+  await fullEnrich(open("fullenrich"), { ...options, sleep }, add, charged);
   // A source that stopped answering is skipped for everyone after it.
   for (const provider of ["contactout", "leadmagic"] as const) {
     let down = false;
     for (const person of open(provider)) {
       if (down) {
-        person.lookups.push({ provider, outcome: "skipped", detail: "source not answering" });
+        person.lookups.push({
+          source: sourceOf(provider),
+          outcome: "skipped",
+          detail: "source not answering",
+        });
         continue;
       }
-      await (provider === "contactout" ? contactOut : leadMagic)(person, options, add);
+      await (provider === "contactout" ? contactOut : leadMagic)(person, options, add, charged);
       down = person.lookups.at(-1)?.detail === NO_ANSWER;
     }
   }
@@ -212,6 +236,18 @@ export async function findEmails(
         Number(b.type === "personal") - Number(a.type === "personal"),
     ),
   }));
+  const skipped = people.filter(
+    (person) =>
+      !person.emails.length &&
+      person.lookups.some((lookup) => lookup.detail === SEARCHED_BEFORE) &&
+      person.lookups.every(
+        (lookup) => lookup.detail === SEARCHED_BEFORE || lookup.outcome === "skipped",
+      ),
+  ).length;
+  const looking = people.filter(
+    (person) =>
+      !person.emails.length && person.lookups.some((lookup) => lookup.outcome === "pending"),
+  ).length;
   return {
     people: output,
     summary: {
@@ -220,26 +256,9 @@ export async function findEmails(
       verified: output.filter((person) =>
         person.emails.some((email) => email.status === "DELIVERABLE"),
       ).length,
-      ...(() => {
-        const skipped = people.filter(
-          (person) =>
-            !person.emails.length &&
-            person.lookups.some((lookup) => lookup.detail === SEARCHED_BEFORE) &&
-            person.lookups.every(
-              (lookup) => lookup.detail === SEARCHED_BEFORE || lookup.outcome === "skipped",
-            ),
-        ).length;
-        return skipped ? { already_looked_up: skipped } : {};
-      })(),
-      // Only a source that answered (or accepted the job) charged; no credits or a refusal did not.
-      paid_lookups: people.filter((person) =>
-        person.lookups.some(
-          (lookup) =>
-            lookup.provider !== "saved" &&
-            ["found", "not_found", "pending"].includes(lookup.outcome) &&
-            lookup.detail !== SEARCHED_BEFORE,
-        ),
-      ).length,
+      ...(skipped ? { already_looked_up: skipped } : {}),
+      paid_lookups: charged.size,
+      ...(looking ? { still_looking: looking } : {}),
       ...(input.remaining_after
         ? {
             not_looked_up: input.remaining_after,
@@ -256,50 +275,122 @@ export async function findEmails(
 }
 
 type Add = (person: PersonContacts, email: FoundEmail) => void;
-type Person = PersonContacts & { company?: string };
+type Person = PersonContacts & { key: string | null; company?: string };
+/** Statuses after which a bulk lookup gives no result. */
+const BULK_ENDED = new Set(["CANCELED", "CREDITS_INSUFFICIENT", "RATE_LIMIT", "UNKNOWN"]);
 
+/**
+ * The first source: one bulk lookup for everyone it has not searched yet. A person a lookup is
+ * still running for (left by an earlier call, or running in another call now) is read from that
+ * lookup instead; only people without one start a new, paid lookup.
+ */
 async function fullEnrich(
   people: Person[],
-  options: ContactLookupOptions,
-  sleep: NonNullable<ContactLookupOptions["sleep"]>,
+  options: ContactLookupOptions & { sleep: NonNullable<ContactLookupOptions["sleep"]> },
   add: Add,
+  charged: Set<Person>,
 ) {
   if (!people.length) return;
-  const key = options.keys.fullenrich;
-  const mark = (outcome: ProviderAttempt["outcome"], detail?: string, only?: Person[]) => {
-    for (const person of only ?? people)
-      person.lookups.push({ provider: "fullenrich", outcome, ...(detail ? { detail } : {}) });
+  const mark = (
+    group: Person[],
+    outcome: SourceAttempt["outcome"],
+    detail?: string,
+    job?: string,
+  ) => {
+    for (const person of group)
+      person.lookups.push({
+        source: 1,
+        outcome,
+        ...(detail ? { detail } : {}),
+        ...(job ? { job } : {}),
+      });
   };
-  if (!key) return mark("skipped", "not configured");
+  const key = options.keys.fullenrich;
+  if (!key) return mark(people, "skipped", "not configured");
   const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+  const runningKey = (person: Person) =>
+    options.account === undefined ? undefined : `${options.account}\u0000${person.key}`;
+  const jobs = new Map<string, Person[]>();
+  const fresh: Person[] = [];
+  for (const person of people) {
+    const at = runningKey(person);
+    // A lookup another call is starting now counts as soon as it is sent, before its id is back.
+    const starting = at ? running.get(at) : undefined;
+    const job = (starting && (await starting)) || options.jobs?.get(person.key!);
+    if (job) jobs.set(job, [...(jobs.get(job) ?? []), person]);
+    else fresh.push(person);
+  }
+  const started: string[] = [];
+  let sent: (id: string | undefined) => void = () => undefined;
+  const posted = new Promise<string | undefined>((resolve) => {
+    sent = resolve;
+  });
+  for (const person of fresh) {
+    const at = runningKey(person);
+    if (at && !running.has(at)) {
+      running.set(at, posted);
+      started.push(at);
+    }
+  }
   try {
-    const started = await json(
-      await request(options, FULLENRICH, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          name: "contact lookup",
-          datas: people.map((person, index) => ({
-            ...splitName(person.name),
-            linkedin_url: person.linkedin_url,
-            ...(person.company ? { company_name: person.company } : {}),
-            enrich_fields: ["contact.emails", "contact.personal_emails"],
-            custom: { person: String(index) },
-          })),
-        }),
-      }),
-      "fullenrich",
+    if (fresh.length) {
+      try {
+        const body = await json(
+          await request(options, FULLENRICH, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              name: "contact lookup",
+              datas: fresh.map((person) => ({
+                ...splitName(person.name),
+                linkedin_url: person.linkedin_url,
+                ...(person.company ? { company_name: person.company } : {}),
+                enrich_fields: ["contact.emails", "contact.personal_emails"],
+                // Rows are matched back by person, so a later call can read the same lookup.
+                custom: { person: person.key },
+              })),
+            }),
+          }),
+        );
+        const id = text(body?.enrichment_id);
+        sent(id || undefined);
+        if (!id) mark(fresh, "failed", "no lookup id returned");
+        else {
+          for (const person of fresh) charged.add(person);
+          jobs.set(id, [...(jobs.get(id) ?? []), ...fresh]);
+        }
+      } catch (error) {
+        sent(undefined);
+        if (options.signal.aborted) throw error;
+        mark(fresh, "failed", failure(error));
+      }
+    }
+    await Promise.all(
+      [...jobs].map(([id, group]) => readBulk(id, group, headers, options, add, mark)),
     );
-    const id = text(started?.enrichment_id);
-    if (!id) return mark("failed", "no lookup id returned");
+  } finally {
+    sent(undefined);
+    for (const at of started) if (running.get(at) === posted) running.delete(at);
+  }
+}
+
+/** Waits for one bulk lookup and records, per person, what it found or that it is still running. */
+async function readBulk(
+  id: string,
+  people: Person[],
+  headers: Record<string, string>,
+  options: ContactLookupOptions & { sleep: NonNullable<ContactLookupOptions["sleep"]> },
+  add: Add,
+  mark: (group: Person[], outcome: SourceAttempt["outcome"], detail?: string, job?: string) => void,
+) {
+  try {
     const deadline = Date.now() + (options.waitMs ?? 240_000);
     let body: Record<string, unknown> | undefined;
     for (;;) {
-      await sleep(options.pollMs ?? 5_000, options.signal);
+      await options.sleep(options.pollMs ?? 5_000, options.signal);
       try {
         body = await json(
           await request(options, `${FULLENRICH}/${encodeURIComponent(id)}`, { headers }),
-          "fullenrich",
         );
       } catch (error) {
         // One slow status check is retried on the next poll; the lookup is already paid for.
@@ -307,20 +398,19 @@ async function fullEnrich(
         if (Date.now() >= deadline) break;
         continue;
       }
-      if (text(body?.status) === "FINISHED" || Date.now() >= deadline) break;
-      if (/CANCELED|CREDITS_INSUFFICIENT|RATE_LIMIT|UNKNOWN/i.test(text(body?.status))) break;
+      const status = text(body?.status);
+      if (status === "FINISHED" || BULK_ENDED.has(status) || Date.now() >= deadline) break;
     }
-    if (text(body?.status) !== "FINISHED")
-      return mark(
-        text(body?.status) && Date.now() >= deadline ? "pending" : "failed",
-        text(body?.status) || "no result",
-      );
-    const rows = Array.isArray(body?.datas) ? body.datas : [];
-    rows.forEach((row, index) => {
+    const status = text(body?.status);
+    if (status !== "FINISHED")
+      return status && !BULK_ENDED.has(status)
+        ? mark(people, "pending", status, id)
+        : mark(people, "failed", status || "no result");
+    const byKey = new Map(people.map((person) => [person.key, person]));
+    for (const row of Array.isArray(body?.datas) ? body.datas : []) {
       const entry = record(row);
-      const custom = record(entry?.custom);
-      const person = people[Number(custom?.person ?? index)];
-      if (!person) return;
+      const person = byKey.get(text(record(entry?.custom)?.person));
+      if (!person) continue;
       const contact = record(entry?.contact);
       for (const [field, type] of [
         ["emails", "work"],
@@ -328,29 +418,25 @@ async function fullEnrich(
       ] as const)
         for (const item of Array.isArray(contact?.[field]) ? contact[field] : []) {
           const value = record(item);
-          add(person, {
-            address: text(value?.email),
-            type,
-            status: text(value?.status) || null,
-            provider: "fullenrich",
-          });
+          add(person, { address: text(value?.email), type, status: text(value?.status) || null });
         }
-    });
-    for (const person of people)
-      person.lookups.push({
-        provider: "fullenrich",
-        outcome: person.emails.length ? "found" : "not_found",
-      });
+    }
+    for (const person of people) mark([person], person.emails.length ? "found" : "not_found");
   } catch (error) {
     if (options.signal.aborted) throw error;
-    mark("failed", failure(error));
+    mark(people, "failed", failure(error));
   }
 }
 
-async function contactOut(person: Person, options: ContactLookupOptions, add: Add) {
+async function contactOut(
+  person: Person,
+  options: ContactLookupOptions,
+  add: Add,
+  charged: Set<Person>,
+) {
   const key = options.keys.contactout;
   if (!key) {
-    person.lookups.push({ provider: "contactout", outcome: "skipped", detail: "not configured" });
+    person.lookups.push({ source: 2, outcome: "skipped", detail: "not configured" });
     return;
   }
   try {
@@ -359,42 +445,34 @@ async function contactOut(person: Person, options: ContactLookupOptions, add: Ad
     url.searchParams.set("include_phone", "false");
     const body = await json(
       await request(options, url.href, { headers: { token: key, authorization: "basic" } }),
-      "contactout",
     );
+    charged.add(person);
     const profile = record(body?.profile);
     const checks = record(profile?.work_email_status) ?? {};
     for (const address of Array.isArray(profile?.personal_email) ? profile.personal_email : [])
-      add(person, {
-        address: text(address),
-        type: "personal",
-        status: null,
-        provider: "contactout",
-      });
+      add(person, { address: text(address), type: "personal", status: null });
     for (const address of Array.isArray(profile?.work_email) ? profile.work_email : [])
       add(person, {
         address: text(address),
         type: "work",
         status: text(checks[text(address)]) || null,
-        provider: "contactout",
       });
-    person.lookups.push({
-      provider: "contactout",
-      outcome: person.emails.length ? "found" : "not_found",
-    });
+    person.lookups.push({ source: 2, outcome: person.emails.length ? "found" : "not_found" });
   } catch (error) {
     if (options.signal.aborted) throw error;
-    person.lookups.push({
-      provider: "contactout",
-      outcome: "failed",
-      detail: failure(error),
-    });
+    person.lookups.push({ source: 2, outcome: "failed", detail: failure(error) });
   }
 }
 
-async function leadMagic(person: Person, options: ContactLookupOptions, add: Add) {
+async function leadMagic(
+  person: Person,
+  options: ContactLookupOptions,
+  add: Add,
+  charged: Set<Person>,
+) {
   const key = options.keys.leadmagic;
   if (!key) {
-    person.lookups.push({ provider: "leadmagic", outcome: "skipped", detail: "not configured" });
+    person.lookups.push({ source: 3, outcome: "skipped", detail: "not configured" });
     return;
   }
   try {
@@ -404,25 +482,13 @@ async function leadMagic(person: Person, options: ContactLookupOptions, add: Add
         headers: { "x-api-key": key, "content-type": "application/json" },
         body: JSON.stringify({ profile_url: person.linkedin_url }),
       }),
-      "leadmagic",
     );
+    charged.add(person);
     for (const address of Array.isArray(body?.personal_emails) ? body.personal_emails : [])
-      add(person, {
-        address: text(address),
-        type: "personal",
-        status: null,
-        provider: "leadmagic",
-      });
-    person.lookups.push({
-      provider: "leadmagic",
-      outcome: person.emails.length ? "found" : "not_found",
-    });
+      add(person, { address: text(address), type: "personal", status: null });
+    person.lookups.push({ source: 3, outcome: person.emails.length ? "found" : "not_found" });
   } catch (error) {
     if (options.signal.aborted) throw error;
-    person.lookups.push({
-      provider: "leadmagic",
-      outcome: "failed",
-      detail: failure(error),
-    });
+    person.lookups.push({ source: 3, outcome: "failed", detail: failure(error) });
   }
 }

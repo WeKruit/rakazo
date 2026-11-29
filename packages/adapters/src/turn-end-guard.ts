@@ -88,12 +88,12 @@ export function roundVerdictLine(
       .map((item) => item.statement);
   const parts = chinese
     ? ([
-        ["部分符合：", at("medium", "weak")],
+        ["部分符合：", at("partial", "medium", "weak")],
         ["资料未写：", at("silent")],
         ["不符合：", at("opposite")],
       ] as const)
     : ([
-        ["partly: ", at("medium", "weak")],
+        ["partly: ", at("partial", "medium", "weak")],
         ["not stated: ", at("silent")],
         ["does not meet: ", at("opposite")],
       ] as const);

@@ -5,7 +5,6 @@ import {
   RecruitingCandidateProfileSchema,
   RecruitingCandidateReportSchema,
 } from "@rakazo/contracts";
-import { isMatchScoreKey, matchScore100, matchScoreScale } from "./match-score.js";
 import { recruitingCalibrationIdentity } from "./recruiting-playbook.js";
 
 const emptyProfile = (): RecruitingCandidateProfile => ({
@@ -127,17 +126,12 @@ function reportValue(value: unknown): unknown {
 
 /**
  * Preserve supplied scalar and structured observations; the original artifact remains authoritative.
- * Score cells are shown on 0–100; `pageRows` (the row's whole saved result) decides whether its
- * plain numbers were on 0–10.
+ * A score cell is shown as the search gave it, never rescaled (P2: the search's grade is the one
+ * grade).
  */
-export function projectRecruitingCandidateReport(
-  raw: unknown,
-  pageRows?: readonly unknown[],
-): RecruitingCandidateReport {
+export function projectRecruitingCandidateReport(raw: unknown): RecruitingCandidateReport {
   const row = record(raw) ? raw : undefined;
   if (!row) throw new Error("Retained candidate row is invalid");
-  const scoreScale = (key: string) =>
-    matchScoreScale((pageRows ?? [row]).map((other) => (record(other) ? other[key] : undefined)));
   const sources = record(row._sources) ? row._sources : undefined;
   const links = (value: unknown): string[] => {
     const values = Array.isArray(value) ? value : [value];
@@ -202,20 +196,14 @@ export function projectRecruitingCandidateReport(
       .replace(/[_-]+/g, " ")
       .trim();
     if (!label) continue;
-    const score =
-      !absent && !providerStatus && isMatchScoreKey(displayKey)
-        ? matchScore100(value, scoreScale(key))
-        : null;
     fields.push({
       label: label[0]!.toUpperCase() + label.slice(1) + (absent ? " absent" : ""),
       value:
-        score !== null
-          ? String(score)
-          : !textValue || value === null
-            ? null
-            : Array.isArray(value)
-              ? value.map(String).join("\n")
-              : String(value),
+        !textValue || value === null
+          ? null
+          : Array.isArray(value)
+            ? value.map(String).join("\n")
+            : String(value),
       ...(structured?.success
         ? {
             structuredValue: structured.data,

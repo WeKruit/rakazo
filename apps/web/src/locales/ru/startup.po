@@ -241,10 +241,6 @@ msgstr "{name}: завершено"
 msgid "{name} stopped"
 msgstr "{name}: остановлено"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "{peopleAdded, plural, one {# person added} other {# people added}}"
-msgstr "{peopleAdded, plural, one {Добавлен # человек} few {Добавлено # человека} many {Добавлено # человек} other {Добавлено # человека}}"
-
 #. placeholder {0}: waiting.length
 #: src/pages/shell/KruitDock.tsx
 msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
@@ -604,15 +600,6 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Ask the assistant to draft this sequence or rewrite the email you have open."
-msgstr ""
-
-#. placeholder {0}: workspace.role.title
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr ""
-
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -2488,10 +2475,6 @@ msgstr ""
 msgid "Interested"
 msgstr ""
 
-#: src/pages/WorkMetricsSettingsPanel.tsx
-msgid "Interjection picked up p50 · p95"
-msgstr ""
-
 #: src/pages/shell/ShellConversation.tsx
 msgid "Interrupted, resuming…"
 msgstr ""
@@ -2970,6 +2953,7 @@ msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs approval"
 msgstr "Нужно подтверждение"
 
@@ -2995,6 +2979,7 @@ msgid "Needs your attention"
 msgstr "Требует вашего внимания"
 
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs your response"
 msgstr "Нужен ваш ответ"
 
@@ -3750,6 +3735,15 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Rank"
+msgstr ""
+
+#. placeholder {0}: workspace.role.title
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr ""
+
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
 msgstr ""
 
 #: src/pages/ShellMessage.tsx
@@ -5238,6 +5232,10 @@ msgstr "Проверка…"
 #: src/components/SoftwareUpdateSection.tsx
 msgid "The API did not come back. Refresh this page."
 msgstr "API не вернулся. Обновите эту страницу."
+
+#: src/components/MailReplyAskContent.tsx
+msgid "The candidate asked what you haven't told me. Answer it in the reply:"
+msgstr ""
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx

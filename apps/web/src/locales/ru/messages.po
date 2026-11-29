@@ -120,10 +120,6 @@ msgstr "{0} по-прежнему будет отвечать на прямые 
 msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
 msgstr "{commandVariable} зарезервирована и не может использоваться как переменная команды. Выберите другое имя."
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-msgid "{count} months"
-msgstr ""
-
 #: src/pages/ActivityList.tsx
 msgid "{days}d ago"
 msgstr "{days} дн. назад"
@@ -2227,8 +2223,6 @@ msgstr "Крон"
 msgid "Cron expression"
 msgstr "Выражение Cron"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Current"
 msgstr ""
@@ -2802,14 +2796,6 @@ msgstr ""
 msgid "Experience"
 msgstr ""
 
-#: src/components/AskDeadline.tsx
-msgid "Expired"
-msgstr ""
-
-#: src/components/AskDeadline.tsx
-msgid "Expires in {time}"
-msgstr ""
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "Экспорт"
@@ -3050,7 +3036,6 @@ msgstr ""
 msgid "Hard"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Hard criteria"
 msgstr ""
@@ -3518,7 +3503,6 @@ msgstr "Загрузка поставщиков голосовой связи…
 #: src/pages/ModelBackupsSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3864,11 +3848,6 @@ msgstr "Назовите эту группу"
 #: src/pages/RoutineEditor.tsx
 msgid "Name this routine"
 msgstr "Назовите эту задачу"
-
-#: src/components/AskCard.tsx
-msgctxt "opens a new role"
-msgid "Open role"
-msgstr "Открыть вакансию"
 
 #: src/components/AskCard.tsx
 msgid "Needs changes"
@@ -4509,6 +4488,11 @@ msgstr "Открыть навигацию"
 msgid "Open original email"
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgctxt "opens a new role"
+msgid "Open role"
+msgstr "Открыть вакансию"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open the conversation to review its history, or ask WeKruit to prepare drafts from saved candidate evidence."
 msgstr ""
@@ -4590,8 +4574,6 @@ msgstr ""
 msgid "Outcome unknown"
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Outdated"
 msgstr ""
@@ -4766,7 +4748,6 @@ msgstr ""
 msgid "Preferred"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Preferred criteria"
 msgstr ""
@@ -5433,7 +5414,6 @@ msgid "Robot"
 msgstr "Робот"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/recruiting/SequenceTab.tsx
@@ -6268,7 +6248,6 @@ msgstr ""
 msgid "Source unavailable"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Sources"
@@ -6595,6 +6574,10 @@ msgstr "Это навсегда удалит все сообщения и ост
 msgid "This removes the connection from every space."
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "This requirement changed while you were editing. Your edit is kept: save again to use it, or cancel to see the latest version."
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "This result cannot be displayed yet"
 msgstr ""
@@ -6759,7 +6742,6 @@ msgstr "Отсоединить"
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Unnamed candidate"
 msgstr ""
@@ -6900,11 +6882,7 @@ msgstr "Проверка…"
 msgid "Version"
 msgstr ""
 
-#. placeholder {0}: assessment.version
-#. placeholder {0}: selected.roleRevision.revision
 #. placeholder {0}: workspace.revision.revision
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-#: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Version {0}"
 msgstr ""

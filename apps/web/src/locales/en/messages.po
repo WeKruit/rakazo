@@ -120,10 +120,6 @@ msgstr "{0} will still respond to direct mentions."
 msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
 msgstr "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-msgid "{count} months"
-msgstr "{count} months"
-
 #: src/pages/ActivityList.tsx
 msgid "{days}d ago"
 msgstr "{days}d ago"
@@ -2227,8 +2223,6 @@ msgstr "Cron"
 msgid "Cron expression"
 msgstr "Cron expression"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Current"
 msgstr "Current"
@@ -2802,14 +2796,6 @@ msgstr "Expand profile"
 msgid "Experience"
 msgstr "Experience"
 
-#: src/components/AskDeadline.tsx
-msgid "Expired"
-msgstr "Expired"
-
-#: src/components/AskDeadline.tsx
-msgid "Expires in {time}"
-msgstr "Expires in {time}"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "Export"
@@ -3050,7 +3036,6 @@ msgstr "Handing this to the role team"
 msgid "Hard"
 msgstr "Hard"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Hard criteria"
 msgstr "Hard criteria"
@@ -3519,7 +3504,6 @@ msgstr "Loading voice providers…"
 #: src/pages/ModelBackupsSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3865,11 +3849,6 @@ msgstr "Name this group"
 #: src/pages/RoutineEditor.tsx
 msgid "Name this routine"
 msgstr "Name this routine"
-
-#: src/components/AskCard.tsx
-msgctxt "opens a new role"
-msgid "Open role"
-msgstr "Open role"
 
 #: src/components/AskCard.tsx
 msgid "Needs changes"
@@ -4510,6 +4489,11 @@ msgstr "Open navigation"
 msgid "Open original email"
 msgstr "Open original email"
 
+#: src/components/AskCard.tsx
+msgctxt "opens a new role"
+msgid "Open role"
+msgstr "Open role"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open the conversation to review its history, or ask WeKruit to prepare drafts from saved candidate evidence."
 msgstr "Open the conversation to review its history, or ask WeKruit to prepare drafts from saved candidate evidence."
@@ -4591,8 +4575,6 @@ msgstr "Outbox"
 msgid "Outcome unknown"
 msgstr "Outcome unknown"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Outdated"
 msgstr "Outdated"
@@ -4767,7 +4749,6 @@ msgstr "Preferences"
 msgid "Preferred"
 msgstr "Preferred"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Preferred criteria"
 msgstr "Preferred criteria"
@@ -5436,7 +5417,6 @@ msgid "Robot"
 msgstr "Robot"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/recruiting/SequenceTab.tsx
@@ -6271,7 +6251,6 @@ msgstr "Source timezone"
 msgid "Source unavailable"
 msgstr "Source unavailable"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Sources"
@@ -6598,6 +6577,10 @@ msgstr "This permanently removes every message and stops current work. The chat 
 msgid "This removes the connection from every space."
 msgstr "This removes the connection from every space."
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "This requirement changed while you were editing. Your edit is kept: save again to use it, or cancel to see the latest version."
+msgstr "This requirement changed while you were editing. Your edit is kept: save again to use it, or cancel to see the latest version."
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "This result cannot be displayed yet"
 msgstr "This result cannot be displayed yet"
@@ -6762,7 +6745,6 @@ msgstr "Unlink"
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Unnamed candidate"
 msgstr "Unnamed candidate"
@@ -6903,11 +6885,7 @@ msgstr "Verifying…"
 msgid "Version"
 msgstr "Version"
 
-#. placeholder {0}: assessment.version
-#. placeholder {0}: selected.roleRevision.revision
 #. placeholder {0}: workspace.revision.revision
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-#: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Version {0}"
 msgstr "Version {0}"
