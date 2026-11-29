@@ -11,6 +11,7 @@ import {
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
+import { delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
@@ -195,7 +196,25 @@ export async function loadSessionConfig(
     loadOwnerToolRules,
     connectedPlugins,
   });
-  const { tools, disabledBuiltinTools } = assembled;
+  const { disabledBuiltinTools } = assembled;
+  const accountWide = Boolean(thread.groupId?.startsWith("recruiting-global-"));
+  const teammates =
+    thread.groupId && !accountWide
+      ? (
+          await deps.prisma.chatGroupMember.findMany({
+            where: { groupId: thread.groupId, botId: { not: bot.id }, bot: { archivedAt: null } },
+            select: { bot: { select: { name: true } } },
+            orderBy: { createdAt: "asc" },
+          })
+        ).map((member) => member.bot.name)
+      : undefined;
+  const tools = assembled.tools.flatMap((tool) =>
+    tool.name !== "delegate_work"
+      ? [tool]
+      : teammates && teammates.length === 0
+        ? []
+        : [delegateWorkToolFor(tool, { accountWide, teammates })],
+  );
   // A recruiter never sees a provider's name; a bot with the people search is recruiting too.
   const hideVendors = Boolean(
     isRecruitingSpawnKey(bot.spawnKey) ||

@@ -4840,7 +4840,7 @@ type UnassessedPageContext = {
 async function saveUnassessedCandidatePage(
   tx: Tx,
   actor: Actor,
-  { run, thread, role, saving, trusted, file }: UnassessedPageContext,
+  { run, thread, role, saving, file }: UnassessedPageContext,
   input: {
     rows: ReadonlyArray<{
       rowIndex: number;

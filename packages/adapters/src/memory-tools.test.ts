@@ -132,11 +132,11 @@ describe("memory paths", () => {
 describe("runMemoryCommand", () => {
   it("saves each folder to its own store, addressed by this run's bot and group", async () => {
     const s = store();
-    for (const [path, expected] of [
-      ["/memories/agent/MEMORY.md", { scope: "bot", botId: "bot", path: "MEMORY.md" }],
-      ["/memories/account/prefs.md", { scope: "user", path: "prefs.md" }],
-      ["/memories/conversation/NOTES.md", { scope: "group", groupId: "group", path: "NOTES.md" }],
-    ] as const)
+    for (const path of [
+      "/memories/agent/MEMORY.md",
+      "/memories/account/prefs.md",
+      "/memories/conversation/NOTES.md",
+    ])
       expect(
         await runMemoryCommand(
           s.memory,

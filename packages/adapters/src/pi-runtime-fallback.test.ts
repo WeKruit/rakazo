@@ -1,13 +1,7 @@
 import type * as AgentCore from "@earendil-works/pi-agent-core";
 import type { AgentMessage, AgentOptions } from "@earendil-works/pi-agent-core";
 import { convertToLlm, createCompactionSummaryMessage } from "@earendil-works/pi-agent-core";
-import type {
-  AssistantMessage,
-  Context,
-  CredentialStore,
-  Model,
-  TranscriptContext,
-} from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, Model, TranscriptContext } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest, AgentRuntimeEvent, ModelCallObserver } from "@rakazo/adapter-kit";
 import type * as Core from "@rakazo/core";

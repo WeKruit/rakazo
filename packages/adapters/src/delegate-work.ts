@@ -1,4 +1,3 @@
-import type { MessageBlock } from "@rakazo/contracts";
 import { RECRUITING_GLOBAL_AGENT_NAME, resolveBotAddress } from "@rakazo/core";
 import { roleReferents } from "@rakazo/db";
 import { messageBot } from "./bot-messages.js";
@@ -272,10 +271,7 @@ const earlierCount = (args: DelegateWorkArgs) =>
 
 type Resolved = (Target & { opening?: string; deliveryKey?: string }) | { error: string };
 
-async function roleTarget(
-  ctx: DelegateWorkContext,
-  args: DelegateWorkArgs,
-): Promise<Resolved> {
+async function roleTarget(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Resolved> {
   const { prisma } = ctx.deps;
   const scope = { spaceId: ctx.run.spaceId, userId: ctx.run.userId, archivedAt: null };
   const role = args.role_id
@@ -363,5 +359,40 @@ async function newRoleTarget(
     recipient,
     opening,
     deliveryKey: roleKey,
+  };
+}
+
+type DelegateTool = { name: string; description: string; inputSchema: Record<string, unknown> };
+
+const ACCOUNT_WIDE_ONLY = ["role_id", "group_id", "new_role", "opens_because"] as const;
+
+/**
+ * delegate_work as this conversation can use it, the way Claude Code's Agent tool lists only the
+ * subagent types that exist: the account-wide conversation gives work to roles, every other
+ * conversation to a named agent, and in a group only to a teammate other than itself. Arguments
+ * this conversation would refuse are not offered (free plays 11-29: role leads passed role_id,
+ * named themselves or a name not in the room, and the call was refused 8 times in 21 plays).
+ */
+export function delegateWorkToolFor<T extends DelegateTool>(
+  tool: T,
+  conversation: { accountWide: boolean; teammates?: readonly string[] },
+): T {
+  const schema = tool.inputSchema as { properties?: Record<string, Record<string, unknown>> };
+  const properties = { ...(schema.properties ?? {}) };
+  if (conversation.accountWide) {
+    delete properties.agent;
+  } else {
+    for (const name of ACCOUNT_WIDE_ONLY) delete properties[name];
+    if (conversation.teammates && properties.agent)
+      properties.agent = {
+        ...properties.agent,
+        enum: [...conversation.teammates],
+        description: "The teammate in this conversation who does the work.",
+      };
+  }
+  const required = conversation.accountWide ? [] : ["agent"];
+  return {
+    ...tool,
+    inputSchema: { ...tool.inputSchema, properties, ...(required.length ? { required } : {}) },
   };
 }
