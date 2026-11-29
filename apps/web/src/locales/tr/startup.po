@@ -831,6 +831,7 @@ msgstr "Sunucuya ulaşılamıyor."
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/NotesTab.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Cancel"
@@ -1550,6 +1551,10 @@ msgstr ""
 #: src/pages/shell/StackedConversation.tsx
 msgid "Could not send"
 msgstr "Gönderilemedi"
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not send now. Try again."
+msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
@@ -4642,7 +4647,7 @@ msgid "Send reset link"
 msgstr "Sıfırlama bağlantısı gönder"
 
 #: src/pages/recruiting/SendQueue.tsx
-msgid "Send the queued emails now."
+msgid "Send these emails now?"
 msgstr ""
 
 #: src/pages/recruiting/SequenceOverview.tsx
@@ -5124,6 +5129,10 @@ msgstr ""
 msgid "Subject unavailable."
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Subject:"
+msgstr ""
+
 #. placeholder {0}: draft.email.subject
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Subject: {0}"
@@ -5279,6 +5288,10 @@ msgstr ""
 msgid "These totals cover all time."
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "They go out now instead of at the scheduled time."
+msgstr ""
+
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Thinking"
 msgstr "Düşünüyor"
@@ -5390,6 +5403,7 @@ msgstr ""
 msgid "To do"
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
 msgstr "Kime:"

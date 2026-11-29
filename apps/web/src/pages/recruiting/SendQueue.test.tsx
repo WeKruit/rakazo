@@ -1,5 +1,9 @@
+// @vitest-environment jsdom
+
 import type { RecruitingRoleCampaign } from "@rakazo/contracts";
 import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { SendQueue } from "./SendQueue";
@@ -39,6 +43,7 @@ it("shows who waits for their first email, when it goes out, and offers to send 
     <SendQueue
       campaign={read(1, { queuedFirstEmail: "Fri 09:00 America/Chicago" })}
       onAskChat={() => {}}
+      onSendNow={async () => {}}
     />,
   );
   expect(html).toContain("2 waiting for their first email · goes out Fri 09:00 America/Chicago");
@@ -54,7 +59,11 @@ it("says a paused campaign holds people back and offers to resume", () => {
 
 it("offers to send now while people wait behind the gap between emails", () => {
   const html = renderToStaticMarkup(
-    <SendQueue campaign={read(1, { queuedFirstEmail: "now" })} onAskChat={() => {}} />,
+    <SendQueue
+      campaign={read(1, { queuedFirstEmail: "now" })}
+      onAskChat={() => {}}
+      onSendNow={async () => {}}
+    />,
   );
   expect(html).toContain("2 waiting for their first email<");
   expect(html).toContain("Send now");
@@ -80,4 +89,50 @@ it("offers to pause a sending campaign in one press, and not a paused one", () =
   );
   expect(paused).not.toContain("Pause sending");
   expect(paused).toContain("Resume sending");
+});
+
+// E13: Send now wrote a chat message for the recruiter and brought a second card in the chat. It
+// now opens one dialog listing who gets which email now; its press is the one confirmation.
+it("confirms Send now on one dialog listing who gets which email, then sends them", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const onSendNow = vi.fn(async () => {});
+  const onAskChat = vi.fn();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      <SendQueue
+        campaign={read(1, { queuedFirstEmail: "Fri 09:00 America/Chicago" })}
+        subject="A role you might like"
+        onAskChat={onAskChat}
+        onSendNow={onSendNow}
+      />,
+    );
+  });
+  const button = (label: string) =>
+    [...document.querySelectorAll("button")].filter((item) => item.textContent === label);
+  await act(async () => button("Send now")[0]!.click());
+  const dialog = document.querySelector('[role="alertdialog"]');
+  expect(dialog?.textContent).toContain("Send these emails now?");
+  expect(dialog?.textContent).toContain("Nicholas <nicholas@x.test>, Weijie <weijie@x.test>");
+  expect(dialog?.textContent).toContain("A role you might like");
+  expect(onSendNow).not.toHaveBeenCalled();
+  await act(async () => button("Send now").at(-1)!.click());
+  expect(onSendNow).toHaveBeenCalledOnce();
+  expect(onSendNow).toHaveBeenCalledWith(["nicholas@x.test", "weijie@x.test"], expect.any(String));
+  expect(onAskChat).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it("offers Send now only on a full list of the people waiting", () => {
+  const html = renderToStaticMarkup(
+    <SendQueue
+      campaign={read(1, { nextLeadCursor: "more" })}
+      onAskChat={() => {}}
+      onSendNow={async () => {}}
+    />,
+  );
+  expect(html).not.toContain("Send now");
 });
