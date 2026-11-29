@@ -123,7 +123,6 @@ import {
   screenLanguage,
   shortQuestion,
   toolReadsExternalText,
-  recruiterAskedToOpenRole,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   unattendedMemoryWrite,
@@ -491,7 +490,6 @@ import {
   PEOPLE_SEARCH_AUTOSAVE_KEY,
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
-  recruiterTurnText,
   repairedRoleSave,
   runMessageCitation,
   saveRecruitingPeopleSearch,
@@ -4342,29 +4340,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 ),
               )
             ).some((resolved) => resolved.source === "require_approval");
-          // A typed answer to an open-role card shown in this conversation is that card's answer
-          // (Claude Code: a reply while a prompt waits answers it); a role nobody was asked about
-          // still gets its card.
-          const requiresExplicitApproval =
-            toolRequiresExplicitApproval(
-              policyToolName,
-              connectorCall.route,
-              args,
-              nativeMcpWriteServer?.endpoint,
-            ) &&
-            !(
-              name === "delegate_work" &&
-              recruiterAskedToOpenRole(args, recruiterTurnText(currentTurnMessage)) &&
-              (await deps.prisma.externalEffect.findFirst({
-                where: {
-                  spaceId: run.spaceId,
-                  kind: "delegate_work",
-                  status: "intended",
-                  run: { threadId: thread.id },
-                },
-                select: { id: true },
-              }))
-            );
+          const requiresExplicitApproval = toolRequiresExplicitApproval(
+            policyToolName,
+            connectorCall.route,
+            args,
+            nativeMcpWriteServer?.endpoint,
+          );
           const senderConfirmation =
             connectorCall.route?.connectorId === "mcp" &&
             connectorCall.route.toolName === "native_instantly_ensure_sender" &&

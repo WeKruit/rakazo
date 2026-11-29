@@ -219,25 +219,6 @@ export function toolRequiresApproval(
   return false;
 }
 
-/**
- * The recruiter's typed answer to an open-role card is that card's answer: the agent quotes the
- * words that say to open it (recruiter_asked), and the quote must be in their message. The agent
- * reads the words; this checks only that the quote is theirs (OpenAI Agents SDK: needsApproval
- * decided from the call's arguments and context). The caller also checks that a card was shown.
- */
-export function recruiterAskedToOpenRole(
-  args: Record<string, unknown>,
-  messageText: string | undefined,
-): boolean {
-  const squash = (text: string) => text.replace(/\s+/g, " ").trim();
-  const quote = typeof args.recruiter_asked === "string" ? squash(args.recruiter_asked) : "";
-  return (
-    typeof args.new_role === "string" &&
-    quote.length > 0 &&
-    Boolean(messageText && squash(messageText).includes(quote))
-  );
-}
-
 /** These actions require a one-time human decision, without auto-review or permanent allowance. */
 export function toolRequiresExplicitApproval(
   toolName: string,

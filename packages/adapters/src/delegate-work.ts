@@ -355,7 +355,7 @@ async function newRoleTarget(
 
 type DelegateTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 
-const ACCOUNT_WIDE_ONLY = ["role_id", "group_id", "new_role", "recruiter_asked"] as const;
+const ACCOUNT_WIDE_ONLY = ["role_id", "group_id", "new_role"] as const;
 
 /**
  * delegate_work as this conversation can use it, the way Claude Code's Agent tool lists only the
