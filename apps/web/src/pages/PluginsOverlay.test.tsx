@@ -495,7 +495,7 @@ it("retains native management only in developer view", async () => {
   expect(api.capabilities).toHaveBeenCalledTimes(1);
 });
 
-it("reuses the public app search without presenting server configuration to ordinary users", async () => {
+it("offers ordinary users only Gmail and Google Calendar, with no app search or server configuration", async () => {
   const { IntegrationSetup } = await vi.importActual<
     typeof import("../components/integrations/IntegrationSetup")
   >("../components/integrations/IntegrationSetup");
@@ -503,8 +503,8 @@ it("reuses the public app search without presenting server configuration to ordi
   const root = createRoot(host);
   try {
     await act(async () => root.render(<IntegrationSetup productView />));
-    expect(host.querySelector('input[aria-label="Search apps"]')).not.toBeNull();
-    expect(button(host, "Search")).toBeDefined();
+    expect(host.querySelector('input[aria-label="Search apps"]')).toBeNull();
+    expect(host.querySelector("form")).toBeNull();
     expect(host.querySelector('[data-testid="featured-apps"]')?.textContent).toBe(
       "GmailConnectGoogle CalendarConnect",
     );
@@ -521,12 +521,8 @@ it("does not show Added before the native connection assignment completes", asyn
   const { IntegrationSetup } = await vi.importActual<
     typeof import("../components/integrations/IntegrationSetup")
   >("../components/integrations/IntegrationSetup");
-  const endpoint = "https://mailbox.example.test/mcp";
-  api.servers.mockResolvedValue([server("Mailbox", { endpoint, oauthStatus: "connected" })]);
-  api.search.mockResolvedValue({
-    enabled: true,
-    results: [{ name: "Mailbox", surfaces: [{ kind: "mcp", source: endpoint }] }],
-  });
+  const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+  api.servers.mockResolvedValue([server("Gmail", { endpoint, oauthStatus: "connected" })]);
   api.connect.mockResolvedValue("connected");
   let finish!: () => void;
   const assigned = vi.fn(
@@ -541,25 +537,11 @@ it("does not show Added before the native connection assignment completes", asyn
     await act(async () =>
       root.render(<IntegrationSetup productView onServerConnected={assigned} />),
     );
-    await act(async () => {
-      const input = host.querySelector('input[aria-label="Search apps"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        "Mailbox",
-      );
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () =>
-      host
-        .querySelector("form")!
-        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-    );
     const connect = [...host.querySelectorAll("button")].filter(
       (element) => element.textContent === "Connect",
     );
-    // Gmail and Google Calendar come first; the search result is last.
-    await act(async () => connect.at(-1)!.click());
-    expect(assigned).toHaveBeenCalledWith("Mailbox");
+    await act(async () => connect[0]!.click());
+    expect(assigned).toHaveBeenCalledWith("Gmail");
     expect(host.textContent).not.toContain("Added");
     await act(async () => finish());
     expect(host.textContent).toContain("Added");

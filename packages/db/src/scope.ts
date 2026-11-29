@@ -71,3 +71,15 @@ export function scoped<T extends { spaceId: string; userId?: string }>(
   }
   return record;
 }
+
+/** Whether this user owns the deployment (deployment_settings.ownerUserId). */
+export async function isDeploymentOwnerUser(
+  prisma: Pick<PrismaClient, "deploymentSettings">,
+  userId: string,
+): Promise<boolean> {
+  const settings = await prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { ownerUserId: true },
+  });
+  return settings?.ownerUserId === userId;
+}

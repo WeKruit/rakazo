@@ -170,6 +170,7 @@ import { retainUnchangedBotRoster } from "../lib/bot-roster";
 import { findSwitchTarget, ringOnArrival, takeRingOnArrival } from "../lib/bot-switch";
 import { setCallProviderTranscribe, startCall, useCallSession } from "../lib/call-session";
 import { transparentColor } from "../lib/color";
+import { useDeploymentOwner } from "../lib/deployment-owner";
 import { loadDeviceVoiceEnabled } from "../lib/device-voice";
 import { available as dictationAvailable } from "../lib/dictation";
 import { cancelFocusPrompt, focusPromptThreadActive } from "../lib/focus-prompt";
@@ -484,6 +485,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const tokens = mobileTokens();
   const styles = useThemedStyles(createThreadHeaderStyles);
   const [botActionsOpen, setBotActionsOpen] = useState(false);
+  const deploymentOwner = useDeploymentOwner();
   const { t, locale } = useI18n();
   const navigation = useNavigation();
   const router = useRouter();
@@ -931,9 +933,9 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={!inGroup && botId ? t("Chat settings") : displayName || t("Thread")}
-          disabled={readOnly || inGroup || !botId}
+          disabled={readOnly || inGroup || !botId || !deploymentOwner}
           onPress={() => {
-            if (readOnly || !botId || inGroup) return;
+            if (readOnly || !botId || inGroup || !deploymentOwner) return;
             router.push({ pathname: "/bot-settings", params: { botId } });
           }}
         >
@@ -1006,7 +1008,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
             />
           </Pressable>
         ),
-      ...(readOnly
+      ...(readOnly && deploymentOwner
         ? trailingHeaderOptions(t("Restore"), () => void restoreConversation(), restoring)
         : {}),
     });
@@ -1014,6 +1016,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     readOnly,
     restoring,
     botId,
+    deploymentOwner,
     currentBot,
     currentBotStatus,
     displayName,
@@ -1064,22 +1067,26 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   }
 
   const botActions = [
-    {
-      text: t("Chat settings"),
-      onPress: () =>
-        router.push({
-          pathname: "/bot-settings",
-          params: { botId: botId ?? "" },
-        }),
-    },
-    {
-      text: t("Open computer"),
-      onPress: () =>
-        router.push({
-          pathname: "/computer",
-          params: { botId: botId ?? "", name: displayName ?? t("Bot") },
-        }),
-    },
+    ...(deploymentOwner
+      ? [
+          {
+            text: t("Chat settings"),
+            onPress: () =>
+              router.push({
+                pathname: "/bot-settings",
+                params: { botId: botId ?? "" },
+              }),
+          },
+          {
+            text: t("Open computer"),
+            onPress: () =>
+              router.push({
+                pathname: "/computer",
+                params: { botId: botId ?? "", name: displayName ?? t("Bot") },
+              }),
+          },
+        ]
+      : []),
     {
       text: t("Clear conversation"),
       destructive: true,
@@ -1590,7 +1597,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     if (action === "chat-settings") {
       if (inGroup && groupId) {
         router.push({ pathname: "/group-settings", params: { groupId } });
-      } else if (botId) {
+      } else if (botId && deploymentOwner) {
         router.push({ pathname: "/bot-settings", params: { botId } });
       }
       return;

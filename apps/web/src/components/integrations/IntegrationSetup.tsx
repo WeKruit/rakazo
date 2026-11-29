@@ -11,7 +11,7 @@ import { errorText } from "../../lib/user-error";
 
 type Choice = "direct" | "composio" | "pipedream" | "executor";
 
-/** The recruiter's own accounts the product works with; shown before any search. */
+/** The only accounts a recruiter connects (P18): their mailbox and calendar. */
 const FEATURED_APPS = [
   {
     name: "Gmail",
@@ -295,6 +295,8 @@ export function IntegrationSetup({
               ))}
             </div>
           ) : null}
+          {productView ? null : (
+            <>
           <form
             className="flex gap-2"
             onSubmit={(event) => {
@@ -317,7 +319,7 @@ export function IntegrationSetup({
               onChange={(event) => setQuery(event.target.value)}
             />
             <Button type="submit" disabled={busy || !query.trim()}>
-              {productView ? <Trans>Search</Trans> : <Trans>Search integrations.sh</Trans>}
+              <Trans>Search integrations.sh</Trans>
             </Button>
           </form>
           {remoteResults.map((result) => (
@@ -328,23 +330,17 @@ export function IntegrationSetup({
                 disabled={busy || connected.includes(result.endpoint)}
                 onClick={() => void connect(result.name, result.endpoint)}
               >
-                {connected.includes(result.endpoint)
-                  ? productView
-                    ? t`Added`
-                    : t`Connected`
-                  : t`Connect`}
+                {connected.includes(result.endpoint) ? t`Connected` : t`Connect`}
               </Button>
             </div>
           ))}
           {searched && !remoteResults.length ? (
             <p className="text-sm text-muted-foreground">
-              {productView ? (
-                <Trans>No apps found</Trans>
-              ) : (
-                <Trans>No remote MCP servers found</Trans>
-              )}
+              <Trans>No remote MCP servers found</Trans>
             </p>
           ) : null}
+            </>
+          )}
           {!productView ? (
             <details className="text-sm text-muted-foreground">
               <summary className="cursor-pointer">

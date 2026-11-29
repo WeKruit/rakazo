@@ -1,5 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { DOCX_MIME_TYPE } from "@rakazo/contracts";
+import * as documentText from "@rakazo/core/node/document-text";
+import { describe, expect, it, vi } from "vitest";
 import { readerPage } from "./exa-page-reader.js";
 import { FakeWebProvider } from "./fake-web.js";
 import {
@@ -91,6 +93,33 @@ describe("keyless HTTP web provider", () => {
     expect(result.truncated).toBe(true);
     expect(result.text.endsWith("[Content truncated]")).toBe(true);
     expect(result.text.length).toBeLessThanOrEqual(120 + "\n\n[Content truncated]".length);
+  });
+
+  // A JD link is often the PDF or Word file itself; without a shell the server reads its text.
+  it.each([
+    ["application/pdf", "https://example.test/jobs/Staff%20ML%20Engineer.pdf", "Staff ML Engineer.pdf"],
+    [DOCX_MIME_TYPE, "https://example.test/files/jd.docx?download=1", "jd.docx"],
+  ])("reads the text of a linked %s document", async (mime, url, title) => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const extract = vi
+      .spyOn(documentText, "extractDocumentText")
+      .mockResolvedValue("Staff ML Engineer\nAustin, on site");
+    try {
+      const provider = new KeylessHttpWebProvider({
+        fetch: async () =>
+          new Response(bytes, { status: 200, headers: { "content-type": `${mime}; charset=binary` } }),
+        resolveHostname: publicResolver,
+      });
+      const result = await provider.fetch({ url, maxChars: 8000 }, ctx);
+      expect(extract).toHaveBeenCalledWith(bytes, mime);
+      expect(result).toMatchObject({
+        title,
+        text: "Staff ML Engineer\nAustin, on site",
+        truncated: false,
+      });
+    } finally {
+      extract.mockRestore();
+    }
   });
 
   it("reads a page the site refuses through the page reader, and only that page", async () => {

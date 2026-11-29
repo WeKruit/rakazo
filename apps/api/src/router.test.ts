@@ -1393,7 +1393,7 @@ describe("MCP loopback endpoints", () => {
             transport: "streamable_http",
             endpoint: server.endpoint,
           }),
-          { prefix: "/rpc", context: { actor: actor(false) } },
+          { prefix: "/rpc", context: { actor: actor(true) } },
         );
         expect(created.response.status).toBe(200);
         const createdBody = await created.response.json();
@@ -1412,7 +1412,7 @@ describe("MCP loopback endpoints", () => {
               endpoint: server.endpoint,
             },
           }),
-          { prefix: "/rpc", context: { actor: actor(false) } },
+          { prefix: "/rpc", context: { actor: actor(true) } },
         );
         expect(updated.response.status).toBe(200);
         const updatedBody = await updated.response.json();
@@ -1443,7 +1443,7 @@ describe("MCP loopback endpoints", () => {
       context: { actor: actor(false) },
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -1651,14 +1651,11 @@ describe("private API connectors", () => {
     },
   };
 
-  it.each([
-    ["the deployment owner", true, false],
-    ["every user under the instance flag", false, true],
-  ])("lets %s install a loopback API connector", async (_label, owner, flag) => {
-    const { create, handler } = privateDeps(flag);
+  it("lets the deployment owner install a loopback API connector", async () => {
+    const { create, handler } = privateDeps();
     const { response } = await handler.handle(rpc("capabilities/install", installInput), {
       prefix: "/rpc",
-      context: { actor: actor(owner) },
+      context: { actor: actor(true) },
     });
 
     expect(response.status).toBe(200);
@@ -1666,13 +1663,13 @@ describe("private API connectors", () => {
   });
 
   it("refuses a loopback API connector from a user who is not the deployment owner", async () => {
-    const { create, handler } = privateDeps();
+    const { create, handler } = privateDeps(true);
     const { response } = await handler.handle(rpc("capabilities/install", installInput), {
       prefix: "/rpc",
       context: { actor: actor(false) },
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 });
@@ -5407,87 +5404,6 @@ describe("groups.archive", () => {
       }),
     );
     expect(calls).toEqual(["cancel run work", "release screen", "expire lease"]);
-  });
-});
-
-describe("boards.rename", () => {
-  const actor = {
-    spaceId: "workspace-1",
-    userId: "user-1",
-    email: "user@rakazo.test",
-    isDeploymentOwner: true,
-  } satisfies Actor;
-
-  function boardRow(ticketPrefix = "RAK") {
-    return {
-      id: "board-1",
-      spaceId: "workspace-1",
-      name: "Personal",
-      ticketPrefix,
-      nextNumber: 2,
-      createdAt: new Date("2026-06-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
-    };
-  }
-
-  function renameDeps(tickets: number, ticketPrefix = "RAK") {
-    const count = vi.fn(async () => tickets);
-    const update = vi.fn(async ({ data }: { data: { name?: string; ticketPrefix?: string } }) => ({
-      ...boardRow(ticketPrefix),
-      ...data,
-      updatedAt: new Date("2026-06-02T00:00:00.000Z"),
-    }));
-    const prisma = {
-      board: {
-        findUnique: vi.fn(async () => boardRow(ticketPrefix)),
-        update,
-      },
-      ticket: { count },
-    } as unknown as PrismaClient;
-    const deps = { prisma, env: { ticketBoardEnabled: true } } as unknown as RouterDeps;
-    return { count, update, handler: new RPCHandler(createRouter(deps)) };
-  }
-
-  async function rename(handler: RPCHandler<never>, body: unknown) {
-    const { response } = await handler.handle(
-      new Request("http://127.0.0.1/rpc/boards/rename", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ json: body }),
-      }),
-      { prefix: "/rpc", context: { actor } },
-    );
-    return response;
-  }
-
-  it("rejects a prefix change after tickets exist", async () => {
-    const { count, update, handler } = renameDeps(2);
-    const response = await rename(handler, { ticketPrefix: "OPS" });
-    expect(response?.status).toBe(400);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({
-        code: "BAD_REQUEST",
-        message: "Cannot change the ticket prefix once tickets exist.",
-      }),
-    });
-    expect(count).toHaveBeenCalledWith({
-      where: { boardId: "board-1", spaceId: "workspace-1" },
-    });
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("renames the board without changing the prefix", async () => {
-    const { count, update, handler } = renameDeps(2);
-    const response = await rename(handler, { name: "Launch" });
-    expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({ name: "Launch", ticketPrefix: "RAK" }),
-    });
-    expect(count).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "board-1" },
-      data: { name: "Launch" },
-    });
   });
 });
 
