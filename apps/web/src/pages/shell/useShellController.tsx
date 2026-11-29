@@ -90,7 +90,6 @@ import {
 } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../lib/run-error-storage";
-import { useNewPeopleDuringRun } from "../../lib/run-people-progress";
 import { sharedInflight } from "../../lib/shared-inflight";
 import {
   activeThreadRuns,
@@ -829,12 +828,6 @@ export function useShellController() {
   const workingRunsKey = currentWorkingRuns.map((run) => `${run.id}:${run.status}`).join(",");
   const workingRuns = useMemo(() => currentWorkingRuns, [workingRunsKey]);
   const transcriptRunning = workingRuns.length > 0;
-  const peopleAdded = useNewPeopleDuringRun({
-    groupId: inGroup && !showToolActivity ? (groupId ?? undefined) : undefined,
-    threadId: knownThreadId ?? undefined,
-    running: transcriptRunning,
-    refreshSignal: recruitingRefresh,
-  });
   const workEstimate = useWorkEstimate({
     target: groupId ? { groupId } : active?.id ? { botId: active.id } : undefined,
     refreshSignal: `${workingRunsKey}:${recruitingRefresh}`,
@@ -1096,11 +1089,8 @@ export function useShellController() {
     activeBotId,
     activeGroupId,
     setSendError,
-    updateSnapshot,
     refreshThreadRef,
     refreshGroupThreadRef,
-    computerRef,
-    commitComputer,
     teachBusy,
     taughtSkills,
     taughtSkillsBotId,
@@ -1497,7 +1487,6 @@ export function useShellController() {
     answerableAskIds,
     workingRuns,
     transcriptRunning,
-    peopleAdded,
     workEstimate,
     composerRunning,
     resuming,

@@ -985,7 +985,6 @@ export const appContract = {
           roleId: RecruitingId,
           expectedRevision: z.number().int().min(1),
           archived: z.boolean(),
-          force: z.boolean().optional(),
         }),
       )
       .output(recruitingWorkspace),

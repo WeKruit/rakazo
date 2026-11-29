@@ -3,12 +3,12 @@ import { builtinAgentTools } from "./builtin-tools.js";
 import type { DelegateWorkContext } from "./delegate-work.js";
 import { delegateWork, delegateWorkToolFor } from "./delegate-work.js";
 
-vi.mock("./bot-messages.js", () => ({
-  messageBot: vi.fn(async () => ({ ok: true, replayed: true })),
+vi.mock("./child-jobs.js", async (actual) => ({
+  ...(await actual<typeof import("./child-jobs.js")>()),
+  giveJob: vi.fn(async () => ({ ok: true, jobId: "job-1", status: "running", alreadyGiven: true })),
 }));
 vi.mock("./role-start.js", async (actual) => ({
   ...(await actual<typeof import("./role-start.js")>()),
-  roleOpenedFromLatestMessage: vi.fn(async () => false),
   latestRecruiterFiles: vi.fn(async () => []),
   earlierRecruiterWords: vi.fn(async () => []),
 }));
@@ -24,8 +24,6 @@ describe("delegateWork to an open role", () => {
       redact: (text: string) => text,
       words: "发出了吗",
       deliveryKey: "recruiter-words:m1",
-      given: new Set<string>(),
-      overruled: new Set<string>(),
       bot: { id: "main", name: "Main" },
       run: { id: "r", spaceId: "s", threadId: "t-global", botId: "main", userId: "u" },
       showRoleCard,
@@ -44,6 +42,7 @@ describe("delegateWork to an open role", () => {
       ok: true,
       roleId: "role-id",
       groupId: "role-1",
+      jobId: "job-1",
       alreadyGiven: true,
     });
     expect(showRoleCard).not.toHaveBeenCalled();
@@ -60,6 +59,17 @@ describe("delegate_work as each conversation offers it", () => {
     const shaped = delegateWorkToolFor(tool, { accountWide: true });
     expect(keys(shaped)).not.toContain("agent");
     expect(keys(shaped)).toEqual(expect.arrayContaining(["role_id", "new_role"]));
+  });
+
+  // Audit 11-29 row 6: the model named a closed role; a role is chosen from the open ones.
+  it("offers the open roles by id, and no role_id when none is open", () => {
+    const roles = [{ id: "role-a", title: "Senior Data Engineer" }];
+    const shaped = delegateWorkToolFor(tool, { accountWide: true, roles });
+    const schema = shaped.inputSchema as { properties: Record<string, { enum?: string[] }> };
+    expect(schema.properties.role_id?.enum).toEqual(["role-a"]);
+    expect(keys(delegateWorkToolFor(tool, { accountWide: true, roles: [] }))).not.toContain(
+      "role_id",
+    );
   });
 
   it("offers only the other teammates in a role's conversation", () => {

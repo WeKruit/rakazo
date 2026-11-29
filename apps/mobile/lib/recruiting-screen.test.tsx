@@ -259,3 +259,23 @@ it("continues the native interview agenda through the shared cursor without losi
     await close();
   }
 });
+
+it("opens a role's own chat, where the recruiter can write to it", async () => {
+  const { host, close } = await screen(
+    { roles, nextCursor: null, items: [{ roleId: "role-id", correspondence }] },
+    "interview",
+  );
+  try {
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Open role chat")!
+        .click(),
+    );
+    expect(mocks.push).toHaveBeenCalledWith({
+      pathname: "/thread",
+      params: { groupId: "group", threadId: "thread", name: "Role" },
+    });
+  } finally {
+    await close();
+  }
+});

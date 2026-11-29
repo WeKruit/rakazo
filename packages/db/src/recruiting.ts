@@ -92,7 +92,6 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { getLogger } from "@rakazo/logging";
-import { STOPPED_TURN } from "./cancel-runs.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
@@ -104,6 +103,7 @@ import {
   isNativeHumanMessage,
   loadRunHumanSources,
 } from "./messages.js";
+import { carryCriteriaEdit } from "./recruiting-criteria-merge.js";
 import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
@@ -1151,6 +1151,35 @@ function criterionStatement(
   return `(${expression.items.map((item) => criterionStatement(item, includeEmployment)).join(expression.kind === "all" ? " AND " : " OR ")})`;
 }
 
+/**
+ * A page edit saved on an older requirements version: carried onto the current version when the
+ * requirements it changes did not change since (carryCriteriaEdit), so both saves stay.
+ */
+async function carryOntoCurrent(
+  tx: Tx,
+  input: EditRecruitingCriteriaInput,
+  current: RecruitingRoleRevision,
+  currentRevision: number,
+): Promise<EditRecruitingCriteriaInput> {
+  const row =
+    input.expectedRevision < currentRevision
+      ? await tx.recruitingRoleRevision.findFirst({
+          where: { roleId: input.roleId, revision: input.expectedRevision },
+        })
+      : null;
+  if (!row) throw staleRoleRevision(currentRevision, input.expectedRevision);
+  const base = RecruitingRoleRevisionSchema.parse({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+  });
+  const carried = carryCriteriaEdit(input, base, current);
+  if ("edit" in carried) return carried.edit;
+  throw new RecruitingConflictError(
+    `The role is at revision ${currentRevision}; this edit was made on revision ${input.expectedRevision}, and ${carried.bothChanged.join(", ")} changed since then.`,
+    currentRevision,
+  );
+}
+
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
   prisma: PrismaClient,
@@ -1160,7 +1189,6 @@ export async function editRecruitingCriteria(
   const input = EditRecruitingCriteriaInput.parse(raw);
   const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: input.threadId });
   if (loaded?.role.id !== input.roleId) throw new IsolationError();
-  if (loaded.role.revision !== input.expectedRevision) throw new RecruitingConflictError();
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "threads" WHERE "id" = ${input.threadId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} FOR UPDATE`,
@@ -1168,9 +1196,12 @@ export async function editRecruitingCriteria(
     const thread = await requireThread(tx, actor, input.threadId);
     if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
     const role = await requireRole(tx, actor, input.roleId, true, thread);
-    if (role.revision !== input.expectedRevision) throw new RecruitingConflictError();
     const { revision } = await roleSnapshot(tx, role);
-    const changes = input.criteria.flatMap((edit) => {
+    const applied =
+      role.revision === input.expectedRevision
+        ? input
+        : await carryOntoCurrent(tx, input, revision, role.revision);
+    const changes = applied.criteria.flatMap((edit) => {
       const criterion = revision.criteria.find((item) => item.id === edit.criterionId);
       if (!criterion) throw new RecruitingPlaybookValidationError("Unknown criterion.");
       const atoms = new Map(edit.atoms.map((atom) => [atom.atomId, atom]));
@@ -1253,20 +1284,20 @@ export async function editRecruitingCriteria(
             },
           ];
     });
-    if (input.searchFilters && !revision.brief)
+    if (applied.searchFilters && !revision.brief)
       throw new RecruitingPlaybookValidationError(
         "Prepare a sourced brief before editing search filters.",
       );
     const originalFilters = revision.brief?.searchFilters;
     const filtersById = new Map(originalFilters?.map((filter) => [filter.id, filter]));
-    const changedFilter = (filter: NonNullable<typeof input.searchFilters>[number]) => {
+    const changedFilter = (filter: NonNullable<typeof applied.searchFilters>[number]) => {
       const original = filtersById.get(filter.id);
       return !original || original.statement !== filter.statement || original.mode !== filter.mode;
     };
     const filtersChanged =
-      input.searchFilters !== undefined &&
-      (input.searchFilters.length !== originalFilters?.length ||
-        input.searchFilters.some(changedFilter));
+      applied.searchFilters !== undefined &&
+      (applied.searchFilters.length !== originalFilters?.length ||
+        applied.searchFilters.some(changedFilter));
     if (!changes.length && !filtersChanged) return roleSnapshot(tx, role);
     const changed = new Map(changes.map((change) => [change.criterion.id, change.criterion]));
     const criteria = revision.criteria.map((criterion) => changed.get(criterion.id) ?? criterion);
@@ -1277,14 +1308,14 @@ export async function editRecruitingCriteria(
       ...changes.map((change) => change.description),
       ...(filtersChanged
         ? [
-            ...input.searchFilters!.filter(changedFilter).map((filter) => {
+            ...applied.searchFilters!.filter(changedFilter).map((filter) => {
               const original = filtersById.get(filter.id);
               return original
                 ? `Change search filter (${original.mode}): ${original.statement} → (${filter.mode}): ${filter.statement}`
                 : `Add search filter (${filter.mode}): ${filter.statement}`;
             }),
             ...originalFilters!
-              .filter((filter) => !input.searchFilters!.some((next) => next.id === filter.id))
+              .filter((filter) => !applied.searchFilters!.some((next) => next.id === filter.id))
               .map((filter) => `Remove search filter (${filter.mode}): ${filter.statement}`),
           ]
         : []),
@@ -1320,7 +1351,7 @@ export async function editRecruitingCriteria(
           ? {
               ...revision.brief,
               searchFilters: filtersChanged
-                ? input.searchFilters!.map((filter) =>
+                ? applied.searchFilters!.map((filter) =>
                     changedFilter(filter)
                       ? {
                           ...filter,
@@ -1360,7 +1391,7 @@ type RecruitingRoleDefinitionInput = Exclude<
   { operation: "update" | "archive" | "unarchive" }
 >;
 
-/** Reversible hide: CAS on revision, no new revision. A role with candidates or research needs force. */
+/** Reversible hide: CAS on revision, no new revision; the role's people and research stay. */
 async function archiveRoleInTransaction(
   tx: Tx,
   actor: Actor,
@@ -1370,14 +1401,6 @@ async function archiveRoleInTransaction(
   if (role.revision !== input.expectedRevision)
     throw staleRoleRevision(role.revision, input.expectedRevision);
   const archiving = input.operation === "archive";
-  if (archiving && !input.force) {
-    const [candidates, tasks] = await Promise.all([
-      tx.recruitingCandidate.count({ where: { roleId: role.id } }),
-      tx.recruitingResearchTask.count({ where: { roleId: role.id } }),
-    ]);
-    if (candidates > 0 || tasks > 0)
-      throw new RecruitingConflictError("Role has candidates or research; pass force to archive");
-  }
   const changed = await tx.recruitingRole.updateMany({
     where: {
       id: role.id,
@@ -1616,6 +1639,25 @@ function compareHumanMessages(
   return left.threadId === right.threadId
     ? left.seq - right.seq
     : left.createdAt.getTime() - right.createdAt.getTime();
+}
+
+/**
+ * The message a decision on people or a round cites: the newest recruiter answer the run holds
+ * (a card's answer is the paused call's result), else the run's own message. The runtime's hint
+ * must be one of those; who wrote the cited message is recorded, never re-proved.
+ */
+async function citedRunSource(
+  tx: Tx,
+  actor: Actor,
+  run: { id: string; botId: string; threadId: string; sourceMessageId: string | null },
+  sourceMessageId: string | null,
+): Promise<{ source: RecruitingSourceRef; message: SourceMessage }> {
+  const { source: hint, answers } = await requireRunSource(tx, actor, run, sourceMessageId);
+  const latest = answers.reduce(
+    (current, answer) => (answer.seq > current.seq ? answer : current),
+    hint,
+  );
+  return { source: humanMessageSource(latest), message: latest };
 }
 
 /** A message as a source: where it is, never what it says. */
@@ -1876,7 +1918,7 @@ async function feedbackContextInTransaction(
   const intent = RecruitingHumanIntentSchema.parse(input.intent);
   const sourceRefs = RecruitingSourceRefSchema.array().parse(input.sourceRefs);
   const { run, thread } = authorized ?? (await lockLiveRecruitingRun(tx, actor, input.runId));
-  const cited = await runProvenance(tx, run, input.sourceMessageId);
+  const cited = await citedRunSource(tx, actor, run, input.sourceMessageId);
   if (!cited) throw new IsolationError();
   const { source, message } = cited;
   const workspace = thread.activeRecruitingRoleId
@@ -3732,10 +3774,8 @@ export async function saveRecruitingCandidatePeopleSearch(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    // Stop clears the lease, but a search the provider already answered was paid for: keep its
-    // people. Stop everything and other cancels still save nothing.
-    if (!(run.status === "cancelled" && run.error === STOPPED_TURN))
-      requireLiveRun(run);
+    // A search the provider answered was paid for: its people are the account's and the role's,
+    // whatever became of the run that asked (a stop, a lost lease), so the run's state is not read.
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     if (!role.currentRevisionId || role.revision !== input.expectedRoleRevision)
@@ -3926,7 +3966,7 @@ async function saveUnassessedCandidatePage(
       })),
     }),
   };
-  // The caller checked the run under its lock: a stopped turn still keeps the people it paid for.
+  // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
     data: { status: "completed", result },
@@ -4042,7 +4082,7 @@ function savedCandidateReports(pageRows: readonly unknown[]) {
   const saved = JSON.parse(stableJsonValue(pageRows)) as unknown[];
   return saved.map((row) => {
     try {
-      return projectRecruitingCandidateReport(row, saved) as Prisma.InputJsonObject;
+      return projectRecruitingCandidateReport(row) as Prisma.InputJsonObject;
     } catch {
       return Prisma.DbNull;
     }
@@ -7354,25 +7394,6 @@ async function candidateByOtherKeyShape(
     take: 2,
   });
   return near.length === 1 ? (near[0] ?? null) : null;
-}
-
-/** The role's people whose newest grade from the search is Strong or Promising. */
-export async function listRecruitingFitCandidateKeys(
-  prisma: Pick<PrismaClient, "$queryRaw">,
-  roleId: string,
-): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
-    SELECT g."candidateKey" FROM (
-      SELECT DISTINCT ON (o."candidateKey") o."candidateKey", CASE
-        WHEN jsonb_typeof(o."matchFields"->'match_tier') = 'object'
-          THEN o."matchFields"#>>'{match_tier,value}' ELSE o."matchFields"->>'match_tier' END AS grade
-      FROM "recruiting_candidate_occurrences" o
-      JOIN "recruiting_candidate_pages" p ON p."effectId" = o."pageId"
-      WHERE o."roleId" = ${roleId} AND jsonb_typeof(o."matchFields"->'match_tier') <> 'null'
-      ORDER BY o."candidateKey", p."observedAt" DESC, p."effectId" DESC
-    ) g
-    WHERE g.grade IN ('Strong', 'Promising')`);
-  return rows.map((row) => row.candidateKey);
 }
 
 export async function listRecruitingCandidateSources(

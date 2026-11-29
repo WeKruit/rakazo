@@ -261,8 +261,6 @@ import {
   claimIntendedEffect,
   completeExternalEffect,
   createApprovedEffectReplayQueue,
-  DENIED_THIS_TURN_RESULT,
-  deniedEarlierThisTurn,
   inputPausedToolResult,
   parseCatalogApprovalTarget,
   replaceCompletedExternalEffectResult,
@@ -499,7 +497,6 @@ import { assertSafeRemoteUrl } from "./remote-mcp.js";
 import { loadReplyContext, messageToAgentHistoryText } from "./reply-context.js";
 import { oneLineNote } from "./reply-line.js";
 import {
-  openQuestionsAnsweredNote,
   openQuestionsForEmail,
   takeOpenQuestions,
   withoutOpenQuestions,
@@ -531,6 +528,11 @@ import {
 import {
   writeScratchpadFromTool,
 } from "./scratchpad-tools.js";
+import {
+  adoptCardConfirmation,
+  sendRequestHash,
+  takeCardConfirmation,
+} from "./send-confirmation.js";
 import { needsSenderNotice, notifyMissingSender } from "./sender-missing-notice.js";
 import {
   isRunningShellCommand,
@@ -2308,21 +2310,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
         // independent, so they share one round trip. The thread's other runs are read beside them:
         // filtered through the run relation, the denied read scanned effects across accounts and
         // took up to 10 s before a reply (gate 11-26); by run id it is an index lookup.
-        // A card's answer starts a new run: the approvals it gave move to this run, which replays
-        // them before the model's first step.
-        await deps.prisma.externalEffect.updateMany({
-          where: {
-            spaceId: run.spaceId,
-            status: "approved",
-            run: {
-              threadId: thread.id,
-              botId: bot.id,
-              id: { not: runId },
-              status: { in: ["completed", "cancelled", "failed"] },
-            },
-          },
-          data: { runId },
-        });
+        // The approved effect this run replays is only the card its own input answered, moved to it
+        // by the session before setup (session-driver `runApproved`); an approval given anywhere
+        // else is never carried into another run.
         const [continuationEffects, [, previousHuman], threadRuns] = await Promise.all([
           deps.prisma.externalEffect.findMany({
             where: { runId, status: { in: ["approved", "denied"] } },
@@ -2444,8 +2434,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
         // not a replay of the handoff the run made before it arrived.
         let steeredMessageId: string | undefined;
         let steeredText: string | undefined;
-        // The person wrote into this run and nothing has been said to them since.
-        let steeredUnanswered = false;
         // A newer message another turn answers: this turn reports once, in its final reply.
         const movedElsewhere = false;
         const newProgressRedactor = () => createProgressRedactor(runSecrets, hideVendors);
@@ -2563,7 +2551,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             )?.id;
           midTurnUserTexts.push(text);
           publishedMidTurnUserMessage = true;
-          steeredUnanswered = false;
         };
         const formatObservation = (
           observation: Awaited<ReturnType<SandboxProvider["observe"]>>,
@@ -2586,9 +2573,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
           return result;
         };
 
-        const pauseForApproval = () => {
+        const pauseForApproval = (effectId?: string) => {
           approvalPausePending = true;
-          return approvalPausedToolResult();
+          return approvalPausedToolResult(effectId);
         };
 
         const pauseForSecret = () => {
@@ -2598,18 +2585,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
 
         // Like request_secret: an unconnected MCP server pauses on a native connect card.
         const requestConnectionTool = async (args: Record<string, unknown>) => {
-          // Gate 398accae, one-off-email: each message typed past the card ("草稿还在吗") got only
-          // a new card, because the turn's one action was this call. The message is answered first.
-          if (
-            hideVendors &&
-            steeredUnanswered &&
-            steeredText?.trim() &&
-            !assembled.trim() &&
-            !currentTextSegment.trim()
-          ) {
-            steeredUnanswered = false;
-            return { error: connectAnswerFirst(steeredText) };
-          }
           let leaseLost = false;
           const result = await requestConnection(
             deps.prisma,
@@ -2662,8 +2637,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           return occurrence;
         };
 
-        // Conversations this run already gave the recruiter's request to: one owner each.
-        const rolesDelegatedInTurn = new Set<string>();
         // The round's people go into chat one by one while the model is still naming them; the
         // recorded round then replaces that message with the final list.
         // The role's total after each people search this run, so a scale-out cannot hand off while
@@ -2874,12 +2847,16 @@ export function createRunExecutor(deps: ExecutorDeps) {
           | undefined;
         const applyToolNow = async (
           name: string,
-          rawArgs: Record<string, unknown>,
+          calledArgs: Record<string, unknown>,
           executionId: string,
           _route?: unknown,
           observer?: AgentToolExecutionObserver,
         ) => {
           context.signal.throwIfAborted();
+          // A repeat of a send card's call names the card and what confirmed it; the tool's own
+          // arguments are the rest (send-confirmation.ts).
+          const { args: rawArgs, confirmation: cardConfirmation } =
+            takeCardConfirmation(calledArgs);
           await linkSavedThreadRole(deps.prisma, thread, name);
           const addMcpServer = async (
             toolArgs: Record<string, unknown>,
@@ -3749,10 +3726,30 @@ export function createRunExecutor(deps: ExecutorDeps) {
               CATALOG_APPROVAL_TOOL,
             );
           }
+          // A confirmation the checks accept runs the card's own request through that card's one
+          // confirmation path, as a press does; otherwise this call shows its own card.
+          if (cardConfirmation) {
+            const adopted = await adoptCardConfirmation(deps.prisma, {
+              spaceId: run.spaceId,
+              threadId: thread.id,
+              botId: bot.id,
+              userId: run.userId,
+              runId,
+              confirmation: cardConfirmation,
+              toolName: name,
+              request: effectRequest,
+            });
+            if ("effect" in adopted) {
+              approvedEffects.push(adopted.effect);
+              approvedEffectReplays.unshift(adopted.effect);
+              return replayApproved(adopted.effect.request);
+            }
+            getLogger().info("send.confirmation.not_taken", { runId, reason: adopted.refused });
+          }
           // Approval applies to the exact persisted request, never to a payload the model
           // reconstructs after the worker resumes. This also makes a changed reconstruction
           // hit the already-approved effect instead of creating a second approval card.
-          const nextApprovedTool = approvedEffectReplays.nextToolName();
+          const queuedApprovedTool = approvedEffectReplays.nextToolName();
           const nextApprovedRequest = approvedEffectReplays.nextRequest();
           let approvedReplayKey: string | undefined;
           const liveRoute =
@@ -4017,26 +4014,19 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const sameCatalogTarget = Boolean(
             nextCatalog && catalogApprovalMatchesLiveRoute(nextCatalog, liveRoute),
           );
-          if (
-            nextApprovedTool &&
-            nextApprovedTool !== name &&
-            !sameBoundResource &&
-            !sameCatalogTarget
-          ) {
-            return {
-              error: `Approved request ${nextApprovedTool} must be replayed before ${name}.`,
-            };
-          }
+          // The approved request this call replays, when the run's next one is this tool's.
+          const nextApprovedTool =
+            queuedApprovedTool &&
+            (queuedApprovedTool === name || sameBoundResource || sameCatalogTarget)
+              ? queuedApprovedTool
+              : undefined;
           // Drain FIFO only when the pending approval matches this path (catalog vs direct).
           const replayEffectToolName = approvalReplayEffectToolName(
             name,
             nextApprovedTool,
             sameBoundResource || sameCatalogTarget,
           );
-          if (
-            nextApprovedTool &&
-            (nextApprovedTool === name || sameBoundResource || sameCatalogTarget)
-          ) {
+          if (nextApprovedTool) {
             const resourceError = approvalReplayResourceError(
               name,
               nextApprovedRequest,
@@ -4059,7 +4049,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
               args = approvedReplayArgs(approvedRequest, CATALOG_APPROVAL_TOOL);
             }
             // An approval may no longer match the live schema: refuse it before execute.
-            if (boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) || approvedCatalog) {
+            if (
+              boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) ||
+              approvedCatalog
+            ) {
               const liveSchema = (resolvedTool ?? connectorTools.get(name))?.inputSchema;
               if (liveSchema) {
                 try {
@@ -5189,7 +5182,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   throw new Error(
                     "Could not restore this run's existing approval; try sending again.",
                   );
-                return pauseForApproval();
+                return pauseForApproval(applied.effect.id);
               }
             }
             try {
@@ -5419,8 +5412,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               if (retryGate.action === "uncertain") {
                 if (atomicRecruitingMutation && current.status === "executing") {
-                  if (!(await runIsLive(deps, runId)))
-                    return pauseForApproval();
+                  if (!(await runIsLive(deps, runId))) return pauseForApproval();
                   // Local projection and receipt commit atomically; no provider call is replayed.
                   claimedEffect = true;
                   return undefined;
@@ -5434,19 +5426,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const requestApproval = async () => {
             // A run that has ended leaves no pause card.
             if (!(await runIsLive(deps, runId))) return pauseForApproval();
-            if (
-              applied &&
-              (await deniedEarlierThisTurn(deps.prisma, {
-                threadId: thread.id,
-                effect: { id: applied.effect.id, runId, kind: applied.effect.kind },
-              }))
-            ) {
-              await deps.prisma.externalEffect.updateMany({
-                where: { id: applied.effect.id, status: "intended" },
-                data: { status: "denied", result: DENIED_THIS_TURN_RESULT },
-              });
-              return DENIED_THIS_TURN_RESULT;
-            }
             let approvalArgs = args;
             let calendarApprovalHash: string | undefined;
             if (calChange) {
@@ -6035,6 +6014,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 dispatched: false,
               };
             }
+            // Every send card saves the hash of the exact request it shows (a calendar or
+            // scheduling card, of its evidence, which holds that hash): a confirmation is checked
+            // against it (send-confirmation.ts).
+            approvalBlock.approvalEvidenceHash ??= sendRequestHash(applied!.effect.request);
             approvalCardShown = true;
             const paused = await pauseRunForInput({
               spaceId: run.spaceId,
@@ -6057,7 +6040,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               botId: bot.id,
               threadId: thread.id,
             });
-            return pauseForApproval();
+            return pauseForApproval(applied!.effect.id);
           };
 
           if (applied?.duplicate) {
@@ -6128,7 +6111,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   select: { status: true },
                 });
                 if (current?.status === "waiting_input") {
-                  return pauseForApproval();
+                  return pauseForApproval(applied.effect.id);
                 }
                 return requestApproval();
               }
@@ -8308,7 +8291,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               )?.id;
             midTurnUserTexts.push(text);
             publishedMidTurnUserMessage = true;
-            steeredUnanswered = false;
             return finish(
               truncated
                 ? {
@@ -8357,8 +8339,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 visible,
                 showRoleCard: (role) =>
                   publishMessage(deps, run, "bot", [{ kind: "role_link", ...role }]),
-                given: rolesDelegatedInTurn,
-                overruled: roleReferenceOverruled,
               },
               args,
             );
@@ -9127,7 +9107,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           );
         // The recruiter's newest own message is the one a hand-off carries.
         const lastRecruiterText = recruiterTexts[0] ?? "";
-        const roleReferenceOverruled = new Set<string>();
         // The screen's own language, when the client sent it, names the menu as it is shown.
         const screen = screenLanguage(
           ((currentTurnMessage?.blocks ?? []) as MessageBlock[]).flatMap((block) =>
@@ -9142,8 +9121,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             userId: run.userId,
           }).catch(() => undefined)) ??
           "en";
-        let replyOutcome: string | undefined;
-        let sentReplyBody: string | undefined;
         // A recruiter clicked Send on a saved reply: replay the native approved request now,
         // before any model call. The regular tool path still owns preflight, claim and receipt.
         let sentReplyDirectly = false;
@@ -9187,8 +9164,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
             ? { error: block.reason, dispatched: false }
             : applyTool(name, args, executionId);
         };
-        while (approvedEffectReplays.nextToolName()) {
-          const request = approvedEffectReplays.nextRequest();
+        /**
+         * Runs one approved card's request, once, through the tool path, and records what it
+         * returned as that card call's result. The run's setup runs the card its input answered;
+         * a confirmation the model named runs here too (send-confirmation.ts).
+         */
+        const replayApproved = async (request: unknown): Promise<unknown> => {
           const direct = boundDirectApprovalDetails(request, CATALOG_APPROVAL_TOOL);
           const catalog = catalogApprovalDetails(request, CATALOG_APPROVAL_TOOL);
           const operation = (direct?.route ?? catalog?.route)?.toolName;
@@ -9203,11 +9184,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
             typeof result === "object" &&
             !Array.isArray(result) &&
             MailReplySchema.safeParse(result.mailReplyApproval).data?.status === "sending" &&
-            [
-              "reply_to_email",
-              "native_instantly_reply_to_email",
-              "GMAIL_REPLY_TO_THREAD",
-            ].includes(operation ?? "");
+            ["reply_to_email", "native_instantly_reply_to_email", "GMAIL_REPLY_TO_THREAD"].includes(
+              operation ?? "",
+            );
           // A confirmed card's request runs now, before the model's first step (gate ce4a9c24:
           // left for the model, the send was never made). A booking and a reply run below.
           if (booking?.operation !== "book" && !reply) {
@@ -9243,10 +9222,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 error: why.replace(/[^\s@<>]+@[^\s@<>]+/g, "<email>").slice(0, 300),
               });
               await notTaken(effect.id, why);
-              continue;
+              return { error: why, dispatched: false };
             }
             approvedOutcome(effect.id, outcome, sendName, sendArgs);
-            continue;
+            return outcome;
           }
           // A confirmed booking card books through its plan (branch play 11-28,
           // schedule-interview: left for the model, the interview was never booked).
@@ -9258,17 +9237,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
               `booking-approval:${effect.id}`,
             );
             if (approvedEffectReplays.nextRequest() === request) {
-              await notTaken(
-                effect.id,
-                String(toolResultError(outcome) ?? "the booking could not be started"),
-              );
-              continue;
+              const why = String(toolResultError(outcome) ?? "the booking could not be started");
+              await notTaken(effect.id, why);
+              return { error: why, dispatched: false };
             }
             approvedOutcome(effect.id, outcome, "recruiting_scheduling", {
               operation: "book",
               planId: booking.planId,
             });
-            continue;
+            return outcome;
           }
           const replyDraft = MailReplySchema.parse(
             (result as { mailReplyApproval?: unknown }).mailReplyApproval,
@@ -9328,8 +9305,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const replyState = currentReplyEffect
             ? mailReplyState(replyDraft, currentReplyEffect)
             : undefined;
-          replyOutcome = mailReplyOutcome(replyState ?? { status: "unknown" });
-          sentReplyBody = replyState?.status === "sent" ? replyState.body : undefined;
+          let replyStatus = replyState?.status ?? "unknown";
+          let sentBody = replyState?.status === "sent" ? replyState.body : undefined;
           try {
             const event = await publishMailReplyCard(
               deps.prisma,
@@ -9349,8 +9326,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 (block) => block.kind === "ask" && block.approvalEffectId === effect.id,
               );
               if (card?.kind === "ask" && card.mailReply) {
-                replyOutcome = mailReplyOutcome(card.mailReply);
-                sentReplyBody = card.mailReply.status === "sent" ? card.mailReply.body : undefined;
+                replyStatus = card.mailReply.status;
+                sentBody = card.mailReply.status === "sent" ? card.mailReply.body : undefined;
               }
               await deps.events.notify?.(event.threadId, event.seq);
             }
@@ -9360,27 +9337,37 @@ export function createRunExecutor(deps: ExecutorDeps) {
               error: String(error),
             });
           }
-          // A sent reply ends the run quietly, unless it carried the recruiter's answers to the
-          // candidate's open questions: then the agent gets the turn to save them in role memory.
-          if (replyOutcome === mailReplyOutcome({ status: "sent" })) {
-            const answered = await openQuestionsForEmail(deps.prisma, {
-              spaceId: run.spaceId,
-              threadId: thread.id,
-              draft: replyDraft,
-            });
-            if (answered.length) {
-              // What went out, which the recruiter may have edited: the draft in this turn's call
-              // is not it, and an answer it already holds is not sent again (branch play 11-27).
-              replyOutcome = `${replyOutcome}\n${sentReplyBody === undefined ? "" : `Sent body: ${JSON.stringify(sentReplyBody)}\n`}${openQuestionsAnsweredNote(answered)}`;
-              replyAnswersToSave = true;
-            }
-          }
-          approvedCalls.set(effect.id, {
-            content: [{ type: "text", text: redactSecrets(replyOutcome ?? "", runSecrets) }],
-            isError: replyState?.status !== "sent",
-          });
+          // The reply tool's own result is the card call's result, with the card's recorded
+          // state beside it: what went out (the recruiter may have edited it) and which of the
+          // card's open questions it answered. A sent reply ends the run quietly unless it
+          // answered some, so the agent can save them in role memory.
+          const answered =
+            replyStatus === "sent"
+              ? await openQuestionsForEmail(deps.prisma, {
+                  spaceId: run.spaceId,
+                  threadId: thread.id,
+                  draft: replyDraft,
+                })
+              : [];
+          if (answered.length) replyAnswersToSave = true;
+          const replyCard = {
+            status: replyStatus,
+            ...(sentBody === undefined ? {} : { sentBody }),
+            ...(answered.length ? { answeredOpenQuestions: answered } : {}),
+          };
+          const own =
+            outcome &&
+            typeof outcome === "object" &&
+            !Array.isArray(outcome) &&
+            (outcome as { kind?: unknown }).kind !== "agent_tool_result"
+              ? { ...(outcome as Record<string, unknown>), replyCard }
+              : { result: outcome, replyCard };
+          approvedOutcome(effect.id, own, name, direct?.args ?? {});
           sentReplyDirectly = true;
-        }
+          return own;
+        };
+        while (approvedEffectReplays.nextToolName())
+          await replayApproved(approvedEffectReplays.nextRequest());
         if (sentReplyDirectly && !replyAnswersToSave) probeFoundNothing = true;
 
         // A stop during setup ends the operation before its tools are handed over.
@@ -9917,10 +9904,6 @@ export function setupRetryNoticeText(chinese: boolean): string {
 }
 
 export { isExactNoResponse, NO_RESPONSE, stripNoResponseReply };
-
-/** Model-facing: a message the person typed instead of pressing Connect is answered first. */
-export const connectAnswerFirst = (message: string) =>
-  `Not shown yet: the recruiter wrote "${message.trim().slice(0, 300)}" instead of pressing the card.`;
 
 export function runPromotesMidTurnNarration(trigger: string): boolean {
   return trigger !== "routine" && !isBackgroundRunTrigger(trigger);

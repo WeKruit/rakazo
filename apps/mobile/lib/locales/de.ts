@@ -39,6 +39,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Not provided": "Nicht angegeben",
   "All roles": "Alle Stellen",
   "Connect calendar": "Kalender verbinden",
+  "Open role chat": "Rollen-Chat öffnen",
   "Could not load calendar records.": "Kalendereinträge konnten nicht geladen werden.",
   "Could not read this campaign.": "Diese Kampagne konnte nicht gelesen werden.",
   Interview: "Vorstellungsgespräche",

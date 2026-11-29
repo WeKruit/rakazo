@@ -255,7 +255,7 @@ export const nativeInstantlyWrites = [
     "ensure_sender",
     EnsureSenderInput,
     false,
-    "Reads this account's confirmed sending identity and how it sends (senders, selfSetup, missingSender, next); proposes an available address on an existing product sending domain without purchasing; or confirms the proposal, which shows the native Create address / Change the address approval, and only that approval's allow receipt authorizes a paid order. select changes the default owned sender on its own native approval. The account limit is a product default. Never buys a domain, guesses a warmup completion date, activates campaigns, or approves sending.",
+    "Reads this account's confirmed sending identity and how it sends (senders, selfSetup, missingSender, sendsFrom); proposes an available address on an existing product sending domain without purchasing; or confirms the proposal, which shows the native Create address / Change the address approval, and only that approval's allow receipt authorizes a paid order. select changes the default owned sender on its own native approval. The account limit is a product default. Never buys a domain, guesses a warmup completion date, activates campaigns, or approves sending.",
   ),
   tool(
     "get_role_draft",
@@ -321,13 +321,13 @@ export const nativeInstantlyWrites = [
     "activate_campaign",
     ActivateCampaignInput,
     false,
-    "Sends the campaign's first email by activating it (also resumes a paused one); the campaign needs its email saved first (ensure_role_campaign steps). This is the only way to send a campaign email; it shows the native confirmation card. When the recruiter names who gets it, pass exactly those people as recipients: the card lists only them and nobody else in the campaign is emailed. Without recipients it sends to everyone in the campaign, and the card lists them all. To add people to a campaign that is already sending, stage them with add_shortlist_leads and pass them as recipients: only they are emailed. When people are queued (for later sending hours, or behind the gap between emails) and the recruiter wants them sent now, pass send_now: its card lists who is queued, and on confirm they go out as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute.",
+    "Sends the campaign's first email by activating it (also resumes a paused one), after its confirmation card; the campaign needs its email saved first (ensure_role_campaign steps). With recipients, only those people are emailed and the card lists only them; people staged with add_shortlist_leads on a campaign already sending are emailed this way. Without recipients it sends to everyone in the campaign. send_now sends people who are queued (for later sending hours, or behind the gap between emails) as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute; its card lists who is queued.",
   ),
   tool(
     "pause_campaign",
     PauseCampaignInput,
     false,
-    "Pauses a campaign; stops further sends. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going. Use it when the recruiter says not to contact someone again, or when a person who replied would otherwise keep getting follow-ups; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop only when the recruiter says to contact them again.",
+    "Pauses a campaign; stops further sends. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop.",
   ),
   tool(
     "get_email",
@@ -472,7 +472,7 @@ async function reopenFinished(rest: InstantlyRest, campaignId: string, status: u
 function enrollable(status: unknown) {
   if (!ENROLLABLE.has(status as number))
     throw new Error(
-      `Campaign status ${String(status)} is not draft/paused; pause it before adding leads, then activate it (confirmation required).`,
+      `Campaign status ${String(status)} is not draft or paused, so no leads were added.`,
     );
 }
 
@@ -491,7 +491,7 @@ async function requireOwnMailbox(
       throw new Error(`${eaccount} is not one of your connected Instantly mailboxes`);
     if (error instanceof IsolationError)
       throw new Error(
-        `${eaccount} is not one of this account's sending mailboxes, so nothing was saved or sent. This is not a reason the email cannot be sent: call it again without eaccount to use the role's own sending mailbox, or read get_role_draft for the mailboxes this account can use, before telling the recruiter anything about sending.`,
+        `${eaccount} is not one of this account's sending mailboxes, so nothing was saved or sent. Without eaccount the role's own sending mailbox is used.`,
       );
     throw error;
   }
@@ -1617,7 +1617,7 @@ export async function describeCampaignActivation(
     campaign && items
       ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow)
       : wanted
-        ? { refusal: "This campaign could not be read, so nothing was sent; try again." }
+        ? { refusal: "This campaign could not be read, so nothing was sent." }
         : { send: "activate" as const, recipients: people, remove: [] };
   // The card shows what each person actually gets: an email with variables is shown filled in
   // for each recipient from the lead data the send uses (audit 11-26: raw {{firstName}}).
@@ -1951,7 +1951,7 @@ async function ensureRoleCampaign(
           campaignId: existing.binding.campaignId,
           ownEmailSavedFor: each.flatMap((saved) => saved.ownEmailSavedFor ?? []),
           ...(each.every((saved) => saved.unchanged) ? { unchanged: true } : {}),
-          next: each.at(-1)?.next,
+          state: each.at(-1)?.state,
           ...(added?.length ? { addedToCampaign: added } : {}),
         };
       }
@@ -2125,7 +2125,7 @@ async function saveRoleEmail(
     saved: true,
     role: role.title,
     hasEmail: true,
-    next: `Saved as the ${role.title} role's email, with no mailbox needed: it becomes the first email of the role's sequence and is used whenever this role's candidates are emailed.`,
+    state: `Saved as the ${role.title} role's email, with no mailbox needed: it is the first email of the role's sequence for every candidate of this role.`,
   };
 }
 
@@ -2331,7 +2331,7 @@ async function saveOwnEmail(
       campaignId: binding.campaignId,
       ownEmailSavedFor: chosen.map((person) => person.email),
       unchanged: true,
-      next: "They already have exactly this email saved, so nothing changed and nothing needs confirming again.",
+      state: "They already have exactly this email saved, so nothing changed.",
     };
   const emailed = chosen.filter(
     (person) =>
@@ -2371,12 +2371,12 @@ async function saveOwnEmail(
       sequences: withTemplate(liveSteps(campaign)),
     });
     if (!isTemplated(await rest("GET", `/campaigns/${binding.campaignId}`)))
-      throw new Error("The mail service did not save the email, and nothing was sent; try again.");
+      throw new Error("The mail service did not save the email, and nothing was sent.");
   }
   return {
     campaignId: binding.campaignId,
     ownEmailSavedFor: chosen.map((person) => person.email),
-    next: "Saved as only their first email; everyone else keeps the role's email. Nothing was sent.",
+    state: "Saved as only their first email; everyone else keeps the role's email. Nothing was sent.",
   };
 }
 
@@ -2663,7 +2663,7 @@ async function addShortlistLeads(
     ...(ready.length
       ? {
           readyToSend: ready,
-          next: "The campaign is already sending, so these people were not added and nothing was sent.",
+          state: "The campaign is already sending, so these people were not added and nothing was sent.",
         }
       : {}),
     alreadyInCampaign: already,
@@ -2784,7 +2784,7 @@ async function sendCampaign(
     );
   if (!firstEmail(campaign))
     throw new Error(
-      "This campaign has no email yet; save the email with ensure_role_campaign steps, then activate again",
+      "Nothing was sent: this campaign has no email saved yet.",
     );
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
@@ -2816,7 +2816,7 @@ async function sendCampaign(
     });
     if (elsewhere.size)
       throw new Error(
-        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's campaigns, which is sending or has sent. resend: true emails them again.`,
+        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's campaigns, which is sending or has sent.`,
       );
   }
   // The approved card showed each lead's saved email: the mail service holds exactly that first.
@@ -2879,11 +2879,11 @@ async function sendCampaign(
       ? {
           delivery: "held" as const,
           mailServiceSays: held,
-          next: `Nobody is emailed and nobody will be yet: the mail service says "${held.message}" for this campaign${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
+          state: `Nobody is emailed and nobody will be yet: the mail service says "${held.message}" for this campaign${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
         }
       : {
           delivery: "on_its_way" as const,
-          next: `Nobody is emailed at this moment: these people are ${queuePace(campaign, count)}. get_campaign with campaign_id ${campaignId} shows who has been emailed; until that time, nobody listed as emailed there means still on its way, not failed.`,
+          state: `Nobody is emailed at this moment: these people are ${queuePace(campaign, count)}. Until that time, nobody listed as emailed in this campaign means still on its way, not failed.`,
         };
   };
   if (plan.send === "now") {
@@ -2903,7 +2903,7 @@ async function sendCampaign(
       ? {
           delivery: "scheduled" as const,
           firstEmailAt: later.at,
-          next: `Outside the sending hours the recruiter chose (${describeSchedule(campaign)}): these people are waiting and their first email goes out ${later.local}; send_now sends them now. Not a failure.`,
+          state: `Outside the sending hours the recruiter chose (${describeSchedule(campaign)}): these people are waiting and their first email goes out ${later.local}. Not a failure.`,
         }
       : {};
   const save = async (binding: RoleBinding) => {
@@ -3002,9 +3002,9 @@ async function sendCampaign(
  * Who a campaign sends to (up to 100 leads), split into those it has emailed and those still
  * queued, with when the queued people's first email goes out.
  */
-/** A paused campaign emails nobody until it is activated again, which only activate_campaign does. */
-const PAUSED_NEXT =
-  "Paused: nobody still waiting is emailed while it stays paused; anyone not emailed yet did not get it. activate_campaign resumes it.";
+/** A paused campaign emails nobody until it is activated again. */
+const PAUSED_STATE =
+  "Paused: nobody still waiting is emailed while it stays paused; anyone not emailed yet did not get it.";
 async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknown>) {
   const mailbox = Array.isArray(campaign.email_list) ? campaign.email_list.join(", ") : "";
   const leads = await rest("POST", "/leads/list", { campaign: String(campaign.id), limit: 100 });
@@ -3029,18 +3029,18 @@ async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknow
     ...(held ? { mailServiceSays: held } : {}),
     ...(held
       ? {
-          next: `The people not emailed yet are not being sent right now: the mail service says "${held.message}"${held.mailbox ? ` (it sends from ${held.mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}.`,
+          state: `The people not emailed yet are not being sent right now: the mail service says "${held.message}"${held.mailbox ? ` (it sends from ${held.mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}.`,
         }
       : window && !window.now
         ? {
-            next: `The people not emailed yet are waiting for the sending hours, not failed; their first email goes out ${window.local}. send_now sends them now.`,
+            state: `The people not emailed yet are waiting for the sending hours, not failed; their first email goes out ${window.local}.`,
           }
         : window
           ? {
-              next: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${people.some((person) => person.contacted) ? " pause_campaign holds everyone not emailed yet; those already emailed cannot be taken back." : " None of them has been emailed yet; pause_campaign holds every one of them."}${emailGap(campaign) > FASTEST_GAP ? " send_now sends everyone waiting one a minute instead of one every ten." : ""}`,
+              state: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${people.some((person) => person.contacted) ? "" : " None of them has been emailed yet."}`,
             }
           : campaign.status === PAUSED && queued.length
-            ? { next: PAUSED_NEXT }
+            ? { state: PAUSED_STATE }
             : {}),
   };
 }
@@ -3118,7 +3118,7 @@ async function sentFromAnotherCampaign(
   if (!elsewhere.size) return {};
   return {
     sentFrom: Object.fromEntries(elsewhere),
-    next: `This campaign is an unsent draft, not the send: ${[...elsewhere].map(([email, name]) => `${email} is emailed from "${name}"`).join("; ")}. That campaign (get_campaign) shows whether it went out.`,
+    state: `This campaign is an unsent draft, not the send: ${[...elsewhere].map(([email, name]) => `${email} is emailed from "${name}"`).join("; ")}.`,
   };
 }
 
@@ -3141,9 +3141,9 @@ function draftDelivery(campaign: Record<string, unknown>) {
   return { timezone, hours };
 }
 
-/** The way to change an unsent email this writer cannot edit in place. */
+/** An unsent email this writer cannot edit in place; saving the whole email replaces it. */
 const RESAVE_DRAFT =
-  "This writer cannot edit this unsent email in place; ensure_role_campaign with the whole new email as steps replaces the draft.";
+  "This writer cannot edit this unsent email in place; saving the whole new email as steps replaces the draft.";
 
 function editableDraft(campaign: Record<string, unknown>) {
   const list = campaign.sequences;
@@ -3537,7 +3537,7 @@ async function roleDraft(
     },
     // Deny play 11-21: a per-person draft read as not editable, so a new subject was put on the
     // role's title and the recruiter was told the email's subject cannot change.
-    ...(campaign.status === DRAFT && !editableDraft(campaign) ? { next: RESAVE_DRAFT } : {}),
+    ...(campaign.status === DRAFT && !editableDraft(campaign) ? { state: RESAVE_DRAFT } : {}),
   };
 }
 
@@ -3800,7 +3800,7 @@ export async function runInstantlyWrite(
         return stopContact(prisma, rest, context, serverId, { ...input, email: input.email });
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
-        next: PAUSED_NEXT,
+        state: PAUSED_STATE,
       };
     }
     case "native_instantly_get_email": {

@@ -1,7 +1,12 @@
 import type { RecruitingCorrespondence, RecruitingRoleCampaign } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { OverviewReads } from "./recruiting-overview.js";
-import { campaignStages, crmReplied, streamRecruitingOverview } from "./recruiting-overview.js";
+import {
+  campaignStages,
+  crmReplied,
+  mergeOverviewRole,
+  streamRecruitingOverview,
+} from "./recruiting-overview.js";
 
 async function getRecruitingOverview(...args: Parameters<typeof streamRecruitingOverview>) {
   const events = [];
@@ -334,47 +339,25 @@ describe("streamRecruitingOverview", () => {
     expect(order.lastIndexOf("crm")).toBeLessThan(order.lastIndexOf("calendar"));
   });
 
-  it("starts from the last finished overview and replaces it with live numbers", async () => {
-    const last = {
-      groupId: "g1",
-      roleId: "role-g1",
-      shortlisted: 9,
-      shortlistedDates: [],
-      replied: 7,
-      contacted: 5,
-      interested: 3,
-      interestedPartial: false,
-      incomplete: false,
-      bookings: [],
-      bookingUnknown: false,
-    };
+  it("lists the sources a read has not answered, and none once all have", async () => {
     const seen = [];
     for await (const event of streamRecruitingOverview(
       groups.slice(0, 1),
       reads(),
       new AbortController().signal,
-      { last: [last] },
     ))
       if (event.kind === "role") seen.push(event.role);
-    // Saved: today's shortlist with the last numbers, marked incomplete until live reads land.
-    expect(seen[0]).toMatchObject({ shortlisted: 2, replied: 7, contacted: 5, incomplete: true });
+    expect(seen[0]).toMatchObject({
+      shortlisted: 2,
+      replied: null,
+      incomplete: true,
+      unread: ["candidates", "campaign", "calendar"],
+    });
     expect(seen.at(-1)).toMatchObject({ replied: 1, contacted: null, incomplete: false });
+    expect(seen.at(-1)).not.toHaveProperty("unread");
   });
 
-  it("keeps the last numbers for a source that does not answer, and ignores another role's", async () => {
-    const last = (roleId: string) => ({
-      groupId: "g1",
-      roleId,
-      shortlisted: 9,
-      shortlistedDates: [],
-      replied: 7,
-      contacted: null,
-      interested: 3,
-      interestedPartial: false,
-      incomplete: false,
-      bookings: [],
-      bookingUnknown: false,
-    });
+  it("keeps a silent source unread", async () => {
     const silent = reads({
       candidates: (_group, signal) =>
         new Promise((_resolve, reject) =>
@@ -385,22 +368,50 @@ describe("streamRecruitingOverview", () => {
       groups.slice(0, 1),
       silent,
       new AbortController().signal,
-      {
-        sourceMs: 20,
-        last: [last("role-g1")],
-      },
+      { sourceMs: 20 },
     );
-    expect(kept.roles[0]).toMatchObject({ replied: 7, incomplete: true });
-    const other = await getRecruitingOverview(
-      groups.slice(0, 1),
-      silent,
-      new AbortController().signal,
-      {
-        sourceMs: 20,
-        last: [last("role-other")],
-      },
-    );
-    expect(other.roles[0]).toMatchObject({ replied: null, interested: null, incomplete: true });
+    expect(kept.roles[0]).toMatchObject({
+      replied: null,
+      incomplete: true,
+      unread: ["candidates"],
+    });
+  });
+
+  it("the client keeps its shown numbers for unread sources of the same role only", () => {
+    const shown = {
+      groupId: "g1",
+      roleId: "role-g1",
+      shortlisted: 9,
+      shortlistedDates: [],
+      replied: 7,
+      contacted: 5,
+      interested: 3,
+      interestedPartial: false,
+      incomplete: false,
+      bookings: [
+        { ...calendar("role-g1", "2000-01-01T00:00:00Z").events[0]! },
+        { ...calendar("role-g1", "2099-01-01T00:00:00Z").events[0]! },
+      ],
+      bookingUnknown: false,
+    };
+    const read = {
+      ...shown,
+      shortlisted: 2,
+      replied: null,
+      contacted: 1,
+      interested: null,
+      incomplete: true,
+      bookings: [],
+      bookingUnknown: true,
+      unread: ["candidates" as const, "calendar" as const],
+    };
+    const merged = mergeOverviewRole(shown, read, Date.parse("2026-11-29T00:00:00Z"));
+    // Unread: replied and bookings stay as shown (past booking dropped); read sources replace.
+    expect(merged).toMatchObject({ shortlisted: 2, replied: 7, contacted: 1, interested: null });
+    expect(merged.bookings.map((event) => event.start)).toEqual(["2099-01-01T00:00:00Z"]);
+    expect(merged.bookingUnknown).toBe(false);
+    expect(mergeOverviewRole({ ...shown, roleId: "role-other" }, read)).toBe(read);
+    expect(mergeOverviewRole(undefined, read)).toBe(read);
   });
 
   it("does not show another role's or a past calendar event as a booking", async () => {

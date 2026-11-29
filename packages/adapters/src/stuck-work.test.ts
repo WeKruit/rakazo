@@ -19,7 +19,7 @@ function age(hours: number) {
   return new Date(now.getTime() - hours * 60 * 60 * 1000);
 }
 
-function candidate(status: "queued" | "waiting_input" | "waiting_takeover", hours: number) {
+function candidate(status: "queued" | "waiting_takeover", hours: number) {
   return {
     id: `run-${status}`,
     status,
@@ -69,6 +69,26 @@ describe("reconcileStuckWork", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  // R1: a card waiting for the recruiter is never cancelled by age, however old.
+  it("never cancels or reminds a run waiting on a card", async () => {
+    const transaction = vi.fn();
+    const prisma = {
+      run: {
+        findMany: vi.fn(async () => [{ ...candidate("queued", 30), status: "waiting_input" }]),
+      },
+      event: { findMany: vi.fn(async () => []) },
+      $transaction: transaction,
+    } as unknown as PrismaClient;
+    const { jobs, enqueue } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({ prisma, jobs, notifications: provider, now, batchSize: 100 });
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("reminds once for a takeover that has been waiting for hours", async () => {
     const run = candidate("waiting_takeover", 5);
     const stamps: Array<{ runId: string | null; payload: unknown }> = [];
@@ -115,7 +135,7 @@ describe("reconcileStuckWork", () => {
   });
 
   it("does not send again when this episode was already reminded", async () => {
-    const run = candidate("waiting_input", 5);
+    const run = candidate("waiting_takeover", 5);
     const stamps = [
       {
         runId: run.id,
@@ -263,7 +283,7 @@ describe("reconcileStuckWork", () => {
   });
 
   it("does not send a second reminder while a claim is still in flight", async () => {
-    const run = candidate("waiting_input", 5);
+    const run = candidate("waiting_takeover", 5);
     const pending = {
       runId: run.id,
       payload: {
@@ -340,7 +360,7 @@ describe("reconcileStuckWork", () => {
 
   it("ends a given job that stopped waiting through the one return path", async () => {
     const run = {
-      ...candidate("waiting_input", 25),
+      ...candidate("waiting_takeover", 25),
       sourceMessageId: "handoff-1",
       thread: { groupId: "group-1" },
     };
@@ -377,7 +397,7 @@ describe("reconcileStuckWork", () => {
 
   it("keeps scanning past an already reminded row", async () => {
     const first = candidate("queued", 6);
-    const second = { ...candidate("waiting_input", 5), id: "run-next-page" };
+    const second = { ...candidate("waiting_takeover", 5), id: "run-next-page" };
     const seen: unknown[] = [];
     const prisma = {
       run: {

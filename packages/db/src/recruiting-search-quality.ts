@@ -255,27 +255,6 @@ export async function readRecruiterVerdicts(
   return new Map(rows.map((row) => [row.person, row.fit]));
 }
 
-/** How many people a role's search has saved since a moment, for live progress while it runs. */
-export async function countRecruitingPeopleFoundSince(
-  prisma: Pick<PrismaClient, "recruitingCandidateOccurrence">,
-  input: { roleId: string; since: Date },
-): Promise<number> {
-  return (await listRecruitingPeopleFoundSince(prisma, input)).length;
-}
-
-/** The people a role's search has saved since a moment, each once, in the order they were found. */
-export async function listRecruitingPeopleFoundSince(
-  prisma: Pick<PrismaClient, "recruitingCandidateOccurrence">,
-  input: { roleId: string; since: Date },
-): Promise<string[]> {
-  const rows = await prisma.recruitingCandidateOccurrence.findMany({
-    where: { roleId: input.roleId, page: { observedAt: { gte: input.since } } },
-    orderBy: [{ page: { observedAt: "asc" } }, { rowIndex: "asc" }],
-    select: { candidateKey: true },
-  });
-  return [...new Set(rows.map((row) => row.candidateKey))];
-}
-
 /**
  * Everyone Results marks on a role, as the page decides it: on hold, or not a fit (a pass, or the
  * recruiter's own "not a fit" with no decision after it), with their name and the first round
