@@ -1961,6 +1961,10 @@ model RecruitingCandidateOccurrence {
   profileFacts Json?
   /// The search's own sentence on why it returned the person; null when it gave none.
   reason String?
+  /// The search call whose result held this person's profile facts; null when none did.
+  profileSourceEffectId String?
+  /// The address the saved row gave for the person (a recruiter's list or the profile).
+  email String?
 
   @@id([pageId, rowIndex])
   @@index([roleId, candidateKey])

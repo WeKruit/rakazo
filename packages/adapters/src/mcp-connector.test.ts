@@ -4233,6 +4233,8 @@ describe("local native Instantly campaign and lead tools", () => {
                 })),
         ),
       },
+      // Imported lists' addresses, on their saved rows.
+      recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
       // Saved contact lookup receipts.
       $queryRaw: vi.fn(async () => state.lookups),
       $executeRaw: vi.fn(async () => 1),

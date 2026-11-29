@@ -40,6 +40,7 @@ function records(input: {
         },
       ]),
     },
+    recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
     externalEffect: {
       findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) => {
         const email = where.idempotencyKey.replace("outreach-contact-stop:w1:", "");

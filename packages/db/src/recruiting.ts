@@ -3985,7 +3985,13 @@ async function saveUnassessedCandidatePage(
   };
   if (rows.length) {
     // Each person's saved profile facts and the search's reason live on their own row too.
-    type Described = { rowIndex?: unknown; _profile?: unknown; reason?: unknown } | null;
+    type Described = {
+      rowIndex?: unknown;
+      _profile?: unknown;
+      _profileSourceEffectId?: unknown;
+      reason?: unknown;
+      email?: unknown;
+    } | null;
     const listed = (result as { candidateRows?: unknown }).candidateRows;
     const described = new Map(
       (Array.isArray(listed) ? (listed as Described[]) : []).map(
@@ -4002,6 +4008,11 @@ async function saveUnassessedCandidatePage(
               ? (entry._profile as Prisma.InputJsonObject)
               : Prisma.DbNull,
           reason: typeof entry?.reason === "string" ? entry.reason : null,
+          profileSourceEffectId:
+            typeof entry?._profileSourceEffectId === "string"
+              ? entry._profileSourceEffectId
+              : null,
+          email: typeof entry?.email === "string" ? entry.email : null,
         };
       }),
     });
@@ -4026,14 +4037,12 @@ async function saveUnassessedCandidatePage(
 
 /**
  * The artifacts of saved candidate pages, scoped to the actor: a page is the role's own record,
- * so its artifact must be the actor's and carry the hash the page recorded. With `receipts`, each
- * page's save result (the people it saved, as the save returned them) is collected too.
+ * so its artifact must be the actor's and carry the hash the page recorded.
  */
 async function candidatePageArtifacts(
   tx: Tx,
   actor: Actor,
   pages: Prisma.RecruitingCandidatePageGetPayload<Record<string, never>>[],
-  receipts?: Map<string, unknown>,
 ): Promise<Map<string, Prisma.ArtifactGetPayload<Record<string, never>>>> {
   const artifacts = new Map<string, Prisma.ArtifactGetPayload<Record<string, never>>>();
   if (!pages.length) return artifacts;
@@ -4053,12 +4062,6 @@ async function candidatePageArtifacts(
     if (!artifact || artifact.hash !== page.artifactHash) throw new IsolationError();
     artifacts.set(page.effectId, artifact);
   }
-  if (receipts)
-    for (const effect of await tx.externalEffect.findMany({
-      where: { id: { in: pages.map((page) => page.effectId) }, spaceId: actor.spaceId },
-      select: { id: true, result: true },
-    }))
-      receipts.set(effect.id, effect.result);
   return artifacts;
 }
 
@@ -4218,18 +4221,12 @@ export function candidateIndexQuery(
   ),`
       : Prisma.empty
   } profile_fact_pages AS MATERIALIZED (
-    -- Newly marked source receipts of this role's pages, looked up per page by the partial
-    -- source index. A join or EXISTS hashes every account's receipts instead, reading each
-    -- large result on every list; the LIMIT keeps it a per-page lookup.
+    -- This role's pages whose saved rows carry profile facts, looked up by the page key.
     -- Grades can repeat every display field without becoming the source of profile/media facts.
     SELECT page."effectId" AS "pageId" FROM "recruiting_candidate_pages" page
-    CROSS JOIN LATERAL (
-      SELECT 1 FROM "external_effects" saving
-      WHERE saving.result->>'sourceEffectId' = page."effectId"
-        AND saving.kind = 'recruiting_research' AND saving.status = 'completed'
-        AND saving.result->>'profileFactsVersion' = '1'
-      LIMIT 1) saved
-    WHERE page."roleId" = ${roleId} ${sourceScope}
+    WHERE page."roleId" = ${roleId} ${sourceScope} AND EXISTS (
+      SELECT 1 FROM "recruiting_candidate_occurrences" facts
+      WHERE facts."pageId" = page."effectId" AND facts."profileFacts" IS NOT NULL)
   ), base AS (
     SELECT c."roleId", c."candidateKey", c."shortlisted",
       to_char(c."shortlistedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "shortlistedAt",
@@ -4415,7 +4412,6 @@ async function candidateProfilePages(
   actor: Actor,
   roleId: string,
   rows: Pick<CandidateQueryRow, "sourcePageId" | "profileSourcePageIds">[],
-  receipts?: Map<string, unknown>,
 ) {
   const pageIds = [
     ...new Set(
@@ -4438,7 +4434,7 @@ async function candidateProfilePages(
   for (const page of pages.values()) {
     if (page.roleId !== roleId) throw new IsolationError();
   }
-  await candidatePageArtifacts(tx, actor, [...pages.values()], receipts);
+  await candidatePageArtifacts(tx, actor, [...pages.values()]);
   return pages;
 }
 
@@ -6860,8 +6856,7 @@ export async function listRecruitingCandidates(
       );
       const selected = rows.slice(0, limit);
       // The list renders match fields and page provenance only, never action artifacts.
-      const sourceReceipts = new Map<string, unknown>();
-      const pages = await candidateProfilePages(tx, actor, role.id, selected, sourceReceipts);
+      const pages = await candidateProfilePages(tx, actor, role.id, selected);
 
       const last = selected.at(-1);
       const {
@@ -6945,8 +6940,8 @@ export async function listRecruitingCandidates(
         if (report && lines.length)
           reports.set(at, { ...report, fields: [...report.fields, ...lines] });
       }
-      // The source receipt is already read and authorized with these pages. Display its facts
-      // before the background projection finishes, without another query or waiting for media.
+      // Each saved row's own profile facts, on pages already authorized above. Display them
+      // before the background projection finishes, without waiting for media.
       const selectedSources = new Map(
         selected.map((row) => [
           row.candidateKey,
@@ -6957,39 +6952,37 @@ export async function listRecruitingCandidates(
           },
         ]),
       );
-      for (const page of pages.values()) {
-        const result = sourceReceipts.get(page.effectId) as {
-          profileFactsVersion?: unknown;
-          candidateRows?: unknown;
-        } | null;
-        if (result?.profileFactsVersion !== 1 || !Array.isArray(result.candidateRows)) continue;
-        for (const entry of result.candidateRows) {
-          if (!entry || typeof entry !== "object" || typeof entry.candidateKey !== "string")
-            continue;
-          const selectedSource = selectedSources.get(entry.candidateKey);
-          if (
-            !selectedSource?.pageIds.has(page.effectId) ||
-            !Number.isInteger(entry.rowIndex) ||
-            entry.rowIndex < 0 ||
-            page.rowCount === null ||
-            entry.rowIndex >= page.rowCount ||
-            (selectedSource.latestPageId === page.effectId &&
-              entry.rowIndex !== selectedSource.rowIndex)
-          )
-            continue;
-          const source = RecruitingSavedProfileSchema.safeParse({
-            ...entry._profile,
-            personKey: entry.candidateKey,
-            provider: "people_search",
-            fetchedAt: page.observedAt.toISOString(),
+      const factRows = pages.size
+        ? await tx.recruitingCandidateOccurrence.findMany({
+            where: {
+              pageId: { in: [...pages.keys()] },
+              candidateKey: { in: [...selectedSources.keys()] },
+              profileFacts: { not: Prisma.DbNull },
+            },
+            select: { pageId: true, rowIndex: true, candidateKey: true, profileFacts: true },
+          })
+        : [];
+      for (const entry of factRows) {
+        const page = pages.get(entry.pageId)!;
+        const selectedSource = selectedSources.get(entry.candidateKey);
+        if (
+          !selectedSource?.pageIds.has(entry.pageId) ||
+          (selectedSource.latestPageId === entry.pageId &&
+            entry.rowIndex !== selectedSource.rowIndex)
+        )
+          continue;
+        const source = RecruitingSavedProfileSchema.safeParse({
+          ...(entry.profileFacts as object),
+          personKey: entry.candidateKey,
+          provider: "people_search",
+          fetchedAt: page.observedAt.toISOString(),
+        });
+        const saved = savedProfiles.get(entry.candidateKey);
+        if (source.success && (!saved || source.data.fetchedAt > saved.fetchedAt))
+          savedProfiles.set(entry.candidateKey, {
+            ...source.data,
+            ...mergeRecruitingProfileFacts(saved, source.data),
           });
-          const saved = savedProfiles.get(entry.candidateKey);
-          if (source.success && (!saved || source.data.fetchedAt > saved.fetchedAt))
-            savedProfiles.set(entry.candidateKey, {
-              ...source.data,
-              ...mergeRecruitingProfileFacts(saved, source.data),
-            });
-        }
       }
       return ListRecruitingCandidatesOutput.parse({
         sortAvailability: { rank: rankAvailable, tier: tierAvailable, score: scoreAvailable },

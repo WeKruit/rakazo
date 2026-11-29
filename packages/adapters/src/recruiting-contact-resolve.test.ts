@@ -97,6 +97,7 @@ function fixture(
   const prisma = {
     recruitingRoleCampaign: { findMany: vi.fn(async () => leadBindings) },
     externalEffect: { findMany: vi.fn(async () => []) },
+    recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
     mcpServer: { findMany: vi.fn(async () => []) },
   } as never;
   const context = { runId: "run-resolve", operationId: "op", signal: new AbortController().signal };
