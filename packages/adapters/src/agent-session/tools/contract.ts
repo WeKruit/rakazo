@@ -107,6 +107,22 @@ export interface SendRequest {
   request: JsonValue;
   /** Card text, already in the recruiter's screen language and free of supplier names. */
   card: { title: string; recipients: string[]; content: string; sendAt?: string };
+  /**
+   * The kind the effect row and its card are stored under; the tool's stored name by default. A
+   * recruiting send resolved to a connector call keeps the connector tool's name, as cards already
+   * open in production do.
+   */
+  kind?: string;
+  /**
+   * Saved in the intended effect's `result` when the card is shown (a scheduling plan's approval
+   * evidence, a reply's draft state), for the tool's `dispatch` and `dispatches` to read back.
+   */
+  evidence?: JsonValue;
+}
+
+/** A call that sends nothing (a read, a preparation, a draft kept unsent): its result as is. */
+export interface SettledSend {
+  settled: ToolOutput;
 }
 
 /** A send's outcome as the model reads it; `unknown` when it may have landed (W1b, #1946). */
@@ -118,8 +134,16 @@ export type SendOutcome =
 export interface SendToolDefinition<TArgs = Record<string, unknown>>
   extends ToolDefinitionBase<TArgs> {
   effect: "send";
-  /** The request the card shows, from the call's own arguments. No side effect. */
-  prepareSend(args: TArgs, call: ToolCall): Promise<SendRequest>;
+  /**
+   * The request the card shows, from the call's own arguments; or, for an operation of the tool
+   * that sends nothing, that call's result.
+   */
+  prepareSend(args: TArgs, call: ToolCall): Promise<SendRequest | SettledSend>;
+  /**
+   * Whether a card stored under another kind is this tool's (a structured key in the effect's
+   * `result`, never words). `dispatchApproved` asks it before the lookup by stored name.
+   */
+  dispatches?(effect: { kind: string; request: JsonValue; result: JsonValue | null }): boolean;
   /**
    * Sends one confirmed request, once. Called by the factory in this call's `execute`, or by the
    * runner for a card answered with a press (`SessionRunner.runApproved`): either way its result
