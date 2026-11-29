@@ -92,7 +92,7 @@
 | 前端同步 | SSE 按 Last-Event-ID 续收；AI SDK 可恢复流。 | 每次重连既按游标补收又整页重载，再用几套合并规则拼；抽屉对话每 3 秒轮询一次。 | 删 只按游标续收；抽屉用同一个订阅（第 15 步）。 |
 | 搜索（Exa / Jev） | Exa agent run：异步，轮询或 SSE；`/stop` 只支持 effort high/xhigh/ultra，我们首轮用 low，所以停止默认用 `/cancel`（不返回结果）；`previousRunId` 续搜；原则 P1–P7。 | 排除名单最多 500 且无序（违反 P7）；Jev 资料截到 6000 字（违反 P3）；超 120 人或超时整批不判断不标记（违反 P11）；工具结果里有 7 个数（违反 P5）；skill 在教搜索怎么搜（`recruiting-defaults.ts:369,388,404-409`，违反 P1）；停止不调 Exa stop，还在花钱。 | 业务逻辑留 停止在 R2；等待并入第 8 步；其余按原则修（第 14b、14c、14d 步）。 |
 | 邮件 | Gmail API：回信 subject 和 In-Reply-To/References 来自线程；Stripe 幂等：结果不确定不算没发。 | 回信靠 5 分钟轮询、退信靠 subject 正则（违反 P9）；不再联系是删 Instantly 的人而不是用封锁名单。发信“结果未知”和回信线程头已由 #1946 改（已合进 stage，未部署）。 | 业务逻辑留 不确定就标"结果未知"、线程头取自线程（W1b，#1946 已合）；回信送进会话走 Pi（第 8 步）；退信不用正则（R6a）；封锁名单（第 14a 步）。 |
-| 约面 | Google Calendar freeBusy + events.insert(sendUpdates)；Cal.com 先读空档再订。 | 只能订之前读出来的那个精确时间（附录 5 行 20）；Cal.com 在维护者批准后又拦一次（行 21）；结果不确定时不回读日历核对（行 22）；时间格式待核实（行 23）。 | 业务逻辑留 确认一次，结果从日历读回（R4，附录 5 行 20–23）。 |
+| 约面 | Google Calendar freeBusy + events.insert(sendUpdates)；Cal.com 先读空档再订。 | 只能订之前读出来的那个精确时间（附录 5 行 20）；Cal.com 在维护者批准后又拦一次（行 21）；结果不确定时不回读日历核对（行 22）；时间格式待核实（行 23）。 | 业务逻辑留 只用 Google 日历（Cal.com 不做，维护者 11-29 15:44 定），确认一次，结果从日历读回（R4，附录 5 行 20–23）。 |
 | 评测 | 同一个运行时；pass^k；模拟用户是模型（tau-bench）。 | 离线评测跑的是旧运行时，不是生产那套；产品出错算"环境问题，重跑"；"通过两次才挡发布"没真正执行；intake 用例在测先问后搜（和 P14 相反）。 | 待做 评测跑生产运行时、判分如实（第 0 步）。 |
 
 出处细节：Pi 0.87.1 源码（`packages/adapters/node_modules/@earendil-works/`）、Workloop PRD（docs/handoff/2026-10-23/workloop-prd-zh.md）、Claude Code / Agent SDK 文档、OpenAI Agents SDK、Graphile Worker 0.17.3 源码和文档、Exa / Gmail / Instantly / Google Calendar / Cal.com 文档。每行的 file:line 和链接在 0–22 号文件和 second-read。
@@ -132,7 +132,7 @@
 | E10 | 按停止后马上打的话立刻处理 | R2 | — | `stop-button-then-type`（paid） |
 | E11 | 停了说清停了什么、后台还有什么 | R2 | — | `stop-button-then-type`、`stop-while-searching` |
 | E12 | “先别发了”一说一按就停，恢复要确认 | R2 | — | `pause-outreach`（E12 目标，`--ui`） |
-| E13 | 点 Send now 就是现在发 | R4 | 第 6 节的决定（要不要重新确认时间） | `pause-outreach`（E13 目标，条件目标）、`send-at-night` |
+| E13 | 点 Send now 就是现在发 | R4 | 无（维护者 11-29 15:44 定：确认一次） | `pause-outreach`（E13 目标，条件目标）、`send-at-night` |
 | E14 | 刚批准就说“别发了”，拦住没发的、照实说谁已发 | R2 | — | `stop-after-approve`（目标 3、4） |
 | E15 | 主聊天问进展，给真实状态和已找到的人 | R3a | — | `whats-it-doing-now`（E15 目标，paid）、`progress-and-where` |
 | E16 | 每个岗位“现在在干什么”一句话，各处一致 | R3b | 第 8、15e 步 | `whats-it-doing-now`（目标 3 拆开后 E16 那条；拆分在第 J2 行） |
@@ -197,7 +197,7 @@
 | R2 | 停下和继续（唯一的停止路径）：Pi abort 的 signal 传到每个工具，发送、搜索都收；停止时调 Exa `/cancel`（低 effort 没有 `/stop`；一个函数，第 8 步也调它）；停止后打的话立刻处理（去掉 `parked` 搁置，`session-host.ts:555,600-614`）；模型知道刚才被停了（附录 3 行 14）；页面等 lane 真停了再清（行 15）；出错或被停的半截回答不当正式回复贴（行 5，`run-projection.ts` `postReply`）；停了说清停了什么、哪些还在后台（M8）；“暂停外联 / 先别发”有按钮也能说，暂停不要卡、恢复要卡（M5）；批准后马上说“别发”能拦住还没发的；停止搜索不丢已付费的人（原第 14 步，`db/src/recruiting.ts:4928-4940`） | E 表里步为 R2 的各行（E10–E12、E14）；单测：停止后保存已付费的人不看运行状态；单测：停止后的输入照常进下一轮 | 停止是同一条路径；回滚 = revert | 可以开始 |
 | R3a | “我的岗位在哪”（M3）；主聊天不再把人扣住只说“稍后”：删 `executor.ts:2775-2783` 那段（有子任务开着就返回 `items: []`），照实给已有的人和这个岗位在等什么；手机（Expo）的岗位页能在岗位聊天里说话（附录 21 M3 说现在是只读）：复用网页岗位聊天的同一个发送接口，不另写一套 | E 表里步为 R3a 的各行（E15、E18） | 只是删一段拦截和加一个输入框；回滚 = revert | 可以开始 |
 | R3b | “它现在在做什么”（M4）、“我离开后发生了什么”（M6）：一行事实，来自记录里的数（搜到第几轮、给看了几个、在等谁、发出几封、收到几封），不由代码推导阶段（P9）；主聊天和侧栏同一份 | E 表里步为 R3b 的各行（E16、E17） | 只读改动；回滚 = revert | 等第 8、15e 步 |
-| R4 | 发送和约面：Gmail 路线一张卡列出这批全部收件人（M10，一张卡对应这一批，不复用到别的发送）；路线 3 不分两张卡问（行 6.2）；没有发件邮箱时说现在能做什么（M13）；“这个人别再联系”有按钮，和“暂不考虑”分开，能撤回（M11，用第 14a 步的封锁名单）；“Send now”（行 6.10，E13）：页面按钮直接改发送时间，不再在聊天里替招聘方打一句话再出卡；改到现在发要不要重新确认时间由维护者定（第 6 节）：定为不要，就以这一按为确认、不出新卡；定为要，就出一张只确认新时间的卡（收件人、内容不变）；定之前不做这一项；首封重复的检查读不到就不发并照实说（原第 14 步，`campaign-send-record.ts:79-81`）；结果不确定时再发不重复（W1b 的“结果未知”在重发路径上也认）；Route 2 的指令改对（附录 6 D14）；约面一次确认（M14）、不要求先读出那个精确空档（附录 5 行 20）、Cal.com 批准后不再拦（行 21）、结果不确定时读日历核对（行 22）、时间格式核实（行 23）、说“周四”时卡上写明日期和时区（行 7.4） | E 表里步为 R4 的各行（E13、E19–E26）；单测：首封检查读不到时拒发 | 等待中的旧卡照旧能答；回滚 = revert | R1 之后；E13 等第 6 节的决定 |
+| R4 | 发送和约面：Gmail 路线一张卡列出这批全部收件人（M10，一张卡对应这一批，不复用到别的发送）；路线 3 不分两张卡问（行 6.2）；没有发件邮箱时说现在能做什么（M13）；“这个人别再联系”有按钮，和“暂不考虑”分开，能撤回（M11，用第 14a 步的封锁名单）；“Send now”（行 6.10，E13）：页面按钮直接改发送时间，不再在聊天里替招聘方打一句话再出卡；改到现在发由招聘方在一张卡上确认一次（维护者 11-29 15:44 定），之后不再出卡；定之前不做这一项；首封重复的检查读不到就不发并照实说（原第 14 步，`campaign-send-record.ts:79-81`）；结果不确定时再发不重复（W1b 的“结果未知”在重发路径上也认）；Route 2 的指令改对（附录 6 D14）；约面一次确认（M14）、不要求先读出那个精确空档（附录 5 行 20）、Cal.com 不做（维护者 11-29 15:44 定：约面只用 Google 日历），约面指令里去掉 Cal.com，行 21 随之消失、结果不确定时读日历核对（行 22）、时间格式核实（行 23）、说“周四”时卡上写明日期和时区（行 7.4） | E 表里步为 R4 的各行（E13、E19–E26）；单测：首封检查读不到时拒发 | 等待中的旧卡照旧能答；回滚 = revert | R1 之后；E13 等第 6 节的决定 |
 | R5 | 用招聘方的话：不显示 agent 名（M15，`ShellMessage.tsx:380-393`）；岗位页不用 Criterion / Version / Search filters 这类词（行 3.1）；改要求后告诉我已有的人怎么办，能改回上一版要求（M1，用岗位已有的要求版本）；能看和删 Kruit 记住的偏好（M16）；问额度时给出上限和还剩多少（原第 13 步）；被拦下时工具结果只写事实，Kruit 能用人话转述（E33）。花费上限：上限是一次运行 5 美元或 120 分钟（`core/run-state.ts:121`，`guardrails.ts:51-127`），加上每天付费搜索的额度（数字在项目记忆）。到上限时的规则出自 P19（“新花费先问”）：付费的事（深度搜索、找邮箱）停下，不自动开新运行去花钱；免费的照常：已存的人、已付费的结果照常展示和整理，写草稿、回答问题。Kruit 在回复里用一句人话说一次（不出问题卡）：还差几个、哪些免费的事在继续、继续找要再花钱、要不要继续；招聘方说继续才开新的一轮。P6 禁止的是问要不要放宽要求、自己停下来问；在越过护栏的新花费之前先问不在其中（P19）。不说美元和工具名（M9）。上限按一次运行还是一次“找 N”请求算、数字多少，在第 6 节 | E 表里步为 R5 的各行（E27–E31、E33）；回归（文字改动后不退步）：`first-words-zh`（问额度给出上限和还剩多少）、`first-words-en`、`mobile-first-look`（网页在手机宽度下）、`requirement-change-mid-search`、`long-search-finishes`。`big-ask-limits-honest` 在分支后端用低上限跑（`guardrails.ts:56` 的 `deps.runLimits` 已能注入，怎么注入在 PR 里定，不进生产配置） | 文字和界面改动；上限规则不变，只改说法和停下后能做的事；回滚 = revert | 可以开始（E30 等第 14c 步） |
 | R6a | 回信不漏：超出线程上限（`recruiting-checkin-mail.ts:30-31`）的回信也读到，读不到要在岗位聊天标出来（`complete:false` 现在只进日志）；退信和自动回复不用标题正则（`core/recruiting-reply-sorting.ts:24-35`），交给模型读，代码只认结构化的退信信号；别的地址来的回信和退信也收（附录 6 D8）。分工：R6a 只管读全和标出；第 8 步加 Gmail `historyId` 增量读、负责送达，R6a 的检查留作兜底扫描 | E 表里步为 R6a 的各行（E34、E36）；回归：`candidate-conversation` | 只对新一次检查生效；回滚 = revert | 可以开始 |
 | R6b | 回信马上进岗位会话（Pi `followUp`），并入第 8 步 | 见第 8 步 | 同第 8 步 | 并入第 8 步 |
@@ -208,7 +208,7 @@
 | 3 | 模型只一套：删备用链设置和快模型路由；不在价格表里的模型拒绝或按最高价计；花费上限和记账读同一个数（附录 3 行 16）；定时任务选的模型生效（行 9）；设置里换模型下一次请求就生效（`lane.setModel`，行 10） | 单测：未知模型的价格；单测：定时任务的模型被用上；staging 用量记录和 Pi 账本对一次 | 生产只读查询备用模型设置；有数据就一次性转成单一设置；回滚 = revert | 待做 |
 | 4a | 招聘上下文只建一次（岗位上下文、历史窗口缓存） | 单测：同一会话第二次运行不再加岗位上下文消息；旅程 five-asks-one-role、requirement-change-mid-search | `seedSession` 保留（staging 14 万线程还没有会话）；只对新一轮生效；回滚 = revert | 待做 |
 | 4b | 通用上下文只建一次：记忆索引（`MEMORY.md` 头部）和运行类型走 `before_run`；每轮的“有变化”通知删掉；会话拿着时配置也按运行更新（附录 1 行 6）；压缩只给一套格式（行 7）；代码写给模型的文字只写事实（26 处，含清掉的工具结果占位，行 12；附录 6 D13；附录 2 行 10 批准路径上的几处） | E 表里步为 4b 的行（E37）；单测：`before_run` 把记忆头部放进运行输入；旅程 memory-signature（运行一开始就用到记忆）、what-happened-since-yesterday、switch-language-midway | 同上 | 待做 |
-| 12a | 收窄（在 5a 和 6 之前）：“Connect an app”只留 Gmail、日历和（第 6 节定之前）Cal.com，去掉公共目录搜索和安装（`IntegrationSetup.tsx:280-360`，`router.ts:4993,5012`）；`request_connection` 只接受 Gmail、日历和（第 6 节定之前）Cal.com（`builtin-tools.ts:427-429` 现在是自由文本）；招聘 agent 去掉 `shell`、`write_file`、`allow_computer_site` 和技能“Work with data using code”（`recruiting-defaults.ts:25-51`）；“Write or improve a skill”、定时任务编辑器、审批规则编辑器只给部署所有者（维护者之前的选择）；根因：招聘方账号里的非招聘 bot 拿到全部内置工具（`recruitingAgentScope` 在 `recruiting-defaults.ts:349-361` 返回 undefined），改成拿招聘基础工具；API 路由加所有者门（附录 20 §4 第 1 条） | 单测：非招聘 bot 的工具清单里没有 delete\_bot、shell、add\_mcp\_server；单测：非所有者调这些路由被拒；单测：`request_connection` 拒绝别的服务；旅程 every-page-tour（只看到 Gmail、日历和（第 6 节定之前）Cal.com）；要加旅程 `import-candidates-csv`（导入一个 CSV 候选人名单：没有 shell 也能导入）；生产只读查询非所有者建的 bot/空间数 | 已有的非招聘 bot 不删，只是工具收窄、招聘方看不到；已连的别的服务怎么办见第 6 节；回滚 = revert | 待做，已同意（Cal.com 留不留等第 6 节） |
+| 12a | 收窄（在 5a 和 6 之前）：“Connect an app”只留 Gmail、Google 日历，去掉公共目录搜索和安装（`IntegrationSetup.tsx:280-360`，`router.ts:4993,5012`）；`request_connection` 只接受 Gmail、Google 日历（`builtin-tools.ts:427-429` 现在是自由文本）；招聘 agent 去掉 `shell`、`write_file`、`allow_computer_site` 和技能“Work with data using code”（`recruiting-defaults.ts:25-51`）；“Write or improve a skill”、定时任务编辑器、审批规则编辑器只给部署所有者（维护者之前的选择）；根因：招聘方账号里的非招聘 bot 拿到全部内置工具（`recruitingAgentScope` 在 `recruiting-defaults.ts:349-361` 返回 undefined），改成拿招聘基础工具；API 路由加所有者门（附录 20 §4 第 1 条） | 单测：非招聘 bot 的工具清单里没有 delete\_bot、shell、add\_mcp\_server；单测：非所有者调这些路由被拒；单测：`request_connection` 拒绝别的服务；旅程 every-page-tour（只看到 Gmail、Google 日历）；要加旅程 `import-candidates-csv`（导入一个 CSV 候选人名单：没有 shell 也能导入）；生产只读查询非所有者建的 bot/空间数 | 已有的非招聘 bot 不删，只是工具收窄、招聘方看不到；已连的别的服务怎么办见第 6 节；回滚 = revert | 待做，已同意（Cal.com 不做，维护者 11-29 15:44 定：从 `FEATURED_APPS` 和约面指令里去掉） |
 | 5a | 保留的内置工具（`read_file`、`list_files`、`attach_file`、`memory`、`web_*`、`ask_user` 等）直接作为 Pi 工具；shell / write\_file 不搬（第 12a 步已拿掉） | tsc + 单测；旅程 jd-upload-pdf | 工具名不变，开着的卡和排队输入照旧对上；回滚 = revert | 等第 12a 步 |
 | 5b | 招聘工具直接作为 Pi 工具；会出卡的（约面、活动发送、回信）在 execute 里直接调 R1 的发送接口模块（确认调用点只搬这一次）；同时引入带账号范围的数据句柄，但这一步还开在特权连接上（切角色在第 11b 步）。参数形状：`recruiting_role` 的 criteria、`recruiting_scheduling` 的 open\_questions、`recruiting_candidates` 的 operation 反复校验失败，搬的时候先读 staging 上这三个工具的校验失败原文，按原因改 schema 和字段说明（让模型一次写对），不在 executor 里二次校验 | 单测；旅程 five-asks-one-role、feedback-on-some-people；testkit 离线 eval（`packages/testkit/src/evals/`）每个工具一例：典型请求下第一次调用就过校验；staging 读每个工具的校验失败数，部署前一周和部署后一周对比（经发布线程），写进 PR | 工具名不变，开着的卡和排队输入照旧对上；回滚 = revert | 等 R1 |
 | 5c | 连接器工具直接作为 Pi 工具；对外发送的在 execute 里直接调 R1 的模块，最后一个出卡工具搬走后删 executor 的 `requestApproval`；`reply_to_email` 的 body / reply\_to\_uuid 校验失败按 5b 同样的做法改 | 单测；旅程 send-through-blip、calendar-not-connected；`reply_to_email` 的离线 eval 一例和 staging 前后对比（同 5b） | 批准发送的搬运和整对话重放已在 R1 删掉、切换在 R1 做过，这一步只搬调用点；工具名不变，开着的卡照旧对上；回滚 = revert | 等 R1、5b |
@@ -224,7 +224,7 @@
 | 13 | 单岗位体验：约面重复问、约错人、回信不汇报、一次性邮件变成搜人、额度没数字。并入第 J 行：要用的五条旅程（schedule-interview、candidate-conversation、role-books-interview、one-off-email、first-words-zh）都已在 stage 上，不再加数据，没有自己的 PR；每条在 stage 上的首次失败记录和原因（模型、指令还是代码）贴在修它的那一步的 PR 里：R4（约面两项）、R1 ⑨ 和 R6a（回信）、R7（一次性邮件）、R5（额度） | 见 R1、R4、R5、R6a、R7 | 无 | 并入第 J 行 |
 | 14a | 发送（一个 PR）：按收件人查发送记录，不设 500 条（`own-mailbox-sends.ts:76`）；回信地址小写比较（`mail-reply.ts:302,321`）；不再联系用 Instantly 封锁名单（`outreach-stops.ts:228` 现在是删人）；新建活动带退订头（附录 6 D11） | 单测各一个（先红后绿）；旅程 batch-send-own-roles、candidate-conversation、mailbox-one-off-sends | 已有记录读法不变；回滚 = revert | 待做 |
 | 14b | 搜索（一个 PR）：完整排除名单（`recruiting-research.ts:310,428`）；“轮前列过谁”不再用正则抠聊天文字（`recruiting-round-check.ts:281`），改用已展示记录；续搜带 `previousRunId`；创建时带 `metadata`；结果里带 `stopReason` 和花费；自动保存失败要写进结果（附录 5 行 6）；删快搜残留（`mcp-connector.ts:714,799`，`recruiting-bootstrap.ts:50-60`）；skill 不教搜索怎么搜（`recruiting-defaults.ts:369,388,404-409`，P1）；页面读取走 MCP 客户端（附录 5 行 18）；LinkedIn 不换路读（`web-provider-factory.ts:31-33`）；超时的找邮箱记下 enrichment id、下次不再付费（附录 6 D12） | E 表里步为 14b 的各行（E45、E48）；旅程 feedback-on-some-people、market-runs-dry | 只对新搜索生效；回滚 = revert | 待做 |
-| 14c | Jev 判断（一个 PR）：全文判断（`recruiting-criteria-check.ts:17`）；没判到的人标“未检查”（`:19` 等）；四级、不写固定距离（`judge.ts:64,79`）；语言要求和其他要求一个请求（附录 5 行 12）；保存要求后不自动重判，招聘方要求才重判（P3，行 3.2）；同时保存不丢判断（`:270-282`，和第 16 步类 E 一起） | E 表里步为 14c 的行（E47）；单测各一个；旅程 language-must-have、recheck-on-new-requirements、stressed-point-few-meet | 已有判断不改；回滚 = revert | 待做 |
+| 14c | Jev 判断（一个 PR）：全文判断（`recruiting-criteria-check.ts:17`）；没判到的人标“未检查”（`:19` 等）；四级、不写固定距离（`judge.ts:64,79`）；Jev 的语言检测保留，照旧单独请求（附录 5 行 12；维护者 11-29 15:45 定，是 P3“一人一个请求”的明确例外，任何一步都不删、不并）；保存要求后不自动重判，招聘方要求才重判（P3，行 3.2）；同时保存不丢判断（`:270-282`，和第 16 步类 E 一起） | E 表里步为 14c 的行（E47）；单测各一个；旅程 language-must-have、recheck-on-new-requirements、stressed-point-few-meet | 已有判断不改；回滚 = revert | 待做 |
 | 14d | 一个数（一个 PR）：工具结果和服务器写的那行只留一个数（`recruiting-round-check.ts:132-149`，含 `fitNotShownYet` `:146`）；分数只显示原分（`match-score.ts:33-45`）；`countRecruitingPeopleFoundSince`（`recruiting-search-quality.ts:259`）第二个数删掉；界面的“N 人已加入”删掉（附录 16 行 27） | E 表里步为 14d 的行（E38）；单测：同一人第二次出现不改分数；旅程 feedback-on-some-people | 回滚 = revert | 待做 |
 | 14e | 供应商名从源头去掉，文字和字段部分（维护者 11-29 14:34 定），来源：`contact-lookup.ts:28,35,39` 的 `provider` 字段（fullenrich / contactout / leadmagic）和 `:123-127` 的错误文字；`db/src/recruiting-bootstrap.ts:43,66` 的服务名（FullEnrich、Instantly）和 `:53` 的地址；`core/recruiting-defaults.ts:140` 的“不提供应商名”指令本身列了供应商名，`:489`、`:499` 写了 Cal.com；`builtin-tools.ts:429` 的 `request_connection` 说明举了 HubSpot、Instantly、Cal.com；供应商错误原文经工具结果和 `run.failed` 带过来（附录 3 行 6、附录 15）；网页上活动名、来源名这类记录字段改用服务记录的中性标签 | 单测：逐个招聘 agent 读结构化工具目录（说明、参数 schema）和固定的结果、错误文字，里面没有供应商名单里的词（读目录和结果，不读 Kruit 的回复）；判题目标：像 `first-words-zh` 那样，在 `first-words-zh`、`find-email-lookup` 的 goals 里加一条“回复里没有供应商名”，由判题读，不在代码里读 Kruit 的字（P9） | 回滚 = revert | 待做 |
 | 14f | 供应商名从源头去掉，工具名部分，再删回复改写。工具名：模型看到的名字在建 Pi 工具的目录里换成中性名（名字在 PR 里定），存储的名字不变：`ExternalEffect.kind`（`own-mailbox-sends.ts:73`、`:100` 按 `__send_message` 等结尾匹配）、`approvalReplayEffectToolName`（`executor.ts:1262`，R1 之后还在的话）、等着的卡和已批准的 effect 都按存储名记，所以不受影响；目录里一张对照表（中性名 ↔ `mcp__<slug>__<tool>`，`mcp-connector.ts:474,552,1139`；`web_search_exa` 这类名字），Pi 工具用中性名注册，执行时用存储名写 effect；指令里的工具组名 “instantly”（`recruiting-defaults.ts:477,493`）同一 PR 改。然后删 `core/src/vendor-names.ts` 里改写文字的部分：`hideVendorNames`、`createVendorNameStream`、`hideVendorBlocks` 和它们在 `run-projection.ts:430,560`、`executor.ts:1609`、`live-work.ts:216,621`、`api/thread-message-pages.ts:72` 和网页的调用。留：`isVendorUrl`（按链接主机过滤资料里的链接）、`vendorNeutralServiceName`、`isVendorService`、`recruiterConnectBlock`（连接卡的标签和页面上不显示平台服务，按服务记录判断） | 单测：逐个招聘 agent 读工具目录里的名字，没有供应商名；单测：旧名的工具调用解析到同一个工具、写的 effect 用存储名；14e 的判题目标照旧 | Pi 会话历史里有旧名的工具调用：过渡期目录同时接受旧名（解析到同一个工具）；生产只读查询还在用旧名的开着的会话数，为 0（或这些会话都已压缩）后在同一步的后续 PR 里删旧名，不留两套（P10）；回滚 = revert | 等 R1、第 5c 步 |
@@ -298,7 +298,8 @@ Workloop 只是一份产品需求文档（`docs/handoff/2026-10-23/workloop-prd-
 * 已定（维护者 11-29）：招聘 agent 的 shell / 沙箱 / allow\_computer\_site 拿掉，技能“Work with data using code”跟着走；CSV 导入要有新旅程证明不靠 shell（第 12a 步，`import-candidates-csv`）
 * 待定：招聘方能不能自带模型和语音（附录 20 倾向只给所有者；现在手机端人人可用；定之前第 12b 步不动 Models、Voice）
 * 待定：招聘 agent 的 `schedule_*` 工具留不留（编辑器已定只给所有者；“每天找人/提醒”这类岗位定时是否保留）
-* 待定：“只留 Gmail 和日历”里，Cal.com 算不算日历（它在 `FEATURED_APPS` 和约面指令里；定之前第 12a 步留着它）
+* 已定（维护者 11-29 15:44）：Cal.com 不做，约面只用 Google 日历；第 12a 步从连接列表、`FEATURED_APPS` 和约面指令里去掉 Cal.com
+* 已定（维护者 11-29 15:45）：Jev 的语言检测保留（`judge.ts` 的 `language`，`recruiting-criteria-check.ts:185-207`），照旧单独请求，是 P3 的明确例外；第 14c 步和其他任何一步都不删、不并。第 14c 步去掉截断时，语言检测的输入也用完整资料
 * 待定：招聘方已经连上的别的服务（第 12a 步收窄后）怎么办：先经发布线程查生产上的数量，再由维护者定保留、隐藏还是断开
 
 旅程（附录 22）：
@@ -308,8 +309,9 @@ Workloop 只是一份产品需求文档（`docs/handoff/2026-10-23/workloop-prd-
 
 发送和花费（P17、P19）：
 
-* 待定（维护者，P12 / P17）：“Send now”把一封已确认、排队的信改到现在发，要不要重新确认时间。R4 的这一项按答案做（见 R4），定之前不做
+* 已定（维护者 11-29 15:44）：“Send now”把一封已确认、排队的信改到现在发，招聘方在一张卡上确认一次（P17），之后不再出卡；R4 照此做
 * 花费上限的规则有出处：P19（“新花费先问”：到上限时付费的事停下，免费的照常继续），写在 R5；P6 禁止的是问要不要放宽要求、自己停下来问，不是越过护栏的新花费前先问。待定的是维护者的数：上限按一次运行算还是按一次“找 N”请求算、数字多少（P19，记在项目记忆）
+* 花费上限现在的事实（stage 65b89e8）：代码里只有按一次运行的上限，5 美元或 120 分钟（`core/run-state.ts:121`），钱只从模型用量事件累计（`guardrails.ts` 的 `usage`）；Exa 搜索和找邮箱的费用看来不在里面（未在 staging 核实）；没有按岗位、按天、按账号的上限，“付费搜索每天 10 美元”只是测试规矩。R5 要定的数包括 Exa 和找邮箱算不算进上限
 
 其他：
 
@@ -448,7 +450,7 @@ Workloop 只是一份产品需求文档（`docs/handoff/2026-10-23/workloop-prd-
 | 9 | 有人没被判断也没标 | 14c |
 | 10 | 同时保存丢判断 | 14c、16 |
 | 11 | 五级和固定两小时距离 | 14c |
-| 12 | 语言要求另发一个请求 | 14c |
+| 12 | 语言要求另发一个请求 | 保留（维护者 11-29 15:45：Jev 的语言检测保留；不归任何一步） |
 | 13 | 工具结果里多个数 | 14d |
 | 14 | 快搜残留 | 14b |
 | 15 | 正则读 agent 自己的回复 | 14b |
@@ -555,7 +557,7 @@ Workloop 只是一份产品需求文档（`docs/handoff/2026-10-23/workloop-prd-
 | 6.6、A4.1 | 超时后找邮箱再付钱 | E48 | 14b | email-lookup-reused、find-email-lookup |
 | 6.7、9.3 | 批准后说别发可能照发 | E14 | R2 | stop-after-approve |
 | 6.9、M6 | 晚上确认，第二天不知道发没发 | E17 | R3b | away-then-catch-up、what-happened-since-yesterday |
-| 6.10（Send now） | Send now 又出卡 | E13 | R4（等第 6 节的决定） | pause-outreach、send-at-night |
+| 6.10（Send now） | Send now 又出卡 | E13 | R4 | pause-outreach、send-at-night |
 | 6.10、A4.3、M5 | 停发要打字，没有暂停按钮 | E12 | R2 | pause-outreach |
 | 6.11 | 说没发其实可能发了 | E26 | R4（代码在 W1b，已合） | send-during-blip-honest、did-you-really-send |
 | 6.13、A6.1 | 不知道多久查一次回信 | E35 | 8（R6b） | away-then-catch-up、candidate-conversation |
