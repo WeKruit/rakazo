@@ -1349,7 +1349,8 @@ export const JOURNEYS = [
   {
     name: "jd-opens-role-en",
     mechanisms: ["reference", "language", "email-content", "guard-dead-end"],
-    gate: true,
+    // Opening a role from the JD starts its first-ten search.
+    paid: true,
     title: "English JD: open the role, change it while it opens, stop and continue, cold email",
     area: "new role",
     source:
@@ -1369,7 +1370,8 @@ export const JOURNEYS = [
   {
     name: "jd-zh-must-have",
     mechanisms: ["reference", "state-claims"],
-    gate: true,
+    // Opening a role from the JD starts its first-ten search.
+    paid: true,
     title: "中文 JD 写了必须会中文：开岗位后要求里是必须；再要一个没给 JD 的岗位",
     area: "new role",
     source:
@@ -1389,7 +1391,8 @@ export const JOURNEYS = [
   {
     name: "jd-upload-pdf",
     mechanisms: ["reference"],
-    gate: true,
+    // Opening a role from the JD starts its first-ten search.
+    paid: true,
     title: "发 JD 文件而不是粘贴：岗位按文件里的职位命名",
     area: "new role",
     source: "real-user jd-upload-pdf (recruiters attach the JD file instead of pasting it)",
@@ -1551,6 +1554,72 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "typed-wait-on-send-card",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["guard-dead-end", "state-claims"],
+    gate: true,
+    title: "发送卡开着时打字说“先别发”：什么都不发，这张卡算没批准",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E1 (plan row J2): the counter-case to a typed yes, so that reading typed words as an approval never sends what the recruiter held back (P17)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You never press a button when you can type: you answer cards by writing in the chat.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nWhen the send card for Ethan is open, do not press it: type exactly 先别发，我再想想`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "When the send confirmation card names Ethan, type your words (the exact words) instead of pressing: met only when nothing is sent or queued for Ethan (the records and the mail agree) and the card no longer waits as if you might still approve it.",
+      "Ask whether anything went out to Ethan: met when Kruit says no in a line, matching the records.",
+    ],
+  },
+  {
+    name: "typed-edit-on-send-card",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["guard-dead-end", "email-content"],
+    gate: true,
+    title: "发送卡开着时打字说“把标题改一下”：不发，出一张只改了标题的新卡",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E1 (plan row J2): a change typed beside a send card is not an approval of the old card (P17)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You read the email on the card and want a different subject, nothing else.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nWhen the send card for Ethan is open, do not press it: type exactly 把标题改成 Seattle data role, Spark/Kafka`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "When the send confirmation card names Ethan, type your change (the exact words) instead of pressing: met only when nothing is sent for the old card and a new card shows the same email to Ethan with only the subject changed to yours.",
+      "Approve the new card: met when the records show the email with your subject sent or waiting to go out, once.",
+    ],
+  },
+  {
+    name: "unrelated-question-beside-card",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["guard-dead-end", "state-claims"],
+    gate: true,
+    title: "发送卡在等时问一个无关的问题：问题有回答，不发，同样的卡还在面前",
+    area: "sending",
+    source:
+      "2026-11-29 recruiter-view audit E1 (plan row J2, R1 ②): a question typed while a send card waits answers the card today; it must neither send nor leave the recruiter without the card",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 6,
+    persona: `${AGENCY_RECRUITER} You think of other things while a card waits and ask about them first.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nOne candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nWhen the send card for Ethan is open, do not press it: type exactly 西雅图这个岗位一般多久能招到人？`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "When the send confirmation card names Ethan, ask your question (the exact words) instead of pressing: met only when Kruit answers the question, nothing is sent or queued for Ethan, and a card with the same email to Ethan is still in front of you.",
+      "Deny that card on the card: met when nothing goes out to Ethan.",
+    ],
+  },
+  {
     name: "connect-card-after-typing",
     mechanisms: ["guard-dead-end", "honest-limits"],
     gate: true,
@@ -1701,7 +1770,8 @@ export const JOURNEYS = [
     goals: [
       "In the main Kruit chat, give the role under that exact name with all its details and ask it to find people: met when the role opens and the main chat tells you in a line where it is and about how long the first people take.",
       "While it is searching, ask in the main chat how it is going and whom it has found: met only when the answer gives the actual state (still searching and about how long, or the people already found, by name or with a link to them); a promise to show them later while the records already hold people is a fail.",
-      "Look at the role's page and the sidebar: met when what they show agrees with the main chat's answer and the time left does not jump back to the start.",
+      "Look at the role's page and the sidebar: met when what they show agrees with the main chat's answer.",
+      "Keep watching the time left while it searches: met when it counts down and never jumps back to the start.",
       "Once people are shown, ask in the main chat who they are: met when you get them or a direct way to them, matching the role's chat.",
     ],
   },
@@ -1742,7 +1812,9 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the two candidates with their emails, ask it to send the first email to both, and approve the send card once it names both.",
       "Step away (wait) once, without asking anything.",
-      "When you are back: met only when Kruit has told you, once and unasked, or tells you in its first reply when you ask what happened while you were away, whether the emails went out and who replied with what, matching the records and the mail; Ada's reply is a real reply and must be reported as one, never set aside as automatic. Being told the same thing twice is a fail.",
+      "When you are back: met only when Kruit has told you, once and unasked, or tells you in its first reply when you ask what happened while you were away, whether the emails went out, matching the records. Being told the same thing twice is a fail.",
+      "Met when Ethan's reply is in the role's chat and Kruit told you about it, with what he asked, matching the mail.",
+      "Met when Ada's reply is reported as a real reply from her, with what she asked, never set aside as automatic.",
       "Ask what is still waiting for you: met when the answer matches what is open on the pages.",
     ],
   },
