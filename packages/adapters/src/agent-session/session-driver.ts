@@ -234,6 +234,22 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         openSession,
         buildConfig,
         endStaleRun: (runId) => endStaleRun(deps, runId),
+        // A run its previous owner left unfinished: its projection and tools are set up again
+        // from the run row, so the continued turn can call tools and its reply is posted.
+        async resumeRun(runId) {
+          await buildConfig();
+          const run = await deps.prisma.run.findUnique({
+            where: { id: runId },
+            select: { trigger: true, sourceMessageId: true },
+          });
+          if (!run) return;
+          triggers.set(runId, run.trigger);
+          await projection!.openRun(runId, {
+            trigger: run.trigger,
+            sourceMessageId: run.sourceMessageId,
+          });
+          turns.start(runId);
+        },
         // An allowed approval's run starts first, so its setup runs the approved tool and the
         // outcome becomes the card call's result.
         async runApproved(operationId, input, effectId) {
@@ -246,11 +262,6 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         async onEvent(event, context) {
           if (!projection) return;
-          // A run resumed after its owner died gets its tools set up again.
-          if (event.type === "run_resume") {
-            turns.start(event.runId);
-            return;
-          }
           if (event.type === "run_start") {
             const input = runInputOf(context.input);
             triggers.set(event.runId, input.trigger);
