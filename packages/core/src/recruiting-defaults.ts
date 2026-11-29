@@ -37,7 +37,6 @@ const RECRUITING_BASE_TOOLS = [
   "stop_work",
   "end_call",
   "memory",
-  "recall_memory",
   "web_search",
   "web_fetch",
   "search_history",
@@ -321,7 +320,6 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
     "recruiting_candidates",
     "artifact_read",
-    "recall_memory",
     "search_history",
     "read_history",
     "web_search",
