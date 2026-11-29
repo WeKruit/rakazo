@@ -25,8 +25,11 @@ export const SESSION_LANE = "main";
 export const SESSION_HOST_TIMING = {
   /** Renewal of the 30 s session lease. */
   renewMs: 10_000,
-  /** An idle lane with no pending input releases its lease after this long. */
-  idleEvictMs: 10 * 60_000,
+  /**
+   * An idle lane with no pending input releases its lease, and with it the worker's job slot,
+   * after this long. Short: a later message reopens the session from storage in a second or two.
+   */
+  idleEvictMs: 30_000,
   /** Deploy drain: how long a live turn may take to finish before the lease is released. */
   quiesceMs: 45_000,
 };
@@ -599,6 +602,8 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       }
       // An input whose notify was lost is delivered within one renewal.
       schedule();
+      // Idle is judged after that delivery pass, never while it is still pending.
+      await pumping;
       if (
         !quiescing &&
         !pumping &&

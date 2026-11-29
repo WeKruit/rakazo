@@ -177,6 +177,7 @@ function startHost(options: {
   onEvent?: (event: HarnessEvent, lane: AgentLane) => void;
   endStaleRun?: (runId: string) => Promise<void>;
   runApproved?: SessionHostDeps["runApproved"];
+  idleEvictMs?: number;
 }): HostHandle {
   const events: HarnessEvent[] = [];
   const listeners = new Set<() => void>();
@@ -205,7 +206,11 @@ function startHost(options: {
     },
     ...(options.endStaleRun ? { endStaleRun: options.endStaleRun } : {}),
     ...(options.runApproved ? { runApproved: options.runApproved } : {}),
-    timing: { renewMs: 5, quiesceMs: 2_000 },
+    timing: {
+      renewMs: 5,
+      quiesceMs: 2_000,
+      ...(options.idleEvictMs === undefined ? {} : { idleEvictMs: options.idleEvictMs }),
+    },
   };
   const done = runSessionHost(deps, controller.signal);
   return {
@@ -258,6 +263,24 @@ function track(host: HostHandle): HostHandle {
 }
 
 describe("session host", () => {
+  it("releases an idle session once its run has ended", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [fauxAssistantMessage("hi")]);
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model),
+        idleEvictMs: 50,
+      }),
+    );
+    inputs.submit("message", "hello");
+    host.notify();
+    expect(await host.done).toBe("released");
+    expect(host.released.value).toBe(true);
+    expect(ofType(host.events, "run_end")).toHaveLength(1);
+  });
   it("message while idle starts one run", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [fauxAssistantMessage("hello back")]);
