@@ -5,7 +5,6 @@ import {
   cloudAgentsEnabled,
   parseModelSecret,
   selectConfiguredModel,
-  toStringRecord,
 } from "@rakazo/adapters";
 import type { Actor, AiConsentQuery, AiConsentStatus, AiRecipient } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION, AI_PRIVACY_URL } from "@rakazo/contracts";
@@ -22,7 +21,7 @@ export async function aiConsentStatus(
   actor: Actor,
   query: AiConsentQuery = {},
 ): Promise<AiConsentStatus> {
-  const uses = query.uses ?? ["model", "memory", "voice"];
+  const uses = query.uses ?? ["model", "voice"];
   const modelsEnabled = uses.includes("model") && deps.env.agentRuntime !== "scripted";
   const target =
     query.botId || query.groupId ? await resolveThreadTarget(deps.prisma, actor, query) : null;
@@ -31,7 +30,7 @@ export async function aiConsentStatus(
       ? [target.botId]
       : target.memberBotIds
     : undefined;
-  const [preferences, defaultCredential, bots, routines, voices, memory, settings, consents] =
+  const [preferences, defaultCredential, bots, routines, voices, settings, consents] =
     await Promise.all([
       modelsEnabled
         ? deps.prisma.spaceModelPreference.findMany({
@@ -80,9 +79,6 @@ export async function aiConsentStatus(
               include: { credential: true },
             })
         : [],
-      uses.includes("memory")
-        ? deps.prisma.spaceMemoryConfig.findUnique({ where: { spaceId: actor.spaceId } })
-        : null,
       modelsEnabled
         ? deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } })
         : null,
@@ -180,14 +176,6 @@ export async function aiConsentStatus(
   }
   for (const voice of voices)
     add(aiRecipient({ provider: voice.credential.provider, use: "voice" }));
-  if (memory)
-    add(
-      aiRecipient({
-        provider: memory.provider,
-        use: "memory",
-        baseUrl: toStringRecord(memory.settings).baseUrl,
-      }),
-    );
   if (
     uses.includes("model") &&
     deps.cloudAgent &&

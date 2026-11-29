@@ -61,7 +61,6 @@ export type SessionLoadDeps = ModelDeps &
     | "browser"
     | "connector"
     | "memory"
-    | "memoryProviders"
     | "cloudAgent"
     | "messaging"
     | "email"
@@ -115,7 +114,6 @@ export async function loadSessionConfig(
     bot,
     thread,
     storedConnections,
-    configuredMemory,
     agentSkills,
     agentSecretRows,
     botCommandEnvironment,
@@ -137,7 +135,6 @@ export async function loadSessionConfig(
         status: true,
       },
     }),
-    deps.memoryProviders.resolve(key.spaceId),
     listAgentSkillRecords(deps.prisma, botScope),
     deps.prisma.agentSecret.findMany({
       where: { spaceId: key.spaceId },
@@ -214,7 +211,6 @@ export async function loadSessionConfig(
     run: { trigger: SESSION_TRIGGER, spaceId: key.spaceId, userId: key.userId },
     bot,
     thread,
-    semanticMemoryEnabled: Boolean(configuredMemory?.provider),
     cloudAgentEnabled: cloudAgentsEnabled(deps.cloudAgent, key.spaceId),
     messagingChannelRun: false,
     voiceCall: false,

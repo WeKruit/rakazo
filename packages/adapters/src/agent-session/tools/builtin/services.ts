@@ -3,8 +3,6 @@ import type {
   BrowserProvider,
   ComputerRef,
   ConnectorTool,
-  DurableMemoryScope,
-  SemanticMemoryProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
 import type { CloudAgentConnection } from "../../../cloud-agent-factory.js";
@@ -102,11 +100,6 @@ export interface BuiltinOperation {
   /** Supplier names hidden from this recruiter (`ToolScope.hideVendors`). */
   visible(text: string): string;
   computer: OperationComputer;
-  /** Semantic memory, when the deployment configures one. */
-  semanticMemory?: {
-    provider: SemanticMemoryProvider;
-    scope: DurableMemoryScope;
-  };
   /** The messaging channel the run came from, if any. */
   channelId: string | undefined;
   /** History search reads only messages before this one. */

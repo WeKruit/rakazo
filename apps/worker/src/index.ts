@@ -61,7 +61,6 @@ import {
   ScriptedAgentRuntime,
   SESSION_HOST_TIMING,
   SmtpEmailProvider,
-  SpaceMemoryProviderResolver,
   sandboxProviderOptionsFromEnv,
   startJobQueueReporter,
   withSecretPersistence,
@@ -76,6 +75,7 @@ import { resolveAuthSecret, resolveEncryptionKey, resolveSupervisorToken } from 
 import {
   backfillRecruitingCrews,
   closePoolSessions,
+  createActorDb,
   createBoardEvents,
   createDb,
   createPool,
@@ -157,6 +157,25 @@ async function main() {
   if (secrets.describe().capabilities.degraded)
     logger.warn("Secret storage degraded; encrypted credentials remain available");
   prisma = withSecretPersistence(prisma, secrets);
+  // Tools run on the restricted, row-level-secured role as the session's own account (plan step
+  // 11b); the job queue, leases, projection and background work keep the worker's client.
+  const actorDatabaseUrl = process.env.ACTOR_DATABASE_URL?.trim() || undefined;
+  if (
+    actorDatabaseUrl &&
+    process.env.NODE_ENV === "production" &&
+    new URL(actorDatabaseUrl).port !== "6543"
+  )
+    throw new Error(
+      "ACTOR_DATABASE_URL must use the transaction pooler on port 6543 in production",
+    );
+  const actorDb = actorDatabaseUrl
+    ? createActorDb(actorDatabaseUrl, {
+        poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 8),
+        applicationName: "rakazo-worker-actor",
+      })
+    : undefined;
+  if (actorDb) await actorDb.prisma.$connect();
+  const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : undefined;
   const events = createThreadEvents(prisma, realtime, {
     runSecretWriter: createRunSecretWriter(secrets),
     // The publisher is made below; sessions are only woken once jobs run.
@@ -269,7 +288,6 @@ async function main() {
   void prewarmToolDiscovery(prisma, stack.connector, shutdown.signal).catch((error) =>
     logger.warn("discovery.prewarm failed", { error: String(error) }),
   );
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   await assertHomeStorageConfiguration(prisma, artifactStorage);
   const home = createAgentHomeStore(dataDir, artifactStorage, prisma);
   const workerConcurrency = parsePositiveInteger(process.env.GRAPHILE_WORKER_CONCURRENCY, 4);
@@ -310,7 +328,6 @@ async function main() {
     replySuggestions: true,
     sandbox,
     memory: new MarkdownMemoryStore(prisma),
-    memoryProviders,
     home,
     artifacts,
     connector: stack.connector,
@@ -362,7 +379,6 @@ async function main() {
     workerId: process.pid.toString(),
     runtime,
     secretStore: secrets,
-    memoryProviders,
     deploymentModelKey,
     deploymentModelConfigured,
     messaging,
@@ -377,6 +393,7 @@ async function main() {
       workerId: process.pid.toString(),
       projection: { events, jobs, notifications },
       afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
+      ...(actorPrisma ? { actorPrisma } : {}),
     }),
     sessionHostSignal: sessionHosts.signal,
   });
@@ -476,6 +493,10 @@ async function main() {
       }
       await prisma.$disconnect().catch(() => undefined);
       await pool.end().catch(() => undefined);
+      if (actorDb) {
+        await actorDb.prisma.$disconnect().catch(() => undefined);
+        await actorDb.pool.end().catch(() => undefined);
+      }
       await logger.flush({ timeoutMs: 2_000 });
     }
   };

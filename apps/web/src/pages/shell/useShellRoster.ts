@@ -6,10 +6,9 @@ import type {
   ProductEvent,
   SearchHit,
   Space,
-  SpaceMemoryConfig,
 } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { RefObject, } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
@@ -113,8 +112,6 @@ export function useShellRoster({
   groupId,
   navigate,
   searchParamsRef,
-  memoryProviderConfigRevision,
-  setMemoryProviderConfig,
   setMobileSidebarOpen,
   onBootstrapThread,
   pendingGroupCreations,
@@ -128,8 +125,6 @@ export function useShellRoster({
   groupId: string | undefined;
   navigate: NavigateFunction;
   searchParamsRef: RefObject<URLSearchParams>;
-  memoryProviderConfigRevision: RefObject<number>;
-  setMemoryProviderConfig: Dispatch<SetStateAction<SpaceMemoryConfig | null | undefined>>;
   setMobileSidebarOpen: (open: boolean) => void;
   onBootstrapThread: (bootstrap: Awaited<ReturnType<typeof takeInitialBootstrap>>) => void;
 }) {
@@ -413,19 +408,6 @@ export function useShellRoster({
       }, delay);
     };
     const refreshVisibleBots = () => scheduleRefresh(50);
-    const providerConfigRevision = memoryProviderConfigRevision.current;
-    void rpc.memory
-      .providerConfig()
-      .then((providerConfig) => {
-        if (!cancelled && memoryProviderConfigRevision.current === providerConfigRevision) {
-          setMemoryProviderConfig(providerConfig);
-        }
-      })
-      .catch(() => {
-        if (!cancelled && memoryProviderConfigRevision.current === providerConfigRevision) {
-          setMemoryProviderConfig(null);
-        }
-      });
     const appliedAtStart = botsRefreshApplied.current;
     // A reload paints the last sidebar of this account at once; the read below replaces it.
     let answered = false;

@@ -25,13 +25,11 @@ describe("AI data sharing sections", () => {
     expect(aiDataSharingPlaceholder({ ...status, recipients: [model] }, false)).toBeNull();
   });
 
-  it("groups recipients in model, voice, memory order without changing consent state", () => {
+  it("groups recipients in model, voice order without changing consent state", () => {
     const voice: AiRecipient = { ...model, key: "voice", use: "voice", allowed: true };
-    const memory: AiRecipient = { ...model, key: "memory", use: "memory" };
-    expect(groupAiRecipients([memory, voice, model])).toEqual([
+    expect(groupAiRecipients([voice, model])).toEqual([
       { use: "model", recipients: [model] },
       { use: "voice", recipients: [voice] },
-      { use: "memory", recipients: [memory] },
     ]);
     expect(groupAiRecipients([voice])).toEqual([{ use: "voice", recipients: [voice] }]);
     expect(groupAiRecipients([])).toEqual([]);

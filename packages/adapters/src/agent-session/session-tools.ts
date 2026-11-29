@@ -31,7 +31,6 @@ import {
   RECORD_TOOLS,
   withinDeadline,
 } from "../deadline.js";
-import { selectMemoryTools } from "../memory-tools.js";
 import { filterImageReturningComputerTools } from "../model-vision.js";
 import type { ToolHost } from "../pi-runtime.js";
 import {
@@ -120,7 +119,6 @@ export function selectBuiltinToolsForRun(options: {
   pageBrowserAllowed?: boolean;
   groupId: string | null;
   trigger: string;
-  semanticMemoryEnabled: boolean;
   cloudAgentEnabled?: boolean;
   messagingChannelRun: boolean;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
@@ -133,15 +131,12 @@ export function selectBuiltinToolsForRun(options: {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const allowed = options.allowedBuiltinTools && new Set(options.allowedBuiltinTools);
   return selectCloudAgentTools(
-    selectMemoryTools(
-      filterBuiltinToolsForRun(
-        filterPageBrowserTools(
-          filterImageReturningComputerTools(builtinAgentTools, options.graphicalToolsAllowed),
-          options.pageBrowserAllowed ?? options.graphicalToolsAllowed,
-        ),
-        options.trigger,
+    filterBuiltinToolsForRun(
+      filterPageBrowserTools(
+        filterImageReturningComputerTools(builtinAgentTools, options.graphicalToolsAllowed),
+        options.pageBrowserAllowed ?? options.graphicalToolsAllowed,
       ),
-      options.semanticMemoryEnabled,
+      options.trigger,
     ),
     Boolean(options.cloudAgentEnabled),
   ).filter(
@@ -174,7 +169,6 @@ export function selectBuiltinToolsForRun(options: {
           "recruiting_research",
           "recruiting_crm_target",
           "recruiting_crm_import",
-          "recall_memory",
           "task_catalog",
           "board_tickets",
           "create_poll",
@@ -276,7 +270,6 @@ export interface RunToolsInput {
   run: { trigger: string; spaceId: string; userId: string };
   bot: { disabledBuiltinTools: string[] } & Parameters<typeof recruitingAgentScope>[0];
   thread: { groupId: string | null; activeRecruitingRoleId: string | null };
-  semanticMemoryEnabled: boolean;
   cloudAgentEnabled: boolean;
   messagingChannelRun: boolean;
   voiceCall: boolean;
@@ -302,7 +295,6 @@ export async function assembleRunTools(input: RunToolsInput) {
     run,
     bot,
     thread,
-    semanticMemoryEnabled,
     cloudAgentEnabled,
     messagingChannelRun,
     voiceCall,
@@ -328,7 +320,6 @@ export async function assembleRunTools(input: RunToolsInput) {
       pageBrowserAllowed,
       groupId: thread.groupId,
       trigger: run.trigger,
-      semanticMemoryEnabled,
       cloudAgentEnabled: cloudAgentEnabled,
       messagingChannelRun,
       voiceCall,

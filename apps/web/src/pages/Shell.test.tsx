@@ -215,7 +215,6 @@ vi.mock("../lib/rpc", async (importOriginal) => ({
     },
     memory: {
       list: vi.fn().mockResolvedValue([]),
-      providerConfig: vi.fn().mockResolvedValue(null),
     },
     agentSkills: { list: shellApi.listAgentSkills },
     voice: { status: vi.fn().mockResolvedValue(null) },

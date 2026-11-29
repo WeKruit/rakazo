@@ -379,8 +379,6 @@ export async function recruitingChatFixture(
         return reply({ operation: "memberships", sources: [] });
       case "voice/status":
         return reply(null);
-      case "memory/providerConfig":
-        return reply(null);
       case "messaging/status":
         return reply({ enabled: false, providers: [] });
       case "bots/listArchived":

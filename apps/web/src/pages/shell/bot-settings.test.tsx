@@ -140,7 +140,6 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
     root.render(
       <BotSettings
         bot={currentBot}
-        memoryProviderConfigured={false}
         onSkillsChange={() => undefined}
         onSave={onSave}
         onExport={async () => undefined}

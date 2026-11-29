@@ -13,6 +13,7 @@ import {
   releaseSessionLease,
   renewSessionLease,
   sessionTopic,
+  withDatabaseActor,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../executor.js";
@@ -484,10 +485,20 @@ export function bindSessionRunner(deps: {
   workerId: string;
   projection: SessionDriverDeps["projection"];
   afterRun?: SessionDriverDeps["afterRun"];
+  /**
+   * The restricted, row-level-secured client (`createActorDb`, plan step 11b). When given, every
+   * tool reads and writes through it as the session's own account; the session host, lease and
+   * projection keep the worker's client.
+   */
+  actorPrisma?: PrismaClient;
 }): DriveSession {
-  const runner = createSessionRunner(deps.executor.sessionLoadDeps);
+  const runner = createSessionRunner(
+    deps.actorPrisma
+      ? { ...deps.executor.sessionLoadDeps, prisma: deps.actorPrisma }
+      : deps.executor.sessionLoadDeps,
+  );
   const { prisma, secrets, ...load } = deps.executor.sessionLoadDeps;
-  return createSessionDriver({
+  const drive = createSessionDriver({
     prisma,
     realtime: deps.realtime,
     workerId: deps.workerId,
@@ -497,4 +508,27 @@ export function bindSessionRunner(deps: {
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });
+  return deps.actorPrisma ? driveAsSessionAccount(prisma, drive) : drive;
+}
+
+/**
+ * Drives a session inside its account's database identity (`withDatabaseActor`), so the
+ * restricted client the tools hold sees only that account's rows. A session that no longer exists
+ * is not this worker's to drive.
+ */
+export function driveAsSessionAccount(
+  prisma: Pick<PrismaClient, "conversationSession">,
+  drive: DriveSession,
+): DriveSession {
+  return async (sessionId, signal) => {
+    const account = await prisma.conversationSession.findUnique({
+      where: { id: sessionId },
+      select: { userId: true, spaceId: true },
+    });
+    if (!account) return "not_owner";
+    const driven = await withDatabaseActor(account, async () => ({
+      output: await drive(sessionId, signal),
+    }));
+    return driven.output;
+  };
 }

@@ -2,7 +2,7 @@ import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { hideVendorNames, isCallClientNonce, messagingChannelId } from "@rakazo/core";
-import { effectiveMemoryScope, parseComputerMode } from "@rakazo/db";
+import { parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { decryptAgentEnvironment } from "../../agent-environment.js";
 import {
@@ -52,7 +52,6 @@ export type RunOperationsDeps = Pick<
   | "sandbox"
   | "home"
   | "secretStore"
-  | "memoryProviders"
   | "secrets"
   | "dataDir"
   | "contextStrategy"
@@ -125,7 +124,7 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
         data: { status: "interrupted", finishedAt: new Date() },
       }),
     );
-    const [bot, thread, source, agentSecretRows, commandEnvironment, configuredMemory, context] =
+    const [bot, thread, source, agentSecretRows, commandEnvironment, context] =
       await Promise.all([
         deps.prisma.bot.findFirstOrThrow({
           where: { id: run.botId, ...account },
@@ -143,7 +142,6 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
           select: { name: true, secret: { select: { id: true, ciphertext: true } } },
         }),
         loadBotCommandEnvironment(deps.prisma, deps.secretStore, run),
-        deps.memoryProviders.resolve(run.spaceId),
         adapterContext(scope, call),
       ]);
     const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
@@ -195,14 +193,6 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       agentEnvironment,
       visible: (text) => (scope.hideVendors ? hideVendorNames(text) : text),
       computer: runComputer(run, bot, runContext, secrets, abort, cleanups),
-      ...(configuredMemory?.provider
-        ? {
-            semanticMemory: {
-              provider: configuredMemory.provider,
-              scope: effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope),
-            },
-          }
-        : {}),
       channelId: messagingChannelId(sourceBlocks),
       historySearchBeforeSeq: strategy !== "current" && source ? source.seq : thread.nextMessageSeq,
       get tools() {

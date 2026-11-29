@@ -71,24 +71,6 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
         ),
       );
     }),
-    defineBuiltin(tool("recall_memory"), "read", async (args, call) => {
-      const { bot, thread, context, semanticMemory } = await services.operation(call);
-      if (!semanticMemory) throw new Error("Semantic memory is not configured.");
-      return orThrow(
-        await semanticMemory.provider.recall(
-          {
-            query: String(args.query ?? ""),
-            scope: semanticMemory.scope,
-            botId: bot.id,
-            ...(thread.historyCompactedUpToSeq == null
-              ? {}
-              : { historyGeneration: thread.historyCompactionGeneration }),
-            limit: 5,
-          },
-          context,
-        ),
-      );
-    }),
     ...(["search_history", "read_history"] as const).map((name) =>
       defineBuiltin(tool(name), "read", async (args, call) => {
         const { deps } = services;
