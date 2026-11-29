@@ -39,11 +39,6 @@ export const MEMORY_COMMANDS = [
 type MemoryCommand = (typeof MEMORY_COMMANDS)[number];
 const READ_COMMANDS: ReadonlySet<string> = new Set(["view", "search"]);
 
-/** Whether this memory call only reads. */
-export function memoryCallReadsOnly(args: Record<string, unknown>): boolean {
-  return READ_COMMANDS.has(String(args.command ?? ""));
-}
-
 export const MEMORY_TOOL: ConnectorTool = {
   name: "memory",
   description:

@@ -249,13 +249,6 @@ export function markRetiredModelCredentialError(error: unknown): void {
   if (typeof error === "object" && error !== null) retiredCredentialErrors.add(error);
 }
 
-export function isRetiredModelCredentialError(error: unknown): boolean {
-  return (
-    error instanceof RetiredModelCredentialError ||
-    (typeof error === "object" && error !== null && retiredCredentialErrors.has(error))
-  );
-}
-
 export type StoredModelLimits = ModelContextLimits;
 
 function modelLimits(value: Record<string, unknown>): StoredModelLimits {

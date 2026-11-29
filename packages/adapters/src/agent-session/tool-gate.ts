@@ -61,9 +61,9 @@ export interface ToolGateInput {
  * The checks a call meets before it runs (Pi `before_tool` returning `block`, as Claude Code's
  * PreToolUse hooks and permission rules): a tool the bot turned off, an owner's block rule,
  * memory saved by a run no person started after it read outside text, then the call checks in
- * tool-checks.ts. An approved call that replays in run setup meets the same checks. Approval and
- * send cards are not decided here: the executor shows them when the call reaches it. The reason
- * states facts only.
+ * tool-checks.ts. A pressed card's approved call meets the same checks. Approval and send cards
+ * are not decided here (hooks/before-tool-guards.ts, tools/confirmation.ts). The reason states
+ * facts only.
  */
 export function createToolGate(
   input: ToolGateInput,

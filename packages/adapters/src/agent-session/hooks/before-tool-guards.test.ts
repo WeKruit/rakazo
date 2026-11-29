@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -79,18 +78,7 @@ async function sessionPathToday(
   return gate?.reason ?? (await closure());
 }
 
-const executorSource = readFileSync(new URL("../../executor.ts", import.meta.url), "utf8");
-
-describe("before_tool guards: parity with the executor closure", () => {
-  it("keeps the executor's own constants and refusal text", () => {
-    // The closure's copies stay until the cut-over deletes it; until then both say the same.
-    expect(executorSource).toContain(
-      `const EGRESS_BUILTIN_TOOLS = new Set(${JSON.stringify([...EGRESS_BUILTIN_TOOLS]).replaceAll(",", ", ")});`,
-    );
-    expect(executorSource).toContain(`  ${JSON.stringify(SECRET_IN_OUTBOUND_ARGS_REFUSAL)};`);
-    expect(executorSource).toContain("if (disabledBuiltinTools.has(policyToolName))");
-  });
-
+describe("before_tool guards", () => {
   it("1. egress window: the call over the limit is refused, built-ins off the network never count", async () => {
     // Old closure: `(!builtin || EGRESS_BUILTIN_TOOLS.has(name)) && !runEgressWindow.take(run.id)`.
     const oldWindow = new RateWindow(2, 60_000);

@@ -1,7 +1,5 @@
 /** Saved-record tools finish in seconds; one still running after this is stuck. */
 export const RECORD_TOOL_DEADLINE_MS = 90_000;
-/** How long the turn waits for a save it started itself before going on without it. */
-export const SAVE_WAIT_MS = 30_000;
 /** Native tools that only read or write saved records, with no provider call or wait inside. */
 export const RECORD_TOOLS: ReadonlySet<string> = new Set([
   "recruiting_role",
