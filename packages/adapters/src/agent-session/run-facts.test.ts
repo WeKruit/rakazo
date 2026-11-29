@@ -200,11 +200,27 @@ describe("run facts", () => {
     expect(facts.waitingCards).toEqual([]);
   });
 
-  it("says the facts could not be read instead of failing the run or leaving them out", async () => {
-    const deps = fakeDeps({ inputs: [person("a")] });
-    deps.memory.read = async () => {
-      throw new Error("memory store down");
+  it("names a fact whose read failed and keeps the facts that were read", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      messages: [{ id: "m-a", blocks: [{ kind: "text", text: "x", uiLocale: "zh-CN" }] }],
+    });
+    deps.memory.read = async (request) => {
+      if (request.scope === "user") throw new Error("memory store down");
+      return { documents: [] } as never;
     };
+    const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
+    const text = JSON.stringify(message);
+    expect(text).toContain("Could not be read this run: /memories/");
+    expect(text).toContain("This run started from: the person's message.");
+    expect(text).toContain("The recruiter's screen is in Chinese.");
+  });
+
+  it("says the facts could not be read when even the run's inputs cannot be", async () => {
+    const deps = fakeDeps({});
+    deps.prisma.sessionInput.findMany = (async () => {
+      throw new Error("database down");
+    }) as never;
     const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
     expect(JSON.stringify(message)).toContain("could not be read");
   });

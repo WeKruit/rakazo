@@ -30,6 +30,8 @@ export interface RunFacts {
   waitingCards: string[];
   /** The head of MEMORY.md in each memory scope this agent reads. */
   memoryIndex: { path: string; text: string }[];
+  /** Facts whose read failed this run, named so the model knows they are missing (P11). */
+  unread: string[];
 }
 
 export interface RunInputFacts {
@@ -70,6 +72,7 @@ export function runFactsText(facts: RunFacts): string {
       "Approval cards waiting for the person's press:",
       ...facts.waitingCards.map((title) => `- ${title}`),
     );
+  if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   const memory = facts.memoryIndex.map(
     (index) => `<memory_index path="${index.path}">\n${index.text}\n</memory_index>`,
   );
@@ -150,27 +153,58 @@ export async function loadRunFacts(
   const personMessageIds = inputs.flatMap((input) =>
     runKindOf(input) === "person" && input.messageId ? [input.messageId] : [],
   );
+  // Each read fails on its own: one store being down never hides the facts that were read.
+  const unread: string[] = [];
+  const attempt = async <T>(fact: string, read: () => Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await read();
+    } catch (error) {
+      signal.throwIfAborted();
+      unread.push(fact);
+      getLogger().warn("run_facts.read_failed", {
+        threadId: scope.threadId,
+        botId: scope.botId,
+        fact,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return fallback;
+    }
+  };
   const [memoryIndex, typedLocale, waitingCards] = await Promise.all([
     Promise.all(
-      scopes.map(async (request) => {
-        const snapshot = await deps.memory.read({ ...request, path: MEMORY_INDEX }, context);
-        const document = snapshot.documents.find((doc) => doc.path === MEMORY_INDEX);
-        const text = document?.content.trim() ? head(document.content.trim()) : "";
-        return text ? [{ path: memoryDisplayPath(request.scope, MEMORY_INDEX), text }] : [];
+      scopes.map((request) => {
+        const path = memoryDisplayPath(request.scope, MEMORY_INDEX);
+        return attempt(path, async () => {
+          const snapshot = await deps.memory.read({ ...request, path: MEMORY_INDEX }, context);
+          const document = snapshot.documents.find((doc) => doc.path === MEMORY_INDEX);
+          const text = document?.content.trim() ? head(document.content.trim()) : "";
+          return text ? [{ path, text }] : [];
+        }, []);
       }),
     ).then((found) => found.flat()),
     scope.recruiting && personMessageIds.length
-      ? deps.prisma.message
-          .findMany({ where: { id: { in: personMessageIds } }, select: { blocks: true } })
-          .then((rows) =>
-            rows
+      ? attempt(
+          "the screen language",
+          async () =>
+            (
+              await deps.prisma.message.findMany({
+                where: { id: { in: personMessageIds } },
+                orderBy: { seq: "asc" },
+                select: { blocks: true },
+              })
+            )
               .flatMap((row) => (Array.isArray(row.blocks) ? row.blocks : []) as MessageBlock[])
               .flatMap((block) => (block.kind === "text" && block.uiLocale ? [block.uiLocale] : []))
               .at(-1),
-          )
+          undefined,
+        )
       : Promise.resolve(undefined),
     scope.recruiting && kinds.includes("person")
-      ? waitingCardBlocks(deps.prisma, scope.threadId).then(waitingApprovalCards)
+      ? attempt(
+          "the waiting approval cards",
+          () => waitingCardBlocks(deps.prisma, scope.threadId).then(waitingApprovalCards),
+          [],
+        )
       : Promise.resolve([]),
   ]);
   const screen = scope.recruiting
@@ -183,6 +217,7 @@ export async function loadRunFacts(
     ...(screen ? { screen } : {}),
     waitingCards,
     memoryIndex,
+    unread,
   };
 }
 
