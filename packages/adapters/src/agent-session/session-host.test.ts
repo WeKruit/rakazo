@@ -167,6 +167,7 @@ interface HostHandle {
   notify: () => void;
   alive: { value: boolean };
   released: { value: boolean };
+  renewals: { value: number };
   stop: () => Promise<SessionHostOutcome>;
   done: Promise<SessionHostOutcome>;
 }
@@ -185,11 +186,15 @@ function startHost(options: {
   const listeners = new Set<() => void>();
   const alive = { value: true };
   const released = { value: false };
+  const renewals = { value: 0 };
   let lane: AgentLane | undefined;
   const controller = new AbortController();
   const deps: SessionHostDeps = {
     acquireLease: async () => ({
-      renew: async () => alive.value,
+      renew: async () => {
+        renewals.value += 1;
+        return alive.value;
+      },
       release: async () => {
         released.value = true;
       },
@@ -224,6 +229,7 @@ function startHost(options: {
     },
     alive,
     released,
+    renewals,
     done,
     stop: () => {
       controller.abort();
@@ -284,6 +290,30 @@ describe("session host", () => {
     expect(host.released.value).toBe(true);
     expect(ofType(host.events, "run_end")).toHaveLength(1);
   });
+  it("keeps renewing its lease while a delivery pass is stuck", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [fauxAssistantMessage(fauxToolCall("artifact_read", {}))]);
+    const read = tool("artifact_read", () => never());
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [read]),
+      }),
+    );
+    inputs.submit("message", "what do you remember");
+    host.notify();
+    await vi.waitFor(() => expect(read.calls).toHaveLength(1));
+    // A delivery pass that does not return (here: the outbox read hangs) must not stop the
+    // heartbeat, or the lease lapses mid-run and another owner takes the session.
+    inputs.source.pending = () => never();
+    host.notify();
+    const before = host.renewals.value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(host.renewals.value - before).toBeGreaterThan(5);
+  });
+
   it("message while idle starts one run", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [fauxAssistantMessage("hello back")]);
