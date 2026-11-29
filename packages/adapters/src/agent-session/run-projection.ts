@@ -661,10 +661,13 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   const secrets = deps.secrets ?? [];
   const hideVendors = deps.hideVendors ?? false;
   const runs = new Map<string, LiveRun>();
-  /** The run the lane is in, for events Pi emits without a run id (usage). */
+  /** The run the lane is in, for a usage row that names no answer Pi reported. */
   let current: LiveRun | undefined;
-  /** The model that wrote each assistant entry, for its usage row. */
-  const entryModels = new Map<string, { provider: string; model: string }>();
+  /**
+   * The model that wrote each assistant entry, and the run it answered (from Pi's message_end),
+   * for its usage row: Pi's usage row carries the entry id, not the run.
+   */
+  const entryModels = new Map<string, { provider: string; model: string; runId?: string }>();
   let lastModel: { provider: string; model: string } | undefined;
   let lastProgressAt = 0;
 
@@ -980,25 +983,45 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
         const entry = event.entry;
         if (entry.type === "message" && entry.message.role === "assistant") {
           lastModel = { provider: entry.message.provider, model: entry.message.model };
-          entryModels.set(entry.id, lastModel);
+          entryModels.set(entry.id, { ...entryModels.get(entry.id), ...lastModel });
         }
         return;
       }
       if (event.type === "usage") {
-        const run = current;
-        const model = (event.row.entryId && entryModels.get(event.row.entryId)) || lastModel;
-        if (event.row.entryId) entryModels.delete(event.row.entryId);
-        const [usage] = harnessEventToRuntimeEvents(event, model);
-        if (!run || usage?.type !== "usage") {
+        const entry = event.row.entryId ? entryModels.get(event.row.entryId) : undefined;
+        const runId = entry?.runId ?? current?.id;
+        const [usage] = harnessEventToRuntimeEvents(event, entry ?? lastModel);
+        if (!runId || usage?.type !== "usage") {
           getLogger().warn("run projection usage not recorded", {
             threadId: key.threadId,
             usageId: event.row.id,
-            reason: run ? "model unknown" : "no live run",
+            reason: runId ? "model unknown" : "no run",
           });
           return;
         }
-        return recordRunUsage(deps, { ...target(run), userId: key.userId }, usage);
+        return recordRunUsage(
+          deps,
+          {
+            spaceId: key.spaceId,
+            threadId: key.threadId,
+            botId: key.botId,
+            runId,
+            userId: key.userId,
+          },
+          usage,
+        );
       }
+      if (
+        event.type === "message_end" &&
+        event.message.role === "assistant" &&
+        event.entryId &&
+        event.runId
+      )
+        entryModels.set(event.entryId, {
+          provider: event.message.provider,
+          model: event.message.model,
+          runId: event.runId,
+        });
       const runId = "runId" in event ? event.runId : undefined;
       const run = runId ? runs.get(runId) : undefined;
       if (!run) return;
