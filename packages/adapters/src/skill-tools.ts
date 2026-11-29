@@ -1,6 +1,7 @@
 import {
   buildSkillMd,
   findSkillByName,
+  formatSkillRunPrompt,
   isRecruitingSkillName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -12,13 +13,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { skillNameAtLocation } from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
-
-export const SKILL_TOOL_NAMES = new Set([
-  "skill_read",
-  "skill_create",
-  "skill_update",
-  "skill_delete",
-]);
+import { parsePlaybook } from "./teaching-session.js";
 
 /** Match CreateAgentSkillInput / UpdateAgentSkillInput / parseSkillMd bounds. */
 const MAX_SKILL_CONTENT_CHARS = 100_000;
@@ -28,6 +23,8 @@ const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 type SkillOwner = {
   spaceId: string;
   userId: string;
+  /** A bot's listing also holds the skills it was taught by demonstration. */
+  botId?: string;
 };
 
 type AgentSkillRow = {
@@ -85,15 +82,56 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
   return undefined;
 }
 
+/**
+ * A skill taught by demonstration, read as an ordinary SKILL.md: its playbook is the body and its
+ * "when to use" the description, so it is listed and read like any other skill. The saved row is
+ * left as it is; it stays read-only here and is changed or removed from the teaching screen.
+ */
+function taughtRecord(row: {
+  id: string;
+  name: string;
+  goal: string;
+  playbook: unknown;
+}): SkillRecord & { id: string } {
+  const playbook = parsePlaybook(row.playbook);
+  const name = (row.name.trim() || row.goal.trim()).slice(0, 80).trim() || "Taught skill";
+  const description = (playbook.whenToUse.trim() || row.goal.trim() || name).slice(0, 2000);
+  return {
+    id: `taught:${row.id}`,
+    name,
+    description,
+    content: buildSkillMd({ name, description, body: formatSkillRunPrompt(name, playbook) }),
+    source: "user",
+    readOnly: true,
+  };
+}
+
 export async function listAgentSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
 ): Promise<Array<SkillRecord & { id: string }>> {
-  const rows = await prisma.agentSkill.findMany({
-    where: { spaceId: owner.spaceId, userId: owner.userId },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-  });
-  return mergeBuiltinSkills(builtinRecords(), withoutRecruitingSkillCopies(rows.map(toRecord)));
+  const [rows, taught] = await Promise.all([
+    prisma.agentSkill.findMany({
+      where: { spaceId: owner.spaceId, userId: owner.userId },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
+    owner.botId
+      ? prisma.taughtSkill.findMany({
+          where: { botId: owner.botId, spaceId: owner.spaceId, status: "saved" },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: { id: true, name: true, goal: true, playbook: true },
+        })
+      : [],
+  ]);
+  const skills = mergeBuiltinSkills(
+    builtinRecords(),
+    withoutRecruitingSkillCopies(rows.map(toRecord)),
+  );
+  for (const row of taught) {
+    const record = taughtRecord(row);
+    if (!findSkillByName(skills, record.name)) skills.push(record);
+  }
+  return skills;
 }
 
 const RECRUITING_NAME_TAKEN =
@@ -110,22 +148,6 @@ async function findOwnedSkill(
   }
   if (input.name) return findSkillByName(skills, input.name) ?? null;
   return null;
-}
-
-export async function skillReadFromTool(
-  prisma: PrismaClient,
-  owner: SkillOwner,
-  input: { name?: string; skillId?: string },
-): Promise<Record<string, unknown>> {
-  const skill = await findOwnedSkill(prisma, owner, input);
-  if (!skill) return { error: "Skill not found." };
-  return {
-    name: skill.name,
-    description: skill.description,
-    source: skill.source,
-    readOnly: skill.readOnly,
-    content: skill.content,
-  };
 }
 
 /** read_file of the location Pi's skill listing advertises: the stored skill, else undefined. */
@@ -214,7 +236,7 @@ export async function skillUpdateFromTool(
   });
   if (!existing) return { error: "Skill not found." };
   if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
-    return { error: "Builtin and plugin skills are read-only." };
+    return { error: "This skill is read-only here." };
   }
 
   let nextContent = existing.content;
@@ -278,26 +300,4 @@ export async function skillUpdateFromTool(
   } catch {
     return { error: "Could not update skill." };
   }
-}
-
-export async function skillDeleteFromTool(
-  prisma: PrismaClient,
-  owner: SkillOwner,
-  input: { name?: string; skillId?: string },
-): Promise<Record<string, unknown>> {
-  const existing = await findOwnedSkill(prisma, owner, input);
-  if (!existing) return { error: "Skill not found." };
-  if (existing.readOnly || existing.source !== "user" || existing.id.startsWith("builtin:")) {
-    return { error: "Builtin and plugin skills are read-only." };
-  }
-  const deleted = await prisma.agentSkill.deleteMany({
-    where: {
-      id: existing.id,
-      spaceId: owner.spaceId,
-      userId: owner.userId,
-      source: "user",
-    },
-  });
-  if (deleted.count !== 1) return { error: "Could not delete skill." };
-  return { ok: true, name: existing.name };
 }

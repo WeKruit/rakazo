@@ -30,11 +30,11 @@ const SKILLS: Array<{ name: string; description: string; body: string }> = [
     description: "Use when a how-to should be saved as a skill or a saved one fixed.",
     body: `Use this when the person asks to save a way of working, when they correct the same how-to a second time, or when a saved skill of theirs led you wrong.
 
-1. Check first: skill_read the closest skill of theirs and improve it with skill_update instead of adding a second one. A built-in skill cannot be changed; save their own variation under a new name.
+1. Check first: read the closest skill of theirs at its listed location and improve that file instead of adding a second one. A built-in skill cannot be changed; save their own variation under a new name.
 2. Name it for the task in a few plain words. Its description starts "Use when" and names the requests and situations it is for, in under 200 characters: it is all that is listed until the skill is read, so it decides whether the skill is ever used.
 3. Keep the body short: the steps that differ from what you would do anyway, in the order you take them, each one line, with the person's own wording for anything they insisted on. No names, addresses, candidate data, credentials, or one role's facts: those stay in the role and in memory.
-4. Save it with skill_create (or write skills/<name>/SKILL.md with name and description frontmatter). Add disable-model-invocation: true when it should run only when they type /<name>.
-5. Read it back with skill_read, tell the person in one line what it does and when it is used, and use it the next time its description matches.`,
+4. Save it by writing skills/<name>/SKILL.md with write_file, with name and description frontmatter. Add disable-model-invocation: true when it should run only when they type /<name>.
+5. Read it back with read_file, tell the person in one line what it does and when it is used, and use it the next time its description matches.`,
   },
   {
     name: "Interrogate",

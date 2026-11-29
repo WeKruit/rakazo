@@ -236,7 +236,8 @@ describe("Pi computer tool dispatch", () => {
     // 11 large results, keep 6: fewer than a full batch over, so nothing changes yet.
     expect(pruneStaleToolResults(results)).toBe(results);
     const messages = [
-      big("skill", "skill_read"),
+      // A listed skill read with read_file; its result names the skill's path.
+      { ...big("skill", "read_file"), details: { path: "skills/reply/SKILL.md" } },
       { ...big("err"), isError: true },
       pageResult("small", "recruiting_candidates", "3 people"),
       ...results,

@@ -408,7 +408,7 @@ export function backupModelResolver(
 
 /**
  * The input `createAccountModels` takes for a bot: its configured model and the account's backup
- * chain, resolved the way continueRun resolves a person's turn on the configured model.
+ * chain.
  */
 export async function loadSessionModelRequest(
   deps: ModelDeps & Pick<ExecutorDeps, "runtime">,

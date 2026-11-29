@@ -56,14 +56,6 @@ export function takeoverContinuePlan(run: {
   };
 }
 
-/** Observed status and checkpoint so a concurrent release cannot be claimed away. */
-export function continueRunClaimFence(run: { status: string; checkpoint: string | null }) {
-  return {
-    status: run.status,
-    checkpoint: run.checkpoint,
-  };
-}
-
 /** If release stamped a checkpoint while this continue was held, rebuild the plan from it. */
 export function refreshTakeoverContinuePlan(
   plan: TakeoverContinuePlan,

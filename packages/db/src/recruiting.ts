@@ -22,7 +22,6 @@ import type {
   RecruitingFeedbackRecord,
   RecruitingHumanIntent,
   RecruitingMaterialReadPayload,
-  RecruitingPreferenceFeedbackInput,
   RecruitingReadPayload,
   RecruitingReplyTarget,
   RecruitingResearchToolInput,
@@ -62,7 +61,6 @@ import {
   RecruitingFeedbackRecordSchema,
   RecruitingHumanIntentSchema,
   RecruitingMaterialReadPayloadSchema,
-  RecruitingPreferenceFeedbackSchema,
   RecruitingProfileActivityInput,
   RecruitingProfileViewedPayloadSchema,
   RecruitingReplyTargetSchema,
@@ -83,7 +81,6 @@ import {
   SetRecruitingCandidateShortlistInput,
 } from "@rakazo/contracts";
 import {
-  applyRecruitingPreferenceEdit,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
   catalogApprovalDetails,
@@ -1766,7 +1763,7 @@ async function requireRunSource(
   const source =
     sourceMessageId === null ? null : await threadMessage(tx, sourceMessageId, run.threadId);
   if (sourceMessageId !== null && !source) throw new IsolationError();
-  const { steering, answers } = await loadRunHumanSources(tx, actor, run);
+  const { answers } = await loadRunHumanSources(tx, actor, run);
   const hint =
     source ??
     answers.reduce<SourceMessage | null>(
@@ -1776,12 +1773,10 @@ async function requireRunSource(
   // Admit the supplied runtime hint before resolving a resumed run's newer answer.
   if (
     !hint ||
-    (hint.id !== run.sourceMessageId &&
-      !steering.some((item) => item.messageId === hint.id) &&
-      !answers.some((answer) => answer.id === hint.id))
+    (hint.id !== run.sourceMessageId && !answers.some((answer) => answer.id === hint.id))
   )
     throw new IsolationError();
-  return { source: hint, steering, answers };
+  return { source: hint, answers };
 }
 
 function compareHumanMessages(
@@ -1810,11 +1805,7 @@ async function requireCurrentHumanSource(
 ): Promise<{ source: RecruitingSourceRef; message: SourceMessage }> {
   if (ancestors.has(run.id)) throw new IsolationError();
   ancestors.add(run.id);
-  const {
-    source: given,
-    steering,
-    answers,
-  } = await requireRunSource(tx, actor, run, sourceMessageId);
+  const { source: given, answers } = await requireRunSource(tx, actor, run, sourceMessageId);
   const hint = given;
   if (hint.id !== run.sourceMessageId && !isNativeHumanMessage(hint)) throw new IsolationError();
   const newest = answers.reduce(
@@ -1825,10 +1816,6 @@ async function requireCurrentHumanSource(
   if (!isNativeHumanMessage(latest)) {
     const delegator = await requireRoleDelegation(tx, actor, run, latest);
     if (delegator) {
-      if (
-        steering.some((item) => isNativeHumanMessage(item.message) && item.message.seq > latest.seq)
-      )
-        throw new IsolationError();
       const human = await requireCurrentHumanSource(
         tx,
         actor,
@@ -1850,10 +1837,7 @@ async function requireCurrentHumanSource(
       (await requireReportedDelegation(tx, actor, run, latest)) ??
       (await requireResearchHandoff(tx, actor, run, latest, true)).sender;
     const inherited = await loadRunHumanSources(tx, actor, sender);
-    const inheritedLatest = [
-      ...inherited.answers,
-      ...inherited.steering.map((item) => item.message),
-    ]
+    const inheritedLatest = inherited.answers
       .filter(isNativeHumanMessage)
       .reduce<SourceMessage | null>(
         (current, message) => (!current || message.seq > current.seq ? message : current),
@@ -1877,16 +1861,11 @@ async function requireCurrentHumanSource(
           where: { id: run.sourceMessageId ?? "" },
           include: humanMessageInclude,
         });
-  // A message the recruiter sent while the run worked is the one it acts for now.
-  const source = steering
-    .map((item) => item.message)
-    .filter(isNativeHumanMessage)
-    .reduce((current, message) => (message.seq > current.seq ? message : current), latest);
+  const source = latest;
   if (
     !MessageBlockSchema.array().safeParse(source.blocks).success ||
     (source.id === run.sourceMessageId &&
       !["user", "follow_up", "reaction"].includes(run.trigger) &&
-      !steering.some((item) => item.messageId === source.id) &&
       !answers.some((answer) => answer.id === source.id)) ||
     (original &&
       isNativeHumanMessage(original) &&
@@ -2217,7 +2196,7 @@ async function feedbackContextInTransaction(
   };
 }
 
-type NativeCandidateDecisionContext = ResearchLease & {
+type NativeCandidateDecisionContext = LiveRunRef & {
   threadId: string;
   botId: string;
   sourceMessageId: string | null;
@@ -2233,7 +2212,7 @@ async function nativeCandidateDecisionContext(
   const current = authorized ?? (await lockLiveRecruitingRun(tx, actor, trusted.runId));
   if (current.run.threadId !== trusted.threadId || current.run.botId !== trusted.botId)
     throw new IsolationError();
-  requireResearchLease(current.run, trusted);
+  requireLiveRun(current.run);
   const context = await feedbackContextInTransaction(
     tx,
     actor,
@@ -2371,9 +2350,6 @@ export async function executeNativeRecruitingCandidateDecision(
         status: "executing",
         run: {
           status: "running",
-          leaseOwner: trusted.leaseOwner,
-          leaseFence: trusted.leaseFence,
-          leaseExpiresAt: { gt: new Date() },
         },
       },
       data: { status: "completed", result: result as unknown as Prisma.InputJsonValue },
@@ -2590,26 +2566,17 @@ export async function listRecruitingFeedback(
   });
 }
 
-export type RecruitingMemoryAdmission = {
-  source: RecruitingSourceRef;
-  operation: RecruitingPreferenceFeedbackInput["operation"];
-  previousAnchor: { start: number; end: number; quote: string } | null;
-  anchor: { start: number; end: number; quote: string } | null;
-  runId: string;
-  threadId: string;
-  botId: string;
-};
-
-export async function authorizeRecruitingMemoryCommit(
+/**
+ * A memory save a run makes belongs to that run: its run and thread, its own bot for agent memory
+ * and its own group for conversation memory. A save outside a run (the API, an import) keeps its
+ * own authenticated boundary.
+ */
+export async function authorizeRunMemoryCommit(
   tx: Tx,
   request: MemoryCommitRequest,
   context: AdapterContext,
-  existing: { id: string; content: string; revision: number } | null,
-): Promise<RecruitingMemoryAdmission | undefined> {
-  if (!context.runId) {
-    if (request.recruiting) throw new IsolationError();
-    return;
-  }
+): Promise<void> {
+  if (!context.runId) return;
   const actor: Actor = {
     spaceId: context.spaceId,
     userId: context.userId,
@@ -2623,83 +2590,9 @@ export async function authorizeRecruitingMemoryCommit(
     (context.botId !== undefined && context.botId !== run.botId) ||
     (request.scope === "bot" && request.botId !== run.botId) ||
     (request.scope === "group" &&
-      (request.recruiting !== undefined ||
-        request.botId !== undefined ||
-        !thread.groupId ||
-        request.groupId !== thread.groupId))
+      (request.botId !== undefined || !thread.groupId || request.groupId !== thread.groupId))
   )
     throw new IsolationError();
-  if (!request.recruiting) {
-    // A group note stays inside this conversation; preferences still go through feedback.
-    const botNote =
-      (request.scope === "bot" && request.botId === run.botId) || request.scope === "group";
-    // A preference's receipt is written by the run that saved the revision, so the lookup goes
-    // through those runs' events instead of every event in the account (3.5 s on a staging
-    // account with 300k events, inside the serializable save; notes took 13 s there).
-    const sourceRunIds = existing
-      ? (
-          await tx.memoryRevision.findMany({
-            where: { documentId: existing.id, sourceRunId: { not: null } },
-            select: { sourceRunId: true },
-            distinct: ["sourceRunId"],
-          })
-        ).flatMap((revision) => (revision.sourceRunId ? [revision.sourceRunId] : []))
-      : [];
-    const preferenceDocument =
-      existing &&
-      sourceRunIds.length > 0 &&
-      (await tx.event.findFirst({
-        where: {
-          spaceId: actor.spaceId,
-          runId: { in: sourceRunIds },
-          type: "memory.revised",
-          AND: [
-            { payload: { path: ["kind"], equals: "recruiting_preference" } },
-            { payload: { path: ["documentId"], equals: existing.id } },
-            { payload: { path: ["scope"], equals: request.scope } },
-            { payload: { path: ["path"], equals: request.path } },
-          ],
-        },
-        select: { id: true },
-      }));
-    if ((!thread.activeRecruitingRoleId || botNote) && !preferenceDocument) return;
-    throw new IsolationError();
-  }
-  const feedback = RecruitingPreferenceFeedbackSchema.parse(request.recruiting.feedback);
-  if (
-    feedback.intent.basis !== "direct" ||
-    feedback.scope !== request.scope ||
-    feedback.path !== request.path ||
-    feedback.expectedRevision !== request.expectedRevision ||
-    (feedback.scope === "bot" ? request.botId !== run.botId : request.botId !== undefined)
-  )
-    throw new IsolationError();
-  const cited = await runProvenance(tx, run, request.recruiting.sourceMessageId);
-  if (!cited) throw new IsolationError();
-  await validateSources(tx, actor, feedback.sourceRefs);
-  if (thread.activeRecruitingRoleId)
-    await roleSnapshot(
-      tx,
-      actor,
-      await requireRole(tx, actor, thread.activeRecruitingRoleId, true),
-    );
-  const current = existing?.revision ?? 0;
-  if (current !== feedback.expectedRevision)
-    throw new RecruitingConflictError(
-      `The preference document is at revision ${current}; this call named revision ${feedback.expectedRevision}.`,
-      current,
-    );
-  const edit = applyRecruitingPreferenceEdit(existing?.content ?? "", feedback);
-  if (edit.content !== request.content) throw new RecruitingConflictError();
-  return {
-    source: cited.source,
-    operation: feedback.operation,
-    previousAnchor: edit.previousAnchor,
-    anchor: edit.anchor,
-    runId: run.id,
-    threadId: run.threadId,
-    botId: run.botId,
-  };
 }
 
 /** Runtime-only receipt identity. Direct human API writes keep their own authenticated boundary. */
@@ -2708,8 +2601,6 @@ export type RecruitingRoleMutationContext = {
   threadId: string;
   botId: string;
   sourceMessageId: string | null;
-  leaseOwner: string;
-  leaseFence: number;
   effectId: string;
   effectRequest: unknown;
 };
@@ -2838,7 +2729,7 @@ export async function executeRecruitingRoleMutation(
         throw new IsolationError();
       return { status: saved.status, workspace, source, changed: saved.changed };
     }
-    requireResearchLease(run, context);
+    requireLiveRun(run);
     if (effect.status !== "executing") throw new IsolationError();
     // Every role save is record keeping: it cites the run's provenance and is never refused over
     // who wrote it. The expected revision, the run, the thread and the effect row still apply.
@@ -2919,9 +2810,6 @@ export async function executeRecruitingRoleMutation(
         status: "executing",
         run: {
           status: "running",
-          leaseOwner: context.leaseOwner,
-          leaseFence: context.leaseFence,
-          leaseExpiresAt: { gt: new Date() },
         },
       },
       data: { status: "completed", result: result as unknown as Prisma.InputJsonValue },
@@ -3573,7 +3461,7 @@ export async function fillRecruitingRoleArgs(
 export async function recordRecruitingWebMaterial(
   prisma: PrismaClient,
   actor: Actor,
-  context: ResearchLease & { threadId: string; botId: string },
+  context: LiveRunRef & { threadId: string; botId: string },
   input: {
     artifact: RecruitingResearchArtifactInput;
     reader: "web_fetch";
@@ -3590,7 +3478,7 @@ export async function recordRecruitingWebMaterial(
     throw new IsolationError();
   return prisma.$transaction(async (tx) => {
     const { run, thread } = await lockLiveRecruitingRun(tx, actor, context.runId);
-    requireResearchLease(run, context);
+    requireLiveRun(run);
     if (run.threadId !== context.threadId || run.botId !== context.botId)
       throw new IsolationError();
     const retained = await tx.artifact.findUnique({
@@ -3669,8 +3557,6 @@ type RecruitingRunContext = {
   runId: string;
   threadId: string;
   botId: string;
-  leaseOwner: string;
-  leaseFence: number;
 };
 
 function approvalRequestHash(input: unknown) {
@@ -4019,14 +3905,8 @@ async function requireResearchHandoff(
     )
       throw new IsolationError();
     for (const owner of [sender, run]) {
-      const { steering, answers } = await loadRunHumanSources(tx, actor, owner);
-      if (
-        steering.some(
-          (item) => isNativeHumanMessage(item.message) && item.message.seq > source.seq,
-        ) ||
-        answers.some((answer) => answer.seq > source.seq)
-      )
-        throw new IsolationError();
+      const { answers } = await loadRunHumanSources(tx, actor, owner);
+      if (answers.some((answer) => answer.seq > source.seq)) throw new IsolationError();
     }
   }
   return { ...block, sender };
@@ -4210,19 +4090,10 @@ async function createResearchArtifact(
   return tx.artifact.create({ data });
 }
 
-type ResearchLease = { runId: string; leaseOwner: string; leaseFence: number };
-function requireResearchLease(
-  run: Awaited<ReturnType<typeof lockLiveRecruitingRun>>["run"],
-  input: ResearchLease,
-) {
-  if (
-    run.status !== "running" ||
-    run.leaseOwner !== input.leaseOwner ||
-    run.leaseFence !== input.leaseFence ||
-    !run.leaseExpiresAt ||
-    run.leaseExpiresAt.getTime() <= Date.now()
-  )
-    throw new IsolationError();
+/** The live run a tool call belongs to: its session runs one operation per lane at a time. */
+type LiveRunRef = { runId: string };
+function requireLiveRun(run: Awaited<ReturnType<typeof lockLiveRecruitingRun>>["run"]) {
+  if (run.status !== "running") throw new IsolationError();
 }
 
 type ResearchReadBinding = Extract<RecruitingReadPayload, { phase: "bound" }>;
@@ -4664,7 +4535,7 @@ export function recruitingCsvImportReceipt(
 export async function saveRecruitingCandidateCsvImport(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease & { effectId: string; effectRequest: unknown },
+  trusted: LiveRunRef & { effectId: string; effectRequest: unknown },
   raw: CsvImportInput,
   captured: Parameters<typeof recruitingCsvImportReceipt>[1] & {
     outputArtifact: RecruitingResearchArtifactInput;
@@ -4698,7 +4569,7 @@ export async function saveRecruitingCandidateCsvImport(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     if (saving.status !== "executing") throw new IsolationError();
     if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
     const role = await requireRole(tx, actor, input.roleId, true, thread);
@@ -4826,7 +4697,7 @@ export async function listRecruitingGradedCandidateKeys(
 export async function saveRecruitingCandidatePeopleSearch(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease & { effectId: string; effectRequest: unknown },
+  trusted: LiveRunRef & { effectId: string; effectRequest: unknown },
   raw: PeopleSearchInput,
   captured: Parameters<typeof recruitingPeopleSearchReceipt>[1] & {
     outputArtifact: RecruitingResearchArtifactInput;
@@ -4863,7 +4734,7 @@ export async function saveRecruitingCandidatePeopleSearch(
     // Stop clears the lease, but a search the provider already answered was paid for: keep its
     // people. Stop everything and other cancels still save nothing.
     if (!(run.status === "cancelled" && run.error === STOPPED_TURN))
-      requireResearchLease(run, trusted);
+      requireLiveRun(run);
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     if (!role.currentRevisionId || role.revision !== input.expectedRoleRevision)
@@ -4957,7 +4828,7 @@ type UnassessedPageContext = {
   thread: { groupId: string | null };
   role: { id: string; currentRevisionId: string | null };
   saving: { id: string };
-  trusted: ResearchLease;
+  trusted: LiveRunRef;
   file: RecruitingResearchArtifactInput;
 };
 
@@ -4969,7 +4840,7 @@ type UnassessedPageContext = {
 async function saveUnassessedCandidatePage(
   tx: Tx,
   actor: Actor,
-  { run, thread, role, saving, trusted, file }: UnassessedPageContext,
+  { run, thread, role, saving, file }: UnassessedPageContext,
   input: {
     rows: ReadonlyArray<{
       rowIndex: number;
@@ -5062,9 +4933,6 @@ async function saveUnassessedCandidatePage(
       status: "executing",
       run: {
         status: "running",
-        leaseOwner: trusted.leaseOwner,
-        leaseFence: trusted.leaseFence,
-        leaseExpiresAt: { gt: new Date() },
       },
     },
     data: { status: "completed", result },
@@ -6100,7 +5968,7 @@ async function nativeMcpReadProof(
 export async function readNativeCrmWriteApproval(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease & { threadId: string; botId: string },
+  trusted: LiveRunRef & { threadId: string; botId: string },
   input: {
     route: { connectorId: string; resourceId: string; resourceRevision: number; toolName: string };
     args: Record<string, unknown>;
@@ -6136,7 +6004,7 @@ export async function readNativeCrmWriteApproval(
     throw new IsolationError();
   return prisma.$transaction(async (tx) => {
     const { run } = await lockLiveRecruitingRun(tx, actor, trusted.runId);
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     if (run.threadId !== trusted.threadId || run.botId !== trusted.botId)
       throw new IsolationError();
     await requireReplyAssignment(tx, actor, run, route.resourceId, route.resourceRevision, [
@@ -6247,7 +6115,7 @@ export async function readNativeCrmWriteApproval(
 export async function readNativeReplyEmailProof(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease,
+  trusted: LiveRunRef,
   input: {
     route: {
       connectorId: "mcp";
@@ -6272,7 +6140,7 @@ export async function readNativeReplyEmailProof(
     throw new IsolationError();
   return prisma.$transaction(async (tx) => {
     const { run } = await lockLiveRecruitingRun(tx, actor, trusted.runId);
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     const server = await tx.mcpServer.findFirst({
       where: { id: route.resourceId, spaceId: actor.spaceId, userId: actor.userId, enabled: true },
     });
@@ -6336,7 +6204,7 @@ async function prepareCrmBinding(
   input: ReturnType<typeof RecruitingCrmBindingInputSchema.parse>,
 ) {
   const { run, thread } = await lockLiveRecruitingRun(tx, actor, trusted.runId);
-  requireResearchLease(run, trusted);
+  requireLiveRun(run);
   if (run.threadId !== trusted.threadId || run.botId !== trusted.botId) throw new IsolationError();
   const role = await requireRole(tx, actor, input.roleId, true);
   if (thread.activeRecruitingRoleId !== role.id) throw new IsolationError();
@@ -6569,7 +6437,7 @@ function crmImportKey(input: RecruitingCrmImportInput) {
 async function crmImportContext(
   tx: Tx,
   actor: Actor,
-  trusted: ResearchLease & { approvedEffectId?: string },
+  trusted: LiveRunRef & { approvedEffectId?: string },
   raw: RecruitingCrmImportInput | null,
 ) {
   const { run, thread } = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
@@ -6629,21 +6497,21 @@ async function crmImportContext(
     assertCrmImportRequest(effect.request, route, args);
   }
   if (!effect || (effect.runId === run.id && ["intended", "approved"].includes(effect.status))) {
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     if (
       thread.activeRecruitingRoleId !== role.id ||
       role.crmBindingEffectId !== input.bindingEffectId
     )
       throw new RecruitingConflictError();
     await currentCrmServer(tx, actor, run, binding.target);
-  } else if (effect.status === "executing") requireResearchLease(run, trusted);
+  } else if (effect.status === "executing") requireLiveRun(run);
   return { input, target: binding.target, args, route, effect, run };
 }
 
 export async function resolveRecruitingCrmImport(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease & { approvedEffectId?: string },
+  trusted: LiveRunRef & { approvedEffectId?: string },
   input: RecruitingCrmImportInput | null,
 ) {
   return prisma.$transaction(async (tx) => {
@@ -6657,7 +6525,7 @@ export async function resolveRecruitingCrmImport(
 export async function admitRecruitingCrmImport(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease,
+  trusted: LiveRunRef,
   input: RecruitingCrmImportInput,
   native: { effectKind: string; effectRequest: unknown },
 ) {
@@ -6697,13 +6565,9 @@ export async function admitRecruitingCrmImport(
         ? resolved.run
         : await tx.run.findUniqueOrThrow({
             where: { id: effect.runId },
-            select: { status: true, leaseExpiresAt: true },
+            select: { status: true },
           });
-    const live =
-      ["queued", "leased", "waiting_input"].includes(owner.status) ||
-      (owner.status === "running" &&
-        owner.leaseExpiresAt &&
-        owner.leaseExpiresAt.getTime() > Date.now());
+    const live = ["queued", "leased", "running", "waiting_input"].includes(owner.status);
     if (effect.runId !== trusted.runId && live) return { status: "busy" as const, effect };
     if (effect.status === "executing") return { status: "unknown" as const, effect };
     if (
@@ -6711,7 +6575,7 @@ export async function admitRecruitingCrmImport(
       effect.status === "intended" &&
       ["failed", "completed"].includes(owner.status)
     ) {
-      requireResearchLease(resolved.run, trusted);
+      requireLiveRun(resolved.run);
       const thread = await requireThread(tx, actor, resolved.run.threadId);
       const role = await requireRole(tx, actor, input.roleId, false, thread);
       if (
@@ -6789,7 +6653,7 @@ export async function admitRecruitingCrmImport(
 export async function claimRecruitingCrmImport(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease,
+  trusted: LiveRunRef,
   input: RecruitingCrmImportInput,
   native: {
     effectId: string;
@@ -6801,7 +6665,7 @@ export async function claimRecruitingCrmImport(
   return prisma.$transaction(async (tx) => {
     const resolved = await crmImportContext(tx, actor, trusted, input);
     if (!resolved?.effect) throw new IsolationError();
-    requireResearchLease(resolved.run, trusted);
+    requireLiveRun(resolved.run);
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "external_effects" WHERE "id" = ${native.effectId} FOR UPDATE`,
     );
@@ -7325,7 +7189,7 @@ export async function readRecruitingNativeCorrespondence(
 async function nativeReplyContext(
   tx: Tx,
   actor: Actor,
-  trusted: ResearchLease & { approvedEffectId?: string },
+  trusted: LiveRunRef & { approvedEffectId?: string },
   raw: NativeReplyTarget | null,
   run: Awaited<ReturnType<typeof lockLiveRecruitingRun>>["run"],
 ) {
@@ -7374,7 +7238,7 @@ async function nativeReplyContext(
       }) ?? null;
     saved = effect ? replyScope(effect.request) : undefined;
   }
-  requireResearchLease(run, trusted);
+  requireLiveRun(run);
   const thread = await requireThread(tx, actor, run.threadId);
   if (!thread.activeRecruitingRoleId || (saved && saved.roleId !== thread.activeRecruitingRoleId))
     throw new IsolationError();
@@ -7540,7 +7404,7 @@ async function nativeReplyContext(
 async function replyContext(
   tx: Tx,
   actor: Actor,
-  trusted: ResearchLease & { approvedEffectId?: string },
+  trusted: LiveRunRef & { approvedEffectId?: string },
   raw: ReplyTarget | null,
 ) {
   const { run } = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
@@ -7613,7 +7477,7 @@ async function replyContext(
     !effect || (effect.runId === run.id && ["intended", "approved"].includes(effect.status));
   const workspace = await roleRevisionWorkspace(tx, actor, run.threadId, input, current);
   if (current) {
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     if (role.crmBindingEffectId !== imported.bindingEffectId) throw new RecruitingConflictError();
     await requireCandidateConsideration(tx, actor, role.id, imported.occurrence.candidateKey);
     await requireReplyAssignment(
@@ -7684,7 +7548,7 @@ async function replyContext(
 export async function resolveRecruitingReply(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease & { approvedEffectId?: string },
+  trusted: LiveRunRef & { approvedEffectId?: string },
   input: ReplyTarget | null,
 ) {
   return prisma.$transaction(async (tx) => {
@@ -7704,12 +7568,12 @@ export async function resolveRecruitingReply(
 export async function resolveRecruitingCampaignLead(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease,
+  trusted: LiveRunRef,
   input: { mcpServerId: string; serverRevision: number; recipient: string },
 ) {
   return prisma.$transaction(async (tx) => {
     const { run, thread } = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     if (!thread.activeRecruitingRoleId) return null;
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     const binding = await tx.externalEffect.findUnique({
@@ -7837,7 +7701,7 @@ function assertReplyNative(
 export async function admitRecruitingReply(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease,
+  trusted: LiveRunRef,
   input: ReplyTarget,
   native: RecruitingReplyNative,
 ) {
@@ -7891,11 +7755,9 @@ export async function admitRecruitingReply(
     if (effect.status === "denied") return { status: "denied" as const, effect };
     if (effect.status === "uncertain") return { status: "unknown" as const, effect };
     const owner = await tx.run.findUniqueOrThrow({ where: { id: effect.runId } });
-    const live =
-      ["queued", "leased", "waiting_input", "waiting_takeover"].includes(owner.status) ||
-      (owner.status === "running" &&
-        owner.leaseExpiresAt &&
-        owner.leaseExpiresAt.getTime() > Date.now());
+    const live = ["queued", "leased", "running", "waiting_input", "waiting_takeover"].includes(
+      owner.status,
+    );
     if (effect.runId !== trusted.runId && live) return { status: "busy" as const, effect };
     if (effect.status === "executing") return { status: "unknown" as const, effect };
     if (
@@ -7928,7 +7790,7 @@ export async function admitRecruitingReply(
 export async function claimRecruitingReply(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease,
+  trusted: LiveRunRef,
   input: ReplyTarget,
   native: RecruitingReplyNative & {
     effectId: string;
@@ -7940,7 +7802,7 @@ export async function claimRecruitingReply(
   return prisma.$transaction(async (tx) => {
     const resolved = await replyContext(tx, actor, trusted, input);
     if (!resolved?.effect) throw new IsolationError();
-    requireResearchLease(resolved.run, trusted);
+    requireLiveRun(resolved.run);
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "external_effects" WHERE "id" = ${native.effectId} FOR UPDATE`,
     );
@@ -7994,9 +7856,6 @@ export async function claimRecruitingReply(
         request: { equals: effect.request as Prisma.InputJsonValue },
         run: {
           status: "running",
-          leaseOwner: trusted.leaseOwner,
-          leaseFence: trusted.leaseFence,
-          leaseExpiresAt: { gt: new Date() },
         },
       },
       data: { status: "executing" },
@@ -8060,7 +7919,7 @@ async function crmSourceSync(
             ],
           },
         },
-        select: { id: true, spaceId: true, userId: true, status: true, leaseExpiresAt: true },
+        select: { id: true, spaceId: true, userId: true, status: true },
       })
     ).map((run) => [run.id, run]),
   );
@@ -8116,8 +7975,7 @@ async function crmSourceSync(
       rowIndex: link.rowIndex,
       target: bound.target,
       status:
-        status === "syncing" &&
-        (!ownerState.leaseExpiresAt || ownerState.leaseExpiresAt.getTime() <= Date.now())
+        status === "syncing" && ownerState.status !== "running"
           ? "unknown"
           : status,
       receipt,
@@ -8744,7 +8602,7 @@ async function setCandidateShortlistInTransaction(
   };
 }
 
-type NativeShortlistContext = ResearchLease & { threadId: string; botId: string };
+type NativeShortlistContext = LiveRunRef & { threadId: string; botId: string };
 
 async function nativeShortlistTarget(
   tx: Tx,
@@ -8755,7 +8613,7 @@ async function nativeShortlistTarget(
 ) {
   const { run, thread } = authorized ?? (await lockLiveRecruitingRun(tx, actor, trusted.runId));
   if (run.threadId !== trusted.threadId || run.botId !== trusted.botId) throw new IsolationError();
-  requireResearchLease(run, trusted);
+  requireLiveRun(run);
   const { expectedRoleRevision, ...selection } = input;
   const target = await shortlistTarget(tx, actor, { ...selection, threadId: thread.id }, thread);
   if (target.role.revision !== expectedRoleRevision) throw new RecruitingConflictError();
@@ -8838,9 +8696,6 @@ export async function executeNativeRecruitingShortlist(
         status: "executing",
         run: {
           status: "running",
-          leaseOwner: trusted.leaseOwner,
-          leaseFence: trusted.leaseFence,
-          leaseExpiresAt: { gt: new Date() },
         },
       },
       data: { status: "completed", result },
@@ -9028,7 +8883,7 @@ type CalibrationRoundInput = Extract<
 export async function saveRecruitingCalibrationRound(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: ResearchLease & {
+  trusted: LiveRunRef & {
     effectId: string;
     effectRequest: unknown;
   },
@@ -9061,7 +8916,7 @@ export async function saveRecruitingCalibrationRound(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    requireResearchLease(run, trusted);
+    requireLiveRun(run);
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     if (role.revision !== input.expectedRoleRevision) throw new RecruitingConflictError();
@@ -9153,9 +9008,6 @@ export async function saveRecruitingCalibrationRound(
         status: "executing",
         run: {
           status: "running",
-          leaseOwner: trusted.leaseOwner,
-          leaseFence: trusted.leaseFence,
-          leaseExpiresAt: { gt: new Date() },
         },
       },
       data: { status: "completed", result },

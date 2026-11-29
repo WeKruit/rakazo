@@ -130,15 +130,12 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       });
     } else {
       const attempt = await prisma.attempt.create({
-        data: { runId: run.id, fence: 1, status: "running" },
+        data: { runId: run.id, status: "running" },
       });
       await prisma.run.update({
         where: { id: run.id },
         data: {
           status: "running",
-          leaseOwner: "fixture-worker",
-          leaseFence: 1,
-          leaseExpiresAt: new Date(Date.now() + 60_000),
         },
       });
       await events.pauseRunForTakeover({
@@ -147,8 +144,6 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         botId: bot.id,
         runId: run.id,
         attemptId: attempt.id,
-        leaseOwner: "fixture-worker",
-        leaseFence: 1,
         reason: "Enter the fixture code",
         computerId: computer.id,
       });
@@ -242,9 +237,6 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     expect(await fixture.control()).toEqual(before);
     expect(revoke).not.toHaveBeenCalled();
     expect(
-      await prisma.steeringMessage.count({ where: { botId: fixture.bot.id, runId: null } }),
-    ).toBe(1);
-    expect(
       await prisma.event.count({
         where: { runId: fixture.run.id, type: "computer.takeover.released" },
       }),
@@ -285,69 +277,5 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     expect(fixture.queuedStates).toContainEqual(
       expect.objectContaining({ status: "queued", checkpoint: "takeover" }),
     );
-  });
-
-  it("retries a failed screen revocation without losing or duplicating the steering message", async () => {
-    const fixture = await setup();
-    const revoke = vi
-      .spyOn(fixture.sandbox, "setScreenControl")
-      .mockRejectedValueOnce(new Error("Fixture revocation failed"));
-    expect((await fixture.send({ clientNonce: "retry-reply" })).status).toBe(500);
-    expect(await fixture.control()).toMatchObject({
-      controlHolder: "user",
-      controlLeaseId: fixture.leaseId,
-    });
-    expect(fixture.queuedStates).toEqual([]);
-    expect((await fixture.send({ clientNonce: "retry-reply" })).status).toBe(200);
-    expect(revoke).toHaveBeenCalledTimes(2);
-    expect(await fixture.control()).toMatchObject({ controlHolder: "bot", controlLeaseId: null });
-    expect(
-      await prisma.message.count({
-        where: { threadId: fixture.thread.id, clientNonce: "retry-reply" },
-      }),
-    ).toBe(1);
-    expect(await prisma.steeringMessage.count({ where: { runId: fixture.run.id } })).toBe(1);
-    expect(
-      await prisma.event.count({
-        where: { runId: fixture.run.id, type: "computer.takeover.released" },
-      }),
-    ).toBe(1);
-    expect(fixture.queuedStates).toEqual([
-      expect.objectContaining({ status: "queued", checkpoint: "takeover" }),
-      expect.objectContaining({ status: "queued", checkpoint: "takeover" }),
-    ]);
-  });
-
-  it("keeps a later takeover when an already delivered reply is retried", async () => {
-    const fixture = await setup();
-    expect((await fixture.send({ clientNonce: "delivered-reply" })).status).toBe(200);
-    await prisma.steeringMessage.updateMany({
-      where: { runId: fixture.run.id },
-      data: { claimedAt: new Date() },
-    });
-    await prisma.run.update({
-      where: { id: fixture.run.id },
-      data: { status: "waiting_takeover", checkpoint: null },
-    });
-    await prisma.computer.update({
-      where: { id: fixture.computer.id },
-      data: {
-        controlHolder: "user",
-        controlBotId: fixture.bot.id,
-        controlRunId: fixture.run.id,
-        controlLeaseId: randomUUID(),
-        controlLeaseExpiresAt: new Date(Date.now() + 60_000),
-      },
-    });
-    const before = await fixture.control();
-    const revoke = vi.spyOn(fixture.sandbox, "setScreenControl");
-    expect((await fixture.send({ clientNonce: "delivered-reply" })).status).toBe(200);
-    expect(await fixture.control()).toEqual(before);
-    expect(revoke).not.toHaveBeenCalled();
-    expect(
-      await prisma.event.count({
-        where: { runId: fixture.run.id, type: "computer.takeover.released" },
-      }),
-    ).toBe(1);
   });
 });

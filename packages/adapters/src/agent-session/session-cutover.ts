@@ -1,5 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, blocksToAgentHistoryText } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient, SessionInputKind, SessionInputPayload, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -22,8 +21,8 @@ type Pending = {
 
 /**
  * One-time release step (plan §4 "Cutover job"): every run still live on the run harness ends as
- * cancelled ("upgraded"), and what it had not answered (its unread steering, and its source
- * message when no reply followed it) becomes input of the agent's session, in message order.
+ * cancelled ("upgraded"), and what it had not answered (its source message when no reply
+ * followed it) becomes input of the agent's session, in message order.
  * Running it again finds no live run and adds nothing.
  */
 export async function cutoverToSessions(
@@ -129,25 +128,6 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
           });
         }
       }
-      const steering = await tx.steeringMessage.findMany({
-        where: { botId: lane.botId, claimedAt: null, message: { threadId: lane.threadId } },
-        select: {
-          id: true,
-          originTrigger: true,
-          message: { select: { id: true, seq: true, blocks: true, role: true } },
-        },
-      });
-      for (const row of steering)
-        pending.push({
-          seq: row.message.seq,
-          kind: row.originTrigger === "follow_up" ? "followUp" : "message",
-          trigger: row.originTrigger === "messaging" ? "messaging" : "user",
-          messageId: row.message.id,
-          payload: {
-            text: blocksToAgentHistoryText(row.message.blocks as MessageBlock[]),
-            ...(row.message.role === "user" ? {} : { internal: true as const }),
-          },
-        });
       const now = new Date();
       await cancelRunsInTransaction(tx, runs, now);
       await tx.run.updateMany({
@@ -195,7 +175,6 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
         });
         inputs += 1;
       }
-      await tx.steeringMessage.deleteMany({ where: { id: { in: steering.map((row) => row.id) } } });
       return { runs: runs.length, inputs, eventSeq, sessionId: session.id };
     },
     { timeout: 30_000, maxWait: 10_000 },

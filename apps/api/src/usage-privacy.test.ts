@@ -131,7 +131,6 @@ describe("usage diagnostic authorization", () => {
       },
       experience: {
         firstReply: { count: 0, p50Ms: null, p95Ms: null },
-        interject: { count: 0, p50Ms: null, p95Ms: null },
         unansweredInputs: 0,
         inputs: 0,
       },

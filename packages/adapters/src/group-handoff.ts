@@ -13,19 +13,23 @@ import {
   IsolationError,
   lockOwnedGroup,
   type PrismaClient,
-  questionClosedByChat,
   submitConversationInput,
   touchGroupUpdatedAt,
   waitingCardBlocks,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { CHILD_JOB_REQUEST_NONCE } from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
-import { readMailReplyOutcomeReport } from "./mail-reply.js";
 
 export const NO_ROLE_HANDOFF =
   "Not handed off: this conversation has no role yet, so the sourcing teammate has nowhere to save the people it finds.";
 
+/**
+ * Gives a child job to a teammate in this same conversation (delegate_work in a group): a visible
+ * hand-off, and the teammate's session gets the work. Its result comes back once through
+ * child-jobs.ts, when nothing more runs here.
+ */
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
   run: {
@@ -37,17 +41,13 @@ export async function handoffToGroupBot(
   },
   groupId: string,
   input: {
-    /** The answer a resumed run continues from: each answered turn may hand off once more. */
-    turnKey?: string;
-    bot_id?: string;
-    confirm_name?: string;
+    /** The teammate, by id or exact name. */
+    agent: string;
     message: string;
-    report_back?: boolean;
+    /** One delivery per request and teammate, whichever turn gives it. */
+    deliveryKey: string;
   },
-) {
-  const deliveryKey = input.turnKey
-    ? `group-handoff:${run.id}:${input.turnKey}`
-    : `group-handoff:${run.id}`;
+): Promise<{ error: string } | { ok: true; botId: string; given: string; alreadyGiven?: true }> {
   const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
       try {
@@ -85,37 +85,28 @@ export async function handoffToGroupBot(
         return { error: "source bot is no longer a group member" } as const;
       }
 
+      // A member's id or exact name (models sometimes pass a name where an id goes).
+      const requested = input.agent.trim();
+      const target =
+        group.members.find((member) => member.bot.id === requested) ??
+        group.members.find((member) => member.bot.name.toLowerCase() === requested.toLowerCase());
+      if (!requested) return { error: "Pass agent: the teammate who owns the work." } as const;
+      if (!target) return { error: "No member of this conversation has that name." } as const;
+      const targetId = target.bot.id;
+      if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
+      const deliveryKey = `${CHILD_JOB_REQUEST_NONCE}${input.deliveryKey}:${targetId}`;
       const existing = await tx.message.findUnique({
         where: { threadId_clientNonce: { threadId: run.threadId, clientNonce: deliveryKey } },
-        select: { blocks: true },
+        select: { id: true },
       });
-      // This turn already handed the stage over; its input was submitted with that message.
-      if (existing) {
-        const recorded = (existing.blocks as MessageBlock[]).find(
-          (block) => block.kind === "handoff",
-        );
-        if (recorded?.kind !== "handoff")
-          return { error: "recorded handoff is incomplete" } as const;
-        return { ok: true as const, botId: recorded.toBotId, replayed: true as const };
-      }
-
-      // Models sometimes pass a stale id or a name as bot_id; a member's exact name still counts.
-      const byName = (value: string | undefined) => {
-        const name = value?.trim().toLowerCase();
-        return name
-          ? group.members.find((member) => member.bot.name.toLowerCase() === name)
-          : undefined;
-      };
-      const requestedId = input.bot_id?.trim();
-      const targetId =
-        group.members.find((member) => member.bot.id === requestedId)?.bot.id ??
-        byName(input.confirm_name)?.bot.id ??
-        byName(requestedId)?.bot.id ??
-        requestedId;
-      if (!targetId) return { error: "handoff target bot is required" } as const;
-      if (targetId === run.botId) return { error: "cannot hand off to yourself" } as const;
-      const target = group.members.find((member) => member.bot.id === targetId);
-      if (!target) return { error: "handoff target is not a group member" } as const;
+      // This request was already given to that teammate; its input was submitted with it.
+      if (existing)
+        return {
+          ok: true as const,
+          botId: targetId,
+          name: target.bot.name,
+          replayed: true as const,
+        };
       const targetKey = recruitingBotKey(target.bot);
       // A search stage saves people into the conversation's role; without one the sourcing
       // teammate has nowhere to put them, so the coordinator sets the role up first.
@@ -165,7 +156,8 @@ export async function handoffToGroupBot(
         toBotId: targetId,
         text,
         hop,
-        ...(input.report_back ? { reportBack: true } : {}),
+        // Every child job returns to the agent that gave it.
+        reportBack: true,
       };
       const message = await createThreadMessageInTransaction(tx, {
         threadId: run.threadId,
@@ -202,239 +194,25 @@ export async function handoffToGroupBot(
       return {
         ok: true as const,
         botId: targetId,
+        name: target.bot.name,
         sessionId: submitted.sessionId,
         eventSeq: event.seq,
       };
     }),
   );
-  if ("error" in committed) return committed;
-  if (!("replayed" in committed)) {
+  if (committed.error !== undefined) return { error: committed.error };
+  if (!committed.replayed) {
     await deps.events.notify(run.threadId, committed.eventSeq).catch((error) => {
       getLogger().error("group handoff realtime notification", error);
     });
     await deps.events.wakeSessions([committed.sessionId]);
   }
   return {
-    ok: true,
+    ok: true as const,
     botId: committed.botId,
-    note: input.report_back
-      ? "Handoff recorded; the result comes back to you when that stage ends."
-      : "Handoff recorded; the next bot owns the next stage.",
+    given: committed.name,
+    ...(committed.replayed ? { alreadyGiven: true as const } : {}),
   };
-}
-
-/** Whether the run left the user anything to see: a message or card, not only steps or a handoff. */
-async function postedResult(
-  tx: Pick<PrismaClient, "message" | "run">,
-  runId: string,
-): Promise<boolean> {
-  const posted = await tx.message.findMany({
-    where: { runId, role: "bot" },
-    select: { blocks: true },
-    take: 50,
-  });
-  return posted.some((message) =>
-    (Array.isArray(message.blocks) ? message.blocks : []).some(
-      (block) =>
-        typeof block === "object" &&
-        block !== null &&
-        !["handoff", "steps"].includes(String((block as { kind?: unknown }).kind)),
-    ),
-  );
-}
-
-/**
- * Returns a stage handed over with report_back to the member that asked for it, once, when the
- * stage ends either way: a child job's one end, as Workloop delivers "Job X ended (status)." with
- * the child's last text (PRD §1.6, deliver.go) and a Claude Code teammate notifies its lead once
- * when it goes idle. The text states facts only; the result itself is already in the shared thread.
- * Idempotent per run.
- */
-export async function reportGroupHandoffOutcome(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
-  run: {
-    id: string;
-    spaceId: string;
-    threadId: string;
-    botId: string;
-    userId: string;
-    sourceMessageId: string | null;
-  },
-  groupId: string,
-  outcome: { status: "completed" | "failed"; error?: string },
-): Promise<{ sessionId: string } | undefined> {
-  if (!run.sourceMessageId) return undefined;
-  const deliveryKey = `group-report:${run.id}`;
-  const committed = await withTransactionRetry(() =>
-    deps.prisma.$transaction(async (tx) => {
-      try {
-        await lockOwnedGroup(tx, run, groupId);
-      } catch (error) {
-        if (error instanceof IsolationError) return undefined;
-        throw error;
-      }
-      const source = await tx.message.findFirst({
-        where: { id: run.sourceMessageId!, threadId: run.threadId },
-        select: { blocks: true },
-      });
-      const parsed = MessageBlock.array().safeParse(source?.blocks ?? []);
-      const asked = parsed.success
-        ? parsed.data.find(
-            (block): block is Extract<MessageBlock, { kind: "handoff" }> =>
-              block.kind === "handoff" && block.toBotId === run.botId && block.reportBack === true,
-          )
-        : undefined;
-      if (!asked || asked.fromBotId === run.botId) return undefined;
-      const existing = await tx.message.findUnique({
-        where: { threadId_clientNonce: { threadId: run.threadId, clientNonce: deliveryKey } },
-        select: { id: true },
-      });
-      if (existing) return undefined;
-      const member = await tx.chatGroupMember.findFirst({
-        where: { groupId, botId: asked.fromBotId, bot: { archivedAt: null } },
-        select: { botId: true },
-      });
-      if (!member) return undefined;
-      const hop = nextBotMessageHop(asked.hop);
-      if (botMessageHopExhausted(hop)) return undefined;
-      const mail = await readMailReplyOutcomeReport(tx, run);
-      const posted = outcome.status === "completed" && !mail && (await postedResult(tx, run.id));
-      // Facts from records: how the stage ended, the verified mail outcome, the cards still
-      // waiting on the recruiter and a question the recruiter answered by typing instead.
-      const ended =
-        outcome.status === "failed"
-          ? `Ended the stage you handed me: failed (${(outcome.error ?? "the run failed").slice(0, 300)}).`
-          : mail
-            ? "Ended the stage you handed me: completed."
-            : posted
-              ? "Ended the stage you handed me: completed; its result is my last message above."
-              : "Ended the stage you handed me: completed, with no message and no card posted.";
-      const cards = waitingApprovalNote(
-        waitingApprovalCards(await waitingCardBlocks(tx, run.threadId)),
-      );
-      const reask = await questionClosedByChat(tx, {
-        threadId: run.threadId,
-        botId: asked.fromBotId,
-      });
-      const text = [
-        ended,
-        ...(mail ? [`Verified reply-card outcome:\n${mail.text}`] : []),
-        ...(cards ? [cards] : []),
-        ...(reask
-          ? [
-              `Your question "${reask.question}" was closed when the recruiter typed "${reask.reply.slice(0, 300)}" in the chat.`,
-            ]
-          : []),
-      ].join("\n\n");
-      const message = await createThreadMessageInTransaction(tx, {
-        threadId: run.threadId,
-        role: "bot",
-        blocks: [
-          {
-            kind: "handoff",
-            fromBotId: run.botId,
-            toBotId: asked.fromBotId,
-            text,
-            hop,
-            report: outcome.status,
-          },
-        ],
-        botId: run.botId,
-        runId: run.id,
-        clientNonce: deliveryKey,
-      });
-      const event = () =>
-        appendEventInTransaction(tx, {
-          spaceId: run.spaceId,
-          threadId: run.threadId,
-          botId: run.botId,
-          type: "group.handoff",
-          runId: run.id,
-          payload: { messageId: message.id, fromBotId: run.botId, toBotId: asked.fromBotId, text },
-        });
-      // The report joins the sender's session: a live turn is steered, an idle one starts.
-      const submitted = await submitConversationInput(
-        tx,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-          threadId: run.threadId,
-          botId: asked.fromBotId,
-        },
-        {
-          kind: "message",
-          trigger: "follow_up",
-          messageId: message.id,
-          payload: { text, internal: true },
-        },
-      );
-      const created = await event();
-      await touchGroupUpdatedAt(tx, groupId);
-      return { sessionId: submitted.sessionId, eventSeq: created.seq };
-    }),
-  );
-  if (!committed) return undefined;
-  await deps.events.notify(run.threadId, committed.eventSeq).catch((error) => {
-    getLogger().error("group report realtime notification", error);
-  });
-  await deps.events.wakeSessions([committed.sessionId]);
-  return { sessionId: committed.sessionId };
-}
-
-type StageDeps = Pick<ExecutorDeps, "prisma" | "events" | "jobs">;
-type WorkerTurn = {
-  id: string;
-  spaceId: string;
-  threadId: string;
-  botId: string;
-  userId: string;
-  sourceMessageId: string | null;
-  trigger: string;
-  clientNonce?: string | null;
-};
-
-/** The worker's latest finished handed-in turn in this thread: the stage its research belongs to. */
-async function handedStage(
-  prisma: StageDeps["prisma"],
-  worker: Pick<WorkerTurn, "spaceId" | "threadId" | "botId" | "userId">,
-) {
-  return prisma.run.findFirst({
-    where: {
-      spaceId: worker.spaceId,
-      threadId: worker.threadId,
-      botId: worker.botId,
-      userId: worker.userId,
-      trigger: "follow_up",
-      status: "completed",
-      sourceMessageId: { not: null },
-    },
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      spaceId: true,
-      threadId: true,
-      botId: true,
-      userId: true,
-      sourceMessageId: true,
-    },
-  });
-}
-
-/**
- * A worker's turn ended in a group: a turn woken to collect its search, or a retried turn,
- * delivers the stage's report to the teammate that handed it over.
- */
-export async function reportGroupStageOutcome(
-  deps: StageDeps,
-  turn: WorkerTurn,
-  groupId: string,
-  outcome: { status: "completed" | "failed"; error?: string },
-): Promise<{ sessionId: string } | undefined> {
-  const wake = turn.trigger === "recruiting_research";
-  if (!wake && turn.trigger !== "follow_up") return undefined;
-  const stage = wake ? await handedStage(deps.prisma, turn) : turn;
-  if (!stage) return undefined;
-  return reportGroupHandoffOutcome(deps, stage, groupId, outcome);
 }
 
 /** A delegator's turn that reads a teammate's finished stage may end silently. */

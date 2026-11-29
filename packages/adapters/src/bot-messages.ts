@@ -1,29 +1,26 @@
-import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   botMessageContext,
   botMessageHopExhausted,
   buildBotMessageWakePrompt,
-  clampBotMessage,
   nextBotMessageHop,
   resolveBotAddress,
 } from "@rakazo/core";
 import {
   appendEventInTransaction,
   cancelRunsInTransaction,
+  conversationWork,
   countRecruitingPeopleFoundSince,
   createThreadMessageInTransaction,
   lockConversationPair,
-  mirrorAskInTransaction,
   type PrismaClient,
   submitConversationInput,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
-import { readMailReplyOutcomeReport } from "./mail-reply.js";
 import { roundListedNotRecorded } from "./recruiting-round-check.js";
-import { ROLE_START_NONCE } from "./role-start.js";
 
 /**
  * The hop the current run sits at, read back from the message that woke this
@@ -49,26 +46,15 @@ export async function loadBotMessageContext(
   if (!sourceMessageId) return undefined;
   const source = await prisma.message.findUnique({
     where: { id: sourceMessageId },
-    select: { blocks: true, replyTo: { select: { blocks: true } } },
+    select: { blocks: true },
   });
-  const context = botMessageContext(
-    Array.isArray(source?.blocks) ? (source.blocks as MessageBlock[]) : [],
-  );
-  if (!context) return undefined;
-  const replyBlocks = Array.isArray(source?.replyTo?.blocks)
-    ? (source.replyTo.blocks as MessageBlock[])
-    : [];
-  const repliesToRequest =
-    (context.intent === "result" || context.intent === "status" || context.intent === "fyi") &&
-    replyBlocks.some(
-      (block) =>
-        block.kind === "bot_message_sent" &&
-        block.toBotId === context.fromBotId &&
-        (block.intent === undefined || block.intent === "request" || block.intent === "question"),
-    );
-  return { ...context, repliesToRequest };
+  return botMessageContext(Array.isArray(source?.blocks) ? (source.blocks as MessageBlock[]) : []);
 }
 
+/**
+ * Gives a child job to an agent in another conversation (delegate_work): a role's conversation, or
+ * the agent's own. Its result comes back once through child-jobs.ts.
+ */
 export async function messageBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
   run: {
@@ -84,7 +70,6 @@ export async function messageBot(
     bot_id?: string;
     confirm_name?: string;
     message: string;
-    intent?: BotMessageIntent;
     deliveryKey?: string;
     /**
      * Another conversation of this user that the target bot works in: a team's chat, or the
@@ -97,7 +82,6 @@ export async function messageBot(
     /** The recruiter's own words the message hands over, kept apart from the brief. */
     recruiter_words?: string;
   },
-  options?: { allowTerminalSource?: boolean; forceUnread?: boolean },
 ) {
   const message = String(input.message ?? "").trim();
   if (!message) return { ok: false as const, error: "message is required" };
@@ -109,7 +93,7 @@ export async function messageBot(
   }
 
   const sourceContext = await loadBotMessageContext(deps.prisma, run.sourceMessageId);
-  const intent = input.intent ?? "request";
+  const intent = "request";
   const hop = nextBotMessageHop(sourceContext?.hop);
 
   const candidates = await deps.prisma.bot.findMany({
@@ -143,13 +127,6 @@ export async function messageBot(
     : target.thread;
   if (!addressedThread)
     return { ok: false as const, error: `${targetName} has no chat to deliver to` };
-  const returnsToSender =
-    options?.allowTerminalSource === true &&
-    (intent === "result" || intent === "status") &&
-    (sourceContext?.intent === undefined ||
-      sourceContext.intent === "request" ||
-      sourceContext.intent === "question") &&
-    sourceContext?.fromBotId === target.id;
   const targetThreadId = addressedThread.id;
 
   // A tool call can be re-executed after a lease expiry, so a delivery has to be
@@ -165,7 +142,7 @@ export async function messageBot(
       note: `Already sent to ${targetName} in this turn; it was not sent again.`,
     }) as const;
 
-  if (botMessageHopExhausted(hop) && !returnsToSender) {
+  if (botMessageHopExhausted(hop)) {
     // A delivery made before is no new hop (branch play 11-28, candidate-long-conversation: a
     // recruiter message given again at hop 7 read as "not delivered", though the role had it).
     const delivered =
@@ -231,9 +208,7 @@ export async function messageBot(
             threadId: run.threadId,
             botId: run.botId,
             userId: run.userId,
-            status: options?.allowTerminalSource
-              ? { in: ["completed", "failed", "cancelled"] }
-              : "running",
+            status: "running",
           },
           select: { id: true },
         });
@@ -262,8 +237,7 @@ export async function messageBot(
           blocks: [outboundBlock],
           botId: run.botId,
           runId: run.id,
-          markUnread: options?.forceUnread === true,
-          allowCancelledRun: options?.allowTerminalSource === true,
+          markUnread: false,
         });
         const inboundBlock: MessageBlock = {
           kind: "bot_message_received",
@@ -282,42 +256,32 @@ export async function messageBot(
           threadId: targetThreadId,
           role: "user",
           blocks: [inboundBlock],
-          replyToMessageId:
-            sourceContext?.fromBotId === target.id &&
-            intent !== "fyi" &&
-            // The echo being answered must live in the conversation receiving this reply.
-            (!crossThread || sourceContext.returnThreadId === targetThreadId)
-              ? sourceContext.returnToMessageId
-              : undefined,
           clientNonce: deliveryKey,
-          markUnread: options?.forceUnread === true,
         });
         // Staging 11-14: Kruit passed each "where is it?" on as its own request while the team
         // worked, and they ran one after another behind it, each redoing the round. A newer
         // request from the same conversation replaces one not yet started; that turn still sees
         // the older request in the conversation.
-        const superseded =
-          crossThread && (intent === "request" || intent === "question")
-            ? await tx.run.findMany({
-                where: {
-                  threadId: targetThreadId,
-                  botId: target.id,
-                  trigger: "bot_message",
-                  status: "queued",
-                  leaseFence: 0,
-                  sourceMessage: {
-                    is: {
-                      blocks: {
-                        array_contains: [
-                          { kind: "bot_message_received", returnThreadId: run.threadId },
-                        ],
-                      },
+        const superseded = crossThread
+          ? await tx.run.findMany({
+              where: {
+                threadId: targetThreadId,
+                botId: target.id,
+                trigger: "bot_message",
+                status: "queued",
+                sourceMessage: {
+                  is: {
+                    blocks: {
+                      array_contains: [
+                        { kind: "bot_message_received", returnThreadId: run.threadId },
+                      ],
                     },
                   },
                 },
-                select: { id: true, taskId: true },
-              })
-            : [];
+              },
+              select: { id: true, taskId: true },
+            })
+          : [];
         if (superseded.length) {
           await cancelRunsInTransaction(tx, superseded, new Date());
           for (const stale of superseded)
@@ -332,10 +296,9 @@ export async function messageBot(
         }
         // Staging 11-14: asked "where are they?" while the team was still searching, Kruit read
         // the role's status, saw no new round and told the recruiter the search had not started.
-        const working =
-          crossThread && (intent === "request" || intent === "question")
-            ? await teamWorkingFor(tx, { threadId: targetThreadId, returnThreadId: run.threadId })
-            : null;
+        const working = crossThread
+          ? await teamWorkingFor(tx, { threadId: targetThreadId, returnThreadId: run.threadId })
+          : null;
         // Staging 11-15: "where are the new ones?" queued behind the round it asked about, then
         // ran a second paid search after that round was shown. A request from the same
         // conversation goes to the session of the agent doing that work, like a person's message:
@@ -369,7 +332,6 @@ export async function messageBot(
           botId: run.botId,
           type: "thread.message.created",
           runId: run.id,
-          allowCancelledRun: options?.allowTerminalSource === true,
           payload: { messageId: outbound.id, role: "bot", blocks: [outboundBlock] },
         });
         return {
@@ -416,13 +378,16 @@ export async function messageBot(
     delivered: message,
     note: progress
       ? `${progress.note} This message reaches that work now and is answered there.`
-      : `Sent to ${targetName}; a reply arrives later as a new message.`,
+      : `Given to ${targetName}; its result comes back here once, when that work ends.`,
   };
 }
 
-/** The role team's turn still working on a request sent from the given conversation, if any. */
-export function teamWorkingFor(
-  prisma: Pick<PrismaClient, "run">,
+/**
+ * The role team's turn still working on a request sent from the given conversation, if any: read
+ * from the conversation's one list of live work.
+ */
+export async function teamWorkingFor(
+  prisma: Parameters<typeof conversationWork>[0],
   input: {
     threadId: string;
     returnThreadId: string;
@@ -436,37 +401,26 @@ export function teamWorkingFor(
   startedAt: Date | null;
   bot: { name: string };
 } | null> {
-  return prisma.run.findFirst({
-    where: {
-      threadId: input.threadId,
-      status: { in: input.queued ? ["queued", "leased", "running"] : ["leased", "running"] },
-      OR: [
-        {
-          trigger: "bot_message",
-          sourceMessage: {
-            is: {
-              blocks: {
-                array_contains: [
-                  { kind: "bot_message_received", returnThreadId: input.returnThreadId },
-                ],
-              },
-            },
-          },
-        },
-        // The teammate the work was handed to: with one lane per agent, a request that missed it
-        // would start a second turn beside it instead of steering the one doing the work.
-        { trigger: "follow_up" },
-      ],
-    },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      botId: true,
-      createdAt: true,
-      startedAt: true,
-      bot: { select: { name: true } },
-    },
-  });
+  const statuses = input.queued ? ["queued", "leased", "running"] : ["leased", "running"];
+  const turn = (await conversationWork(prisma, input.threadId)).turns
+    .filter(
+      (run) =>
+        statuses.includes(run.status) &&
+        ((run.trigger === "bot_message" && run.returnThreadId === input.returnThreadId) ||
+          // The teammate the work was handed to: with one lane per agent, a request that missed
+          // it would start a second turn beside it instead of steering the one doing the work.
+          run.trigger === "follow_up"),
+    )
+    .at(-1);
+  return turn
+    ? {
+        id: turn.id,
+        botId: turn.botId,
+        createdAt: turn.createdAt,
+        startedAt: turn.startedAt,
+        bot: { name: turn.bot.name },
+      }
+    : null;
 }
 
 /**
@@ -561,376 +515,6 @@ export async function teamProgress(
         ? `Round ${recorded.round} is recorded and shown in the role's conversation; ${working.bot.name} is still working on the rest of the recruiter's request (${started}).`
         : `${working.bot.name} has been working on the recruiter's request for ${started}; its rounds show in the role's conversation.`,
   };
-}
-
-/**
- * The result of work another conversation delegated to this run, once the role's conversation is
- * idle: "working" while any run there is queued or running (up to the delegation window, Workloop's
- * deadlock bound; a run waiting on a card is not working, its card is shown in the asking
- * conversation), "later" when a later request from the same conversation, with a live turn of its
- * own, carries the result, else the newest reply since the request.
- */
-async function settledTeamResult(
-  prisma: PrismaClient,
-  run: { id: string; threadId: string; sourceMessageId?: string | null },
-  returnThreadId: string,
-): Promise<"working" | "later" | { text: string }> {
-  const request = run.sourceMessageId
-    ? await prisma.message.findUnique({
-        where: { id: run.sourceMessageId },
-        select: { seq: true, createdAt: true },
-      })
-    : null;
-  if (!request) return { text: "" };
-  const active = await prisma.run.count({
-    where: {
-      threadId: run.threadId,
-      id: { not: run.id },
-      // Branch play 11-28: a send card left waiting held every later answer here for 24 h.
-      status: { in: ["queued", "leased", "running"] },
-    },
-  });
-  if (active && Date.now() - request.createdAt.getTime() < DELEGATION_RETURN_WINDOW_MS)
-    return "working";
-  const later = await prisma.message.findFirst({
-    where: {
-      threadId: run.threadId,
-      seq: { gt: request.seq },
-      OR: (["request", "question"] as const).map((intent) => ({
-        blocks: { array_contains: [{ kind: "bot_message_received", returnThreadId, intent }] },
-      })),
-      sourceRuns: { some: { trigger: "bot_message", status: { notIn: ["cancelled", "failed"] } } },
-    },
-    select: { id: true },
-  });
-  if (later) return "later";
-  const reply = await prisma.message.findFirst({
-    where: {
-      threadId: run.threadId,
-      role: "bot",
-      seq: { gt: request.seq },
-      blocks: { array_contains: [{ kind: "text" }] },
-    },
-    orderBy: { seq: "desc" },
-    select: { blocks: true },
-  });
-  const blocks = Array.isArray(reply?.blocks) ? (reply.blocks as MessageBlock[]) : [];
-  return {
-    text: blocks
-      .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-      .join("\n\n")
-      .trim(),
-  };
-}
-
-/**
- * When a run in a role's conversation ends, return any delegated request there whose result is
- * still owed: the run that took the request may have ended earlier, at a hand-off to a teammate or
- * with work continuing in another run.
- */
-export async function returnSettledDelegations(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
-  threadId: string,
-): Promise<void> {
-  const owed = await deps.prisma.run.findMany({
-    where: {
-      threadId,
-      trigger: "bot_message",
-      status: "completed",
-      botOutcomeReturnedAt: null,
-    },
-    orderBy: { createdAt: "asc" },
-    take: 5,
-    select: {
-      id: true,
-      spaceId: true,
-      threadId: true,
-      botId: true,
-      userId: true,
-      sourceMessageId: true,
-      bot: { select: { name: true } },
-    },
-  });
-  for (const run of owed)
-    await returnBotMessageOutcome(deps, run, { id: run.botId, name: run.bot.name }, "", "status");
-}
-
-/** Return a delegated run's terminal outcome unless it already sent one explicitly. */
-export async function returnBotMessageOutcome(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
-  run: {
-    id: string;
-    spaceId: string;
-    threadId: string;
-    botId: string;
-    userId: string;
-    sourceMessageId?: string | null;
-  },
-  sender: { id: string; name: string },
-  runText: string,
-  runIntent: "result" | "status" = "result",
-  options?: { forceUnread?: boolean },
-) {
-  let text = runText;
-  let intent = runIntent;
-  const source = await loadBotMessageContext(deps.prisma, run.sourceMessageId);
-  if (!source) {
-    await markBotOutcomeReturned(deps.prisma, run.id);
-    // Handled: nothing to deliver. Return true so callers do not release a reservation.
-    return true;
-  }
-  const sourceIntent = source.intent ?? "request";
-  if (sourceIntent !== "request" && sourceIntent !== "question") {
-    await markBotOutcomeReturned(deps.prisma, run.id);
-    return true;
-  }
-  // Work delegated from another conversation returns there once, when the whole job is done: the
-  // role's conversation is idle (no run or search of any teammate still going, as Workloop's IsIdle),
-  // and its newest reply is the result, the way a Claude Code subagent's final message returns to
-  // its parent. Progress never goes back (send-at-night 11-16: each one woke Kruit, which posted
-  // again and asked the team a second time); a failure goes back at once.
-  if (source.returnThreadId && !options?.forceUnread) {
-    const settled = await settledTeamResult(deps.prisma, run, source.returnThreadId);
-    if (settled === "working") return false;
-    if (settled === "later") {
-      await markBotOutcomeReturned(deps.prisma, run.id);
-      return true;
-    }
-    text =
-      settled.text || text.trim() || "The role's conversation finished without a written reply.";
-    intent = "result";
-  }
-  const sent = await deps.prisma.message.findMany({
-    where: { threadId: run.threadId, runId: run.id },
-    select: { blocks: true },
-  });
-  // Only an explicit result counts as a terminal outcome. Interim message_bot
-  // status updates must not suppress the automatic final return.
-  const alreadyReturned = sent.some((message) =>
-    (Array.isArray(message.blocks) ? (message.blocks as MessageBlock[]) : []).some(
-      (block) =>
-        block.kind === "bot_message_sent" &&
-        block.toBotId === source.fromBotId &&
-        block.intent === "result",
-    ),
-  );
-  if (alreadyReturned) {
-    await markBotOutcomeReturned(deps.prisma, run.id);
-    return true;
-  }
-  // A request delegated from another conversation returns there, named after this one.
-  const returnThread = source.returnThreadId
-    ? await deps.prisma.thread.findFirst({
-        where: { id: run.threadId, spaceId: run.spaceId, userId: run.userId },
-        select: { group: { select: { name: true } } },
-      })
-    : null;
-  const mail = intent === "result" ? await readMailReplyOutcomeReport(deps.prisma, run) : undefined;
-  const outcome = await messageBot(
-    deps,
-    run,
-    sender,
-    {
-      bot_id: source.fromBotId,
-      message: clampBotMessage(
-        mail
-          ? `${mail.text}\n\nAdditional child output (may include earlier progress; the mail status above is authoritative):\n${text}`
-          : text,
-      ),
-      intent,
-      ...(source.returnThreadId
-        ? {
-            thread_id: source.returnThreadId,
-            target_label: source.fromBotName,
-            ...(returnThread?.group ? { sender_label: `${returnThread.group.name} team` } : {}),
-          }
-        : {}),
-      // One key per run so status vs result (executor vs reconciler) cannot double-deliver.
-      deliveryKey: `auto-outcome:${run.id}`,
-    },
-    {
-      allowTerminalSource: true,
-      forceUnread: options?.forceUnread,
-    },
-  );
-  if (outcome.ok) await markBotOutcomeReturned(deps.prisma, run.id);
-  return outcome.ok;
-}
-
-/**
- * Whether the recruiter's newest own message since the request was written in the role's chat:
- * they are there, so its card and result are already in front of them and need no copy in the chat
- * that asked. Branch sends 11-20: with Kruit docked beside the role's chat, the send card and its
- * result showed in both, read as "the same result posted twice". Workloop posts a child's card in
- * the user's thread only because the user is not in the child's.
- */
-async function recruiterInRoleChat(
-  prisma: PrismaClient,
-  input: { roleThreadId: string; returnThreadId: string; since: Date },
-): Promise<boolean> {
-  const recent = await prisma.message.findMany({
-    where: {
-      threadId: { in: [input.roleThreadId, input.returnThreadId] },
-      role: "user",
-      createdAt: { gt: input.since },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-    select: {
-      threadId: true,
-      clientNonce: true,
-      botId: true,
-      externalTranscriptFor: { select: { id: true } },
-      blocks: true,
-    },
-  });
-  // The recruiter's own words: not a teammate's hand-in, a pushed-on turn, a role's opening copy of
-  // the request or a mail transcript.
-  const latest = recent.find(
-    (message) =>
-      message.botId === null &&
-      !message.externalTranscriptFor &&
-      !message.clientNonce?.startsWith(ROLE_START_NONCE) &&
-      Array.isArray(message.blocks) &&
-      message.blocks.length > 0 &&
-      (message.blocks as MessageBlock[]).every((block) =>
-        ["text", "file", "image"].includes(block?.kind),
-      ),
-  );
-  return latest?.threadId === input.roleThreadId;
-}
-
-/** The latest request another conversation delegated to this role team, if it still answers back. */
-async function openDelegation(prisma: PrismaClient, threadId: string) {
-  const since = new Date(Date.now() - DELEGATION_RETURN_WINDOW_MS);
-  const where = {
-    threadId,
-    role: "user",
-    createdAt: { gte: since },
-    // A request whose turn has not started yet is not the work that just finished.
-    sourceRuns: { none: { status: "queued" as const } },
-  };
-  const delegated = await prisma.message.findFirst({
-    where: { ...where, blocks: { array_contains: [{ kind: "bot_message_received" }] } },
-    orderBy: { seq: "desc" },
-    select: { id: true, seq: true, blocks: true, createdAt: true },
-  });
-  const root = botMessageContext(
-    Array.isArray(delegated?.blocks) ? (delegated.blocks as MessageBlock[]) : [],
-  );
-  // Only a request answers back; a returned result never bounces to the team again.
-  if (!delegated || !root?.returnThreadId) return null;
-  if (root.intent !== undefined && root.intent !== "request" && root.intent !== "question")
-    return null;
-  return { delegated, root: { ...root, returnThreadId: root.returnThreadId } };
-}
-
-/**
- * A role team (or an agent in its own conversation) working on delegated work failed: tell the conversation that delegated it right
- * away, once per turn, so it never waits silently.
- */
-export async function reportDelegatedTeamBlocked(
-  deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs">,
-  run: {
-    id: string;
-    spaceId: string;
-    threadId: string;
-    botId: string;
-    userId: string;
-    sourceMessageId?: string | null;
-  },
-  blocked: { kind: "failed"; text: string },
-): Promise<"later" | undefined> {
-  const thread = await deps.prisma.thread.findFirst({
-    where: { id: run.threadId, spaceId: run.spaceId, userId: run.userId },
-    select: { group: { select: { name: true } }, bot: { select: { name: true } } },
-  });
-  // A role team, or an agent working in its own conversation.
-  const name = thread?.group ? `${thread.group.name} team` : thread?.bot?.name;
-  if (!name) return;
-  const found = await openDelegation(deps.prisma, run.threadId);
-  if (!found) return;
-  const detail = blocked.text.trim().slice(0, 600);
-  const sent = await messageBot(
-    deps,
-    run,
-    { id: run.botId, name },
-    {
-      bot_id: found.root.fromBotId,
-      thread_id: found.root.returnThreadId,
-      sender_label: name,
-      target_label: found.root.fromBotName,
-      message: clampBotMessage(`${name} could not finish: ${detail}`),
-      intent: "status",
-      deliveryKey: `delegation-${blocked.kind}:${run.id}`,
-    },
-    { allowTerminalSource: true },
-  );
-  if (!sent.ok)
-    getLogger().warn("delegated team block not reported", { runId: run.id, reason: sent.error });
-}
-
-/**
- * A role team (or an agent in its own conversation) working on delegated work stopped on a card (a question, form or approval): show
- * that card in the conversation that delegated the work, where the recruiter is, and route the
- * answer back to the waiting run. Workloop does the same for a child agent waiting on a person;
- * the delegating agent is not woken. Staging 11-16: the old "waiting on its card" message was
- * refused every time (the paused run is neither running nor finished), 194 times in 24 h.
- */
-export async function showDelegatedTeamCard(
-  deps: Pick<ExecutorDeps, "prisma" | "events">,
-  run: { id: string; spaceId: string; threadId: string; userId: string },
-): Promise<"later" | undefined> {
-  const found = await openDelegation(deps.prisma, run.threadId);
-  if (!found) return;
-  const card = await deps.prisma.message.findFirst({
-    where: {
-      threadId: run.threadId,
-      runId: run.id,
-      role: "bot",
-      blocks: { array_contains: [{ kind: "ask", status: "pending" }] },
-    },
-    orderBy: { seq: "desc" },
-    select: { id: true },
-  });
-  if (!card) return;
-  if (
-    await recruiterInRoleChat(deps.prisma, {
-      roleThreadId: run.threadId,
-      returnThreadId: found.root.returnThreadId,
-      since: found.delegated.createdAt,
-    })
-  )
-    return;
-  const shown = await withTransactionRetry(() =>
-    deps.prisma.$transaction(async (tx) => {
-      // The source card's row too, so an answer to it cannot write the copy's row mid-way.
-      await lockConversationPair(tx, [run.threadId, found.root.returnThreadId]);
-      return mirrorAskInTransaction(tx, {
-        spaceId: run.spaceId,
-        sourceThreadId: run.threadId,
-        sourceMessageId: card.id,
-        runId: run.id,
-        targetThreadId: found.root.returnThreadId,
-        botId: found.root.fromBotId,
-      });
-    }),
-  );
-  if (shown) await deps.events.notify(shown.threadId, shown.seq);
-}
-
-/** Only a recent delegation is still waiting for its team's result. */
-const DELEGATION_RETURN_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-async function markBotOutcomeReturned(prisma: PrismaClient, runId: string) {
-  await prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: { in: ["completed", "failed", "cancelled"] },
-      botOutcomeReturnedAt: null,
-    },
-    data: { botOutcomeReturnedAt: new Date() },
-  });
 }
 
 function isUniqueConstraintError(error: unknown) {

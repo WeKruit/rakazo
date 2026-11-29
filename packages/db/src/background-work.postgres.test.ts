@@ -1,0 +1,141 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { conversationWork, conversationWorkFor } from "./background-work.js";
+import type { PrismaClient } from "./client.js";
+import { createDb } from "./client.js";
+import { createThreadMessage } from "./messages.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
+
+// Branch play 11-29: a role's search ran as a teammate's run that some views left out, so the
+// role looked idle and its search was stopped. Every view now reads this one list.
+describePostgres("conversationWork (PostgreSQL)", () => {
+  const suffix = `${process.pid}-${Date.now()}`;
+  const userId = `work-user-${suffix}`;
+  const organizationId = `work-organization-${suffix}`;
+  const spaceId = `work-space-${suffix}`;
+  let prisma: PrismaClient;
+  let close: () => Promise<void>;
+
+  const conversation = async (name: string) => {
+    const bot = await prisma.bot.create({ data: { spaceId, userId, name, color: "blue" } });
+    const thread = await prisma.thread.create({ data: { spaceId, userId, botId: bot.id } });
+    return { botId: bot.id, threadId: thread.id };
+  };
+  const startRun = async (
+    at: { botId: string; threadId: string },
+    fields: { status: string; trigger: string; sourceMessageId?: string },
+  ) => {
+    const task = await prisma.task.create({
+      data: { spaceId, userId, ...at, prompt: "Synthetic work", status: "running" },
+    });
+    return prisma.run.create({ data: { spaceId, userId, ...at, taskId: task.id, ...fields } });
+  };
+  const userMessage = async (threadId: string, blocks: unknown[]) =>
+    createThreadMessage(prisma, { threadId, role: "user", blocks: blocks as never });
+
+  beforeAll(async () => {
+    const db = createDb(databaseUrl!);
+    prisma = db.prisma;
+    close = async () => {
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    };
+    await prisma.user.create({
+      data: { id: userId, name: userId, email: `${userId}@rakazo.test`, emailVerified: false },
+    });
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Work Org", slug: organizationId, createdAt: new Date() },
+    });
+    await prisma.space.create({
+      data: { id: spaceId, organizationId, name: "General", isDefault: true },
+    });
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    await prisma.organization.deleteMany({ where: { id: organizationId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+    await close();
+  });
+
+  it("counts a teammate's run in the role and in the conversation that sent the request", async () => {
+    const main = await conversation("Kruit");
+    const role = await conversation("Lead");
+    const request = await userMessage(role.threadId, [
+      { kind: "bot_message_received", text: "Find ten", returnThreadId: main.threadId },
+    ]);
+    const teammate = await startRun(role, {
+      status: "running",
+      trigger: "bot_message",
+      sourceMessageId: request.id,
+    });
+    const work = await conversationWorkFor(prisma, [main.threadId, role.threadId]);
+    expect(work.get(role.threadId)).toMatchObject({
+      working: true,
+      waitingInput: false,
+      running: [{ id: teammate.id, kind: "run", threadId: role.threadId }],
+      turns: [{ id: teammate.id, returnThreadId: main.threadId, handoff: false }],
+    });
+    // The conversation that asked sees the team's work as its own, and its stop reaches it.
+    expect(work.get(main.threadId)).toMatchObject({
+      working: true,
+      turns: [],
+      elsewhere: [{ id: teammate.id, kind: "run", threadId: role.threadId, status: "running" }],
+    });
+  });
+
+  it("counts a handed-off stage and a provider job still running after its turn ended", async () => {
+    const role = await conversation("Sourcer");
+    const handoff = await userMessage(role.threadId, [{ kind: "handoff", text: "Your stage" }]);
+    const stage = await startRun(role, {
+      status: "queued",
+      trigger: "bot_message",
+      sourceMessageId: handoff.id,
+    });
+    const work = await conversationWork(prisma, role.threadId);
+    expect(work).toMatchObject({
+      working: true,
+      turns: [{ id: stage.id, handoff: true }],
+      background: [{ id: stage.id, kind: "run", status: "running" }],
+    });
+
+    await prisma.run.update({ where: { id: stage.id }, data: { status: "completed" } });
+    const estimate = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: stage.id,
+        kind: "work_estimate",
+        idempotencyKey: `work_estimate:agent_run_${randomUUID()}`,
+        status: "running",
+        request: { estimateMs: 120_000 },
+      },
+    });
+    expect(await conversationWork(prisma, role.threadId)).toMatchObject({
+      working: true,
+      turns: [],
+      running: [{ id: estimate.id, kind: "agent_run" }],
+      background: [{ id: estimate.id, kind: "agent_run", estimateMs: 120_000 }],
+    });
+  });
+
+  it("leaves a ticket run out of working, and reports a turn on a card as waiting", async () => {
+    const board = await conversation("Board");
+    const ticket = await startRun(board, { status: "running", trigger: "tickets" });
+    const ticketWork = await conversationWork(prisma, board.threadId);
+    expect(ticketWork).toMatchObject({ working: false, waitingInput: false, turns: [] });
+    // The Background tasks panel still lists it, to watch and cancel.
+    expect(ticketWork.background).toEqual([expect.objectContaining({ id: ticket.id })]);
+
+    const chat = await conversation("Asker");
+    const asking = await startRun(chat, { status: "waiting_input", trigger: "user" });
+    expect(await conversationWork(prisma, chat.threadId)).toMatchObject({
+      working: false,
+      waitingInput: true,
+      running: [],
+      turns: [{ id: asking.id, status: "waiting_input" }],
+    });
+  });
+});

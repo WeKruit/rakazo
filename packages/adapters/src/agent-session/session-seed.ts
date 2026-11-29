@@ -100,7 +100,7 @@ export function prismaSeedSource(prisma: PrismaClient): SessionSeedSource {
 
 /**
  * The one-time import of a thread into a new session: its saved history for this bot, rendered
- * as a run renders it today (executor.ts continueRun history, pi-runtime.ts toHistory), with the
+ * as the old run path rendered it (pi-runtime.ts toHistory), with the
  * thread's compaction summary first when it covers the older part. Only messages with
  * `seq < beforeSeq` are imported; later ones arrive as session inputs. Runs once, right after
  * the session row is created; a second call fails because the lane's branch already exists.

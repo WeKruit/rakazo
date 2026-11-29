@@ -130,23 +130,7 @@ export async function loadRunHumanSources(
         include: humanMessageInclude,
       })
     : [];
-  const sources = validateRunHumanSourceRows(actor, run, receipts, messages, options);
-  const steering = options.continuationOnly
-    ? []
-    : await tx.steeringMessage.findMany({
-        where: {
-          runId: run.id,
-          botId: run.botId,
-          userId: actor.userId,
-          claimedAt: { not: null },
-          message: { threadId: run.threadId },
-        },
-        include: { message: { include: humanMessageInclude } },
-      });
-  return {
-    steering,
-    ...sources,
-  };
+  return validateRunHumanSourceRows(actor, run, receipts, messages, options);
 }
 
 /** Group turns use channel inputs and their own outputs, never private thread history. */
@@ -169,8 +153,6 @@ const RUN_HISTORY_SELECT = {
 function runHistoryWhere(run: { id: string; threadId: string }, channelId?: string) {
   return {
     threadId: run.threadId,
-    // Persisted follow-ups enter model history only after the current reply finishes.
-    steeringMessages: { none: { originTrigger: "follow_up" } },
     ...(channelId
       ? {
           OR: [

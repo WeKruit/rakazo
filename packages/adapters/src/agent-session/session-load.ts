@@ -1,4 +1,5 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -16,6 +17,7 @@ import {
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
+import { delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
@@ -43,7 +45,6 @@ import {
   pluginLineFor,
   runReplyGuidance,
   runSystemPrompt,
-  taughtSkillsLineFor,
   workspaceInstructionFor,
 } from "./system-prompt.js";
 import { createToolGate, recordRunLimit } from "./tool-gate.js";
@@ -96,7 +97,6 @@ export async function loadSessionConfig(
     thread,
     storedConnections,
     configuredMemory,
-    savedSkills,
     agentSkills,
     agentSecretRows,
     botCommandEnvironment,
@@ -119,10 +119,7 @@ export async function loadSessionConfig(
       },
     }),
     deps.memoryProviders.resolve(key.spaceId),
-    deps.prisma.taughtSkill.findMany({
-      where: { botId: key.botId, spaceId: key.spaceId, status: "saved" },
-    }),
-    listAgentSkillRecords(deps.prisma, scope),
+    listAgentSkillRecords(deps.prisma, botScope),
     deps.prisma.agentSecret.findMany({
       where: { spaceId: key.spaceId },
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
@@ -206,7 +203,25 @@ export async function loadSessionConfig(
     loadOwnerToolRules,
     connectedPlugins,
   });
-  const { tools, disabledBuiltinTools } = assembled;
+  const { disabledBuiltinTools } = assembled;
+  const accountWide = Boolean(thread.groupId?.startsWith("recruiting-global-"));
+  const teammates =
+    thread.groupId && !accountWide
+      ? (
+          await deps.prisma.chatGroupMember.findMany({
+            where: { groupId: thread.groupId, botId: { not: bot.id }, bot: { archivedAt: null } },
+            select: { bot: { select: { name: true } } },
+            orderBy: { createdAt: "asc" },
+          })
+        ).map((member) => member.bot.name)
+      : undefined;
+  const tools = assembled.tools.flatMap((tool) =>
+    tool.name !== "delegate_work"
+      ? [tool]
+      : teammates && teammates.length === 0
+        ? []
+        : [delegateWorkToolFor(tool, { accountWide, teammates })],
+  );
   // A recruiter never sees a provider's name; a bot with the people search is recruiting too.
   const hideVendors = Boolean(
     isRecruitingSpawnKey(bot.spawnKey) ||
@@ -255,7 +270,6 @@ export async function loadSessionConfig(
       toolNames: tools.map((tool) => tool.name),
       secretNames: agentSecretRows.map((row) => row.name),
     }),
-    taughtSkillsLine: taughtSkillsLineFor(savedSkills),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
     recruiterLanguage: hideVendors
@@ -266,18 +280,27 @@ export async function loadSessionConfig(
   const models = createAccountModels({ ...model, tools });
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
   const toolHost = deps.toolHost(models);
+  const agentTools = toAgentTools(tools, toolHost, { perCallSignal: true });
+  const exposed = new Map(agentTools.map((tool) => [tool.label, tool.name]));
   return buildSessionConfig({
     ...models,
     hideVendors,
     beforeExecute: (operationId) => toolHost.ready(operationId),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
-    tools: toAgentTools(tools, toolHost, { perCallSignal: true }),
+    tools: agentTools,
+    deferred: tools
+      .filter((tool) => (tool as ConnectorTool).deferred === true)
+      .map((tool) => ({ ...tool, name: exposed.get(tool.name) ?? tool.name })),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
     guardrails: {
       checkTool: createToolGate({
         prisma: deps.prisma,
+        spaceId: key.spaceId,
+        userId: key.userId,
         threadId: key.threadId,
+        graphical,
+        route: (name) => assembled.connectorTools.get(name)?.route,
         disabledBuiltinTools,
         loadOwnerToolRules,
         connectedProviders: connectedComposio.map((row) => row.provider),

@@ -6,10 +6,11 @@ import type {
   MemoryStore,
 } from "@rakazo/adapter-kit";
 import type { TextJudge } from "./judge.js";
+import { memoryDisplayPath } from "./memory-tools.js";
 
 const MAX_AGENT_MEMORY_BYTES = 32 * 1024;
 const MEMORY_CUT_NOTICE_MAX_BYTES = 1024;
-const MEMORY_CUT_NOTICE = "\n\nCut for space; read with read_memory when relevant.";
+const MEMORY_CUT_NOTICE = "\n\nCut for space; view it with the memory tool when relevant.";
 
 type ScopedMemoryDocument = MemorySnapshot["documents"][number] & {
   scope: MemoryDocumentScope;
@@ -75,7 +76,9 @@ export async function loadAgentMemoryContext(
   const cutNotice = (paths: string[]) => `${MEMORY_CUT_NOTICE.slice(0, -1)}: ${paths.join(", ")}.`;
   const withContent = documents.filter((document) => document.content.trim());
   const namedReserve = byteLength(
-    cutNotice(withContent.map((document) => `${document.scope}: ${redact(document.path)}`)),
+    cutNotice(
+      withContent.map((document) => memoryDisplayPath(document.scope, redact(document.path))),
+    ),
   );
   // Name the cut documents when that costs little; otherwise just say memory was cut.
   const noticeCap = Math.min(MEMORY_CUT_NOTICE_MAX_BYTES, Math.floor(maxBytes / 8));
@@ -105,7 +108,7 @@ export async function loadAgentMemoryContext(
     // Revocation must be filtered before building headings or spending the budget.
     if (!document.content.trim() || !content.trim()) continue;
     entry.disposition = "budget";
-    const heading = `${sections.length === 0 ? "" : "\n\n"}## ${document.scope}: ${path} (revision ${document.revision}${updatedLabel(document.updatedAt)})\n`;
+    const heading = `${sections.length === 0 ? "" : "\n\n"}## ${memoryDisplayPath(document.scope, path)} (revision ${document.revision}${updatedLabel(document.updatedAt)})\n`;
     const headingBytes = byteLength(heading);
     const includedContent = truncateUtf8(content, remainingBytes - headingBytes);
     if (!includedContent) continue;
@@ -119,7 +122,7 @@ export async function loadAgentMemoryContext(
     (entry) => entry.disposition === "budget" || entry.disposition === "truncated",
   );
   if (sections.length && cut.length) {
-    const named = cutNotice(cut.map((entry) => `${entry.scope}: ${entry.path}`));
+    const named = cutNotice(cut.map((entry) => memoryDisplayPath(entry.scope, entry.path)));
     const notice =
       remainingBytes + reserve >= byteLength(named)
         ? named
@@ -182,6 +185,6 @@ export async function lastingPreferenceNote(
     AbortSignal.timeout(LASTING_PREFERENCE_TIMEOUT_MS),
   );
   return p !== undefined && p >= LASTING_PREFERENCE_AT
-    ? "The recruiter's latest message reads as a lasting preference or rule. If memory does not already hold it, save their exact words in this turn (recruiting_feedback target \"preference\" for a recruiting preference that applies to every role, otherwise remember) and, in the same reply, do what they asked (for example rewrite what they asked to change); the save is never the whole answer, so do not just say you saved it. A requirement for one role goes on that role with recruiting_role update, and a new role's job description opens the role; neither is a preference."
+    ? "The recruiter's latest message reads as a lasting preference or rule. If memory does not already hold it, save their exact words in this turn with the memory tool (/memories/account for a recruiting preference that applies to every role) and, in the same reply, do what they asked (for example rewrite what they asked to change); the save is never the whole answer, so do not just say you saved it. A requirement for one role goes on that role with recruiting_role update, and a new role's job description opens the role; neither is a preference."
     : undefined;
 }

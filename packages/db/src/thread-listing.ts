@@ -1,20 +1,16 @@
 import { ACTIVE_RUN_STATUSES, BACKGROUND_RUN_TRIGGERS, plainTextFromMarkdown } from "@rakazo/core";
-import type { PrismaClient } from "./client.js";
-import { Prisma } from "./client.js";
+import { liveTurnWhere } from "./background-work.js";
+import type { Prisma, PrismaClient } from "./client.js";
 
 export const activeRunStatuses = [...ACTIVE_RUN_STATUSES];
-export const backgroundRunTriggers = [...BACKGROUND_RUN_TRIGGERS];
 const userVisibleBotRunTriggers = ["bot_message", ...BACKGROUND_RUN_TRIGGERS];
 
 /**
- * The newest conversational/foreground run for a bot's sidebar status. Background
- * ticket runs keep working silently, so they must not make the avatar spin.
+ * An agent's newest live turn, in any conversation, for its avatar status: the same live turns
+ * conversationWork counts, so ticket work keeps the avatar still.
  */
 export const activeRunSelection = {
-  where: {
-    status: { in: activeRunStatuses },
-    trigger: { notIn: backgroundRunTriggers },
-  },
+  where: liveTurnWhere,
   orderBy: { createdAt: "desc" as const },
   take: 1,
   select: { status: true },

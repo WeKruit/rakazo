@@ -43,35 +43,10 @@ export function createApprovedEffectReplayQueue(
   };
 }
 
-export function approvedCatalogReplay(
-  queue: ApprovedEffectReplayQueue,
-  toolName: string,
-  marker: string,
-  onCatalogExecuteRoute = false,
-): { args?: Record<string, unknown>; error?: string } {
-  const pending = catalogApprovalDetails(queue.nextRequest(), marker);
-  if (!pending) return {};
-  // Only the catalog execute wrapper may consume the wrapper envelope. After a catalog
-  // shrink, matching direct tools resume via the FIFO path with inner arguments.
-  if (!onCatalogExecuteRoute) return {};
-  // Persisted approvals can predate the MCP wrapper rename. The executor still
-  // checks the resolved resource/revision and uses only these approved arguments.
-  const renamedMcpWrapper =
-    pending.toolName === "mcp_execute_tool" && toolName === catalogExecuteToolName("mcp");
-  if (pending.toolName !== toolName && !renamedMcpWrapper) {
-    return { error: `Approved request ${pending.toolName} must be replayed before ${toolName}.` };
-  }
-  return { args: pending.args };
-}
-
 export function approvedReplayArgs(
   approvedRequest: unknown,
-  resolvedArgs: Record<string, unknown>,
   marker: string,
 ): Record<string, unknown> {
-  // Catalog execute keeps resolveCall-parsed args (defaults/coercion). Shrink-to-direct
-  // restores inner arguments in the executor when catalogRemapped is false.
-  if (catalogApprovalDetails(approvedRequest, marker)) return resolvedArgs;
   const bound = boundDirectApprovalDetails(approvedRequest, marker);
   if (bound) return bound.args;
   if (!approvedRequest || typeof approvedRequest !== "object" || Array.isArray(approvedRequest)) {
@@ -97,67 +72,25 @@ export function approvalRoutesMatch(
   );
 }
 
-/** Reject draining a catalog approval from a non-catalog call unless the live route
- * matches the approved catalog target (catalog shrank back to direct tools). Direct
- * approvals may be replayed through a catalog wrapper after the catalog grows. */
-export function approvalReplayPathError(
-  toolName: string,
-  catalogRemapped: boolean,
-  approvedRequest: unknown,
-  marker: string,
-  liveRoute?: BoundApprovalRoute,
-): string | undefined {
-  if (!approvedRequest) return undefined;
-  const catalog = catalogApprovalDetails(approvedRequest, marker);
-  if (!catalogRemapped && catalog) {
-    if (catalogApprovalMatchesLiveRoute(catalog, liveRoute)) return undefined;
-    return `Approved catalog request ${toolName} must be replayed via its catalog execute tool.`;
-  }
-  return undefined;
-}
-
-/** Bound direct approvals must match the live connector resource on every replay.
- * Catalog approvals must match the approved target (and revision when persisted).
- * Legacy unbound direct approvals only fail closed when reached via catalog remap. */
+/** A bound approval must match the live connector resource on every replay; one stored in the
+ * retired catalog form must match the target it approved (and its revision when stored). */
 export function approvalReplayResourceError(
   toolName: string,
-  catalogRemapped: boolean,
   approvedRequest: unknown,
   liveRoute: BoundApprovalRoute | undefined,
   marker: string,
 ): string | undefined {
   const catalog = catalogApprovalDetails(approvedRequest, marker);
-  if (catalog) {
-    if (!liveRoute) return undefined;
-    if (!catalogApprovalMatchesLiveRoute(catalog, liveRoute)) {
-      return `Approved request ${toolName} was for a different connector resource.`;
-    }
-    return undefined;
-  }
+  if (catalog)
+    return catalogApprovalMatchesLiveRoute(catalog, liveRoute)
+      ? undefined
+      : `Approved request ${toolName} was for a different connector resource.`;
   const bound = boundDirectApprovalDetails(approvedRequest, marker);
-  if (!bound) {
-    if (catalogRemapped) {
-      return `Approved direct request ${toolName} must be replayed as a direct tool call.`;
-    }
-    return undefined;
-  }
+  if (!bound) return undefined;
   if (!approvalRoutesMatch(bound.route, liveRoute)) {
     return `Approved request ${toolName} was for a different connector resource.`;
   }
   return undefined;
-}
-
-/** Claude Code OAuth rejects tool names that start with `mcp_`; keep MCP wrappers on `connectors`. */
-export function catalogToolPrefix(connectorId: string): string {
-  return connectorId === "mcp" ? "connectors" : connectorId;
-}
-
-export function catalogExecuteToolName(connectorId: string): string {
-  return `${catalogToolPrefix(connectorId)}_execute_tool`;
-}
-
-export function catalogIdForRoute(route: BoundApprovalRoute): string {
-  return `${route.resourceId}:${encodeURIComponent(route.toolName)}`;
 }
 
 export function parseCatalogApprovalTarget(

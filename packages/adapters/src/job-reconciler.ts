@@ -9,19 +9,16 @@ import {
   routineWakeupJob,
   sessionDriveJob,
 } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { stuckWorkStatusMessages } from "@rakazo/core";
 import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma, STOPPED_TURN } from "@rakazo/db";
+import { Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { PoolClient } from "pg";
-import { returnBotMessageOutcome } from "./bot-messages.js";
+import { returnChildJob } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 import { reconcileStuckWork } from "./stuck-work.js";
-import { isUserProgressClientNonce } from "./user-progress.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_BATCH_SIZE = 100;
@@ -32,6 +29,9 @@ const ROUTINE_LOOKAHEAD_MS = 60_000;
 const CONTROL_LOOKAHEAD_MS = 60_000;
 /** Searches still running at the provider get their follow-up re-armed this often. */
 const SEARCH_WAIT_REARM_MS = 2 * 60_000;
+/** A child job's run end is first left to its own hook; the sweep picks up one it missed. */
+const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
+const CHILD_JOB_SWEEP_WINDOW_MS = 24 * 60 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
 // with an application using the one-key advisory-lock API.
 const RECONCILIATION_LOCK_NAMESPACE = 1_380_019_075;
@@ -135,69 +135,6 @@ export function createPostgresReconciliationLeadership(
       }
     },
   };
-}
-
-/** A delegated run's terminal row, as the outcome return reads it. */
-export const DELEGATED_RUN_SELECT = {
-  id: true,
-  spaceId: true,
-  threadId: true,
-  botId: true,
-  userId: true,
-  sourceMessageId: true,
-  status: true,
-  error: true,
-  stopKind: true,
-  bot: { select: { name: true } },
-} as const satisfies Prisma.RunSelect;
-
-type DelegatedRun = Prisma.RunGetPayload<{ select: typeof DELEGATED_RUN_SELECT }>;
-
-/**
- * Returns a finished delegated run's outcome to the conversation that asked for it. Called when
- * the run ends and again by the reconciler for one whose return did not go through.
- */
-export async function returnDelegatedRunOutcome(
-  deps: { prisma: PrismaClient; jobs: JobPublisher; events: ThreadEvents },
-  run: DelegatedRun,
-): Promise<void> {
-  const stuckCancel = run.status === "cancelled";
-  const transcript =
-    run.status === "failed" || stuckCancel
-      ? { text: "", progressOnly: false }
-      : await botRunOutcomeText(deps.prisma, run.id);
-  const text = stuckCancel
-    ? run.error === STOPPED_TURN
-      ? "The recruiter stopped this work in the role's conversation."
-      : (run.error ?? "")
-    : run.status === "failed"
-      ? `Could not complete the delegated request: ${run.error ?? "unknown error"}`
-      : transcript.text || "The delegated bot completed its turn without a written summary.";
-  const loopGuardStop = run.stopKind === "loop_guard";
-  // Same stable delivery key as the executor path (auto-outcome:<runId>), so a
-  // concurrent or earlier return is replayed instead of double-posted. Progress-only
-  // transcripts (all mid-turn user-progress messages) return as status.
-  const intent =
-    run.status === "failed" || stuckCancel || !transcript.text.trim() || transcript.progressOnly
-      ? "status"
-      : ("result" as const);
-  const returned = await returnBotMessageOutcome(
-    deps,
-    run,
-    { id: run.botId, name: run.bot.name },
-    text,
-    intent,
-    { forceUnread: run.status === "failed" || stuckCancel || loopGuardStop },
-  ).catch((error) => {
-    getLogger().error("bot message outcome reconciliation", error);
-    return false;
-  });
-  if (!returned) {
-    await deps.prisma.run.updateMany({
-      where: { id: run.id, botOutcomeReturnedAt: null },
-      data: { updatedAt: new Date() },
-    });
-  }
 }
 
 export function createJobReconciler(
@@ -402,23 +339,30 @@ export function createJobReconciler(
 
       const events = deps.events;
       if (events) {
-        const outcomes = await deps.prisma.run.findMany({
+        // A child job's end is returned by the hook after its run (child-jobs.ts); a run whose
+        // hook never ran (its worker died) is handed to the same return path here, once.
+        const ended = await deps.prisma.run.findMany({
           where: {
             trigger: "bot_message",
             botOutcomeReturnedAt: null,
-            OR: [
-              { status: { in: ["completed", "failed"] } },
-              { status: "cancelled", error: { in: [...stuckWorkStatusMessages(), STOPPED_TURN] } },
-            ],
+            status: { in: ["completed", "failed", "cancelled"] },
+            createdAt: { gte: new Date(now.getTime() - CHILD_JOB_SWEEP_WINDOW_MS) },
+            updatedAt: { lte: new Date(now.getTime() - CHILD_JOB_HOOK_GRACE_MS) },
           },
           orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
           take: batchSize,
-          select: DELEGATED_RUN_SELECT,
+          select: { id: true },
         });
         await Promise.all(
-          outcomes.map((run) =>
-            returnDelegatedRunOutcome({ prisma: deps.prisma, jobs: deps.jobs, events }, run),
-          ),
+          ended.map(async (run) => {
+            await returnChildJob({ prisma: deps.prisma, jobs: deps.jobs, events }, run.id).catch(
+              (error) => getLogger().error("child job return reconciliation", error),
+            );
+            await deps.prisma.run.updateMany({
+              where: { id: run.id, botOutcomeReturnedAt: null },
+              data: { botOutcomeReturnedAt: now },
+            });
+          }),
         );
       }
 
@@ -518,48 +462,4 @@ export async function sessionsWithoutOwner(
     LIMIT ${limit}
   `);
   return rows.map((row) => row.id);
-}
-
-/** Prefer the full bot transcript for a run so interim progress is not mistaken for the sole result. */
-async function botRunOutcomeText(
-  prisma: {
-    message: {
-      findMany: (args: {
-        where: { runId: string; role: "bot" };
-        orderBy: { seq: "asc" };
-        select: { blocks: true; clientNonce: true };
-      }) => Promise<Array<{ blocks: unknown; clientNonce: string | null }>>;
-    };
-  },
-  runId: string,
-): Promise<{ text: string; progressOnly: boolean }> {
-  const messages = await prisma.message.findMany({
-    where: { runId, role: "bot" },
-    orderBy: { seq: "asc" },
-    select: { blocks: true, clientNonce: true },
-  });
-  const progressParts: string[] = [];
-  const finalParts: string[] = [];
-  for (const message of messages) {
-    const text = messageText(message.blocks);
-    if (!text) continue;
-    if (isUserProgressClientNonce(message.clientNonce)) progressParts.push(text);
-    else finalParts.push(text);
-  }
-  // Prefer the latest non-progress reply when present so earlier untagged mid-run
-  // publishes (for example pre-takeover narration) do not contaminate the result.
-  // Progress-only turns still join progress beats as status.
-  if (finalParts.length > 0) {
-    return { text: finalParts[finalParts.length - 1]!, progressOnly: false };
-  }
-  return { text: progressParts.join("\n\n"), progressOnly: progressParts.length > 0 };
-}
-
-function messageText(blocks: unknown): string {
-  if (!Array.isArray(blocks)) return "";
-  return (blocks as MessageBlock[])
-    .filter((block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text")
-    .map((block) => block.text)
-    .join("")
-    .trim();
 }

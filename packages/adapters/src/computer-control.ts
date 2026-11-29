@@ -82,7 +82,7 @@ export async function enqueueTakeoverContinuation(
       // The run that asked for the computer has ended; its card is closed.
       await tx.run.updateMany({
         where: { id: runId, status: { in: ["queued", "waiting_takeover"] } },
-        data: { status: "completed", completedAt: new Date(), leaseOwner: null },
+        data: { status: "completed", completedAt: new Date() },
       });
       const submitted = await submitConversationWakeOnce(tx, run, {
         kind: "message",

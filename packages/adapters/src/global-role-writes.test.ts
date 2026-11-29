@@ -3,7 +3,6 @@ import {
   delegatedRequestMessage,
   newestRecruiterWords,
   otherRoleWriteRefusal,
-  roleRequestMessage,
 } from "./global-role-writes.js";
 
 function prisma(boundRoleId?: string) {
@@ -40,29 +39,6 @@ describe("otherRoleWriteRefusal", () => {
         args: { campaign_id: "one-off" },
       }),
     ).toBeUndefined();
-  });
-});
-
-describe("roleRequestMessage", () => {
-  it("puts the recruiter's words first and a teammate's brief after them as a note", () => {
-    // team-has-no-email 11-16: the note named Bhargav; only 「没存的话现在怎么办？」 reached the
-    // team, which took "him" to be the person its own conversation last talked about.
-    const message = roleRequestMessage({
-      recruiterWords: "没存的话现在怎么办？",
-      brief: "Candidate Bhargav P: is his email saved?",
-    });
-    expect(message).toContain('word for word:\n"没存的话现在怎么办？"');
-    expect(message).toContain("Teammate's note (not the recruiter's words):");
-    expect(message.indexOf("没存的话")).toBeLessThan(message.indexOf("Bhargav P"));
-  });
-
-  it("keeps the brief alone when no recruiter message started this turn", () => {
-    expect(
-      roleRequestMessage({
-        recruiterWords: "",
-        brief: "Goal: use Ana's profile from the other role",
-      }),
-    ).toBe("Goal: use Ana's profile from the other role");
   });
 });
 

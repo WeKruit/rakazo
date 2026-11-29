@@ -1267,9 +1267,6 @@ describe("pauseRunForInput", () => {
       threadId: "thread-1",
       botId: "bot-1",
       status: "running",
-      leaseOwner: "worker-1",
-      leaseFence: 3,
-      leaseExpiresAt: new Date(Date.now() + 60_000),
       checkpoint: "original-checkpoint",
     };
     const effect = {
@@ -1311,8 +1308,6 @@ describe("pauseRunForInput", () => {
         updateMany: vi.fn(async ({ where, data }) => {
           if (
             Object.entries(where).some(([key, value]) => {
-              if (key === "leaseExpiresAt")
-                return run.leaseExpiresAt.getTime() <= (value as { gt: Date }).gt.getTime();
               return run[key as keyof typeof run] !== value;
             })
           )
@@ -1342,8 +1337,6 @@ describe("pauseRunForInput", () => {
       botId: run.botId,
       runId: run.id,
       attemptId: "attempt-1",
-      leaseOwner: "worker-1",
-      leaseFence: 3,
       blocks: [] as MessageBlock[],
       existingApprovalEffectId: effect.id,
     };
@@ -1376,7 +1369,6 @@ describe("pauseRunForInput", () => {
     "effect-status",
     "answered",
     "answer-event",
-    "lease",
     "card-actions",
   ])("does not reuse a pending approval across the %s boundary", async (boundary) => {
     const f = pendingApprovalFixture();
@@ -1387,7 +1379,6 @@ describe("pauseRunForInput", () => {
     if (boundary === "effect-status") f.effect.status = "denied";
     if (boundary === "answered") f.card.blocks[0]!.status = "answered";
     if (boundary === "answer-event") f.tx.event.findFirst.mockResolvedValue({ id: "answer" });
-    if (boundary === "lease") f.input.leaseFence += 1;
     if (boundary === "card-actions")
       f.card.blocks[0]!.actions = [{ id: "continue", label: "Continue" }];
     await expect(pauseRunForInput(f.prisma, f.input)).resolves.toBe(false);
@@ -1444,8 +1435,6 @@ describe("pauseRunForInput", () => {
           botId: "bot-1",
           runId: "run-1",
           attemptId: "attempt-1",
-          leaseOwner: "worker-1",
-          leaseFence: 3,
           blocks: [{ kind: "ask", text: "Which city?" }],
         },
         fanout,
@@ -1463,12 +1452,10 @@ describe("pauseRunForInput", () => {
     );
     expect(tx.run.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ status: "running", leaseFence: 3 }),
+        where: expect.objectContaining({ status: "running" }),
         data: {
           status: "waiting_input",
           updatedAt: expect.any(Date),
-          leaseOwner: null,
-          leaseExpiresAt: null,
         },
       }),
     );
@@ -1526,8 +1513,6 @@ describe("pauseRunForInput", () => {
           botId: "bot-1",
           runId: "run-1",
           attemptId: "attempt-1",
-          leaseOwner: "worker-1",
-          leaseFence: 3,
           blocks: [
             {
               kind: "ask",
@@ -1553,8 +1538,6 @@ describe("pauseRunForInput", () => {
         data: {
           status: "waiting_input",
           updatedAt: expect.any(Date),
-          leaseOwner: null,
-          leaseExpiresAt: null,
           checkpoint: JSON.stringify({
             kind: "choice_ask_v1",
             actions: [
@@ -1610,8 +1593,6 @@ describe("pauseRunForTakeover", () => {
           botId: "bot-1",
           runId: "run-1",
           attemptId: "attempt-1",
-          leaseOwner: "worker-1",
-          leaseFence: 3,
           reason: "Sign in",
           computerId: "computer-1",
         },
@@ -1621,11 +1602,9 @@ describe("pauseRunForTakeover", () => {
 
     expect(tx.run.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ status: "running", leaseFence: 3 }),
+        where: expect.objectContaining({ status: "running" }),
         data: {
           status: "waiting_takeover",
-          leaseOwner: null,
-          leaseExpiresAt: null,
           checkpoint: null,
         },
       }),
@@ -1697,8 +1676,6 @@ describe("pauseRunForTakeover", () => {
         botId: "bot-1",
         runId: "run-1",
         attemptId: "attempt-1",
-        leaseOwner: "worker-1",
-        leaseFence: 3,
         reason: "Sign in",
         computerId: "computer-1",
       }),
@@ -1755,8 +1732,6 @@ describe("pauseRunForTakeover", () => {
         botId: "bot-1",
         runId: "run-1",
         attemptId: "attempt-1",
-        leaseOwner: "worker-1",
-        leaseFence: 3,
         reason: "Sign in",
         computerId: "computer-1",
       }),

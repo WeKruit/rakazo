@@ -39,14 +39,13 @@ import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-qu
 import type { PrismaClient, QueuedMessageChange, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
-  cancelRunsInTransaction,
+  conversationWork,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
   endThreadWorkInTransaction,
   expireComputerExecutionLeases,
   IsolationError,
-  listThreadBackgroundWork,
   loadQueuedMessageIds,
   lockOwnedGroup,
   Prisma,
@@ -54,8 +53,8 @@ import {
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   STOPPED_TURN,
   seesOperatorSpend,
+  stopRunsInTransaction,
   submitConversationInput,
-  submitStopInputsInTransaction,
   threadStopRunWhere,
   touchGroupUpdatedAt,
   updateQueuedMessage,
@@ -406,7 +405,7 @@ async function readThreadSnapshot(
             busyOrFailed,
             queuedMessageIds,
             backgroundWork,
-            backgroundTasks,
+            work,
           ] = await Promise.all([
             loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
             tx.event.findFirst({
@@ -438,7 +437,7 @@ async function readThreadSnapshot(
             }),
             loadQueuedMessageIds(tx, target.threadId),
             loadBackgroundWorkTiming(tx, target.threadId),
-            listThreadBackgroundTasks(tx, target),
+            conversationWork(tx, target.threadId),
           ]);
           const run = waitingRun ?? busyOrFailed;
           // A failed run is only the thread's word while it is still the newest
@@ -493,7 +492,7 @@ async function readThreadSnapshot(
             liveEvents,
             queuedMessageIds,
             backgroundWork,
-            backgroundTasks,
+            work,
           };
         },
         {
@@ -512,59 +511,41 @@ async function readThreadSnapshot(
       ...core.window,
       queuedMessageIds: core.queuedMessageIds,
       ...(core.backgroundWork.length ? { backgroundWork: core.backgroundWork } : {}),
-      backgroundTasks: core.backgroundTasks,
+      backgroundTasks: core.work.background,
       run: core.run ? mapRun(core.run) : null,
+      // Every live turn of the conversation, a teammate's included: busy state and Stop read it.
+      activeRuns: core.work.turns.map(mapRun),
       computer: toComputerStatus(target.botId, target.bot.computer, busyBotName),
     };
   }
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
-      const [
-        messagePage,
-        last,
-        activeRuns,
-        recentTerminals,
-        queuedMessageIds,
-        backgroundWork,
-        backgroundTasks,
-      ] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
-        tx.event.findFirst({
-          where: { threadId: target.threadId },
-          orderBy: { seq: "desc" },
-          select: { seq: true },
-        }),
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Waiting ticket asks stay answerable. Busy ticket runs stay off the transcript;
-            // only their waiting_input / waiting_takeover states surface. A teammate's run is the
-            // team's work, shown as the chat list shows it (branch play 11-29: a role's search
-            // given by Kruit left the role's chat looking idle).
-            OR: [
-              { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
-              { status: { in: ["waiting_input", "waiting_takeover"] } },
-            ],
-          },
-          orderBy: { createdAt: "desc" },
-        }),
-        // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
-        // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
-            status: { in: ["failed", "completed", "cancelled"] },
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 50,
-        }),
-        loadQueuedMessageIds(tx, target.threadId),
-        loadBackgroundWorkTiming(tx, target.threadId),
-        listThreadBackgroundTasks(tx, target),
-      ]);
+      const [messagePage, last, work, recentTerminals, queuedMessageIds, backgroundWork] =
+        await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          // Every agent's live turn here, a teammate's included, as the chat list reads it.
+          conversationWork(tx, target.threadId),
+          // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
+          // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
+          tx.run.findMany({
+            where: {
+              threadId: target.threadId,
+              trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
+              status: { in: ["failed", "completed", "cancelled"] },
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: 50,
+          }),
+          loadQueuedMessageIds(tx, target.threadId),
+          loadBackgroundWorkTiming(tx, target.threadId),
+        ]);
+      const activeRuns = work.turns;
       const liveEvents =
         activeRuns.length > 0
           ? await tx.event.findMany({
@@ -593,7 +574,7 @@ async function readThreadSnapshot(
         liveEvents,
         queuedMessageIds,
         backgroundWork,
-        backgroundTasks,
+        backgroundTasks: work.background,
       };
     },
     {
@@ -1135,10 +1116,10 @@ function backgroundRunWhere(scope: {
 
 /** The target is already authorized; every joined record must still share its thread owner. */
 export async function listThreadBackgroundTasks(
-  prisma: Pick<PrismaClient, "$queryRaw">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "run">,
   target: ThreadTarget,
 ): Promise<ThreadBackgroundTask[]> {
-  return listThreadBackgroundWork(prisma, target.threadId);
+  return (await conversationWork(prisma, target.threadId)).background;
 }
 
 export async function cancelThreadBackgroundTask(
@@ -1228,29 +1209,19 @@ export async function stopThreadRuns(
 ) {
   const stopped = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    // A started run of an agent's session is stopped by its owner: Stop is one input to that
-    // session. A run not yet started, or one no session owns, is cancelled here. With nothing
-    // running, Stop changes nothing.
-    const live = await tx.run.findMany({
-      where: threadStopRunWhere(target.threadId, runId, scope),
-      select: { id: true, threadId: true, botId: true, status: true },
-    });
-    const started = live.filter((run) => run.status !== "queued");
-    const stops = await submitStopInputsInTransaction(tx, started, "stop");
-    const owned = new Set(started.map((run) => run.id).filter((id) => !stops.unowned.includes(id)));
-    const cancelled = await tx.run.updateManyAndReturn({
-      where: {
-        ...threadStopRunWhere(target.threadId, runId, scope),
-        id: { in: live.filter((run) => !owned.has(run.id)).map((run) => run.id) },
-      },
-      data: {
-        status: "cancelled",
-        completedAt: new Date(),
+    // A session's run is stopped by its owner; only a run no session owns ends here. With
+    // nothing running, Stop changes nothing.
+    const stops = await stopRunsInTransaction(
+      tx,
+      threadStopRunWhere(target.threadId, runId, scope),
+      {
+        spaceId: actor.spaceId,
+        stoppedByUserId: actor.userId,
         error: runId === undefined && scope === "turn" ? STOPPED_TURN : null,
       },
-      select: { id: true, botId: true, taskId: true },
-    });
-    await cancelRunsInTransaction(tx, cancelled, new Date());
+    );
+    const { cancelled } = stops;
+    let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
     if (runId === undefined && scope === "all")
       await endThreadWorkInTransaction(tx, {
@@ -1258,19 +1229,6 @@ export async function stopThreadRuns(
         userId: actor.userId,
         threadId: target.threadId,
       });
-    if (ids.length && !(runId === undefined && scope === "all")) {
-      // Steering the stopped run already claimed went into its context and ends with it.
-      // Unclaimed rows (steered but not yet read, or a queued continuation's input) survive
-      // as pending input: the next run in this thread claims them. Stop cancels the run,
-      // not what the user said while it ran.
-      await tx.steeringMessage.deleteMany({
-        where: { runId: { in: ids }, claimedAt: { not: null } },
-      });
-      await tx.steeringMessage.updateMany({
-        where: { runId: { in: ids } },
-        data: { runId: null },
-      });
-    }
     // Snapshot teardown coordinates before commit. Once cancellation becomes
     // visible, a worker can release its lease / execution columns immediately; a
     // later lookup would then miss the sandbox work this request must stop.
@@ -1301,24 +1259,7 @@ export async function stopThreadRuns(
           },
         })
       : [];
-    // One terminal event per cancelled run, in the same commit as the status
-    // flip and the progress purge below. Other clients learn the run ended, and
-    // the fresh seq keeps max(seq) above every deleted progress row so a client
-    // whose cursor pointed at one never discards later refreshes as stale.
-    let eventSeq: number | null = null;
-    for (const run of cancelled) {
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: target.threadId,
-        botId: run.botId,
-        type: "run.cancelled",
-        runId: run.id,
-        payload: { stoppedByUserId: actor.userId },
-      });
-      eventSeq = event.seq;
-    }
-    const stoppedBotId =
-      cancelled[0]?.botId ?? started.find((run) => owned.has(run.id))?.botId ?? null;
+    const stoppedBotId = cancelled[0]?.botId ?? stops.owned[0]?.botId ?? null;
     if (announce && stoppedBotId) {
       // Everyone in the conversation sees who stopped the work, as a line in the transcript.
       const user = await tx.user.findUnique({
@@ -1358,14 +1299,6 @@ export async function stopThreadRuns(
         payload: { messageId: message.id, role: "system", blocks },
       });
       eventSeq = event.seq;
-    }
-    if (ids.length) {
-      await tx.event.deleteMany({
-        where: {
-          type: "thread.progress",
-          runId: { in: ids },
-        },
-      });
     }
     return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds };
   });

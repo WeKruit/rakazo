@@ -1,7 +1,6 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { catalogExecuteToolName, catalogIdForRoute } from "./approval-effect.js";
-import { assertConnectorToolArgs, CATALOG_EXECUTE } from "./lazy-tool-catalog.js";
+import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 
 /** The recruiter's own Google Calendar event tools whose card the reads below fill in. */
 export const GOOGLE_CALENDAR_EVENT_WRITES = ["create_event", "update_event", "delete_event"];
@@ -43,9 +42,9 @@ async function readSameCalendar(
     ? { tool: direct, call: { tool: direct.name, route, args, executionId } }
     : await input.connector.resolveCall?.(
         {
-          tool: catalogExecuteToolName("mcp"),
-          route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-          args: { id: catalogIdForRoute(route), arguments: args },
+          tool: route.toolName,
+          route: route,
+          args: args,
           executionId,
         },
         input.context,

@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readsSkillFile } from "../agent-skills.js";
 import { isToolPauseResult } from "../approval-effect.js";
 import { agentConnectionTools, builtinAgentTools } from "../builtin-tools.js";
 import { selectCloudAgentTools } from "../cloud-agent-tools-select.js";
@@ -36,13 +37,11 @@ import {
   beginToolCall,
   boundAgentToolResult,
   endToolCall,
-  executeSubagent,
   isAgentToolExecutionResult,
   normalizeAgentToolNames,
   parametersFor,
   prepareRequestSecretArguments,
   serializeToolResult,
-  subagentResultsBeforePause,
   toolOutputStore,
   toolResultJson,
   untilStopped,
@@ -52,14 +51,13 @@ import {
   spillRequiredResult,
   withoutUndeclaredArguments,
 } from "../pi-runtime-limits.js";
-import { normalizeRecruitingRoleArgs, repairSourceRefs } from "../recruiting-tools.js";
+import { normalizeRecruitingRoleArgs } from "../recruiting-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../runtime-context.js";
-import { filterBuiltinToolsForRun, filterBuiltinToolsForThread } from "../schedule-tools.js";
+import { filterBuiltinToolsForRun } from "../schedule-tools.js";
 import { textContentArg } from "../tool-text.js";
 
 // The tools an agent has in a conversation: which ones it is offered, and how each call reaches
-// the executor. Moved from executor.ts (continueRun) and pi-runtime.ts so the run path and the
-// session path offer the same list from one source.
+// the executor, from one source.
 
 async function loadLivePluginSlugs(
   listConnectedPluginSlugs: ((userId: string) => Promise<string[]>) | undefined,
@@ -131,12 +129,9 @@ export function selectBuiltinToolsForRun(options: {
   return selectCloudAgentTools(
     selectMemoryTools(
       filterBuiltinToolsForRun(
-        filterBuiltinToolsForThread(
-          filterPageBrowserTools(
-            filterImageReturningComputerTools(builtinAgentTools, options.graphicalToolsAllowed),
-            options.pageBrowserAllowed ?? options.graphicalToolsAllowed,
-          ),
-          options.groupId,
+        filterPageBrowserTools(
+          filterImageReturningComputerTools(builtinAgentTools, options.graphicalToolsAllowed),
+          options.pageBrowserAllowed ?? options.graphicalToolsAllowed,
         ),
         options.trigger,
       ),
@@ -152,10 +147,8 @@ export function selectBuiltinToolsForRun(options: {
       (!isBackgroundRunTrigger(options.trigger) ||
         ![
           "message_user",
-          "message_bot",
           "delegate_work",
           "stop_work",
-          "handoff_to_bot",
           "message_agent",
           "create_poll",
           "vote_poll",
@@ -167,7 +160,7 @@ export function selectBuiltinToolsForRun(options: {
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.messagingChannelRun ||
         (![
-          "remember",
+          "memory",
           "recruiting_role",
           "recruiting_candidates",
           "recruiting_shortlist",
@@ -175,12 +168,7 @@ export function selectBuiltinToolsForRun(options: {
           "recruiting_research",
           "recruiting_crm_target",
           "recruiting_crm_import",
-          "read_memory",
-          "save_shared_memory",
-          "save_group_memory",
-          "save_memory",
           "recall_memory",
-          "forget_memory",
           "task_catalog",
           "board_tickets",
           "create_poll",
@@ -188,8 +176,8 @@ export function selectBuiltinToolsForRun(options: {
           "render_view",
           "canvas_write",
           "canvas_read",
+          "scratchpad",
         ].includes(tool.name) &&
-          !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
   );
 }
@@ -294,7 +282,7 @@ export interface RunToolsInput {
   connectedPlugins: ReadonlyArray<{ provider: string }>;
 }
 
-/** The tools a bot is offered in a thread, as continueRun has always listed them. */
+/** The tools a bot is offered in a thread. */
 export async function assembleRunTools(input: RunToolsInput) {
   const {
     prisma,
@@ -400,7 +388,7 @@ export async function assembleRunTools(input: RunToolsInput) {
     (tool) =>
       agentScope?.connectorTools !== false &&
       !builtinAgentTools.some((builtin) => builtin.name === tool.name) &&
-      !(hideCatalog && /_(search_tools|load_tool|execute_tool)$/.test(tool.name)),
+      !(hideCatalog && tool.deferred),
   );
   const connectorTools = new Map(exposedConnectorTools.map((tool) => [tool.name, tool] as const));
   // The intro turn confirms how a bot read its own role before anyone hands it
@@ -508,30 +496,11 @@ function toAgentTool(
           body: String(raw.body ?? ""),
         };
       }
-      if (tool.name === "remember") {
-        return {
-          // An edit carries no content; an undefined value here failed every edit-mode save.
-          ...(raw.content === undefined ? {} : { content: raw.content }),
-          path: String(raw.path ?? "MEMORY.md"),
-          expectedRevision: raw.expectedRevision,
-          // The schema offers a partial edit; dropping it here failed every edit-mode save.
-          ...(raw.edit === undefined ? {} : { edit: raw.edit }),
-          ...(raw.recruitingFeedback === undefined
-            ? {}
-            : { recruitingFeedback: raw.recruitingFeedback }),
-        };
-      }
       // Repair slips before the schema check so they never reject a regenerated brief.
       if (tool.name === "recruiting_role")
         return normalizeRecruitingRoleArgs(raw, new Date().toISOString());
-      // A preference cites the recruiter's words; a citation written in another tool's shape is
-      // rewritten to this one instead of failing the save.
-      if (tool.name === "recruiting_feedback" && raw.target === "preference") {
-        const sourceRefs = repairSourceRefs(raw.sourceRefs, new Date().toISOString());
-        return sourceRefs ? { ...raw, sourceRefs } : raw;
-      }
       // The server fills sources and names the people; an empty list reaches it for a precise error.
-      if (tool.name === "recruiting_feedback" && raw.target !== "preference") {
+      if (tool.name === "recruiting_feedback") {
         const { candidateKeys, ...rest } = raw;
         return {
           ...rest,
@@ -598,19 +567,6 @@ function toAgentTool(
           ...(raw.cwd ? { cwd: String(raw.cwd) } : {}),
         };
       }
-      if (tool.name === "run_subagent") {
-        return {
-          name: String(raw.name ?? "helper"),
-          task: String(raw.task ?? ""),
-          instructions: raw.instructions ? String(raw.instructions) : "",
-          model_provider: raw.model_provider ? String(raw.model_provider) : "",
-          model_id: raw.model_id ? String(raw.model_id) : "",
-          ...(raw.background === true ? { background: true } : {}),
-          ...(raw.handle ? { handle: String(raw.handle) } : {}),
-          ...(Array.isArray(raw.wait) ? { wait: raw.wait.map(String) } : {}),
-          ...(raw.timeout_seconds !== undefined ? { timeout_seconds: raw.timeout_seconds } : {}),
-        };
-      }
       if (tool.name === "spawn_bot") {
         return {
           name: String(raw.name ?? ""),
@@ -650,10 +606,11 @@ function toAgentTool(
       const signal = options.perCallSignal && callSignal ? callSignal : host.signal;
       signal.throwIfAborted();
       const args = (params ?? {}) as Record<string, unknown>;
+      const verbatim = VERBATIM_TOOL_RESULTS.has(tool.name) || readsSkillFile(tool.name, args);
       const rawCallId =
         toolCallId || `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
-      // Backend idempotency includes the agent namespace; Pi wire IDs remain untouched.
-      const executionId = JSON.stringify(["pi-tool", host.agentNamespace ?? "main", rawCallId]);
+      // Backend idempotency keys on this id; Pi wire IDs remain untouched.
+      const executionId = JSON.stringify(["pi-tool", "main", rawCallId]);
       if (!beginToolCall(host)) {
         return {
           content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
@@ -668,8 +625,6 @@ function toAgentTool(
       try {
         result = await (async () => {
           if (tool.name === "request_takeover") {
-            const helped = await subagentResultsBeforePause(host);
-            if (helped) return helped;
             host.pausePending = true;
             host.queue.push({
               type: "takeover",
@@ -688,8 +643,6 @@ function toAgentTool(
                 "ask_user requires two to four unique, non-empty options or a valid requestedSchema. Add two to four short options (the card already offers a custom answer) and ask again; never ask in plain text instead.",
               );
             const { question } = parsed.data;
-            const helped = await subagentResultsBeforePause(host);
-            if (helped) return helped;
             const options = "options" in parsed.data ? parsed.data.options : undefined;
             const requestedSchema =
               "requestedSchema" in parsed.data ? parsed.data.requestedSchema : undefined;
@@ -744,13 +697,6 @@ function toAgentTool(
               terminate: true,
             };
           }
-          if (tool.name === "run_subagent") {
-            const result = await executeSubagent(host, executionId, args);
-            return {
-              content: [{ type: "text", text: result }],
-              details: { result },
-            };
-          }
           if (host.request.executeTool) {
             const call = host.request.executeTool(tool.name, args, executionId, tool.route, {
               onShellStillRunning: (completion) => {
@@ -788,10 +734,8 @@ function toAgentTool(
                     toolResultJson(result),
                     (full) =>
                       shortenToolResultText(full, 12_000, { name: tool.name, arguments: args }),
-                    VERBATIM_TOOL_RESULTS.has(tool.name)
-                      ? undefined
-                      : toolOutputStore(host, tool.name, executionId),
-                    VERBATIM_TOOL_RESULTS.has(tool.name) ? Number.POSITIVE_INFINITY : 12_000,
+                    verbatim ? undefined : toolOutputStore(host, tool.name, executionId),
+                    verbatim ? Number.POSITIVE_INFINITY : 12_000,
                   ),
                 },
               ],
@@ -808,7 +752,7 @@ function toAgentTool(
             details: { error: "no executor" },
           };
         })();
-        if (VERBATIM_TOOL_RESULTS.has(tool.name))
+        if (verbatim)
           return spillRequiredResult(
             result as AgentToolResult<unknown>,
             toolOutputStore(host, tool.name, executionId),

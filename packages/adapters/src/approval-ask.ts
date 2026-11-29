@@ -1,22 +1,13 @@
-import type {
-  MessageBlock,
-  RecruitingCrmTarget,
-  RecruitingPreferenceFeedbackInput,
-} from "@rakazo/contracts";
-import {
-  RecruitingCrmImportArgsSchema,
-  RecruitingCrmTargetSchema,
-  RecruitingPreferenceFeedbackSchema,
-} from "@rakazo/contracts";
+import type { MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
+import { RecruitingCrmImportArgsSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
 import { formatCron, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { redactToolArgsForReview } from "./auto-review.js";
-import { sharedMemorySaveError } from "./builtin-tools.js";
 import type {
   InstantlyActivationDisplay,
   InstantlyReplyDisplay,
 } from "./instantly-native-writes.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
-import { nativeMemorySaveError } from "./memory-tools.js";
+import { describeMemoryWrite } from "./memory-tools.js";
 
 const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -94,24 +85,10 @@ export function buildApprovalAskBlock(
     throw new Error("CRM import approval requires verified candidate facts and destination.");
   const crmOperation = options?.crmOperation;
   const oneTimeOnly = Boolean(crmTarget || crmImport || crmOperation || options?.oneTimeOnly);
-  const parsedPreference = RecruitingPreferenceFeedbackSchema.safeParse(
-    toolName === "recruiting_feedback"
-      ? args
-      : ["remember", "save_memory", "save_shared_memory"].includes(toolName)
-        ? args.recruitingFeedback
-        : undefined,
-  );
-  const preference = parsedPreference.success ? parsedPreference.data : undefined;
-  const nativeMemory =
-    args.recruitingFeedback === undefined &&
-    ["remember", "save_shared_memory", "save_group_memory"].includes(toolName) &&
-    !nativeMemorySaveError(args) &&
-    (toolName === "remember" || !sharedMemorySaveError(args));
-  const summary = preference
-    ? `${{ add: "saving", replace: "updating", revoke: "removing" }[preference.operation]} a recruiting preference`
-    : nativeMemory
-      ? `saving ${{ save_shared_memory: "shared", save_group_memory: "group" }[toolName] ?? "private"} memory`
-      : describeApprovalAction(toolName, args, redactSecrets(toolName, secrets));
+  const memoryWrite = toolName === "memory" ? describeMemoryWrite(args) : undefined;
+  const summary = memoryWrite
+    ? "changing memory"
+    : describeApprovalAction(toolName, args, redactSecrets(toolName, secrets));
   const detail = options?.instantlySender
     ? `${options.instantlySender.displayName} <${options.instantlySender.email}>`
     : options?.instantlyActivation
@@ -122,8 +99,7 @@ export function buildApprovalAskBlock(
             toolName,
             redactToolArgsForReview(args, secrets),
             options?.reviewReason,
-            preference,
-            nativeMemory,
+            memoryWrite,
             crmOperation,
             considerationOperation,
             options?.crmImportTarget,
@@ -168,12 +144,7 @@ export function buildApprovalAskBlock(
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail:
-      safeDetail &&
-      !scheduleUpdate &&
-      !considerationOperation &&
-      !preference &&
-      !nativeMemory &&
-      !oneTimeOnly
+      safeDetail && !scheduleUpdate && !considerationOperation && !memoryWrite && !oneTimeOnly
         ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH)
         : safeDetail,
     status: "pending",
@@ -383,8 +354,7 @@ function formatApprovalDetail(
   toolName: string,
   args: Record<string, unknown>,
   reviewReason?: string,
-  preference?: RecruitingPreferenceFeedbackInput,
-  nativeMemory = false,
+  memoryWrite?: string,
   crmOperation?: CrmApprovalOperation,
   considerationOperation?: "hold" | "pass" | "resume",
   crmImportTarget?: RecruitingCrmTarget,
@@ -464,26 +434,8 @@ function formatApprovalDetail(
           : `Stage: ${args.currentStage ?? "None"} → ${args.newStage ?? "None"}`,
     ].join("\n");
   }
-  if (preference) {
-    lines.push(
-      `Applies to: ${preference.scope === "user" ? "your bots in this space" : "this bot"}`,
-    );
-    if (preference.operation !== "add")
-      lines.push(`Current preference:\n${preference.anchor.quote}`);
-    if (preference.operation !== "revoke")
-      lines.push(
-        `${preference.operation === "replace" ? "New preference" : "Preference"}:\n${preference.content}`,
-      );
-    return lines.join("\n\n");
-  }
-  if (nativeMemory) {
-    lines.push(
-      `Memory note: ${typeof args.path === "string" ? args.path.trim() : "MEMORY.md"}`,
-      `Applies to: ${{ save_shared_memory: "your bots in this space", save_group_memory: "the assistants in this group" }[toolName] ?? "this bot"}`,
-      args.edit !== undefined
-        ? `Replace:\n${(args.edit as { find: string }).find}\n\nWith:\n${(args.edit as { replace: string }).replace}`
-        : `Content:\n${args.content}`,
-    );
+  if (memoryWrite) {
+    lines.push(memoryWrite);
     return lines.join("\n\n");
   }
   if (toolName === "create_space") {

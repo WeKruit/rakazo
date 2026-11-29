@@ -39,7 +39,6 @@ import { isToolPauseResult } from "../approval-effect.js";
 import { sanitizeConnectorError } from "../connector-safety.js";
 import { estimateCatalogTokenCostUsd } from "../pi-models.js";
 import { normalizePiUsage } from "../pi-usage.js";
-import type { TurnWork } from "../turn-report.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
@@ -246,14 +245,12 @@ export async function appendUsageTimingAudit(
 export async function appendToolCompletionAudit(
   deps: { events: Pick<ThreadEvents, "append"> },
   target: { spaceId: string; threadId: string; botId: string; runId: string },
-  completion: AgentToolCompletion & { work?: TurnWork | undefined },
+  completion: AgentToolCompletion,
   secrets: string[] = [],
   onPayload?: (payload: Record<string, unknown>) => void,
 ): Promise<void> {
   try {
     const payload = toolCompletionAuditPayload(completion, secrets);
-    // The durable receipt later turns and the router read as working state.
-    if (completion.work && payload.outcome === "succeeded") payload.work = completion.work;
     onPayload?.(payload);
     await deps.events.append({
       spaceId: target.spaceId,

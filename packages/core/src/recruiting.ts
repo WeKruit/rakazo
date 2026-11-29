@@ -1,6 +1,5 @@
 import type {
   RecruitingArtifactRef,
-  RecruitingPreferenceFeedbackInput,
   RecruitingResearchAction,
   RecruitingResearchTask,
 } from "@rakazo/contracts";
@@ -84,77 +83,6 @@ export async function readRecruitingResearchReadArtifact(
   )
     throw new Error("Recruiting result snapshot does not match its source");
   return snapshot;
-}
-
-/** A preference document without runs of blank lines or trailing whitespace. */
-export function tidyPreferenceDocument(content: string): string {
-  return content
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trimEnd();
-}
-
-export function applyRecruitingPreferenceEdit(
-  content: string,
-  preference: RecruitingPreferenceFeedbackInput,
-): {
-  content: string;
-  previousAnchor: { start: number; end: number; quote: string } | null;
-  anchor: { start: number; end: number; quote: string } | null;
-} {
-  if (preference.operation === "add") {
-    // A preference saved again keeps its one line, and blank lines left by earlier removals collapse.
-    const base = tidyPreferenceDocument(content);
-    const existing = base.indexOf(preference.content.trim());
-    if (preference.content.trim() && existing >= 0) {
-      const quote = preference.content.trim();
-      const anchor = { start: existing, end: existing + quote.length, quote };
-      return { content: base, previousAnchor: anchor, anchor };
-    }
-    const prefix = base ? `${base}\n\n` : "";
-    return {
-      content: prefix + preference.content,
-      previousAnchor: null,
-      anchor: {
-        start: prefix.length,
-        end: prefix.length + preference.content.length,
-        quote: preference.content,
-      },
-    };
-  }
-  let anchor = preference.anchor;
-  if (!("start" in anchor)) {
-    if ("end" in anchor)
-      throw new Error("Preference anchor does not match the loaded memory revision");
-    const start = content.indexOf(anchor.quote);
-    if (start < 0)
-      throw new Error(
-        "Preference anchor quote was not found in the loaded memory revision; reload the document and use an exact quote",
-      );
-    if (content.indexOf(anchor.quote, start + 1) !== -1)
-      throw new Error(
-        "Preference anchor quote occurs more than once in the loaded memory revision; provide exact UTF-16 start and end offsets",
-      );
-    anchor = { start, end: start + anchor.quote.length, quote: anchor.quote };
-  }
-  const { start, end, quote } = anchor;
-  if (
-    !Number.isSafeInteger(start) ||
-    !Number.isSafeInteger(end) ||
-    start < 0 ||
-    end <= start ||
-    end > content.length ||
-    content.slice(start, end) !== quote ||
-    splitsSurrogatePair(content, start) ||
-    splitsSurrogatePair(content, end)
-  )
-    throw new Error("Preference anchor does not match the loaded memory revision");
-  const replacement = preference.operation === "replace" ? preference.content : "";
-  return {
-    content: content.slice(0, start) + replacement + content.slice(end),
-    previousAnchor: { start, end, quote },
-    anchor: replacement ? { start, end: start + replacement.length, quote: replacement } : null,
-  };
 }
 
 function splitsSurrogatePair(content: string, index: number): boolean {

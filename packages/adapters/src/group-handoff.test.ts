@@ -1,12 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import {
-  handoffToGroupBot,
-  isQuietStageReport,
-  NO_ROLE_HANDOFF,
-  reportGroupHandoffOutcome,
-  reportGroupStageOutcome,
-} from "./group-handoff.js";
+import { handoffToGroupBot, isQuietStageReport, NO_ROLE_HANDOFF } from "./group-handoff.js";
 
 const run = {
   id: "run-a",
@@ -26,7 +20,7 @@ function harness(
   const messageCreate = vi.fn(async () => ({ id: "message-1" }));
   const tx = {
     $queryRaw: vi.fn(async () => [
-      { id: "group-1", seq: 1, threadId: "thread-1", botId: "bot-2", leaseFence: 0 },
+      { id: "group-1", seq: 1, threadId: "thread-1", botId: "bot-2" },
     ]),
     conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
     chatGroup: {
@@ -95,8 +89,9 @@ describe("group handoff ownership", () => {
 
     await expect(
       handoffToGroupBot(deps as never, run, "group-1", {
-        bot_id: "bot-b",
+        agent: "bot-b",
         message: "You investigate it",
+        deliveryKey: "call-1",
       }),
     ).resolves.toEqual({
       error:
@@ -112,8 +107,9 @@ describe("group handoff ownership", () => {
 
     await expect(
       handoffToGroupBot(deps as never, run, "group-1", {
-        bot_id: "bot-c",
+        agent: "bot-c",
         message: "Stage seven",
+        deliveryKey: "call-1",
       }),
     ).resolves.toEqual({
       error:
@@ -127,8 +123,9 @@ describe("group handoff ownership", () => {
 
     await expect(
       handoffToGroupBot(deps as never, run, "group-1", {
-        bot_id: "bot-b",
+        agent: "bot-b",
         message: "Continue",
+        deliveryKey: "call-1",
       }),
     ).resolves.toEqual({ error: "cannot verify the group handoff chain" });
     expect(runCreate).not.toHaveBeenCalled();
@@ -156,8 +153,9 @@ describe("approval state on a handoff", () => {
     );
 
     await handoffToGroupBot(deps as never, run, "group-1", {
-      bot_id: "bot-b",
+      agent: "bot-b",
       message: "Do the distinct next stage",
+      deliveryKey: "call-1",
     });
 
     expect(messageCreate).toHaveBeenCalledWith(
@@ -171,27 +169,35 @@ describe("approval state on a handoff", () => {
 });
 
 describe("handoff target", () => {
-  it("falls back to a member's exact name when the id is stale or a name", async () => {
-    const stale = harness([{ kind: "text", text: "find them" }]);
+  it("takes a member by id or by name, in any case", async () => {
+    const byId = harness([{ kind: "text", text: "find them" }]);
     await expect(
-      handoffToGroupBot(stale.deps as never, run, "group-1", {
-        bot_id: "bot-old",
-        confirm_name: "bot-b",
+      handoffToGroupBot(byId.deps as never, run, "group-1", {
+        agent: "bot-b",
         message: "Find",
+        deliveryKey: "call-1",
       }),
     ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
     const named = harness([{ kind: "text", text: "find them" }]);
     await expect(
-      handoffToGroupBot(named.deps as never, run, "group-1", { bot_id: "BOT-C", message: "Find" }),
+      handoffToGroupBot(named.deps as never, run, "group-1", {
+        agent: "BOT-C",
+        message: "Find",
+        deliveryKey: "call-1",
+      }),
     ).resolves.toMatchObject({ ok: true, botId: "bot-c" });
   });
 
-  it("still refuses a target outside the group", async () => {
-    const { deps, runCreate } = harness([{ kind: "text", text: "find them" }]);
+  it("refuses a target outside the group", async () => {
+    const { deps, messageCreate } = harness([{ kind: "text", text: "find them" }]);
     await expect(
-      handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-x", message: "Find" }),
-    ).resolves.toEqual({ error: "handoff target is not a group member" });
-    expect(runCreate).not.toHaveBeenCalled();
+      handoffToGroupBot(deps as never, run, "group-1", {
+        agent: "bot-x",
+        message: "Find",
+        deliveryKey: "call-1",
+      }),
+    ).resolves.toEqual({ error: "No member of this conversation has that name." });
+    expect(messageCreate).not.toHaveBeenCalled();
   });
 });
 
@@ -204,7 +210,11 @@ describe("coordinator search handoff", () => {
       activeRecruitingRoleId: null,
     });
     await expect(
-      handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-b", message: "Find all" }),
+      handoffToGroupBot(deps as never, run, "group-1", {
+        agent: "bot-b",
+        message: "Find all",
+        deliveryKey: "call-1",
+      }),
     ).resolves.toEqual({ error: NO_ROLE_HANDOFF });
     expect(runCreate).not.toHaveBeenCalled();
   });
@@ -215,7 +225,11 @@ describe("coordinator search handoff", () => {
       activeRecruitingRoleId: "role-1",
     });
     await expect(
-      handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-b", message: "Find all" }),
+      handoffToGroupBot(deps as never, run, "group-1", {
+        agent: "bot-b",
+        message: "Find all",
+        deliveryKey: "call-1",
+      }),
     ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
   });
 
@@ -225,173 +239,58 @@ describe("coordinator search handoff", () => {
       activeRecruitingRoleId: null,
     });
     await expect(
-      handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-b", message: "Draft" }),
+      handoffToGroupBot(deps as never, run, "group-1", {
+        agent: "bot-b",
+        message: "Draft",
+        deliveryKey: "call-1",
+      }),
     ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
   });
 });
 
 describe("group handoff report back", () => {
-  const worker = { ...run, id: "run-b", botId: "bot-b", sourceMessageId: "message-0" };
-  const asked = {
-    kind: "handoff",
-    fromBotId: "bot-a",
-    toBotId: "bot-b",
-    text: "Goal: find ten people. Done when: ten saved profiles.",
-    hop: 1,
-    reportBack: true,
-  };
-
-  it("records report_back on the brief and tells the sender the result returns", async () => {
+  it("records reportBack on the brief so the child's end returns to the sender", async () => {
     const { deps, messageCreate } = harness([{ kind: "text", text: "user request" }]);
     const result = await handoffToGroupBot(deps as never, run, "group-1", {
-      bot_id: "bot-b",
-      message: asked.text,
-      report_back: true,
+      agent: "bot-b",
+      message: "Goal: find ten people. Done when: ten saved profiles.",
+      deliveryKey: "call-1",
     });
-    expect(result).toMatchObject({ ok: true, note: expect.stringContaining("comes back to you") });
+    expect(result).toEqual({ ok: true, botId: "bot-b", given: "BOT-B" });
     expect(messageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          clientNonce: "child-job-request:call-1:bot-b",
           blocks: [expect.objectContaining({ reportBack: true })],
         }),
       }),
     );
   });
 
-  it("tells the sender a stage that ended with no message or card is not done", async () => {
-    // Staging: Outreach read a skill and ended silently; the report said its result was above,
-    // so Main accepted nothing and the recruiter never got the reply card.
-    const { deps, messageCreate } = harness([asked], undefined, undefined, [
-      { blocks: [{ kind: "steps", steps: [] }] },
-    ]);
-    await reportGroupHandoffOutcome(deps as never, worker, "group-1", { status: "completed" });
-    const text = (
-      messageCreate.mock.calls[0] as unknown as [{ data: { blocks: { text: string }[] } }]
-    )[0].data.blocks[0]!.text;
-    expect(text).toContain("no message and no card");
-    expect(text).not.toMatch(/its result is my last message|NO_RESPONSE/);
-  });
-
-  it("stays quiet when the sender did not ask, or already got the report", async () => {
-    const plain = harness([{ ...asked, reportBack: undefined }]);
-    await expect(
-      reportGroupHandoffOutcome(plain.deps as never, worker, "group-1", { status: "completed" }),
-    ).resolves.toBeUndefined();
-    expect(plain.runCreate).not.toHaveBeenCalled();
-    const again = harness([asked], { sourceRuns: [] });
-    await expect(
-      reportGroupHandoffOutcome(again.deps as never, worker, "group-1", { status: "completed" }),
-    ).resolves.toBeUndefined();
-    expect(again.runCreate).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["typed in the chat", true, true, false],
-    ["picked on the card", false, false, false],
-    // Staging 11-10: the sender already acted on the typed answer, then a report back told it to
-    // act on it again, and it restated the recruiter's feedback a second time.
-    ["typed in the chat and already replied to", true, false, true],
-  ])(
-    "reminds the sender of a question closed by a message %s",
-    async (_, typed, reminds, replied) => {
-      const question = "语言要求按哪种处理？";
-      const reply = "我们外联用哪些发件邮箱？";
-      const { deps, messageCreate, tx } = harness([asked]);
-      tx.message.findFirst.mockImplementation((async (query?: {
-        where?: { botId?: string; seq?: unknown };
-      }) =>
-        query?.where?.botId === "bot-a"
-          ? query.where.seq
-            ? replied
-              ? { id: "reply-1" }
-              : null
-            : {
-                seq: 5,
-                blocks: [
-                  {
-                    kind: "ask",
-                    text: question,
-                    status: "answered",
-                    answer: reply,
-                    ...(typed ? { answeredInChat: true } : {}),
-                  },
-                ],
-              }
-          : { blocks: [asked] }) as never);
-      await reportGroupHandoffOutcome(deps as never, worker, "group-1", { status: "completed" });
-      const text = (
-        messageCreate.mock.calls[0] as unknown as [{ data: { blocks: [{ text: string }] } }]
-      )[0].data.blocks[0].text;
-      expect(text.includes(`Your question "${question}" was closed when the recruiter typed`)).toBe(
-        reminds,
-      );
-    },
-  );
-
   it("lets the sender hand a correction back after a report", async () => {
     const { deps } = harness([
-      { ...asked, fromBotId: "bot-b", toBotId: "bot-a", hop: 2, report: "completed" },
+      {
+        kind: "handoff",
+        fromBotId: "bot-b",
+        toBotId: "bot-a",
+        text: "Ten saved.",
+        hop: 2,
+        report: "completed",
+      },
     ]);
     await expect(
       handoffToGroupBot(deps as never, run, "group-1", {
-        bot_id: "bot-b",
+        agent: "bot-b",
         message: "Two of the ten are outside the area; replace them.",
+        deliveryKey: "call-1",
       }),
     ).resolves.toMatchObject({ ok: true, botId: "bot-b" });
   });
-});
-
-describe("stage end report", () => {
-  const asked = {
-    kind: "handoff",
-    fromBotId: "bot-a",
-    toBotId: "bot-b",
-    text: "Scale the search to 100 people for this role.",
-    hop: 1,
-    reportBack: true,
-  };
-  const stage = { ...run, id: "run-b", botId: "bot-b", sourceMessageId: "message-0" };
-  const handedIn = { ...stage, trigger: "follow_up" };
-  const wake = (clientNonce: string) => ({
-    ...stage,
-    id: "wake-1",
-    sourceMessageId: null,
-    trigger: "recruiting_research",
-    clientNonce,
-  });
-
-  function stageHarness(existing?: { sourceRuns: [] }, sourceNonce: string | null = null) {
-    const h = harness([asked], existing);
-    const stageLookup = vi.fn(async () => stage);
-    Object.assign(h.deps.prisma, {
-      thread: {
-        findUnique: vi.fn(async () => ({ activeRecruitingRoleId: "role-1" })),
-        findFirst: vi.fn(async () => ({ groupId: "group-1" })),
-      },
-      run: { findFirst: stageLookup },
-      message: { findFirst: vi.fn(async () => ({ clientNonce: sourceNonce })) },
-    });
-    return { ...h, stageLookup };
-  }
-
-  function reported(messageCreate: ReturnType<typeof vi.fn>) {
-    return messageCreate.mock.calls.map(
-      ([args]) => (args as { data: { clientNonce: string } }).data.clientNonce,
-    );
-  }
-
-  it("ignores turns that are neither a handed-in stage nor its search", async () => {
-    const { deps, messageCreate } = stageHarness();
-    await expect(
-      reportGroupStageOutcome(deps as never, { ...handedIn, trigger: "user" }, "group-1", {
-        status: "completed",
-      }),
-    ).resolves.toBeUndefined();
-    expect(messageCreate).not.toHaveBeenCalled();
-  });
 
   it("lets only reading a finished stage end silently", () => {
-    const done = [{ ...asked, fromBotId: "bot-b", toBotId: "bot-a", report: "completed" }];
+    const done = [
+      { kind: "handoff", fromBotId: "bot-b", toBotId: "bot-a", text: "x", report: "completed" },
+    ];
     expect(isQuietStageReport("follow_up", done as never, "bot-a")).toBe(true);
     expect(isQuietStageReport("follow_up", done as never, "bot-b")).toBe(false);
     expect(

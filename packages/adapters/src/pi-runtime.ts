@@ -49,6 +49,7 @@ import { usableModelId } from "@rakazo/contracts";
 import { abortableDelay, type WorkActivity, workActivityForTool } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { toAgentTools } from "./agent-session/session-tools.js";
+import { readsSkillFile } from "./agent-skills.js";
 import { connectionIdArgument, credentialArgument } from "./bot-secrets.js";
 import { DELEGATION_TOOL_NAMES } from "./builtin-tools.js";
 import { withCloudflareGatewayAuth } from "./cloudflare-ai-gateway.js";
@@ -93,18 +94,7 @@ import type { RuntimeContextDecision } from "./runtime-context.js";
 import { createRuntimeContextPolicy, VERBATIM_TOOL_RESULTS } from "./runtime-context.js";
 import type { FinishedShellCommand } from "./shell-command-stream.js";
 import { deliverFinishedShells } from "./shell-command-stream.js";
-import type { HelperTurn } from "./structured-output.js";
-import { outputSchema, structuredTurn } from "./structured-output.js";
-import type { SubagentSession } from "./subagent-delivery.js";
-import {
-  collectSubagentResults,
-  deliverFinishedSubagents,
-  startBackgroundTurn,
-  takeSubagentResult,
-  waitForSubagents,
-} from "./subagent-delivery.js";
 import { sanitizeThought } from "./thought.js";
-import { REPORT_BEFORE_END } from "./turn-report.js";
 
 const running = new Map<string, { controller: AbortController; work: Promise<void> }>();
 interface ToolCallBudget {
@@ -113,7 +103,7 @@ interface ToolCallBudget {
   limit: number;
   inFlight: number;
 }
-// Optional fuse is process-local. continueRun on another worker starts at zero.
+// Optional fuse is process-local. A run resumed on another worker starts at zero.
 const toolCallBudgetsByRun = new Map<string, ToolCallBudget>();
 // Built on first use, not at module load: entry points call loadRootEnv() after
 // their imports, and ESM hoists those imports, so module-level env reads here
@@ -161,7 +151,6 @@ function catalogModels(): Models {
   );
   return catalogModelsCache;
 }
-export const MAX_PARALLEL_SUBAGENTS = 4;
 const MODEL_PROVIDER_RETRY_DELAYS_MS = [2_000, 8_000, 20_000] as const;
 // Rate limits clear on the provider's clock, so they get their own longer budget.
 const MODEL_RATE_LIMIT_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000] as const;
@@ -336,7 +325,6 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         const { models, model, apiKey } = selectedModel;
         const toolDefs = request.tools;
-        const nestedAgents = new Set<Agent>();
         const completionModel = modelForCompletion(model, request.model.maxTokens);
         trackedBudget = toolCallBudgetFor(request.runId);
         const initialModelTarget: RuntimeModelTarget = {
@@ -356,18 +344,13 @@ export class PiAgentRuntime implements AgentRuntime {
           models,
           model: completionModel,
           apiKey,
-          nestedAgents,
-          subagentGate: createGate(MAX_PARALLEL_SUBAGENTS),
           toolCallBudget: trackedBudget,
           toolCallSeq: { value: 0 },
           dispatchedToolCalls: new Set(),
           abortTurn: () => undefined,
           signal,
-          depth: 0,
           pausePending: false,
           pendingShells: [],
-          subagents: new Map(),
-          subagentCount: { value: 0 },
         };
         resumeHost = host;
         const tools = toAgentTools(toolDefs, host);
@@ -532,19 +515,6 @@ export class PiAgentRuntime implements AgentRuntime {
               turn,
               turnSignal,
             );
-            await deliverFinishedSubagents(
-              (text) => {
-                // The result starts a new step: keep it apart from the reply already streamed.
-                if (streamed.trim() && !streamed.endsWith("\n")) {
-                  queue.push({ type: "text", text: "\n\n" });
-                  streamed += "\n\n";
-                }
-                agent.steer({ role: "user", content: text, timestamp: Date.now() });
-              },
-              host.subagents.values(),
-              turn,
-              { paused: host.pausePending, signal: turnSignal },
-            );
           },
           prepareNextTurnWithContext: async () => {
             // Whatever was steered in so far reaches the model in the step that starts now.
@@ -566,7 +536,6 @@ export class PiAgentRuntime implements AgentRuntime {
 
         const onAbort = () => {
           agent.abort();
-          for (const nested of nestedAgents) nested.abort();
         };
         host.abortTurn = onAbort;
         // Stopped before the first step (a stop, or a worker shutting down for a deploy): end
@@ -722,24 +691,17 @@ export class PiAgentRuntime implements AgentRuntime {
                 // another model turn that would hide the error.
                 !providerFailureText(event.message) &&
                 !host.pausePending &&
-                // A run that may end silent with nothing owed is asked once: a second empty
-                // reply is its answer (each grading batch spent three more model calls, s50).
+                // A run that may end silent is asked once: a second empty reply is its answer
+                // (each grading batch spent three more model calls, s50).
                 silentToolContinuations <
-                  (request.allowSilentEmpty && !(request.reportOwed?.() ?? false)
-                    ? 1
-                    : MAX_SILENT_TOOL_CONTINUATIONS)
+                  (request.allowSilentEmpty ? 1 : MAX_SILENT_TOOL_CONTINUATIONS)
               ) {
                 silentToolContinuations += 1;
-                // Unreported work: the last continuation asks for the report itself.
-                const owed = request.reportOwed?.() ?? false;
                 agent.followUp({
                   role: "user",
-                  content:
-                    owed && silentToolContinuations === MAX_SILENT_TOOL_CONTINUATIONS
-                      ? REPORT_BEFORE_END
-                      : request.allowSilentEmpty && !owed
-                        ? SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT
-                        : SILENT_TOOL_CONTINUATION_PROMPT,
+                  content: request.allowSilentEmpty
+                    ? SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT
+                    : SILENT_TOOL_CONTINUATION_PROMPT,
                   timestamp: Date.now(),
                 });
               }
@@ -848,9 +810,8 @@ export class PiAgentRuntime implements AgentRuntime {
             streamed = budgetMessage;
           }
         } else if (!host.pausePending && toolWorkPendingFinal && !toolEnded) {
-          // Scheduled/FYI runs may finish after tools with no user-visible text; unreported work
-          // ends empty too, and the host posts the report from its own records.
-          if (request.allowSilentEmpty || request.reportOwed?.()) {
+          // Scheduled/FYI runs may finish after tools with no user-visible text.
+          if (request.allowSilentEmpty) {
             streamed = "";
           } else {
             throw new Error(MISSING_TOOL_FINAL_RESPONSE_ERROR);
@@ -1042,7 +1003,7 @@ function auditUndispatchedToolFailure(
     .split("\n\nReceived arguments:", 1)[0]!;
   const completion: AgentToolCompletion = {
     name: tool?.label ?? "unknown-tool",
-    executionId: JSON.stringify(["pi-tool", host.agentNamespace ?? "main", event.toolCallId]),
+    executionId: JSON.stringify(["pi-tool", "main", event.toolCallId]),
     durationMs: 0,
     error: tool ? sanitizeError(diagnostic).slice(0, 2_000) : "Tool not found before execution.",
   };
@@ -1102,19 +1063,13 @@ export function describeToolActivity(toolName: string, args: unknown): string {
   if (toolName === "browser_snapshot") return "Reading the page";
   if (toolName === "browser_act") return "Using the page";
   if (toolName === "computer_act") return "Operating the computer";
-  if (toolName === "run_subagent") return `Delegating to helper: ${detail(record.name)}`;
   if (toolName === "create_space") return `Creating space: ${detail(record.name)}`;
-  if (toolName === "remember") return "Saving a note to memory";
-  if (toolName === "save_shared_memory") return `Saving shared memory: ${detail(record.path)}`;
-  if (toolName === "save_group_memory") return `Saving group notes: ${detail(record.path)}`;
+  if (toolName === "memory")
+    return record.command === "view" || record.command === "search"
+      ? "Reading memory"
+      : `Saving memory: ${detail(record.path ?? record.new_path)}`;
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
-  if (toolName === "skill_read") return `Reading skill: ${detail(record.name)}`;
-  if (toolName === "skill_create") return `Creating skill: ${detail(record.name ?? "skill")}`;
-  if (toolName === "skill_update")
-    return `Updating skill: ${detail(record.name ?? record.skillId)}`;
-  if (toolName === "skill_delete")
-    return `Deleting skill: ${detail(record.name ?? record.skillId)}`;
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
   if (mcp) return `Using ${mcp[1]}: ${mcp[2]}`;
   return `Using ${toolName}`;
@@ -1346,10 +1301,7 @@ function activeCompaction(
               preparedOptions,
               (event) => host.queue.push(event),
               host.modelCallObserver,
-              {
-                operationKind: "compaction",
-                ...(host.agentNamespace ? { agentId: host.agentNamespace } : {}),
-              },
+              { operationKind: "compaction" },
               {
                 recordUsage: host.request.onUsage,
                 imageTokens: estimatePiImageTokens,
@@ -1562,451 +1514,6 @@ export function prepareRequestSecretArguments(raw: Record<string, unknown>) {
   };
 }
 
-/** Helpers one turn may start, and how many may work at the same time. */
-export const SUBAGENT_TURN_LIMIT = 32;
-export const SUBAGENT_CONCURRENCY = 8;
-
-/** run_subagent: start a helper, continue one by handle, or wait for background results. */
-export async function executeSubagent(
-  host: ToolHost,
-  executionId: string,
-  args: Record<string, unknown>,
-): Promise<string> {
-  if (host.depth > 0) return "Subagents cannot nest further.";
-  if (Array.isArray(args.wait))
-    return waitForSubagents(
-      host.subagents,
-      args.wait.map(String),
-      args.timeout_seconds,
-      host.signal,
-    );
-  const handle = String(args.handle ?? "").trim();
-  const task = String(args.task ?? "").trim();
-  const schema = outputSchema(args.output_schema);
-  if (typeof schema === "string") return schema;
-  const working = [...host.subagents.values()].filter((existing) => existing.busy).length;
-  if (working >= SUBAGENT_CONCURRENCY)
-    return `${SUBAGENT_CONCURRENCY} helpers are already working. Wait for one with run_subagent wait before starting or continuing another.`;
-  if (!handle && host.subagentCount.value >= SUBAGENT_TURN_LIMIT)
-    return `This turn has used its ${SUBAGENT_TURN_LIMIT} helpers. Continue an existing helper by handle, or finish the remaining work yourself.`;
-  let helper: SubagentHelper;
-  let previous: string | undefined;
-  if (handle) {
-    const existing = host.subagents.get(handle);
-    if (!existing) return `No helper with handle ${handle} in this turn.`;
-    if (existing.busy)
-      return `Helper ${handle} is still working. Wait for its result before sending more.`;
-    if (!task) return "Give the follow-up task for this helper.";
-    helper = existing;
-    // A result not read yet is handed over here instead of being replaced by the next one.
-    previous = takeSubagentResult(existing);
-  } else {
-    const created = await createSubagent(host, executionId, args);
-    if (typeof created === "string") return created;
-    helper = created;
-    host.subagents.set(helper.handle, helper);
-  }
-  const withPrevious = (text: string) => (previous ? `${previous}\n\n${text}` : text);
-  const work = schema
-    ? structuredTurn((prompt) => helper.turn(prompt), task, args.output_schema, schema)
-    : helper.turn(task).then((result) => result.text);
-  if (args.background !== true) {
-    const result = await work;
-    return withPrevious(`${result}\n\n(helper handle: ${helper.handle})`);
-  }
-  startBackgroundTurn(helper, work);
-  return withPrevious(
-    `Started ${helper.name} in the background (handle ${helper.handle}). Its result arrives in this conversation once, when it finishes. Reply to the user or keep working meanwhile; use run_subagent with wait to block on it, or with handle to send it more after it finishes.`,
-  );
-}
-
-/**
- * A question or takeover ends the run, and helpers cannot outlive it: first wait for background
- * helpers and give their results to the model, which then asks again if it still needs to.
- */
-export async function subagentResultsBeforePause(
-  host: ToolHost,
-): Promise<AgentToolResult<unknown> | undefined> {
-  if (host.depth > 0) return undefined;
-  const results = await collectSubagentResults(host.subagents.values(), host.signal);
-  if (!results) return undefined;
-  return {
-    content: [
-      {
-        type: "text",
-        text: `${results}\n\nYour helpers finished before this was shown. Read their results; ask again only if you still need to.`,
-      },
-    ],
-    details: { subagentResults: true },
-  };
-}
-
-interface SubagentHelper extends SubagentSession {
-  /** One prompt to this helper; resolves with its result and never rejects. */
-  turn(task: string): Promise<HelperTurn>;
-}
-
-async function createSubagent(
-  host: ToolHost,
-  executionId: string,
-  args: Record<string, unknown>,
-): Promise<SubagentHelper | string> {
-  const agentId = executionId;
-  // Taken before any await so parallel calls never share a handle.
-  const handle = `subagent-${++host.subagentCount.value}`;
-  const name =
-    String(args.name ?? "helper")
-      .trim()
-      .slice(0, 80) || "helper";
-  let task = String(args.task ?? "").trim();
-  const extra = args.instructions ? String(args.instructions).trim() : "";
-  host.queue.push({
-    type: "subagent",
-    agentId,
-    name,
-    task,
-    status: "running",
-    progress: "starting…",
-  });
-
-  const requestedProvider = String(args.model_provider ?? "").trim();
-  const requestedModelId = String(args.model_id ?? "").trim();
-  const hasBackups = Boolean(host.request.fallbackModels?.length);
-  let requestModel = hasBackups ? host.activeModel.config : host.request.model;
-  try {
-    if (Boolean(requestedProvider) !== Boolean(requestedModelId)) {
-      throw new Error("model_provider and model_id must both be set");
-    }
-    if (requestedProvider && requestedModelId) {
-      if (!host.request.resolveModel) {
-        throw new Error("Per-call subagent model selection is unavailable");
-      }
-      requestModel = await host.request.resolveModel(requestedProvider, requestedModelId);
-    }
-  } catch (error) {
-    const message = sanitizeError(error instanceof Error ? error.message : String(error));
-    host.queue.push({
-      type: "subagent",
-      agentId,
-      name,
-      task,
-      status: "failed",
-      result: message,
-    });
-    return `Subagent failed: ${message}`;
-  }
-
-  const selectedModel =
-    hasBackups && requestModel === host.activeModel.config
-      ? {
-          ...host.activeModel,
-          provider: host.activeModel.model.provider,
-          modelId: host.activeModel.model.id,
-        }
-      : resolveRuntimeModel(requestModel);
-  if (!selectedModel.model) {
-    const message = `Unknown model ${selectedModel.provider}/${selectedModel.modelId}`;
-    host.queue.push({
-      type: "subagent",
-      agentId,
-      name,
-      task,
-      status: "failed",
-      result: message,
-    });
-    return `Subagent failed: ${message}`;
-  }
-  const subagentModel = modelForCompletion(selectedModel.model, requestModel.maxTokens);
-
-  // A helper's result goes to the agent that started it, so it has no line to the user: its
-  // progress notes were posted in the chat, in English in a Chinese conversation (s64, 11-24).
-  // A helper given its own tool list, like a named agent's, gets only those: graders handed the
-  // lead's whole set ran searches and recorded a round from the recruiter's words (s67, 11-24).
-  const own =
-    Array.isArray(args.tools) && args.tools.length ? new Set(args.tools.map(String)) : null;
-  const childDefs = host.request.tools.filter(
-    (tool) =>
-      !DELEGATION_TOOL_NAMES.has(tool.name) &&
-      tool.name !== "message_user" &&
-      (!own || own.has(tool.name)),
-  );
-  const nestedHost: ToolHost = {
-    ...host,
-    activeModel: {
-      config: requestModel,
-      models: selectedModel.models,
-      model: subagentModel,
-      apiKey: selectedModel.apiKey,
-      credentials: selectedModel.credentials,
-    },
-    models: selectedModel.models,
-    model: subagentModel,
-    apiKey: hasBackups
-      ? (selectedModel.credentials?.accessToken ?? selectedModel.apiKey)
-      : selectedModel.apiKey,
-    depth: 1,
-    agentNamespace: agentId,
-    dispatchedToolCalls: new Set(),
-    pendingShells: [],
-  };
-  const contextPolicy = createRuntimeContextPolicy(
-    {
-      ...host.request,
-      model: requestModel,
-      history: [],
-      prompt: task,
-      sourceMessageId: undefined,
-    },
-    host.context,
-    { credentialScope: selectedModel.apiKey, imageTokens: estimatePiImageTokens },
-  );
-  let nested!: Agent;
-  const providerFailures = new WeakSet<AssistantMessage["content"]>();
-  const retryState: FallbackStreamState = {
-    request: { ...host.request, model: requestModel, fallbackModels: [] },
-    getActive: () => nestedHost.activeModel,
-    signal: host.signal,
-    attempted: new Set(),
-    nextIndex: 0,
-    onSwitch: async () => undefined,
-    isProviderFailure: (message) => providerFailures.has(message.content),
-    stream: (target, ctx, options, firstEventTimeoutMs) =>
-      reliableModelStream(
-        target.models,
-        target.model,
-        ctx,
-        withCloudflareGatewayAuth(requestModel, options),
-        requestModel.maxTokens,
-        () => selectedModel.credentials?.accessToken ?? selectedModel.apiKey,
-        (preparedOptions) =>
-          observedPiStream(
-            target.models,
-            target.model,
-            ctx,
-            preparedOptions,
-            (event) => host.queue.push(event),
-            host.modelCallObserver,
-            { operationKind: "subagent", agentId },
-            {
-              prepareContext: contextPolicy.prepareContext,
-              imageTokens: estimatePiImageTokens,
-              recordUsage: host.request.onUsage,
-              onProviderError: (message) => providerFailures.add(message.content),
-              onUsage: (usage) => {
-                contextPolicy.onUsage(usage);
-                const decision = contextPolicy.getDecision();
-                if (decision)
-                  host.onContextDecision?.({
-                    ...decision,
-                    runId: host.request.runId,
-                    agentId,
-                    usage,
-                  });
-              },
-            },
-          ),
-        requestModel.cacheCapabilities?.retentionMode,
-        firstEventTimeoutMs,
-      ),
-  };
-  const nestedTools = toAgentTools(childDefs, nestedHost);
-  nested = new Agent({
-    convertToLlm: runtimeMessagesToLlm,
-    prepareRequest: activeCompaction(
-      nestedHost,
-      () => nested,
-      () => contextPolicy,
-    ),
-    finishTurn: async (turn, turnSignal) => {
-      await deliverFinishedShells(
-        (text) => {
-          nested.followUp({
-            role: "user",
-            content: text,
-            timestamp: Date.now(),
-          });
-        },
-        nestedHost.pendingShells,
-        turn,
-        turnSignal,
-      );
-    },
-    sessionId: conversationSessionId(host.request.threadId, host.request.botId, agentId),
-    streamFn: (_m, ctx, options) => fallbackAwareModelStream(retryState, ctx, options),
-    getApiKey: async () =>
-      hasBackups
-        ? (selectedModel.credentials?.accessToken ?? selectedModel.apiKey)
-        : selectedModel.apiKey,
-    transformContext: async (messages) =>
-      pruneComputerScreenshotContext(
-        pruneStaleToolResults(pruneStalePageStateContext(messages)),
-        requestModel.maxImagesPerPrompt,
-      ),
-    initialState: {
-      systemPrompt: [
-        `You are a Rakazo subagent named "${name}".`,
-        "You run inside the parent bot's turn — you are not a separate bot chat.",
-        "Complete the task and return a concise result. Do not spawn bots or further subagents.",
-        extra,
-      ]
-        .filter(Boolean)
-        .join(" "),
-      model: subagentModel,
-      thinkingLevel: thinkingLevelFor(subagentModel, requestModel.thinkingLevel),
-      tools: nestedTools,
-      messages: [],
-    },
-  });
-
-  let streamed = "";
-  let lastPush = 0;
-  nested.subscribe((event) => {
-    auditUndispatchedToolFailure(event, nestedHost, nestedTools);
-    if (event.type === "tool_execution_start") {
-      if (host.toolCallBudget.exceeded) return;
-      const toolName = "toolName" in event && event.toolName ? String(event.toolName) : "a tool";
-      host.queue.push({
-        type: "subagent",
-        agentId,
-        name,
-        task,
-        status: "running",
-        progress: `using ${toolName}…`,
-      });
-    }
-    if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
-      const delta = event.assistantMessageEvent.delta;
-      if (delta) {
-        streamed += delta;
-        const now = Date.now();
-        if (now - lastPush >= 80) {
-          lastPush = now;
-          host.queue.push({
-            type: "subagent",
-            agentId,
-            name,
-            task,
-            status: "running",
-            progress: streamed.slice(-800),
-          });
-        }
-      }
-    }
-    if (event.type === "message_end" && event.message.role === "assistant") {
-      const text = assistantText(event.message);
-      if (text && !streamed) streamed = text;
-    }
-  });
-
-  let started = false;
-  const turn = async (prompt: string): Promise<HelperTurn> => {
-    session.busy = true;
-    await host.subagentGate.acquire();
-    if (started) {
-      // A follow-up by handle: the same helper row shows the new task.
-      task = prompt;
-      host.queue.push({
-        type: "subagent",
-        agentId,
-        name,
-        task,
-        status: "running",
-        progress: "starting…",
-      });
-    }
-    started = true;
-    streamed = "";
-    host.nestedAgents.add(nested);
-    try {
-      return await subagentTurn(prompt);
-    } finally {
-      host.nestedAgents.delete(nested);
-      host.subagentGate.release();
-      session.busy = false;
-    }
-  };
-  const subagentTurn = async (prompt: string): Promise<HelperTurn> => {
-    try {
-      if (host.signal.aborted) {
-        host.queue.push({
-          type: "subagent",
-          agentId,
-          name,
-          task,
-          status: "failed",
-          result: "stopped",
-        });
-        return { text: "stopped", ended: true };
-      }
-      const onAbort = () => nested.abort();
-      host.signal.addEventListener("abort", onAbort);
-      try {
-        await nested.prompt(prompt || "Complete the delegated task.");
-      } finally {
-        try {
-          await nested.waitForIdle();
-        } finally {
-          host.signal.removeEventListener("abort", onAbort);
-          // nestedHost is a shallow copy; ask_user / request_takeover set pause
-          // only on the child. Copy it up before the parent releases the budget.
-          if (nestedHost.pausePending) host.pausePending = true;
-        }
-      }
-      // Shared-budget abort leaves errorMessage on the nested agent; surface it as a
-      // completed stop rather than a failed subagent chip.
-      const budgetExceeded = host.toolCallBudget.exceeded;
-      const error = nested.state.errorMessage || providerFailureText(nested.state.messages.at(-1));
-      if (error && !budgetExceeded) {
-        const message = sanitizeProviderError(subagentModel.provider, error);
-        host.queue.push({
-          type: "subagent",
-          agentId,
-          name,
-          task,
-          status: "failed",
-          result: message,
-        });
-        return { text: `Subagent failed: ${message}`, ended: true };
-      }
-      const budgetMessage = budgetExceeded
-        ? toolCallBudgetExceededMessage(host.toolCallBudget.limit)
-        : undefined;
-      const result =
-        budgetMessage && streamed.trim()
-          ? `${streamed.trim()}\n\n${budgetMessage}`
-          : budgetMessage || streamed || assistantText(nested.state.messages.at(-1)) || "done.";
-      const clipped = clipToolResultText(result, 12_000);
-      host.queue.push({
-        type: "subagent",
-        agentId,
-        name,
-        task,
-        status: "completed",
-        result: clipped,
-      });
-      return { text: clipped, ended: false };
-    } catch (error) {
-      const message = sanitizeError(error instanceof Error ? error.message : String(error));
-      host.queue.push({
-        type: "subagent",
-        agentId,
-        name,
-        task,
-        status: "failed",
-        result: message,
-      });
-      return { text: `Subagent failed: ${message}`, ended: true };
-    }
-  };
-  const session: SubagentHelper = {
-    handle,
-    name,
-    busy: false,
-    turn,
-  };
-  return session;
-}
-
 /** Build AgentTool.parameters for a connector tool, including OpenAI wire fidelity. */
 export function parametersFor(tool: ConnectorTool) {
   const builtin = builtinParameters(tool);
@@ -2071,29 +1578,14 @@ function builtinParameters(tool: ConnectorTool) {
   if (tool.name === "ask_user") {
     return Type.Unsafe(tool.inputSchema) as unknown as ReturnType<typeof Type.Object>;
   }
-  if (tool.name === "remember") {
-    // The built-in schema carries the edit:{find,replace} mode and its descriptions.
+  if (tool.name === "memory") {
+    // The built-in schema carries every command's arguments and their descriptions.
     return Type.Unsafe(tool.inputSchema) as unknown as ReturnType<typeof Type.Object>;
   }
   if (tool.name === "shell") {
     return Type.Object({
       command: Type.String(),
       cwd: Type.Optional(Type.String()),
-    });
-  }
-  if (tool.name === "run_subagent") {
-    return Type.Object({
-      name: Type.Optional(Type.String()),
-      task: Type.Optional(Type.String()),
-      tools: Type.Optional(Type.Array(Type.String())),
-      instructions: Type.Optional(Type.String()),
-      model_provider: Type.Optional(Type.String()),
-      model_id: Type.Optional(Type.String()),
-      background: Type.Optional(Type.Boolean()),
-      handle: Type.Optional(Type.String()),
-      wait: Type.Optional(Type.Array(Type.String())),
-      timeout_seconds: Type.Optional(Type.Number()),
-      output_schema: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     });
   }
   if (tool.name === "spawn_bot") {
@@ -2186,8 +1678,6 @@ const STALE_TOOL_RESULT_MIN_CHARS = 4_000;
 const TOOL_RESULTS_TO_KEEP = 6;
 /** Results are cleared this many at a time, so the cached prompt prefix changes rarely. */
 const TOOL_RESULT_CLEAR_BATCH = 6;
-/** Instructions the run loaded on purpose stay for the whole run. */
-const NEVER_CLEARED_TOOLS = new Set(["skill_read"]);
 
 /**
  * Context editing for long runs: once a run holds more than TOOL_RESULTS_TO_KEEP large tool
@@ -2205,7 +1695,11 @@ export function pruneStaleToolResults(
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index];
     if (message?.role !== "toolResult") continue;
-    if (PAGE_STATE_TOOL_NAMES.has(message.toolName) || NEVER_CLEARED_TOOLS.has(message.toolName))
+    // Instructions the run loaded on purpose stay for the whole run; the result names its path.
+    if (
+      PAGE_STATE_TOOL_NAMES.has(message.toolName) ||
+      readsSkillFile(message.toolName, message.details)
+    )
       continue;
     const returnedError = (message.details as { error?: unknown } | undefined)?.error;
     if (message.isError || (returnedError !== undefined && returnedError !== null)) continue;
@@ -2499,7 +1993,8 @@ export function serializeToolResult(
     const text = JSON.stringify(result);
     if (!text) return "ok";
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
-    if (text.length <= 12_000 || VERBATIM_TOOL_RESULTS.has(name)) return text;
+    if (text.length <= 12_000 || VERBATIM_TOOL_RESULTS.has(name) || readsSkillFile(name, args))
+      return text;
     return shortenToolResultText(text, 12_000, { name, arguments: args });
   } catch {
     return "ok";
@@ -2554,7 +2049,6 @@ const STORED_DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "artifact_read",
   "read_history",
   "search_history",
-  "skill_read",
 ]);
 
 export function toolOutputStore(
@@ -2672,9 +2166,9 @@ function sanitizeError(message: string) {
   return sanitizeSensitiveText(message);
 }
 
-/** Stable OpenCode affinity id for a bot conversation (and optional nested agent). */
-export function conversationSessionId(threadId: string, botId: string, agentId?: string): string {
-  return agentId ? `${threadId}:${botId}:${agentId}` : `${threadId}:${botId}`;
+/** Stable OpenCode affinity id for a bot conversation. */
+export function conversationSessionId(threadId: string, botId: string): string {
+  return `${threadId}:${botId}`;
 }
 
 /**
@@ -2743,24 +2237,17 @@ export interface ToolHost {
   models: Models;
   model: Model<Api>;
   apiKey: string | undefined;
-  nestedAgents: Set<Agent>;
-  subagentGate: { acquire(): Promise<void>; release(): void };
   toolCallBudget: ToolCallBudget;
-  /** Shared fallback uniqueness when the model omits toolCallId (nested hosts reuse this). */
+  /** Fallback uniqueness when the model omits toolCallId. */
   toolCallSeq: { value: number };
   dispatchedToolCalls: Set<string>;
   abortTurn(): void;
   signal: AbortSignal;
-  depth: number;
-  agentNamespace?: string;
   pausePending: boolean;
   /** The provider said the request exceeds its context: compact before the next request. */
   forceCompaction?: string;
   /** Shell commands that returned output and are still running. */
   pendingShells: Array<Promise<FinishedShellCommand>>;
-  /** Helpers this run started, by handle (shared with nested hosts, used at depth 0 only). */
-  subagents: Map<string, SubagentHelper>;
-  subagentCount: { value: number };
 }
 
 function toolCallBudgetExceededMessage(limit: number) {
@@ -2852,6 +2339,8 @@ export interface FallbackStreamState {
   nextIndex: number;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   isProviderFailure(message: AssistantMessage): boolean;
+  /** False when the caller (a Pi harness lane) retries the same model itself; backups still switch. */
+  retriesSameModel?: false;
   /** A thinking level that overrides the target's own for the current step only. */
   stepThinkingLevel?(): AgentRunRequest["model"]["firstStepThinkingLevel"];
   stream(
@@ -3239,6 +2728,7 @@ export function fallbackAwareModelStream(
               firstRetryableError ??= event;
               // A stream that opened and then went silent is retried once on a fresh connection.
               if (
+                state.retriesSameModel !== false &&
                 !retriedSilentStream &&
                 event.error.errorMessage?.includes(CODEX_STREAM_IDLE_TIMEOUT_MESSAGE)
               ) {
@@ -3255,7 +2745,7 @@ export function fallbackAwareModelStream(
                   ? MODEL_RATE_LIMIT_RETRY_DELAYS_MS[rateLimitRetries]
                   : MODEL_PROVIDER_RETRY_DELAYS_MS[retries];
               const delay =
-                scheduled === undefined
+                scheduled === undefined || state.retriesSameModel === false
                   ? undefined
                   : Math.max(scheduled, providerRetryAfterMs(event.error) ?? 0);
               if (delay !== undefined) {
@@ -3316,25 +2806,6 @@ export function fallbackAwareModelStream(
   };
   void run().catch((error: unknown) => finishWithThrownError(state.getActive(), error));
   return output;
-}
-
-export function createGate(max: number) {
-  let active = 0;
-  const waiters: Array<() => void> = [];
-  return {
-    async acquire() {
-      if (active >= max) {
-        await new Promise<void>((resolve) => {
-          waiters.push(resolve);
-        });
-      }
-      active += 1;
-    },
-    release() {
-      active = Math.max(0, active - 1);
-      waiters.shift()?.();
-    },
-  };
 }
 
 function createQueue(): EventQueue {

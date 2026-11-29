@@ -11,10 +11,7 @@ export const RECORD_TOOLS: ReadonlySet<string> = new Set([
   "recruiting_notes",
   "recruiting_reminders",
   "recruiting_crm_target",
-  "read_memory",
-  "remember",
-  "save_shared_memory",
-  "save_group_memory",
+  "memory",
 ]);
 export const RECORD_TOOL_LATE_TEXT =
   "This step did not finish in time and its outcome is unknown; the saved state shows whether it happened.";

@@ -3,7 +3,6 @@ import type {
   CacheCapabilities as ConnectionCacheCapabilities,
   ConnectionCatalogItem,
   RecruitingCorrespondence,
-  RecruitingPreferenceFeedbackInput,
   SandboxKind,
   UsageRecordedPayload,
 } from "@rakazo/contracts";
@@ -256,6 +255,8 @@ export interface ConnectorTool {
   readOnly?: boolean;
   /** In-process routing metadata. It is never exposed to the model. */
   route?: ConnectorRoute;
+  /** Offered once found with the tool search, then called by its own name. */
+  deferred?: boolean;
 }
 
 export interface ConnectorRoute {
@@ -263,7 +264,7 @@ export interface ConnectorRoute {
   toolName: string;
   resourceId?: string;
   resourceRevision?: string | number;
-  /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
+  /** Source label the tool search groups names by. Never exposed as a model schema field. */
   catalogGroup?: string;
 }
 
@@ -358,11 +359,6 @@ export interface MemoryCommitRequest {
   expectedRevision: number;
   sourceRunId?: string;
   sourceThreadId?: string;
-  /** Trusted recruiting tool provenance; identities still come from AdapterContext and the live run. */
-  recruiting?: {
-    sourceMessageId: string | null;
-    feedback: RecruitingPreferenceFeedbackInput;
-  };
 }
 
 export interface MemoryRevision {
@@ -562,11 +558,6 @@ export interface AgentRunRequest {
   allowSilentEmpty?: boolean;
   /** Contextual fallback when a non-silent run produces no written response. */
   emptyResponseText?: string;
-  /**
-   * True while the run's consequential work has no visible report yet. The runtime then asks for
-   * one before ending and, if the model still writes none, ends empty for the host to report.
-   */
-  reportOwed?: () => boolean;
   executeTool?: (
     name: string,
     args: Record<string, unknown>,
@@ -698,15 +689,6 @@ export type AgentRuntimeEvent =
       agentId?: string;
     } & AgentUsage)
   | { type: "checkpoint"; blob: string }
-  | {
-      type: "subagent";
-      agentId: string;
-      name: string;
-      task: string;
-      status: "running" | "completed" | "failed";
-      progress?: string;
-      result?: string;
-    }
   | { type: "done"; text?: string; failed?: true };
 
 export interface AgentRuntimeCapabilities {

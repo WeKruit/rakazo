@@ -30,7 +30,6 @@ import type {
 import {
   ByteLimitError,
   DEFAULT_CONTEXT_STRATEGY,
-  MemoryRevisionConflictError,
   pollCloseJob,
   recruitingAgentRunWaitJob,
   routineJobKey,
@@ -39,7 +38,6 @@ import {
 import type {
   ComputerCommand,
   MessageBlock,
-  RecruitingPreferenceFeedbackInput,
   RunStatus,
 } from "@rakazo/contracts";
 import {
@@ -61,7 +59,6 @@ import {
   RecruitingCrmTargetToolInputSchema,
   RecruitingFeedbackInputSchema,
   RecruitingNotesToolInputSchema,
-  RecruitingPreferenceFeedbackSchema,
   RecruitingProfilesToolInputSchema,
   RecruitingRemindersToolInputSchema,
   RecruitingReplyInputSchema,
@@ -79,20 +76,16 @@ import {
   BLOCKED_TOOL_REFUSAL,
   blockedToolEffect,
   blocksToAgentHistoryText,
-  botMessageAllowsSilence,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
   CALL_CLIENT_NONCE_PREFIX,
   callIdFromClientNonce,
   catalogApprovalDetails,
-  catalogApprovalRequest,
   connectorKindFromToolName,
   containsSecret,
   EMAIL_SEND_TOOLS,
   externalTextTriggerToolRefusal,
   findSkillByName,
-  GMAIL_MCP_ENDPOINT,
-  GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
   hideVendorNames,
   inferAttachmentMimeType,
@@ -106,7 +99,6 @@ import {
   isSkillFilePath,
   isTerminal,
   messagingChannelId,
-  nextFence,
   nextRoutineWakeAt,
   oneTimeMcpWriteEndpoint,
   PLACEHOLDER_NOTE,
@@ -261,15 +253,11 @@ import { expandForcedSkill, expandRoutineSkills } from "./agent-skills.js";
 import { buildApprovalAskBlock } from "./approval-ask.js";
 import {
   approvalPausedToolResult,
-  approvalReplayPathError,
   approvalReplayResourceError,
   approvalRoutesMatch,
-  approvedCatalogReplay,
   approvedReplayArgs,
   catalogApprovalInnerArgs,
   catalogApprovalMatchesLiveRoute,
-  catalogExecuteToolName,
-  catalogIdForRoute,
   claimApprovedEffect,
   claimIntendedEffect,
   completeExternalEffect,
@@ -296,14 +284,7 @@ import {
 import { createAutoReviewProvider } from "./auto-review-factory.js";
 import { waitForBackgroundWork } from "./background-wait.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "./bot-avatar.js";
-import {
-  loadBotMessageContext,
-  messageBot,
-  reportDelegatedTeamBlocked,
-  returnBotMessageOutcome,
-  showDelegatedTeamCard,
-  teamProgress,
-} from "./bot-messages.js";
+import { loadBotMessageContext, teamProgress } from "./bot-messages.js";
 import {
   allowPrivateHttpSecretOrigins,
   botSecretToolView,
@@ -327,7 +308,7 @@ import {
   browserNavigateFromTool,
   browserSnapshotFromTool,
 } from "./browser-tools.js";
-import { builtinAgentTools, sharedMemorySaveError } from "./builtin-tools.js";
+import { builtinAgentTools } from "./builtin-tools.js";
 import {
   CalendarApprovalEvidenceSchema,
   calendarApprovalRoute,
@@ -358,10 +339,6 @@ import {
   renewComputerExecutionLease,
   screenLeaseIdForRun,
 } from "./computer-lifecycle.js";
-import {
-  desktopProtectionGuardMessage,
-  protectedComputerLifecycleRefusal,
-} from "./computer-lifecycle-guard.js";
 import {
   applyComputerNetworkPolicy,
   EGRESS_ALL_SITES,
@@ -398,22 +375,12 @@ import {
   emailsWithAttachments,
   saveEmailAttachments,
 } from "./email-attachments.js";
-import {
-  newestRecruiterMessage,
-  newestRecruiterWords,
-  otherRoleWriteRefusal,
-  roleRequestMessage,
-} from "./global-role-writes.js";
+import { newestRecruiterMessage } from "./global-role-writes.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
-import {
-  handoffToGroupBot,
-  isQuietStageReport,
-  loadGroupContext,
-  reportGroupStageOutcome,
-} from "./group-handoff.js";
+import { isQuietStageReport, loadGroupContext } from "./group-handoff.js";
 import type { InstantlyActivationDisplay } from "./instantly-native-writes.js";
 import { describeReplyToEmail, type InstantlyReplyDisplay } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
@@ -426,10 +393,7 @@ import {
 import { isSenderRead, senderApprovalDisplay } from "./instantly-senders.js";
 import type { TextJudge } from "./judge.js";
 import type { PageReader } from "./keyless-http-web.js";
-import {
-  assertConnectorToolArgs,
-  CATALOG_EXECUTE,
-} from "./lazy-tool-catalog.js";
+import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 import {
   gmailReplyRoute,
   mailReplyFromAnchor,
@@ -446,7 +410,7 @@ import {
 } from "./mcp-server-tool.js";
 import { loadAgentMemoryContext } from "./memory-context.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
-import { applyMemoryEdit, nativeMemorySaveError } from "./memory-tools.js";
+import { memoryCallReadsOnly, runMemoryCommand } from "./memory-tools.js";
 import {
   pinnedModelCredentialError,
   runModelChoice,
@@ -459,7 +423,6 @@ import {
   modelAcceptsImageInput,
 } from "./model-vision.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
-import { ownMailboxSendRefusal } from "./own-mailbox-sends.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
 import { estimateCatalogTokenCostUsd, listPiCatalog } from "./pi-models.js";
 import { isRetiredModelCredentialError } from "./pi-oauth.js";
@@ -473,7 +436,7 @@ import {
   searchChartCatalog,
 } from "./plot-tool.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
-import { createCreditGuard, retryWhileOutOfCredits } from "./provider-credits.js";
+import { createCreditGuard, retryWhileOutOfCredits, withCreditNote } from "./provider-credits.js";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
 import { RECRUITING_AGENT_RUN_WAIT_MS, runningAgentRunId } from "./recruiting-agent-run-wait.js";
 import type { RecruiterListItem } from "./recruiting-candidates-tool.js";
@@ -528,7 +491,6 @@ import {
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
   repairedRoleSave,
-  repairSourceRefs,
   runMessageCitation,
   saveRecruitingPeopleSearch,
 } from "./recruiting-tools.js";
@@ -568,11 +530,7 @@ import {
   updateScheduleFromTool,
 } from "./schedule-tools.js";
 import {
-  addScratchpadItemFromTool,
-  completeScratchpadItemFromTool,
-  listScratchpadItemsFromTool,
-  removeScratchpadItemFromTool,
-  updateScratchpadItemFromTool,
+  writeScratchpadFromTool,
 } from "./scratchpad-tools.js";
 import { needsSenderNotice, notifyMissingSender } from "./sender-missing-notice.js";
 import {
@@ -580,14 +538,11 @@ import {
   observeShellCommand,
   SHELL_STILL_RUNNING_NOTICE,
 } from "./shell-command-stream.js";
-import { createSilenceWatch, SILENT_RUN_STOP_TEXT } from "./silence-watch.js";
 import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./silent-reply.js";
 import {
   listAgentSkillRecords,
   skillCreateFromTool,
-  skillDeleteFromTool,
   skillFileFromTool,
-  skillReadFromTool,
   skillUpdateFromTool,
 } from "./skill-tools.js";
 import { stopConversationWork } from "./stop-work.js";
@@ -608,11 +563,10 @@ import {
   listBoardTickets,
   updateTicket,
 } from "./ticket-tools.js";
-import { createToolFixMemory, withKnownFix } from "./tool-fixes.js";
 import { textContentArg } from "./tool-text.js";
 import { recruitingRoundListText } from "./turn-end-guard.js";
 import { chooseTurnModel, effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
-import { readsOnly, TurnReportLedger } from "./turn-report.js";
+import { readsOnly } from "./turn-report.js";
 import {
   clampUserProgressMessage,
   extractNarrationText,
@@ -786,8 +740,6 @@ export function lateNote(pending: Promise<string | undefined>) {
   };
 }
 
-/** Role conversations Kruit opens with delegate_work new_role. */
-const KRUIT_ROLE_GROUP_PREFIX = "role-";
 /** People listed back from one search saved as it returned; the rest are in Results. */
 const AUTOSAVED_PEOPLE_SHOWN = 100;
 /** How a failed feedback save opens, so the agent never reports it as recorded. */
@@ -1086,19 +1038,6 @@ export { shortQuestion };
 /** How recent a finished run's one-line reply must be for the next run's answer to take its place. */
 const LINE_TAKEOVER_MS = 120_000;
 
-/**
- * How long to wait before resuming a turn the model dropped, or undefined when it has been resumed
- * enough. A brief outage gets a few spaced tries before the recruiter sees a failure; a turn that
- * went silent for the whole silence limit is resumed once, since each try already took that long.
- */
-export function modelOutageRetryDelayMs(
-  previousRetries: number,
-  silent: boolean,
-): number | undefined {
-  const delays = silent ? [0] : [2_000, 10_000, 30_000];
-  return delays[previousRetries];
-}
-
 export const questionAlreadyWaiting = (question: string) =>
   `Not asked: the recruiter has not answered the question already waiting in this conversation ("${question.slice(0, 300)}"). One question card waits at a time.`;
 
@@ -1140,8 +1079,7 @@ const SAYS_NOTHING = new Set([
 // then posted it again as its own reply.
 // A progress update is talk, not work: after a handoff the teammate answers (gate ab68f06d).
 const AFTER_HANDOFF_QUIET = new Set([
-  "read_memory",
-  "save_memory",
+  "memory",
   "wait_for_work",
   "message_user",
 ]);
@@ -1153,7 +1091,7 @@ export function takesBackHandoff(
   connectorReadOnly: boolean | undefined,
 ): boolean {
   return (
-    name !== "handoff_to_bot" &&
+    name !== "delegate_work" &&
     !AFTER_HANDOFF_QUIET.has(name) &&
     !connectorReadOnly &&
     !readsOnly(name, args)
@@ -1174,18 +1112,14 @@ const READ_ONLY_AGENT_TOOLS = new Set([
   "list_files",
   "read_file",
   "artifact_read",
-  "read_memory",
   "read_history",
   "search_history",
   "request_takeover",
-  "run_subagent",
   "task_catalog",
   "recall_memory",
   "schedule_list",
-  "scratchpad_list",
   "board_tickets",
   "ticket_get",
-  "skill_read",
   "web_search",
   "web_fetch",
   "browser_snapshot",
@@ -1492,7 +1426,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
      * Sets up one Pi operation's tools on its run row (created by the session projection at
      * run_start) and hands them to the session through `binding`; returns when the operation ends.
      */
-    async openRunTurn(runId: string, workerId: string, binding: RunTurnBinding) {
+    async openRunTurn(runId: string, binding: RunTurnBinding) {
       const run = await deps.prisma.run.findUnique({ where: { id: runId } });
       // Cumulative ms from pickup to each setup milestone, logged once before the model runtime starts.
       const setupStartedAt = performance.now();
@@ -1517,47 +1451,23 @@ export function createRunExecutor(deps: ExecutorDeps) {
       const previouslyClaimed = false;
       let { resumeCheckpoint, heldForTakeover, resumeHeldLease, takeoverResume } =
         takeoverContinuePlan(run);
-      // The session owner drives this operation. Its run row is claimed for this worker so card
-      // and effect writes stay bound to this one turn.
-      const fence = nextFence(run.leaseFence);
-      const claimed = await deps.prisma.run.updateMany({
-        where: { id: runId, status: "running", leaseFence: run.leaseFence },
-        data: {
-          leaseOwner: workerId,
-          leaseFence: fence,
-          leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
-        },
-      });
-      if (claimed.count !== 1) return;
-      const current = await deps.prisma.run.findUniqueOrThrow({ where: { id: runId } });
+      // The session owner drives this operation; its lease and lane are the only ownership.
       let computerLease: ComputerExecutionLease | null = null;
-      const attempt = await deps.prisma.attempt.create({
-        data: { runId, fence, status: "running" },
-      });
+      const attempt = await deps.prisma.attempt.create({ data: { runId, status: "running" } });
 
       // A run that already had startedAt before this attempt is resuming after a restart.
       const attemptStartedAt = (attempt.startedAt ?? new Date()).toISOString();
       const runTiming: RunTiming = {
         activeSince: attemptStartedAt,
-        resumedAt: current.startedAt ? attemptStartedAt : null,
+        resumedAt: run.startedAt ? attemptStartedAt : null,
       };
       // Model calls retried after a stalled stream, kept on the run's end event so a slow step
       // can be told apart from a stall in replays.
       const modelRetries = 0;
       const pauseRunForInput = async (input: PauseRunForInput) => {
-        const paused = await deps.events.pauseRunForInput(
-          modelRetries ? { ...input, modelRetries } : input,
-        );
-        // Delegated work waiting on the recruiter shows its card where the recruiter is, whichever
-        // tool paused it. Staging 11-16 (team-stuck): a role team's sign-in and approval cards
-        // stayed in the role chat, because only ask_user cards were copied to Kruit's chat.
-        if (paused && run)
-          void showDelegatedTeamCard(deps, run).catch((error) =>
-            getLogger().error("delegated team card", error),
-          );
-        return paused;
+        return deps.events.pauseRunForInput(modelRetries ? { ...input, modelRetries } : input);
       };
-      setupMark("lease");
+      setupMark("attempt");
       let leaseValid = true;
       /** Why this run's computer would not start, if it did not. */
       let computerStartFailure: unknown;
@@ -1565,13 +1475,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
       let screenRelease: { computer: ComputerRef; context: AdapterContext } | undefined;
       let runAbortController: AbortController | null = null;
       let detachShutdown: (() => void) | undefined;
+      // The computer's own execution lease, held while this operation uses the computer.
       const heartbeat = setInterval(() => {
-        void Promise.all([
-          renewRunLease(deps, runId, workerId, fence),
-          renewComputerExecutionLease(deps.prisma, computerLease),
-        ])
-          .then(([runRenewed, computerRenewed]) => {
-            if (!runRenewed || !computerRenewed) {
+        void renewComputerExecutionLease(deps.prisma, computerLease)
+          .then((renewed) => {
+            if (!renewed) {
               leaseValid = false;
               runAbortController?.abort();
             }
@@ -1582,14 +1490,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           });
       }, 60_000);
       heartbeat.unref?.();
-      // Stuck detection: a runtime that sends nothing for 20 minutes is stopped, so the run fails
-      // with a visible notice (and a role thread's idle sweep picks it up) instead of hanging.
-      const silenceWatch = createSilenceWatch({
-        onSilent: (silentMs) => {
-          getLogger().warn("run.silent", { runId, silentMs });
-          runAbortController?.abort(new Error(SILENT_RUN_STOP_TEXT));
-        },
-      });
 
       const runSecrets = [...deps.secrets];
       try {
@@ -1633,7 +1533,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           defaultCredential,
           settings,
           configuredMemory,
-          savedSkills,
           agentSkills,
           agentSecretRows,
           initialBotCommandEnvironment,
@@ -1685,12 +1584,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
             where: { id: "default" },
           }),
           deps.memoryProviders.resolve(run.spaceId),
-          deps.prisma.taughtSkill.findMany({
-            where: { botId: run.botId, spaceId: run.spaceId, status: "saved" },
-          }),
           listAgentSkillRecords(deps.prisma, {
             spaceId: run.spaceId,
             userId: run.userId,
+            botId: run.botId,
           }),
           deps.prisma.agentSecret.findMany({
             where: { spaceId: run.spaceId },
@@ -1753,7 +1650,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           botId: bot.id,
           runId,
           accountWideConversation: Boolean(thread.groupId?.startsWith("recruiting-global-")),
-          screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
+          screenLeaseId: screenLeaseIdForRun(computerLease, runId),
           signal: runAbortController.signal,
           connectedConnections: connectedPlugins.map((row) => ({
             id: row.id,
@@ -1999,10 +1896,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             // Without the lookup the answer is posted as its own message.
           }
         }
-        const allowSilentPeerMessage = botMessageAllowsSilence(
-          peerMessage?.intent,
-          peerMessage?.repliesToRequest,
-        );
         // Reading a teammate's finished stage stays quiet unless the user needs to know.
         const quietRun =
           runAllowsSilentEmpty(run.trigger) ||
@@ -2012,10 +1905,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             historyMessages.find((message) => message.id === run.sourceMessageId)?.blocks,
             bot.id,
           );
-        // Someone waits on this turn: its consequential work ends with a visible report.
-        const turnReport = new TurnReportLedger(
-          !quietRun && !allowSilentPeerMessage && !isBackgroundRunTrigger(run.trigger),
-        );
         const memoryContextPromise = ownTime(
           "memoryContext",
           messagingChannelRun
@@ -2207,34 +2096,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
             runId,
             taskId: run.taskId,
             attemptId: attempt.id,
-            leaseOwner: workerId,
-            leaseFence: fence,
             outcome: "failed",
             error: message,
           });
           if (!failed) return;
-          if (thread.groupId && !failed.continuationRunId) {
-            await reportGroupStageOutcome(deps, run, thread.groupId, {
-              status: "failed",
-              error: message,
-            }).catch((error) => getLogger().error("group handoff report", error));
-            // A teammate's failure on delegated work reaches the conversation that asked for it.
-            if (run.trigger !== "bot_message")
-              await reportDelegatedTeamBlocked(deps, run, {
-                kind: "failed",
-                text: message,
-              }).catch((error) => getLogger().error("delegated team failure report", error));
-          }
-          if (run.trigger === "bot_message") {
-            await returnBotMessageOutcome(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              `Could not complete the delegated request: ${message}`,
-              "status",
-              { forceUnread: true },
-            ).catch((error) => getLogger().error("bot message failure return", error));
-          }
           if (!failed.continuationRunId) {
             await notifyRun(deps, run, {
               kind: "failure",
@@ -2284,8 +2149,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             where: {
               id: runId,
               status: "running",
-              leaseOwner: workerId,
-              leaseFence: fence,
             },
             data: { modelProvider: runModelProvider, modelId: runModelId },
           });
@@ -2323,10 +2186,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
         const runComputer = lazyRunComputer(
           async () => {
             context.signal.throwIfAborted();
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
-              leaseValid = false;
-              throw new Error("Run lease was lost before computer use");
-            }
+            if (!(await runIsLive(deps, runId))) throw new Error("This run has ended.");
             if (!computerAdmissionRetained) {
               const target = await deps.prisma.bot.findUniqueOrThrow({
                 where: { id: bot.id },
@@ -2339,12 +2199,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 runId,
                 botId: bot.id,
               });
-              context.screenLeaseId = screenLeaseIdForRun(computerLease, runId, fence);
+              context.screenLeaseId = screenLeaseIdForRun(computerLease, runId);
             }
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
-              leaseValid = false;
-              throw new Error("Run lease was lost during computer admission");
-            }
+            if (!(await runIsLive(deps, runId))) throw new Error("This run has ended.");
             context.signal.throwIfAborted();
             const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
             screenRelease = { computer, context };
@@ -2806,7 +2663,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             args,
             async (requested) => {
               const block = hideVendors ? recruiterConnectBlock(requested) : requested;
-              if (!(await renewRunLease(deps, runId, workerId, fence))) {
+              if (!(await runIsLive(deps, runId))) {
                 leaseLost = true;
                 return;
               }
@@ -2818,8 +2675,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 botId: run.botId,
                 runId,
                 attemptId: attempt.id,
-                leaseOwner: workerId,
-                leaseFence: fence,
                 blocks: [block],
               });
               if (!paused) throw new Error("Could not pause this run for a connection; try again.");
@@ -2840,8 +2695,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
         };
 
         const mutatingEffectOccurrences = new Map<string, number>();
-        // Declared read-only flag of each dispatched connector call, joined to its completion audit.
-        const connectorReadOnly = new Map<string, boolean>();
         const consumedEffectIds = new Set<string>();
         const nextMutatingEffectOccurrence = (toolName: string, args: Record<string, unknown>) => {
           const fingerprint = toolEffectIdempotencyKey(runId, toolName, args);
@@ -3183,7 +3036,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             filePath: string,
             text: string,
           ): Promise<Record<string, unknown>> => {
-            const owner = { spaceId: run.spaceId, userId: run.userId };
+            const owner = { spaceId: run.spaceId, userId: run.userId, botId: bot.id };
             if (isSkillFilePath(filePath)) {
               contextWatch?.acknowledge("skills");
               const parsed = parseSkillMd(text);
@@ -3275,21 +3128,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       currentTurnMessage,
                     ),
                   )
-                : name === "recruiting_feedback" && rawArgs.target === "preference"
-                  ? {
-                      ...rawArgs,
-                      sourceRefs:
-                        repairSourceRefs(
-                          rawArgs.sourceRefs,
-                          new Date().toISOString(),
-                          await runMessageCitation(
-                            deps.prisma,
-                            recruitingSourceMessageId,
-                            currentTurnMessage,
-                          ),
-                        ) ?? rawArgs.sourceRefs,
-                    }
-                  : rawArgs;
+                : rawArgs;
           // A lookup for the first N people of the role: the server picks the next batch in Results
           // order, so the agent never pages the list or decides the order itself.
           // The estimate the agent tells the recruiter about, said once with the tool's result.
@@ -3441,7 +3280,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // mentioned by their saved key, so feedback saves on the first call.
           let feedbackArgsError: string | undefined;
           const feedbackRoleId =
-            name === "recruiting_feedback" && args.target !== "preference"
+            name === "recruiting_feedback"
               ? await recruitingFeedbackRole(deps.prisma, {
                   activeRoleId: thread.activeRecruitingRoleId,
                   spaceId: run.spaceId,
@@ -3518,8 +3357,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             runId,
             threadId: thread.id,
             botId: bot.id,
-            leaseOwner: workerId,
-            leaseFence: fence,
             approvedEffectId: approvedEffects.find(
               (effect) => effect.request === approvedEffectReplays.nextRequest(),
             )?.id,
@@ -3705,12 +3542,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 throw new IsolationError();
               const resolved = await deps.connector.resolveCall(
                 {
-                  tool: catalogExecuteToolName("mcp"),
-                  route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-                  args: {
-                    id: catalogIdForRoute(route),
-                    arguments: providerArgs,
-                  },
+                  tool: route.toolName,
+                  route: route,
+                  args: providerArgs,
                   executionId,
                 },
                 context,
@@ -3791,12 +3625,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 if (!deps.connector?.resolveCall) throw new IsolationError();
                 const resolved = await deps.connector.resolveCall(
                   {
-                    tool: catalogExecuteToolName("mcp"),
-                    route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-                    args: {
-                      id: catalogIdForRoute(selected.route),
-                      arguments: args,
-                    },
+                    tool: selected.route.toolName,
+                    route: selected.route,
+                    args: args,
                     executionId,
                   },
                   context,
@@ -3853,12 +3684,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 if (!deps.connector?.resolveCall) throw new IsolationError();
                 const resolved = await deps.connector.resolveCall(
                   {
-                    tool: catalogExecuteToolName("mcp"),
-                    route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-                    args: {
-                      id: catalogIdForRoute(selection.route),
-                      arguments: selection.args,
-                    },
+                    tool: selection.route.toolName,
+                    route: selection.route,
+                    args: selection.args,
                     executionId,
                   },
                   context,
@@ -3883,71 +3711,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
               return { error: sanitizeConnectorError(error, runSecrets) };
             }
           }
-          const onCatalogExecuteRoute = Boolean(
-            connectorCall.route &&
-              !connectorCall.route.resourceId &&
-              connectorCall.route.toolName === CATALOG_EXECUTE,
-          );
-          const approvedReplay = approvedCatalogReplay(
-            approvedEffectReplays,
-            name,
-            CATALOG_APPROVAL_TOOL,
-            onCatalogExecuteRoute,
-          );
-          if (approvedReplay.error) return { error: approvedReplay.error };
-          if (approvedReplay.args) connectorCall.args = approvedReplay.args;
-          let catalogRemapped = false;
           if (name.startsWith("cloud_agent_") && !validCloudAgentArgs(name, args)) {
             return {
               error: "Invalid cloud agent arguments. Raw environment variables are not supported.",
             };
           }
           let effectRequest: unknown = args;
-          if (
-            !crmImportSelection &&
-            !schedulingSelection &&
-            connectorCall.route &&
-            deps.connector?.resolveCall
-          ) {
-            try {
-              const resolved = await deps.connector.resolveCall(connectorCall, context);
-              if (resolved) {
-                if (BUILTIN_AGENT_TOOL_NAMES.has(resolved.tool.name)) {
-                  return {
-                    error: "Connector tool name conflicts with a built-in tool",
-                  };
-                }
-                name = resolved.tool.name;
-                args = resolved.call.args;
-                catalogRemapped = true;
-                resolvedTool = resolved.tool;
-                effectRequest = catalogApprovalRequest(
-                  connectorCall.tool,
-                  connectorCall.args,
-                  CATALOG_APPROVAL_TOOL,
-                  resolved.tool.route?.resourceId &&
-                    resolved.tool.route.connectorId &&
-                    resolved.tool.route.toolName
-                    ? {
-                        connectorId: resolved.tool.route.connectorId,
-                        resourceId: resolved.tool.route.resourceId,
-                        resourceRevision: resolved.tool.route.resourceRevision,
-                        toolName: resolved.tool.route.toolName,
-                      }
-                    : undefined,
-                );
-                connectorCall = resolved.call;
-              }
-            } catch (error) {
-              return { error: sanitizeConnectorError(error) };
-            }
-          }
-          if (approvedReplay.args && !catalogRemapped) {
-            return {
-              error:
-                "Approved catalog request could not be resolved to a tool. Deny and retry the direct tool call.",
-            };
-          }
           if (
             connectorCall.route?.connectorId === "composio" &&
             connectorCall.route.toolName.toUpperCase() === "COMPOSIO_MULTI_EXECUTE_TOOL" &&
@@ -4010,7 +3779,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             connectorCall = { ...connectorCall, args: takeOpenQuestions(connectorCall.args).args };
           }
           if (
-            !catalogRemapped &&
             connectorCall.route?.resourceId &&
             connectorCall.route.connectorId &&
             connectorCall.route.toolName
@@ -4314,17 +4082,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
             nextApprovedTool &&
             (nextApprovedTool === name || sameBoundResource || sameCatalogTarget)
           ) {
-            const pathError = approvalReplayPathError(
-              name,
-              catalogRemapped,
-              nextApprovedRequest,
-              CATALOG_APPROVAL_TOOL,
-              liveRoute,
-            );
-            if (pathError) return { error: pathError };
             const resourceError = approvalReplayResourceError(
               name,
-              catalogRemapped,
               nextApprovedRequest,
               liveRoute,
               CATALOG_APPROVAL_TOOL,
@@ -4332,8 +4091,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
             if (resourceError) return { error: resourceError };
             const approvedRequest = nextApprovedRequest;
             const approvedCatalog = catalogApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL);
-            if (approvedCatalog && !catalogRemapped) {
-              // Shrink-to-direct: restore approved inner arguments, not the wrapper envelope.
+            if (approvedCatalog) {
+              // An approval stored in the retired catalog form replays as the tool itself.
               const innerArgs = catalogApprovalInnerArgs(approvedCatalog);
               if (!innerArgs) {
                 return {
@@ -4342,16 +4101,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               args = innerArgs;
             } else {
-              // Catalog wrappers keep resolveCall's parsed args so Zod stripping/coercion
-              // still matches the first-approval effect key and execute payload.
-              args = approvedReplayArgs(approvedRequest, args, CATALOG_APPROVAL_TOOL);
+              args = approvedReplayArgs(approvedRequest, CATALOG_APPROVAL_TOOL);
             }
-            // Bound / shrink-direct approvals may skip catalog parse — reject before execute
-            // if they no longer match the live schema.
-            if (
-              boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) ||
-              (approvedCatalog && !catalogRemapped)
-            ) {
+            // An approval may no longer match the live schema: refuse it before execute.
+            if (boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) || approvedCatalog) {
               const liveSchema = (resolvedTool ?? connectorTools.get(name))?.inputSchema;
               if (liveSchema) {
                 try {
@@ -4522,45 +4275,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
             }
           }
           const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
-          const memoryWrite = ["remember", "save_shared_memory", "save_memory"].includes(name);
-          const currentMemoryThread = memoryWrite
-            ? await deps.prisma.thread.findUniqueOrThrow({
-                where: { id: thread.id },
-                select: { activeRecruitingRoleId: true },
-              })
-            : undefined;
-          const guardedMemory =
-            memoryWrite &&
-            (args.recruitingFeedback !== undefined ||
-              (name !== "remember" &&
-                !(name === "save_memory" && memoryScope === "isolated") &&
-                Boolean(currentMemoryThread?.activeRecruitingRoleId)));
-          let recruitingPreference: RecruitingPreferenceFeedbackInput | undefined;
-          if (guardedMemory || (name === "recruiting_feedback" && args.target === "preference")) {
-            // The memory tools no longer advertise recruitingFeedback: in a role conversation a
-            // preference goes through recruiting_feedback, and the error says so.
-            if (name !== "recruiting_feedback" && args.recruitingFeedback === undefined)
-              return {
-                error:
-                  'In a role conversation, save a recruiter preference with recruiting_feedback target "preference" (it writes this memory), not with this tool.',
-              };
-            const parsed = RecruitingPreferenceFeedbackSchema.safeParse(
-              name === "recruiting_feedback" ? args : args.recruitingFeedback,
-            );
-            if (!parsed.success)
-              return {
-                error: sanitizeConnectorError(parsed.error, runSecrets),
-              };
-            recruitingPreference = parsed.data;
-          }
           const policyToolName =
             name === "recruiting_crm_target" && args.operation === "bind"
               ? "recruiting_crm_bind"
-              : recruitingPreference
-                ? recruitingPreference.scope === "user"
-                  ? "save_shared_memory"
-                  : "remember"
-                : name;
+              : name;
           if (disabledBuiltinTools.has(policyToolName))
             return { error: "This tool is disabled for this bot." };
           // After outside text, a run no person started saves memory only on the user's card.
@@ -4568,21 +4286,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
             trigger: run.trigger,
             toolName: name,
             args,
-            preference: Boolean(recruitingPreference),
             readExternalText: runReadExternalText,
           });
           if (unattendedMemory && "refusal" in unattendedMemory)
             return { error: unattendedMemory.refusal };
           const memoryNeedsConfirmation = Boolean(unattendedMemory);
-          if (connectorCall.route?.connectorId === "mcp" && thread.activeRecruitingRoleId) {
-            const otherRole = await otherRoleWriteRefusal(
-              deps.prisma,
-              run,
-              thread.activeRecruitingRoleId,
-              { toolName: connectorCall.route.toolName, args: connectorCall.args },
-            );
-            if (otherRole) return { error: otherRole };
-          }
           const nativeCrmRoute = connectorCall.route;
           const ordinaryCrmWrite = Boolean(
             nativeCrmRoute?.connectorId === "mcp" &&
@@ -4606,31 +4314,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   )
                 ).server
               : undefined;
-          if (
-            connectorCall.route?.connectorId === "mcp" &&
-            nativeMcpWriteServer?.endpoint?.replace(/\/$/, "") === GMAIL_MCP_ENDPOINT &&
-            (GMAIL_SEND_TOOLS as readonly string[]).includes(connectorCall.route.toolName) &&
-            (await ownMailboxSendsToday(deps.prisma, run)) >= OWN_MAILBOX_DAILY_SENDS
-          )
-            return {
-              error: `This account already sent ${OWN_MAILBOX_DAILY_SENDS} emails from the recruiter's own mailbox in the last 24 hours, the daily limit that protects it from being flagged as spam; the rest can go out after 24 hours.`,
-            };
-          // The checks a campaign send makes, before a card is shown for someone it must not reach.
-          if (
-            connectorCall.route?.connectorId === "mcp" &&
-            nativeMcpWriteServer?.endpoint?.replace(/\/$/, "") === GMAIL_MCP_ENDPOINT &&
-            connectorCall.route.toolName === "send_message" &&
-            Array.isArray(args.to) &&
-            typeof args.to[0] === "string"
-          ) {
-            const refusal = await ownMailboxSendRefusal(deps.prisma, context, {
-              to: args.to[0],
-              replyThreadId:
-                typeof args.replyThreadId === "string" ? args.replyThreadId : undefined,
-              resend: args.resend === true,
-            });
-            if (refusal) return { error: refusal };
-          }
           // Every email send shows its card: the card is the recruiter's confirmation.
           const sendOperation =
             connectorCall.route?.connectorId === "mcp"
@@ -5107,7 +4790,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             replyAdmission?.effect ?? crmImportAdmission?.effect ?? approvedReplyEffect;
           const applied = domainEffect
             ? { duplicate: true, effect: domainEffect }
-            : READ_ONLY_AGENT_TOOLS.has(name)
+            : READ_ONLY_AGENT_TOOLS.has(name) || (name === "memory" && memoryCallReadsOnly(args))
               ? undefined
               : await recordEffect(
                   deps,
@@ -5419,8 +5102,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                       mutation: {
                         threadId: thread.id,
                         botId: bot.id,
-                        leaseOwner: workerId,
-                        leaseFence: fence,
                         effectId: applied.effect.id,
                         effectRequest: applied.effect.request,
                       },
@@ -5561,8 +5242,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   botId: bot.id,
                   runId,
                   attemptId: attempt.id,
-                  leaseOwner: workerId,
-                  leaseFence: fence,
                   blocks: [],
                   existingApprovalEffectId: applied.effect.id,
                 });
@@ -5788,7 +5467,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 )
                   return replayRole();
                 if (
-                  (name === "recruiting_feedback" || guardedMemory) &&
+                  name === "recruiting_feedback" &&
                   retryGate.result &&
                   typeof retryGate.result === "object" &&
                   "source" in retryGate.result
@@ -5800,7 +5479,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               if (retryGate.action === "uncertain") {
                 if (atomicRecruitingMutation && current.status === "executing") {
-                  if (!(await renewRunLease(deps, runId, workerId, fence)))
+                  if (!(await runIsLive(deps, runId)))
                     return pauseForApproval();
                   // Local projection and receipt commit atomically; no provider call is replayed.
                   claimedEffect = true;
@@ -5813,10 +5492,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
           };
 
           const requestApproval = async () => {
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
-              // Another worker owns the run now; exit without leaving a local pause card.
-              return pauseForApproval();
-            }
+            // A run that has ended leaves no pause card.
+            if (!(await runIsLive(deps, runId))) return pauseForApproval();
             if (
               applied &&
               (await deniedEarlierThisTurn(deps.prisma, {
@@ -6202,8 +5879,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     threadId: thread.id,
                     groupId: thread.groupId,
                     runId,
-                    leaseOwner: workerId,
-                    leaseFence: fence,
                   },
                   args,
                 );
@@ -6401,8 +6076,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               botId: run.botId,
               runId,
               attemptId: attempt.id,
-              leaseOwner: workerId,
-              leaseFence: fence,
               blocks: [approvalBlock],
             });
             // pauseRunForInput returning false after a successful renew means the run row no
@@ -6459,7 +6132,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               ) {
                 return replayRole();
               } else if (
-                (name === "recruiting_feedback" || guardedMemory) &&
+                name === "recruiting_feedback" &&
                 gate.result &&
                 typeof gate.result === "object" &&
                 "source" in gate.result
@@ -6596,8 +6269,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     { prisma: deps.prisma, artifacts: deps.artifacts },
                     {
                       ...researchActor,
-                      leaseOwner: workerId,
-                      leaseFence: fence,
                       effectId: saving.effect.id,
                       effectRequest: saving.effect.request,
                     },
@@ -6770,7 +6441,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             const filePath = String(args.path ?? "");
             const listedSkill = await skillFileFromTool(
               deps.prisma,
-              { spaceId: run.spaceId, userId: run.userId },
+              { spaceId: run.spaceId, userId: run.userId, botId: bot.id },
               filePath,
             );
             if (listedSkill) return listedSkill;
@@ -7019,10 +6690,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           }
           if (name === "shell") {
             const command = String(args.command ?? args.cmd ?? "");
-            const refusal = protectedComputerLifecycleRefusal(command);
-            if (graphical && refusal) {
-              return finish({ error: desktopProtectionGuardMessage(refusal) });
-            }
             const cwd = resolveBotWorkspaceCwd(
               computerMode,
               bot.id,
@@ -7239,25 +6906,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
             }, finish);
           }
-          if (name === "recruiting_feedback" || guardedMemory) {
+          if (name === "recruiting_feedback") {
             if (feedbackArgsError) return finish({ error: feedbackArgsError });
-            if (guardedMemory) {
-              const invalid =
-                name === "save_memory"
-                  ? typeof args.content !== "string"
-                    ? "content must be a string"
-                    : undefined
-                  : ((name === "save_shared_memory" ? sharedMemorySaveError(args) : undefined) ??
-                    nativeMemorySaveError(args));
-              if (invalid) return finish({ error: invalid });
-            }
             if (applied && !claimedEffect) {
               const early = await claimOrReturn("intended");
               if (early !== undefined) return early;
             }
             try {
               const result = await executeRecruitingFeedback(
-                { prisma: deps.prisma, memory: deps.memory },
+                { prisma: deps.prisma },
                 {
                   actor: {
                     spaceId: run.spaceId,
@@ -7268,47 +6925,18 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   runId,
                   sourceMessageId: recruitingSourceMessageId,
                 },
-                guardedMemory ? recruitingPreference : args,
+                args,
                 context,
-                guardedMemory
+                applied && candidateDecision
                   ? {
-                      expectedMemory: {
-                        scope:
-                          name === "save_memory"
-                            ? recruitingPreference!.scope
-                            : name === "save_shared_memory"
-                              ? "user"
-                              : "bot",
-                        path:
-                          name === "save_memory"
-                            ? recruitingPreference!.path
-                            : typeof args.path === "string"
-                              ? args.path.trim()
-                              : "MEMORY.md",
-                        expectedRevision:
-                          name === "save_memory"
-                            ? recruitingPreference!.expectedRevision
-                            : (args.expectedRevision as number),
-                        content: args.content as string,
+                      mutation: {
+                        effectId: applied.effect.id,
+                        effectRequest: applied.effect.request,
+                        threadId: run.threadId,
                       },
                     }
-                  : applied && candidateDecision
-                    ? {
-                        mutation: {
-                          effectId: applied.effect.id,
-                          effectRequest: applied.effect.request,
-                          leaseOwner: workerId,
-                          leaseFence: fence,
-                          threadId: run.threadId,
-                        },
-                      }
-                    : undefined,
+                  : undefined,
               );
-              if (result.status === "saved")
-                contextWatch?.acknowledge(
-                  "memory",
-                  `${result.document.scope}: ${result.document.path}`,
-                );
               const delivered = await deliverRecruitingFeedbackResult(result);
               return candidateDecision ? delivered : finish(delivered);
             } catch (error) {
@@ -7331,21 +6959,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     ? {}
                     : { currentRevision: error.currentRevision }),
                 });
-              if (error instanceof MemoryRevisionConflictError && recruitingPreference) {
-                const current = await deps.memory.read(
-                  {
-                    scope: recruitingPreference.scope,
-                    path: recruitingPreference.path,
-                    ...(recruitingPreference.scope === "bot" ? { botId: bot.id } : {}),
-                  },
-                  context,
-                );
-                return finish({
-                  error: error.message,
-                  code: "CONFLICT",
-                  currentRevision: current.documents[0]?.revision ?? 0,
-                });
-              }
               if (error instanceof Error && error.name === "ZodError")
                 return finish({
                   error: recruitingFeedbackInputError(
@@ -7394,8 +7007,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   researchActor.actor,
                   {
                     runId,
-                    leaseOwner: workerId,
-                    leaseFence: fence,
                     effectId: applied.effect.id,
                     effectRequest: applied.effect.request,
                   },
@@ -7495,8 +7106,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   { prisma: deps.prisma, artifacts: deps.artifacts },
                   {
                     ...researchActor,
-                    leaseOwner: workerId,
-                    leaseFence: fence,
                     effectId: applied.effect.id,
                     effectRequest: applied.effect.request,
                   },
@@ -7516,8 +7125,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 { prisma: deps.prisma, artifacts: deps.artifacts },
                 {
                   ...researchActor,
-                  leaseOwner: workerId,
-                  leaseFence: fence,
                   effectId: applied.effect.id,
                   effectRequest: applied.effect.request,
                 },
@@ -7810,101 +7417,21 @@ export function createRunExecutor(deps: ExecutorDeps) {
               );
             return deliverRecruitingRoleResult(result, args.operation === "read");
           }
-          if (name === "read_memory") {
-            if (args.scope !== "bot" && args.scope !== "user" && args.scope !== "group") {
-              return finish({ error: "scope must be bot, user or group" });
-            }
-            if (args.scope === "group" && !thread.groupId) {
-              return finish({
-                error: "Group memory exists only in a group conversation.",
-              });
-            }
-            if (typeof args.path !== "string" || !args.path.trim()) {
-              return finish({ error: "path is required" });
-            }
-            const path = args.path.trim();
-            const snapshot = await deps.memory.read(
-              {
-                scope: args.scope,
-                botId: args.scope === "bot" ? bot.id : undefined,
-                groupId: args.scope === "group" ? (thread.groupId ?? undefined) : undefined,
-                path,
-              },
-              context,
-            );
-            const document = snapshot.documents[0];
-            return finish({
-              scope: args.scope,
-              path,
-              content: document?.content ?? "",
-              revision: document?.revision ?? 0,
-            });
-          }
-          if (
-            name === "remember" ||
-            name === "save_shared_memory" ||
-            name === "save_group_memory"
-          ) {
-            const shared = name !== "remember";
-            const groupId =
-              name === "save_group_memory" ? (thread.groupId ?? undefined) : undefined;
-            if (name === "save_group_memory" && !groupId)
-              return finish({
-                error: "Group memory exists only in a group conversation.",
-              });
-            const invalid =
-              (shared ? sharedMemorySaveError(args) : undefined) ?? nativeMemorySaveError(args);
-            if (invalid) return finish({ error: invalid });
-            const path = typeof args.path === "string" ? args.path.trim() : "MEMORY.md";
-            const scope = groupId ? "group" : shared ? "user" : "bot";
-            const botId = shared ? undefined : bot.id;
-            let content = args.content as string;
-            if (args.edit !== undefined) {
-              // Partial edit: merge into the loaded document; commit still checks expectedRevision.
-              const current = await deps.memory.read({ scope, botId, groupId, path }, context);
-              const merged = applyMemoryEdit(
-                current.documents[0]?.content ?? "",
-                args.edit as { find: string; replace: string },
-              );
-              if ("error" in merged)
-                return finish({
-                  error: merged.error,
-                  currentRevision: current.documents[0]?.revision ?? 0,
-                });
-              const tooLong = shared
-                ? sharedMemorySaveError({ path, content: merged.content })
-                : undefined;
-              if (tooLong) return finish({ error: tooLong });
-              content = merged.content;
-            }
-            try {
-              const saved = await deps.memory.commit(
+          if (name === "memory") {
+            return finish(
+              await runMemoryCommand(
+                deps.memory,
                 {
-                  scope,
-                  ...(botId ? { botId } : {}),
-                  ...(groupId ? { groupId } : {}),
-                  path,
-                  content,
-                  expectedRevision: args.expectedRevision as number,
-                  sourceRunId: runId,
-                  sourceThreadId: thread.id,
+                  botId: bot.id,
+                  ...(thread.groupId ? { groupId: thread.groupId } : {}),
+                  runId,
+                  threadId: thread.id,
                 },
+                args,
                 context,
-              );
-              contextWatch?.acknowledge("memory", `${scope}: ${saved.path}`);
-              return finish({
-                ok: true,
-                path: saved.path,
-                revision: saved.revision,
-              });
-            } catch (error) {
-              if (!(error instanceof MemoryRevisionConflictError)) throw error;
-              const current = await deps.memory.read({ scope, botId, groupId, path }, context);
-              return finish({
-                error: error.message,
-                currentRevision: current.documents[0]?.revision ?? 0,
-              });
-            }
+                (target) => contextWatch?.acknowledge("memory", `${target.scope}: ${target.path}`),
+              ),
+            );
           }
           if (name === "web_search") {
             return finish(await webSearchFromTool(web, context, args));
@@ -7926,8 +7453,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 runId,
                 threadId: thread.id,
                 botId: bot.id,
-                leaseOwner: workerId,
-                leaseFence: fence,
               },
               result,
               context,
@@ -8035,53 +7560,15 @@ export function createRunExecutor(deps: ExecutorDeps) {
               tools,
             });
           }
-          if (name === "scratchpad_list") {
-            return listScratchpadItemsFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              includeDone: Boolean(args.includeDone),
-            });
-          }
-          if (name === "scratchpad_add") {
-            const created = await addScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              title: String(args.title ?? ""),
-              status: args.status ? String(args.status) : undefined,
-              notes: args.notes !== undefined ? String(args.notes) : undefined,
-            });
-            return finish(created);
-          }
-          if (name === "scratchpad_update") {
-            const updated = await updateScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              itemId: String(args.itemId ?? ""),
-              title: args.title !== undefined ? String(args.title) : undefined,
-              status: args.status !== undefined ? String(args.status) : undefined,
-              notes: args.notes !== undefined ? String(args.notes) : undefined,
-            });
-            return finish(updated);
-          }
-          if (name === "scratchpad_complete") {
-            const completed = await completeScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              itemId: String(args.itemId ?? ""),
-            });
-            return finish(completed);
-          }
-          if (name === "scratchpad_remove") {
-            const removed = await removeScratchpadItemFromTool(deps, {
-              spaceId: run.spaceId,
-              botId: bot.id,
-              userId: run.userId,
-              itemId: String(args.itemId ?? ""),
-            });
-            return finish(removed);
+          if (name === "scratchpad") {
+            return finish(
+              await writeScratchpadFromTool(deps, {
+                spaceId: run.spaceId,
+                botId: bot.id,
+                userId: run.userId,
+                items: args.items,
+              }),
+            );
           }
           if (name === "board_tickets") {
             return finish(
@@ -8177,8 +7664,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   threadId: thread.id,
                   groupId: thread.groupId,
                   runId,
-                  leaseOwner: workerId,
-                  leaseFence: fence,
                 },
                 args,
               ),
@@ -8205,74 +7690,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   args,
                 ),
                 runSecrets,
-              ),
-            );
-          }
-          if (name === "skill_read") {
-            return skillReadFromTool(
-              deps.prisma,
-              {
-                spaceId: run.spaceId,
-                userId: run.userId,
-              },
-              {
-                name: args.name ? String(args.name) : undefined,
-                skillId: args.skillId ? String(args.skillId) : undefined,
-              },
-            );
-          }
-          if (name === "skill_create") {
-            contextWatch?.acknowledge("skills");
-            return finish(
-              await skillCreateFromTool(
-                deps.prisma,
-                {
-                  spaceId: run.spaceId,
-                  userId: run.userId,
-                },
-                {
-                  name: args.name ? String(args.name) : undefined,
-                  description: args.description ? String(args.description) : undefined,
-                  body: args.body ? String(args.body) : undefined,
-                  content: args.content ? String(args.content) : undefined,
-                },
-              ),
-            );
-          }
-          if (name === "skill_update") {
-            contextWatch?.acknowledge("skills");
-            return finish(
-              await skillUpdateFromTool(
-                deps.prisma,
-                {
-                  spaceId: run.spaceId,
-                  userId: run.userId,
-                },
-                {
-                  name: args.name ? String(args.name) : undefined,
-                  skillId: args.skillId ? String(args.skillId) : undefined,
-                  newName: args.newName ? String(args.newName) : undefined,
-                  description:
-                    args.description !== undefined ? String(args.description) : undefined,
-                  body: args.body !== undefined ? String(args.body) : undefined,
-                  content: args.content ? String(args.content) : undefined,
-                },
-              ),
-            );
-          }
-          if (name === "skill_delete") {
-            contextWatch?.acknowledge("skills");
-            return finish(
-              await skillDeleteFromTool(
-                deps.prisma,
-                {
-                  spaceId: run.spaceId,
-                  userId: run.userId,
-                },
-                {
-                  name: args.name ? String(args.name) : undefined,
-                  skillId: args.skillId ? String(args.skillId) : undefined,
-                },
               ),
             );
           }
@@ -8364,40 +7781,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               });
             }
             return finish(redacted);
-          }
-          if (name === "save_memory") {
-            return finish(
-              await semanticMemory!.save(
-                {
-                  content: String(args.content ?? ""),
-                  scope: memoryScope!,
-                  botId: bot.id,
-                  source: { kind: "durable" },
-                },
-                context,
-              ),
-            );
-          }
-          if (name === "forget_memory") {
-            if (!semanticMemory?.forget) {
-              return finish({
-                error: "This memory provider does not support forgetting individual facts.",
-              });
-            }
-            return finish(
-              await semanticMemory.forget(
-                {
-                  id: String(args.id ?? ""),
-                  ...(typeof args.entity === "string" && args.entity.trim()
-                    ? { entity: args.entity.trim() }
-                    : {}),
-                  ...(typeof args.reason === "string" && args.reason.trim()
-                    ? { reason: args.reason.trim() }
-                    : {}),
-                },
-                context,
-              ),
-            );
           }
           if (name === "end_call") {
             const callId = callIdFromClientNonce(callClientNonceForRun);
@@ -8738,7 +8121,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
               return settleUncertainEffect(deps.prisma, recordedForAsk.effect.id, "request_secret");
             }
-            if (!(await renewRunLease(deps, runId, workerId, fence))) {
+            if (!(await runIsLive(deps, runId))) {
               return pauseForSecret();
             }
             await workspaceCheckpoint.flush();
@@ -8748,8 +8131,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               botId: run.botId,
               runId,
               attemptId: attempt.id,
-              leaseOwner: workerId,
-              leaseFence: fence,
               blocks: [
                 {
                   kind: "ask",
@@ -8776,12 +8157,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             return pauseForSecret();
           }
           if (name === "request_takeover") return { ok: true };
-          if (name === "run_subagent") {
-            return {
-              ok: true,
-              result: String(args.task ?? "done."),
-            };
-          }
           if (name === "create_space") {
             try {
               const space = await createSpaceForMember(deps.prisma, {
@@ -9023,6 +8398,10 @@ export function createRunExecutor(deps: ExecutorDeps) {
               args,
             );
             if ("error" in given) return finish(given);
+            if (thread.groupId && !thread.groupId.startsWith("recruiting-global-")) {
+              handedOff = true;
+              handedOffAt = new Date();
+            }
             // The work and its result are the agent's; Kruit's turn ends here, the way a hand-off
             // passes control (OpenAI Agents SDK handoffs; Pi's terminate). Replays 11-27 on
             // 49a2a201: told to answer from the team's returned email, Kruit posted every template
@@ -9208,33 +8587,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               await deps.jobs.enqueue(pollCloseJob({ messageId: voted.messageId, pollId }));
             return finish({ ok: true, result: pollResultLines(voted.block) });
           }
-          if (name === "message_bot") {
-            const sent = await messageBot(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              {
-                bot_id: args.bot_id ? String(args.bot_id) : undefined,
-                confirm_name: args.confirm_name ? String(args.confirm_name) : undefined,
-                message: redactSecrets(String(args.message ?? ""), runSecrets),
-                intent: args.intent as
-                  | "request"
-                  | "result"
-                  | "question"
-                  | "status"
-                  | "fyi"
-                  | undefined,
-                deliveryKey: effectKey,
-              },
-            );
-            if (!sent.ok) return finish({ error: sent.error });
-            return finish({
-              ok: true,
-              botId: sent.botId,
-              name: sent.name,
-              note: sent.note,
-            });
-          }
           if (name === "connect_agent") {
             const result = await connectAgent(
               deps,
@@ -9267,37 +8619,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               },
             );
             if (!result.ok) return finish({ error: result.error });
-            return finish(result);
-          }
-          if (name === "handoff_to_bot") {
-            if (!thread.groupId)
-              return finish({
-                error: "handoff_to_bot is only for group chats",
-              });
-            const brief = String(args.message ?? "");
-            const result = await handoffToGroupBot(deps, run, thread.groupId, {
-              turnKey: steeredMessageId ?? nativeSources?.currentAnswer?.id,
-              bot_id: args.bot_id ? String(args.bot_id) : undefined,
-              confirm_name: args.confirm_name ? String(args.confirm_name) : undefined,
-              // In a role's conversation the stage gets the recruiter's newest words as they wrote
-              // them, ahead of the lead's brief (play s165: the brief quoted the role's opening
-              // "找10人" as the request after a turn-down, and ten more people were searched).
-              message: thread.groupId.startsWith(KRUIT_ROLE_GROUP_PREFIX)
-                ? redactSecrets(
-                    roleRequestMessage({
-                      recruiterWords: await newestRecruiterWords(deps.prisma, thread.id),
-                      brief,
-                    }),
-                    runSecrets,
-                  )
-                : brief,
-              // The coordinator checks every stage it hands out, like a supervisor's job report.
-              report_back: args.report_back === true || recruitingBotKey(bot) === "main",
-            });
-            if ("ok" in result && result.ok) {
-              handedOff = true;
-              handedOffAt = new Date();
-            }
             return finish(result);
           }
           if (name === "archive_bot" || name === "delete_bot") {
@@ -9368,7 +8689,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 });
               }
             }
-            if (viaConnector) connectorReadOnly.set(executionId, declaredReadOnly === true);
             // A drained balance that auto top-up refills soon is waited out with the same call,
             // which the provider refused without doing or charging anything.
             const connector = deps.connector;
@@ -9560,17 +8880,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
             : returned;
         };
-        // A role save still running when a question card pauses the turn would lose its lease and be
-        // refused; the card waits for it instead.
+        // A role save still running when a question card pauses the turn would find its run no
+        // longer running and be refused; the card waits for it instead.
         const savesInFlight = new Set<Promise<unknown>>();
-        const toolFixes = createToolFixMemory({
-          memory: deps.memory,
-          context,
-          botId: bot.id,
-          runId,
-          threadId: thread.id,
-          onSaved: (path) => contextWatch?.acknowledge("memory", `bot: ${path}`),
-        });
         const credits = createCreditGuard();
         const applyTool = (...call: Parameters<typeof applyToolNow>) => {
           const [name, rawArgs, executionId] = call;
@@ -9594,15 +8906,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               const failure = toolResultError(result);
               if (failure === undefined && isSenderRead(name, rawArgs) && needsSenderNotice(result))
                 void notifyMissingSender(deps, run);
-              turnReport.settle(executionId, {
-                ok: failure === undefined,
-                result,
-                readOnly: connectorReadOnly.get(executionId),
-              });
-              if (failure === undefined) {
-                await toolFixes.succeeded(name, rawArgs);
-                return result;
-              }
+              if (failure === undefined) return result;
               await retractRoundPreview(executionId).catch((error) =>
                 getLogger().warn("round preview not retracted", { error: String(error) }),
               );
@@ -9616,23 +8920,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   runId,
                   tool: name,
                 });
-                return withKnownFix(result, creditNote);
+                return withCreditNote(result, creditNote);
               }
-              const note = await toolFixes.failed(name, rawArgs, errorText);
-              return note ? withKnownFix(result, note) : result;
+              return result;
             },
             async (error: unknown) => {
-              turnReport.settle(executionId, { ok: false });
               await retractRoundPreview(executionId).catch(() => undefined);
-              // Only plain errors carry a message meant for the model; typed ones are control flow.
-              if (error instanceof Error && error.constructor === Error) {
-                const note = await toolFixes.failed(
-                  name,
-                  rawArgs,
-                  redactSecrets(error.message, runSecrets),
-                );
-                if (note) error.message = `${error.message}\n\n${note}`;
-              }
               throw error;
             },
           );
@@ -9912,6 +9205,23 @@ export function createRunExecutor(deps: ExecutorDeps) {
           approvedEffectReplays.take(approvedEffectReplays.nextToolName()!);
           approvedOutcome(effectId, { error, dispatched: false }, "", {});
         };
+        // An approved call meets the session's tool checks again before it runs: what was true
+        // when its card was shown may have changed (someone stopped, the daily limit reached).
+        const applyApproved = async (
+          name: string,
+          args: Record<string, unknown>,
+          executionId: string,
+        ): Promise<unknown> => {
+          const block = await binding.check({
+            runId,
+            toolCallId: executionId,
+            toolName: name,
+            args: args as never,
+          });
+          return block
+            ? { error: block.reason, dispatched: false }
+            : applyTool(name, args, executionId);
+        };
         while (approvedEffectReplays.nextToolName()) {
           const request = approvedEffectReplays.nextRequest();
           const direct = boundDirectApprovalDetails(request, CATALOG_APPROVAL_TOOL);
@@ -9937,39 +9247,25 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // left for the model, the send was never made). A booking and a reply run below.
           if (booking?.operation !== "book" && !reply) {
             const effect = approvedEffects.find((entry) => entry.request === request)!;
-            // Through the catalog wrapper only while this turn offers it; otherwise as the
-            // connector tool itself (gate 06e70043: the resumed turn listed the tools directly
-            // and the wrapper call was refused "must be replayed before connectors_execute_tool").
+            // An approval stored in the retired catalog form replays as the connector tool itself
+            // (gate 06e70043), with the arguments it approved.
             const inner = catalog?.args.arguments;
-            // A wrapper this turn hides (before a role's first round) still carries the send it
-            // approved (gate 94b302cd: "must be replayed via its catalog execute tool").
-            const hiddenWrapper =
-              catalog && !connectorTools.has(catalog.toolName)
-                ? discovered.find((tool) => tool.name === catalog.toolName)
-                : undefined;
-            if (hiddenWrapper) connectorTools.set(hiddenWrapper.name, hiddenWrapper);
-            const viaWrapper = !catalog || connectorTools.has(catalog.toolName);
-            const sendName =
-              catalog && viaWrapper ? catalog.toolName : approvedEffectReplays.nextToolName()!;
+            const sendName = approvedEffectReplays.nextToolName()!;
             const sendArgs = catalog
-              ? viaWrapper
-                ? catalog.args
-                : inner && typeof inner === "object" && !Array.isArray(inner)
-                  ? (inner as Record<string, unknown>)
-                  : {}
+              ? inner && typeof inner === "object" && !Array.isArray(inner)
+                ? (inner as Record<string, unknown>)
+                : {}
               : (direct?.args ??
                 (request && typeof request === "object" && !Array.isArray(request)
                   ? (request as Record<string, unknown>)
                   : {}));
-            const outcome = await applyTool(
+            const outcome = await applyApproved(
               sendName,
               sendArgs,
               operation === "native_instantly_activate_campaign"
                 ? `send-approval:${effect.id}`
                 : `approval:${effect.id}`,
-            ).finally(() => {
-              if (hiddenWrapper) connectorTools.delete(hiddenWrapper.name);
-            });
+            );
             if (approvedEffectReplays.nextRequest() === request) {
               // Not taken: never leave it for the model to repeat (gate 245ab70b: it called six
               // other tools, each refused, and the run failed). Close it and say why.
@@ -9991,7 +9287,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // schedule-interview: left for the model, the interview was never booked).
           if (booking?.operation === "book") {
             const effect = approvedEffects.find((entry) => entry.request === request)!;
-            const outcome = await applyTool(
+            const outcome = await applyApproved(
               "recruiting_scheduling",
               { operation: "book", planId: booking.planId },
               `booking-approval:${effect.id}`,
@@ -10012,11 +9308,16 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const replyDraft = MailReplySchema.parse(
             (result as { mailReplyApproval?: unknown }).mailReplyApproval,
           );
-          const name = catalog?.toolName ?? approvedEffectReplays.nextToolName()!;
+          const name = approvedEffectReplays.nextToolName()!;
           const effect = approvedEffects.find((effect) => effect.request === request)!;
-          const outcome = await applyTool(
+          const inner = catalog?.args.arguments;
+          const outcome = await applyApproved(
             name,
-            catalog?.args ?? direct!.args,
+            catalog
+              ? inner && typeof inner === "object" && !Array.isArray(inner)
+                ? (inner as Record<string, unknown>)
+                : {}
+              : direct!.args,
             `reply-approval:${effect.id}`,
           );
           const replayPending = approvedEffectReplays.nextRequest() === request;
@@ -10117,23 +9418,9 @@ export function createRunExecutor(deps: ExecutorDeps) {
         }
         if (sentReplyDirectly && !replyAnswersToSave) probeFoundNothing = true;
 
-        // Stop during setup must not still open the model. A reclaimed lease can
-        // leave status "running" under a new owner, and the stream loop only
-        // notices cancellation after the provider request has started.
-        const beforeModel = await deps.prisma.run.findUnique({
-          where: { id: runId },
-          select: { status: true, leaseOwner: true, leaseFence: true },
-        });
-        if (
-          !mayOpenModelStream(
-            beforeModel,
-            workerId,
-            fence,
-            !leaseValid || Boolean(runAbortController?.signal.aborted),
-          )
-        ) {
+        // A stop during setup ends the operation before its tools are handed over.
+        if (!leaseValid || runAbortController?.signal.aborted || !(await runIsLive(deps, runId)))
           return;
-        }
 
         const fallbackModels = scripted ? [] : await loadBackupModels(deps.prisma, run);
         const fallbackModelKeys = new Set(
@@ -10299,8 +9586,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             botId: run.botId,
             runId,
             attemptId: attempt.id,
-            leaseOwner: workerId,
-            leaseFence: fence,
             blocks: [
               {
                 kind: "ask",
@@ -10377,9 +9662,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           adoptSourceMessage,
           approvedCalls,
         });
-        await withinDeadline<unknown>(Promise.all(savesInFlight), SAVE_WAIT_MS, () =>
-          getLogger().warn("run.end.saves_still_running", { runId }),
-        );
         await workspaceCheckpoint
           .flush()
           .catch((error: unknown) =>
@@ -10414,7 +9696,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
       } finally {
         detachShutdown?.();
         clearInterval(heartbeat);
-        silenceWatch.stop();
         if (!retainComputerLease) {
           if (screenRelease) {
             await deps.sandbox
@@ -10507,22 +9788,11 @@ export function parseUpdateBotPatch(
   return { patch };
 }
 
-async function renewRunLease(
-  deps: ExecutorDeps,
-  runId: string,
-  workerId: string,
-  fence: number,
-): Promise<boolean> {
-  const renewed = await deps.prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    },
-    data: { leaseExpiresAt: new Date(Date.now() + 5 * 60_000) },
-  });
-  return renewed.count === 1;
+/** Whether the run is still running: a stop or another end may have closed it meanwhile. */
+async function runIsLive(deps: ExecutorDeps, runId: string): Promise<boolean> {
+  return (
+    (await deps.prisma.run.count({ where: { id: runId, status: "running" } })) === 1
+  );
 }
 
 /** Desktop, browser and login-takeover tools; managed recruiting bots disable all of them. */
@@ -10679,22 +9949,6 @@ export function setupRetryNoticeText(chinese: boolean): string {
   return chinese
     ? "启动遇到问题，正在自动重试，不用重发。"
     : "Starting is taking longer than usual. It keeps retrying on its own, so there is no need to send again.";
-}
-
-/** Open the model only while this worker still owns the running lease. */
-export function mayOpenModelStream(
-  run: {
-    status: string;
-    leaseOwner: string | null;
-    leaseFence: number | null;
-  } | null,
-  workerId: string,
-  fence: number,
-  aborted: boolean,
-): boolean {
-  return (
-    run?.status === "running" && run.leaseOwner === workerId && run.leaseFence === fence && !aborted
-  );
 }
 
 export { isExactNoResponse, NO_RESPONSE, stripNoResponseReply };
@@ -10883,25 +10137,6 @@ export async function calendarChangeAlreadyWaiting(
   });
   const uid = `"bookingUid":${JSON.stringify(input.bookingUid)}`;
   return waiting.some((effect) => JSON.stringify(effect.request).includes(uid));
-}
-
-/** Emails a day from a recruiter's own mailbox: more than a person sends by hand gets it flagged. */
-export const OWN_MAILBOX_DAILY_SENDS = 50;
-
-/** Sends from this recruiter's own mailbox in the last 24 hours that were confirmed or went out. */
-async function ownMailboxSendsToday(
-  prisma: PrismaClient,
-  run: { spaceId: string; userId: string },
-): Promise<number> {
-  return prisma.externalEffect.count({
-    where: {
-      spaceId: run.spaceId,
-      run: { userId: run.userId },
-      createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
-      OR: GMAIL_SEND_TOOLS.map((tool) => ({ kind: { endsWith: `__${tool}` } })),
-      NOT: { status: { in: ["intended", "discarded", "failed"] } },
-    },
-  });
 }
 
 export async function recordEffect(

@@ -930,9 +930,6 @@ function materialFixture() {
     botId: "bot",
     bot: actor,
     status: "running",
-    leaseOwner: "worker",
-    leaseFence: 1,
-    leaseExpiresAt: new Date(Date.now() + 60_000),
   };
   const bytes = new Map([
     ["jd", new TextEncoder().encode("Final engineer job description")],

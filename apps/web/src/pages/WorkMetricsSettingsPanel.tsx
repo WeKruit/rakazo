@@ -147,7 +147,6 @@ export function WorkMetricsSettingsPanel() {
         label={t`Responsiveness`}
         rows={[
           [t`First reply p50 · p95`, spread(experience.firstReply)],
-          [t`Interjection picked up p50 · p95`, spread(experience.interject)],
           [
             t`Unanswered messages`,
             `${count(experience.unansweredInputs)} / ${count(experience.inputs)}`,

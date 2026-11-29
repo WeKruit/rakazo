@@ -10,6 +10,7 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import { compact } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models, RetryPolicy } from "@earendil-works/pi-ai";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
   pruneComputerScreenshotContext,
   pruneStalePageStateContext,
@@ -19,6 +20,7 @@ import type { GuardrailDeps } from "./guardrails.js";
 import { installGuardrails } from "./guardrails.js";
 import type { RakazoToolContext } from "./harness-tools.js";
 import { toHarnessTool } from "./harness-tools.js";
+import { createToolSearch } from "./tool-search.js";
 
 /**
  * Fixed sections keep recruiting constraints and decisions anchored across repeated
@@ -50,12 +52,16 @@ export interface SessionConfig {
   thinkingLevel?: ThinkingLevel;
   systemPrompt: NonNullable<AgentHarnessOptions<RakazoToolContext>["systemPrompt"]>;
   tools: AgentHarnessTool<RakazoToolContext>[];
+  /** The tools offered from the start; the others are found with the tool search. */
+  activeTools: string[];
   toolContext?: RakazoToolContext;
   compaction: CompactionSettings;
   retry?: RetryPolicy;
   streamOptions?: AgentHarnessStreamOptions;
   /** Supplier names are hidden from the recruiter in projected rows. */
   hideVendors?: boolean;
+  /** The `before_tool` checks, also met by an approved call that replays in run setup. */
+  checkTool?: GuardrailDeps["checkTool"];
   /** Registers hooks once the harness and its lane exist; returns their disposer. */
   install?(harness: AgentHarness<RakazoToolContext>, lane: AgentLane): () => void;
 }
@@ -68,6 +74,8 @@ export interface SessionConfigPieces {
   tools: AgentTool[];
   guardrails?: GuardrailDeps;
   maxImagesPerPrompt?: number;
+  /** Connector tools offered once the tool search finds them, by their exposed names. */
+  deferred?: ConnectorTool[];
   retry?: RetryPolicy;
   hideVendors?: boolean;
   /** Waits until an operation's tools can execute (its run setup has finished). */
@@ -114,16 +122,22 @@ function installContextHooks(
  * (thread, bot): models, system prompt and runtime tools.
  */
 export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
+  const deferred = new Set(pieces.deferred?.map((tool) => tool.name));
+  const search = deferred.size ? createToolSearch(pieces.deferred ?? []) : undefined;
+  const tools = [...pieces.tools, ...(search ? [search.tool] : [])];
   return {
     models: pieces.models,
     model: pieces.model,
     ...(pieces.thinkingLevel === undefined ? {} : { thinkingLevel: pieces.thinkingLevel }),
     systemPrompt: pieces.systemPrompt,
-    tools: pieces.tools.map((tool) => toHarnessTool(tool, undefined, pieces.beforeExecute)),
+    tools: tools.map((tool) => toHarnessTool(tool, undefined, pieces.beforeExecute)),
+    activeTools: tools.map((tool) => tool.name).filter((name) => !deferred.has(name)),
     ...(pieces.hideVendors === undefined ? {} : { hideVendors: pieces.hideVendors }),
+    ...(pieces.guardrails?.checkTool ? { checkTool: pieces.guardrails.checkTool } : {}),
     compaction: SESSION_COMPACTION,
     ...(pieces.retry === undefined ? {} : { retry: pieces.retry }),
     install(harness, lane) {
+      search?.bind(lane);
       const disposers = [
         installContextHooks(harness, pieces),
         installGuardrails(harness, lane, pieces.guardrails ?? {}),

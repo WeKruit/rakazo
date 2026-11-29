@@ -127,11 +127,6 @@ export async function summarizeWorkMetrics(
       ORDER BY b."seq" LIMIT 1
     ) nb ON TRUE
     WHERE m."role" = 'user' AND m."createdAt" >= ${since} AND m."createdAt" < ${answeredBy}`;
-  const [interject] = await prisma.$queryRaw<Percentiles[]>`
-    SELECT ${PERCENTILES(Prisma.sql`EXTRACT(EPOCH FROM ("claimedAt" - "createdAt")) * 1000`)}
-    FROM "steering_messages"
-    WHERE "createdAt" >= ${since} AND "createdAt" < ${now} AND "claimedAt" IS NOT NULL`;
-
   const [collaboration] = await prisma.$queryRaw<
     { handoffs: number; turns: number; replied: number }[]
   >`
@@ -179,7 +174,6 @@ export async function summarizeWorkMetrics(
     },
     experience: {
       firstReply: latency(inputs),
-      interject: latency(interject),
       unansweredInputs: inputs?.unanswered ?? 0,
       inputs: inputs?.inputs ?? 0,
     },

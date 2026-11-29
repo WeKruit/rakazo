@@ -23,7 +23,7 @@ const usage = {
 };
 
 describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
-  it("accounts parent, subagent, failed and background calls once and retains spend after clear/delete", async () => {
+  it("accounts answer, failed and background calls once and retains spend after clear/delete", async () => {
     let openedCancellation = () => {};
     const cancellationStarted = new Promise<void>((resolve) => {
       openedCancellation = resolve;
@@ -34,17 +34,6 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
     });
     const model = await startModelEmulator({
       steps: [
-        {
-          expect: () => {},
-          response: {
-            type: "tool",
-            id: "helper-call",
-            name: "run_subagent",
-            arguments: { name: "helper", task: "Inspect the synthetic fixture." },
-          },
-          usage,
-        },
-        { expect: () => {}, response: { type: "text", text: "Fixture inspected." }, usage },
         { expect: () => {}, response: { type: "text", text: "Done." }, usage },
         { expect: () => {}, response: { type: "disconnect", text: "Partial result." }, usage },
         {
@@ -68,7 +57,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
           },
           response: {
             type: "text",
-            text: "The helper inspected the fixture; the next request failed.",
+            text: "The fixture was inspected; the next request failed.",
           },
           usage,
         },
@@ -165,7 +154,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
       });
       const first = await rpc<{ runId: string }>("threads/send", {
         botId: bot.id,
-        text: "Inspect the fixture using one helper.",
+        text: "Inspect the fixture.",
       });
       await expect
         .poll(
@@ -231,8 +220,8 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         where: { botId: bot.id },
         orderBy: { createdAt: "asc" },
       });
-      expect(rows).toHaveLength(7);
-      expect(new Set(rows.map((row) => row.callId)).size).toBe(7);
+      expect(rows).toHaveLength(5);
+      expect(new Set(rows.map((row) => row.callId)).size).toBe(5);
       const delivered = rows[0]!;
       const replayEvent = {
         type: "usage" as const,
@@ -253,9 +242,9 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
           }),
         ),
       );
-      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(7);
+      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(5);
       const customerUsage = await rpc<UsageCosts>("usage/costs");
-      expect(customerUsage.total).toEqual({ credits: 0.168, pending: false });
+      expect(customerUsage.total).toEqual({ credits: 0.12, pending: false });
       expect(customerUsage.canViewInternalCosts).toBe(false);
       for (const procedure of ["usage/list", "usage/summary", "usage/internalCosts"]) {
         const denied = await handles.app.request(`/rpc/${procedure}`, {
@@ -318,13 +307,13 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         ],
       });
       expect((await rpc<UsageCosts>("usage/costs")).total).toEqual({
-        credits: 0.168,
+        credits: 0.12,
         pending: false,
       });
       const summary = await rpc<{ totalTokens: number; modelCalls: number; runs: number }>(
         "usage/summary",
       );
-      expect(summary).toMatchObject({ totalTokens: 910, modelCalls: 7, runs: 3 });
+      expect(summary).toMatchObject({ totalTokens: 650, modelCalls: 5, runs: 3 });
       for (const row of rows)
         expect(row).toMatchObject({
           inputTokens: 60,
@@ -336,18 +325,13 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
           costUsd: 0.00012,
           costSource: "provider-reported",
         });
-      expect(rows.filter((row) => row.operationKind === "answer")).toHaveLength(4);
-      expect(rows.find((row) => row.operationKind === "subagent")).toMatchObject({
-        parentRunId: first.runId,
-        runId: first.runId,
-        agentId: expect.any(String),
-      });
+      expect(rows.filter((row) => row.operationKind === "answer")).toHaveLength(3);
       expect(rows.find((row) => row.operationKind === "compaction")).toMatchObject({
         runId: null,
         parentRunId: null,
       });
       await rpc("threads/clear", { botId: bot.id });
-      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(7);
+      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(5);
       const deletedWhilePending = await rpc<{ runId: string }>("threads/send", {
         botId: bot.id,
         text: "Inspect the deletion fixture.",
@@ -364,7 +348,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         .toBe(1);
       model.assertComplete();
       const retained = await handles.prisma.usageRecord.findMany({ where: { botId: bot.id } });
-      expect(retained).toHaveLength(8);
+      expect(retained).toHaveLength(6);
       expect(retained.find((row) => row.parentRunId === deletedWhilePending.runId)).toMatchObject({
         inputTokens: 60,
         cacheReadTokens: 40,
@@ -372,7 +356,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         costUsd: 0.00012,
         runId: null,
       });
-      expect(retained.filter((row) => row.parentRunId === first.runId)).toHaveLength(4);
+      expect(retained.filter((row) => row.parentRunId === first.runId)).toHaveLength(2);
       expect(retained.every((row) => row.runId === null)).toBe(true);
     } finally {
       await stop?.();

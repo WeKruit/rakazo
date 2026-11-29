@@ -40,7 +40,6 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
-import { catalogToolPrefix } from "./approval-effect.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { readBoundedText } from "./connector-http.js";
 import {
@@ -71,21 +70,16 @@ import {
 } from "./instantly-reply.js";
 import { ownMailboxSendingAllowed } from "./instantly-senders.js";
 import {
-  CATALOG_EXECUTE,
-  CATALOG_SEARCH,
-  catalogEntries,
   DIRECT_TOOL_LIMIT,
-  executeLazyCatalogControl,
-  isLazyCatalogControlRoute,
-  lazyCatalogTools,
+  deferTools,
   relatedTools,
-  resolveCatalogCall,
+  resolveRoutedCall,
 } from "./lazy-tool-catalog.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
-import { ownMailboxSendRefusal, recordOwnMailboxSend } from "./own-mailbox-sends.js";
+import { recordOwnMailboxSend } from "./own-mailbox-sends.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import {
   lookedUpContacts,
@@ -748,11 +742,6 @@ const ROLE_LOOKUPS = new Set([...PEOPLE_SEARCH_TOOLS, "find_emails"]);
 const accountWideRead = (tool: ConnectorTool) =>
   !ROLE_LOOKUPS.has(coreName(tool)) &&
   (tool.readOnly ?? REMOTE_READ.test(tool.route?.toolName ?? ""));
-/** Runs whose catalog left out operations, so a search there names where they are done. */
-const operationsHidden = new WeakSet<AdapterContext>();
-const OPERATIONS_ELSEWHERE =
-  "This conversation's catalog leaves out people searches, contact lookups, mail to candidates, bookings and changes to a role's records.";
-
 const OUTREACH_CORE = [
   "ensure_role_campaign",
   "add_shortlist_leads",
@@ -1067,34 +1056,16 @@ export class McpConnector implements ConnectorProvider {
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
     const tools = (await this.authorizedTools(context)).filter((tool) => !planOnlyTools.has(tool));
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    // The built-in people search and each agent's core work tools stay directly callable, so a
-    // calibration round or an outreach step needs no catalog search and load turns first.
-    const direct = directSet(tools);
-    if (direct.size)
-      return [
-        ...tools.filter((tool) => direct.has(tool)),
-        ...lazyCatalogTools(
-          catalogToolPrefix("mcp"),
-          "mcp",
-          "MCP",
-          catalogEntries(tools.filter((tool) => !direct.has(tool))),
-        ),
-      ];
-    // The catalog wrappers must not be named `mcp_*`: Anthropic rejects Claude Code OAuth
-    // requests that carry a tool whose name starts with "mcp_" (single underscore) with a
-    // misleading "You're out of extra usage" 400, on every model. Direct MCP tools are
-    // `mcp__server__tool` (double underscore) and are accepted; keep the wrappers off "mcp_".
-    return lazyCatalogTools(catalogToolPrefix("mcp"), "mcp", "MCP", catalogEntries(tools));
+    // The built-in people search and each agent's core work tools stay offered from the start, so
+    // a calibration round or an outreach step needs no tool search first.
+    return deferTools(tools, directSet(tools));
   }
 
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    // Wrappers have no resourceId; real tools always do.
-    if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
-    return resolveCatalogCall(call, catalogEntries(await this.authorizedTools(context)));
+    return resolveRoutedCall(call, await this.authorizedTools(context));
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
@@ -1120,9 +1091,7 @@ export class McpConnector implements ConnectorProvider {
             if (tool.route?.toolName === planOnly) planOnlyTools.add(tool);
           }
           if (!context.accountWideConversation) return tools;
-          const kept = tools.filter(accountWideRead);
-          if (kept.length < tools.length) operationsHidden.add(context);
-          return kept;
+          return tools.filter(accountWideRead);
         };
         // A grant of no tools needs no listing call.
         if (
@@ -1303,37 +1272,6 @@ export class McpConnector implements ConnectorProvider {
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     if (call.route?.connectorId !== "mcp") {
       yield { type: "error", message: `MCP route required for ${call.tool}` };
-      return;
-    }
-    if (isLazyCatalogControlRoute(call.route)) {
-      try {
-        const tools = await this.authorizedTools(context);
-        // Search and load list what an agent may pick; a plan's approved booking still runs.
-        for await (const event of executeLazyCatalogControl(
-          call,
-          catalogEntries(
-            call.route.toolName === CATALOG_EXECUTE
-              ? tools
-              : tools.filter((tool) => !planOnlyTools.has(tool)),
-          ),
-          (resolved) => this.execute(resolved, context),
-        )) {
-          yield call.route.toolName === CATALOG_SEARCH &&
-          event.type === "result" &&
-          operationsHidden.has(context)
-            ? { ...event, data: { ...(event.data as object), note: OPERATIONS_ELSEWHERE } }
-            : event;
-        }
-      } catch (error) {
-        // A tool of a refused connection is no longer in the catalog; say why, not "unknown".
-        const refused = this.refusedCatalogTool(String(call.args.id ?? ""), context);
-        yield {
-          type: "error",
-          message: refused
-            ? await this.refusedMessage(refused.toolName, refused.serverId, context)
-            : sanitizeConnectorError(error),
-        };
-      }
       return;
     }
     if (!call.route.resourceId) {
@@ -2103,16 +2041,6 @@ export class McpConnector implements ConnectorProvider {
           `${server.name} is not connected; call request_connection with serverId "${server.id}".`,
         );
       redactions.push(token);
-      // The same checks a campaign send makes, from records, right before it goes out.
-      const refusal = await ownMailboxSendRefusal(this.prisma, context, {
-        to: input.to[0]!,
-        replyThreadId: input.replyThreadId,
-        resend: input.resend,
-      });
-      if (refusal) {
-        yield { type: "error", message: refusal };
-        return;
-      }
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(
           new URL(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`),
@@ -3014,20 +2942,6 @@ export class McpConnector implements ConnectorProvider {
     return Boolean(
       entry?.refused && entry.version === this.discoveryVersion(server) && Date.now() < entry.until,
     );
-  }
-
-  /** The refused connection a catalog ID or name ("<server>:<tool>" or "mcp__<slug>__<tool>") is on. */
-  private refusedCatalogTool(id: string, context: AdapterContext) {
-    for (const [key, entry] of this.discoveryFailures) {
-      if (!entry.refused || Date.now() >= entry.until) continue;
-      const { serverId, slug } = entry.refused;
-      if (key !== this.sessionKey({ id: serverId } as McpServer, context)) continue;
-      if (id.startsWith(`${serverId}:`))
-        return { serverId, toolName: id.slice(serverId.length + 1) };
-      if (id.startsWith(`mcp__${slug}__`))
-        return { serverId, toolName: id.slice(`mcp__${slug}__`.length) };
-    }
-    return undefined;
   }
 
   /** Never permanent and never touches the credential: the window ends, or a reconnect clears it. */

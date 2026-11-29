@@ -3,12 +3,18 @@ import { builtinAgentTools } from "./builtin-tools.js";
 import { describeToolActivity, parametersFor, serializeToolResult } from "./pi-runtime.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "./pi-runtime-limits.js";
 
-it("requires a nonnegative native memory revision in Pi's tool schema", () => {
-  const schema = parametersFor(builtinAgentTools.find((tool) => tool.name === "remember")!);
-  expect(schema.required).toContain("expectedRevision");
+it("gives the memory tool a nonnegative revision and its commands in Pi's tool schema", () => {
+  const schema = parametersFor(builtinAgentTools.find((tool) => tool.name === "memory")!);
+  expect(schema.required).toEqual(["command"]);
   expect(schema.properties).toHaveProperty(
     "expectedRevision",
     expect.objectContaining({ type: "integer", minimum: 0 }),
+  );
+  expect(schema.properties).toHaveProperty(
+    "command",
+    expect.objectContaining({
+      enum: ["view", "create", "str_replace", "insert", "delete", "rename", "search"],
+    }),
   );
 });
 
@@ -26,9 +32,6 @@ describe("describeToolActivity", () => {
     expect(describeToolActivity("render_plot", { spec: {} })).toBe("Rendering a chart");
     expect(describeToolActivity("add_mcp_server", { name: "Linear" })).toBe(
       "Connecting MCP server: Linear",
-    );
-    expect(describeToolActivity("run_subagent", { name: "scout", task: "…" })).toBe(
-      "Delegating to helper: scout",
     );
     expect(describeToolActivity("create_space", { name: "Customer support" })).toBe(
       "Creating space: Customer support",

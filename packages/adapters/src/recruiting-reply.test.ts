@@ -148,7 +148,8 @@ function historyEnvelope(
 function fixture(pages: unknown[] = [{ items: [anchor] }]) {
   const outputs: unknown[] = [crmEnvelope(crm), envelope(anchor), ...pages.map(envelope)];
   const resolveCall = vi.fn(async (call) => {
-    const [server, operation] = call.args.id.split(":");
+    const server = call.route.resourceId;
+    const operation = call.route.toolName;
     const route = {
       connectorId: "mcp",
       resourceId: server,
@@ -159,7 +160,7 @@ function fixture(pages: unknown[] = [{ items: [anchor] }]) {
       call: {
         tool: `mcp__${server}__${operation}`,
         route,
-        args: call.args.arguments,
+        args: call.args,
         executionId: call.executionId,
       },
       tool: {
@@ -439,7 +440,7 @@ describe("fresh CRM and Instantly reply preflight", () => {
       reasons: [],
       gaps: [],
     });
-    expect(f.resolveCall.mock.calls.map(([call]) => [call.args.id, call.args.arguments])).toEqual([
+    expect(f.resolveCall.mock.calls.map(([call]) => [`${call.route.resourceId}:${call.route.toolName}`, call.args])).toEqual([
       ["crm:get_crm_candidate_outreach_context", { p_org: orgId, p_candidate: candidateId }],
       ["mail:get_email", { id: anchorId }],
       ["mail:native_instantly_get_thread_history", { anchor_id: anchorId, limit: 100 }],
@@ -466,7 +467,7 @@ describe("fresh CRM and Instantly reply preflight", () => {
     const f = fixture([{ items: [anchor], next_starting_after: "next" }, { items: [] }]);
     const result = await f.run();
     expect(result.status).toBe("clear");
-    expect(f.resolveCall.mock.calls.at(-1)?.[0].args.arguments).toEqual({
+    expect(f.resolveCall.mock.calls.at(-1)?.[0].args).toEqual({
       anchor_id: anchorId,
       limit: 100,
       starting_after: "next",
@@ -488,7 +489,7 @@ describe("fresh CRM and Instantly reply preflight", () => {
       status: "blocked",
       reasons: ["provider_newer_inbound"],
     });
-    expect(f.resolveCall.mock.calls.at(-1)?.[0].args.arguments).toEqual({
+    expect(f.resolveCall.mock.calls.at(-1)?.[0].args).toEqual({
       anchor_id: anchorId,
       limit: 100,
       starting_after: "later",
@@ -676,7 +677,7 @@ describe("fresh CRM and Instantly reply preflight", () => {
     const f = fixture();
     const originalResolve = f.resolveCall.getMockImplementation()!;
     f.resolveCall.mockImplementationOnce(async (call) => {
-      call.args.arguments.p_org = otherId;
+      call.args.p_org = otherId;
       return originalResolve(call);
     });
     expect((await f.run()).status).toBe("incomplete");
@@ -726,7 +727,7 @@ describe("fresh CRM and Instantly reply preflight", () => {
     });
     expect(await f.run()).toMatchObject({ status: "incomplete", reasons: ["read_failed"] });
     expect(f.execute).toHaveBeenCalledTimes(2);
-    expect(f.resolveCall.mock.calls.at(-1)?.[0].args.arguments).toEqual({
+    expect(f.resolveCall.mock.calls.at(-1)?.[0].args).toEqual({
       anchor_id: anchorId,
       limit: 100,
     });
@@ -789,7 +790,7 @@ describe("fresh CRM and Instantly reply preflight", () => {
       const result = await f.run();
       expect(result.status).toBe("clear");
       expect(f.execute).toHaveBeenCalledTimes(4);
-      expect(f.resolveCall.mock.calls.at(-1)?.[0].args.arguments).toEqual({ id: anchorId });
+      expect(f.resolveCall.mock.calls.at(-1)?.[0].args).toEqual({ id: anchorId });
       expect(result.reads[2]?.result).toMatchObject({
         structuredContent: { page: { items: [partial] }, coverage: { bodiesComplete: false } },
       });

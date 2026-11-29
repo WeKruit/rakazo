@@ -16,7 +16,6 @@ const parts = () => ({
   botDirectory: undefined,
   pluginLine: undefined,
   agentSkillsLine: undefined,
-  taughtSkillsLine: undefined,
   replyGuidance: "Reply briefly.",
 });
 

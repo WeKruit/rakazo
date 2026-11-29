@@ -41,6 +41,7 @@ import type {
   SessionInputRow,
 } from "./session-host.js";
 import { inputMessage, runSessionHost } from "./session-host.js";
+import { createToolGate } from "./tool-gate.js";
 
 const INTERRUPTED = "Tool execution was interrupted.";
 
@@ -494,11 +495,11 @@ describe("session host", () => {
   it("safe tool replays after crash", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
-      fauxAssistantMessage(fauxToolCall("read_memory", {})),
+      fauxAssistantMessage(fauxToolCall("artifact_read", {})),
       fauxAssistantMessage("done"),
     ]);
     let attempt = 0;
-    const read = tool("read_memory", async () => {
+    const read = tool("artifact_read", async () => {
       attempt += 1;
       if (attempt === 1) return never();
       return "memory contents";
@@ -576,6 +577,115 @@ describe("session guardrails", () => {
     const [ended] = ofType(host.events, "tool_end");
     expect(ended?.isError).toBe(true);
     expect(JSON.stringify(ended?.result.content)).toContain("Not approved.");
+  });
+
+  it("an own-mailbox send to someone stopped never reaches the connector", async () => {
+    // The refusal moved from inside the Gmail send to the before_tool checks (class 9).
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      fauxAssistantMessage(
+        fauxToolCall("gmail_send_message", { to: ["Ada@x.test"], subject: "Hi", body: "Hello" }),
+      ),
+      fauxAssistantMessage("not sent"),
+    ]);
+    const send = tool("gmail_send_message", async () => "sent");
+    const prisma = {
+      thread: { findFirst: vi.fn(async () => ({ activeRecruitingRoleId: null })) },
+      run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
+      mcpServer: { count: vi.fn(async () => 1) },
+      externalEffect: {
+        count: vi.fn(async () => 0),
+        findUnique: vi.fn(async () => ({
+          spaceId: "w1",
+          kind: "outreach_contact_stop",
+          status: "completed",
+        })),
+      },
+    };
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model, [send], {
+          checkTool: createToolGate({
+            prisma: prisma as never,
+            spaceId: "w1",
+            userId: "u1",
+            threadId: "t1",
+            graphical: false,
+            route: (name) =>
+              name === "gmail_send_message"
+                ? { connectorId: "mcp", resourceId: "gmail-1", toolName: "send_message" }
+                : undefined,
+            disabledBuiltinTools: new Set(),
+            loadOwnerToolRules: async () => [],
+            connectedProviders: [],
+            readOnly: () => false,
+          }),
+        }),
+      }),
+    );
+    inputs.submit("message", "email Ada");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(send.calls).toHaveLength(0);
+    const [ended] = ofType(host.events, "tool_end");
+    expect(ended?.isError).toBe(true);
+    expect(JSON.stringify(ended?.result.content)).toContain(
+      "Nothing was sent and no card was shown: ada@x.test",
+    );
+  });
+
+  it("a tool the search finds is offered from the next step and called by its own name", async () => {
+    const { faux, models, model } = fauxModels();
+    const offered: string[][] = [];
+    const step = (message: ReturnType<typeof fauxAssistantMessage>) => (context: TranscriptContext) => {
+      // Pi states each tool set change as a system message in place (toolsAdded/toolsRemoved).
+      const names = new Set<string>();
+      for (const message of context.messages) {
+        if (message.role !== "system") continue;
+        for (const added of message.toolsAdded ?? []) names.add(added.name);
+        for (const removed of message.toolsRemoved ?? []) names.delete(removed.name);
+      }
+      offered.push([...names].sort());
+      return message;
+    };
+    await settle(faux, [
+      step(fauxAssistantMessage(fauxToolCall("connectors_search_tools", { query: "lookup" }))),
+      step(fauxAssistantMessage(fauxToolCall("lookup_contact", {}))),
+      step(fauxAssistantMessage("found")),
+    ]);
+    const lookup = tool("lookup_contact", async () => "Ada");
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models,
+            model,
+            systemPrompt: "Test agent.",
+            tools: [lookup],
+            deferred: [
+              {
+                name: "lookup_contact",
+                description: "Look up a contact",
+                inputSchema: { type: "object" },
+                deferred: true,
+                route: { connectorId: "mcp", resourceId: "crm", toolName: "lookup_contact" },
+              },
+            ],
+          }),
+      }),
+    );
+    inputs.submit("message", "who is Ada");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(offered[0]).toEqual(["connectors_search_tools"]);
+    expect(offered[1]).toEqual(["connectors_search_tools", "lookup_contact"]);
+    expect(lookup.calls).toHaveLength(1);
   });
 
   it("card tool terminates the run and its answer is the result of the call that asked", async () => {
@@ -790,6 +900,44 @@ describe("account models", () => {
       (event) => event.message.role === "assistant",
     );
     expect(JSON.stringify(replies.at(-1)?.message)).toContain("answered by the backup");
+    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
+  });
+
+  it("leaves repeating the same model to the lane's own retry", async () => {
+    const primary = fauxProvider({ provider: "acct-only", models: [{ id: "p1" }] });
+    // The runtime caches the first catalog it reads, so this provider joins it.
+    const shared = (catalog.models as ReturnType<typeof createModels> | undefined) ?? createModels();
+    shared.setProvider(primary.provider);
+    catalog.models = shared;
+    primary.setResponses([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" }),
+      fauxAssistantMessage("answered on the retry"),
+    ]);
+    const request = {
+      model: { provider: "acct-only", id: "p1", apiKey: "test-key" },
+      tools: [],
+    } as unknown as Pick<AgentRunRequest, "model" | "fallbackModels" | "tools">;
+    const account = createAccountModels(request);
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models: account!.models,
+            model: account!.model,
+            systemPrompt: "Test agent.",
+            tools: [],
+            retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 10 },
+          }),
+      }),
+    );
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(primary.state.callCount).toBe(2);
+    expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
     expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
   });
 });

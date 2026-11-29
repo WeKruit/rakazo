@@ -404,8 +404,16 @@ async function syncLaneConfiguration(lane: AgentLane, config: SessionConfig, con
   if ((await lane.getThinkingLevel(context)) !== thinkingLevel) {
     await lane.setThinkingLevel(thinkingLevel, context);
   }
-  const names = config.tools.map((tool) => tool.name);
+  // The tools offered from the start, then those an earlier search found that still exist. A
+  // lane that offers every tool has never been narrowed (Pi starts a lane with all of them).
+  const offered = new Set(config.tools.map((tool) => tool.name));
+  const start = new Set(config.activeTools);
   const active = await lane.getActiveTools(context);
+  const found =
+    active.length >= offered.size && [...offered].every((name) => active.includes(name))
+      ? []
+      : active.filter((name) => offered.has(name) && !start.has(name));
+  const names = [...config.activeTools, ...found];
   if (active.length !== names.length || active.some((name, index) => name !== names[index])) {
     await lane.setActiveTools(names, context);
   }

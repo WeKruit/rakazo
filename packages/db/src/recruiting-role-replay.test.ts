@@ -93,9 +93,6 @@ function fixture() {
     bot: actor,
     sourceMessageId: human.id,
     trigger: "user",
-    leaseOwner: "worker",
-    leaseFence: 1,
-    leaseExpiresAt: new Date(Date.now() + 60_000),
   };
   const tx = {
     $queryRaw: vi.fn(async () => [{ id: "thread" }]),
@@ -129,8 +126,6 @@ function fixture() {
     threadId: "thread",
     botId: "bot",
     sourceMessageId: "message",
-    leaseOwner: "expired-worker",
-    leaseFence: 1,
     effectId: "effect",
     effectRequest: input,
   };
@@ -153,7 +148,6 @@ describe("native role save after clarification", () => {
       const f = fixture();
       f.run.status = "running";
       f.effect.status = "executing";
-      f.context.leaseOwner = f.run.leaseOwner;
       const answers = ["https://example.test/job", "Local only."].map((text, index) => ({
         ...f.human,
         id: `answer-${index}`,
@@ -229,7 +223,6 @@ describe("native role save after clarification", () => {
           findMany: vi.fn(async () => receipts),
           create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
         },
-        steeringMessage: { findMany: vi.fn(async () => []) },
       });
       for (const answer of answers)
         f.input.sourceRefs.push({

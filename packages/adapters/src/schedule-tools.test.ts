@@ -8,7 +8,6 @@ import {
   compactScheduleInput,
   createScheduleFromTool,
   filterBuiltinToolsForRun,
-  filterBuiltinToolsForThread,
   isOneShotRoutineCron,
   listSchedulesFromTool,
   resolveScheduleTiming,
@@ -44,8 +43,7 @@ describe("native routine updates", () => {
     "armed replacement",
     "foreign bot",
     "foreign group",
-    "expired lease",
-    "lease expired while waiting",
+    "run ended while waiting",
     "cancelled run",
     "wrong run bot",
     "removed group member",
@@ -92,8 +90,6 @@ describe("native routine updates", () => {
       threadId: "group-thread",
       groupId: "group",
       runId: "run",
-      leaseOwner: "worker",
-      leaseFence: 1,
     };
     const run = {
       ...actor,
@@ -101,9 +97,6 @@ describe("native routine updates", () => {
       botId: "bot",
       threadId: "group-thread",
       status: "running",
-      leaseOwner: "worker",
-      leaseFence: 1,
-      leaseExpiresAt: new Date(boundary === "expired lease" ? 0 : Date.now() + 60_000),
       thread: { ...actor, id: "group-thread", botId: null, groupId: "group" },
     };
     if (boundary === "cancelled run") run.status = "cancelled";
@@ -122,10 +115,10 @@ describe("native routine updates", () => {
     const tx = {
       $queryRaw: vi.fn(async (query?: unknown) => {
         if (
-          boundary === "lease expired while waiting" &&
+          boundary === "run ended while waiting" &&
           (query as { sql: string }).sql.includes('FROM "routines"')
         )
-          run.leaseExpiresAt = new Date(0);
+          run.status = "cancelled";
         return [{ id: "group-thread" }];
       }),
       run: { findFirst: vi.fn(async () => run) },
@@ -198,8 +191,7 @@ describe("native routine updates", () => {
       [
         "foreign bot",
         "foreign group",
-        "expired lease",
-        "cancelled run",
+            "cancelled run",
         "wrong run bot",
         "removed group member",
         "missing approval target",
@@ -246,8 +238,7 @@ describe("native routine updates", () => {
         "armed replacement",
         "foreign bot",
         "foreign group",
-        "expired lease",
-        "lease expired while waiting",
+            "run ended while waiting",
         "cancelled run",
         "wrong run bot",
         "removed group member",
@@ -392,79 +383,33 @@ describe("resolveScheduleTiming", () => {
   });
 });
 
-describe("filterBuiltinToolsForThread", () => {
-  it("offers giving work out only in the account-wide conversation", () => {
-    // What else that conversation is offered is its agent's own tool list (recruitingAgentScope).
-    const all = ["delegate_work", "handoff_to_bot", "recruiting_scheduling"].map((name) => ({
-      name,
-    }));
-    const names = (groupId: string | null) =>
-      filterBuiltinToolsForThread(all, groupId).map((t) => t.name);
-    expect(names("recruiting-global-abc")).toEqual(expect.arrayContaining(["delegate_work"]));
-    expect(names("role-group")).not.toContain("delegate_work");
-    expect(names("role-group")).toContain("recruiting_scheduling");
-    expect(names("role-group")).toContain("handoff_to_bot");
-    expect(names(null)).not.toContain("handoff_to_bot");
-  });
+describe("filterBuiltinToolsForRun", () => {
   const tools = [
-    { name: "handoff_to_bot" },
-    { name: "message_bot" },
+    { name: "delegate_work" },
     { name: "schedule_create" },
     { name: "schedule_list" },
     { name: "schedule_cancel" },
-    { name: "remember" },
+    { name: "memory" },
   ];
-
-  it("keeps handoff and schedule tools in groups", () => {
-    expect(filterBuiltinToolsForThread(tools, "group-1").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
-      "schedule_create",
-      "schedule_list",
-      "schedule_cancel",
-      "remember",
-    ]);
-    expect(filterBuiltinToolsForThread(tools, null).map((tool) => tool.name)).toEqual([
-      "message_bot",
-      "schedule_create",
-      "schedule_list",
-      "schedule_cancel",
-      "remember",
-    ]);
-  });
 
   it("hides schedule creation from routine runs without removing schedule management", () => {
     expect(filterBuiltinToolsForRun(tools, "routine").map((tool) => tool.name)).toEqual([
-      "handoff_to_bot",
-      "message_bot",
+      "delegate_work",
       "schedule_list",
       "schedule_cancel",
-      "remember",
+      "memory",
     ]);
     expect(filterBuiltinToolsForRun(tools, "user").map((tool) => tool.name)).toContain(
       "schedule_create",
     );
   });
 
-  it("composes thread then run filters without dropping group schedule tools", () => {
-    const groupTools = filterBuiltinToolsForRun(
-      filterBuiltinToolsForThread(tools, "group-1"),
-      "routine",
-    ).map((tool) => tool.name);
-    expect(groupTools).toEqual(["handoff_to_bot", "schedule_list", "schedule_cancel", "remember"]);
-    expect(
-      filterBuiltinToolsForRun(filterBuiltinToolsForThread(tools, "group-1"), "user").map(
-        (tool) => tool.name,
-      ),
-    ).toContain("schedule_create");
-  });
-
   it("covers every schedule tool name", () => {
-    for (const name of SCHEDULE_TOOL_NAMES) {
-      expect(filterBuiltinToolsForThread([{ name }, { name: "remember" }], "group-1")).toEqual([
+    for (const name of SCHEDULE_TOOL_NAMES)
+      expect(filterBuiltinToolsForRun([{ name }, { name: "memory" }], "user")).toEqual([
         { name },
-        { name: "remember" },
+        { name: "memory" },
       ]);
-    }
   });
 });
 

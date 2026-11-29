@@ -6,6 +6,7 @@ import {
   PipedreamConnector,
   pipedreamConfigFromEnv,
 } from "./pipedream-connector.js";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import { ThirdPartyConnectorEmulator } from "./third-party-connector-emulator.js";
 
 const context: AdapterContext = {
@@ -431,7 +432,7 @@ describe("PipedreamConnector", () => {
     });
   });
 
-  it("exposes 20 app tools directly and switches to the catalog at 21", async () => {
+  it("offers 20 app tools directly and defers them all at 21", async () => {
     for (const count of [20, 21]) {
       const connector = new PipedreamConnector(FAKE_CONFIG, {
         ...TEST_NETWORK,
@@ -440,19 +441,11 @@ describe("PipedreamConnector", () => {
 
       const tools = await connector.discoverTools(connectedContext("gmail"));
 
-      if (count === 20) {
-        expect(tools).toHaveLength(20);
-        expect(tools[0]?.route).toEqual(
-          expect.objectContaining({ connectorId: "pipedream", resourceId: "gmail" }),
-        );
-      } else {
-        expect(tools.map((tool) => tool.name)).toEqual([
-          "pipedream_search_tools",
-          "pipedream_load_tool",
-          "pipedream_execute_tool",
-        ]);
-        expect(JSON.stringify(tools)).not.toContain("schema-marker");
-      }
+      expect(tools).toHaveLength(count);
+      expect(tools[0]?.route).toEqual(
+        expect.objectContaining({ connectorId: "pipedream", resourceId: "gmail" }),
+      );
+      expect(tools.every((tool) => tool.deferred === (count === 21 || undefined))).toBe(true);
     }
   });
 
@@ -463,21 +456,11 @@ describe("PipedreamConnector", () => {
       ...TEST_NETWORK,
       fetch: pipedreamMcpFetch(toolsByApp),
     });
-    const context = connectedContext(...apps);
-    const [search] = await connector.discoverTools(context);
+    const tools = await connector.discoverTools(connectedContext(...apps));
+    const listed = searchCatalog(catalogEntries(tools), {});
 
-    expect(search?.name).toBe("pipedream_search_tools");
-
-    const events = [];
-    for await (const event of connector.execute(
-      { tool: search!.name, args: {}, executionId: "search-many-apps", route: search!.route },
-      context,
-    )) {
-      events.push(event);
-    }
-
-    const index = (events[0] as { data?: { index?: Array<{ group: string }> } })?.data?.index;
-    expect(index?.map((entry) => entry.group).sort()).toEqual([...apps].sort());
+    const index = "index" in listed ? listed.index : [];
+    expect(index.map((entry) => entry.group).sort()).toEqual([...apps].sort());
     expect(index).toHaveLength(21);
   });
 
@@ -495,14 +478,11 @@ describe("PipedreamConnector", () => {
     });
     const connector = new PipedreamConnector(FAKE_CONFIG, { ...TEST_NETWORK, fetch });
     const tools = await connector.discoverTools(connectedContext("broken", "gmail"));
-    expect(tools.map((tool) => tool.name)).toEqual([
-      "pipedream_search_tools",
-      "pipedream_load_tool",
-      "pipedream_execute_tool",
-    ]);
+    expect(tools).toHaveLength(21);
+    expect(tools.every((tool) => tool.route?.resourceId === "gmail")).toBe(true);
   });
 
-  it("lists catalog names grouped by connected app", async () => {
+  it("lists found names grouped by connected app", async () => {
     const connector = new PipedreamConnector(FAKE_CONFIG, {
       ...TEST_NETWORK,
       fetch: pipedreamMcpFetch({
@@ -510,43 +490,31 @@ describe("PipedreamConnector", () => {
         ...appTools("slack", 20),
       }),
     });
-    const context = connectedContext("gmail", "slack");
-    const [search] = await connector.discoverTools(context);
+    const tools = await connector.discoverTools(connectedContext("gmail", "slack"));
 
-    const events = [];
-    for await (const event of connector.execute(
-      { tool: search!.name, args: {}, executionId: "search", route: search!.route },
-      context,
-    )) {
-      events.push(event);
-    }
-
-    expect(events).toEqual([
-      {
-        type: "result",
-        data: {
-          index: [
-            { group: "gmail", names: ["list_threads", "send_email"] },
-            { group: "slack", names: expect.arrayContaining(["slack_tool_0"]) },
-          ],
-        },
-      },
-    ]);
+    expect(searchCatalog(catalogEntries(tools), {})).toEqual({
+      index: [
+        { group: "gmail", names: ["list_threads", "send_email"] },
+        { group: "slack", names: expect.arrayContaining(["slack_tool_0"]) },
+      ],
+    });
   });
 
-  it("routes a catalog execute call to the app that owns the tool", async () => {
+  it("routes a found tool's call to the app that owns it", async () => {
     const calls: Array<{ app: string | null; name: string; args: unknown }> = [];
     const connector = new PipedreamConnector(FAKE_CONFIG, {
       ...TEST_NETWORK,
       fetch: pipedreamMcpFetch({ gmail: ["send_email"], ...appTools("slack", 20) }, calls),
     });
     const context = connectedContext("gmail", "slack");
-    const execute = (await connector.discoverTools(context)).at(-1)!;
+    const found = (await connector.discoverTools(context)).find(
+      (tool) => tool.name === "send_email",
+    )!;
     const call = {
-      tool: execute.name,
-      args: { id: "gmail:send_email", arguments: { text: "hello" } },
+      tool: found.name,
+      args: { text: "hello" },
       executionId: "execute",
-      route: execute.route,
+      route: found.route,
     };
 
     await expect(connector.resolveCall(call, context)).resolves.toEqual(
@@ -569,22 +537,6 @@ describe("PipedreamConnector", () => {
       }),
     ]);
     expect(calls).toEqual([{ app: "gmail", name: "send_email", args: { text: "hello" } }]);
-  });
-
-  it("leaves a direct app route to the normal execute path", async () => {
-    const connector = new PipedreamConnector(FAKE_CONFIG, TEST_NETWORK);
-
-    await expect(
-      connector.resolveCall(
-        {
-          tool: "send_email",
-          args: {},
-          executionId: "direct",
-          route: { connectorId: "pipedream", resourceId: "gmail", toolName: "send_email" },
-        },
-        connectedContext("gmail"),
-      ),
-    ).resolves.toBeUndefined();
   });
 
   it("runs catalog, connection, discovery, execution, and revoke against the protocol emulator", async () => {

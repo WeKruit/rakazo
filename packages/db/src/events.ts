@@ -53,14 +53,6 @@ import { withTransactionRetry } from "./transaction-retry.js";
 const EVENT_BATCH_SIZE = 200;
 /** Live-only events one follower may hold while its client is not reading. */
 export const MAX_PENDING_TRANSIENTS = 100;
-/**
- * Interject marker stored in SteeringMessage.originTrigger (no migration). Only rows
- * attached to a live conversational run carry it; it is cleared when a row reverts to
- * pending so the pending filters (originTrigger null | "messaging") still match.
- */
-export const INTERRUPT_ORIGIN = "interrupt";
-/** Unread input reserved for the next turn, released by the existing continuation path. */
-export const FOLLOW_UP_ORIGIN = "follow_up";
 /** Run nonce of a background follow-up on a people search that outlived its turn. */
 export const RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX = "recruiting-agent-run-wait:";
 const PUSH_CATCH_UP_MS = 30_000;
@@ -150,8 +142,6 @@ interface FinalizeRunBase {
   runId: string;
   taskId: string;
   attemptId: string;
-  leaseOwner: string;
-  leaseFence: number;
 }
 
 export type RunStopKind = "loop_guard" | "cost" | "time";
@@ -178,8 +168,6 @@ export interface PauseRunForInput {
   botId: string;
   runId: string;
   attemptId: string;
-  leaseOwner: string;
-  leaseFence: number;
   blocks: MessageBlock[];
   /** Server-owned replay binding; reuse its pending native card without rewriting it. */
   existingApprovalEffectId?: string;
@@ -261,8 +249,6 @@ export interface PauseRunForTakeover {
   botId: string;
   runId: string;
   attemptId: string;
-  leaseOwner: string;
-  leaseFence: number;
   reason: string;
   /** Computer that should expose the pending takeover to the UI via controlRunId. */
   computerId: string;
@@ -1350,15 +1336,10 @@ export async function pauseRunForInput(
         threadId: input.threadId,
         botId: input.botId,
         status: "running",
-        leaseOwner: input.leaseOwner,
-        leaseFence: input.leaseFence,
-        ...(input.existingApprovalEffectId ? { leaseExpiresAt: { gt: new Date() } } : {}),
       },
       data: {
         status: "waiting_input",
         updatedAt: waitAt,
-        leaseOwner: null,
-        leaseExpiresAt: null,
         ...(input.offeredActions?.length
           ? { checkpoint: choiceAskCheckpoint(input.offeredActions) }
           : {}),
@@ -1370,7 +1351,6 @@ export async function pauseRunForInput(
       where: {
         id: input.attemptId,
         runId: input.runId,
-        fence: input.leaseFence,
         status: "running",
       },
       data: { status: "waiting_input", finishedAt: waitAt },
@@ -1429,13 +1409,9 @@ export async function pauseRunForTakeover(
         threadId: input.threadId,
         botId: input.botId,
         status: "running",
-        leaseOwner: input.leaseOwner,
-        leaseFence: input.leaseFence,
       },
       data: {
         status: "waiting_takeover",
-        leaseOwner: null,
-        leaseExpiresAt: null,
         checkpoint: null,
       },
     });
@@ -1445,7 +1421,6 @@ export async function pauseRunForTakeover(
       where: {
         id: input.attemptId,
         runId: input.runId,
-        fence: input.leaseFence,
         status: "running",
       },
       data: { status: "waiting_takeover", finishedAt: new Date() },
@@ -1719,16 +1694,12 @@ async function finalizeRunOnce(
         botId: input.botId,
         taskId: input.taskId,
         status: "running",
-        leaseOwner: input.leaseOwner,
-        leaseFence: input.leaseFence,
       },
       data: {
         status: input.outcome,
         error: input.outcome === "failed" ? input.error : null,
         ...(input.outcome === "completed" && input.stopKind ? { stopKind: input.stopKind } : {}),
         completedAt: now,
-        leaseOwner: null,
-        leaseExpiresAt: null,
       },
     });
     if (terminal.count !== 1) return null;
@@ -1737,7 +1708,6 @@ async function finalizeRunOnce(
       where: {
         id: input.attemptId,
         runId: input.runId,
-        fence: input.leaseFence,
         status: "running",
       },
       data: {

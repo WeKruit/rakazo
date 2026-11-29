@@ -144,9 +144,9 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     };
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
-    const turns = createRunTurns(deps.openRunTurn);
-    let lease: SessionLease | null = null;
     let config: SessionConfig | undefined;
+    const turns = createRunTurns(deps.openRunTurn, (call) => config?.checkTool?.(call));
+    let lease: SessionLease | null = null;
     let projection: ReturnType<typeof createRunProjection> | undefined;
 
     const buildConfig = async () => {
@@ -290,11 +290,7 @@ export type DriveSession = ReturnType<typeof createSessionDriver>;
 export function bindSessionDriver(deps: {
   executor: {
     sessionLoadDeps: SessionDriverDeps["load"] & { prisma: PrismaClient; secrets?: string[] };
-    openRunTurn(
-      runId: string,
-      workerId: string,
-      binding: Parameters<OpenRunTurn>[1],
-    ): Promise<void>;
+    openRunTurn: OpenRunTurn;
   };
   realtime: Pick<RealtimeFanout, "subscribe">;
   workerId: string;
@@ -308,7 +304,7 @@ export function bindSessionDriver(deps: {
     workerId: deps.workerId,
     load,
     projection: deps.projection,
-    openRunTurn: (runId, binding) => deps.executor.openRunTurn(runId, deps.workerId, binding),
+    openRunTurn: (runId, binding) => deps.executor.openRunTurn(runId, binding),
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });

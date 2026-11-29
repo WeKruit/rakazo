@@ -2,7 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { afterSessionRun, createBackgroundJobHandlers } from "./background-job-handlers.js";
 import { createRunExecutor } from "./executor.js";
-import { returnDelegatedRunOutcome } from "./job-reconciler.js";
+import { returnChildJob } from "./child-jobs.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting-profiles.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";
 
@@ -13,10 +13,7 @@ vi.mock("./recruiting-reads.js", async (original) => ({
 vi.mock("./recruiting-profiles.js", () => ({
   projectRecruitingCandidateProfiles: vi.fn(async () => undefined),
 }));
-vi.mock("./job-reconciler.js", async (original) => ({
-  ...(await original<typeof import("./job-reconciler.js")>()),
-  returnDelegatedRunOutcome: vi.fn(async () => undefined),
-}));
+vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));
 vi.mock("./messaging-delivery.js", () => ({
   deliverMessagingOutbound: vi.fn(async () => undefined),
   mirrorMessagingOutbound: vi.fn(async () => undefined),
@@ -24,20 +21,14 @@ vi.mock("./messaging-delivery.js", () => ({
 
 describe("afterSessionRun", () => {
   // Staging 3ae46e7c: a role's result reached Kruit only on the reconciler's next 30 s tick.
-  it("returns a delegated run's outcome as soon as the run ends", async () => {
-    const run = { id: "run-1", trigger: "bot_message" };
+  it("returns a child job's result as soon as its run ends", async () => {
     const prisma = {
-      run: { findFirst: vi.fn(async () => run) },
+      run: { findFirst: vi.fn(async () => null) },
       routine: { findFirst: vi.fn(async () => null) },
     } as unknown as PrismaClient;
     const deps = { prisma, events: {}, jobs: {} } as Parameters<typeof afterSessionRun>[0];
     await afterSessionRun(deps, "run-1");
-    expect(prisma.run.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "run-1", trigger: "bot_message", botOutcomeReturnedAt: null },
-      }),
-    );
-    expect(returnDelegatedRunOutcome).toHaveBeenCalledWith(deps, run);
+    expect(returnChildJob).toHaveBeenCalledWith(deps, "run-1");
   });
 });
 

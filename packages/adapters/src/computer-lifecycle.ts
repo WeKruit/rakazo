@@ -138,7 +138,7 @@ async function hasForeignExecutionLease(
  *
  * Dedicated boots never take a computer execution lease, so after BOOT_CLAIM_STALE_MS the
  * claim stamp alone would look abandoned while provision is still running. A heartbeating
- * run lease proves the provisioner is alive. exceptRunId lets a recovering continueRun
+ * run lease proves the provisioner is alive. exceptRunId lets a recovering run
  * reclaim its own abandoned boot without treating itself as foreign.
  */
 async function hasLiveForeignRunLease(
@@ -246,7 +246,7 @@ export async function provisionComputer(
   const suspendClaimIsStale = suspendStamp !== null && isAbandonedLifecycleClaim(suspendStamp);
   // A fresh booting claim (or one whose run lease is still live) cannot be reclaimed after
   // the wait either, so do not block workers for the full boot-wait window. Shared Postgres
-  // journeys previously hung createApp stop() while continueRun sat in that wait against a
+  // journeys previously hung createApp stop() while a run's setup sat in that wait against a
   // wedged mid-boot row left by an earlier suite.
   if (existing.state === "booting" && reclaimStamp !== null && !bootClaimIsStale) {
     throw new ComputerBusyError();
