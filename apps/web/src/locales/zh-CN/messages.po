@@ -120,10 +120,6 @@ msgstr "{0} 仍会回复直接提及。"
 msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
 msgstr "{commandVariable} 是保留名称，不能用作命令变量。请选择其他名称。"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-msgid "{count} months"
-msgstr "{count} 个月"
-
 #: src/pages/ActivityList.tsx
 msgid "{days}d ago"
 msgstr "{days} 天前"
@@ -2227,8 +2223,6 @@ msgstr "Cron"
 msgid "Cron expression"
 msgstr "Cron 表达式"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Current"
 msgstr "当前"
@@ -2802,14 +2796,6 @@ msgstr "展开资料"
 msgid "Experience"
 msgstr "工作经历"
 
-#: src/components/AskDeadline.tsx
-msgid "Expired"
-msgstr "已过期"
-
-#: src/components/AskDeadline.tsx
-msgid "Expires in {time}"
-msgstr "将在 {time} 后过期"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "导出"
@@ -3050,7 +3036,6 @@ msgstr "交给岗位团队"
 msgid "Hard"
 msgstr "必须"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Hard criteria"
 msgstr "必须满足的标准"
@@ -3519,7 +3504,6 @@ msgstr "正在加载语音提供方…"
 #: src/pages/ModelBackupsSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3865,11 +3849,6 @@ msgstr "给这个群组命名"
 #: src/pages/RoutineEditor.tsx
 msgid "Name this routine"
 msgstr "给这个例行任务命名"
-
-#: src/components/AskCard.tsx
-msgctxt "opens a new role"
-msgid "Open role"
-msgstr "开岗位"
 
 #: src/components/AskCard.tsx
 msgid "Needs changes"
@@ -4510,6 +4489,11 @@ msgstr "打开导航"
 msgid "Open original email"
 msgstr "打开原邮件"
 
+#: src/components/AskCard.tsx
+msgctxt "opens a new role"
+msgid "Open role"
+msgstr "开岗位"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open the conversation to review its history, or ask WeKruit to prepare drafts from saved candidate evidence."
 msgstr "打开对话查看历史，或让 WeKruit 根据已保存的候选人证据准备草稿。"
@@ -4591,8 +4575,6 @@ msgstr "发件箱"
 msgid "Outcome unknown"
 msgstr "结果未知"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Outdated"
 msgstr "已过期"
@@ -4767,7 +4749,6 @@ msgstr "偏好"
 msgid "Preferred"
 msgstr "优先"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Preferred criteria"
 msgstr "优先满足的标准"
@@ -5436,7 +5417,6 @@ msgid "Robot"
 msgstr "机器人"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/recruiting/SequenceTab.tsx
@@ -6271,7 +6251,6 @@ msgstr "来源时区"
 msgid "Source unavailable"
 msgstr "来源不可用"
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Sources"
@@ -6598,6 +6577,10 @@ msgstr "将永久删除全部消息并停止当前工作。聊天仍可使用。
 msgid "This removes the connection from every space."
 msgstr "这会从所有空间中移除这个连接。"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "This requirement changed while you were editing. Your edit is kept: save again to use it, or cancel to see the latest version."
+msgstr "你编辑时这条要求已被改过。你的改动还在：再保存一次就用你的，取消则看最新版本。"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "This result cannot be displayed yet"
 msgstr "这个结果暂时无法显示"
@@ -6762,7 +6745,6 @@ msgstr "取消关联"
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Unnamed candidate"
 msgstr "未命名候选人"
@@ -6903,11 +6885,7 @@ msgstr "正在校验…"
 msgid "Version"
 msgstr "版本"
 
-#. placeholder {0}: assessment.version
-#. placeholder {0}: selected.roleRevision.revision
 #. placeholder {0}: workspace.revision.revision
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-#: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Version {0}"
 msgstr "第 {0} 版"

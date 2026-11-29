@@ -105,6 +105,7 @@ import {
   isNativeHumanMessage,
   loadRunHumanSources,
 } from "./messages.js";
+import { carryCriteriaEdit } from "./recruiting-criteria-merge.js";
 import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
@@ -1315,6 +1316,35 @@ function criterionStatement(
   return `(${expression.items.map((item) => criterionStatement(item, includeEmployment)).join(expression.kind === "all" ? " AND " : " OR ")})`;
 }
 
+/**
+ * A page edit saved on an older requirements version: carried onto the current version when the
+ * requirements it changes did not change since (carryCriteriaEdit), so both saves stay.
+ */
+async function carryOntoCurrent(
+  tx: Tx,
+  input: EditRecruitingCriteriaInput,
+  current: RecruitingRoleRevision,
+  currentRevision: number,
+): Promise<EditRecruitingCriteriaInput> {
+  const row =
+    input.expectedRevision < currentRevision
+      ? await tx.recruitingRoleRevision.findFirst({
+          where: { roleId: input.roleId, revision: input.expectedRevision },
+        })
+      : null;
+  if (!row) throw staleRoleRevision(currentRevision, input.expectedRevision);
+  const base = RecruitingRoleRevisionSchema.parse({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+  });
+  const carried = carryCriteriaEdit(input, base, current);
+  if ("edit" in carried) return carried.edit;
+  throw new RecruitingConflictError(
+    `The role is at revision ${currentRevision}; this edit was made on revision ${input.expectedRevision}, and ${carried.bothChanged.join(", ")} changed since then.`,
+    currentRevision,
+  );
+}
+
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
   prisma: PrismaClient,
@@ -1325,7 +1355,6 @@ export async function editRecruitingCriteria(
   const input = EditRecruitingCriteriaInput.parse(raw);
   const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: input.threadId });
   if (loaded?.role.id !== input.roleId) throw new IsolationError();
-  if (loaded.role.revision !== input.expectedRevision) throw new RecruitingConflictError();
   const artifacts = await loadRoleMaterials(prisma, actor, loaded.revision, material);
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw(
@@ -1334,9 +1363,12 @@ export async function editRecruitingCriteria(
     const thread = await requireThread(tx, actor, input.threadId);
     if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
     const role = await requireRole(tx, actor, input.roleId, true, thread);
-    if (role.revision !== input.expectedRevision) throw new RecruitingConflictError();
     const { revision } = await roleSnapshot(tx, actor, role);
-    const changes = input.criteria.flatMap((edit) => {
+    const applied =
+      role.revision === input.expectedRevision
+        ? input
+        : await carryOntoCurrent(tx, input, revision, role.revision);
+    const changes = applied.criteria.flatMap((edit) => {
       const criterion = revision.criteria.find((item) => item.id === edit.criterionId);
       if (!criterion) throw new RecruitingPlaybookValidationError("Unknown criterion.");
       const atoms = new Map(edit.atoms.map((atom) => [atom.atomId, atom]));
@@ -1419,20 +1451,20 @@ export async function editRecruitingCriteria(
             },
           ];
     });
-    if (input.searchFilters && !revision.brief)
+    if (applied.searchFilters && !revision.brief)
       throw new RecruitingPlaybookValidationError(
         "Prepare a sourced brief before editing search filters.",
       );
     const originalFilters = revision.brief?.searchFilters;
     const filtersById = new Map(originalFilters?.map((filter) => [filter.id, filter]));
-    const changedFilter = (filter: NonNullable<typeof input.searchFilters>[number]) => {
+    const changedFilter = (filter: NonNullable<typeof applied.searchFilters>[number]) => {
       const original = filtersById.get(filter.id);
       return !original || original.statement !== filter.statement || original.mode !== filter.mode;
     };
     const filtersChanged =
-      input.searchFilters !== undefined &&
-      (input.searchFilters.length !== originalFilters?.length ||
-        input.searchFilters.some(changedFilter));
+      applied.searchFilters !== undefined &&
+      (applied.searchFilters.length !== originalFilters?.length ||
+        applied.searchFilters.some(changedFilter));
     if (!changes.length && !filtersChanged) return roleSnapshot(tx, actor, role);
     const changed = new Map(changes.map((change) => [change.criterion.id, change.criterion]));
     const criteria = revision.criteria.map((criterion) => changed.get(criterion.id) ?? criterion);
@@ -1443,14 +1475,14 @@ export async function editRecruitingCriteria(
       ...changes.map((change) => change.description),
       ...(filtersChanged
         ? [
-            ...input.searchFilters!.filter(changedFilter).map((filter) => {
+            ...applied.searchFilters!.filter(changedFilter).map((filter) => {
               const original = filtersById.get(filter.id);
               return original
                 ? `Change search filter (${original.mode}): ${original.statement} → (${filter.mode}): ${filter.statement}`
                 : `Add search filter (${filter.mode}): ${filter.statement}`;
             }),
             ...originalFilters!
-              .filter((filter) => !input.searchFilters!.some((next) => next.id === filter.id))
+              .filter((filter) => !applied.searchFilters!.some((next) => next.id === filter.id))
               .map((filter) => `Remove search filter (${filter.mode}): ${filter.statement}`),
           ]
         : []),
@@ -1486,7 +1518,7 @@ export async function editRecruitingCriteria(
           ? {
               ...revision.brief,
               searchFilters: filtersChanged
-                ? input.searchFilters!.map((filter) =>
+                ? applied.searchFilters!.map((filter) =>
                     changedFilter(filter)
                       ? {
                           ...filter,

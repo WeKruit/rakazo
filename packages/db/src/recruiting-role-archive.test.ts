@@ -131,7 +131,6 @@ describe("recruiting role archive", () => {
       setRecruitingRoleArchived(prisma, actor, { ...input, expectedRevision: 1 }),
     ).rejects.toThrow("The role is at revision 2; this call named revision 1.");
     expect(role.archivedAt).toBeNull();
-
   });
 
   // Archiving is a reversible internal action (P17): a role with people archives and restores
