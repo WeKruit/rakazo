@@ -37,6 +37,7 @@ import { isToolPauseResult } from "../approval-effect.js";
 import { sanitizeConnectorError } from "../connector-safety.js";
 import { estimateCatalogTokenCostUsd } from "../pi-models.js";
 import { normalizePiUsage, PI_PRICING_VERSION } from "../pi-usage.js";
+import { TAKEOVER_RESUME_CHECKPOINTS } from "../takeover-resume.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
@@ -714,8 +715,17 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
         // recruiter's next words, is this run's input. Any other live row has ended without its
         // end projected.
         const endedAt = new Date(startedAt);
+        // A run whose takeover was handed back waits the same way (the release queues it with
+        // the hand-back's checkpoint, computer-control.ts `enqueueTakeoverContinuation`).
         const waited = await tx.run.updateManyAndReturn({
-          where: { threadId: key.threadId, botId: key.botId, status: "waiting_input" },
+          where: {
+            threadId: key.threadId,
+            botId: key.botId,
+            OR: [
+              { status: "waiting_input" },
+              { status: "queued", checkpoint: { in: [...TAKEOVER_RESUME_CHECKPOINTS] } },
+            ],
+          },
           data: { status: "completed", completedAt: endedAt },
           select: { id: true, taskId: true, startedAt: true, sourceMessageId: true },
         });

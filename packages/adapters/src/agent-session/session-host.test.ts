@@ -1066,7 +1066,8 @@ describe("session guardrails", () => {
     inputs.submit("message", "sign in");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    inputs.submit("cardAnswer", "The user finished the login.", "takeover", {
+    inputs.submit("cardAnswer", "The user finished the login.", "user", {
+      takeover: true,
       result: { takeover: "done", outcome: "The user finished the login." },
     });
     host.notify();

@@ -25,6 +25,8 @@ export interface SessionInputPayload {
   wakeKey?: string;
   /** For a card answer: the paused call's result (a takeover's hand-back outcome). */
   result?: Record<string, unknown>;
+  /** For a card answer: the person handed back the computer a takeover asked for. */
+  takeover?: true;
   /** For a recruiting check-in: the replies it reports. */
   checkinReplyIds?: string[];
   /** For a recruiting check-in: the reads that did not cover the whole window ("crm", "mailbox"). */

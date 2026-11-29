@@ -235,6 +235,8 @@ interface CardAnswerPayload {
   effectId?: string;
   approved?: boolean;
   text?: string;
+  /** The hand-back of a takeover (computer-control.ts `enqueueTakeoverContinuation`). */
+  takeover?: boolean;
 }
 
 /** What an allowed approval's own tool returned, run before its result is placed. */
@@ -270,7 +272,7 @@ function isCardPlaceholder(entry: LaneEntry): entry is PausedCall {
   return isPausedCall(entry) && entry.message.toolName !== "request_takeover";
 }
 
-/** A takeover's paused call: the hand-back (trigger `takeover`) is its result, never typed words. */
+/** A takeover's paused call: the hand-back is its result, never typed words. */
 function isTakeoverPlaceholder(entry: LaneEntry): entry is PausedCall {
   return isPausedCall(entry) && entry.message.toolName === "request_takeover";
 }
@@ -359,7 +361,7 @@ async function cardAnswerPrompt(
   const payload = (input.payload ?? {}) as CardAnswerPayload;
   const tip = await tipResults(lane, context);
   const approval = typeof payload.effectId === "string";
-  const takeover = input.trigger === "takeover";
+  const takeover = payload.takeover === true;
   const index =
     tip?.results.findIndex((entry) =>
       takeover
