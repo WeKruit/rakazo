@@ -1367,9 +1367,6 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
   const f = observationFixture([raw, ...additionalRows]);
   Object.assign(f.run, {
     status: "running",
-    leaseOwner: "worker",
-    leaseFence: 1,
-    leaseExpiresAt: new Date(Date.now() + 60_000),
   });
   const target = {
     mcpServerId: "crm-server",
@@ -1480,8 +1477,6 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
     runId: "run",
     threadId: "thread",
     botId: "bot",
-    leaseOwner: "worker",
-    leaseFence: 1,
   };
   const artifact = {
     ...actor,
@@ -2060,7 +2055,6 @@ describe("native CRM write approval target", () => {
     "foreign-user",
     "foreign-space",
     "foreign-run",
-    "lease",
     "unbound-read",
     "route-revision",
     "catalog-id",
@@ -2107,7 +2101,6 @@ describe("native CRM write approval target", () => {
         enabled: true,
       });
     if (boundary === "foreign-run") f.listRead.runId = "other-run";
-    if (boundary === "lease") f.trusted.leaseFence += 1;
     if (boundary === "unbound-read") f.listRead.request = f.listArgs;
     if (boundary === "route-revision")
       f.listRead.request = boundDirectApprovalRequest(
@@ -2530,8 +2523,6 @@ describe("native reply email proof", () => {
     },
   );
   it.each([
-    "lease",
-    "expired",
     "stopped",
     "foreign-actor",
     "foreign-run",
@@ -2542,8 +2533,6 @@ describe("native reply email proof", () => {
     "assignment",
   ])("rejects the %s boundary before reading a proof", async (boundary) => {
     const f = proofFixture();
-    if (boundary === "lease") f.trusted.leaseFence += 1;
-    if (boundary === "expired") Object.assign(f.run, { leaseExpiresAt: new Date(0) });
     if (boundary === "stopped") f.run.status = "cancelled";
     if (boundary === "foreign-run") f.run.userId = "other";
     if (boundary === "foreign-thread")
@@ -2856,7 +2845,7 @@ async function nativeReplyFixture() {
 }
 
 describe("durable recruiting reply linkage", () => {
-  it("reads native correspondence in a bounded batch without a live lease or effect replay", async () => {
+  it("reads native correspondence in a bounded batch without a live run or effect replay", async () => {
     const f = await nativeReplyFixture();
     const admitted = await recruiting.admitRecruitingReply(
       f.prisma,
@@ -3051,7 +3040,7 @@ describe("durable recruiting reply linkage", () => {
       expect(saved.status).toBe("executing");
     },
   );
-  it.each(["request", "route", "scope", "binding", "membership", "lease", "proof"])(
+  it.each(["request", "route", "scope", "binding", "membership", "proof"])(
     "keeps an approved native request frozen at final %s validation",
     async (boundary) => {
       const f = await nativeReplyFixture();
@@ -3085,7 +3074,6 @@ describe("durable recruiting reply linkage", () => {
       if (boundary === "scope") request[2].recruitingReply.candidateId = "other";
       if (boundary === "binding") f.role.crmBindingEffectId = null;
       if (boundary === "membership") f.membership.result.structuredContent.data = [];
-      if (boundary === "lease") f.trusted.leaseFence += 1;
       if (boundary === "proof") f.approvals.delete(effect.id);
       await expect(
         recruiting.claimRecruitingReply(f.prisma, actor, f.trusted, f.input, native),
@@ -3207,7 +3195,6 @@ describe("durable recruiting reply linkage", () => {
         ...f.run,
         id: "next-run",
         status: "running",
-        leaseExpiresAt: new Date(Date.now() + 60_000),
       };
       f.runs.set(next.id, next);
       for (const original of [f.email, f.crm, f.membership]) {
@@ -3243,7 +3230,7 @@ describe("durable recruiting reply linkage", () => {
       recruiting.resolveRecruitingReply(f.prisma, actor, f.trusted, f.input as never),
     ).resolves.toMatchObject({ candidateId: f.receipt.candidate_id, crmImportReceipt: null });
   });
-  it.each(["membership", "binding", "role", "email", "lease", "membership-failed", "hold"])(
+  it.each(["membership", "binding", "role", "email", "membership-failed", "hold"])(
     "rejects native member %s boundary",
     async (boundary) => {
       const f = await nativeReplyFixture();
@@ -3258,7 +3245,6 @@ describe("durable recruiting reply linkage", () => {
           activeRecruitingRoleId: null,
         } as never);
       if (boundary === "email") f.input.recipient = "other@example.test";
-      if (boundary === "lease") f.trusted.leaseFence += 1;
       if (boundary === "membership-failed") f.membership.status = "uncertain";
       if (boundary === "hold") {
         const legacy = await replyFixture();
@@ -3404,7 +3390,6 @@ describe("durable recruiting reply linkage", () => {
     "mail-assignment",
     "crm-assignment",
     "mail-revision",
-    "lease",
     "email-proof",
     "crm-proof",
   ])("rejects the invalid %s context before admission", async (boundary) => {
@@ -3429,7 +3414,6 @@ describe("durable recruiting reply linkage", () => {
             : ["get_email", "list_emails", "reply_to_email", "get_crm_candidate_outreach_context"],
       }));
     if (boundary === "mail-revision") f.input.serverRevision = 2;
-    if (boundary === "lease") f.trusted.leaseFence += 1;
     if (boundary === "email-proof") f.email.status = "uncertain";
     if (boundary === "crm-proof") f.crm.status = "executing";
     await expect(
@@ -3663,7 +3647,6 @@ describe("durable recruiting reply linkage", () => {
       ...second.run,
       id: "next-run",
       status: "running",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
     };
     second.runs.set(next.id, next);
     const email = { ...second.email, id: "next-email", runId: next.id };
@@ -3713,7 +3696,6 @@ describe("durable recruiting reply linkage", () => {
         ...f.run,
         id: "next-run",
         status: "running",
-        leaseExpiresAt: new Date(Date.now() + 60_000),
       };
       f.runs.set(next.id, next);
       const got = await recruiting.admitRecruitingReply(
@@ -3767,7 +3749,7 @@ describe("native CRM binding and source import", () => {
     expect(f.tx.run.findFirst).toHaveBeenCalledTimes(6);
     expect(f.tx.run.findUniqueOrThrow).not.toHaveBeenCalledWith({
       where: { id: f.run.id },
-      select: { status: true, leaseExpiresAt: true },
+      select: { status: true },
     });
     expect(f.effects.get(admitted.effect.id)!.status).toBe("executing");
     expect(f.links).toHaveLength(1);
@@ -3968,7 +3950,7 @@ describe("native CRM binding and source import", () => {
     ).toEqual(saved);
     expect(f.role.crmBindingEffectId).toBe("new-binding");
   });
-  it.each(["lease", "thread", "bot", "actor", "revision", "server", "assignment", "request"])(
+  it.each(["thread", "bot", "actor", "revision", "server", "assignment", "request"])(
     "keeps the %s boundary for a card-free internal binding",
     async (boundary) => {
       const f = crmFixture();
@@ -3981,7 +3963,6 @@ describe("native CRM binding and source import", () => {
         effectId: f.binding.id,
         effectRequest: f.bindingInput as unknown,
       };
-      if (boundary === "lease") trusted.leaseFence += 1;
       if (boundary === "thread") trusted.threadId = "another-thread";
       if (boundary === "bot") trusted.botId = "another-bot";
       if (boundary === "revision") f.role.revision += 1;
@@ -4037,7 +4018,7 @@ describe("native CRM binding and source import", () => {
       expect(f.tx.recruitingRole.updateMany).not.toHaveBeenCalled();
     },
   );
-  it.each(["approved", "denied", "lease", "source", "assignment", "binding"])(
+  it.each(["approved", "denied", "source", "assignment", "binding"])(
     "preserves the %s boundary before claiming a card-free import",
     async (boundary) => {
       const f = crmFixture();
@@ -4066,7 +4047,6 @@ describe("native CRM binding and source import", () => {
       );
       const effect = f.effects.get(admitted.effect.id)!;
       if (boundary === "approved" || boundary === "denied") effect.status = boundary;
-      if (boundary === "lease") f.trusted.leaseFence += 1;
       if (boundary === "source") f.occurrence.name = "Changed source";
       if (boundary === "assignment")
         f.tx.botMcpServer.findFirst.mockResolvedValue({ allowAllTools: false, allowedTools: [] });
@@ -4288,9 +4268,9 @@ describe("native CRM binding and source import", () => {
       target: f.target,
     });
   });
-  it.each([new Date(0), null])(
-    "projects an executing import as unknown when its running lease is %s",
-    async (leaseExpiresAt) => {
+  it.each(["cancelled", "failed"])(
+    "projects an executing import as unknown when its run has %s",
+    async (status) => {
       const f = crmFixture();
       const resolved = (await recruiting.resolveRecruitingCrmImport(
         f.prisma,
@@ -4317,7 +4297,7 @@ describe("native CRM binding and source import", () => {
       const input = { roleId: f.input.roleId, candidateKey: f.input.candidateKey };
       const live = await recruiting.listRecruitingCandidateSources(f.prisma, actor, input);
       expect(live.items[0]?.crmImports[0]?.status).toBe("syncing");
-      Object.assign(f.run, { leaseExpiresAt });
+      Object.assign(f.run, { status });
       const interrupted = await recruiting.listRecruitingCandidateSources(f.prisma, actor, input);
       expect(interrupted.items[0]?.crmImports[0]).toMatchObject({
         status: "unknown",
@@ -4357,7 +4337,6 @@ describe("native CRM binding and source import", () => {
       ...f.run,
       id: "next-run",
       status: "running",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
     };
     f.runs.set(next.id, next);
     const trusted = { ...f.trusted, runId: next.id };
@@ -4442,7 +4421,6 @@ describe("native CRM binding and source import", () => {
     "actor",
     "binding",
     "assignment",
-    "lease",
     "source",
     "request",
     "pending-card",
@@ -4458,7 +4436,6 @@ describe("native CRM binding and source import", () => {
     if (boundary === "binding") f.role.crmBindingEffectId = "new-binding";
     if (boundary === "assignment")
       f.tx.botMcpServer.findFirst.mockResolvedValue({ allowAllTools: false, allowedTools: [] });
-    if (boundary === "lease") f.trusted.leaseFence += 1;
     if (boundary === "source") f.occurrence.name = "Changed source";
     if (boundary === "request") f.native.effectKind = "another-tool";
     if (boundary === "pending-card" || boundary === "answered-card") f.cards.add(f.effect.id);
@@ -4477,7 +4454,6 @@ describe("native CRM binding and source import", () => {
         "actor",
         "binding",
         "assignment",
-        "lease",
         "source",
         "request",
         "pending-card",
@@ -4551,7 +4527,6 @@ describe("native CRM binding and source import", () => {
     "name",
     "assignment",
     "foreign",
-    "lease",
     "binding",
     "retained-read",
   ])("rejects an invalid %s before reserving an import", async (boundary) => {
@@ -4559,7 +4534,6 @@ describe("native CRM binding and source import", () => {
     if (boundary === "source") f.input.rowIndex = 1;
     if (boundary === "candidate") f.input.candidateKey = "another-person";
     if (boundary === "name") f.occurrence.name = null;
-    if (boundary === "lease") f.trusted.leaseFence += 1;
     if (boundary === "binding") f.role.crmBindingEffectId = "new-binding";
     if (boundary === "retained-read") f.effects.get("crm-read")!.status = "executing";
     if (boundary === "assignment")
@@ -4717,9 +4691,6 @@ function nativeCandidateFixture() {
   const f = observationFixture([row, { ...row }, null]);
   Object.assign(f.run, {
     status: "running",
-    leaseOwner: "worker",
-    leaseFence: 1,
-    leaseExpiresAt: new Date(Date.now() + 60_000),
   });
   const input = {
     operation: "save_results" as const,
@@ -4794,8 +4765,6 @@ function nativeCandidateFixture() {
   } as unknown as PrismaClient;
   const trusted = {
     runId: "run",
-    leaseOwner: "worker",
-    leaseFence: 1,
     effectId: "save",
     effectRequest: input,
   };
@@ -4926,7 +4895,6 @@ describe("native candidate shortlist", () => {
   it.each([
     "no-op",
     "cancelled",
-    "expired lease",
     "wrong thread",
     "wrong bot",
     "foreign actor",
@@ -4959,7 +4927,6 @@ describe("native candidate shortlist", () => {
       },
     ]);
     if (boundary === "cancelled") f.run.status = "cancelled";
-    if (boundary === "expired lease") Object.assign(f.run, { leaseExpiresAt: new Date(0) });
     if (boundary === "wrong thread") trusted.threadId = "other-thread";
     if (boundary === "wrong bot") trusted.botId = "other-bot";
     if (boundary === "foreign actor") f.run.userId = "other-owner";
@@ -5467,7 +5434,6 @@ describe("native candidate source provenance", () => {
     f.effects.set(otherBinding.id, otherBinding);
     f.effects.set(otherEffect.id, otherEffect);
     f.links.push({ ...f.links[0]!, effectId: otherEffect.id, bindingEffectId: otherBinding.id });
-    Object.assign(f.run, { leaseExpiresAt: new Date(0) });
     f.tx.run.findFirst.mockClear();
     f.tx.run.findUniqueOrThrow.mockClear();
     f.tx.recruitingCandidateOccurrence.findUnique.mockClear();
@@ -5478,7 +5444,7 @@ describe("native candidate source provenance", () => {
     });
     expect(sources.items[0]?.crmImports).toEqual([
       expect.objectContaining({ effectId: f.importEffect.id, status: "pending", receipt: null }),
-      expect.objectContaining({ effectId: otherEffect.id, status: "unknown", receipt: null }),
+      expect.objectContaining({ effectId: otherEffect.id, status: "syncing", receipt: null }),
     ]);
     expect(sources.items[0]?.crmImports.map((item) => item.bindingEffectId)).toEqual([
       f.binding.id,
@@ -5514,7 +5480,7 @@ describe("native candidate source provenance", () => {
           ],
         },
       },
-      select: { id: true, spaceId: true, userId: true, status: true, leaseExpiresAt: true },
+      select: { id: true, spaceId: true, userId: true, status: true },
     });
     expect(f.tx.run.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(f.tx.recruitingCandidateOccurrence.findUnique).not.toHaveBeenCalled();
@@ -6586,20 +6552,15 @@ describe("people search candidate save", () => {
 
   it("keeps the people a paid search returned after the recruiter stopped the turn", async () => {
     const f = peopleSearchFixture();
-    // Stop clears the lease; the provider still answers the search it already accepted.
-    Object.assign(f.run, {
-      status: "cancelled",
-      error: STOPPED_TURN,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-    });
+    // Stop ends the run; the provider still answers the search it already accepted.
+    Object.assign(f.run, { status: "cancelled", error: STOPPED_TURN });
     await f.save();
     expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledOnce();
   });
 
   it("saves nothing after Stop everything or a cancel that is not a stopped turn", async () => {
     const f = peopleSearchFixture();
-    Object.assign(f.run, { status: "cancelled", error: null, leaseOwner: null });
+    Object.assign(f.run, { status: "cancelled", error: null });
     await expect(f.save()).rejects.toThrow(IsolationError);
     expect(f.tx.recruitingCandidatePage.create).not.toHaveBeenCalled();
   });

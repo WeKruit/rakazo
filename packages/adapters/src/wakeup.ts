@@ -33,7 +33,6 @@ export class GraphileJobPublisher implements JobPublisher {
       runAt: job.availableAt,
       jobKey: job.replaceKey,
       maxAttempts: job.maxAttempts,
-      ...(job.serialKey ? { queueName: job.serialKey } : {}),
       ...(jobKeyMode ? { jobKeyMode } : {}),
       ...(priority ? { priority } : {}),
     });
@@ -109,6 +108,11 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       concurrency?: number;
       pollInterval?: number;
       noHandleSignals?: boolean;
+      /**
+       * This is the only process running jobs against the database, so before it starts no live
+       * worker holds a lock: any lock left is a killed worker's, and start releases it.
+       */
+      soleWorker?: boolean;
       /** Test seam: delay between 53300 restart attempts. */
       sleep?: (ms: number) => Promise<void>;
     } = {},
@@ -118,6 +122,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     if (this.runner || this.superviseTask) return;
     this.stopping = false;
     this.handlers = handlers;
+    if (this.options.soleWorker) await releaseDeadWorkerLocks(this.pgPool);
     await this.launchRunner();
     // run() resolves once the runner is up; runner.promise can still reject later
     // (e.g. Postgres 53300). Observe it so a dead runner cannot leave the worker
@@ -229,6 +234,28 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
 }
 
 /**
+ * Graphile's open-source worker holds a killed worker's jobs (and any named queue) locked for four
+ * hours, so a worker killed mid-job leaves those jobs unretried that long. Its documented remedy
+ * is forceUnlockWorkers for workers known to be dead (Worker Pro finds them by heartbeat). A sole
+ * worker that has not started yet knows every lock holder is dead.
+ */
+export async function releaseDeadWorkerLocks(pgPool: Pool): Promise<void> {
+  const utils = await makeWorkerUtils({ pgPool });
+  try {
+    await utils.migrate();
+    const { rows } = await pgPool.query<{ locked_by: string }>(
+      `SELECT locked_by FROM graphile_worker._private_jobs WHERE locked_by IS NOT NULL
+       UNION SELECT locked_by FROM graphile_worker._private_job_queues WHERE locked_by IS NOT NULL`,
+    );
+    if (rows.length === 0) return;
+    await utils.forceUnlockWorkers(rows.map((row) => row.locked_by));
+    getLogger().warn("jobs.dead_worker_locks_released", { "worker.count": rows.length });
+  } finally {
+    await utils.release();
+  }
+}
+
+/**
  * New jobs arrive at once through graphile's LISTEN; polling only picks up scheduled jobs and
  * missed notifications. Every idle slot polls on its own, so the interval grows with the slots to
  * keep idle polling near 5 fetches a second: 50 slots at 2 s were 25 a second, which kept the
@@ -246,8 +273,6 @@ interface QueuedJob {
   payload: unknown;
   availableAt?: Date;
   replaceKey?: string;
-  /** Jobs with one serial key run one at a time, like Graphile's named queue. */
-  serialKey?: string;
   attempts: number;
   maxAttempts: number;
 }
@@ -258,7 +283,6 @@ function toQueuedJob(job: BackgroundJob): QueuedJob {
     payload: wrapJobPayload(job.payload),
     availableAt: job.availableAt,
     replaceKey: job.replaceKey,
-    ...(job.serialKey ? { serialKey: job.serialKey } : {}),
     attempts: 0,
     maxAttempts: job.maxAttempts ?? DEFAULT_JOB_MAX_ATTEMPTS,
   };
@@ -271,7 +295,6 @@ export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
   private readonly keyed = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly active = new Set<Promise<void>>();
   /** The last started job of each serial key; the next one waits for it. */
-  private readonly serialTails = new Map<string, Promise<void>>();
   private readonly failures = new Map<BackgroundJob["name"], number>();
   private readonly closingJobs: QueuedJob[] = [];
   private draining: Promise<void> | undefined;
@@ -404,15 +427,7 @@ export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
       }).catch(() => {
         this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
       });
-    const key = job.serialKey;
-    const previous = key ? this.serialTails.get(key) : undefined;
-    const active = previous ? previous.then(run) : run();
-    if (key) {
-      this.serialTails.set(key, active);
-      void active.finally(() => {
-        if (this.serialTails.get(key) === active) this.serialTails.delete(key);
-      });
-    }
+    const active = run();
     this.active.add(active);
     void active.finally(() => this.active.delete(active));
     return active;

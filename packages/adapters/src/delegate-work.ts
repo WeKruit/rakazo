@@ -1,8 +1,9 @@
-import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
+import { RECRUITING_GLOBAL_AGENT_NAME, resolveBotAddress } from "@rakazo/core";
 import { roleReferents } from "@rakazo/db";
 import { messageBot } from "./bot-messages.js";
 import type { ExecutorDeps } from "./executor.js";
-import { delegatedRequestMessage } from "./global-role-writes.js";
+import { delegatedRequestMessage, newestRecruiterWords } from "./global-role-writes.js";
+import { handoffToGroupBot } from "./group-handoff.js";
 import {
   copyRecruiterMessageToRole,
   earlierRecruiterWords,
@@ -13,19 +14,21 @@ import {
 } from "./role-start.js";
 
 /**
- * The account-wide conversation's one way to give work out (harness step D, 11-28): a child job in
- * a role's conversation, the way Workloop's `agent` tool starts a child (PRD §1.6) and Claude Code
- * names a subagent type. All work is a role's: the main conversation forwards a request to a role
- * or opens a new one, always to the role's lead, so what the role learns stays with one agent
+ * Every agent's one way to give work out (harness step D, 11-28; one hand-off, 11-29): a child job,
+ * the way Workloop's `agent` tool starts a child (PRD §1.6) and Claude Code's Agent tool names a
+ * subagent type. In the account-wide conversation all work is a role's: it forwards a request to a
+ * role or opens a new one, always to the role's lead, so what the role learns stays with one agent
  * (free play 11-28, candidate-question-memory: an answer the lead sent was unknown to the Outreach
- * teammate the next reply went to). The child's final answer
- * comes back once its conversation is idle (bot-messages.ts, returnBotMessageOutcome), and a card it
- * waits on is shown in the asking conversation (showDelegatedTeamCard).
+ * teammate the next reply went to). In a role's conversation (or any group) the job goes to the
+ * named teammate there; elsewhere to the named agent, in its own conversation. The recruiter's own
+ * words go verbatim. The child's final answer comes back once, when its conversation is idle, and a
+ * card it waits on is shown in the asking conversation (child-jobs.ts).
  */
 /** What the recruiter gave that opens a role (maintainer 11-28 14:50–14:53: a JD or link is confirmed first); the model reads the words. */
 const OPENS_ROLE = new Set(["recruiter_confirmed", "recruiter_asked_to_open"]);
 
 export type DelegateWorkArgs = {
+  agent?: unknown;
   role_id?: unknown;
   group_id?: unknown;
   new_role?: unknown;
@@ -68,12 +71,103 @@ type Target = {
   recipient: { id: string; name: string };
 };
 
+type Given = { error: string } | ({ ok: true } & Record<string, unknown>);
+
 export async function delegateWork(
   ctx: DelegateWorkContext,
   args: DelegateWorkArgs,
-): Promise<{ error: string } | ({ ok: true } & Record<string, unknown>)> {
-  if (!ctx.groupId?.startsWith("recruiting-global-"))
-    return { error: "delegate_work works only in the account-wide conversation." };
+): Promise<Given> {
+  if (ctx.groupId?.startsWith("recruiting-global-")) return roleJob(ctx, args);
+  if (args.role_id || args.group_id || args.new_role)
+    return {
+      error:
+        "Not given: role_id, group_id and new_role are for the account-wide conversation; here pass agent.",
+    };
+  const agent = String(args.agent ?? "").trim();
+  if (!agent) return { error: "Pass agent: the teammate or agent who owns the work." };
+  return ctx.groupId ? teammateJob(ctx, ctx.groupId, agent, args) : agentJob(ctx, agent);
+}
+
+/**
+ * The recruiter's newest words, verbatim, with the saved people and round they refer to (the
+ * user's decision 11-27 08:36: 只传原话加指代); the agent giving the work writes none of its own.
+ */
+async function ownWords(ctx: DelegateWorkContext, args: DelegateWorkArgs, roleId?: string | null) {
+  const words = (await newestRecruiterWords(ctx.deps.prisma, ctx.run.threadId)).trim();
+  if (!words) return undefined;
+  const refs = Array.isArray(args.people) ? args.people.map(String) : [];
+  const referents =
+    refs.length && roleId
+      ? await roleReferents(ctx.deps.prisma, roleId, refs)
+      : { people: [], unknown: refs };
+  const round = Number.isInteger(args.round) ? Number(args.round) : undefined;
+  return {
+    words,
+    message: ctx.redact(delegatedRequestMessage(words, referents.people, round)),
+    unknown: referents.unknown,
+  };
+}
+
+/** A teammate in this conversation (a role's Sourcer, Outreach or Scheduling): same room. */
+async function teammateJob(
+  ctx: DelegateWorkContext,
+  groupId: string,
+  agent: string,
+  args: DelegateWorkArgs,
+): Promise<Given> {
+  const thread = await ctx.deps.prisma.thread.findUnique({
+    where: { id: ctx.run.threadId },
+    select: { activeRecruitingRoleId: true },
+  });
+  const own = await ownWords(ctx, args, thread?.activeRecruitingRoleId);
+  if (!own)
+    return { error: "Not given: this conversation has no words from the person to hand over." };
+  const given = await handoffToGroupBot(ctx.deps, ctx.run, groupId, {
+    agent,
+    message: own.message,
+    deliveryKey: ctx.deliveryKey,
+  });
+  if ("error" in given) return { error: given.error };
+  return {
+    ok: true,
+    given: given.given,
+    botId: given.botId,
+    ...(given.alreadyGiven ? { alreadyGiven: true } : {}),
+    ...(own.unknown.length ? { notSavedPeople: own.unknown } : {}),
+  };
+}
+
+/** Another of the person's agents, in its own conversation. */
+async function agentJob(ctx: DelegateWorkContext, agent: string): Promise<Given> {
+  const bots = await ctx.deps.prisma.bot.findMany({
+    where: { spaceId: ctx.run.spaceId, userId: ctx.run.userId, archivedAt: null },
+    select: { id: true, name: true, thread: { select: { id: true } } },
+  });
+  const target =
+    resolveBotAddress(bots, { botId: agent }) ?? resolveBotAddress(bots, { name: agent });
+  if (!target?.thread) return { error: "No agent of this person has that name." };
+  if (target.thread.id === ctx.run.threadId) return { error: "cannot hand off to yourself" };
+  const words = (await newestRecruiterWords(ctx.deps.prisma, ctx.run.threadId)).trim();
+  if (!words)
+    return { error: "Not given: this conversation has no words from the person to hand over." };
+  const sent = await messageBot(ctx.deps, ctx.run, ctx.bot, {
+    bot_id: target.id,
+    thread_id: target.thread.id,
+    message: ctx.redact(delegatedRequestMessage(words, [])),
+    recruiter_words: ctx.redact(words),
+    deliveryKey: ctx.deliveryKey,
+  });
+  if (!sent.ok) return { error: sent.error };
+  return {
+    ok: true,
+    given: sent.name,
+    botId: sent.botId,
+    ...("replayed" in sent && sent.replayed ? { alreadyGiven: true } : {}),
+  };
+}
+
+/** The account-wide conversation: a role's lead, in the role's conversation. */
+async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Given> {
   const newRole = ctx.visible(ctx.redact(String(args.new_role ?? ""))).trim();
   if (newRole && !OPENS_ROLE.has(String(args.opens_because ?? "")))
     return {
@@ -140,7 +234,6 @@ export async function delegateWork(
       target.opening ?? delegatedRequestMessage(words, referents.people, round, files, earlier),
     ),
     ...(words ? { recruiter_words: ctx.redact(words) } : {}),
-    intent: "request",
     deliveryKey: target.deliveryKey ?? ctx.deliveryKey,
   });
   if (!sent.ok) {
@@ -178,10 +271,7 @@ const earlierCount = (args: DelegateWorkArgs) =>
 
 type Resolved = (Target & { opening?: string; deliveryKey?: string }) | { error: string };
 
-async function roleTarget(
-  ctx: DelegateWorkContext,
-  args: DelegateWorkArgs,
-): Promise<Resolved> {
+async function roleTarget(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Resolved> {
   const { prisma } = ctx.deps;
   const scope = { spaceId: ctx.run.spaceId, userId: ctx.run.userId, archivedAt: null };
   const role = args.role_id
@@ -269,5 +359,40 @@ async function newRoleTarget(
     recipient,
     opening,
     deliveryKey: roleKey,
+  };
+}
+
+type DelegateTool = { name: string; description: string; inputSchema: Record<string, unknown> };
+
+const ACCOUNT_WIDE_ONLY = ["role_id", "group_id", "new_role", "opens_because"] as const;
+
+/**
+ * delegate_work as this conversation can use it, the way Claude Code's Agent tool lists only the
+ * subagent types that exist: the account-wide conversation gives work to roles, every other
+ * conversation to a named agent, and in a group only to a teammate other than itself. Arguments
+ * this conversation would refuse are not offered (free plays 11-29: role leads passed role_id,
+ * named themselves or a name not in the room, and the call was refused 8 times in 21 plays).
+ */
+export function delegateWorkToolFor<T extends DelegateTool>(
+  tool: T,
+  conversation: { accountWide: boolean; teammates?: readonly string[] },
+): T {
+  const schema = tool.inputSchema as { properties?: Record<string, Record<string, unknown>> };
+  const properties = { ...(schema.properties ?? {}) };
+  if (conversation.accountWide) {
+    delete properties.agent;
+  } else {
+    for (const name of ACCOUNT_WIDE_ONLY) delete properties[name];
+    if (conversation.teammates && properties.agent)
+      properties.agent = {
+        ...properties.agent,
+        enum: [...conversation.teammates],
+        description: "The teammate in this conversation who does the work.",
+      };
+  }
+  const required = conversation.accountWide ? [] : ["agent"];
+  return {
+    ...tool,
+    inputSchema: { ...tool.inputSchema, properties, ...(required.length ? { required } : {}) },
   };
 }

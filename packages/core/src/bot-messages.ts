@@ -47,13 +47,6 @@ export function botMessageContext(blocks: readonly MessageBlock[]): BotMessageCo
   return blocks.find((block): block is BotMessageContext => block.kind === "bot_message_received");
 }
 
-export function botMessageAllowsSilence(
-  intent: BotMessageIntent | undefined,
-  repliesToRequest = false,
-): boolean {
-  return intent === "fyi" && !repliesToRequest;
-}
-
 /** Resolve a target by id first, then by exact name, then case-insensitively. */
 export function resolveBotAddress<T extends BotAddress>(
   bots: readonly T[],
@@ -115,7 +108,7 @@ export function renderBotDirectory(bots: readonly BotAddress[]): string | undefi
 
 /**
  * Group-chat roster for runs where the teammate directory is omitted. Titles and
- * descriptions help pick a specialist for handoff_to_bot.
+ * descriptions help pick a specialist for delegate_work.
  */
 export function renderGroupMembersContext(
   groupName: string,
@@ -134,8 +127,8 @@ export function renderGroupMembersContext(
     "<group_members>",
     ...formatBotRosterLines(members),
     "</group_members>",
-    "Post in this shared thread. When another teammate is genuinely needed for a distinct next stage, use handoff_to_bot instead of telling the user to switch chats.",
-    "A handoff transfers ownership. Complete a stage handed to you yourself, then post its result here. Do not hand it back merely to report or ask the previous bot to do the same work. Never bounce a stage between members. One bot owns each stage. When the request has a further stage another member owns, hand that stage on after posting your result, so every stage that was asked for gets done.",
+    "Post in this shared thread. When another teammate is genuinely needed for a distinct next stage, give it to them with delegate_work instead of telling the user to switch chats.",
+    "Complete work given to you yourself, then post its result here; your final answer goes back to the member who gave it once, when you are done. Do not give it back merely to report or ask the previous bot to do the same work. Never bounce work between members. When the request has a further stage another member owns, give that stage on after posting your result, so every stage that was asked for gets done.",
   ].join("\n");
 }
 

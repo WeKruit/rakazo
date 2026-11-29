@@ -6,6 +6,7 @@ import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import {
   allowlistDrift,
@@ -1515,7 +1516,7 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
-  it("preserves local read-only classification through the native lazy catalog without trusting remote hints", async () => {
+  it("preserves local read-only classification for deferred tools without trusting remote hints", async () => {
     const f = fixture();
     const write = {
       name: "send_email",
@@ -1532,18 +1533,14 @@ describe("local native Instantly thread history", () => {
     f.assignment.allowAllTools = true;
     try {
       const tools = await f.connector.discoverTools(f.context as never);
-      const execute = tools.find((tool) => tool.route?.toolName === "__catalog_execute")!;
-      expect(execute).toBeDefined();
-      const resolve = async (toolName: string, args: Record<string, unknown>) =>
-        f.connector.resolveCall(
-          {
-            tool: execute.name,
-            route: execute.route,
-            executionId: "lazy-history",
-            args: { id: `${SERVER.id}:${toolName}`, arguments: args },
-          },
+      expect(tools.some((tool) => tool.deferred)).toBe(true);
+      const resolve = async (toolName: string, args: Record<string, unknown>) => {
+        const found = tools.find((tool) => tool.route?.toolName === toolName)!;
+        return f.connector.resolveCall(
+          { tool: found.name, route: found.route, executionId: "lazy-history", args },
           f.context as never,
         );
+      };
       const local = await resolve(route.toolName, { anchor_id: anchor.id });
       expect(local!.tool.readOnly).toBe(true);
       expect(toolRequiresApproval(local!.tool.name, true, local!.tool.readOnly)).toBe(false);
@@ -1772,9 +1769,9 @@ it("denies an unowned FullEnrich job before connecting or loading credentials", 
 });
 
 describe("MCP connector session cache", () => {
-  it.each(["direct", "catalog"])(
+  it.each(["direct"])(
     "marks a thrown %s tool call uncertain and preserves returned provider errors",
-    async (path) => {
+    async () => {
       const state = {
         failNext: false,
         initializations: 0,
@@ -1813,10 +1810,9 @@ describe("MCP connector session cache", () => {
       } as never;
       const tool = (await connector.discoverTools(context))[0]!;
       const call = {
-        tool: path === "direct" ? tool.name : "connectors_execute_tool",
-        args: path === "direct" ? {} : { id: "server-1:echo", arguments: {} },
-        route:
-          path === "direct" ? tool.route : { connectorId: "mcp", toolName: "__catalog_execute" },
+        tool: tool.name,
+        args: {},
+        route: tool.route,
         executionId: "transport-test",
       };
       try {
@@ -2487,7 +2483,7 @@ describe("MCP connector session cache", () => {
     }
   });
 
-  it("keeps large MCP schemas out of the initial runtime tool catalog", async () => {
+  it("defers a large MCP catalog to the tool search", async () => {
     const state = {
       failNext: false,
       initializations: 0,
@@ -2520,19 +2516,12 @@ describe("MCP connector session cache", () => {
 
     const tools = await connector.discoverTools(context);
 
-    expect(tools).toHaveLength(3);
-    expect(tools.map((tool) => tool.name)).toEqual([
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
-    // Anthropic rejects Claude Code OAuth requests carrying any `mcp_`-prefixed tool name.
-    expect(tools.every((tool) => !tool.name.startsWith("mcp_"))).toBe(true);
-    expect(JSON.stringify(tools)).not.toContain("schema-marker");
+    expect(tools).toHaveLength(30);
+    expect(tools.every((tool) => tool.deferred)).toBe(true);
     await connector.close();
   });
 
-  it("keeps the built-in people search direct when the rest moves to the catalog", async () => {
+  it("keeps the built-in people search direct when the rest is deferred", async () => {
     // Keyless, so the connection asks for the search tools only and not the paid agent run.
     vi.stubEnv("EXA_API_KEY", "");
     const state = {
@@ -2578,17 +2567,15 @@ describe("MCP connector session cache", () => {
       botId: "bot-1",
       signal: new AbortController().signal,
     } as never);
-    expect(tools.map((tool) => tool.name)).toEqual([
+    expect(tools.filter((tool) => !tool.deferred).map((tool) => tool.name)).toEqual([
       "mcp__people-search__tool_0",
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
     ]);
+    expect(tools.filter((tool) => tool.deferred)).toHaveLength(21);
     await connector.close();
     vi.unstubAllEnvs();
   });
 
-  it("keeps each agent's core work tools direct when the rest moves to the catalog", async () => {
+  it("keeps each agent's core work tools direct when the rest is deferred", async () => {
     const core = ["get_availability", "get_event_types", "cancel_booking"];
     const state = {
       failNext: false,
@@ -2614,23 +2601,20 @@ describe("MCP connector session cache", () => {
         { network: TEST_NETWORK },
       );
       try {
-        return await connector.discoverTools({
+        const tools = await connector.discoverTools({
           spaceId: "w1",
           userId: "u1",
           botId: "bot-1",
           signal: new AbortController().signal,
         } as never);
+        expect(tools.some((tool) => tool.deferred)).toBe(true);
+        return tools.filter((tool) => !tool.deferred);
       } finally {
         await connector.close();
       }
     };
     const tools = await discover({ name: "Scheduling", spawnKey: "recruiting:u1:scheduling" });
-    expect(tools.map((tool) => tool.name)).toEqual([
-      ...core.map((name) => `mcp__demo__${name}`),
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
+    expect(tools.map((tool) => tool.name)).toEqual(core.map((name) => `mcp__demo__${name}`));
     // A booking goes through recruiting_scheduling, so the calendar's own create is not direct.
     expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_booking");
     // Kruit itself answers candidates and books from the conversation, so it lists those too.
@@ -2639,16 +2623,9 @@ describe("MCP connector session cache", () => {
     ).toEqual([
       "mcp__demo__get_availability",
       "mcp__demo__cancel_booking",
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
     ]);
-    // Another agent with the same connection keeps its tools in the catalog.
-    expect((await discover({ name: "Researcher", spawnKey: null })).map((t) => t.name)).toEqual([
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
+    // Another agent with the same connection finds them all with the tool search.
+    expect(await discover({ name: "Researcher", spawnKey: null })).toEqual([]);
   });
 
   // 11-27 branch plays: an agent that saw the calendar's own create booked with it and left the
@@ -2710,27 +2687,12 @@ describe("MCP connector session cache", () => {
       ]);
       // The main chat does no operations (user's rule 11-27): no mail, booking change or search.
       expect(await listed(true)).toEqual(["mcp__demo__get_availability", "mcp__demo__get_email"]);
-      // A search there says where operations are done instead of leaving a dead end.
-      const searched = async (accountWide: boolean) => {
-        const search = connector.execute(
-          {
-            tool: "connectors_search_tools",
-            route: { connectorId: "mcp", toolName: "__catalog_search" },
-            args: { query: "send email" },
-            executionId: "search",
-          } as never,
-          context(accountWide),
-        );
-        for await (const event of search) if (event.type === "result") return event.data as never;
-      };
-      expect(await searched(true)).toHaveProperty("note");
-      expect(await searched(false)).not.toHaveProperty("note");
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
         {
-          tool: "connectors_execute_tool",
-          route: { connectorId: "mcp", toolName: "__catalog_execute" },
-          args: { id: "server-1:create_booking", arguments: {} },
+          tool: "create_booking",
+          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_booking" },
+          args: {},
           executionId: "plan",
         } as never,
         context(false),
@@ -2799,22 +2761,15 @@ describe("MCP connector session cache", () => {
         botId: "bot-1",
         signal: new AbortController().signal,
       };
-      const call = async (toolName: string, viaCatalog = false) => {
+      const call = async (toolName: string) => {
         const events = [];
         for await (const event of connector.execute(
-          viaCatalog
-            ? {
-                tool: "connectors_execute_tool",
-                executionId: `catalog-${toolName}`,
-                route: { connectorId: "mcp", toolName: "__catalog_execute" },
-                args: { id: `mcp__mail__${toolName}`, arguments: {} },
-              }
-            : {
-                tool: `mcp__mail__${toolName}`,
-                executionId: toolName,
-                route: { connectorId: "mcp", resourceId: MAIL.id, resourceRevision: 1, toolName },
-                args: {},
-              },
+          {
+            tool: `mcp__mail__${toolName}`,
+            executionId: toolName,
+            route: { connectorId: "mcp", resourceId: MAIL.id, resourceRevision: 1, toolName },
+            args: {},
+          },
           context as never,
         ))
           events.push(event);
@@ -2839,11 +2794,8 @@ describe("MCP connector session cache", () => {
         ]);
         // The provider's own text, with its project number, never reaches the agent.
         expect(JSON.stringify(first)).not.toContain("123");
-        // Later calls in the run, direct or through the catalog, never reach the provider.
+        // Later calls in the run never reach the provider.
         expect(await call("list_drafts")).toEqual([
-          { type: "error", message: expect.stringMatching(/^This connection can't be used/) },
-        ]);
-        expect(await call("list_drafts", true)).toEqual([
           { type: "error", message: expect.stringMatching(/^This connection can't be used/) },
         ]);
         expect(mail.calls).toEqual(["create_draft"]);
@@ -2884,7 +2836,7 @@ describe("MCP connector session cache", () => {
     });
   });
 
-  it("exposes 20 MCP tools directly and switches at 21", async () => {
+  it("offers 20 MCP tools directly and defers them all at 21", async () => {
     const context = {
       spaceId: "w1",
       userId: "u1",
@@ -2912,16 +2864,9 @@ describe("MCP connector session cache", () => {
         { network: TEST_NETWORK },
       );
       const tools = await connector.discoverTools(context);
-      if (count === 20) {
-        expect(tools).toHaveLength(20);
-        expect(tools[0]?.name).toMatch(/^mcp__demo__/);
-      } else {
-        expect(tools.map((tool) => tool.name)).toEqual([
-          "connectors_search_tools",
-          "connectors_load_tool",
-          "connectors_execute_tool",
-        ]);
-      }
+      expect(tools).toHaveLength(count);
+      expect(tools[0]?.name).toMatch(/^mcp__demo__/);
+      expect(tools.every((tool) => tool.deferred === (count === 21 || undefined))).toBe(true);
       await connector.close();
     }
   });
@@ -3157,7 +3102,7 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
-  it("searches, loads, validates, authorizes, and executes one large-catalog tool", async () => {
+  it("finds, validates, authorizes, and executes one deferred tool", async () => {
     const state = {
       failNext: false,
       initializations: 0,
@@ -3189,124 +3134,48 @@ describe("MCP connector session cache", () => {
       botId: "bot-1",
       signal: new AbortController().signal,
     } as never;
-    const [search, load, execute] = await connector.discoverTools(context);
+    const tools = await connector.discoverTools(context);
     const collect = async (call: Parameters<McpConnector["execute"]>[0]) => {
       const events: unknown[] = [];
       for await (const event of connector.execute(call as never, context)) events.push(event);
       return events;
     };
 
-    const searched = await collect({
-      tool: search!.name,
-      args: { query: "final report", limit: 2 },
-      executionId: "search",
-      route: search!.route,
+    const entries = catalogEntries(tools);
+    const searched = searchCatalog(entries, { query: "final report", limit: 2 });
+    expect(searched).toMatchObject({
+      tools: [{ name: "mcp__demo__tool_29", description: "Find the final report" }],
     });
-    expect(searched).toEqual([
-      {
-        type: "result",
-        data: {
-          tools: [
-            {
-              id: "server-1:tool_29",
-              name: "mcp__demo__tool_29",
-              description: "Find the final report",
-              readOnly: false,
-            },
-          ],
-        },
-      },
-    ]);
     expect(JSON.stringify(searched)).not.toContain("inputSchema");
-
-    const indexed = await collect({
-      tool: search!.name,
-      args: {},
-      executionId: "index",
-      route: search!.route,
+    expect(searchCatalog(entries, { group: "demo" })).toEqual({
+      group: "demo",
+      names: Array.from(
+        { length: 30 },
+        (_, index) => `mcp__demo__tool_${String(index).padStart(2, "0")}`,
+      ),
     });
-    expect(indexed).toEqual([
-      {
-        type: "result",
-        data: {
-          index: [
-            {
-              group: "demo",
-              names: Array.from(
-                { length: 30 },
-                (_, index) => `tool_${String(index).padStart(2, "0")}`,
-              ),
-            },
-          ],
-        },
-      },
-    ]);
-    expect(JSON.stringify(indexed)).not.toContain("inputSchema");
-    expect(search!.description).toContain("demo:");
-    expect(search!.description).toContain("tool_00");
 
-    const expanded = await collect({
-      tool: search!.name,
-      args: { group: "demo" },
-      executionId: "group",
-      route: search!.route,
-    });
-    expect(expanded).toEqual([
-      {
-        type: "result",
-        data: {
-          group: "demo",
-          names: Array.from({ length: 30 }, (_, index) => `tool_${String(index).padStart(2, "0")}`),
-        },
-      },
-    ]);
-
-    const loaded = await collect({
-      tool: load!.name,
-      args: { id: "server-1:tool_29" },
-      executionId: "load",
-      route: load!.route,
-    });
-    expect(loaded).toEqual([
-      expect.objectContaining({
-        type: "result",
-        data: expect.objectContaining({
-          id: "server-1:tool_29",
-          inputSchema: expect.objectContaining({ required: ["value"] }),
-        }),
-      }),
-    ]);
-
+    const found = tools.find((tool) => tool.name === "mcp__demo__tool_29")!;
     await expect(
       connector.resolveCall(
         {
-          tool: execute!.name,
-          args: { id: "mcp__demo__missing", arguments: { value: "x" } },
+          tool: "missing",
+          args: { value: "x" },
           executionId: "unknown",
-          route: execute!.route,
+          route: { ...found.route!, toolName: "missing" },
         },
         context,
       ),
-    ).rejects.toThrow(/No tool ".*" in this bot's catalog\..*use one of these exact IDs/);
+    ).rejects.toThrow("No tool missing on this connection.");
     await expect(
       connector.resolveCall(
-        {
-          tool: execute!.name,
-          args: { id: "server-1:tool_29", arguments: {} },
-          executionId: "invalid",
-          route: execute!.route,
-        },
+        { tool: found.name, args: {}, executionId: "invalid", route: found.route },
         context,
       ),
     ).rejects.toThrow("arguments are invalid");
 
     const resolved = await connector.resolveCall(
-      {
-        tool: execute!.name,
-        args: { id: "server-1:tool_29", arguments: { value: "ok" } },
-        executionId: "execute",
-        route: execute!.route,
-      },
+      { tool: found.name, args: { value: "ok" }, executionId: "execute", route: found.route },
       context,
     );
     expect(resolved).toMatchObject({
@@ -3325,8 +3194,8 @@ describe("MCP connector session cache", () => {
   it.each([
     ["direct", "stale"],
     ["direct", "missing"],
-    ["catalog", "stale"],
-    ["catalog", "missing"],
+    ["deferred", "stale"],
+    ["deferred", "missing"],
   ] as const)(
     "rejects a %s call with a %s server revision before connecting",
     async (path, revision) => {
@@ -3363,16 +3232,7 @@ describe("MCP connector session cache", () => {
           route: exposed[0]!.route,
         };
         if (path === "direct") return call;
-        const execute = exposed.find((tool) => tool.name === "connectors_execute_tool")!;
-        return (await connector.resolveCall(
-          {
-            ...call,
-            tool: execute.name,
-            route: execute.route,
-            args: { id: "server-1:tool_0", arguments: call.args },
-          },
-          context,
-        ))!.call;
+        return (await connector.resolveCall(call, context))!.call;
       };
       const collect = async (call: Parameters<McpConnector["execute"]>[0]) => {
         const events = [];
@@ -3406,44 +3266,6 @@ describe("MCP connector session cache", () => {
       }
     },
   );
-
-  it("executes authoritative MCP tools whose names match catalog controls", async () => {
-    const state = {
-      failNext: false,
-      initializations: 0,
-      calls: [] as string[],
-      tools: ["__catalog_search", "__catalog_load", "__catalog_execute"].map((name) => ({
-        name,
-        inputSchema: { type: "object" },
-      })),
-    };
-    vi.stubGlobal("fetch", mcpFetch(state));
-    const prisma = {
-      botMcpServer: {
-        findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
-        findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
-      },
-    };
-    const connector = new McpConnector(prisma as never, {} as never, {
-      network: TEST_NETWORK,
-    });
-    const context = {
-      spaceId: "w1",
-      userId: "u1",
-      botId: "bot-1",
-      signal: new AbortController().signal,
-    } as never;
-
-    for (const tool of await connector.discoverTools(context)) {
-      const call = { tool: tool.name, args: {}, executionId: tool.name, route: tool.route };
-      await expect(connector.resolveCall(call, context)).resolves.toBeUndefined();
-      const events = [];
-      for await (const event of connector.execute(call, context)) events.push(event);
-      expect(events).toMatchObject([{ type: "result" }]);
-    }
-    expect(state.calls).toEqual(["__catalog_search", "__catalog_load", "__catalog_execute"]);
-    await connector.close();
-  });
 
   it.each(["localhost", "127.0.0.1", "[::1]"])(
     "blocks OAuth rediscovery to HTTP %s after invalid_client from a public server",

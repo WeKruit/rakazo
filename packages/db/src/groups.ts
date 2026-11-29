@@ -8,6 +8,8 @@ import {
   type SpaceGroup,
 } from "@rakazo/contracts";
 import { pendingInputAttention } from "@rakazo/core";
+import type { ConversationWork } from "./background-work.js";
+import { conversationWorkFor } from "./background-work.js";
 import { cancelRunsInTransaction } from "./cancel-runs.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
@@ -23,7 +25,6 @@ import { lockSpaceForContentCreation } from "./spaces.js";
 import {
   activeRunSelection,
   activeRunStatuses,
-  backgroundRunTriggers,
   latestThreadMessages,
   previewFromBlocks,
 } from "./thread-listing.js";
@@ -42,7 +43,6 @@ type GroupRecord = {
   thread: {
     id: string;
     unread: boolean;
-    runs?: Array<{ id: string; status: string }>;
   } | null;
   members: Array<{
     bot: {
@@ -73,7 +73,11 @@ function mapGroupMembers(members: GroupRecord["members"]): GroupMember[] {
   }));
 }
 
-function mapGroup(group: GroupRecord, previews: LatestPreviews): Group {
+function mapGroup(
+  group: GroupRecord,
+  previews: LatestPreviews,
+  work?: Map<string, ConversationWork>,
+): Group {
   if (!group.thread) throw new IsolationError("Group is missing its thread");
   const preview = previewFromBlocks(previews.get(group.thread.id)?.[0]?.blocks);
   return {
@@ -87,10 +91,10 @@ function mapGroup(group: GroupRecord, previews: LatestPreviews): Group {
     threadId: group.thread.id,
     preview,
     unread: group.thread.unread,
-    ...(group.thread.runs
+    ...(work
       ? {
-          needsInput: group.thread.runs.some((run) => run.status === "waiting_input"),
-          working: group.thread.runs.some((run) => run.status !== "waiting_input"),
+          needsInput: work.get(group.thread.id)?.waitingInput ?? false,
+          working: work.get(group.thread.id)?.working ?? false,
         }
       : {}),
     updatedAt: group.updatedAt.toISOString(),
@@ -176,23 +180,8 @@ function groupPreviews(
   );
 }
 
-const workingRunStatuses = ["queued", "leased", "running"];
-
 const groupInclude = {
-  thread: {
-    include: {
-      // Runs paused on the user's answer or approval, and replies running, in this conversation.
-      runs: {
-        where: {
-          OR: [
-            { status: "waiting_input" },
-            { status: { in: workingRunStatuses }, trigger: { notIn: backgroundRunTriggers } },
-          ] as Prisma.RunWhereInput[],
-        },
-        select: { id: true, status: true },
-      },
-    },
-  },
+  thread: true,
   members: {
     where: { bot: { archivedAt: null } },
     include: {
@@ -356,8 +345,14 @@ export function createGroupRepos(prisma: PrismaClient) {
     const reference = (await getRecruitingGroupCrmReferences(prisma, actor, [group.id])).get(
       group.id,
     );
-    const previews = await groupPreviews(prisma, [group]);
-    return { ...mapGroup(group, previews), ...(reference ? { crmRoleReference: reference } : {}) };
+    const [previews, work] = await Promise.all([
+      groupPreviews(prisma, [group]),
+      conversationWorkFor(prisma, group.thread ? [group.thread.id] : []),
+    ]);
+    return {
+      ...mapGroup(group, previews, work),
+      ...(reference ? { crmRoleReference: reference } : {}),
+    };
   }
   async function listSpaceGroupsForSpaces(
     actor: Actor,
@@ -408,15 +403,21 @@ export function createGroupRepos(prisma: PrismaClient) {
           ? {}
           : { take: Math.min(200, Math.max(1, options.limit)), skip: options.offset ?? 0 }),
       });
-      const waitingRunIds = groups.flatMap(
-        (group) => group.thread?.runs.map((run) => run.id) ?? [],
+      const shown = groups.filter((group) => hasMinimumActiveMembers(group.members));
+      const [previews, work] = await Promise.all([
+        groupPreviews(prisma, shown),
+        conversationWorkFor(
+          prisma,
+          shown.flatMap((group) => (group.thread ? [group.thread.id] : [])),
+        ),
+      ]);
+      const waitingRunIds = [...work.values()].flatMap((thread) =>
+        thread.turns.map((run) => run.id),
       );
       // messages has no runId index; the waiting threads' ids keep this on (threadId, seq).
-      const waitingThreadIds = groups.flatMap((group) =>
-        group.thread?.runs.length ? [group.thread.id] : [],
+      const waitingThreadIds = [...work.values()].flatMap((thread) =>
+        thread.turns.length ? [thread.threadId] : [],
       );
-      const shown = groups.filter((group) => hasMinimumActiveMembers(group.members));
-      const previews = await groupPreviews(prisma, shown);
       const pendingCards = waitingRunIds.length
         ? await prisma.message.findMany({
             where: {
@@ -435,7 +436,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         groups.map((group) => group.id),
       );
       return shown.map((group) => ({
-        ...mapGroup(group as GroupRecord, previews),
+        ...mapGroup(group as GroupRecord, previews, work),
         attention: pendingCards
           .filter((card) => card.threadId === group.thread?.id)
           .map((card) => pendingInputAttention(card.blocks))

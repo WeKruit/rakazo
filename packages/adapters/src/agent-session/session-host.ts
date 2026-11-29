@@ -5,6 +5,7 @@ import type {
   Context,
   HarnessEvent,
   HarnessEventType,
+  OpenOperation,
   Session,
 } from "@earendil-works/pi-agent-core";
 import {
@@ -30,8 +31,13 @@ export const SESSION_HOST_TIMING = {
    * after this long. Short: a later message reopens the session from storage in a second or two.
    */
   idleEvictMs: 30_000,
-  /** Deploy drain: how long a live turn may take to finish before the lease is released. */
-  quiesceMs: 45_000,
+  /**
+   * Deploy drain: how long a live turn may take to finish before the lease is released; an
+   * unfinished run resumes from storage on the next owner. Fits Modal's documented 30 s for exit
+   * handlers with room to release, as Workloop's drain quiesces, then stops in-flight work and
+   * keeps 5 s for the hand-off (PRD §1.11).
+   */
+  quiesceMs: 20_000,
 };
 
 export type SessionInputKind = "message" | "followUp" | "stop" | "cardAnswer";
@@ -86,6 +92,11 @@ export interface SessionHostDeps {
   onEvent?(event: HarnessEvent, context: SessionEventContext): void | Promise<void>;
   /** Stop named a run this lane is not running: its row outlived its operation. */
   endStaleRun?(runId: string): Promise<void>;
+  /**
+   * An unfinished run this owner restored from storage, before the lane continues it. Pi emits
+   * no run_start for it (the run started under the previous owner), so its bookkeeping is set up here.
+   */
+  resumeRun?(runId: string): Promise<void>;
   /** Runs an allowed approval's tool for the answer's run, before the run starts. */
   runApproved?: RunApprovedCall;
   timing?: Partial<typeof SESSION_HOST_TIMING>;
@@ -404,8 +415,16 @@ async function syncLaneConfiguration(lane: AgentLane, config: SessionConfig, con
   if ((await lane.getThinkingLevel(context)) !== thinkingLevel) {
     await lane.setThinkingLevel(thinkingLevel, context);
   }
-  const names = config.tools.map((tool) => tool.name);
+  // The tools offered from the start, then those an earlier search found that still exist. A
+  // lane that offers every tool has never been narrowed (Pi starts a lane with all of them).
+  const offered = new Set(config.tools.map((tool) => tool.name));
+  const start = new Set(config.activeTools);
   const active = await lane.getActiveTools(context);
+  const found =
+    active.length >= offered.size && [...offered].every((name) => active.includes(name))
+      ? []
+      : active.filter((name) => offered.has(name) && !start.has(name));
+  const names = [...config.activeTools, ...found];
   if (active.length !== names.length || active.some((name, index) => name !== names[index])) {
     await lane.setActiveTools(names, context);
   }
@@ -456,7 +475,7 @@ export async function runSessionHost(
       harness,
       lane,
       config,
-      resumeOpen: created.open.some((operation) => operation.lane === SESSION_LANE),
+      resumeOpen: created.open.find((operation) => operation.lane === SESSION_LANE),
     });
   } catch (error) {
     logger.error("Session host failed to open its session", { error });
@@ -474,7 +493,7 @@ interface Ownership {
   harness: AgentHarnessInstance<RakazoToolContext>;
   lane: AgentLane;
   config: SessionConfig;
-  resumeOpen: boolean;
+  resumeOpen: OpenOperation | undefined;
 }
 
 async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
@@ -591,6 +610,8 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   disposers.push(own.config.install?.(harness, lane) ?? (() => undefined));
   disposers.push(deps.subscribe(schedule));
 
+  // The heartbeat waits on nothing but the lease write (BullMQ's lock extender and Temporal's
+  // heartbeat run apart from the work): a slow delivery pass must not let the lease lapse mid-run.
   let renewing = false;
   const renewal = setInterval(async () => {
     if (renewing || finished) return;
@@ -602,6 +623,18 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       }
       // An input whose notify was lost is delivered within one renewal.
       schedule();
+      void checkIdle();
+    } catch (error) {
+      failed(error);
+    } finally {
+      renewing = false;
+    }
+  }, timing.renewMs);
+  let checkingIdle = false;
+  const checkIdle = async () => {
+    if (checkingIdle || finished) return;
+    checkingIdle = true;
+    try {
       // Idle is judged after that delivery pass, never while it is still pending.
       await pumping;
       if (
@@ -616,9 +649,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     } catch (error) {
       failed(error);
     } finally {
-      renewing = false;
+      checkingIdle = false;
     }
-  }, timing.renewMs);
+  };
   disposers.push(() => clearInterval(renewal));
 
   const quiesce = async () => {
@@ -637,8 +670,15 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   if (own.signal.aborted) void quiesce();
   else own.signal.addEventListener("abort", () => void quiesce(), { once: true });
 
-  if (own.resumeOpen) {
-    void lane.resume(context).then(() => schedule(), failed);
+  const open = own.resumeOpen;
+  if (open) {
+    void (
+      open.kind === "run"
+        ? (deps.resumeRun?.(open.operationId) ?? Promise.resolve())
+        : Promise.resolve()
+    )
+      .then(() => lane.resume(context))
+      .then(() => schedule(), failed);
   }
   schedule();
   return outcome;

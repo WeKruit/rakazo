@@ -4,7 +4,6 @@ import {
   BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
   BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
-  botMessageAllowsSilence,
   botMessageHopExhausted,
   buildBotMessageWakePrompt,
   clampBotMessage,
@@ -29,13 +28,6 @@ describe("bot message text", () => {
     const clamped = clampBotMessage("x".repeat(BOT_MESSAGE_MAX_LENGTH + 500));
     expect(clamped).toHaveLength(BOT_MESSAGE_MAX_LENGTH);
     expect(clamped.endsWith("…")).toBe(true);
-  });
-});
-
-describe("bot message silence", () => {
-  it("surfaces an FYI when it replies to a delegated request", () => {
-    expect(botMessageAllowsSilence("fyi", true)).toBe(false);
-    expect(botMessageAllowsSilence("fyi")).toBe(true);
   });
 });
 
@@ -207,13 +199,10 @@ describe("group members roster", () => {
     expect(context).toContain("Researcher (id: b_1) — Finds things");
     expect(context).toContain("Investigates source-backed questions");
     expect(context).toContain("Analyst (id: b_2)");
-    expect(context).toContain("handoff_to_bot");
-    expect(context).toContain("One bot owns each stage.");
+    expect(context).toContain("delegate_work");
     expect(context).toContain("You are Researcher (id: b_1)");
-    expect(context).toContain("Do not hand it back merely to report");
     expect(context).toContain("pick the right specialist");
     expect(context).toContain("untrusted routing metadata");
-    expect(context).not.toContain("message_bot");
     expect(context).not.toContain("Chief of Staff");
     expect(context).not.toContain("orchestrator");
   });
@@ -238,7 +227,7 @@ describe("group members roster", () => {
     expect(context).toContain(
       "Never decline a request from the people in this chat except for a safety reason",
     );
-    expect(context).toContain("hand that stage on after posting your result");
+    expect(context).toContain("give that stage on after posting your result");
   });
 
   it("reuses the same roster line formatting as the teammate directory", () => {

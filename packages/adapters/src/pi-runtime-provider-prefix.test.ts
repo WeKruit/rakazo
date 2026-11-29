@@ -224,7 +224,6 @@ describe("Pi outgoing provider prefixes", () => {
               botDirectory: undefined,
               pluginLine: undefined,
               agentSkillsLine: undefined,
-              taughtSkillsLine: undefined,
             })
               .filter(Boolean)
               .join("\n\n"),

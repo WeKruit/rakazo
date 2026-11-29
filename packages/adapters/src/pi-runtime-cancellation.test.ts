@@ -37,13 +37,6 @@ const fake = vi.hoisted(() => {
           type: "message_update",
           assistantMessageEvent: { type: "text_delta", delta: "started" },
         });
-        if (state.delegate && state.agents[0] === this) {
-          await this.tools
-            .find((tool) => tool.name === "run_subagent")!
-            .execute("child", {
-              task: "fake task",
-            });
-        }
         await this.release.promise;
       } finally {
         this.settled = true;
@@ -54,7 +47,7 @@ const fake = vi.hoisted(() => {
       await this.idle.promise;
     }
   }
-  const state = { agents: [] as Agent[], delegate: false };
+  const state = { agents: [] as Agent[] };
   return { Agent, state, deferred };
 });
 
@@ -103,7 +96,6 @@ async function microtasks() {
 describe("Pi runtime cancellation", () => {
   beforeEach(() => {
     fake.state.agents = [];
-    fake.state.delegate = false;
   });
   afterEach(async () => {
     for (const agent of fake.state.agents) agent.release.resolve();
@@ -220,25 +212,6 @@ describe("Pi runtime cancellation", () => {
     agent.release.resolve();
     expect(await closing).toBe(failure);
     expect(agent.settled).toBe(true);
-  });
-
-  it("aborts and settles nested agent work before returning", async () => {
-    fake.state.delegate = true;
-    const runtime = new PiAgentRuntime();
-    const stream = runtime.run(request)[Symbol.asyncIterator]();
-    await stream.next();
-    await microtasks();
-    expect(fake.state.agents).toHaveLength(2);
-    let closed = false;
-    const closing = stream.return!().then(() => {
-      closed = true;
-    });
-    await microtasks();
-    for (const agent of fake.state.agents) expect(agent.abort).toHaveBeenCalled();
-    expect(closed).toBe(false);
-    for (const agent of fake.state.agents) agent.release.resolve();
-    await closing;
-    expect(fake.state.agents.every((agent) => agent.settled)).toBe(true);
   });
 
   it("does not erase a replacement attempt when the previous stream closes", async () => {

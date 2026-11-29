@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  continueRunClaimFence,
   refreshTakeoverContinuePlan,
   takeoverContinuePlan,
   takeoverResumeFromRelease,
@@ -56,19 +55,6 @@ describe("takeoverContinuePlan", () => {
       heldForTakeover: false,
       resumeHeldLease: false,
       takeoverResume: null,
-    });
-  });
-});
-
-describe("continueRunClaimFence", () => {
-  it("pins the claim to the observed status and checkpoint", () => {
-    expect(continueRunClaimFence({ status: "waiting_takeover", checkpoint: null })).toEqual({
-      status: "waiting_takeover",
-      checkpoint: null,
-    });
-    expect(continueRunClaimFence({ status: "queued", checkpoint: "takeover" })).toEqual({
-      status: "queued",
-      checkpoint: "takeover",
     });
   });
 });

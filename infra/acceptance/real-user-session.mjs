@@ -263,9 +263,10 @@ export async function messagesOf(rpc, groupId) {
   if (state?.connected.has(groupId)) state.cache.set(groupId, { version, messages });
   return messages;
 }
-// The chat list's flag, as the sidebar shows it: a thread's activeRuns leave out runs another agent
-// started, so a role's search given by Kruit read as idle and a play ended mid-search (branch
-// play 11-29, long-search-finishes: "said nothing in 8 minutes" 60 s in, then Stop ended it).
+// The chat list's flag, as the sidebar shows it: the server's one read of what is running for the
+// conversation (teammates' turns and provider jobs included). Branch play 11-29,
+// long-search-finishes: a view that left a teammate's run out read a role's search as idle, and
+// Stop ended it.
 export const working = async (rpc, groupId) =>
   (await groupsOf(rpc)).some((group) => group.id === groupId && group.working === true);
 

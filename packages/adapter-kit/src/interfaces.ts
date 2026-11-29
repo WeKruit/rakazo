@@ -196,7 +196,7 @@ export interface SandboxProvider {
 export interface ConnectorProvider {
   describe(): AdapterDescriptor<ConnectorCapabilities>;
   discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
-  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
+  /** The authorized tool a call's route names, with the call's arguments parsed by its schema. */
   resolveCall?(
     call: ConnectorCall,
     context: AdapterContext,

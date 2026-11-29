@@ -275,8 +275,8 @@ export async function roleOpenedFromLatestMessage(
 
 /**
  * Copy the recruiter's own message from the global conversation into a new role's conversation,
- * so the same words (and files) appear there as theirs. The role team is then asked through
- * message_bot like any delegated request, and its final result returns the same way. Returns the
+ * so the same words (and files) appear there as theirs. The role team is then given the work with
+ * delegate_work like any other job, and its final answer returns the same way. Returns the
  * request to send, or undefined when the source is not a message the recruiter wrote.
  */
 export async function copyRecruiterMessageToRole(

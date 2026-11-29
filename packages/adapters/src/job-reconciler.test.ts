@@ -1,21 +1,18 @@
 import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
-import { stuckWorkStatusMessages } from "@rakazo/core";
 import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { STOPPED_TURN } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { returnBotMessageOutcome } from "./bot-messages.js";
+import { returnChildJob } from "./child-jobs.js";
 import {
   createJobReconciler,
   createPostgresReconciliationLeadership,
   type ReconciliationLeadership,
 } from "./job-reconciler.js";
-import { loopGuardStopText } from "./tool-loop.js";
 
 vi.mock("./recruiting-question-nudge.js", () => ({
   reconcileRecruitingQuestions: vi.fn(async () => undefined),
 }));
 
-vi.mock("./bot-messages.js", () => ({ returnBotMessageOutcome: vi.fn() }));
+vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));
 
 function publisher() {
   const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
@@ -140,7 +137,6 @@ describe("createJobReconciler", () => {
       name: "session.drive",
       payload: { sessionId: "thread-1:bot-1" },
       replaceKey: "session:thread-1:bot-1",
-      serialKey: "session:thread-1:bot-1",
     });
     const sweep = vi
       .mocked(prisma.$queryRaw)
@@ -340,318 +336,35 @@ describe("createJobReconciler", () => {
     expect(leadership.release).toHaveBeenCalledOnce();
   });
 
-  it("retries terminal bot outcomes that were not returned", async () => {
-    const terminalRun = {
-      id: "run-terminal",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status: "completed",
-      error: null,
-      bot: { name: "Researcher" },
-    };
-    let terminalScan = 0;
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-      if (args.where?.messagingMirroredAt === null) return [];
-      if (args.where?.trigger === "bot_message") {
-        terminalScan += 1;
-        return terminalScan === 2 ? [] : [terminalRun];
-      }
-      return [];
-    });
+  it("hands a child job whose hook never ran to the one return path, once", async () => {
+    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) =>
+      args.where?.trigger === "bot_message" ? [{ id: "run-ended" }] : [],
+    );
     const prisma = {
       run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
       routine: { findMany: vi.fn(async () => []) },
       computer: { findMany: vi.fn(async () => []) },
       messagingOutbound: { findFirst: vi.fn(async () => null) },
-      message: {
-        findMany: vi.fn(async () => [
-          { blocks: [{ kind: "text", text: "Finished." }], clientNonce: null },
-        ]),
-      },
     } as unknown as PrismaClient;
     const { jobs } = publisher();
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true).mockResolvedValueOnce(false);
 
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
-
-    await reconciler.reconcileOnce();
-    await reconciler.reconcileOnce();
-    await reconciler.reconcileOnce();
+    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
 
     expect(runFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-        where: {
+        where: expect.objectContaining({
           trigger: "bot_message",
           botOutcomeReturnedAt: null,
-          OR: [
-            { status: { in: ["completed", "failed"] } },
-            { status: "cancelled", error: { in: [...stuckWorkStatusMessages(), STOPPED_TURN] } },
-          ],
-        },
+          status: { in: ["completed", "failed", "cancelled"] },
+        }),
       }),
     );
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      "Finished.",
-      "result",
-      { forceUnread: false },
-    );
-    expect(prisma.run.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: terminalRun.id, botOutcomeReturnedAt: null },
-        data: { updatedAt: expect.any(Date) },
-      }),
-    );
-    expect(returnBotMessageOutcome).toHaveBeenCalledTimes(2);
-  });
-
-  it("prefers the latest final reply over earlier untagged narration", async () => {
-    const terminalRun = {
-      id: "run-takeover",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status: "completed",
-      error: null,
-      bot: { name: "Researcher" },
-    };
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-      if (args.where?.messagingMirroredAt === null) return [];
-      if (args.where?.trigger === "bot_message") return [terminalRun];
-      return [];
+    expect(returnChildJob).toHaveBeenCalledWith({ prisma, jobs, events }, "run-ended");
+    expect(prisma.run.updateMany).toHaveBeenCalledWith({
+      where: { id: "run-ended", botOutcomeReturnedAt: null },
+      data: { botOutcomeReturnedAt: expect.any(Date) },
     });
-    const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
-      routine: { findMany: vi.fn(async () => []) },
-      computer: { findMany: vi.fn(async () => []) },
-      messagingOutbound: { findFirst: vi.fn(async () => null) },
-      message: {
-        findMany: vi.fn(async () => [
-          {
-            blocks: [{ kind: "text", text: "Opening the calendar app…" }],
-            clientNonce: null,
-          },
-          {
-            blocks: [{ kind: "text", text: "Tuesday afternoon works." }],
-            clientNonce: null,
-          },
-        ]),
-      },
-    } as unknown as PrismaClient;
-    const { jobs } = publisher();
-    const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
-
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
-    await reconciler.reconcileOnce();
-
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      "Tuesday afternoon works.",
-      "result",
-      { forceUnread: false },
-    );
-  });
-
-  it("recovers a completed loop-guard stop as an unread result", async () => {
-    const terminalRun = {
-      id: "run-loop-guard",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status: "completed",
-      error: null,
-      stopKind: "loop_guard",
-      bot: { name: "Researcher" },
-    };
-    const stuckText = loopGuardStopText("search", 8);
-    const prisma = {
-      run: {
-        findMany: vi.fn(async (args: { where?: Record<string, unknown> } = {}) =>
-          args.where?.trigger === "bot_message" ? [terminalRun] : [],
-        ),
-        updateMany: vi.fn(async () => ({ count: 1 })),
-      },
-      routine: { findMany: vi.fn(async () => []) },
-      computer: { findMany: vi.fn(async () => []) },
-      messagingOutbound: { findFirst: vi.fn(async () => null) },
-      message: {
-        findMany: vi.fn(async () => [
-          { blocks: [{ kind: "text", text: "Searching…" }], clientNonce: null },
-          { blocks: [{ kind: "text", text: stuckText }], clientNonce: null },
-        ]),
-      },
-    } as unknown as PrismaClient;
-    const { jobs } = publisher();
-    const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
-
-    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
-
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      stuckText,
-      "result",
-      { forceUnread: true },
-    );
-  });
-
-  it("prefers the final reply over progress when reconciling", async () => {
-    const terminalRun = {
-      id: "run-mixed",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status: "completed",
-      error: null,
-      bot: { name: "Researcher" },
-    };
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-      if (args.where?.messagingMirroredAt === null) return [];
-      if (args.where?.trigger === "bot_message") return [terminalRun];
-      return [];
-    });
-    const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
-      routine: { findMany: vi.fn(async () => []) },
-      computer: { findMany: vi.fn(async () => []) },
-      messagingOutbound: { findFirst: vi.fn(async () => null) },
-      message: {
-        findMany: vi.fn(async () => [
-          {
-            blocks: [{ kind: "text", text: "Checking calendars…" }],
-            clientNonce: "user-progress:run-mixed:0",
-          },
-          {
-            blocks: [{ kind: "text", text: "Tuesday afternoon works." }],
-            clientNonce: null,
-          },
-        ]),
-      },
-    } as unknown as PrismaClient;
-    const { jobs } = publisher();
-    const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
-
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
-    await reconciler.reconcileOnce();
-
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      "Tuesday afternoon works.",
-      "result",
-      { forceUnread: false },
-    );
-  });
-
-  it("returns progress-only transcripts as status", async () => {
-    const terminalRun = {
-      id: "run-progress",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status: "completed",
-      error: null,
-      bot: { name: "Researcher" },
-    };
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-      if (args.where?.messagingMirroredAt === null) return [];
-      if (args.where?.trigger === "bot_message") return [terminalRun];
-      return [];
-    });
-    const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
-      routine: { findMany: vi.fn(async () => []) },
-      computer: { findMany: vi.fn(async () => []) },
-      messagingOutbound: { findFirst: vi.fn(async () => null) },
-      message: {
-        findMany: vi.fn(async () => [
-          {
-            blocks: [{ kind: "text", text: "Checking calendars…" }],
-            clientNonce: "user-progress:run-progress:0",
-          },
-        ]),
-      },
-    } as unknown as PrismaClient;
-    const { jobs } = publisher();
-    const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
-
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
-    await reconciler.reconcileOnce();
-
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      "Checking calendars…",
-      "status",
-      { forceUnread: false },
-    );
-  });
-
-  it.each(["cancelled", "failed"])("returns a %s peer run as unread status", async (status) => {
-    const terminalRun = {
-      id: "run-stuck",
-      spaceId: "workspace-1",
-      threadId: "thread-1",
-      botId: "bot-1",
-      userId: "user-1",
-      sourceMessageId: "message-1",
-      status,
-      error: stuckWorkStatusMessages()[0],
-      bot: { name: "Researcher" },
-    };
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
-      if (args.where?.messagingMirroredAt === null) return [];
-      if (args.where?.trigger === "bot_message") return [terminalRun];
-      return [];
-    });
-    const prisma = {
-      run: { findMany: runFindMany, updateMany: vi.fn(async () => ({ count: 1 })) },
-      routine: { findMany: vi.fn(async () => []) },
-      computer: { findMany: vi.fn(async () => []) },
-      messagingOutbound: { findFirst: vi.fn(async () => null) },
-      message: { findMany: vi.fn(async () => []) },
-    } as unknown as PrismaClient;
-    const { jobs } = publisher();
-    const events = { notify: vi.fn() } as unknown as ThreadEvents;
-    vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
-
-    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
-
-    expect(returnBotMessageOutcome).toHaveBeenCalledWith(
-      { prisma, jobs, events },
-      terminalRun,
-      { id: "bot-1", name: "Researcher" },
-      status === "failed"
-        ? `Could not complete the delegated request: ${stuckWorkStatusMessages()[0]}`
-        : stuckWorkStatusMessages()[0],
-      "status",
-      { forceUnread: true },
-    );
-    expect(prisma.message.findMany).not.toHaveBeenCalled();
   });
 });
 

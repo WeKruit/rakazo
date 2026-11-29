@@ -1,5 +1,11 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
-import { insertEntry, setValue, value } from "@earendil-works/pi-agent-core/harness/session";
+import {
+  appendList,
+  insertEntry,
+  list,
+  setValue,
+  value,
+} from "@earendil-works/pi-agent-core/harness/session";
 import { createStorageConformance } from "@earendil-works/pi-agent-core/harness/session/testing";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -23,6 +29,7 @@ describePostgres("Pi session storage (PostgreSQL)", () => {
   const spaceId = `pi-storage-space-${suffix}`;
   let threadId: string;
   let prisma: PrismaClient;
+  let pool: ReturnType<typeof createDb>["pool"];
   let close: () => Promise<void>;
   let botCount = 0;
 
@@ -39,6 +46,7 @@ describePostgres("Pi session storage (PostgreSQL)", () => {
   beforeAll(async () => {
     const db = createDb(databaseUrl!);
     prisma = db.prisma;
+    pool = db.pool;
     close = async () => {
       await db.prisma.$disconnect();
       await db.pool.end();
@@ -82,6 +90,34 @@ describePostgres("Pi session storage (PostgreSQL)", () => {
     }
   });
 
+  it("a frame append is one statement and keeps the fence", async () => {
+    const { id } = await freshSession();
+    const first = (await acquireSessionLease(prisma, id, "worker-a"))!;
+    const storage = new PostgresSessionStorage(prisma, id, first.fence);
+    const frames = list<string>("test.frames", "reply");
+    const statements: string[] = [];
+    const result = await withStatementLog(pool, statements, () =>
+      storage.commit([appendList(frames, "a"), appendList(frames, "b")], BACKGROUND_CONTEXT),
+    );
+    expect(statements.filter((query) => !/^(BEGIN|COMMIT)/i.test(query))).toHaveLength(1);
+    expect(statements.some((query) => /^BEGIN/i.test(query))).toBe(false);
+    expect(result.seqs).toEqual([result.firstSeq, result.firstSeq + 1]);
+    const page = await storage.readList(frames, { order: "asc" }, BACKGROUND_CONTEXT);
+    expect(page.map((element) => element.value)).toEqual(["a", "b"]);
+
+    const later = new Date(Date.now() + SESSION_LEASE_TTL_MS + 1);
+    await acquireSessionLease(prisma, id, "worker-b", later);
+    await expect(
+      storage.commit([appendList(frames, "late")], BACKGROUND_CONTEXT),
+    ).rejects.toBeInstanceOf(SessionFenceLost);
+    const after = await new PostgresSessionStorage(prisma, id, first.fence + 1).readList(
+      frames,
+      { order: "asc" },
+      BACKGROUND_CONTEXT,
+    );
+    expect(after).toHaveLength(2);
+  });
+
   it("stale fence commit rejects", async () => {
     const { id } = await freshSession();
     const first = (await acquireSessionLease(prisma, id, "worker-a"))!;
@@ -106,3 +142,37 @@ describePostgres("Pi session storage (PostgreSQL)", () => {
     expect(result.firstSeq).toBe(2);
   });
 });
+
+/** Records every statement sent through the pool while `run` is in flight. */
+async function withStatementLog<T>(
+  pool: ReturnType<typeof createDb>["pool"],
+  statements: string[],
+  run: () => Promise<T>,
+): Promise<T> {
+  const record = (query: unknown) =>
+    statements.push(typeof query === "string" ? query : String((query as { text?: unknown }).text));
+  const query = pool.query.bind(pool);
+  const connect = pool.connect.bind(pool);
+  const target = pool as unknown as Record<string, unknown>;
+  target.query = (...args: unknown[]) => {
+    record(args[0]);
+    return (query as unknown as (...a: unknown[]) => unknown)(...args);
+  };
+  target.connect = async (...args: unknown[]) => {
+    const client = await (
+      connect as unknown as (...a: unknown[]) => Promise<Record<string, unknown>>
+    )(...args);
+    const clientQuery = (client.query as (...a: unknown[]) => unknown).bind(client);
+    client.query = (...queryArgs: unknown[]) => {
+      record(queryArgs[0]);
+      return clientQuery(...queryArgs);
+    };
+    return client;
+  };
+  try {
+    return await run();
+  } finally {
+    target.query = query;
+    target.connect = connect;
+  }
+}

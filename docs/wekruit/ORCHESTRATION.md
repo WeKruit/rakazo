@@ -16,10 +16,10 @@ Defaults live in `packages/core/src/recruiting-defaults.ts` and reach every acco
 
 ## A stage, start to end
 
-1. **Brief.** Main calls `handoff_to_bot` with Goal (the user's words), Where (the role), Done when (a count or check), Context, Approach (which search mode) and Don't. A search handed to Sourcer before the conversation has a role is returned to Main to save the role first (`NO_ROLE_HANDOFF`, `group-handoff.ts`).
+1. **Brief.** Main calls `delegate_work` (the one hand-off tool, for every agent) with `agent` set to the teammate and Goal (the user's words), Where (the role), Done when (a count or check), Context, Approach (which search mode) and Don't. A search handed to Sourcer before the conversation has a role is returned to Main to save the role first (`NO_ROLE_HANDOFF`, `group-handoff.ts`).
 2. **Work.** The handed-in run gets `HANDOFF_OPENING_NOTE` (`executor.ts`): one line to the recruiter, work to Done when, end **done** (result) or **stopped** (what blocks it, what was tried, what would unblock it). A teammate's step is handed on, never a reason to stop. Tool calls after a handoff are allowed; the reply after one is not shown.
 3. **Watch.** Every open stage checks in with Main once per ten-minute slot (`watchOpenStages`, run by the job reconciler). Skipped: stages waiting on the user, stages that handed on, finished turns whose research is no longer running, and slots where Main is already busy.
-4. **Report.** Every stage Main hands out reports back exactly once, as completed or failed, including a mid-run failure and a stage stopped after waiting too long (`reportGroupStageOutcome`, `reportGroupHandoffOutcome`, `stuck-work.ts`).
+4. **Report.** Every job given with `delegate_work` returns to the agent that gave it exactly once, when the child's conversation is idle: its final answer, or how it failed or stopped, through one keyed wake (`returnChildJob` in `child-jobs.ts`, called by the run's end hook, `stuck-work.ts` and the reconciler's sweep). A card the child waits on is shown where the recruiter is, through the same path. This follows the Claude Code Agent tool (only the final message returns) and Workloop's child jobs (PRD §1.12/§1.14).
 5. **Check and end.** Main checks the result against Done when. At most two corrections for the same gap; then it tells the user the result so far and what blocks the rest.
 
 ## Search mode per step
@@ -62,4 +62,4 @@ The three return mostly different people (overlap 4–53).
 ## Mid-task messages and agent messages
 
 - A user message while an agent is working is queued as steering for the same task (`createPendingSteeringRun`).
-- `handoff_to_bot` transfers a stage; `message_bot` sends a teammate a message without ending the sender's turn; `message_agent` reaches a connected agent in another account.
+- `delegate_work` gives a job: to a teammate in the same conversation, to another of the person's agents in its own conversation, or (from the account-wide conversation) to a role's team. `message_agent` reaches a connected agent in another account.

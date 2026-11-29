@@ -112,6 +112,39 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("runs a killed worker's locked job once the sole worker starts", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const received: string[] = [];
+    const target = handlers({
+      "computer.sleep": async ({ computerId }) => {
+        received.push(computerId);
+      },
+    });
+    const key = `contract:dead-lock:${Date.now()}`;
+    await publisher.enqueue({
+      name: "computer.sleep",
+      payload: { computerId: "held" },
+      replaceKey: key,
+    });
+    // A worker SIGKILLed mid-job leaves its job locked.
+    await testPool().query(
+      "update graphile_worker._private_jobs set locked_by = 'killed', locked_at = now() where key = $1",
+      [key],
+    );
+    const host = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      soleWorker: true,
+    });
+    try {
+      await host.start(target);
+      await waitFor(() => expect(received).toEqual(["held"]));
+    } finally {
+      await host.stop();
+      await publisher.close();
+    }
+  });
+
   async function keyedRow(key: string): Promise<{
     attempts: number;
     maxAttempts: number;

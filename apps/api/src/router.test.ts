@@ -5027,7 +5027,6 @@ describe("threads.followUp", () => {
         })),
         update: vi.fn(),
       },
-      steeringMessage: { create: vi.fn().mockResolvedValue({}) },
       event: { create: vi.fn().mockResolvedValue({ seq: 1 }) },
     };
     const lockGroup = vi.fn(async (...args: unknown[]) => {
@@ -5156,7 +5155,6 @@ describe("threads.followUp", () => {
       expect(tx.event.create).not.toHaveBeenCalled();
       expect(tx.task.create).not.toHaveBeenCalled();
       expect(tx.run.create).not.toHaveBeenCalled();
-      expect(tx.steeringMessage.create).not.toHaveBeenCalled();
       expect(notify).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
     },
@@ -5192,7 +5190,6 @@ describe("threads.followUp", () => {
     expect(tx.event.create).not.toHaveBeenCalled();
     expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });

@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { z } from "zod";
-import { catalogExecuteToolName, catalogIdForRoute } from "./approval-effect.js";
-import { assertConnectorToolArgs, CATALOG_EXECUTE } from "./lazy-tool-catalog.js";
+import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 
 const Snapshot = z
   .object({
@@ -84,9 +83,9 @@ export async function readCalBookingSnapshot(input: {
       }
     : await input.connector.resolveCall?.(
         {
-          tool: catalogExecuteToolName("mcp"),
-          route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-          args: { id: catalogIdForRoute(route), arguments: args },
+          tool: route.toolName,
+          route: route,
+          args: args,
           executionId: `${input.context.operationId}:calendar-original`,
         },
         input.context,

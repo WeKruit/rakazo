@@ -16,7 +16,8 @@ export type AccountModelRequest = Pick<
 /**
  * One account's models for a harness lane. The lane's model is the account's primary; its provider
  * is a delegate that streams through the runtime's backup chain (`fallbackAwareModelStream`), so a
- * provider outage moves to the next configured backup. Pi's own retry only repeats one model.
+ * provider outage moves to the next configured backup. Pi's own retry repeats one model, so the
+ * delegate does not repeat it too.
  */
 export function createAccountModels(
   request: AccountModelRequest,
@@ -42,6 +43,7 @@ export function createAccountModels(
     },
     // Every error this delegate sees comes straight from the target provider's stream.
     isProviderFailure: () => true,
+    retriesSameModel: false,
     stream: (target, context, options) =>
       target.models.streamSimple(target.model, context, {
         ...options,

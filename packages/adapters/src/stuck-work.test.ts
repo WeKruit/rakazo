@@ -1,14 +1,14 @@
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { STUCK_WORK_NOTICE, stuckWorkStatusMessage } from "@rakazo/core";
+import { STUCK_WORK_NOTICE } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { returnChildJob } from "./child-jobs.js";
 import { deletePushToken, ExpoPushProvider, savePushToken } from "./expo-push.js";
 import { memoryPushTokens } from "./expo-push-fake.js";
-import { reportGroupHandoffOutcome } from "./group-handoff.js";
 import { createJobReconciler } from "./job-reconciler.js";
 import { reconcileStuckWork, STUCK_NOTICE_CLAIM_TTL_MS } from "./stuck-work.js";
 
-vi.mock("./group-handoff.js", () => ({ reportGroupHandoffOutcome: vi.fn(async () => undefined) }));
+vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));
 
 const now = new Date("2026-09-28T16:00:00.000Z");
 afterEach(() => {
@@ -338,7 +338,7 @@ describe("reconcileStuckWork", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("reports a handed stage that stopped waiting back to the teammate that handed it", async () => {
+  it("ends a given job that stopped waiting through the one return path", async () => {
     const run = {
       ...candidate("waiting_input", 25),
       sourceMessageId: "handoff-1",
@@ -354,12 +354,7 @@ describe("reconcileStuckWork", () => {
       batchSize: 100,
     });
 
-    expect(reportGroupHandoffOutcome).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ id: run.id, sourceMessageId: "handoff-1" }),
-      "group-1",
-      { status: "failed", error: stuckWorkStatusMessage("waiting_input") },
-    );
+    expect(returnChildJob).toHaveBeenCalledWith(expect.anything(), run.id);
   });
 
   it("does not write a status line when the cancel loses the race", async () => {
@@ -571,17 +566,6 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
     },
     computerExecutionLease: { updateMany: vi.fn(async () => ({ count: 1 })) },
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    steeringMessage: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      findMany: vi.fn(async () => [
-        {
-          id: "steer-1",
-          userId: "user-1",
-          originTrigger: null,
-          message: { id: "message-steer", blocks: [], seq: 1 },
-        },
-      ]),
-    },
     $queryRaw: vi.fn(async () => []),
   };
   return Object.assign(client, {

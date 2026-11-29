@@ -21,8 +21,6 @@ const context = {
 const trusted = {
   actor: { userId: "user-1", spaceId: "space-1" },
   runId: "run-1",
-  leaseOwner: "worker",
-  leaseFence: 1,
   effectId: "save-2",
   effectRequest: {},
 } as never;

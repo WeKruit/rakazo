@@ -844,7 +844,6 @@ describe("native saved candidate reads", () => {
   );
 });
 
-const readerTrusted = { ...trusted, leaseOwner: "worker", leaseFence: 3 };
 const material = {
   url: "https://example.test/profile",
   title: "Profile",
@@ -870,7 +869,7 @@ describe("native recruiting web material", () => {
 
   it("retains actual text and truncation in canonical bytes and returns native source receipt", async () => {
     const f = fixture();
-    const result = await retainRecruitingWebMaterial(f.deps, readerTrusted, material, context);
+    const result = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     const upload = f.put.mock.calls[0]![0];
     expect(JSON.parse(Buffer.from(upload.bytes).toString("utf8"))).toEqual(material);
     const hash = createHash("sha256").update(upload.bytes).digest("hex");
@@ -880,7 +879,7 @@ describe("native recruiting web material", () => {
       bytes: expect.any(Uint8Array),
     });
     expect(f.put.mock.calls[0]?.[1]).toBe(context);
-    const { actor: _actor, ...readerContext } = readerTrusted;
+    const { actor: _actor, ...readerContext } = trusted;
     expect(db.material).toHaveBeenCalledWith(f.deps.prisma, actor, readerContext, {
       artifact: {
         name: upload.name,
@@ -907,7 +906,7 @@ describe("native recruiting web material", () => {
     expect(
       await retainRecruitingWebMaterial(
         f.deps,
-        readerTrusted,
+        trusted,
         { ...material, text: " \n\t" },
         context,
       ),
@@ -918,11 +917,11 @@ describe("native recruiting web material", () => {
 
   it("reuses the first native read time and nonce for exactly repeated fetched bytes", async () => {
     const f = fixture();
-    const first = await retainRecruitingWebMaterial(f.deps, readerTrusted, material, context);
+    const first = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     db.material.mockResolvedValue({ event: { payload: materialPayload }, created: false });
     const repeated = await retainRecruitingWebMaterial(
       f.deps,
-      readerTrusted,
+      trusted,
       { ...material },
       context,
     );
@@ -935,7 +934,7 @@ describe("native recruiting web material", () => {
   it("rejects a foreign adapter context before upload or source recording", async () => {
     const f = fixture();
     await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, { ...context, userId: "other" }),
+      retainRecruitingWebMaterial(f.deps, trusted, material, { ...context, userId: "other" }),
     ).rejects.toThrow();
     expect(f.findRun).not.toHaveBeenCalled();
     expect(f.put).not.toHaveBeenCalled();
@@ -947,7 +946,7 @@ describe("native recruiting web material", () => {
     const failure = new Error("Storage unavailable");
     f.put.mockRejectedValue(failure);
     await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, context),
+      retainRecruitingWebMaterial(f.deps, trusted, material, context),
     ).rejects.toBe(failure);
     expect(db.material).not.toHaveBeenCalled();
   });
@@ -957,7 +956,7 @@ describe("native recruiting web material", () => {
     const failure = new Error("Stale lease");
     db.material.mockRejectedValue(failure);
     await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, context),
+      retainRecruitingWebMaterial(f.deps, trusted, material, context),
     ).rejects.toBe(failure);
     expect(f.put).toHaveBeenCalledOnce();
   });

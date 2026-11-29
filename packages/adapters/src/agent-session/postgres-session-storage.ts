@@ -26,9 +26,12 @@ import {
 } from "@earendil-works/pi-agent-core/harness/session";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, reserveSessionSeqs } from "@rakazo/db";
+import { Prisma, reserveSessionSeqs, SessionFenceLost } from "@rakazo/db";
 
 type Tx = Prisma.TransactionClient;
+type ListAppend = Extract<Write, { kind: "list"; op: "append" }>;
+const isListAppend = (write: Write): write is ListAppend =>
+  write.kind === "list" && write.op === "append";
 
 interface StructureRow {
   id: string;
@@ -116,13 +119,46 @@ export class PostgresSessionStorage implements Storage {
   commit(writes: Write[], _context: Context): Promise<CommitResult> {
     if (this.state !== "open") return Promise.reject(this.closedError());
     const result = this.commitQueue.then(() =>
-      this.db.$transaction((tx) => this.commitInTransaction(tx, writes)),
+      writes.length > 0 && writes.every(isListAppend)
+        ? this.commitAppends(writes)
+        : this.db.$transaction((tx) => this.commitInTransaction(tx, writes)),
     );
     this.commitQueue = result.then(
       () => undefined,
       () => undefined,
     );
     return result;
+  }
+
+  /**
+   * Pi commits each streamed frame of a model reply (and each tool progress line) as its own list
+   * append, one after another. An interactive transaction costs four database round trips; this is
+   * one statement that reserves the seqs at the fence and inserts, so a long reply is not held to
+   * the database's latency per frame.
+   */
+  private async commitAppends(writes: ListAppend[]): Promise<CommitResult> {
+    const n = writes.length;
+    const rows = await this.db.$queryRaw<
+      { nextSeq: number; messageCount: number; usage: Prisma.JsonValue | null }[]
+    >`
+      WITH reserved AS (
+        UPDATE conversation_sessions SET "nextSeq" = "nextSeq" + ${n}::int
+        WHERE id = ${this.sessionId} AND "leaseFence" = ${this.fence}::int
+        RETURNING "nextSeq", "messageCount", usage
+      ), inserted AS (
+        INSERT INTO session_list_elements ("sessionId", namespace, key, seq, value)
+        SELECT ${this.sessionId}, d.item->>'namespace', d.item->>'key',
+          (reserved."nextSeq" - ${n}::int + d.position)::int, d.item->'value'
+        FROM reserved,
+          jsonb_array_elements(${JSON.stringify(writes.map(({ namespace, key, value }) => ({ namespace, key, value })))}::jsonb)
+            WITH ORDINALITY AS d(item, position)
+      )
+      SELECT "nextSeq", "messageCount", usage FROM reserved`;
+    const row = rows[0];
+    if (!row) throw new SessionFenceLost(this.sessionId, this.fence);
+    const prepared = prepareStorageCommit(writes, row.nextSeq - n + 1, Date.now());
+    const usage = (row.usage as Usage | null) ?? emptyUsage();
+    return { ...prepared.result, stats: { messageCount: row.messageCount, usage } };
   }
 
   private async commitInTransaction(tx: Tx, writes: Write[]): Promise<CommitResult> {

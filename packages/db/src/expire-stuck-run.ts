@@ -49,8 +49,6 @@ export async function expireStuckRun(
       status: "cancelled",
       error: stuckWorkStatusMessage(input.status),
       completedAt: input.now,
-      leaseOwner: null,
-      leaseExpiresAt: null,
     },
   });
   if (cancelled.count !== 1) return null;

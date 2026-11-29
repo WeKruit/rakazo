@@ -22,7 +22,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
   let artifactId: string;
   let pageCount = 0;
   let messageSeq = 0;
-  const lease = { leaseOwner: "calibration-worker", leaseFence: 1 };
 
   async function liveRun(text: string) {
     const message = await prisma.message.create({
@@ -38,8 +37,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       data: {
         status: "running",
         sourceMessageId: message.id,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
-        ...lease,
       },
     });
     return message.id;
@@ -107,7 +104,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     return recruiting.saveRecruitingCalibrationRound(
       prisma,
       actor,
-      { runId, ...lease, effectId: effect.id, effectRequest: request },
+      { runId, effectId: effect.id, effectRequest: request },
       request,
     );
   }

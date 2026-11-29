@@ -7,11 +7,9 @@ const fakeAgentState = vi.hoisted(() => ({
     | "empty"
     | "two-boundaries"
     | "silent-continuation"
-    | "subagent-limit"
     | "parent-limit"
     | "parent-parallel"
     | "ask-pause"
-    | "nested-ask-pause"
     | "tools-then-empty-failure"
     | "tools-then-final-text"
     | "tool-terminates",
@@ -291,20 +289,7 @@ vi.mock("@earendil-works/pi-agent-core", async (importOriginal) => ({
         return;
       }
 
-      if (fakeAgentState.mode === "ask-pause" || fakeAgentState.mode === "nested-ask-pause") {
-        if (fakeAgentState.mode === "nested-ask-pause") {
-          const delegation = this.tools.find((tool) => tool.name === "run_subagent");
-          if (delegation) {
-            const args = { name: "helper", task: "ask the user" };
-            this.emit({
-              type: "tool_execution_start",
-              toolName: delegation.name,
-              args,
-            });
-            await delegation.execute("delegate-1", args);
-            return;
-          }
-        }
+      if (fakeAgentState.mode === "ask-pause") {
         const shell = this.tools.find((tool) => tool.name === "shell");
         const askUser = this.tools.find((tool) => tool.name === "ask_user");
         if (!shell) throw new Error("shell was not exposed");
@@ -332,20 +317,8 @@ vi.mock("@earendil-works/pi-agent-core", async (importOriginal) => ({
         return;
       }
 
-      const delegation = this.tools.find((tool) => tool.name === "run_subagent");
-      if (delegation) {
-        const args = { name: "loop", task: "keep calling shell" };
-        this.emit({
-          type: "tool_execution_start",
-          toolName: delegation.name,
-          args,
-        });
-        await delegation.execute("delegate-1", args);
-        return;
-      }
-
       const shell = this.tools.find((tool) => tool.name === "shell");
-      if (!shell) throw new Error("shell was not exposed to the subagent");
+      if (!shell) throw new Error("shell was not exposed");
       for (let index = 0; index < 100; index += 1) {
         const args = { command: `echo ${index}` };
         this.emit({ type: "tool_execution_start", toolName: shell.name, args });
@@ -472,24 +445,15 @@ describe("Pi connector tool dispatch", () => {
     delete process.env.MAX_TOOL_CALLS_PER_TURN;
   });
 
-  it("passes native memory revision and recruiting feedback through Pi argument preparation", async () => {
-    const recruitingFeedback = {
-      target: "preference",
-      operation: "add",
-      scope: "bot",
-      path: "MEMORY.md",
-      expectedRevision: 2,
-      intent: { basis: "direct", quote: "Remember to show the complete prompt" },
-      sourceRefs: [],
-      content: "Show the complete prompt",
-    };
+  it("passes a memory edit and its revision through Pi argument preparation unchanged", async () => {
     const args = {
-      path: "MEMORY.md",
-      content: "Prepared text",
+      command: "str_replace",
+      path: "/memories/agent/MEMORY.md",
+      old_str: "Reply in English",
+      new_str: "Reply in Chinese",
       expectedRevision: 2,
-      recruitingFeedback,
     };
-    fakeAgentState.invoke = { name: "remember", args };
+    fakeAgentState.invoke = { name: "memory", args };
     const executeTool = vi.fn(async () => ({ ok: true, revision: 3 }));
     for await (const _event of new PiAgentRuntime().run(
       {
@@ -499,7 +463,7 @@ describe("Pi connector tool dispatch", () => {
         prompt: "save",
         history: [],
         instructions: "Save memory",
-        tools: [builtinAgentTools.find((tool) => tool.name === "remember")!],
+        tools: [builtinAgentTools.find((tool) => tool.name === "memory")!],
         model: { provider: "test", id: "dispatch-test-model" },
         executeTool,
       },
@@ -507,80 +471,7 @@ describe("Pi connector tool dispatch", () => {
     )) {
       /* Exhaust the runtime. */
     }
-    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual(["remember", args]);
-  });
-
-  it("passes a partial memory edit through to the save", async () => {
-    fakeAgentState.mode = "empty";
-    for await (const _event of new PiAgentRuntime().run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "r",
-        prompt: "remember",
-        history: [],
-        instructions: "Remember",
-        tools: [builtinAgentTools.find((tool) => tool.name === "remember")!],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool: vi.fn(async () => ({ ok: true })),
-      },
-      { signal: new AbortController().signal },
-    )) {
-      /* Exhaust the runtime. */
-    }
-    const remember = fakeAgentState.tools.find((tool) => tool.name === "remember")!;
-    const edit = { find: "Reply in English", replace: "Reply in Chinese" };
-    const prepared = remember.prepareArguments!({ edit, expectedRevision: 2 });
-    expect(prepared).toMatchObject({ edit, path: "MEMORY.md", expectedRevision: 2 });
-    // Branch plays 11-24: an undefined content made the save's key fail, so every edit failed.
-    expect("content" in prepared).toBe(false);
-  });
-
-  it("rewrites a preference citation written in another tool's shape", async () => {
-    fakeAgentState.mode = "empty";
-    for await (const _event of new PiAgentRuntime().run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "r",
-        prompt: "save",
-        history: [],
-        instructions: "Save",
-        tools: [builtinAgentTools.find((tool) => tool.name === "recruiting_feedback")!],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool: vi.fn(async () => ({ ok: true })),
-      },
-      { signal: new AbortController().signal },
-    )) {
-      /* Exhaust the runtime. */
-    }
-    const feedback = fakeAgentState.tools.find((tool) => tool.name === "recruiting_feedback")!;
-    const prepared = feedback.prepareArguments!({
-      target: "preference",
-      text: "Chinese is preferred",
-      sourceRefs: [
-        {
-          id: "jd",
-          kind: "original_material",
-          anchor: { kind: "message", messageId: "m1", locator: "blocks[0].text" },
-          readState: "read",
-          readAt: "2026-11-01T00:00:00.000Z",
-          quote: "Chinese preferred",
-          selection: { kind: "message_text", blockIndex: 0, start: 0, end: 17 },
-        },
-      ],
-    });
-    expect(prepared.sourceRefs).toEqual([
-      {
-        id: "jd",
-        kind: "original_material",
-        anchor: { kind: "message", messageId: "m1", locator: "blocks[0].text" },
-        readState: "read",
-        readAt: "2026-11-01T00:00:00.000Z",
-        quote: "Chinese preferred",
-      },
-    ]);
-    expect(prepared.text).toBe("Chinese is preferred");
+    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual(["memory", args]);
   });
 
   it("shortens an over-long question option instead of failing the card", async () => {
@@ -1605,75 +1496,6 @@ describe("Pi connector tool dispatch", () => {
     });
   });
 
-  it("shares an optional tool-call fuse with subagents and still emits a final message", async () => {
-    process.env.MAX_TOOL_CALLS_PER_TURN = "80";
-    fakeAgentState.mode = "subagent-limit";
-    const executeTool = vi.fn(async () => ({ ok: true }));
-    const runtime = new PiAgentRuntime();
-    const events: unknown[] = [];
-
-    for await (const event of runtime.run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "limited",
-        prompt: "delegate the loop",
-        instructions: "Use run_subagent.",
-        history: [],
-        tools: [
-          {
-            name: "run_subagent",
-            description: "Delegate work",
-            inputSchema: { type: "object", properties: {} },
-          },
-          shellTool,
-        ],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool,
-      },
-      {
-        operationId: "2",
-        traceId: "2",
-        spaceId: "w",
-        userId: "u",
-        signal: new AbortController().signal,
-      },
-    )) {
-      events.push(event);
-    }
-
-    expect(executeTool).toHaveBeenCalledTimes(79);
-    expect(fakeAgentState.abortCount).toBeGreaterThanOrEqual(1);
-    expect(events).toContainEqual({
-      type: "progress",
-      text: "Stopped: more than 80 tool calls in one turn.",
-    });
-    expect(events).toContainEqual({
-      type: "text",
-      text: "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
-    });
-    expect(events).toContainEqual({
-      type: "done",
-      text: "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
-    });
-    const subagentEvents = events.filter(
-      (event): event is { type: "subagent"; status: string; result?: string } =>
-        typeof event === "object" &&
-        event !== null &&
-        "type" in event &&
-        (event as { type?: string }).type === "subagent",
-    );
-    expect(subagentEvents.some((event) => event.status === "failed")).toBe(false);
-    expect(subagentEvents).toContainEqual(
-      expect.objectContaining({
-        type: "subagent",
-        status: "completed",
-        result:
-          "I stopped after reaching the limit of 80 tool calls in this turn. Send another message to continue.",
-      }),
-    );
-  });
-
   it("treats unset, empty, and non-positive MAX_TOOL_CALLS_PER_TURN as unlimited", () => {
     expect(maxToolCallsPerTurn({})).toBe(0);
     expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "" })).toBe(0);
@@ -1847,33 +1669,15 @@ describe("Pi connector tool dispatch", () => {
     expect(result.content[2]).toEqual({ type: "text", text: "bbbbb…" });
   });
 
-  it.each(["skill_read"])(
-    "delivers a %s read larger than the tool result bound verbatim",
+  it.each(["read_file"])(
+    "delivers a %s read of a listed skill larger than the tool result bound verbatim",
     async (toolName) => {
-      const skill = {
-        name: "large-skill",
-        description: "Large skill",
-        source: "user",
-        readOnly: false,
-        content: `---\nname: large-skill\n---\n${"1. Step kept for skill_update.\n".repeat(600)}`,
+      const path = "skills/large-skill/SKILL.md";
+      const payload = {
+        path,
+        content: `---\nname: large-skill\n---\n${"1. Step kept for the next edit.\n".repeat(600)}`,
       };
-      const args =
-        toolName === "skill_read"
-          ? { name: skill.name }
-          : { operation: "read", candidateKey: "candidate" };
-      const payload =
-        toolName === "skill_read"
-          ? skill
-          : {
-              assessment: {
-                sourceRefs: [
-                  {
-                    quote: skill.content,
-                    selection: { kind: "artifact_text", start: 0, end: skill.content.length },
-                  },
-                ],
-              },
-            };
+      const args = { path };
       fakeAgentState.invoke = { name: toolName, args };
       const runtime = new PiAgentRuntime();
 

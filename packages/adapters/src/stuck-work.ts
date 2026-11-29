@@ -8,14 +8,13 @@ import {
   stuckWorkAction,
   stuckWorkAgeMs,
   stuckWorkReminder,
-  stuckWorkStatusMessage,
   stuckWorkStoppedNotification,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { appendEventInTransaction, expireStuckRun, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { returnChildJob } from "./child-jobs.js";
 import { ExpoPushProvider } from "./expo-push.js";
-import { reportGroupHandoffOutcome } from "./group-handoff.js";
 
 type StuckCursor = { at: Date; id: string };
 
@@ -331,14 +330,12 @@ async function expireOne(
   await deps.events?.notify(run.threadId, expired.seq).catch((error) => {
     getLogger().error("stuck work realtime notification", error);
   });
-  // A handed stage that stopped here still reports to the teammate that handed it over.
-  if (run.thread.groupId && deps.events) {
-    await reportGroupHandoffOutcome(
+  // Work given to this run that stopped here still ends its job for the agent that gave it.
+  if (deps.events) {
+    await returnChildJob(
       { prisma: deps.prisma, events: deps.events, jobs: deps.jobs },
-      run,
-      run.thread.groupId,
-      { status: "failed", error: stuckWorkStatusMessage(run.status) },
-    ).catch((error) => getLogger().error("stuck work stage report", error));
+      run.id,
+    ).catch((error) => getLogger().error("stuck work child job return", error));
   }
   if (!deps.notifications || !noticesEnabled(run)) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);

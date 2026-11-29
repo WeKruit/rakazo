@@ -34,23 +34,6 @@ export function filterBuiltinToolsForRun<T extends { name: string }>(
   return runTrigger === "routine" ? tools.filter((tool) => tool.name !== "schedule_create") : tools;
 }
 
-/** Keep cross-bot messaging thread-specific while exposing schedules in DMs and groups. */
-export function filterBuiltinToolsForThread<T extends { name: string }>(
-  tools: T[],
-  groupId: string | null | undefined,
-): T[] {
-  const global = Boolean(groupId?.startsWith("recruiting-global-"));
-  return tools.filter(
-    (tool) =>
-      (groupId || (tool.name !== "handoff_to_bot" && tool.name !== "save_group_memory")) &&
-      // In a group the room is the shared surface: hand the stage to a member
-      // rather than starting a private thread off to one side.
-      (!groupId || tool.name !== "message_bot") &&
-      // Only the account-wide conversation sits above the role teams.
-      (tool.name !== "delegate_work" || global),
-  );
-}
-
 type ScheduleUnit = "minutes" | "hours" | "days" | "seconds";
 
 export type ResolvedSchedule =
@@ -364,8 +347,6 @@ type NativeScheduleContext = {
   threadId: string;
   groupId: string | null;
   runId: string;
-  leaseOwner: string;
-  leaseFence: number;
 };
 
 async function assertScheduleRun(client: Prisma.TransactionClient, native: NativeScheduleContext) {
@@ -381,10 +362,6 @@ async function assertScheduleRun(client: Prisma.TransactionClient, native: Nativ
     run.botId !== native.botId ||
     run.threadId !== native.threadId ||
     run.status !== "running" ||
-    run.leaseOwner !== native.leaseOwner ||
-    run.leaseFence !== native.leaseFence ||
-    !run.leaseExpiresAt ||
-    run.leaseExpiresAt.getTime() <= Date.now() ||
     run.thread.groupId !== native.groupId ||
     (run.thread.botId && run.thread.botId !== native.botId)
   )

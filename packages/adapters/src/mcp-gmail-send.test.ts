@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createToolGate } from "./agent-session/tool-gate.js";
 import { gmailRawMessage, McpConnector } from "./mcp-connector.js";
+import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
 
 const GMAIL = {
   id: "gmail-1",
@@ -104,7 +106,11 @@ describe("Gmail send from the recruiter's own mailbox", () => {
         ),
       },
       $queryRaw: vi.fn(async () => []),
+      thread: { findFirst: vi.fn(async () => ({ activeRecruitingRoleId: null })) },
+      run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
     };
+    let sentToday = 0;
+    Object.assign(prisma.externalEffect, { count: vi.fn(async () => sentToday) });
     const connector = new McpConnector(prisma as never, {} as never, { network }, {
       providerFor: vi.fn(async () => ({ tokens: async () => ({ access_token: "tok-1" }) })),
     } as never);
@@ -152,42 +158,67 @@ describe("Gmail send from the recruiter's own mailbox", () => {
 
     // Audit 11-26: own-mailbox sends skipped the checks a campaign send makes. Someone stopped is
     // never emailed, and a second new email to someone already emailed waits for the recruiter.
+    // The session's before_tool checks refuse them, so the send never reaches this connector.
     const checked = requests.length;
-    expect(await run({ to: ["stopped@example.test"], subject: "Hi", body: "Hello" })).toEqual([
-      { type: "error", message: expect.stringMatching(/never be contacted again/) },
-    ]);
+    const gate = createToolGate({
+      prisma: prisma as never,
+      spaceId: "w1",
+      userId: "u1",
+      threadId: "t1",
+      graphical: false,
+      route: () => route,
+      disabledBuiltinTools: new Set(),
+      loadOwnerToolRules: async () => [],
+      connectedProviders: [],
+      readOnly: () => false,
+    });
+    const check = (args: Record<string, unknown>) =>
+      gate({
+        runId: "run-1",
+        toolCallId: "c1",
+        toolName: "mcp__gmail__send_message",
+        args: args as never,
+      });
+    await expect(
+      check({ to: ["stopped@example.test"], subject: "Hi", body: "Hello" }),
+    ).resolves.toEqual({
+      reason: expect.stringMatching(/never be contacted again/),
+    });
     ownSends.push({
       result: (sent as { data: unknown }).data,
       updatedAt: new Date("2026-11-25T10:00:00Z"),
     });
-    expect(await run({ to: ["A@example.test"], subject: "Hi again", body: "Hello" })).toEqual([
-      { type: "error", message: expect.stringMatching(/already emailed a@example\.test/) },
-    ]);
+    await expect(
+      check({ to: ["A@example.test"], subject: "Hi again", body: "Hello" }),
+    ).resolves.toEqual({
+      reason: expect.stringMatching(/already emailed a@example\.test/),
+    });
+    await expect(
+      check({ to: ["new@example.test"], subject: "Hi", body: "Hello" }),
+    ).resolves.toBeUndefined();
+    // The daily limit that keeps the recruiter's own mailbox from being flagged.
+    sentToday = OWN_MAILBOX_DAILY_SENDS;
+    await expect(
+      check({ to: ["new@example.test"], subject: "Hi", body: "Hello" }),
+    ).resolves.toEqual({
+      reason: expect.stringMatching(/already sent 50 emails/),
+    });
+    sentToday = 0;
     expect(requests).toHaveLength(checked);
 
-    // Accounts we set up send through their product mailbox, never the recruiter's own email.
+    // An account with an outreach mailbox set up sends through it, never the recruiter's own email.
     const sends = requests.length;
-    for (const onboarded of [
-      () => {
-        account.usageCreditLimit = null;
+    mailboxes.push({
+      result: {
+        email: "jo@send.example.test",
+        displayName: "Jo",
+        domain: "send.example.test",
+        attached: true,
       },
-      () => {
-        account.usageCreditLimit = 10_000;
-        mailboxes.push({
-          result: {
-            email: "jo@send.example.test",
-            displayName: "Jo",
-            domain: "send.example.test",
-            attached: true,
-          },
-        });
-      },
-    ]) {
-      onboarded();
-      expect(await run({ to: ["a@example.test"], subject: "Hi", body: "Hello" })).toEqual([
-        { type: "error", message: expect.stringMatching(/outreach mailbox/) },
-      ]);
-    }
+    });
+    expect(await run({ to: ["a@example.test"], subject: "Hi", body: "Hello" })).toEqual([
+      { type: "error", message: expect.stringMatching(/outreach mailbox/) },
+    ]);
     expect(requests).toHaveLength(sends);
   });
 });

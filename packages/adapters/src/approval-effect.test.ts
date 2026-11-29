@@ -7,14 +7,10 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
-  approvalReplayPathError,
   approvalReplayResourceError,
-  approvedCatalogReplay,
   approvedReplayArgs,
   catalogApprovalConnectorId,
   catalogApprovalMatchesLiveRoute,
-  catalogExecuteToolName,
-  catalogToolPrefix,
   claimApprovedEffect,
   claimIntendedEffect,
   completeExternalEffect,
@@ -83,8 +79,8 @@ describe("approved effect replay", () => {
     expect(catalogApprovalDetails(approved, marker)).toBeUndefined();
 
     const queue = createApprovedEffectReplayQueue([{ kind: "notes.write", request: approved }]);
-    expect(approvedCatalogReplay(queue, "notes.write", marker)).toEqual({});
-    expect(approvedReplayArgs(queue.take("notes.write")!, reconstructed, marker)).toEqual(approved);
+    expect(reconstructed).not.toEqual(approved);
+    expect(approvedReplayArgs(queue.take("notes.write")!, marker)).toEqual(approved);
     expect(queue.assertDrained).not.toThrow();
   });
 
@@ -99,97 +95,57 @@ describe("approved effect replay", () => {
       toolName: "installed_execute_tool",
       args: { id: "install-A:notes.write", arguments: { text: "approved" } },
     });
-    expect(approvedReplayArgs(approved, { text: "approved", mode: "fast" }, marker)).toEqual({
-      text: "approved",
-      mode: "fast",
-    });
   });
 
-  it("does not inject catalog envelope args onto a non-wrapper tool call", () => {
+  it("replays an approval stored in the catalog form only on the target it approved", () => {
     const marker = "__rakazoCatalogTool";
-    const catalog = catalogApprovalRequest(
-      "installed_execute_tool",
-      { id: "install-A:installed_execute_tool", arguments: { text: "approved" } },
-      marker,
-    );
-    const queue = createApprovedEffectReplayQueue([
-      { kind: "installed_execute_tool", request: catalog },
-    ]);
-
-    // Direct invocation must not receive the wrapper {id,arguments} envelope.
-    expect(approvedCatalogReplay(queue, "installed_execute_tool", marker, false)).toEqual({});
-    expect(approvedCatalogReplay(queue, "installed_execute_tool", marker, true)).toEqual({
-      args: { id: "install-A:installed_execute_tool", arguments: { text: "approved" } },
-    });
-  });
-
-  it("rejects cross-path replay when a catalog approval is invoked as a direct tool", () => {
-    const marker = "__rakazoCatalogTool";
-    const direct = boundDirectApprovalRequest(
-      { connectorId: "installed", resourceId: "install-A", toolName: "notes.write" },
-      { text: "approved exactly" },
-      marker,
-    );
     const catalog = catalogApprovalRequest(
       "installed_execute_tool",
       { id: "install-A:notes.write", arguments: { text: "catalog" } },
       marker,
     );
-    const matching = {
-      connectorId: "installed",
-      resourceId: "install-A",
-      toolName: "notes.write",
-    };
-    const other = {
-      connectorId: "installed",
-      resourceId: "install-B",
-      toolName: "notes.write",
-    };
-
-    expect(approvalReplayPathError("notes.write", false, catalog, marker)).toMatch(
-      /must be replayed via its catalog execute tool/,
-    );
-    expect(approvalReplayPathError("notes.write", false, catalog, marker, other)).toMatch(
-      /must be replayed via its catalog execute tool/,
+    const matching = { connectorId: "installed", resourceId: "install-A", toolName: "notes.write" };
+    expect(approvalReplayResourceError("notes.write", catalog, undefined, marker)).toMatch(
+      /different connector resource/,
     );
     expect(
-      approvalReplayPathError("notes.write", false, catalog, marker, matching),
-    ).toBeUndefined();
+      approvalReplayResourceError("notes.write", catalog, { ...matching, resourceId: "B" }, marker),
+    ).toMatch(/different connector resource/);
+    expect(approvalReplayResourceError("notes.write", catalog, matching, marker)).toBeUndefined();
+    // An unbound catalog approval cannot name a revision, so a revisioned route refuses it.
     expect(
-      approvalReplayPathError("notes.write", false, catalog, marker, {
-        ...matching,
-        resourceRevision: 2,
-      }),
-    ).toMatch(/must be replayed via its catalog execute tool/);
+      approvalReplayResourceError(
+        "notes.write",
+        catalog,
+        { ...matching, resourceRevision: 2 },
+        marker,
+      ),
+    ).toMatch(/different connector resource/);
     const boundCatalog = catalogApprovalRequest(
       "installed_execute_tool",
       { id: "install-A:notes.write", arguments: { text: "catalog" } },
       marker,
-      {
-        connectorId: "installed",
-        resourceId: "install-A",
-        resourceRevision: 1,
-        toolName: "notes.write",
-      },
+      { ...matching, resourceRevision: 1 },
     );
     expect(
-      approvalReplayPathError("notes.write", false, boundCatalog, marker, {
-        ...matching,
-        resourceRevision: 1,
-      }),
+      approvalReplayResourceError(
+        "notes.write",
+        boundCatalog,
+        { ...matching, resourceRevision: 1 },
+        marker,
+      ),
     ).toBeUndefined();
     expect(
-      approvalReplayPathError("notes.write", false, boundCatalog, marker, {
-        ...matching,
-        resourceRevision: 2,
-      }),
-    ).toMatch(/must be replayed via its catalog execute tool/);
-    expect(approvalReplayPathError("notes.write", true, direct, marker)).toBeUndefined();
-    expect(approvalReplayPathError("notes.write", false, direct, marker)).toBeUndefined();
-    expect(approvalReplayPathError("notes.write", true, catalog, marker)).toBeUndefined();
+      approvalReplayResourceError(
+        "notes.write",
+        boundCatalog,
+        { ...matching, resourceRevision: 2 },
+        marker,
+      ),
+    ).toMatch(/different connector resource/);
   });
 
-  it("replays a bound direct approval through catalog only on the same resource", () => {
+  it("replays a bound direct approval only on the same resource", () => {
     const marker = "__rakazoCatalogTool";
     const approved = boundDirectApprovalRequest(
       {
@@ -227,31 +183,20 @@ describe("approved effect replay", () => {
       toolName: "notes.write",
     };
 
-    expect(
-      approvalReplayResourceError("notes.write", true, approved, same, marker),
-    ).toBeUndefined();
-    expect(
-      approvalReplayResourceError("notes.write", false, approved, same, marker),
-    ).toBeUndefined();
-    expect(approvalReplayResourceError("notes.write", true, approved, other, marker)).toMatch(
-      /different connector resource/,
-    );
-    expect(approvalReplayResourceError("notes.write", false, approved, other, marker)).toMatch(
+    expect(approvalReplayResourceError("notes.write", approved, same, marker)).toBeUndefined();
+    expect(approvalReplayResourceError("notes.write", approved, other, marker)).toMatch(
       /different connector resource/,
     );
     expect(
-      approvalReplayResourceError("notes.write", false, approved, quietRefresh, marker),
+      approvalReplayResourceError("notes.write", approved, quietRefresh, marker),
     ).toBeUndefined();
+    expect(approvalReplayResourceError("notes.write", approved, reauthorized, marker)).toMatch(
+      /different connector resource/,
+    );
     expect(
-      approvalReplayResourceError("notes.write", false, approved, reauthorized, marker),
-    ).toMatch(/different connector resource/);
-    expect(
-      approvalReplayResourceError("notes.write", true, { text: "legacy" }, same, marker),
-    ).toMatch(/must be replayed as a direct tool call/);
-    expect(
-      approvalReplayResourceError("notes.write", false, { text: "legacy" }, same, marker),
+      approvalReplayResourceError("notes.write", { text: "legacy" }, same, marker),
     ).toBeUndefined();
-    expect(approvedReplayArgs(approved, { text: "model" }, marker)).toEqual({
+    expect(approvedReplayArgs(approved, marker)).toEqual({
       text: "approved exactly",
       mode: "fast",
     });
@@ -576,12 +521,8 @@ describe("approvalPausedToolResult", () => {
   });
 });
 
-describe("catalog wrapper names", () => {
-  it("maps MCP to connectors and leaves other connector ids unchanged", () => {
-    expect(catalogToolPrefix("mcp")).toBe("connectors");
-    expect(catalogToolPrefix("installed")).toBe("installed");
-    expect(catalogExecuteToolName("mcp")).toBe("connectors_execute_tool");
-    expect(catalogExecuteToolName("installed")).toBe("installed_execute_tool");
+describe("approvals stored in the catalog form", () => {
+  it("names the connector a stored catalog wrapper stood for", () => {
     expect(catalogApprovalConnectorId("connectors_execute_tool")).toBe("mcp");
     expect(catalogApprovalConnectorId("mcp_execute_tool")).toBe("mcp");
     expect(catalogApprovalConnectorId("installed_execute_tool")).toBe("installed");

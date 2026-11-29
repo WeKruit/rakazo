@@ -326,91 +326,6 @@ describe("buildApprovalAskBlock", () => {
     expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
   });
 
-  it.each(["recruiting_feedback", "remember", "save_memory", "save_shared_memory"])(
-    "shows the exact recruiting preference and scope for %s without internal routing fields",
-    (tool) => {
-      const content = `Keep facts, inference and missing evidence separate.\n${"Exact preference. ".repeat(260)}token-secret`;
-      const preference = {
-        target: "preference",
-        operation: "add",
-        scope: tool === "remember" ? "bot" : "user",
-        path: "recruiting/preferences.md",
-        expectedRevision: 7,
-        content,
-        intent: { basis: "direct", quote: "Remember this preference." },
-        sourceRefs: [
-          {
-            id: "source-reference",
-            kind: "recruiter_verified",
-            anchor: { kind: "message", messageId: "source-message", locator: "text:0" },
-            readState: "read",
-            readAt: "2026-01-01T00:00:00.000Z",
-          },
-        ],
-      };
-      const args =
-        tool === "recruiting_feedback"
-          ? preference
-          : {
-              path: preference.path,
-              expectedRevision: preference.expectedRevision,
-              content: `Other existing preferences.\n\n${content}`,
-              recruitingFeedback: preference,
-            };
-      const block = buildApprovalAskBlock("original-effect", tool, args, ["token-secret"], {
-        oneTimeOnly: tool === "recruiting_feedback",
-      });
-
-      expect(block.text).toBe("Review before saving a recruiting preference");
-      expect(block.detail).toBe(
-        `Applies to: ${preference.scope === "user" ? "your bots in this space" : "this bot"}\n\nPreference:\n${content.replace("token-secret", "[redacted]")}`,
-      );
-      expect(block.approvalEffectId).toBe("original-effect");
-      expect(block.actions).toEqual([
-        { id: "allow", label: "Allow once" },
-        ...(tool === "recruiting_feedback"
-          ? []
-          : [{ id: "always", label: "Always allow this tool" }]),
-        { id: "deny", label: "Deny" },
-      ]);
-      expect(block.detail).not.toMatch(
-        /source-message|preferences\.md|expectedRevision|sourceRefs|basis/,
-      );
-      expect(preference.content).toBe(content);
-    },
-  );
-
-  it.each(["replace", "revoke"] as const)(
-    "shows the exact preference being changed for %s",
-    (operation) => {
-      const block = buildApprovalAskBlock(
-        "preference-effect",
-        "recruiting_feedback",
-        {
-          target: "preference",
-          operation,
-          scope: "bot",
-          path: "preferences.md",
-          expectedRevision: 2,
-          anchor: { start: 11, end: 35, quote: "Keep this exact wording. " },
-          ...(operation === "replace" ? { content: "Use the replacement\nexactly. 😀" } : {}),
-          intent: { basis: "direct", quote: "Change my preference." },
-          sourceRefs: [],
-        },
-        [],
-      );
-
-      expect(block.text).toBe(
-        `Review before ${operation === "replace" ? "updating" : "removing"} a recruiting preference`,
-      );
-      expect(block.detail).toBe(
-        `Applies to: this bot\n\nCurrent preference:\nKeep this exact wording. ${operation === "replace" ? "\n\nNew preference:\nUse the replacement\nexactly. 😀" : ""}`,
-      );
-      expect(block.approvalEffectId).toBe("preference-effect");
-      expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
-    },
-  );
-
   it.each([
     ["mcp__autumn__research", "Review before Autumn: Research"],
     ["gmail_send_email", "Confirm sending email"],
@@ -964,75 +879,76 @@ describe("buildApprovalAskBlock", () => {
     expect(block.detail).toContain("to: person@example.test");
   });
 
-  it.each(["remember", "save_shared_memory"])(
-    "shows the complete native memory document and actual scope for %s",
-    (tool) => {
-      const shared = tool === "save_shared_memory";
-      const content = `${shared ? "x".repeat(3_950) : "Exact memory 😀.\n".repeat(350)}\nComplete ending 😀 token-secret`;
-      const args = {
-        path: " notes/working-preferences.md ",
-        content,
-        expectedRevision: 1,
-        context: { task: "unrelated-metadata", apiKey: "private-key" },
-      };
-      const block = buildApprovalAskBlock("effect-memory", tool, args, ["token-secret"], {
-        reviewReason: "Review this complete replacement.",
-        oneTimeOnly: shared,
-      });
+  it.each([
+    ["/memories/agent/notes/working-preferences.md", "this bot"],
+    ["/memories/account/notes/working-preferences.md", "your bots in this space"],
+    ["/memories/conversation/notes/working-preferences.md", "the assistants in this group"],
+  ])("shows the complete memory file and actual scope for %s", (path, scope) => {
+    const content = `${"Exact memory 😀.\n".repeat(350)}\nComplete ending 😀 token-secret`;
+    const args = {
+      command: "create",
+      path,
+      file_text: content,
+      expectedRevision: 1,
+      context: { task: "unrelated-metadata", apiKey: "private-key" },
+    };
+    const block = buildApprovalAskBlock("effect-memory", "memory", args, ["token-secret"], {
+      reviewReason: "Review this complete replacement.",
+    });
 
-      expect(block.text).toBe(`Review before saving ${shared ? "shared" : "private"} memory`);
-      expect(block.detail).toBe(
-        `Review this complete replacement.\n\nMemory note: notes/working-preferences.md\n\nApplies to: ${shared ? "your bots in this space" : "this bot"}\n\nContent:\n${content.replace("token-secret", "[redacted]")}`,
-      );
-      expect(block.detail!.length).toBeGreaterThan(4_000);
-      expect(block.detail).not.toMatch(
-        /expectedRevision|unrelated-metadata|private-key|token-secret/,
-      );
-      expect(block.approvalEffectId).toBe("effect-memory");
-      expect(block.status).toBe("pending");
-      expect(block.actions).toEqual([
-        { id: "allow", label: "Allow once" },
-        ...(shared ? [] : [{ id: "always", label: "Always allow this tool" }]),
-        { id: "deny", label: "Deny" },
-      ]);
-      expect(args.content).toBe(content);
-      expect(args.context.apiKey).toBe("private-key");
-    },
-  );
-
-  it("shows the find and replace text for a memory edit", () => {
-    const block = buildApprovalAskBlock(
-      "effect-memory",
-      "remember",
-      { edit: { find: "Mondays", replace: "Tuesdays" }, expectedRevision: 2 },
-      [],
-    );
+    expect(block.text).toBe("Review before changing memory");
     expect(block.detail).toBe(
-      "Memory note: MEMORY.md\n\nApplies to: this bot\n\nReplace:\nMondays\n\nWith:\nTuesdays",
+      `Review this complete replacement.\n\nMemory file: ${path}\n\nApplies to: ${scope}\n\nContent:\n${content.replace("token-secret", "[redacted]")}`,
     );
+    expect(block.detail!.length).toBeGreaterThan(4_000);
+    expect(block.detail).not.toMatch(
+      /expectedRevision|unrelated-metadata|private-key|token-secret/,
+    );
+    expect(block.approvalEffectId).toBe("effect-memory");
+    expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
+    expect(args.file_text).toBe(content);
   });
 
-  it("shows the native default document for a private memory write", () => {
-    const block = buildApprovalAskBlock(
+  it("shows the old and new text for a memory edit and the move for a rename", () => {
+    const edit = buildApprovalAskBlock(
       "effect-memory",
-      "remember",
-      { content: "Keep my working note.", expectedRevision: 0 },
+      "memory",
+      {
+        command: "str_replace",
+        path: "/memories/agent/MEMORY.md",
+        old_str: "Mondays",
+        new_str: "Tuesdays",
+        expectedRevision: 2,
+      },
       [],
     );
-    expect(block.detail).toBe(
-      "Memory note: MEMORY.md\n\nApplies to: this bot\n\nContent:\nKeep my working note.",
+    expect(edit.detail).toBe(
+      "Memory file: /memories/agent/MEMORY.md\n\nApplies to: this bot\n\nReplace:\nMondays\n\nWith:\nTuesdays",
+    );
+    const rename = buildApprovalAskBlock(
+      "effect-memory",
+      "memory",
+      {
+        command: "rename",
+        old_path: "/memories/agent/a.md",
+        new_path: "/memories/account/a.md",
+        expectedRevision: 2,
+      },
+      [],
+    );
+    expect(rename.detail).toBe(
+      "Memory file: /memories/agent/a.md\n\nApplies to: this bot\n\nMove to: /memories/account/a.md",
     );
   });
 
   it.each([
-    ["remember", { path: "", content: "Keep this.", expectedRevision: 0 }],
-    ["remember", { path: "note.md", content: "Keep this." }],
-    ["save_shared_memory", { path: "note.md", content: "x".repeat(4_001), expectedRevision: 0 }],
-    ["save_memory", { content: "A semantic fact." }],
-  ])("keeps generic details for unrecognized or invalid %s arguments", (tool, args) => {
-    const block = buildApprovalAskBlock("effect-memory", tool, args, []);
-    expect(block.detail).not.toContain("Memory note:");
-    expect(block.detail).toContain("content:");
+    { command: "create", path: "/memories/agent/", file_text: "Keep this.", expectedRevision: 0 },
+    { command: "create", path: "/memories/agent/note.md", file_text: "Keep this." },
+    { command: "create", path: "/notes/note.md", file_text: "Keep this.", expectedRevision: 0 },
+  ])("keeps generic details for invalid memory arguments %j", (args) => {
+    const block = buildApprovalAskBlock("effect-memory", "memory", args, []);
+    expect(block.detail).not.toContain("Memory file:");
+    expect(block.detail).toContain("file_text:");
   });
 
   it("uses a one-time create or cancel choice for a new security boundary", () => {

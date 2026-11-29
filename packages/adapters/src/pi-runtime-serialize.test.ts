@@ -2,20 +2,22 @@ import { describe, expect, it } from "vitest";
 import { serializeToolResult } from "./pi-runtime.js";
 
 describe("serializeToolResult", () => {
+  const path = "skills/large-skill/SKILL.md";
   const skill = {
-    name: "large-skill",
-    description: "Large skill",
-    source: "user",
-    readOnly: false,
-    content: `---\nname: large-skill\n---\n${"1. Step kept for skill_update.\n".repeat(600)}`,
+    path,
+    content: `---\nname: large-skill\n---\n${"1. Step kept for the next edit.\n".repeat(600)}`,
   };
 
   it.each(["current", "retrieval"] as const)(
     "returns a large skill read verbatim with the %s strategy",
     (strategy) => {
-      const text = serializeToolResult(skill, strategy, "skill_read", { name: skill.name });
+      const text = serializeToolResult(skill, strategy, "read_file", { path });
       expect(text.length).toBeGreaterThan(12_000);
       expect(JSON.parse(text)).toEqual(skill);
+      // Any other large file read is still bounded.
+      expect(
+        serializeToolResult(skill, strategy, "read_file", { path: "notes/large.md" }).length,
+      ).toBeLessThan(skill.content.length);
     },
   );
 

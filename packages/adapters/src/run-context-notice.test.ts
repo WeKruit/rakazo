@@ -43,8 +43,8 @@ describe("run context watch", () => {
 
     expect(await watch.claimNotice()).toBe(
       [
-        "Memory changed: bot: MEMORY.md, user: preferences.md; read_memory for details.",
-        "Skills changed: screening; skill_read for details.",
+        "Memory changed: bot: MEMORY.md, user: preferences.md; view /memories with the memory tool for details.",
+        "Skills changed: screening; read its listed SKILL.md for details.",
         "New tools available: Calendar (callable from the next run).",
       ].join("\n"),
     );
@@ -59,7 +59,7 @@ describe("run context watch", () => {
     );
     expect(await watch.claimNotice()).toBe(
       [
-        "Memory changed: user: preferences.md; read_memory for details.",
+        "Memory changed: user: preferences.md; view /memories with the memory tool for details.",
         "Tools changed or removed: Gmail (from the next run).",
       ].join("\n"),
     );
@@ -141,7 +141,9 @@ describe("readRunContextSnapshot", () => {
     expect(prisma.connection.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { spaceId: "space", userId: "user", status: "connected" } }),
     );
-    expect([...read.memory.values()]).toEqual([{ name: "user: preferences.md", version: "2" }]);
+    expect([...read.memory.values()]).toEqual([
+      { name: "/memories/account/preferences.md", version: "2" },
+    ]);
     expect([...read.skills.values()]).toEqual([
       { name: "outreach", version: updatedAt.toISOString() },
     ]);

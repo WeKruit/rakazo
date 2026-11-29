@@ -9,7 +9,6 @@ const now = new Date("2026-09-28T13:00:00.000Z");
 function tx(options?: {
   cancelled?: number;
   sibling?: boolean;
-  steering?: boolean;
   status?: "queued" | "waiting_input" | "waiting_takeover";
   cards?: Array<{ id: string; blocks: unknown[] }>;
 }) {
@@ -66,21 +65,6 @@ function tx(options?: {
     },
     computerExecutionLease: { updateMany: vi.fn(async () => ({ count: 1 })) },
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    steeringMessage: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      findMany: vi.fn(async () =>
-        options?.steering
-          ? [
-              {
-                id: "steer-1",
-                userId: "user-1",
-                originTrigger: null,
-                message: { id: "message-steer", blocks: [], seq: 1 },
-              },
-            ]
-          : [],
-      ),
-    },
   };
   return Object.assign(client, {
     snapshot: () => ({

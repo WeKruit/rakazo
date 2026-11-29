@@ -319,13 +319,8 @@ export function FeedbackHistory({
               <Trans>Resume consideration</Trans>
             ) : null}
             {record.choice || recordFit(record) ? " · " : null}
-            <time dateTime={record.createdAt}>{new Date(record.createdAt).toLocaleString()}</time>
-            {record.feedback.target !== "preference" ? (
-              <>
-                {" "}
-                · <Trans>Role version {record.feedback.expectedRoleRevision}</Trans>
-              </>
-            ) : null}
+            <time dateTime={record.createdAt}>{new Date(record.createdAt).toLocaleString()}</time> ·{" "}
+            <Trans>Role version {record.feedback.expectedRoleRevision}</Trans>
           </p>
           <p className="whitespace-pre-wrap break-words text-sm">
             {record.source.quote ?? record.feedback.intent.quote}

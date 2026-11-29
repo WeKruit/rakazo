@@ -12,10 +12,12 @@ import type {
 } from "@rakazo/adapter-kit";
 import { messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { pendingSessionInputs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sendRunNotification } from "./agent-session/run-projection.js";
 import { cutoverToSessions } from "./agent-session/session-cutover.js";
 import type { DriveSession } from "./agent-session/session-driver.js";
+import { returnChildJob } from "./child-jobs.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import { expireComputerControl } from "./computer-control.js";
@@ -23,7 +25,6 @@ import { scheduleComputerSleep, sleepComputerIfIdle } from "./computer-idle.js";
 import { performComputerUpdate } from "./computer-update.js";
 import { warmBotDiscovery } from "./discovery-prewarm.js";
 import type { createRunExecutor } from "./executor.js";
-import { DELEGATED_RUN_SELECT, returnDelegatedRunOutcome } from "./job-reconciler.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
 import { closePollAndWake } from "./poll-close.js";
@@ -44,7 +45,8 @@ import { expireTaughtSkillTeaching } from "./teaching-session.js";
 
 /**
  * After a session run's terminal row is written: a routine whose last five runs all failed stops
- * firing, and the run's bot messages are mirrored to the messaging outbox.
+ * firing, a child job the run ended returns to the agent that gave it, and the run's bot messages
+ * are mirrored to the messaging outbox.
  */
 export async function afterSessionRun(
   deps: {
@@ -58,16 +60,10 @@ export async function afterSessionRun(
   await pauseRoutineAfterRepeatedFailures(deps, runId).catch((error) => {
     getLogger().error("routine failure pause error", error);
   });
-  // Delegated work goes back to the conversation that asked as soon as its run ends, as the
-  // executor's run end did; the reconciler only retries a return that did not go through.
-  const delegated = await deps.prisma.run.findFirst({
-    where: { id: runId, trigger: "bot_message", botOutcomeReturnedAt: null },
-    select: DELEGATED_RUN_SELECT,
+  // A child job whose conversation this run ended returns its result, or shows its card.
+  await returnChildJob(deps, runId).catch((error) => {
+    getLogger().error("child job return error", error);
   });
-  if (delegated)
-    await returnDelegatedRunOutcome(deps, delegated).catch((error) => {
-      getLogger().error("delegated outcome return", error);
-    });
   if (!deps.messaging) return;
   const messaging = {
     prisma: deps.prisma,
@@ -183,9 +179,16 @@ export function createBackgroundJobHandlers(deps: {
       );
     },
     "session.drive": async (payload) => {
-      // Returns when the session is idle and released, or when another worker owns it (that
-      // owner hears the notify). A deploy drain aborts the signal: the live turn may finish first.
-      await deps.driveSession(payload.sessionId, deps.sessionHostSignal);
+      // The session lease is the one guard that a session runs in one place (Workloop's per-session
+      // lease, PRD §1.11). Another worker's lease: that owner hears the notify. An input that came
+      // in while this worker was releasing an idle session is driven here, so none waits for the
+      // reconciler. A deploy drain aborts the signal.
+      const signal = deps.sessionHostSignal;
+      while (
+        (await deps.driveSession(payload.sessionId, signal)) === "released" &&
+        !signal.aborted &&
+        (await pendingSessionInputs(deps.prisma, payload.sessionId)).length > 0
+      );
     },
     "session.cutover": async () => {
       await cutoverToSessions({ prisma: deps.prisma, events: deps.events });

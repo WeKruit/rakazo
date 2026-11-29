@@ -8,7 +8,6 @@ import type { RecruitingCrmImportReceipt, RecruitingCrmTarget } from "@rakazo/co
 import { RecruitingCrmImportReceiptSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { z } from "zod";
-import { catalogExecuteToolName, catalogIdForRoute } from "./approval-effect.js";
 import type { InstantlyEmail, InstantlyReplyRequest } from "./instantly-reply.js";
 import {
   classifyInstantlyReplyReceipt,
@@ -18,7 +17,6 @@ import {
   readInstantlyReplyRequest,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
-import { CATALOG_EXECUTE } from "./lazy-tool-catalog.js";
 import { mcpObject } from "./recruiting-research.js";
 
 const Time = z.iso.datetime({ offset: true });
@@ -441,9 +439,9 @@ export async function runRecruitingReplyPreflight(input: {
         const requestedArgs = stableJsonValue(readArgs);
         const resolved = await input.connector.resolveCall!(
           {
-            tool: catalogExecuteToolName("mcp"),
-            route: { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-            args: { id: catalogIdForRoute(route), arguments: readArgs },
+            tool: route.toolName,
+            route: route,
+            args: readArgs,
             executionId: `${input.context.operationId}:reply-preflight:${reads.length}`,
           },
           input.context,

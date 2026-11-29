@@ -105,7 +105,8 @@ class ServiceRuntime:
             if process.poll() is None:
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGTERM)
-        deadline = time.monotonic() + 8
+        # Inside Modal's documented 30 s for exit handlers: room for the worker's 20 s turn quiesce.
+        deadline = time.monotonic() + 25
         for process in self.processes:
             try:
                 process.wait(timeout=max(0, deadline - time.monotonic()))

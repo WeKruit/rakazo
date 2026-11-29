@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession, value } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
@@ -144,9 +145,9 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     };
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
-    const turns = createRunTurns(deps.openRunTurn);
-    let lease: SessionLease | null = null;
     let config: SessionConfig | undefined;
+    const turns = createRunTurns(deps.openRunTurn, (call) => config?.checkTool?.(call));
+    let lease: SessionLease | null = null;
     let projection: ReturnType<typeof createRunProjection> | undefined;
 
     const buildConfig = async () => {
@@ -198,7 +199,12 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     return runSessionHost(
       {
         async acquireLease() {
-          lease = await acquireSessionLease(deps.prisma, sessionId, deps.workerId);
+          // One owner per drive, so a second drive in this worker waits like a peer worker's.
+          lease = await acquireSessionLease(
+            deps.prisma,
+            sessionId,
+            `${deps.workerId}:${randomUUID()}`,
+          );
           const held = lease;
           if (!held) return null;
           return {
@@ -234,6 +240,22 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         openSession,
         buildConfig,
         endStaleRun: (runId) => endStaleRun(deps, runId),
+        // A run its previous owner left unfinished: its projection and tools are set up again
+        // from the run row, so the continued turn can call tools and its reply is posted.
+        async resumeRun(runId) {
+          await buildConfig();
+          const run = await deps.prisma.run.findUnique({
+            where: { id: runId },
+            select: { trigger: true, sourceMessageId: true },
+          });
+          if (!run) return;
+          triggers.set(runId, run.trigger);
+          await projection!.openRun(runId, {
+            trigger: run.trigger,
+            sourceMessageId: run.sourceMessageId,
+          });
+          turns.start(runId);
+        },
         // An allowed approval's run starts first, so its setup runs the approved tool and the
         // outcome becomes the card call's result.
         async runApproved(operationId, input, effectId) {
@@ -246,11 +268,6 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         async onEvent(event, context) {
           if (!projection) return;
-          // A run resumed after its owner died gets its tools set up again.
-          if (event.type === "run_resume") {
-            turns.start(event.runId);
-            return;
-          }
           if (event.type === "run_start") {
             const input = runInputOf(context.input);
             triggers.set(event.runId, input.trigger);
@@ -290,11 +307,7 @@ export type DriveSession = ReturnType<typeof createSessionDriver>;
 export function bindSessionDriver(deps: {
   executor: {
     sessionLoadDeps: SessionDriverDeps["load"] & { prisma: PrismaClient; secrets?: string[] };
-    openRunTurn(
-      runId: string,
-      workerId: string,
-      binding: Parameters<OpenRunTurn>[1],
-    ): Promise<void>;
+    openRunTurn: OpenRunTurn;
   };
   realtime: Pick<RealtimeFanout, "subscribe">;
   workerId: string;
@@ -308,7 +321,7 @@ export function bindSessionDriver(deps: {
     workerId: deps.workerId,
     load,
     projection: deps.projection,
-    openRunTurn: (runId, binding) => deps.executor.openRunTurn(runId, deps.workerId, binding),
+    openRunTurn: (runId, binding) => deps.executor.openRunTurn(runId, binding),
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });

@@ -83,6 +83,8 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     const lease = await acquireSessionLease(prisma, id, "worker-a");
     expect(lease).toMatchObject({ sessionId: id, threadId, workerId: "worker-a", fence: 1 });
     await expect(acquireSessionLease(prisma, id, "worker-b")).resolves.toBeNull();
+    // The same owner name does not take a held lease either.
+    await expect(acquireSessionLease(prisma, id, "worker-a")).resolves.toBeNull();
   });
 
   it("acquire after expiry bumps fence", async () => {

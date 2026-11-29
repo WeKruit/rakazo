@@ -29,7 +29,6 @@ const sessions = vi.hoisted(() => ({
     messageId?: string;
     payload: { text: string };
   }>,
-  stops: [] as Array<{ runs: Array<{ id: string; threadId: string; botId: string }> }>,
   owned: false,
 }));
 vi.mock("@rakazo/db", async (importOriginal) => {
@@ -51,22 +50,10 @@ vi.mock("@rakazo/db", async (importOriginal) => {
         };
       },
     ),
-    submitStopInputsInTransaction: vi.fn(
-      async (_tx: unknown, runs: Array<{ id: string; threadId: string; botId: string }>) => {
-        sessions.stops.push({ runs });
-        // By default no session exists yet, as for a run created before sessions.
-        if (!sessions.owned) return { sessionIds: [], unowned: runs.map((run) => run.id) };
-        return {
-          sessionIds: [...new Set(runs.map((run) => `${run.threadId}:${run.botId}`))],
-          unowned: [],
-        };
-      },
-    ),
   };
 });
 beforeEach(() => {
   sessions.inputs.length = 0;
-  sessions.stops.length = 0;
   sessions.owned = false;
 });
 
@@ -342,7 +329,6 @@ describe("sendThreadMessage", () => {
         count: vi.fn().mockResolvedValue(0),
         create: vi.fn(async ({ data }) => ({ ...data, id: "run-1" })),
       },
-      steeringMessage: { create: vi.fn() },
       event: { create: vi.fn(async ({ data }) => ({ ...data, seq })) },
     };
     const deps = {
@@ -422,7 +408,6 @@ describe("sendThreadMessage", () => {
           count: vi.fn().mockResolvedValue(0),
           create: vi.fn(async ({ data }) => ({ ...data, id: "run-1" })),
         },
-        steeringMessage: { create: vi.fn() },
         event: { create: vi.fn(async ({ data }) => ({ ...data, seq })) },
       };
       const deps = {
@@ -779,7 +764,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
     };
     const prisma = {
       message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -856,7 +840,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
     };
     const prisma = {
       message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -922,7 +905,6 @@ describe("sendThreadMessage", () => {
         event: {
           create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
         },
-        steeringMessage: { create: vi.fn() },
       };
       const prisma = {
         message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -998,7 +980,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
     };
     const prisma = {
       message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -1077,7 +1058,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
     };
     const prisma = {
       message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -1183,7 +1163,6 @@ describe("sendThreadMessage", () => {
         event: {
           create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
         },
-        steeringMessage: { create: vi.fn() },
       };
       const prisma = {
         message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -1288,7 +1267,6 @@ describe("sendThreadMessage", () => {
         event: {
           create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
         },
-        steeringMessage: { create: vi.fn() },
       };
       const prisma = {
         message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -1378,7 +1356,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
     };
     const prisma = {
       message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -1461,7 +1438,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
     };
     const prisma = {
       message: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -1538,7 +1514,6 @@ describe("sendThreadMessage", () => {
       event: {
         create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }),
       },
-      steeringMessage: { create: vi.fn() },
       chatGroup: {
         findFirst: vi.fn().mockResolvedValue({
           id: "group-1",
@@ -1639,9 +1614,14 @@ describe("sendThreadMessage", () => {
 
 describe("stopThreadRuns", () => {
   const stopAllTables = () => ({
-    steeringMessage: {
-      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    // By default no session exists yet, as for a run created before sessions.
+    conversationSession: {
+      findMany: vi.fn(
+        async ({ where }: { where: { OR: Array<{ threadId: string; botId: string }> } }) =>
+          sessions.owned
+            ? where.OR.map((key) => ({ id: `${key.threadId}:${key.botId}`, ...key }))
+            : [],
+      ),
     },
     externalEffect: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     cloudAgent: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -1679,10 +1659,6 @@ describe("stopThreadRuns", () => {
               rows.filter((row) => row.threadId === where.threadId && where.id.in.includes(row.id)),
           ),
           findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
-        },
-        steeringMessage: {
-          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
         computerExecutionLease: {
           findMany: vi
@@ -1741,18 +1717,6 @@ describe("stopThreadRuns", () => {
           where: { threadId: "thread-1", id: { in: cancelled }, status: expect.anything() },
         }),
       );
-      if (cancelled.length) {
-        expect(tx.steeringMessage.deleteMany).toHaveBeenCalledWith({
-          where: { runId: { in: cancelled }, claimedAt: { not: null } },
-        });
-        expect(tx.steeringMessage.updateMany).toHaveBeenCalledWith({
-          where: { runId: { in: cancelled } },
-          data: { runId: null },
-        });
-      } else {
-        expect(tx.steeringMessage.deleteMany).not.toHaveBeenCalled();
-        expect(tx.steeringMessage.updateMany).not.toHaveBeenCalled();
-      }
       expect(tx.event.create).toHaveBeenCalledTimes(cancelled.length);
       expect(execute).toHaveBeenCalledTimes(cancelled.length);
       if (cancelled.length) {
@@ -1782,54 +1746,6 @@ describe("stopThreadRuns", () => {
     },
   );
 
-  it("keeps unclaimed steering as pending input for the next run on a stop-all", async () => {
-    const tx = {
-      $queryRaw: vi.fn(),
-      ...stopAllTables(),
-      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 2 }) },
-      run: {
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-        findMany: vi.fn().mockResolvedValue([{ id: "run-a", botId: "bot-a" }]),
-        updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "run-a", botId: "bot-a" }]),
-        findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
-      },
-      steeringMessage: {
-        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      },
-      computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
-      computer: { findMany: vi.fn().mockResolvedValue([]) },
-      event: {
-        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-      },
-    };
-    const prisma = {
-      $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) =>
-        callback(tx),
-      ),
-      computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      computer: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-    } as unknown as PrismaClient;
-    await stopThreadRuns(
-      {
-        prisma,
-        sandbox: {} as unknown as SandboxProvider,
-        events: { notify: vi.fn().mockResolvedValue(undefined), wakeSessions: vi.fn() } as never,
-      },
-      { spaceId: "space-1", userId: "user-1" } as Actor,
-      { kind: "bot", botId: "bot-a", threadId: "thread-1" } as ThreadTarget,
-    );
-    // Only steering the stopped run already read is gone; never the bot's pending rows.
-    expect(tx.steeringMessage.deleteMany).toHaveBeenCalledExactlyOnceWith({
-      where: { runId: { in: ["run-a"] }, claimedAt: { not: null } },
-    });
-    expect(tx.steeringMessage.updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { runId: { in: ["run-a"] } },
-      data: { runId: null },
-    });
-  });
-
   it("snapshots every lease when group members share a team computer", async () => {
     const releaseScreen = vi.fn().mockResolvedValue(undefined);
     const execute = vi.fn(async function* () {
@@ -1853,10 +1769,6 @@ describe("stopThreadRuns", () => {
           { id: "run-b", botId: "bot-b" },
         ]),
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
-      },
-      steeringMessage: {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       computer: {
         // Production team ownership is lease-only: Computer.executionRunId stays null.
@@ -1996,10 +1908,6 @@ describe("stopThreadRuns", () => {
         updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "run-a", botId: "bot-a" }]),
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
       },
-      steeringMessage: {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-      },
       computer: {
         // Selected via lease for cancelled run A, but legacy columns still name
         // unrelated live run B. Legacy teardown must not cancel/release B.
@@ -2110,15 +2018,11 @@ describe("stopThreadRuns", () => {
           { id: "run-b", botId: "bot-b" },
         ]),
         updateManyAndReturn: vi.fn().mockResolvedValue([
-          { id: "run-a", botId: "bot-a" },
-          { id: "run-b", botId: "bot-b" },
+          { id: "run-a", botId: "bot-a", threadId: "thread-1" },
+          { id: "run-b", botId: "bot-b", threadId: "thread-1" },
         ]),
         // appendEventInTransaction re-reads the run after the flip.
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
-      },
-      steeringMessage: {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       computer: { findMany: vi.fn().mockResolvedValue([]) },
       computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
@@ -2220,10 +2124,6 @@ describe("stopThreadRuns", () => {
         }),
         findFirst: vi.fn().mockResolvedValue({ blocks: [{ kind: "text", text: "Find SWE" }] }),
       },
-      steeringMessage: {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-      },
       computer: { findMany: vi.fn().mockResolvedValue([]) },
       computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
       event: {
@@ -2306,9 +2206,6 @@ describe("stopThreadRuns", () => {
     expect(tables.routine.updateMany).not.toHaveBeenCalled();
 
     await stopThreadRuns(deps, actor, target, undefined, "all");
-    expect(transaction.steeringMessage.deleteMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", message: { threadId: "thread-1" } },
-    });
     expect(transaction.externalEffect.updateMany).toHaveBeenCalledWith({
       where: {
         kind: "work_estimate",
@@ -2349,10 +2246,6 @@ describe("stopThreadRuns", () => {
         findMany: vi.fn().mockResolvedValue([]),
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn(),
-      },
-      steeringMessage: {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       computer: { findMany: vi.fn() },
       computerExecutionLease: { findMany: vi.fn() },
@@ -2395,7 +2288,8 @@ describe("stopThreadRuns", () => {
 
   function sessionStop(live: Array<{ id: string; botId: string; status: string }>) {
     const transaction = {
-      $queryRaw: vi.fn(),
+      // The thread lock, then each stop input's insert.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "input-1", seq: 1 }]),
       ...stopAllTables(),
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 3 }) },
       run: {
@@ -2437,7 +2331,7 @@ describe("stopThreadRuns", () => {
       { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
     );
     // Nothing is running: no stop input, no cancelled run, no event and nothing to wake.
-    expect(sessions.stops).toEqual([{ runs: [] }]);
+    expect(transaction.conversationSession.findMany).not.toHaveBeenCalled();
     expect(transaction.run.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: { in: [] } }) }),
     );
@@ -2446,7 +2340,7 @@ describe("stopThreadRuns", () => {
     expect(deps.events.wakeSessions).toHaveBeenCalledWith([]);
   });
 
-  it("stops a session's live turn with one stop input and cancels a run not yet started", async () => {
+  it("stops a session's runs, started or not, only through stop inputs", async () => {
     sessions.owned = true;
     const { transaction, deps } = sessionStop([
       { id: "run-live", botId: "bot-1", status: "running" },
@@ -2457,11 +2351,15 @@ describe("stopThreadRuns", () => {
       { spaceId: "space-1", userId: "user-1" } as Actor,
       { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
     );
-    // The owner aborts its own turn; the run ends through the session, never flipped here.
-    expect(sessions.stops).toEqual([{ runs: [expect.objectContaining({ id: "run-live" })] }]);
-    expect(transaction.run.updateManyAndReturn).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: { in: ["run-queued"] } }) }),
+    // The owner aborts its live turn and ends the one not yet started; neither is flipped here.
+    const inserts = transaction.$queryRaw.mock.calls.filter(([sql]) =>
+      String(sql).includes("session_inputs"),
     );
+    expect(inserts).toHaveLength(2);
+    expect(transaction.run.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: { in: [] } }) }),
+    );
+    expect(transaction.event.create).not.toHaveBeenCalled();
     expect(deps.events.wakeSessions).toHaveBeenCalledWith(["thread-1:bot-1"]);
   });
 });

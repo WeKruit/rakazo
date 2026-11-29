@@ -2,7 +2,7 @@ import type { BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, submitConversationInput } from "@rakazo/db";
+import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { mcpObject } from "./recruiting-research.js";
 import {
@@ -154,33 +154,19 @@ export async function waitForRecruitingAgentRun(
   // One wake per provider answer: a wake that ends without asking again is the agent's choice.
   const wakeKey = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:${latest.id}`;
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    // The thread row serializes this with other automated starts in the conversation.
-    const locked = await tx.thread.updateMany({
-      where: { id: thread.id, spaceId: thread.spaceId },
-      data: { nextEventSeq: { increment: 0 } },
+    // A wake started on the run harness before the upgrade.
+    const earlierRun = await tx.run.findFirst({
+      where: {
+        spaceId: thread.spaceId,
+        clientNonce: { startsWith: wakeKey },
+        status: { not: "cancelled" },
+      },
+      select: { id: true },
     });
-    if (!locked.count) return null;
-    const [earlierInput, earlierRun] = await Promise.all([
-      tx.sessionInput.findFirst({
-        where: {
-          session: { threadId: thread.id, botId: payload.botId },
-          payload: { path: ["wakeKey"], equals: wakeKey },
-        },
-        select: { id: true },
-      }),
-      // A wake started on the run harness before the upgrade.
-      tx.run.findFirst({
-        where: {
-          spaceId: thread.spaceId,
-          clientNonce: { startsWith: wakeKey },
-          status: { not: "cancelled" },
-        },
-        select: { id: true },
-      }),
-    ]);
-    if (earlierInput || earlierRun) return null;
-    // A follow-up: it waits for the turn in progress, which may collect the run itself.
-    const submitted = await submitConversationInput(
+    if (earlierRun) return null;
+    // The one wake path (like a finished child's): once per wakeKey, serialized on the thread
+    // row. A follow-up: it waits for the turn in progress, which may collect the run itself.
+    const submitted = await submitConversationWakeOnce(
       tx,
       { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId: payload.botId },
       {
@@ -196,7 +182,7 @@ export async function waitForRecruitingAgentRun(
         },
       },
     );
-    return submitted.sessionId;
+    return submitted?.sessionId ?? null;
   });
   if (!sessionId) return skipped("already woken");
   if (due && estimate) await markCountdownReported(deps.prisma, estimate.id, due);

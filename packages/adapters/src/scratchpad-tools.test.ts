@@ -1,12 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  addScratchpadItemFromTool,
-  completeScratchpadItemFromTool,
-  listScratchpadItems,
-  listScratchpadItemsFromTool,
-  removeScratchpadItemFromTool,
-  updateScratchpadItemFromTool,
-} from "./scratchpad-tools.js";
+import { listScratchpadItems, writeScratchpadFromTool } from "./scratchpad-tools.js";
 
 describe("scratchpad tools store", () => {
   it("lists open and parked items by default and omits done", async () => {
@@ -33,131 +26,82 @@ describe("scratchpad tools store", () => {
     ]);
   });
 
-  it("adds an item with trimmed title and default open status", async () => {
-    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) =>
-      row({
-        id: "new",
-        title: String(data.title),
-        status: String(data.status),
-        notes: String(data.notes),
-      }),
-    );
-    const prisma = { scratchpadItem: { create } };
-
-    const result = await addScratchpadItemFromTool(
-      { prisma: prisma as never },
-      {
-        spaceId: "ws",
-        botId: "bot",
-        userId: "user",
-        title: "  Ship PR  ",
-        notes: " after review ",
+  it("writes the whole list: updates by id, adds new, removes open items left out", async () => {
+    const existing = [
+      row({ id: "keep", title: "Draft", status: "open" }),
+      row({ id: "drop", title: "Stale", status: "parked" }),
+      row({ id: "old", title: "Shipped", status: "done" }),
+    ];
+    const tx = {
+      scratchpadItem: {
+        findMany: vi.fn(async () => existing),
+        deleteMany: vi.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        create: vi.fn(async () => row({ id: "new", title: "Ship PR", status: "open" })),
       },
-    );
-
-    expect(create).toHaveBeenCalledWith({
-      data: {
-        spaceId: "ws",
-        botId: "bot",
-        userId: "user",
-        title: "Ship PR",
-        status: "open",
-        notes: "after review",
-      },
-    });
-    expect(result).toEqual({
-      item: expect.objectContaining({ id: "new", title: "Ship PR", status: "open" }),
-    });
-  });
-
-  it("rejects invalid status on add", async () => {
-    const result = await addScratchpadItemFromTool(
-      { prisma: { scratchpadItem: { create: vi.fn() } } as never },
-      {
-        spaceId: "ws",
-        botId: "bot",
-        userId: "user",
-        title: "Nope",
-        status: "later",
-      },
-    );
-    expect(result).toEqual({ error: "status must be open, parked, or done." });
-  });
-
-  it("updates, completes, and removes scoped items", async () => {
-    const existing = row({ id: "item-1", title: "Draft", status: "open" });
-    const findFirst = vi.fn(async () => existing);
-    const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) =>
-      row({ ...existing, ...data, status: String(data.status ?? existing.status) }),
-    );
-    const del = vi.fn(async () => existing);
-    const prisma = {
-      scratchpadItem: { findFirst, update, delete: del },
     };
+    const prisma = {
+      $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+      scratchpadItem: { findMany: vi.fn(async () => []) },
+    };
+    const owner = { spaceId: "ws", botId: "bot", userId: "user" };
 
-    const updated = await updateScratchpadItemFromTool(
+    const result = await writeScratchpadFromTool(
       { prisma: prisma as never },
       {
-        spaceId: "ws",
-        botId: "bot",
-        userId: "user",
-        itemId: "item-1",
-        title: "Draft v2",
-        status: "parked",
+        ...owner,
+        items: [
+          { id: "keep", title: " Draft v2 ", status: "done" },
+          { title: "  Ship PR  ", status: "open", notes: " after review " },
+        ],
       },
     );
-    expect(updated).toEqual({
-      item: expect.objectContaining({ title: "Draft v2", status: "parked" }),
-    });
 
-    const completed = await completeScratchpadItemFromTool(
-      { prisma: prisma as never },
-      { spaceId: "ws", botId: "bot", userId: "user", itemId: "item-1" },
-    );
-    expect(completed).toEqual({
-      item: expect.objectContaining({ status: "done" }),
+    expect(result).toEqual({ items: [] });
+    expect(tx.scratchpadItem.findMany).toHaveBeenCalledWith({
+      where: owner,
+      select: { id: true, status: true },
     });
-
-    const removed = await removeScratchpadItemFromTool(
-      { prisma: prisma as never },
-      { spaceId: "ws", botId: "bot", userId: "user", itemId: "item-1" },
-    );
-    expect(removed).toEqual({ ok: true, itemId: "item-1", title: "Draft" });
-    expect(findFirst).toHaveBeenCalledWith({
-      where: {
-        id: "item-1",
-        spaceId: "ws",
-        botId: "bot",
-        userId: "user",
-      },
+    // The parked item left out goes; the done one left out stays as history.
+    expect(tx.scratchpadItem.deleteMany).toHaveBeenCalledWith({
+      where: { ...owner, id: { in: ["drop"] } },
+    });
+    expect(tx.scratchpadItem.updateMany).toHaveBeenCalledWith({
+      where: { ...owner, id: "keep" },
+      data: { title: "Draft v2", status: "done", notes: "" },
+    });
+    expect(tx.scratchpadItem.create).toHaveBeenCalledWith({
+      data: { ...owner, title: "Ship PR", status: "open", notes: "after review" },
     });
   });
 
-  it("returns not found when item is outside the bot scope", async () => {
-    const prisma = {
-      scratchpadItem: { findFirst: vi.fn(async () => null) },
+  it("saves nothing when an id is not this bot's or an item is invalid", async () => {
+    const tx = {
+      scratchpadItem: {
+        findMany: vi.fn(async () => [row({ id: "mine", title: "Mine", status: "open" })]),
+        deleteMany: vi.fn(),
+        updateMany: vi.fn(),
+        create: vi.fn(),
+      },
     };
+    const prisma = { $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx) };
+    const owner = { spaceId: "ws", botId: "bot", userId: "user" };
+
     await expect(
-      updateScratchpadItemFromTool(
+      writeScratchpadFromTool(
         { prisma: prisma as never },
-        {
-          spaceId: "ws",
-          botId: "bot",
-          userId: "user",
-          itemId: "missing",
-          title: "x",
-        },
+        { ...owner, items: [{ id: "other-bots", title: "x", status: "open" }] },
       ),
-    ).resolves.toEqual({ error: "Scratchpad item not found." });
-  });
-
-  it("lists via tool wrapper", async () => {
-    const findMany = vi.fn(async () => [row({ id: "1", title: "Open", status: "open" })]);
-    const result = await listScratchpadItemsFromTool(
-      { prisma: { scratchpadItem: { findMany } } as never },
-      { spaceId: "ws", botId: "bot" },
-    );
-    expect(result.items).toHaveLength(1);
+    ).resolves.toEqual({ error: "No scratchpad item has id other-bots; nothing was saved." });
+    await expect(
+      writeScratchpadFromTool(
+        { prisma: prisma as never },
+        { ...owner, items: [{ title: "Nope", status: "later" }] },
+      ),
+    ).resolves.toEqual({ error: "items[0].status must be open, parked, or done." });
+    expect(tx.scratchpadItem.deleteMany).not.toHaveBeenCalled();
+    expect(tx.scratchpadItem.updateMany).not.toHaveBeenCalled();
+    expect(tx.scratchpadItem.create).not.toHaveBeenCalled();
   });
 });
 

@@ -1,20 +1,14 @@
-import { catalogApprovalRequest } from "@rakazo/core";
-import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
-import {
-  approvedCatalogReplay,
-  approvedReplayArgs,
-  createApprovedEffectReplayQueue,
-} from "./approval-effect.js";
 import {
   InstalledConnectorProvider,
   importOpenApiDocument,
   prepareApiInstall,
   verifyMcpInstall,
 } from "./installed-connectors.js";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 
 describe("OpenAPI connector import", () => {
-  it("uses the bounded catalog for a real large installed OpenAPI source", async () => {
+  it("defers a large installed OpenAPI source to the tool search", async () => {
     const install = {
       id: "api-1",
       kind: "api",
@@ -47,82 +41,38 @@ describe("OpenAPI connector import", () => {
       signal: new AbortController().signal,
     } as never;
 
-    const [search, load, execute] = await provider.discoverTools(context);
+    const tools = await provider.discoverTools(context);
 
-    expect([search!.name, load!.name, execute!.name]).toEqual([
-      "installed_search_tools",
-      "installed_load_tool",
-      "installed_execute_tool",
-    ]);
-    // Names may appear in the search description index; operation schemas must not.
-    expect(JSON.stringify([search, load, execute])).not.toContain("/contacts/");
-    expect(search!.description).toContain("operation_20");
-    const events: unknown[] = [];
-    for await (const event of provider.execute(
-      {
-        tool: search!.name,
-        args: { query: "final contact" },
-        executionId: "search",
-        route: search!.route,
-      },
-      context,
-    )) {
-      events.push(event);
-    }
-    expect(events).toEqual([
-      {
-        type: "result",
-        data: {
-          tools: [
-            {
-              id: "api-1:operation_20",
-              name: "operation_20",
-              description: "GET /contacts/20. Provider description: Read the final contact",
-              readOnly: true,
-            },
-          ],
+    // Past the direct limit every operation is listed as deferred, found by the tool search.
+    expect(tools).toHaveLength(21);
+    expect(tools.every((tool) => tool.deferred)).toBe(true);
+    const entries = catalogEntries(tools);
+    expect(searchCatalog(entries, { query: "final contact" })).toEqual({
+      tools: [
+        {
+          name: "operation_20",
+          description: "GET /contacts/20. Provider description: Read the final contact",
+          readOnly: true,
         },
-      },
-    ]);
-    const listed: unknown[] = [];
-    for await (const event of provider.execute(
-      {
-        tool: search!.name,
-        args: {},
-        executionId: "list",
-        route: search!.route,
-      },
-      context,
-    )) {
-      listed.push(event);
-    }
-    expect(listed).toEqual([
-      {
-        type: "result",
-        data: {
-          index: [
-            {
-              group: "Contacts API",
-              names: Array.from(
-                { length: 21 },
-                (_, index) => `operation_${String(index).padStart(2, "0")}`,
-              ),
-            },
-          ],
+      ],
+    });
+    const listed = searchCatalog(entries, {});
+    expect(listed).toEqual({
+      index: [
+        {
+          group: "Contacts API",
+          names: Array.from(
+            { length: 21 },
+            (_, index) => `operation_${String(index).padStart(2, "0")}`,
+          ),
         },
-      },
-    ]);
-    expect(JSON.stringify(listed)).not.toContain("inputSchema");
-    expect(search!.description).toContain("Contacts API:");
-    expect(search!.description).toContain("operation_00");
+      ],
+    });
+    expect(JSON.stringify(listed)).not.toContain("/contacts/");
+    const found = tools.find((tool) => tool.name === "operation_20")!;
     await expect(
       provider.resolveCall(
-        {
-          tool: execute!.name,
-          args: { id: "api-1:operation_20", arguments: { limit: 5 } },
-          executionId: "execute",
-          route: execute!.route,
-        },
+        { tool: found.name, args: { limit: 5 }, executionId: "execute", route: found.route },
         context,
       ),
     ).resolves.toMatchObject({
@@ -135,7 +85,7 @@ describe("OpenAPI connector import", () => {
     });
   });
 
-  it("executes an approved lazy call with authoritative normalized arguments", async () => {
+  it("executes a routed call with the arguments its schema parsed", async () => {
     const install = {
       id: "api-approved",
       kind: "api",
@@ -177,41 +127,21 @@ describe("OpenAPI connector import", () => {
       userId: "user-1",
       signal: new AbortController().signal,
     } as never;
-    const execute = (await provider.discoverTools(context))[2]!;
-    const marker = "__rakazoCatalogTool";
-    const approvedRequest = catalogApprovalRequest(
-      execute.name,
-      { id: "api-approved:operation_20", arguments: {} },
-      marker,
-    );
-    const queue = createApprovedEffectReplayQueue([
-      { kind: "operation_20", request: approvedRequest },
-    ]);
-    const replay = approvedCatalogReplay(queue, execute.name, marker, true);
+    const tool = (await provider.discoverTools(context)).find((t) => t.name === "operation_20")!;
     const resolved = await provider.resolveCall(
-      {
-        tool: execute.name,
-        args: replay.args!,
-        executionId: "approved",
-        route: execute.route,
-      },
+      { tool: tool.name, args: {}, executionId: "approved", route: tool.route },
       context,
     );
-    const args = approvedReplayArgs(queue.take(resolved!.tool.name)!, resolved!.call.args, marker);
     const events = [];
 
-    for await (const event of provider.execute({ ...resolved!.call, args }, context)) {
+    for await (const event of provider.execute(resolved!.call, context)) {
       events.push(event);
     }
 
     expect(resolved!.tool.name).toBe("operation_20");
-    expect(args).toEqual({ count: 3 });
-    expect(approvalEffectKey("run", resolved!.tool.name, args)).toBe(
-      approvalEffectKey("run", resolved!.tool.name, resolved!.call.args),
-    );
+    expect(resolved!.call.args).toEqual({ count: 3 });
     expect(requestBody).toEqual({ count: 3 });
     expect(events).toEqual([{ type: "result", data: { status: 200, data: { ok: true } } }]);
-    expect(queue.assertDrained).not.toThrow();
   });
 
   it("does not emit a replacement character when a response limit splits UTF-8", async () => {
@@ -307,43 +237,25 @@ describe("OpenAPI connector import", () => {
     } as never;
 
     const discovered = await provider.discoverTools(context);
-    expect(discovered).toHaveLength(3);
-    const [search, , execute] = discovered;
-    const events: unknown[] = [];
-    for await (const event of provider.execute(
-      {
-        tool: search!.name,
-        args: { query: "delete_item" },
-        executionId: "search",
-        route: search!.route,
-      },
-      context,
-    )) {
-      events.push(event);
-    }
-    const tools = (events[0] as { data: { tools: Array<{ id: string; name: string }> } }).data
-      .tools;
+    expect(discovered).toHaveLength(22);
+    const found = searchCatalog(catalogEntries(discovered), { query: "delete_item" });
+    const tools = "tools" in found ? found.tools : [];
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "installed__install-A__delete_item",
       "installed__install-B__delete_item",
     ]);
 
+    const route = (resourceId: string) => ({
+      connectorId: "installed",
+      resourceId,
+      toolName: "delete_item",
+    });
     const resolvedA = await provider.resolveCall(
-      {
-        tool: execute!.name,
-        args: { id: "install-A:delete_item", arguments: { target: "a" } },
-        executionId: "a",
-        route: execute!.route,
-      },
+      { tool: "delete_item", args: { target: "a" }, executionId: "a", route: route("install-A") },
       context,
     );
     const resolvedB = await provider.resolveCall(
-      {
-        tool: execute!.name,
-        args: { id: "install-B:delete_item", arguments: { target: "b" } },
-        executionId: "b",
-        route: execute!.route,
-      },
+      { tool: "delete_item", args: { target: "b" }, executionId: "b", route: route("install-B") },
       context,
     );
     expect(resolvedA?.tool.name).toBe("installed__install-A__delete_item");
@@ -351,7 +263,7 @@ describe("OpenAPI connector import", () => {
     expect(resolvedA?.tool.name).not.toBe(resolvedB?.tool.name);
   });
 
-  it("exposes 20 installed tools directly and switches at 21", async () => {
+  it("offers 20 installed tools directly and defers them all at 21", async () => {
     const makeInstall = (count: number) => ({
       id: "api-threshold",
       kind: "api",
@@ -397,11 +309,8 @@ describe("OpenAPI connector import", () => {
       lazyPrisma as never,
       {} as never,
     ).discoverTools(context);
-    expect(lazy.map((tool) => tool.name)).toEqual([
-      "installed_search_tools",
-      "installed_load_tool",
-      "installed_execute_tool",
-    ]);
+    expect(lazy).toHaveLength(21);
+    expect(lazy.every((tool) => tool.deferred && tool.name.startsWith("operation_"))).toBe(true);
   });
 
   it("declares effects from the stored method and bounds provider descriptions", async () => {
@@ -490,49 +399,6 @@ describe("OpenAPI connector import", () => {
         signal: new AbortController().signal,
       } as never),
     ).resolves.toEqual([]);
-  });
-
-  it("executes an installed API operation whose id matches a catalog control", async () => {
-    const install = {
-      id: "api-reserved",
-      kind: "api",
-      source: "https://93.184.216.34",
-      secretId: null,
-      createdAt: new Date(0),
-      config: {
-        auth: { type: "none" },
-        operations: [
-          {
-            id: "__catalog_execute",
-            method: "GET",
-            path: "/reserved",
-            inputSchema: { type: "object" },
-          },
-        ],
-      },
-    };
-    const prisma = {
-      capabilityInstall: {
-        findMany: vi.fn().mockResolvedValue([install]),
-        findFirst: vi.fn().mockResolvedValue(install),
-      },
-    };
-    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
-    const provider = new InstalledConnectorProvider(prisma as never, {} as never, { fetch });
-    const context = {
-      workspaceId: "workspace-1",
-      userId: "user-1",
-      signal: new AbortController().signal,
-    } as never;
-    const [tool] = await provider.discoverTools(context);
-    const call = { tool: tool!.name, args: {}, executionId: "reserved", route: tool!.route };
-
-    await expect(provider.resolveCall(call, context)).resolves.toBeUndefined();
-    const events = [];
-    for await (const event of provider.execute(call, context)) events.push(event);
-
-    expect(events).toEqual([{ type: "result", data: { status: 200, data: { ok: true } } }]);
-    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("maps operation ids, parameters, and JSON bodies to bounded agent tools", () => {

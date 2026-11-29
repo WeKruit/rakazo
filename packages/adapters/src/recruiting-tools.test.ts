@@ -33,8 +33,6 @@ const context = { actor, runId: "run", sourceMessageId: "human-message" };
 const mutation = {
   threadId: "actual-thread",
   botId: "bot",
-  leaseOwner: "worker",
-  leaseFence: 1,
   effectId: "role-effect",
   effectRequest: {},
 };
@@ -59,8 +57,6 @@ describe("recruiter CSV import", () => {
   };
   const trusted = {
     ...context,
-    leaseOwner: "worker",
-    leaseFence: 1,
     effectId: "import",
     effectRequest: input,
   };

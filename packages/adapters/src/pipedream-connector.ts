@@ -9,22 +9,13 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ResponseTooLargeError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { catalogToolPrefix } from "./approval-effect.js";
 import { collectPages, filterCatalog } from "./composio-connector.js";
 import {
   combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "./connector-safety.js";
-import {
-  CATALOG_EXECUTE,
-  catalogEntries,
-  DIRECT_TOOL_LIMIT,
-  executeLazyCatalogControl,
-  isLazyCatalogControlRoute,
-  lazyCatalogTools,
-  resolveCatalogCall,
-} from "./lazy-tool-catalog.js";
+import { deferTools, resolveRoutedCall } from "./lazy-tool-catalog.js";
 import {
   callRemoteMcpTool,
   listRemoteMcpTools,
@@ -202,38 +193,17 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.allTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools(
-      catalogToolPrefix("pipedream"),
-      "pipedream",
-      "app",
-      catalogEntries(tools),
-    );
+    return deferTools(await this.allTools(context));
   }
 
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    // Wrappers have no resourceId; real tools always do.
-    if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
-    return resolveCatalogCall(call, catalogEntries(await this.allTools(context)));
+    return resolveRoutedCall(call, await this.allTools(context));
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    if (isLazyCatalogControlRoute(call.route)) {
-      try {
-        yield* executeLazyCatalogControl(
-          call,
-          catalogEntries(await this.allTools(context)),
-          (resolved) => this.execute(resolved, context),
-        );
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-      }
-      return;
-    }
     const app = call.route?.resourceId;
     if (!app) {
       yield { type: "error", message: "Pipedream app route is missing" };

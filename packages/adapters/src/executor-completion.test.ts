@@ -18,7 +18,6 @@ import {
   DELEGATED_EMPTY_NOTICE,
   emptyDelegatedToolTurnShouldFail,
   isExactNoResponse,
-  mayOpenModelStream,
   NO_RESPONSE,
   runPromotesMidTurnNarration,
   stripNoResponseReply,
@@ -468,16 +467,6 @@ describe("runReplyGuidance", () => {
     expect(runSendsFinishNotification("created")).toBe(false);
     expect(runSendsFinishNotification("user")).toBe(true);
     expect(runSendsFinishNotification("routine")).toBe(true);
-  });
-
-  it("opens the model stream only for the current running lease", () => {
-    const owned = { status: "running", leaseOwner: "worker-1", leaseFence: 3 };
-    expect(mayOpenModelStream(owned, "worker-1", 3, false)).toBe(true);
-    expect(mayOpenModelStream(owned, "worker-2", 3, false)).toBe(false);
-    expect(mayOpenModelStream(owned, "worker-1", 4, false)).toBe(false);
-    expect(mayOpenModelStream({ ...owned, status: "cancelled" }, "worker-1", 3, false)).toBe(false);
-    expect(mayOpenModelStream(owned, "worker-1", 3, true)).toBe(false);
-    expect(mayOpenModelStream(null, "worker-1", 3, false)).toBe(false);
   });
 
   it("keeps progress guidance for user-triggered runs", () => {

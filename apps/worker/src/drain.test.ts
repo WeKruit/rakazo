@@ -29,21 +29,21 @@ describe("worker deployment drain", () => {
     await first;
     expect(drain.state()).toBe("drained");
   });
-  it("SIGTERM quiesces: live turn finishes within 45 s then lease released", async () => {
+  it("SIGTERM quiesces: live turn finishes within 20 s then lease released", async () => {
     vi.useFakeTimers();
     try {
       const sessionHosts = new AbortController();
       const order: string[] = [];
       let leaseHeld = true;
       // Stand-in for the session host's contract (plan Task 4): on abort it stops taking inputs,
-      // lets the live turn run for at most 45 s, then releases the lease and returns.
+      // lets the live turn run for at most 20 s, then releases the lease and returns.
       const driving = (async (signal: AbortSignal) => {
         await new Promise<void>((resolve) =>
           signal.addEventListener("abort", () => resolve(), { once: true }),
         );
         order.push("quiesce");
         const turnLeftMs = 120_000;
-        await new Promise((resolve) => setTimeout(resolve, Math.min(turnLeftMs, 45_000)));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(turnLeftMs, 20_000)));
         leaseHeld = false;
         order.push("released");
       })(sessionHosts.signal);
@@ -58,7 +58,7 @@ describe("worker deployment drain", () => {
       });
       const done = drain.begin();
       expect(sessionHosts.signal.aborted).toBe(true);
-      await vi.advanceTimersByTimeAsync(44_999);
+      await vi.advanceTimersByTimeAsync(19_999);
       expect(drain.state()).toBe("draining");
       expect(leaseHeld).toBe(true);
       await vi.advanceTimersByTimeAsync(1);

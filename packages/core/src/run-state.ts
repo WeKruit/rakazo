@@ -113,10 +113,6 @@ export function isConversationalRun(trigger: string | null | undefined): boolean
   return !NON_CONVERSATIONAL_RUN_TRIGGERS.has(trigger ?? "");
 }
 
-export function nextFence(current: number): number {
-  return current + 1;
-}
-
 /**
  * Per-run guardrails. A run that crosses either stops opening model calls and ends with a
  * reply naming the limit. Conservative constants until shared deployment settings carry
