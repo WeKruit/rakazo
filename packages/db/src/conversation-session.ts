@@ -28,6 +28,11 @@ export interface SessionLease {
   botId: string;
   workerId: string;
   fence: number;
+  /**
+   * How the lease before this one ended: its owner handed it back (idle or deploy drain), or it
+   * expired because its owner stopped renewing (a crash). Workloop PRD §1.11.
+   */
+  previous: "handed_back" | "expired";
 }
 
 export type SessionInputKind = "message" | "followUp" | "stop" | "cardAnswer";
@@ -61,7 +66,8 @@ export async function ensureConversationSession(
 /**
  * Take the session when its lease has lapsed, with a new fence. A held lease is never granted
  * again, not even to the same owner: each owner name is one drive (staging d977e9ce: two drives in
- * one worker shared its pid as owner, and the second took over a live generation).
+ * one worker shared its pid as owner, and the second took over a live generation). A handed-back
+ * lease has no owner; an expired one still names the owner that stopped renewing.
  */
 export async function acquireSessionLease(
   db: Sql,
@@ -70,15 +76,25 @@ export async function acquireSessionLease(
   now: Date = new Date(),
 ): Promise<SessionLease | null> {
   const expiresAt = new Date(now.getTime() + SESSION_LEASE_TTL_MS);
-  const rows = await db.$queryRaw<{ threadId: string; botId: string; leaseFence: number }[]>`
-    UPDATE conversation_sessions
-    SET "leaseOwner" = ${workerId}, "leaseFence" = "leaseFence" + 1, "leaseExpiresAt" = ${expiresAt}
-    WHERE id = ${sessionId}
-      AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" <= ${now})
-    RETURNING "threadId", "botId", "leaseFence"`;
+  const rows = await db.$queryRaw<
+    { threadId: string; botId: string; leaseFence: number; handedBack: boolean }[]
+  >`
+    UPDATE conversation_sessions AS s
+    SET "leaseOwner" = ${workerId}, "leaseFence" = s."leaseFence" + 1, "leaseExpiresAt" = ${expiresAt}
+    FROM (SELECT id, "leaseOwner" FROM conversation_sessions WHERE id = ${sessionId} FOR UPDATE) AS last
+    WHERE s.id = last.id
+      AND (s."leaseExpiresAt" IS NULL OR s."leaseExpiresAt" <= ${now})
+    RETURNING s."threadId", s."botId", s."leaseFence", last."leaseOwner" IS NULL AS "handedBack"`;
   const row = rows[0];
   if (!row) return null;
-  return { sessionId, threadId: row.threadId, botId: row.botId, workerId, fence: row.leaseFence };
+  return {
+    sessionId,
+    threadId: row.threadId,
+    botId: row.botId,
+    workerId,
+    fence: row.leaseFence,
+    previous: row.handedBack ? "handed_back" : "expired",
+  };
 }
 
 /** Extend a lease still held at its fence; false means another worker owns the session. */
@@ -94,14 +110,17 @@ export async function renewSessionLease(
   return count === 1;
 }
 
-/** Let the next worker take the session at once. A lease lost to a newer fence is left alone. */
+/**
+ * Hand the session back: the next worker takes it at once and knows this owner ended normally.
+ * A lease lost to a newer fence is left alone.
+ */
 export async function releaseSessionLease(
   db: Pick<PrismaClient, "conversationSession">,
   lease: SessionLease,
 ): Promise<void> {
   await db.conversationSession.updateMany({
     where: { id: lease.sessionId, leaseFence: lease.fence, leaseOwner: lease.workerId },
-    data: { leaseExpiresAt: new Date() },
+    data: { leaseOwner: null, leaseExpiresAt: new Date() },
   });
 }
 
