@@ -26,6 +26,17 @@ import * as recruiting from "./index.js";
 import { IsolationError } from "./scope.js";
 
 const databaseUrl = process.env.DATABASE_URL;
+// The provider cells a legacy research-action row kept as its match fields.
+const MATCH_KEYS = [
+  "updated_rank",
+  "overall_rank",
+  "rank",
+  "batch_rank",
+  "rank_this_batch_only",
+  "match_tier",
+  "match_score",
+  "score",
+];
 const describePostgres =
   process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
 
@@ -3146,6 +3157,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           evidenceUrls:
             profile.evidenceUrls === null ? PrismaSql.DbNull : [...profile.evidenceUrls],
           issues: [...profile.issues],
+          // As the 20261129180000 backfill leaves a legacy row: its match cells, else {}.
+          matchFields: Object.fromEntries(
+            Object.entries(typeof row === "object" && row !== null ? row : {}).filter(([key]) =>
+              MATCH_KEYS.includes(key),
+            ),
+          ),
         };
       });
       await tx.recruitingCandidatePage.create({
@@ -3901,7 +3918,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         item.ranking?.score,
       ]),
     ).toEqual([
-      ["linkedin:/in/ranking-a", "reviewer", "Strong", "strong_match", 91],
+      ["linkedin:/in/ranking-a", "reviewer", "Strong", "strong_match", 90.5],
       ["linkedin:/in/ranking-b", "reviewer", "Partial", "partial", 60],
     ]);
     expect(graded.items[1]?.ranking?.sourceEffectId).toBe(latest.input.effectId);
@@ -3920,7 +3937,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(second.items[0]?.candidateKey).toBe("linkedin:/in/ranking-b");
   });
 
-  it("shows a result answered on 0–10 on the 0–100 scale", async () => {
+  it("sorts a result answered on 0–10 by the score the search sent, unconverted", async () => {
     const { f, prepared } = await mappedResearchFixture();
     const row = (key: string, match: Prisma.InputJsonObject) => ({
       ...canonicalCandidateRow(`Ten ${key}`, `https://www.linkedin.com/in/ten-${key}`),
@@ -3937,9 +3954,10 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       sort: "score",
     });
     expect(page.items.map((item) => [item.candidateKey, item.match?.score])).toEqual([
-      ["linkedin:/in/ten-a", 85],
-      ["linkedin:/in/ten-c", 70],
-      ["linkedin:/in/ten-b", 60],
+      ["linkedin:/in/ten-a", 8.5],
+      ["linkedin:/in/ten-b", 6],
+      // "7/10" is not a number the search sent.
+      ["linkedin:/in/ten-c", null],
       ["linkedin:/in/ten-d", null],
     ]);
   });
@@ -4034,14 +4052,14 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(saved.items.map((item) => item.candidateKey)).toEqual(
       ["f", "b", "c", "a", "d", "h", "e", "g", "i", "j"].map(key),
     );
-    // Shown on 0–100: 72.5 rounds, a negative score clamps to 0.
+    // Shown as the search sent them: no rounding, no clamping.
     expect(saved.items.map((item) => item.match?.score)).toEqual([
       90,
-      73,
-      73,
+      72.5,
+      72.5,
       55,
       0,
-      0,
+      -0.5,
       null,
       null,
       null,
@@ -4299,7 +4317,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       "linkedin:/in/sim-2",
     ]);
   });
-  it("lists legacy NULL matchFields rows with provider rank/score sorts on the first read", async () => {
+  it("backfills legacy NULL matchFields rows so provider rank/score sorts work", async () => {
     const { f, prepared } = await mappedResearchFixture();
     const rows = [0, 1, 2].map((i) => ({
       ...canonicalCandidateRow(`Legacy ${i}`, `https://www.linkedin.com/in/legacy-${i}`),
@@ -4308,8 +4326,17 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       notes: { value: "Long provider evidence paragraph. ".repeat(400), source_id: "person" },
     }));
     await recordCandidatePage(f, prepared, "legacy-null-match", rows as never);
-    // Rows saved before matchFields existed.
+    // Rows saved before matchFields existed, then the one-time backfill migration.
     await prisma.$executeRaw`UPDATE "recruiting_candidate_occurrences" SET "matchFields" = NULL WHERE "roleId" = ${f.role.role.id}`;
+    const backfill = await readFile(
+      new URL(
+        "../prisma/migrations/20261129180000_backfill_candidate_match_fields/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const statement of backfill.split(/;\s*$/m).filter((part) => part.trim()))
+      await prisma.$executeRawUnsafe(statement);
     const listed = await recruiting.listRecruitingCandidates(prisma, actor, {
       roleId: f.role.role.id,
       sort: "rank",

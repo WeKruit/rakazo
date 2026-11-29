@@ -295,31 +295,6 @@ describe("candidate listing and shortlist boundaries", () => {
       }
     },
   );
-  it("backfills legacy NULL match fields owner-scoped, before the read snapshot", async () => {
-    const f = fixture();
-    const totals = {
-      total: 0n,
-      rankAvailable: false,
-      tierAvailable: false,
-      scoreAvailable: false,
-      sourceRows: 0n,
-      candidates: 0n,
-      identifiedCandidates: 0n,
-      shortlistedCount: 0n,
-      candidateKey: null,
-    };
-    f.tx.$queryRaw.mockResolvedValueOnce([totals]);
-    await recruiting.listRecruitingCandidates(f.prisma, actor, { roleId: "role" });
-    expect(f.backfill).toHaveBeenCalledOnce();
-    expect(f.backfill.mock.invocationCallOrder[0]).toBeLessThan(
-      f.tx.$queryRaw.mock.invocationCallOrder[0]!,
-    );
-    const update = f.backfill.mock.calls[0]![0] as { sql: string; values: unknown[] };
-    expect(update.sql).toContain('UPDATE "recruiting_candidate_occurrences" o SET "matchFields"');
-    expect(update.sql).toContain('o."matchFields" IS NULL');
-    expect(update.sql).toContain('r."spaceId" = ? AND r."userId" = ?');
-    expect(update.values).toEqual(expect.arrayContaining(["role", actor.spaceId, actor.userId]));
-  });
   it.each(["rank", "score"] as const)(
     "authorizes before querying candidate %s data",
     async (sort) => {
@@ -864,10 +839,9 @@ describe("candidate listing and shortlist boundaries", () => {
             firstQuery.sql.indexOf("WHEN source.kind = 'score' THEN"),
             firstQuery.sql.indexOf("ELSE CASE match.\"value\" #>> '{}'"),
           );
-          // Scores read on 0–100: explicit fractions convert, plain numbers use the result's scale.
-          expect(numericScore).toContain("SELECT round(LEAST(100, GREATEST(0, s.v)))");
-          expect(numericScore).toContain('ELSE rank_scope."scoreScale" END');
-          expect(firstQuery.sql).toContain("WHEN max(plain.v) <= 10 THEN 10 ELSE 1 END");
+          // Scores sort as the search sent them: no unit conversion, rounding or clamping.
+          expect(numericScore).not.toContain("round(");
+          expect(firstQuery.sql).not.toContain("scoreScale");
           // Numeric strings ("45") count as provider numbers; "Unknown" does not.
           expect(firstQuery.values).toContain(
             "^[[:space:]]*-?[0-9]{1,30}([.][0-9]{1,30})?[[:space:]]*$",
@@ -5846,7 +5820,7 @@ describe("people search candidate save", () => {
     const occurrences = f.tx.recruitingCandidateOccurrence.createMany.mock.calls[0]![0] as {
       data: Array<Record<string, unknown>>;
     };
-    expect(occurrences.data[0]).not.toHaveProperty("matchFields");
+    expect(occurrences.data[0]).toMatchObject({ matchFields: {} });
     expect(result.candidateRows[0]).toMatchObject({ alreadyGraded: true });
     expect(result.candidateRows[0]).not.toHaveProperty("grade");
   });
