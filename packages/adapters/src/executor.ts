@@ -35,7 +35,11 @@ import {
   routineJobKey,
   routineWakeupJob,
 } from "@rakazo/adapter-kit";
-import type { ComputerCommand, MessageBlock, RunStatus } from "@rakazo/contracts";
+import type {
+  ComputerCommand,
+  MessageBlock,
+  RunStatus,
+} from "@rakazo/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
   BOT_DESCRIPTION_MAX_LENGTH,
@@ -170,10 +174,10 @@ import {
   IsolationError,
   isNativeHumanMessage,
   isRetryableTransactionConflict,
-  listRecruitingSchedulingPlans,
   loadRunHistoryMessages,
   loadRunHumanSources,
   loadVerifiedRecruitingSchedulingPlan,
+  listRecruitingSchedulingPlans,
   mailReplyState,
   Prisma,
   parseComputerMode,
@@ -521,7 +525,9 @@ import {
   RoutineUpdateError,
   updateScheduleFromTool,
 } from "./schedule-tools.js";
-import { writeScratchpadFromTool } from "./scratchpad-tools.js";
+import {
+  writeScratchpadFromTool,
+} from "./scratchpad-tools.js";
 import {
   adoptCardConfirmation,
   sendRequestHash,
@@ -1045,7 +1051,11 @@ const SAYS_NOTHING = new Set([
 // Waiting for the teammate is not new work: staging 11-13, Main waited for Outreach's template,
 // then posted it again as its own reply.
 // A progress update is talk, not work: after a handoff the teammate answers (gate ab68f06d).
-const AFTER_HANDOFF_QUIET = new Set(["memory", "wait_for_work", "message_user"]);
+const AFTER_HANDOFF_QUIET = new Set([
+  "memory",
+  "wait_for_work",
+  "message_user",
+]);
 
 /** Whether a call after a handoff means this turn took the request back and must reply itself. */
 export function takesBackHandoff(
@@ -8323,9 +8333,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 deliveryKey: ((messageId) =>
                   messageId ? `recruiter-words:${messageId}` : effectKey)(
                   steeredMessageId ??
-                    (run.trigger === "user"
-                      ? (run.sourceMessageId ?? undefined)
-                      : woken?.messageId),
+                    (run.trigger === "user" ? (run.sourceMessageId ?? undefined) : woken?.messageId),
                 ),
                 redact: (text) => redactSecrets(text, runSecrets),
                 visible,
@@ -9734,7 +9742,9 @@ export function parseUpdateBotPatch(
 
 /** Whether the run is still running: a stop or another end may have closed it meanwhile. */
 async function runIsLive(deps: ExecutorDeps, runId: string): Promise<boolean> {
-  return (await deps.prisma.run.count({ where: { id: runId, status: "running" } })) === 1;
+  return (
+    (await deps.prisma.run.count({ where: { id: runId, status: "running" } })) === 1
+  );
 }
 
 /** Desktop, browser and login-takeover tools; managed recruiting bots disable all of them. */

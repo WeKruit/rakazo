@@ -1952,7 +1952,10 @@ export class McpConnector implements ConnectorProvider {
         );
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
-      if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);
+      if (!token)
+        throw new Error(
+          `${server.name} is not connected, so nothing was sent.`,
+        );
       redactions.push(token);
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(
