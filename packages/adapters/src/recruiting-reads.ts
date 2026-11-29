@@ -61,7 +61,7 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
-import type { PrismaClient, RecruitingRoleMaterialContext, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import {
   createGroupRepos,
@@ -2756,8 +2756,7 @@ export const createRecruitingRole = (
   prisma: PrismaClient,
   actor: Actor,
   input: Parameters<typeof recruiting.createRecruitingRole>[2],
-  material?: RecruitingRoleMaterialContext,
-) => authenticated(() => recruiting.createRecruitingRole(prisma, actor, input, material));
+) => authenticated(() => recruiting.createRecruitingRole(prisma, actor, input));
 export const bindRecruitingRole = (
   prisma: PrismaClient,
   actor: Actor,
@@ -2772,8 +2771,7 @@ export const reviseRecruitingRole = (
   prisma: PrismaClient,
   actor: Actor,
   input: Parameters<typeof recruiting.reviseRecruitingRole>[2],
-  material?: RecruitingRoleMaterialContext,
-) => authenticated(() => recruiting.reviseRecruitingRole(prisma, actor, input, material));
+) => authenticated(() => recruiting.reviseRecruitingRole(prisma, actor, input));
 export const archiveRecruitingRole = (
   prisma: PrismaClient,
   actor: Actor,
@@ -2794,8 +2792,7 @@ export const editRecruitingCriteria = (
   prisma: PrismaClient,
   actor: Actor,
   input: Parameters<typeof recruiting.editRecruitingCriteria>[2],
-  material?: RecruitingRoleMaterialContext,
-) => authenticated(() => recruiting.editRecruitingCriteria(prisma, actor, input, material));
+) => authenticated(() => recruiting.editRecruitingCriteria(prisma, actor, input));
 
 async function hydrateRecruitingCandidateReports(
   deps: RecruitingReadDeps,
