@@ -229,7 +229,6 @@ describe("native role save after clarification", () => {
           findMany: vi.fn(async () => receipts),
           create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
         },
-        steeringMessage: { findMany: vi.fn(async () => []) },
       });
       for (const answer of answers)
         f.input.sourceRefs.push({

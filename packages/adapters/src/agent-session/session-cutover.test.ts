@@ -72,18 +72,6 @@ function fakeDatabase() {
       sourceMessage: null,
     },
   ];
-  let steering = [
-    {
-      id: "steer-1",
-      originTrigger: null,
-      message: {
-        id: "message-2",
-        seq: 2,
-        role: "user",
-        blocks: [{ kind: "text", text: "Only Berlin" }],
-      },
-    },
-  ];
   const live = (where: { status: { in: string[] }; threadId?: string; botId?: string }) =>
     runs.filter(
       (run) =>
@@ -114,13 +102,6 @@ function fakeDatabase() {
     task: { updateMany: vi.fn(async () => ({ count: 0 })) },
     // No reply followed the live run's message.
     message: { findFirst: vi.fn(async () => null) },
-    steeringMessage: {
-      findMany: vi.fn(async () => steering),
-      deleteMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
-        steering = steering.filter((row) => !where.id.in.includes(row.id));
-        return { count: where.id.in.length };
-      }),
-    },
     sessionInput: {
       findMany: vi.fn(async () =>
         store.inputs
@@ -144,18 +125,13 @@ describe("session cutover", () => {
       wakeSessions: vi.fn(async () => undefined),
     };
 
-    expect(await cutoverToSessions({ prisma, events })).toEqual({ runs: 2, inputs: 3 });
+    expect(await cutoverToSessions({ prisma, events })).toEqual({ runs: 2, inputs: 2 });
     // What the runs had not answered, in message order; the never-started routine last.
     expect(store.inputs).toEqual([
       expect.objectContaining({
         sessionId: "thread-1:bot-1",
         messageId: "message-1",
         trigger: "user",
-      }),
-      expect.objectContaining({
-        sessionId: "thread-1:bot-1",
-        messageId: "message-2",
-        kind: "message",
       }),
       expect.objectContaining({ sessionId: "thread-1:bot-1", trigger: "routine", kind: "message" }),
     ]);
@@ -168,7 +144,7 @@ describe("session cutover", () => {
 
     // Run again (a retried release job): no live run remains, so nothing is added.
     expect(await cutoverToSessions({ prisma, events })).toEqual({ runs: 0, inputs: 0 });
-    expect(store.inputs).toHaveLength(3);
+    expect(store.inputs).toHaveLength(2);
     expect(events.wakeSessions).toHaveBeenCalledOnce();
   });
 });

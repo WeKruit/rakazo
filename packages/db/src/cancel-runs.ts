@@ -108,33 +108,23 @@ export async function cancelRunsInTransaction(
 }
 
 /**
- * Stopping a whole conversation also ends what would continue it later: queued steering, a
- * people search's follow-ups, one-shot reminders and cloud agents. The stop button and the
- * agent's own stop share it; the caller cancels the runs and holds the thread lock.
+ * Stopping a whole conversation also ends what would continue it later: a people search's
+ * follow-ups, one-shot reminders and cloud agents. The stop button and the agent's own stop
+ * share it; the caller cancels the runs and holds the thread lock.
  */
 export async function endThreadWorkInTransaction(
   tx: Pick<
     Prisma.TransactionClient,
-    "steeringMessage" | "externalEffect" | "run" | "routine" | "cloudAgent"
+    "externalEffect" | "run" | "routine" | "cloudAgent"
   >,
   scope: {
     spaceId: string;
     userId: string;
     threadId: string;
-    /** The agent's own turn that is stopping the rest. */
-    keepRunId?: string;
     /** The agent's stop ends the work, not a reminder the person set. */
     keepReminders?: boolean;
   },
 ): Promise<void> {
-  // Clear delivery intent, never the original human messages in the transcript.
-  await tx.steeringMessage.deleteMany({
-    where: {
-      userId: scope.userId,
-      message: { threadId: scope.threadId },
-      ...(scope.keepRunId ? { NOT: { runId: scope.keepRunId } } : {}),
-    },
-  });
   await tx.externalEffect.updateMany({
     where: {
       kind: "work_estimate",

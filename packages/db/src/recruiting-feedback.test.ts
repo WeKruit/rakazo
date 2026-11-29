@@ -118,7 +118,6 @@ function fixture() {
     memoryRevision: {
       findMany: vi.fn(async (_query: unknown) => [{ sourceRunId: "earlier-run" }]),
     },
-    steeringMessage: { findMany: vi.fn(async (_query: unknown) => [] as unknown[]) },
     recruitingCandidate: {
       findMany: vi.fn(
         async ({
@@ -562,48 +561,6 @@ describe("native recruiting feedback records", () => {
       );
     },
   );
-  it("rejects newer claimed human input after a native handoff", async () => {
-    const f = handoffFixture();
-    const newer = {
-      ...f.source,
-      id: "newer-human",
-      seq: f.handoff.seq + 1,
-      blocks: [{ kind: "text", text: "Hold this search" }],
-    };
-    f.tx.steeringMessage.findMany.mockImplementation(async (query) =>
-      (query as { where: { runId: string } }).where.runId === f.run.id
-        ? [{ messageId: newer.id, message: newer }]
-        : [],
-    );
-    await expect(readRecruitingFeedbackContext(f.prisma, actor, f.input)).rejects.toThrow(
-      IsolationError,
-    );
-  });
-  it("uses the sender's latest claimed human input before handoff", async () => {
-    const f = handoffFixture();
-    f.handoff.seq = 3;
-    const newer = {
-      ...f.source,
-      id: "newer-human",
-      seq: 2,
-      blocks: [{ kind: "text", text: "Refine this search direction only" }],
-    };
-    f.tx.steeringMessage.findMany.mockImplementation(async (query) =>
-      (query as { where: { runId: string } }).where.runId === f.sender.id
-        ? [{ messageId: newer.id, message: newer }]
-        : [],
-    );
-    f.tx.message.findFirst.mockImplementation(
-      async ({ where }) =>
-        (where.id === f.handoff.id ? f.handoff : where.id === newer.id ? newer : f.source) as never,
-    );
-    Object.assign(f.tx.message, { findUnique: vi.fn(async () => f.source) });
-    const result = await readRecruitingFeedbackContext(f.prisma, actor, {
-      ...f.input,
-      candidateKeys: undefined,
-    });
-    expect(result.source.anchor).toMatchObject({ messageId: newer.id });
-  });
   it("rejects a cyclic native handoff chain", async () => {
     const f = handoffFixture();
     const second = {

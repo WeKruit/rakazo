@@ -53,14 +53,6 @@ import { withTransactionRetry } from "./transaction-retry.js";
 const EVENT_BATCH_SIZE = 200;
 /** Live-only events one follower may hold while its client is not reading. */
 export const MAX_PENDING_TRANSIENTS = 100;
-/**
- * Interject marker stored in SteeringMessage.originTrigger (no migration). Only rows
- * attached to a live conversational run carry it; it is cleared when a row reverts to
- * pending so the pending filters (originTrigger null | "messaging") still match.
- */
-export const INTERRUPT_ORIGIN = "interrupt";
-/** Unread input reserved for the next turn, released by the existing continuation path. */
-export const FOLLOW_UP_ORIGIN = "follow_up";
 /** Run nonce of a background follow-up on a people search that outlived its turn. */
 export const RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX = "recruiting-agent-run-wait:";
 const PUSH_CATCH_UP_MS = 30_000;

@@ -1045,7 +1045,6 @@ export const WorkMetricsSchema = z.object({
   }),
   experience: z.object({
     firstReply: LatencySchema,
-    interject: LatencySchema,
     unansweredInputs: z.number().int(),
     inputs: z.number().int(),
   }),

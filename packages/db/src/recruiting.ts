@@ -1766,7 +1766,7 @@ async function requireRunSource(
   const source =
     sourceMessageId === null ? null : await threadMessage(tx, sourceMessageId, run.threadId);
   if (sourceMessageId !== null && !source) throw new IsolationError();
-  const { steering, answers } = await loadRunHumanSources(tx, actor, run);
+  const { answers } = await loadRunHumanSources(tx, actor, run);
   const hint =
     source ??
     answers.reduce<SourceMessage | null>(
@@ -1776,12 +1776,10 @@ async function requireRunSource(
   // Admit the supplied runtime hint before resolving a resumed run's newer answer.
   if (
     !hint ||
-    (hint.id !== run.sourceMessageId &&
-      !steering.some((item) => item.messageId === hint.id) &&
-      !answers.some((answer) => answer.id === hint.id))
+    (hint.id !== run.sourceMessageId && !answers.some((answer) => answer.id === hint.id))
   )
     throw new IsolationError();
-  return { source: hint, steering, answers };
+  return { source: hint, answers };
 }
 
 function compareHumanMessages(
@@ -1810,11 +1808,7 @@ async function requireCurrentHumanSource(
 ): Promise<{ source: RecruitingSourceRef; message: SourceMessage }> {
   if (ancestors.has(run.id)) throw new IsolationError();
   ancestors.add(run.id);
-  const {
-    source: given,
-    steering,
-    answers,
-  } = await requireRunSource(tx, actor, run, sourceMessageId);
+  const { source: given, answers } = await requireRunSource(tx, actor, run, sourceMessageId);
   const hint = given;
   if (hint.id !== run.sourceMessageId && !isNativeHumanMessage(hint)) throw new IsolationError();
   const newest = answers.reduce(
@@ -1825,10 +1819,6 @@ async function requireCurrentHumanSource(
   if (!isNativeHumanMessage(latest)) {
     const delegator = await requireRoleDelegation(tx, actor, run, latest);
     if (delegator) {
-      if (
-        steering.some((item) => isNativeHumanMessage(item.message) && item.message.seq > latest.seq)
-      )
-        throw new IsolationError();
       const human = await requireCurrentHumanSource(
         tx,
         actor,
@@ -1850,10 +1840,7 @@ async function requireCurrentHumanSource(
       (await requireReportedDelegation(tx, actor, run, latest)) ??
       (await requireResearchHandoff(tx, actor, run, latest, true)).sender;
     const inherited = await loadRunHumanSources(tx, actor, sender);
-    const inheritedLatest = [
-      ...inherited.answers,
-      ...inherited.steering.map((item) => item.message),
-    ]
+    const inheritedLatest = inherited.answers
       .filter(isNativeHumanMessage)
       .reduce<SourceMessage | null>(
         (current, message) => (!current || message.seq > current.seq ? message : current),
@@ -1877,16 +1864,11 @@ async function requireCurrentHumanSource(
           where: { id: run.sourceMessageId ?? "" },
           include: humanMessageInclude,
         });
-  // A message the recruiter sent while the run worked is the one it acts for now.
-  const source = steering
-    .map((item) => item.message)
-    .filter(isNativeHumanMessage)
-    .reduce((current, message) => (message.seq > current.seq ? message : current), latest);
+  const source = latest;
   if (
     !MessageBlockSchema.array().safeParse(source.blocks).success ||
     (source.id === run.sourceMessageId &&
       !["user", "follow_up", "reaction"].includes(run.trigger) &&
-      !steering.some((item) => item.messageId === source.id) &&
       !answers.some((answer) => answer.id === source.id)) ||
     (original &&
       isNativeHumanMessage(original) &&
@@ -4019,14 +4001,8 @@ async function requireResearchHandoff(
     )
       throw new IsolationError();
     for (const owner of [sender, run]) {
-      const { steering, answers } = await loadRunHumanSources(tx, actor, owner);
-      if (
-        steering.some(
-          (item) => isNativeHumanMessage(item.message) && item.message.seq > source.seq,
-        ) ||
-        answers.some((answer) => answer.seq > source.seq)
-      )
-        throw new IsolationError();
+      const { answers } = await loadRunHumanSources(tx, actor, owner);
+      if (answers.some((answer) => answer.seq > source.seq)) throw new IsolationError();
     }
   }
   return { ...block, sender };

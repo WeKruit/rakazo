@@ -27,7 +27,6 @@ postgres("work metrics (PostgreSQL)", () => {
         "runId" text, blocks jsonb, "createdAt" timestamp(3));
       CREATE TEMP TABLE events (id text PRIMARY KEY, "spaceId" text, "runId" text, type text,
         payload jsonb, "createdAt" timestamp(3));
-      CREATE TEMP TABLE steering_messages (id text PRIMARY KEY, "createdAt" timestamp(3), "claimedAt" timestamp(3));
       CREATE TEMP TABLE usage_records (id text PRIMARY KEY, "runId" text, "parentRunId" text,
         "operationId" text, "operationKind" text, "createdAt" timestamp(3));
       CREATE TEMP TABLE routines (id text PRIMARY KEY, "spaceId" text);
@@ -95,8 +94,6 @@ postgres("work metrics (PostgreSQL)", () => {
         ('e2','s1','r-retry','run.requeued','{}','${ago(480)}'),
         ('e3','s1',NULL,'routine.fired','{"skipped":true}','${ago(170)}'),
         ('e4','s1',NULL,'routine.fired','{"skipped":false}','${ago(160)}');
-      INSERT INTO steering_messages VALUES
-        ('s-1','${ago(50)}','${ago(49.99)}'), ('s-2','${ago(40)}','${ago(39.9)}'), ('s-3','${ago(30)}',NULL);
       INSERT INTO usage_records VALUES
         ('u1','r-retry',NULL,'op-1','compaction','${ago(120)}'),
         ('u2','r-retry',NULL,'op-1','compaction','${ago(120)}'),
@@ -133,7 +130,6 @@ postgres("work metrics (PostgreSQL)", () => {
     // m1 and m3 answered, m5 unanswered after 10 minutes, m6 too recent, x1 external.
     expect(metrics.experience).toMatchObject({ inputs: 3, unansweredInputs: 1 });
     expect(metrics.experience.firstReply).toMatchObject({ count: 2, p50Ms: 33_000 });
-    expect(metrics.experience.interject).toMatchObject({ count: 2, p50Ms: 3_300 });
     expect(metrics.collaboration).toEqual({
       handoffs: 1,
       teammateTurns: 2,

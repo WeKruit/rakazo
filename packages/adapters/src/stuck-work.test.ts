@@ -571,17 +571,6 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
     },
     computerExecutionLease: { updateMany: vi.fn(async () => ({ count: 1 })) },
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    steeringMessage: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      findMany: vi.fn(async () => [
-        {
-          id: "steer-1",
-          userId: "user-1",
-          originTrigger: null,
-          message: { id: "message-steer", blocks: [], seq: 1 },
-        },
-      ]),
-    },
     $queryRaw: vi.fn(async () => []),
   };
   return Object.assign(client, {
