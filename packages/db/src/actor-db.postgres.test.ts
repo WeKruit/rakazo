@@ -728,8 +728,9 @@ suite("first-batch RLS with a real restricted role", () => {
         const rows = await asMember(() =>
           restricted.prisma.$queryRawUnsafe(`SELECT "userId" FROM "${table}"`),
         );
-        // A secret saved for one Space stays in that Space; the others follow the person.
-        expect(rows, table).toEqual(table === "secrets" ? [] : [{ userId: own.userId }]);
+        // Secrets are the Space's agent secret, not the member's own secret saved for another
+        // Space; the other credentials follow the person.
+        expect(rows, table).toEqual([{ userId: table === "secrets" ? other.userId : own.userId }]);
       }
       for (const table of actorSpaceRlsTables) {
         const rows = await asMember(() =>

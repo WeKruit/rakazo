@@ -379,8 +379,8 @@ WITH CHECK ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (S
 ALTER TABLE secrets ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON secrets;
 CREATE POLICY rakazo_actor_isolation ON secrets FOR ALL
-USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND ("spaceId" IS NULL OR "spaceId" = NULLIF(current_setting('app.space_id', true), '')) AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND ("spaceId" IS NULL OR "spaceId" = NULLIF(current_setting('app.space_id', true), '')) AND (SELECT public.rakazo_actor_member()));
+USING (("userId" = NULLIF(current_setting('app.user_id', true), '') AND ("spaceId" IS NULL OR "spaceId" = NULLIF(current_setting('app.space_id', true), '')) OR "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND EXISTS (SELECT 1 FROM agent_secrets a WHERE a."secretId"=secrets.id)) AND (SELECT public.rakazo_actor_member()))
+WITH CHECK (("userId" = NULLIF(current_setting('app.user_id', true), '') AND ("spaceId" IS NULL OR "spaceId" = NULLIF(current_setting('app.space_id', true), '')) OR "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND EXISTS (SELECT 1 FROM agent_secrets a WHERE a."secretId"=secrets.id)) AND (SELECT public.rakazo_actor_member()));
 ALTER TABLE user_model_credentials ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON user_model_credentials;
 CREATE POLICY rakazo_actor_isolation ON user_model_credentials FOR ALL
