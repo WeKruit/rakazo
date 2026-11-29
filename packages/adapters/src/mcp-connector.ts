@@ -25,6 +25,7 @@ import {
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
   PLACEHOLDER_NOTE,
+  platformToolGroup,
   recruitingBotKey,
   unfilledPlaceholder,
 } from "@rakazo/core";
@@ -89,6 +90,11 @@ import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-tra
 import { addressTypedInConversation } from "./named-address.js";
 import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
 import { callPeopleSearchRun } from "./people-search-runs.js";
+import {
+  platformToolFailure,
+  remotePlatformToolDescription,
+  withoutProviderText,
+} from "./platform-tool-text.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import {
   lookedUpContacts,
@@ -802,6 +808,15 @@ class PeopleSearchRateLimitError extends Error {
 }
 
 /** The text a failed tool result gives, for classifying it. */
+/** A platform service's remote tool, by its server and stored operation: its source, else undefined. */
+function remotePlatformGroup(
+  endpoint: string | null | undefined,
+  toolName: string,
+): string | undefined {
+  const group = platformToolGroup(endpoint);
+  return remotePlatformToolDescription(group, toolName) ? group : undefined;
+}
+
 function mcpErrorText(result: Awaited<ReturnType<McpSession["callTool"]>>): string {
   return result.content
     .map((part) => (part.type === "text" ? part.text : ""))
@@ -1095,22 +1110,31 @@ export class McpConnector implements ConnectorProvider {
                   (assignment.allowedTools as unknown[]).includes("web_search_advanced_exa")
                 ),
             )
-            .map((tool) => ({
-              name: `mcp__${assignment.server.slug}__${tool.name}`,
-              description: tool.description ?? tool.name,
-              inputSchema: searchSchemaForAgent(
+            .map((tool) => {
+              const schema = searchSchemaForAgent(
                 assignment.server,
                 tool.name,
                 tool.inputSchema as Record<string, unknown>,
-              ),
-              route: {
-                connectorId: "mcp",
-                resourceId: assignment.serverId,
-                resourceRevision: assignment.server.revision,
-                toolName: tool.name,
-                catalogGroup: assignment.server.slug,
-              },
-            }));
+              );
+              // A platform service's own words never reach the model (plan step 14e): our
+              // description, and the schema's structure without its text.
+              const ours = remotePlatformToolDescription(
+                platformToolGroup(assignment.server.endpoint),
+                tool.name,
+              );
+              return {
+                name: `mcp__${assignment.server.slug}__${tool.name}`,
+                description: ours ?? tool.description ?? tool.name,
+                inputSchema: ours ? withoutProviderText(schema) : schema,
+                route: {
+                  connectorId: "mcp",
+                  resourceId: assignment.serverId,
+                  resourceRevision: assignment.server.revision,
+                  toolName: tool.name,
+                  catalogGroup: assignment.server.slug,
+                },
+              };
+            });
           if (assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
             for (const tool of remoteTools) directTools.add(tool);
           // Contact lookups have one route, find_emails, which never pays twice for one person.
@@ -1584,6 +1608,23 @@ export class McpConnector implements ConnectorProvider {
         !result.isError
           ? await this.roleMailboxFor(call, context)
           : undefined;
+      const platform = remotePlatformGroup(assignment.server.endpoint, call.route.toolName);
+      if (result.isError && platform) {
+        // The supplier's own error text goes to the owner's log; the model reads the fact.
+        getLogger().warn("mcp.call.provider_error", {
+          server: assignment.server.slug,
+          tool: call.route.toolName,
+          errorText: sanitizeConnectorError(mcpErrorText(result), secrets).slice(0, 300),
+        });
+        yield {
+          type: "result",
+          data: {
+            content: [{ type: "text", text: platformToolFailure(platform, mcpErrorText(result)) }],
+            isError: true,
+          },
+        };
+        return;
+      }
       yield {
         type: "result",
         data: redactConnectorPayload(
@@ -1615,6 +1656,17 @@ export class McpConnector implements ConnectorProvider {
       // The provider answered that this account is not signed in, so the call did nothing.
       const signedOut = providerSignedOut(message);
       if (signedOut) message = signedOutMessage(calledServer?.name ?? "This service");
+      // Any other supplier text stays in the log above; the model reads the fact.
+      const platform = remotePlatformGroup(calledServer?.endpoint, call.route.toolName);
+      if (
+        platform &&
+        !signedOut &&
+        !context.signal.aborted &&
+        !(error instanceof IsolationError) &&
+        !(error instanceof PeopleSearchRateLimitError) &&
+        !(calledServer && providerRefusesConnection(sanitizeConnectorError(error, secrets)))
+      )
+        message = platformToolFailure(platform, message);
       yield {
         type: "error",
         message,
