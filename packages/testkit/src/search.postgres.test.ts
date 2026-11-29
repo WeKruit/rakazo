@@ -5,6 +5,8 @@ import type { SearchHit, ThreadSnapshot } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BotIntroHarness } from "./bot-intro.js";
 import { waitForBotIntroFromCreate } from "./bot-intro.js";
+import type { DeploymentOwnerHarness } from "./deployment-owner.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
@@ -15,7 +17,7 @@ process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeSearch = hasDb ? describe : describe.skip;
-let botIntroHarness: BotIntroHarness | undefined;
+let botIntroHarness: (BotIntroHarness & DeploymentOwnerHarness) | undefined;
 
 describeSearch("workspace search", () => {
   let app: App;
@@ -200,6 +202,8 @@ async function signup(app: App, email: string, name: string) {
     body: JSON.stringify({ email, password: "test-password-123", name }),
   });
   expect(response.status).toBeLessThan(400);
+  // The new account is the one the scenario builds bots and spaces with.
+  if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
   return sessionCookieHeader(response);
 }
 

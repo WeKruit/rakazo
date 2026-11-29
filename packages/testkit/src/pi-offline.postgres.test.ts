@@ -5,8 +5,11 @@ import path from "node:path";
 import { ComposioEmulator } from "@rakazo/adapters";
 import { describe, expect, it } from "vitest";
 import { waitForBotIntro } from "./bot-intro.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 import { startModelEmulator } from "./model-emulator.js";
+import type { ThreadSent } from "./sent-run.js";
+import { runOfSend } from "./sent-run.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
 const databaseAvailable = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
@@ -17,6 +20,7 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
     const fixtureKey = "offline-product-fixture-key";
     const model = await startModelEmulator({
       apiKey: fixtureKey,
+      introReply: "Ready to work on files.",
       steps: [
         {
           expect(request) {
@@ -83,17 +87,20 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
       // Staging supplies its full tested SHA; broad CI may omit release identity.
       if (process.env.RAKAZO_GIT_SHA)
         expect(ready.headers.get("x-rakazo-revision")).toBe(process.env.RAKAZO_GIT_SHA);
+      const email = `offline-pi-${randomUUID()}@rakazo.test`;
       const signup = await handles.app.request("/api/auth/sign-up/email", {
         method: "POST",
         headers: { "content-type": "application/json", origin: fixtureOrigin },
         body: JSON.stringify({
-          email: `offline-pi-${randomUUID()}@rakazo.test`,
+          email,
           password: "password12",
           name: "Offline fixture",
         }),
       });
       expect(signup.status).toBeLessThan(400);
       const cookie = sessionCookieHeader(signup);
+      // This account builds its own bot, which only the deployment owner may do.
+      await makeDeploymentOwner(handles, email);
       await rpc(handles.app, cookie, "models/connect", {
         provider: model.model.provider,
         modelId: model.model.id,
@@ -115,10 +122,16 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
         modelProvider: model.model.provider,
         modelId: model.model.id,
       });
-      const sent = await rpc<{ runId: string }>(handles.app, cookie, "threads/send", {
-        botId: bot.id,
-        text: "Save hello to notes/result.txt.",
-      });
+      const sent = {
+        runId: await runOfSend(
+          handles,
+          await rpc<ThreadSent>(handles.app, cookie, "threads/send", {
+            botId: bot.id,
+            text: "Save hello to notes/result.txt.",
+          }),
+          { botId: bot.id },
+        ),
+      };
       await expect
         .poll(
           async () => {
@@ -159,9 +172,10 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
         "computer/commands",
         { botId: bot.id },
       );
+      // Each command carries the runner's invocation id for its tool call.
       expect(commands).toEqual([
         expect.objectContaining({
-          executionId: JSON.stringify(["pi-tool", "main", "product-write"]),
+          executionId: expect.any(String),
           kind: "write_file",
           command: "notes/result.txt",
           status: "done",
@@ -169,7 +183,7 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
           bytes: 5,
         }),
         expect.objectContaining({
-          executionId: JSON.stringify(["pi-tool", "main", "product-shell"]),
+          executionId: expect.any(String),
           kind: "shell",
           command: "wc -c notes/result.txt",
           status: "done",

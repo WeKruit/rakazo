@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AdapterContext, BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
+import { sessionDriveJob } from "@rakazo/adapter-kit";
 import { clearThread, createDb, type PrismaClient } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
@@ -122,8 +123,11 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       prisma.cloudAgent.findUniqueOrThrow({ where: { id: agentId } });
     const poll = (agentId: string) => pollCloudAgent(deps, { agentId });
     const clear = () => clearThread(prisma, { spaceId: id, botId: bot.id, threadId: thread.id });
+    // A finished agent wakes the bot as an input of the conversation's session (cloud-agent-poll).
     const wakes = () =>
-      prisma.run.findMany({ where: { threadId: thread.id, trigger: "cloud_agent" } });
+      prisma.sessionInput.findMany({
+        where: { session: { threadId: thread.id }, trigger: "cloud_agent" },
+      });
     const finish = async (agentId: string) => {
       wire.complete((await state(agentId)).remoteId!);
       await poll(agentId);
@@ -202,13 +206,11 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     h.enqueue.mockRejectedValue(new Error("Queue unavailable"));
     await h.finish(id);
     const [wake] = await h.wakes();
-    expect(wake?.status).toBe("queued");
+    expect(wake?.deliveredAt).toBeNull();
     h.enqueue.mockResolvedValue(undefined);
     h.enqueue.mockClear();
     await createJobReconciler({ prisma, jobs: h.deps.jobs }).reconcileOnce();
-    expect(h.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "run.continue", payload: { runId: wake!.id } }),
-    );
+    expect(h.enqueue).toHaveBeenCalledWith(sessionDriveJob(wake!.sessionId));
   });
 
   it("never dispatches a launch whose card transaction fails", async () => {
