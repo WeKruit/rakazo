@@ -281,7 +281,6 @@ import {
 import { createAutoReviewProvider } from "./auto-review-factory.js";
 import { waitForBackgroundWork } from "./background-wait.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "./bot-avatar.js";
-import { loadBotMessageContext } from "./bot-messages.js";
 import {
   allowPrivateHttpSecretOrigins,
   botSecretToolView,
@@ -422,7 +421,7 @@ import {
 } from "./model-vision.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
-import { estimateCatalogTokenCostUsd, listPiCatalog } from "./pi-models.js";
+import { estimateCatalogTokenCostUsd } from "./pi-models.js";
 import { isRetiredModelCredentialError } from "./pi-oauth.js";
 import type { PlotSpec } from "./plot-tool.js";
 import {
@@ -566,7 +565,7 @@ import {
 } from "./ticket-tools.js";
 import { textContentArg } from "./tool-text.js";
 import { recruitingRoundListText } from "./turn-end-guard.js";
-import { chooseTurnModel, effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
+import { effortThinkingLevel, resolveEffortMode } from "./turn-model.js";
 import { readsOnly } from "./turn-report.js";
 import {
   clampUserProgressMessage,
@@ -1498,7 +1497,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           bot,
           thread,
           messages,
-          peerMessage,
           task,
           storedConnections,
           defaultCredential,
@@ -1535,9 +1533,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             channelId,
             residentHistory,
           ),
-          run.trigger === "bot_message"
-            ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
-            : Promise.resolve(undefined),
           deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
           deps.prisma.connection.findMany({
             where: { userId: run.userId, spaceId: run.spaceId },
@@ -2278,7 +2273,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           pageBrowserAllowed,
           disabledBuiltinTools,
           recruitingSearch,
-          firstRoundPending,
           connectorTools,
           tools,
         } = await assembleRunTools({
@@ -9375,26 +9369,12 @@ export function createRunExecutor(deps: ExecutorDeps) {
           return;
 
         const fallbackModels = scripted ? [] : await loadBackupModels(deps.prisma, run);
-        const fallbackModelKeys = new Set(
-          fallbackModels
-            .filter(
-              (candidate) =>
-                candidate.provider !== runModelProvider || candidate.modelId !== runModelId,
-            )
-            .map((candidate) => JSON.stringify([candidate.provider, candidate.modelId])),
-        );
         const configuredRunModel = runModelFromResolved(
           runModelProvider,
           runModelId,
           resolved,
           thinkingLevel,
         );
-        const turnUserText = turnBlocks
-          ? turnBlocks
-              .filter((block) => block.kind === "text")
-              .map((block) => block.text)
-              .join("\n")
-          : taskPrompt;
         // The chat's effort mode applies to the recruiter's own turns. Only operator
         // accounts can pick one; every other turn runs fast.
         // A model or thinking level set in the bot's own settings is used as set.
@@ -9406,94 +9386,11 @@ export function createRunExecutor(deps: ExecutorDeps) {
             (await seesOperatorSpend(deps.prisma, run.userId).catch(() => false)),
           botChosen,
         );
-        // Light turns run on the fast model; the configured model becomes the first backup.
-        let turnModel: ReturnType<typeof chooseTurnModel> = scripted
-          ? {
-              model: { provider: runModelProvider, id: runModelId },
-              routed: "configured" as const,
-              reason: "scripted",
-            }
-          : effortMode === "deep"
-            ? {
-                model: { provider: runModelProvider, id: runModelId },
-                routed: "configured" as const,
-                reason: "effort_deep",
-              }
-            : chooseTurnModel({
-                configured: { provider: runModelProvider, id: runModelId },
-                trigger: run.trigger,
-                answersQuestion: Boolean(nativeSources?.currentAnswer),
-                peerIntent: peerMessage?.intent,
-                userText: turnUserText,
-                hasAttachments:
-                  (turnBlocks?.some((block) => block.kind !== "text") ?? false) ||
-                  (currentTurnImages?.length ?? 0) > 0,
-                pendingToolLoop: Boolean(takeoverResume?.checkpoint),
-                botChosen,
-                // A role team whose role is not saved yet is still in intake: its questions
-                // are what the recruiter waits on, so they skip reasoning too.
-                recruitingIntake:
-                  firstRoundPending ||
-                  (Boolean(thread.groupId) &&
-                    // Kruit's account-wide conversation is never a role's intake.
-                    !thread.groupId?.startsWith("recruiting-global-") &&
-                    !thread.activeRecruitingRoleId &&
-                    recruitingSearch &&
-                    Boolean(recruitingBotKey(bot))),
-              });
         let runModel = configuredRunModel;
-        let runFallbackModels = fallbackModels.map(({ provider, modelId }) => ({
+        const runFallbackModels = fallbackModels.map(({ provider, modelId }) => ({
           provider,
           id: modelId,
         }));
-        const configuredModelKey = JSON.stringify([runModelProvider, runModelId]);
-        if (turnModel.routed === "fast") {
-          try {
-            const fast: AgentRunRequest["model"] =
-              turnModel.model.provider === runModelProvider
-                ? { ...configuredRunModel, id: turnModel.model.id }
-                : await resolveConnectedModel(
-                    { userId: run.userId, spaceId: run.spaceId },
-                    turnModel.model.provider,
-                    turnModel.model.id,
-                    (values) => runSecrets.push(...values),
-                    true,
-                  );
-            if (
-              !listPiCatalog().some(
-                (entry) => entry.provider === fast.provider && entry.id === fast.id,
-              )
-            )
-              throw new Error(`Fast model ${fast.provider}/${fast.id} is not in the catalog`);
-            runModel = {
-              ...fast,
-              routed: "fast",
-              routeReason: turnModel.reason,
-            };
-            runFallbackModels = [
-              { provider: runModelProvider, id: runModelId },
-              ...runFallbackModels,
-            ];
-            fallbackModelKeys.add(configuredModelKey);
-          } catch (error) {
-            getLogger().warn("Fast model unavailable; using configured model", {
-              runId,
-              error,
-            });
-            turnModel = {
-              ...turnModel,
-              routed: "configured",
-              reason: "fast_model_unavailable",
-            };
-          }
-        }
-        if (runModel === configuredRunModel) {
-          runModel = {
-            ...configuredRunModel,
-            routed: "configured",
-            routeReason: turnModel.reason,
-          };
-        }
         if (!scripted && run.trigger === "user")
           runModel = {
             ...runModel,

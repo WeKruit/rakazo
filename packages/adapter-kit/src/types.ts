@@ -467,9 +467,6 @@ export interface AgentRunModel {
   cacheCapabilities?: CacheCapabilities;
   provider: string;
   id: string;
-  /** Per-turn routing outcome, for stream timing logs only. */
-  routed?: "fast" | "configured";
-  routeReason?: string;
   apiKey?: string;
   /** Cloudflare account id stored with a gateway BYOK credential. */
   accountId?: string;

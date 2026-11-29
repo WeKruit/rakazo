@@ -20,6 +20,7 @@ import {
   resolveRuntimeModel,
   thinkingLevelFor,
 } from "../pi-runtime.js";
+import { hasPrice, highestCatalogRates } from "../pi-models.js";
 import { MODEL_STREAM_BOUNDS } from "../pi-runtime-limits.js";
 
 export type AccountModelRequest = Pick<
@@ -64,13 +65,21 @@ function hasOutput(message: AssistantMessage): boolean {
 
 const targetKey = (provider: string, id: string) => JSON.stringify([provider, id]);
 
+/**
+ * The model with its key, priced: Pi's ledger prices each call from the model's rates, and the
+ * usage records and spend limits read that one number, so a model the price table leaves at zero
+ * takes the table's highest rates, and is refused when the table prices nothing.
+ */
 function targetOf(config: AgentRunRequest["model"]): RuntimeModelTarget | undefined {
   const resolved = resolveRuntimeModel(config);
   if (!resolved.model) return undefined;
+  const model = modelForCompletion(resolved.model, config.maxTokens);
+  const cost = hasPrice(model.cost) ? model.cost : highestCatalogRates();
+  if (!cost) return undefined;
   return {
     config,
     models: resolved.models,
-    model: modelForCompletion(resolved.model, config.maxTokens),
+    model: cost === model.cost ? model : { ...model, cost },
     apiKey: resolved.apiKey,
     credentials: resolved.credentials,
   };

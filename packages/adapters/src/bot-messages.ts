@@ -18,15 +18,3 @@ export async function currentBotMessageHop(
   const blocks = Array.isArray(source?.blocks) ? (source.blocks as MessageBlock[]) : [];
   return botMessageContext(blocks)?.hop ?? 0;
 }
-
-export async function loadBotMessageContext(
-  prisma: PrismaClient,
-  sourceMessageId: string | null | undefined,
-) {
-  if (!sourceMessageId) return undefined;
-  const source = await prisma.message.findUnique({
-    where: { id: sourceMessageId },
-    select: { blocks: true },
-  });
-  return botMessageContext(Array.isArray(source?.blocks) ? (source.blocks as MessageBlock[]) : []);
-}

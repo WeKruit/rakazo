@@ -1458,6 +1458,44 @@ function lastReply(events: HarnessEvent[]) {
 }
 
 describe("account models", () => {
+  // P19: a model the price table leaves at zero is charged at the table's highest rates.
+  it("charges a model with no price at the price table's highest rates, never $0", () => {
+    const priced = fauxProvider({
+      provider: "acct-priced",
+      models: [{ id: "p1", cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } }],
+    });
+    const free = fauxProvider({ provider: "acct-unpriced", models: [{ id: "u1" }] });
+    const shared = sharedCatalog();
+    shared.setProvider(priced.provider);
+    shared.setProvider(free.provider);
+    const highest = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+    const account = createAccountModels(accountRequest("acct-unpriced", "u1"));
+    expect(account?.model.cost).toEqual(highest);
+    expect(account?.add({ provider: "acct-priced", id: "p1", apiKey: "k" })?.cost).toEqual(highest);
+    expect(
+      createAccountModels(accountRequest("acct-priced", "p1"))?.add({
+        provider: "acct-unpriced",
+        id: "u1",
+        apiKey: "k",
+      })?.cost,
+    ).toEqual(highest);
+  });
+
+  it("refuses a model with no price when the price table has none to charge", () => {
+    const free = fauxProvider({ provider: "acct-no-table", models: [{ id: "n1" }] });
+    const saved = catalog.models;
+    const empty = createModels();
+    empty.setProvider(free.provider);
+    // The runtime keeps the catalog it read first, so the model still resolves there.
+    sharedCatalog().setProvider(free.provider);
+    catalog.models = empty;
+    try {
+      expect(createAccountModels(accountRequest("acct-no-table", "n1"))).toBeUndefined();
+    } finally {
+      catalog.models = saved;
+    }
+  });
+
   it("a backup answers only once the primary's retries are used up, and for that run only", async () => {
     const primary = fauxProvider({ provider: "acct-primary", models: [{ id: "p1" }] });
     const backup = fauxProvider({ provider: "acct-backup", models: [{ id: "b1" }] });
