@@ -44,7 +44,6 @@ const deferredPages = [
   "src/pages/KnowledgeSection.tsx",
   "src/pages/LocalSettings.tsx",
   "src/pages/McpOAuthCallback.tsx",
-  "src/pages/MemorySettingsOverlay.tsx",
   "src/pages/ModelSettingsControls.tsx",
   "src/pages/ModelSettingsOverlay.tsx",
   "src/pages/Onboarding.tsx",

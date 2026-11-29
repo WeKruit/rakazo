@@ -1,9 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AvatarStyle, SpaceMemoryConfig, UsageCosts } from "@rakazo/contracts";
+import type { AvatarStyle, UsageCosts } from "@rakazo/contracts";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import {
   Activity,
-  Brain,
   ChartNoAxesCombined,
   CloudDownload,
   Cpu,
@@ -27,7 +26,6 @@ import {
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { InternalCostsSettingsPanel } from "./InternalCostsSettingsPanel";
-import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 import { WorkMetricsSettingsPanel } from "./WorkMetricsSettingsPanel";
 
@@ -40,7 +38,6 @@ const ModelSettingsOverlay = lazyPanel(() =>
 export type SettingsSection =
   | "general"
   | "models"
-  | "memory"
   | "voice"
   | "usage"
   | "internal-costs"
@@ -67,8 +64,6 @@ export function SettingsOverlay({
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
-  memoryConfig,
-  onMemoryConfigChange,
   onClose,
   onVoiceStatusMaybeChanged,
 }: {
@@ -83,8 +78,6 @@ export function SettingsOverlay({
   billingEnabled?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
-  memoryConfig: SpaceMemoryConfig | null | undefined;
-  onMemoryConfigChange: (config: SpaceMemoryConfig | null) => void;
   onClose: () => void;
   onVoiceStatusMaybeChanged?: () => void | Promise<void>;
 }) {
@@ -96,13 +89,12 @@ export function SettingsOverlay({
     !isDeploymentOwner && ["models", "voice", "updates"].includes(requestedSection)
       ? "general"
       : requestedSection;
-  const [memoryBusy, setMemoryBusy] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [keepComputerRecovery, setKeepComputerRecovery] = useState(false);
   const recoveryHoldTimer = useRef<number | undefined>(undefined);
   const showComputer =
     keepComputerRecovery || (isDeploymentOwner && computersAreUnavailable(sandboxProvider));
-  const panelBusy = memoryBusy || voiceBusy;
+  const panelBusy = voiceBusy;
   const releaseComputerRecovery = useCallback(() => {
     window.clearTimeout(recoveryHoldTimer.current);
     recoveryHoldTimer.current = undefined;
@@ -154,7 +146,6 @@ export function SettingsOverlay({
     [
       { id: "general", label: t`General`, icon: Settings },
       { id: "models", label: t`Models`, icon: Cpu },
-      { id: "memory", label: t`Memory`, icon: Brain },
       { id: "voice", label: t`Voice`, icon: Volume2 },
       { id: "usage", label: t`Usage`, icon: Gauge },
       ...(usage?.canViewInternalCosts
@@ -176,11 +167,9 @@ export function SettingsOverlay({
   const closeLabel =
     section === "models"
       ? t`Close model settings`
-      : section === "memory"
-        ? t`Close memory settings`
-        : section === "voice"
-          ? t`Close voice settings`
-          : t`Close user settings`;
+      : section === "voice"
+        ? t`Close voice settings`
+        : t`Close user settings`;
 
   async function refreshVoiceStatus() {
     await onVoiceStatusMaybeChanged?.();
@@ -269,7 +258,7 @@ export function SettingsOverlay({
 
             <div
               className={`min-h-0 flex-1 ${
-                section === "models" || section === "voice" || section === "memory"
+                section === "models" || section === "voice"
                   ? "flex flex-col overflow-hidden"
                   : "rk-scroll overflow-y-auto overscroll-contain px-6 pb-6 pt-5 sm:px-8 sm:pb-8"
               }`}
@@ -309,15 +298,6 @@ export function SettingsOverlay({
               ) : null}
               {section === "models" ? (
                 <ModelSettingsOverlay embedded onClose={requestClose} />
-              ) : null}
-              {section === "memory" ? (
-                <MemorySettingsOverlay
-                  embedded
-                  onClose={requestClose}
-                  config={memoryConfig}
-                  onConfigChange={onMemoryConfigChange}
-                  onBusyChange={setMemoryBusy}
-                />
               ) : null}
               {section === "voice" ? (
                 <VoiceSettingsOverlay embedded onClose={requestClose} onBusyChange={setVoiceBusy} />

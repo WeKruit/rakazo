@@ -25,7 +25,6 @@ import { scheduleComputerSleep, sleepComputerIfIdle } from "./computer-idle.js";
 import { performComputerUpdate } from "./computer-update.js";
 import { warmBotDiscovery } from "./discovery-prewarm.js";
 import type { createRunExecutor } from "./executor.js";
-import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
 import { closePollAndWake } from "./poll-close.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
@@ -98,7 +97,6 @@ export function createBackgroundJobHandlers(deps: {
   workerId: string;
   runtime: AgentRuntime;
   secretStore: SecretStore;
-  memoryProviders: MemoryProviderResolver;
   shutdownSignal: AbortSignal;
   deploymentModelKey?: string;
   deploymentModelConfigured?: boolean;

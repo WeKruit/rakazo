@@ -61,7 +61,6 @@ import {
   ScriptedAgentRuntime,
   SESSION_HOST_TIMING,
   SmtpEmailProvider,
-  SpaceMemoryProviderResolver,
   sandboxProviderOptionsFromEnv,
   startJobQueueReporter,
   withSecretPersistence,
@@ -289,7 +288,6 @@ async function main() {
   void prewarmToolDiscovery(prisma, stack.connector, shutdown.signal).catch((error) =>
     logger.warn("discovery.prewarm failed", { error: String(error) }),
   );
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   await assertHomeStorageConfiguration(prisma, artifactStorage);
   const home = createAgentHomeStore(dataDir, artifactStorage, prisma);
   const workerConcurrency = parsePositiveInteger(process.env.GRAPHILE_WORKER_CONCURRENCY, 4);
@@ -330,7 +328,6 @@ async function main() {
     replySuggestions: true,
     sandbox,
     memory: new MarkdownMemoryStore(prisma),
-    memoryProviders,
     home,
     artifacts,
     connector: stack.connector,
@@ -382,7 +379,6 @@ async function main() {
     workerId: process.pid.toString(),
     runtime,
     secretStore: secrets,
-    memoryProviders,
     deploymentModelKey,
     deploymentModelConfigured,
     messaging,

@@ -137,7 +137,6 @@ describe("builtin and coordination catalogs", () => {
       graphicalToolsAllowed: false,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: true,
       cloudAgentEnabled: true,
       messagingChannelRun: false,
       ticketBoardEnabled: true,

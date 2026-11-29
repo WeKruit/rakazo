@@ -3,7 +3,16 @@
 
 import { McpRemoteEndpointSchema, type McpTransport, McpTransportSchema } from "@rakazo/contracts";
 import { deriveMcpSlug } from "@rakazo/core";
-import { toStringRecord } from "./memory-provider-factory.js";
+
+/** The string-valued entries of an object argument; anything else is dropped. */
+function toStringRecord(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+}
 
 export { deriveMcpSlug } from "@rakazo/core";
 

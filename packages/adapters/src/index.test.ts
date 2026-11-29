@@ -197,7 +197,6 @@ describe("builtin tools", () => {
       graphicalToolsAllowed: true,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: true,
       cloudAgentEnabled: true,
       historyRetrievalEnabled: true,
       messagingChannelRun: false,

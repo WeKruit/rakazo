@@ -117,7 +117,6 @@ async function render(description = "Billing", instructions = longInstructions) 
     root.render(
       <BotSettings
         bot={{ ...bot(description), instructions }}
-        memoryProviderConfigured={false}
         onSkillsChange={() => undefined}
         onSave={onSave}
         onExport={async () => undefined}

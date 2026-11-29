@@ -52,7 +52,6 @@ export const BUILTIN_TOOL_NAMES = [
   "cloud_agent_cancel",
   "search_history",
   "read_history",
-  "recall_memory",
   "task_catalog",
   "scratchpad",
   "board_tickets",

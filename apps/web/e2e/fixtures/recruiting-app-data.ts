@@ -839,7 +839,7 @@ export async function mockRecruitingApp(
       ].includes(method)
     )
       value = [];
-    else if (["memory/providerConfig", "voice/status"].includes(method)) value = null;
+    else if (method === "voice/status") value = null;
     else if (method === "messaging/status") value = { enabled: false, providers: [] };
     else if (method === "usage/summary") value = { inputTokens: 0, outputTokens: 0, runs: 0 };
     else if (method === "recruiting/getWorkspace")

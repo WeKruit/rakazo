@@ -71,7 +71,6 @@ describe("recruiting tool budget", () => {
         graphicalToolsAllowed: false,
         groupId: "role-group",
         trigger: "user",
-        semanticMemoryEnabled: true,
         messagingChannelRun: false,
         historyRetrievalEnabled: true,
         disabledBuiltinTools: RECRUITING_DISABLED_BUILTIN_TOOLS,

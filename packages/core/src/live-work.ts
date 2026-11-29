@@ -92,7 +92,6 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   web_fetch: "page",
   browser_navigate: "page",
   browser_snapshot: "page",
-  recall_memory: "recall",
   read_history: "history",
   search_history: "history",
   memory: "memory",
@@ -195,7 +194,6 @@ export function workActivityForTool(name: string, args?: unknown): WorkActivity 
 /** The recruiter-written words a step may quote, per tool: a query, a title or a name. */
 const DETAIL_FIELDS: Record<string, string> = {
   search_history: "query",
-  recall_memory: "query",
   web_search: "query",
   recruiting_role: "title",
   recruiting_candidates: "nameOrEmail",

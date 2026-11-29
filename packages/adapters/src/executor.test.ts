@@ -52,19 +52,16 @@ vi.mock("./agent-session/routine-input.js", () => ({
 }));
 
 describe("bot tool permissions", () => {
-  it("offers feedback with native and semantic memory while respecting channel and tool permissions", () => {
+  it("offers feedback while respecting channel and tool permissions", () => {
     const options = {
       graphicalToolsAllowed: false,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     };
-    for (const semanticMemoryEnabled of [false, true]) {
-      expect(
-        selectBuiltinToolsForRun({ ...options, semanticMemoryEnabled }).map((tool) => tool.name),
-      ).toContain("recruiting_feedback");
-    }
+    expect(selectBuiltinToolsForRun(options).map((tool) => tool.name)).toContain(
+      "recruiting_feedback",
+    );
     expect(
       selectBuiltinToolsForRun({ ...options, disabledBuiltinTools: ["recruiting_feedback"] }).some(
         (tool) => tool.name === "recruiting_feedback",
@@ -82,7 +79,6 @@ describe("bot tool permissions", () => {
       graphicalToolsAllowed: false,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     };
     const tool = selectBuiltinToolsForRun(options).find((tool) => tool.name === "recruiting_role");
@@ -117,7 +113,6 @@ describe("bot tool permissions", () => {
       graphicalToolsAllowed: false,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     };
     const baseline = selectBuiltinToolsForRun(options).map((tool) => tool.name);
@@ -520,7 +515,6 @@ describe("run tool selection", () => {
       cloudAgentEnabled: cloud,
       groupId: null,
       trigger: "message",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     }).map((tool) => tool.name);
     expect(names.includes("browser_snapshot")).toBe(page);
@@ -538,7 +532,6 @@ describe("run tool selection", () => {
       pageBrowserAllowed: options?.pageBrowserAllowed ?? true,
       groupId,
       trigger,
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     }).map((tool) => tool.name);
 
@@ -577,7 +570,6 @@ describe("run tool selection", () => {
       graphicalToolsAllowed: true,
       groupId: null,
       trigger: "call_end",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
       voiceCall: true,
     }).map((tool) => tool.name);
@@ -593,7 +585,6 @@ describe("run tool selection", () => {
         pageBrowserAllowed: false,
         groupId: null,
         trigger: "message",
-        semanticMemoryEnabled: false,
         messagingChannelRun: false,
         disabledBuiltinTools,
       }).map((tool) => tool.name);
@@ -3041,7 +3032,6 @@ describe("ticket board tool capability", () => {
     graphicalToolsAllowed: false,
     groupId: null,
     trigger: "user",
-    semanticMemoryEnabled: false,
     messagingChannelRun: false,
   };
   const ticketNames = [

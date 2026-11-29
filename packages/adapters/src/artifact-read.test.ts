@@ -416,7 +416,6 @@ describe("native saved artifact reading", () => {
       graphicalToolsAllowed: false,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     };
     expect(

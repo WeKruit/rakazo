@@ -23,7 +23,6 @@ import type {
   ProcessEvent,
   SandboxProvider,
   SecretStore,
-  SemanticMemoryProvider,
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
@@ -159,7 +158,6 @@ import {
   createRunHistoryCache,
   createSpaceForMember,
   earlierConfirmedSends,
-  effectiveMemoryScope,
   executeNativeRecruitingShortlist,
   executeRecruitingCrmBinding,
   executeRecruitingNotesTool,
@@ -261,7 +259,6 @@ import {
   completeExternalEffect,
   createApprovedEffectReplayQueue,
   inputPausedToolResult,
-  parseCatalogApprovalTarget,
   replaceCompletedExternalEffectResult,
   resolveDuplicateEffectGate,
   settleUncertainEffect,
@@ -405,7 +402,6 @@ import {
   parseMcpServerToolArgs,
 } from "./mcp-server-tool.js";
 import { loadAgentMemoryContext } from "./memory-context.js";
-import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import { memoryCallReadsOnly, runMemoryCommand } from "./memory-tools.js";
 import {
   pinnedModelCredentialError,
@@ -1086,7 +1082,6 @@ const READ_ONLY_AGENT_TOOLS = new Set([
   "search_history",
   "request_takeover",
   "task_catalog",
-  "recall_memory",
   "schedule_list",
   "board_tickets",
   "ticket_get",
@@ -1144,7 +1139,6 @@ export interface ExecutorDeps {
   runtime: AgentRuntime;
   sandbox: SandboxProvider;
   memory: MemoryStore;
-  memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   artifacts?: ArtifactStore;
   connector?: ConnectorProvider;
@@ -1497,7 +1491,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           storedConnections,
           defaultCredential,
           settings,
-          configuredMemory,
           agentSkills,
           agentSecretRows,
           initialBotCommandEnvironment,
@@ -1545,7 +1538,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           deps.prisma.deploymentSettings.findUnique({
             where: { id: "default" },
           }),
-          deps.memoryProviders.resolve(run.spaceId),
           listAgentSkillRecords(deps.prisma, {
             spaceId: run.spaceId,
             userId: run.userId,
@@ -1623,10 +1615,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           })),
           connectedProviders: connectedComposio.map((row) => row.provider),
         };
-        const memoryScope = configuredMemory
-          ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
-          : null;
-        const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
 
         // Tool discovery needs only the context, so it runs while run.started is written.
         const discoveredPromise = ownTime(
@@ -2039,7 +2027,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           await retainRecruitingSource(result.source);
           return redactConnectorPayload(result, runSecrets);
         };
-        const semanticMemoryEnabled = Boolean(semanticMemory) && !messagingChannelRun;
         const failRunBeforeModel = async (message: string) => {
           const failed = await deps.events.finalizeRun({
             spaceId: run.spaceId,
@@ -2283,7 +2270,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           run,
           bot,
           thread,
-          semanticMemoryEnabled,
           cloudAgentEnabled: cloudAgentsEnabled(cloudAgent, run.spaceId),
           messagingChannelRun,
           voiceCall,
@@ -7629,20 +7615,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             );
           }
           if (name === "add_mcp_server") return finish(await addMcpServer(args));
-          if (name === "recall_memory") {
-            return semanticMemory!.recall(
-              {
-                query: String(args.query ?? ""),
-                scope: memoryScope!,
-                botId: bot.id,
-                ...(thread.historyCompactedUpToSeq == null
-                  ? {}
-                  : { historyGeneration: thread.historyCompactionGeneration }),
-                limit: 5,
-              },
-              context,
-            );
-          }
           if (name === "search_history" || name === "read_history") {
             const scope = {
               spaceId: run.spaceId,
