@@ -261,8 +261,6 @@ import {
   claimIntendedEffect,
   completeExternalEffect,
   createApprovedEffectReplayQueue,
-  DENIED_THIS_TURN_RESULT,
-  deniedEarlierThisTurn,
   inputPausedToolResult,
   parseCatalogApprovalTarget,
   replaceCompletedExternalEffectResult,
@@ -2436,8 +2434,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
         // not a replay of the handoff the run made before it arrived.
         let steeredMessageId: string | undefined;
         let steeredText: string | undefined;
-        // The person wrote into this run and nothing has been said to them since.
-        let steeredUnanswered = false;
         // A newer message another turn answers: this turn reports once, in its final reply.
         const movedElsewhere = false;
         const newProgressRedactor = () => createProgressRedactor(runSecrets, hideVendors);
@@ -2555,7 +2551,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             )?.id;
           midTurnUserTexts.push(text);
           publishedMidTurnUserMessage = true;
-          steeredUnanswered = false;
         };
         const formatObservation = (
           observation: Awaited<ReturnType<SandboxProvider["observe"]>>,
@@ -2590,18 +2585,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
 
         // Like request_secret: an unconnected MCP server pauses on a native connect card.
         const requestConnectionTool = async (args: Record<string, unknown>) => {
-          // Gate 398accae, one-off-email: each message typed past the card ("草稿还在吗") got only
-          // a new card, because the turn's one action was this call. The message is answered first.
-          if (
-            hideVendors &&
-            steeredUnanswered &&
-            steeredText?.trim() &&
-            !assembled.trim() &&
-            !currentTextSegment.trim()
-          ) {
-            steeredUnanswered = false;
-            return { error: connectAnswerFirst(steeredText) };
-          }
           let leaseLost = false;
           const result = await requestConnection(
             deps.prisma,
@@ -3768,7 +3751,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           // Approval applies to the exact persisted request, never to a payload the model
           // reconstructs after the worker resumes. This also makes a changed reconstruction
           // hit the already-approved effect instead of creating a second approval card.
-          const nextApprovedTool = approvedEffectReplays.nextToolName();
+          const queuedApprovedTool = approvedEffectReplays.nextToolName();
           const nextApprovedRequest = approvedEffectReplays.nextRequest();
           let approvedReplayKey: string | undefined;
           const liveRoute =
@@ -4033,26 +4016,19 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const sameCatalogTarget = Boolean(
             nextCatalog && catalogApprovalMatchesLiveRoute(nextCatalog, liveRoute),
           );
-          if (
-            nextApprovedTool &&
-            nextApprovedTool !== name &&
-            !sameBoundResource &&
-            !sameCatalogTarget
-          ) {
-            return {
-              error: `Approved request ${nextApprovedTool} must be replayed before ${name}.`,
-            };
-          }
+          // The approved request this call replays, when the run's next one is this tool's.
+          const nextApprovedTool =
+            queuedApprovedTool &&
+            (queuedApprovedTool === name || sameBoundResource || sameCatalogTarget)
+              ? queuedApprovedTool
+              : undefined;
           // Drain FIFO only when the pending approval matches this path (catalog vs direct).
           const replayEffectToolName = approvalReplayEffectToolName(
             name,
             nextApprovedTool,
             sameBoundResource || sameCatalogTarget,
           );
-          if (
-            nextApprovedTool &&
-            (nextApprovedTool === name || sameBoundResource || sameCatalogTarget)
-          ) {
+          if (nextApprovedTool) {
             const resourceError = approvalReplayResourceError(
               name,
               nextApprovedRequest,
@@ -5452,19 +5428,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           const requestApproval = async () => {
             // A run that has ended leaves no pause card.
             if (!(await runIsLive(deps, runId))) return pauseForApproval();
-            if (
-              applied &&
-              (await deniedEarlierThisTurn(deps.prisma, {
-                threadId: thread.id,
-                effect: { id: applied.effect.id, runId, kind: applied.effect.kind },
-              }))
-            ) {
-              await deps.prisma.externalEffect.updateMany({
-                where: { id: applied.effect.id, status: "intended" },
-                data: { status: "denied", result: DENIED_THIS_TURN_RESULT },
-              });
-              return DENIED_THIS_TURN_RESULT;
-            }
             let approvalArgs = args;
             let calendarApprovalHash: string | undefined;
             if (calChange) {
@@ -8330,7 +8293,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               )?.id;
             midTurnUserTexts.push(text);
             publishedMidTurnUserMessage = true;
-            steeredUnanswered = false;
             return finish(
               truncated
                 ? {
@@ -9947,10 +9909,6 @@ export function setupRetryNoticeText(chinese: boolean): string {
 }
 
 export { isExactNoResponse, NO_RESPONSE, stripNoResponseReply };
-
-/** Model-facing: a message the person typed instead of pressing Connect is answered first. */
-export const connectAnswerFirst = (message: string) =>
-  `Not shown yet: the recruiter wrote "${message.trim().slice(0, 300)}" instead of pressing the card.`;
 
 export function runPromotesMidTurnNarration(trigger: string): boolean {
   return trigger !== "routine" && !isBackgroundRunTrigger(trigger);

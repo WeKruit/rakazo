@@ -26,7 +26,6 @@ import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
-import { AskDeadline } from "./AskDeadline";
 import { SuccessPop } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 import { MailReplyAskContent } from "./MailReplyAskContent";
@@ -116,14 +115,12 @@ function secretFieldLabel(purpose: AskBlock["purpose"]): string {
 export function AskCard({
   block,
   canAnswer,
-  expiresAt,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
   canAnswer: boolean;
-  expiresAt?: string | null;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   /** Inputs the question needs beyond its choices (such as votes on people); they answer the card. */
   panel?: ReactNode;
@@ -144,7 +141,6 @@ export function AskCard({
     <QuestionAskCard
       block={block}
       canAnswer={canAnswer}
-      expiresAt={expiresAt}
       onAnswer={onAnswer}
       panel={canAnswer && block.status !== "answered" ? panel : undefined}
       suggestion={suggestion}
@@ -274,14 +270,12 @@ function ConnectionAskCard({
 function QuestionAskCard({
   block,
   canAnswer,
-  expiresAt,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
   canAnswer: boolean;
-  expiresAt?: string | null;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   panel?: ReactNode;
   suggestion?: string;
@@ -368,7 +362,6 @@ function QuestionAskCard({
         <MailReplyAskContent
           reply={block.mailReply}
           canAnswer={canAnswer}
-          expiresAt={expiresAt}
           onAnswer={onAnswer}
         />
       ) : (
@@ -382,8 +375,6 @@ function QuestionAskCard({
             <p role="status" className="mt-2 text-[13.5px] font-medium text-warning">
               <Trans>We can't continue without your answer.</Trans>
             </p>
-          ) : canAnswer && block.status !== "answered" && expiresAt ? (
-            <AskDeadline expiresAt={expiresAt} />
           ) : null}
           {secretInput && block.credential ? (
             <div
