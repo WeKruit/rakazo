@@ -1,5 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
+import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import * as schedulingDb from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
@@ -374,6 +374,24 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  // The model reads every description and schema, so none names the supplier behind the mail
+  // tools (plan step 14e); the names themselves are step 14f.
+  it("describes the local mail tools without naming their supplier", async () => {
+    const f = fixture();
+    try {
+      const tools = (await f.connector.discoverTools(f.context as never)).filter((tool) =>
+        tool.name.startsWith("instantly__"),
+      );
+      expect(tools.length).toBeGreaterThan(5);
+      expect(
+        tools
+          .filter((tool) => namesSupplier(JSON.stringify([tool.description, tool.inputSchema])))
+          .map((tool) => tool.name),
+      ).toEqual([]);
+    } finally {
+      await f.connector.close();
+    }
+  });
   it("offers one reply route: the local reply and email read, never Instantly's own beside them", async () => {
     const f = fixture();
     f.state.tools.push({ name: "reply_to_email", inputSchema: { type: "object" } });
@@ -422,7 +440,6 @@ describe("local native Instantly thread history", () => {
         readOnly: true,
         route,
       });
-      expect(tool?.description).toMatch(/local native REST integration/i);
       expect(tool!.inputSchema.required).toEqual(["anchor_id"]);
       expect(toolRequiresApproval(tool!.name, true, tool!.readOnly)).toBe(false);
       const events = await f.collect({ anchor_id: anchor.id, limit: 5 });
@@ -490,7 +507,6 @@ describe("local native Instantly thread history", () => {
         readOnly: true,
         route: contactRoute,
       });
-      expect(tool?.description).toMatch(/local native REST integration/i);
       expect(toolRequiresApproval(tool!.name, true, tool!.readOnly)).toBe(false);
       const args = {
         email: anchor.from_address_email,
@@ -5086,7 +5102,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(events[0]).toMatchObject({
       type: "error",
       message:
-        "Instantly native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
+        "The email service's native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
     });
   });
 
@@ -6238,7 +6254,7 @@ describe("local native Instantly campaign and lead tools", () => {
           const before = JSON.stringify(binding.result);
           const events = await saveForAbe(f);
           expect((events[0] as { message: string }).message).toBe(
-            "Instantly native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
+            "The email service's native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
           );
           expect(patches(f)).toEqual([]);
           expect(JSON.stringify(binding.result)).toBe(before);
