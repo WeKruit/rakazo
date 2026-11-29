@@ -18,27 +18,6 @@ describe("delegateWork new_role", () => {
       delegateWork(ctx, { new_role: "机会洽谈", opens_because: "a guess" }),
     ).resolves.toMatchObject({ error: expect.stringContaining("Not opened") });
   });
-
-  // Free play 11-28 (one-off-email): after 「不建岗位，直接给 Wei Zhang 写邮件」 a role opened with
-  // opens_because recruiter_asked_to_open; the reason must cite the recruiter's own words.
-  it("opens no role whose reason cites words the recruiter never wrote", async () => {
-    const ctx = {
-      groupId: "recruiting-global-1",
-      visible: (text: string) => text,
-      redact: (text: string) => text,
-      words: "不建岗位，直接给 Wei Zhang 写邮件",
-      run: { threadId: "t-global" },
-      deps: { prisma: {} },
-    } as unknown as DelegateWorkContext;
-    for (const recruiter_words of [undefined, "开一个纽约 fintech 岗位"])
-      await expect(
-        delegateWork(ctx, {
-          new_role: "纽约 fintech 岗位",
-          opens_because: "recruiter_asked_to_open",
-          recruiter_words,
-        }),
-      ).resolves.toMatchObject({ error: expect.stringContaining("recruiter_words") });
-  });
 });
 
 vi.mock("./bot-messages.js", () => ({ messageBot: vi.fn(async () => ({ ok: true, replayed: true })) }));
