@@ -3200,6 +3200,8 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         skipDuplicates: true,
       });
       if (rows.length) await tx.recruitingCandidateOccurrence.createMany({ data: rows as never });
+      // As the 20261129200000 backfill leaves a legacy page: each person's first grade recorded.
+      await recruiting.recordFirstGrades(tx, PrismaSql.sql`o."pageId" = ${effect.id}`);
       return {
         task: action.task,
         action: updated,
@@ -3893,7 +3895,46 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ]);
   });
 
-  it("ranks people by their newest saved grade, whichever search or batch gave it", async () => {
+  it("keeps the first grade a person got; a letter grade is no grade", async () => {
+    const { f, prepared } = await mappedResearchFixture();
+    const row = (key: string, tier: string) => ({
+      ...canonicalCandidateRow(`First ${key}`, `https://www.linkedin.com/in/first-${key}`),
+      match_score: 50,
+      match_tier: tier,
+    });
+    await recordCandidatePage(f, prepared, "first-old", [row("a", "Partial"), row("c", "A")], {
+      observedAt: new Date("2026-10-17T00:00:00Z"),
+      cursor: "first-old",
+    });
+    await recordCandidatePage(
+      f,
+      prepared,
+      "first-new",
+      [row("a", "Strong"), row("c", "Promising")],
+      {
+        observedAt: new Date("2026-10-18T00:00:00Z"),
+        cursor: "first-new",
+      },
+    );
+    const listed = await recruiting.listRecruitingCandidates(prisma, actor, {
+      roleId: f.role.role.id,
+      sort: "ranking",
+    });
+    expect(
+      Object.fromEntries(listed.items.map((item) => [item.candidateKey, item.ranking?.grade])),
+    ).toEqual({ "linkedin:/in/first-a": "Partial", "linkedin:/in/first-c": "Promising" });
+    expect(
+      (
+        await prisma.recruitingCandidate.findMany({
+          where: { roleId: f.role.role.id },
+          orderBy: { candidateKey: "asc" },
+          select: { grade: true },
+        })
+      ).map((candidate) => candidate.grade),
+    ).toEqual(["Partial", "Promising"]);
+  });
+
+  it("ranks people by their saved grade, whichever search or batch gave it", async () => {
     const { f, prepared } = await mappedResearchFixture();
     const row = (key: string, score: number, tier: Prisma.InputJsonValue) => ({
       ...canonicalCandidateRow(`Ranking ${key}`, `https://www.linkedin.com/in/ranking-${key}`),

@@ -157,7 +157,6 @@ function installContextHooks(
         pieces.beforeRequest?.({
           runId: event.runId,
           attempt: event.attempt,
-          finalAttempt: !retry.enabled || event.attempt > retry.maxRetries,
         });
       return undefined;
     }),

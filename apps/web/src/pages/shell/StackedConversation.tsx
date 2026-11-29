@@ -2,8 +2,7 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskAnswer, Bot, ThreadSnapshot } from "@rakazo/contracts";
 import {
-  answerableAskMessageIds,
-  reopenedAskMessageIds,
+  openAskMessageIds,
   runThreadSubscription,
   threadTailPhase,
   userVisibleMessages,
@@ -168,7 +167,8 @@ export function StackedConversation({
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack, docked]);
 
-  const answerable = [...answerableAskMessageIds(snapshot), ...reopenedAskMessageIds(snapshot)];
+  // The server writes each card's state; the drawer shows it.
+  const answerable = source ? openAskMessageIds(source) : [];
   const pending = pendingSince !== null && Date.now() - pendingSince < PENDING_MS;
   const phase = snapshot ? threadTailPhase(snapshot, { sending: sending || pending }) : null;
   const workingLabel =

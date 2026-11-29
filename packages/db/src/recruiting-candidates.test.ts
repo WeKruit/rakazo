@@ -858,7 +858,7 @@ describe("candidate listing and shortlist boundaries", () => {
           );
         }
       } else {
-        expect(firstQuery.values).toContain("match_tier");
+        expect(firstQuery.sql).toContain('to_jsonb(c."grade")');
         expect(firstQuery.sql).toContain('(rank_scope."pageId" IS NOT NULL AND');
         expect(firstQuery.sql).toContain(
           "(returned.value ? 'rank' OR returned.value ? 'batch_rank' OR returned.value ? 'rank_this_batch_only')",
@@ -5812,7 +5812,7 @@ describe("people search candidate save", () => {
       hash: createHash("sha256").update(bytes).digest("hex"),
     });
     f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
-      (query as { sql: string }).sql.includes("match_tier")
+      (query as { sql: string }).sql.includes('c."grade" IS NOT NULL')
         ? [{ candidateKey: "linkedin:/in/example" }]
         : [{ id: "thread" }],
     );
@@ -5932,9 +5932,15 @@ describe("calibration round view", () => {
           candidateKeys: ["a", "b", "c"],
           createdAt: new Date(1),
           approvedAt: null,
+          effectId: "recording-call",
         })),
       },
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
+      externalEffect: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === "recording-call" ? { runId: "round-run" } : null,
+        ),
+      },
     });
     Object.assign(f.tx.recruitingCandidate, {
       findMany: vi.fn(async () => [
@@ -5950,5 +5956,7 @@ describe("calibration round view", () => {
       "pass",
       undefined,
     ]);
+    // The card that takes this round's votes is the one of the run whose call recorded it.
+    expect(view.runId).toBe("round-run");
   });
 });

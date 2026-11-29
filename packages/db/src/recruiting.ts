@@ -105,6 +105,11 @@ import {
 } from "./messages.js";
 import { carryCriteriaEdit } from "./recruiting-criteria-merge.js";
 import {
+  RECRUITING_GRADES,
+  recordFirstGrades,
+  recordRecruitingVerdict,
+} from "./recruiting-person-record.js";
+import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
 } from "./recruiting-saved-profiles.js";
@@ -1882,6 +1887,13 @@ export async function authorizeRecruitingFeedbackMessage(
     select: { candidateKey: true },
   });
   if (candidates.length !== selected.candidateKeys.length) throw new IsolationError();
+  if (selected.choice === "good_example" || selected.choice === "not_fit")
+    await recordRecruitingVerdict(tx, actor, {
+      roleId: role.id,
+      candidateKeys: selected.candidateKeys,
+      fit: selected.choice,
+      messageId: messageId ?? null,
+    });
 }
 
 export async function readRecruitingFeedbackContext(
@@ -3691,12 +3703,7 @@ export function recruitingPeopleSearchReceipt(
  * candidate page on the thread's role. Every source must be a completed call of this run.
  */
 /** The grades a search may give a person it found; anything else is not saved as a grade. */
-const SEARCH_MATCH_TIERS: ReadonlySet<string> = new Set([
-  "Strong",
-  "Promising",
-  "Uncertain",
-  "Partial",
-]);
+const SEARCH_MATCH_TIERS: ReadonlySet<string> = new Set(RECRUITING_GRADES);
 
 /** The grade a saved search row shows the agent: its tier, score and the requirements not shown. */
 function gradeShown(entry: { row: Record<string, unknown>; check?: unknown }, already: boolean) {
@@ -3732,8 +3739,8 @@ export async function listRecruitingGradedCandidateKeys(
   roleId: string,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
-    SELECT DISTINCT o."candidateKey" FROM "recruiting_candidate_occurrences" o
-    WHERE o."roleId" = ${roleId} AND jsonb_typeof(o."matchFields"->'match_tier') <> 'null'`);
+    SELECT c."candidateKey" FROM "recruiting_candidates" c
+    WHERE c."roleId" = ${roleId} AND c."grade" IS NOT NULL`);
   return rows.map((row) => row.candidateKey);
 }
 
@@ -3985,6 +3992,7 @@ async function saveUnassessedCandidatePage(
         };
       }),
     });
+    await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
   }
   // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
@@ -4300,7 +4308,7 @@ export function candidateIndexQuery(
             (returned.value ? 'updated_rank' OR returned.value ? 'overall_rank' OR
               (rank_scope."pageId" IS NOT NULL AND
                 (returned.value ? 'rank' OR returned.value ? 'batch_rank' OR returned.value ? 'rank_this_batch_only')))),
-          ('tier', returned.value -> ${"match_tier"}, returned.value ? ${"match_tier"}),
+          ('tier', to_jsonb(c."grade"), o."pageId" = c."gradedPageId"),
           ('score', CASE WHEN returned.value ? 'match_score' THEN returned.value -> 'match_score'
             ELSE returned.value -> 'score' END,
             (returned.value ? 'match_score' OR returned.value ? 'score') AND
@@ -4315,17 +4323,15 @@ export function candidateIndexQuery(
       ) m
     ) match ON true
     LEFT JOIN LATERAL (
-      -- A person's grade is the newest saved tier, whoever gave it: the search grades the people
-      -- it returns, so a tier needs no separate grading page to count.
-      SELECT o."pageId", page."roleRevisionId", CASE
-        WHEN jsonb_typeof(o."matchFields"->'match_tier') = 'object'
-          THEN o."matchFields"#>>'{match_tier,value}' ELSE o."matchFields"->>'match_tier' END AS grade,
+      -- A person's grade is the first a search gave them (P2), kept on their row; its score is
+      -- the one on that same saved row.
+      SELECT o."pageId", page."roleRevisionId", c."grade" AS grade,
         ${scoreCell(Prisma.sql`o."matchFields"`)} AS score
       FROM "recruiting_candidate_occurrences" o
       JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
       WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey"
-        AND jsonb_typeof(o."matchFields"->'match_tier') <> 'null'
-      ORDER BY page."observedAt" DESC, page."effectId" COLLATE "C" DESC, o."rowIndex" DESC LIMIT 1
+        AND o."pageId" = c."gradedPageId"
+      ORDER BY o."rowIndex" LIMIT 1
     ) reviewer ON true
     LEFT JOIN LATERAL (
       -- Use exactly the visible score projection: one saved provider result, never an older
@@ -6598,10 +6604,7 @@ async function crmSourceSync(
       sourceEffectId: link.pageId,
       rowIndex: link.rowIndex,
       target: bound.target,
-      status:
-        status === "syncing" && ownerState.status !== "running"
-          ? "unknown"
-          : status,
+      status: status === "syncing" && ownerState.status !== "running" ? "unknown" : status,
       receipt,
     });
   }
@@ -6654,12 +6657,11 @@ export async function getRecruitingCrmCandidateSyncs(
         )
       )
         throw new IsolationError();
-      const syncs = await crmSourceSync(
-        tx,
-        actor,
-        imports,
-        { pages: new Map(), sources: imports.map((link) => link.occurrence), binding },
-      );
+      const syncs = await crmSourceSync(tx, actor, imports, {
+        pages: new Map(),
+        sources: imports.map((link) => link.occurrence),
+        binding,
+      });
       return [...ids].map((id) => syncs.get(id)!);
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -6881,12 +6883,11 @@ export async function listRecruitingCandidates(
         for (const link of imports)
           if (!latest.has(link.occurrence.candidateKey))
             latest.set(link.occurrence.candidateKey, link);
-        const projected = await crmSourceSync(
-          tx,
-          actor,
-          [...latest.values()],
-          { pages, sources: imports.map((link) => link.occurrence), binding: bound },
-        );
+        const projected = await crmSourceSync(tx, actor, [...latest.values()], {
+          pages,
+          sources: imports.map((link) => link.occurrence),
+          binding: bound,
+        });
         for (const [key, link] of latest) syncs.set(key, projected.get(link.effectId)!);
       }
       const savedProfiles = await listRecruitingSavedProfiles(
@@ -7407,12 +7408,7 @@ export async function listRecruitingCandidateSources(
         )
           throw new IsolationError();
       }
-      const projected = await crmSourceSync(
-        tx,
-        actor,
-        imports,
-        { pages, sources: selected },
-      );
+      const projected = await crmSourceSync(tx, actor, imports, { pages, sources: selected });
       for (const link of imports)
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
       return ListRecruitingCandidateSourcesOutput.parse({
@@ -7688,17 +7684,32 @@ export async function readRecruitingCalibrationRound(
   prisma: PrismaClient,
   actor: Actor,
   input: { threadId: string; roleId?: string; round?: number },
-): Promise<{ roleId: string | null; round: RecruitingCalibrationRound | null }> {
+): Promise<{
+  roleId: string | null;
+  round: RecruitingCalibrationRound | null;
+  runId: string | null;
+}> {
   return prisma.$transaction(async (tx) => {
     const thread = await requireThread(tx, actor, input.threadId);
     // A role conversation reads its own role; the global conversation names one.
     const roleId = thread.activeRecruitingRoleId ?? input.roleId;
-    if (!roleId) return { roleId: null, round: null };
+    if (!roleId) return { roleId: null, round: null, runId: null };
     const role = await requireRole(tx, actor, roleId, false, thread);
-    return {
-      roleId: role.id,
-      round: await calibrationRoundView(tx, actor, role.id, input.round),
-    };
+    const round = await calibrationRoundView(tx, actor, role.id, input.round);
+    // The run whose recording call saved the round: the card that takes its votes is that run's.
+    const recorded = round
+      ? await tx.recruitingCalibrationRound.findFirst({
+          where: { roleId: role.id, round: round.round },
+          select: { effectId: true },
+        })
+      : null;
+    const effect = recorded
+      ? await tx.externalEffect.findUnique({
+          where: { id: recorded.effectId },
+          select: { runId: true },
+        })
+      : null;
+    return { roleId: role.id, round, runId: effect?.runId ?? null };
   });
 }
 

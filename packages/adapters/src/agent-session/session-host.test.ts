@@ -28,7 +28,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const catalog = vi.hoisted(() => ({ models: undefined as unknown }));
 
-// Backup failover resolves each configured model through the shared runtime catalog.
+// Account models resolve each configured model through the shared runtime catalog.
 vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => catalog.models,
 }));
@@ -1474,14 +1474,9 @@ function sharedCatalog(): MutableModels {
   return catalog.models as MutableModels;
 }
 
-function accountRequest(
-  provider: string,
-  id: string,
-  backups: { provider: string; id: string }[] = [],
-): AccountModelRequest {
+function accountRequest(provider: string, id: string): AccountModelRequest {
   return {
     model: { provider, id, apiKey: "test-key" },
-    fallbackModels: backups.map((backup) => ({ ...backup, apiKey: "test-key" })),
     tools: [],
   } as unknown as AccountModelRequest;
 }
@@ -1507,69 +1502,42 @@ function lastReply(events: HarnessEvent[]) {
 }
 
 describe("account models", () => {
-  it("a backup answers only once the primary's retries are used up, and for that run only", async () => {
-    const primary = fauxProvider({ provider: "acct-primary", models: [{ id: "p1" }] });
-    const backup = fauxProvider({ provider: "acct-backup", models: [{ id: "b1" }] });
+  // P19: a model the price table leaves at zero is charged at the table's highest rates.
+  it("charges a model with no price at the price table's highest rates, never $0", () => {
+    const priced = fauxProvider({
+      provider: "acct-priced",
+      models: [{ id: "p1", cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 } }],
+    });
+    const free = fauxProvider({ provider: "acct-unpriced", models: [{ id: "u1" }] });
     const shared = sharedCatalog();
-    shared.setProvider(primary.provider);
-    shared.setProvider(backup.provider);
-    const outage = () =>
-      fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 Service Unavailable" });
-    primary.setResponses([outage(), outage(), fauxAssistantMessage("the primary is back")]);
-    backup.setResponses([fauxAssistantMessage("answered by the backup")]);
-    const account = createAccountModels(
-      accountRequest("acct-primary", "p1", [{ provider: "acct-backup", id: "b1" }]),
-    );
-    expect(account).toBeDefined();
-    const inputs = memoryInputs();
-    const host = track(
-      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
-    );
-    inputs.submit("message", "hello");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    // Claude Code fallbackModel: the same model is retried first; the backup takes the last attempt.
-    expect(primary.state.callCount).toBe(2);
-    expect(backup.state.callCount).toBe(1);
-    expect(ofType(host.events, "retry_scheduled")).toHaveLength(1);
-    expect(JSON.stringify(lastReply(host.events))).toContain("answered by the backup");
-    expect(ofType(host.events, "run_end")[0]?.status).toBe("completed");
-
-    // "The switch lasts for the current turn only": the next run tries the primary first again.
-    inputs.submit("message", "again");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
-    expect(primary.state.callCount).toBe(3);
-    expect(backup.state.callCount).toBe(1);
-    expect(JSON.stringify(lastReply(host.events))).toContain("the primary is back");
+    shared.setProvider(priced.provider);
+    shared.setProvider(free.provider);
+    const highest = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+    const account = createAccountModels(accountRequest("acct-unpriced", "u1"));
+    expect(account?.model.cost).toEqual(highest);
+    expect(account?.add({ provider: "acct-priced", id: "p1", apiKey: "k" })?.cost).toEqual(highest);
+    expect(
+      createAccountModels(accountRequest("acct-priced", "p1"))?.add({
+        provider: "acct-unpriced",
+        id: "u1",
+        apiKey: "k",
+      })?.cost,
+    ).toEqual(highest);
   });
 
-  it("a rate limit is retried on the same model and never moves to a backup", async () => {
-    const primary = fauxProvider({ provider: "acct-limited", models: [{ id: "p1" }] });
-    const backup = fauxProvider({ provider: "acct-unused", models: [{ id: "b1" }] });
-    const shared = sharedCatalog();
-    shared.setProvider(primary.provider);
-    shared.setProvider(backup.provider);
-    const limited = () =>
-      fauxAssistantMessage("", {
-        stopReason: "error",
-        errorMessage: '429 {"type":"error","error":{"type":"rate_limit_error"}}',
-      });
-    primary.setResponses([limited(), limited()]);
-    backup.setResponses([fauxAssistantMessage("never asked")]);
-    const account = createAccountModels(
-      accountRequest("acct-limited", "p1", [{ provider: "acct-unused", id: "b1" }]),
-    );
-    const inputs = memoryInputs();
-    const host = track(
-      startHost({ openSession: memorySessions(), inputs, config: accountConfig(account!) }),
-    );
-    inputs.submit("message", "hello");
-    host.notify();
-    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    expect(primary.state.callCount).toBe(2);
-    expect(backup.state.callCount).toBe(0);
-    expect(ofType(host.events, "run_end")[0]?.status).toBe("failed");
+  it("refuses a model with no price when the price table has none to charge", () => {
+    const free = fauxProvider({ provider: "acct-no-table", models: [{ id: "n1" }] });
+    const saved = catalog.models;
+    const empty = createModels();
+    empty.setProvider(free.provider);
+    // The runtime keeps the catalog it read first, so the model still resolves there.
+    sharedCatalog().setProvider(free.provider);
+    catalog.models = empty;
+    try {
+      expect(createAccountModels(accountRequest("acct-no-table", "n1"))).toBeUndefined();
+    } finally {
+      catalog.models = saved;
+    }
   });
 
   it("a stream that goes silent after its headers is cut and retried", async () => {
@@ -1676,7 +1644,7 @@ describe("account models", () => {
     const request = {
       model: { provider: "acct-only", id: "p1", apiKey: "test-key" },
       tools: [],
-    } as unknown as Pick<AgentRunRequest, "model" | "fallbackModels" | "tools">;
+    } as unknown as Pick<AgentRunRequest, "model" | "tools">;
     const account = createAccountModels(request);
     const inputs = memoryInputs();
     const host = track(

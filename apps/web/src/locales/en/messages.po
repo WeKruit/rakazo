@@ -6947,10 +6947,6 @@ msgstr "Waiting for resume"
 msgid "Waiting…"
 msgstr "Waiting…"
 
-#: src/components/AskCard.tsx
-msgid "We can't continue without your answer."
-msgstr "We can't continue without your answer."
-
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr "Web, desktop and mobile apps"

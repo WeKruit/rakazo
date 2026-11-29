@@ -18,7 +18,6 @@ import {
 } from "@rakazo/contracts";
 import type { SlashActionId, ThreadItem, WorkTracker } from "@rakazo/core";
 import {
-  answerableAskMessageIds,
   appendNewerThreadPage,
   askFormContent,
   askFormDefaults,
@@ -37,11 +36,11 @@ import {
   isSecretAskBlock,
   isThreadSnapshotEvent,
   leaveThreadWindow,
+  openAskMessageIds,
   openThreadWindow,
   plainTextFromMarkdown,
   projectMessageReactions,
   reconcileThreadScrollState,
-  reopenedAskMessageIds,
   replyAttachment,
   resolveComposerSendPlan,
   resolvePersonaColorDef,
@@ -2003,8 +2002,8 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     );
   }
 
-  // A timed-out question, or a connect card, still takes an answer after its wait ended.
-  const answerableAskIds = [...answerableAskMessageIds(snap), ...reopenedAskMessageIds(snap)];
+  // The cards that take a press, as the server wrote each card's state.
+  const answerableAskIds = openAskMessageIds(snap?.messages ?? []);
   const runErrorNeedsReconnect = Boolean(
     snap?.run?.error && runRecoveryAction(snap.run.error) === "model_connection",
   );
@@ -3773,13 +3772,6 @@ const MessageBubble = memo(function MessageBubble({
         >
           {askBlock.mailReply ? (
             <>
-              {canAnswer && askBlock.status === "expired" ? (
-                <Text
-                  style={{ color: tokens.warning, marginTop: 8, fontSize: 13.5, fontWeight: "600" }}
-                >
-                  {t("We can't continue without your answer.")}
-                </Text>
-              ) : null}
               <MailReplyAskContent
                 reply={askBlock.mailReply}
                 canAnswer={canAnswer}
