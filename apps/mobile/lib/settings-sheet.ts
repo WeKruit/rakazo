@@ -9,6 +9,7 @@ const settingsScreens = new Set([
   "change-password",
   "integration-setup",
   "integrations",
+  "internal-costs",
   "models",
   "voice",
 ]);

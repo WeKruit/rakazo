@@ -248,7 +248,7 @@ describe("Android mobile platform contract", () => {
   it("keeps send and stop separate while steering active work", () => {
     const thread = readFileSync(resolve(mobileRoot, "app/thread.tsx"), "utf8");
     const composer = readFileSync(resolve(mobileRoot, "components/thread-composer.tsx"), "utf8");
-    const stopStart = thread.indexOf("async function stop()");
+    const stopStart = thread.indexOf("async function stop(");
     const stopSource = thread.slice(stopStart, thread.indexOf("const answerMessage", stopStart));
     expect(stopStart).toBeGreaterThan(-1);
     expect(composer).toContain('accessibilityLabel={t("Send")}');
@@ -262,7 +262,7 @@ describe("Android mobile platform contract", () => {
     expect(stopSource).toContain("const targetBotId = botId;");
     expect(stopSource).toContain("const targetGroupId = groupId;");
     expect(stopSource).toContain(
-      "targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! },",
+      "targetGroupId ? { groupId: targetGroupId, scope } : { botId: targetBotId!, scope },",
     );
     expect(stopSource).toMatch(
       /if \(isCurrentTarget\(targetBotId, targetGroupId\)\) \{\s*Alert\.alert\(t\("Failed to stop work"\), errorText\(err, t\("Try again\."\)\)\);/,
