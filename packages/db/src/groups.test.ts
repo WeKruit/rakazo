@@ -571,6 +571,7 @@ describe("createGroup", () => {
     const prisma = {
       $transaction: vi.fn(async (fn) => fn(tx)),
       $queryRaw: readLocator,
+      run: { findMany: vi.fn(async () => []) },
     } as unknown as PrismaClient;
     const input = { name: "Exact role", botIds: ["main", "outreach"], crmRoleReference: reference };
     const repo = createGroupRepos(prisma);
@@ -594,7 +595,9 @@ describe("createGroup", () => {
     expect(updated.group).toMatchObject({ name: "Renamed role", crmRoleReference: reference });
     expect(await repo.mapGroup(actor, row)).toMatchObject({ crmRoleReference: reference });
     const locatorReads = readLocator.mock.calls.filter(
-      (call) => !JSON.stringify(call).includes('FROM \\"messages\\"'),
+      (call) =>
+        !JSON.stringify(call).includes('FROM \\"messages\\"') &&
+        !JSON.stringify(call).includes("FROM threads WHERE id"),
     );
     expect(locatorReads).toHaveLength(2);
   });
@@ -683,13 +686,21 @@ describe("group pending attention", () => {
       archivedAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
-      thread: {
-        id: "thread",
-        unread: false,
-        messages: [],
-        runs: [{ id: "run", status: "waiting_input" }],
-      },
+      thread: { id: "thread", unread: false, messages: [] },
       members: ["a", "b"].map((id) => ({ bot: { id, name: id, color: "ink", runs: [] } })),
+    };
+    const waiting = {
+      id: "run",
+      threadId: "thread",
+      botId: "a",
+      spaceId: "space",
+      userId: "human",
+      status: "waiting_input",
+      trigger: "user",
+      createdAt: new Date(),
+      startedAt: null,
+      bot: { name: "a" },
+      sourceMessage: null,
     };
     const findMany = vi.fn(async () => [
       {
@@ -702,7 +713,14 @@ describe("group pending attention", () => {
     const prisma = {
       chatGroup: { findMany: vi.fn(async () => [group]) },
       message: { findMany },
-      $queryRaw: vi.fn(async () => []),
+      run: { findMany: vi.fn(async () => [waiting]) },
+      // The one work read asks for the conversations' owners; previews and the rest come back empty.
+      $queryRaw: vi.fn(async (sql: unknown) => {
+        const text = Array.isArray(sql) ? sql.join("?") : "";
+        return text.includes("WITH owned") || !text.includes("FROM threads WHERE id")
+          ? []
+          : [{ id: "thread", spaceId: "space", userId: "human" }];
+      }),
     };
     const actor = {
       spaceId: "space",

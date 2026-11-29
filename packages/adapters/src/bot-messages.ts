@@ -11,6 +11,7 @@ import {
 import {
   appendEventInTransaction,
   cancelRunsInTransaction,
+  conversationWork,
   countRecruitingPeopleFoundSince,
   createThreadMessageInTransaction,
   lockConversationPair,
@@ -419,9 +420,12 @@ export async function messageBot(
   };
 }
 
-/** The role team's turn still working on a request sent from the given conversation, if any. */
-export function teamWorkingFor(
-  prisma: Pick<PrismaClient, "run">,
+/**
+ * The role team's turn still working on a request sent from the given conversation, if any: read
+ * from the conversation's one list of live work.
+ */
+export async function teamWorkingFor(
+  prisma: Parameters<typeof conversationWork>[0],
   input: {
     threadId: string;
     returnThreadId: string;
@@ -435,37 +439,26 @@ export function teamWorkingFor(
   startedAt: Date | null;
   bot: { name: string };
 } | null> {
-  return prisma.run.findFirst({
-    where: {
-      threadId: input.threadId,
-      status: { in: input.queued ? ["queued", "leased", "running"] : ["leased", "running"] },
-      OR: [
-        {
-          trigger: "bot_message",
-          sourceMessage: {
-            is: {
-              blocks: {
-                array_contains: [
-                  { kind: "bot_message_received", returnThreadId: input.returnThreadId },
-                ],
-              },
-            },
-          },
-        },
-        // The teammate the work was handed to: with one lane per agent, a request that missed it
-        // would start a second turn beside it instead of steering the one doing the work.
-        { trigger: "follow_up" },
-      ],
-    },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      botId: true,
-      createdAt: true,
-      startedAt: true,
-      bot: { select: { name: true } },
-    },
-  });
+  const statuses = input.queued ? ["queued", "leased", "running"] : ["leased", "running"];
+  const turn = (await conversationWork(prisma, input.threadId)).turns
+    .filter(
+      (run) =>
+        statuses.includes(run.status) &&
+        ((run.trigger === "bot_message" && run.returnThreadId === input.returnThreadId) ||
+          // The teammate the work was handed to: with one lane per agent, a request that missed
+          // it would start a second turn beside it instead of steering the one doing the work.
+          run.trigger === "follow_up"),
+    )
+    .at(-1);
+  return turn
+    ? {
+        id: turn.id,
+        botId: turn.botId,
+        createdAt: turn.createdAt,
+        startedAt: turn.startedAt,
+        bot: { name: turn.bot.name },
+      }
+    : null;
 }
 
 /**

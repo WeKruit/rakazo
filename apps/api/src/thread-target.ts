@@ -39,13 +39,13 @@ import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-qu
 import type { PrismaClient, QueuedMessageChange, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  conversationWork,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
   endThreadWorkInTransaction,
   expireComputerExecutionLeases,
   IsolationError,
-  listThreadBackgroundWork,
   loadQueuedMessageIds,
   lockOwnedGroup,
   Prisma,
@@ -405,7 +405,7 @@ async function readThreadSnapshot(
             busyOrFailed,
             queuedMessageIds,
             backgroundWork,
-            backgroundTasks,
+            work,
           ] = await Promise.all([
             loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
             tx.event.findFirst({
@@ -437,7 +437,7 @@ async function readThreadSnapshot(
             }),
             loadQueuedMessageIds(tx, target.threadId),
             loadBackgroundWorkTiming(tx, target.threadId),
-            listThreadBackgroundTasks(tx, target),
+            conversationWork(tx, target.threadId),
           ]);
           const run = waitingRun ?? busyOrFailed;
           // A failed run is only the thread's word while it is still the newest
@@ -492,7 +492,7 @@ async function readThreadSnapshot(
             liveEvents,
             queuedMessageIds,
             backgroundWork,
-            backgroundTasks,
+            work,
           };
         },
         {
@@ -511,59 +511,41 @@ async function readThreadSnapshot(
       ...core.window,
       queuedMessageIds: core.queuedMessageIds,
       ...(core.backgroundWork.length ? { backgroundWork: core.backgroundWork } : {}),
-      backgroundTasks: core.backgroundTasks,
+      backgroundTasks: core.work.background,
       run: core.run ? mapRun(core.run) : null,
+      // Every live turn of the conversation, a teammate's included: busy state and Stop read it.
+      activeRuns: core.work.turns.map(mapRun),
       computer: toComputerStatus(target.botId, target.bot.computer, busyBotName),
     };
   }
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
-      const [
-        messagePage,
-        last,
-        activeRuns,
-        recentTerminals,
-        queuedMessageIds,
-        backgroundWork,
-        backgroundTasks,
-      ] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
-        tx.event.findFirst({
-          where: { threadId: target.threadId },
-          orderBy: { seq: "desc" },
-          select: { seq: true },
-        }),
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Waiting ticket asks stay answerable. Busy ticket runs stay off the transcript;
-            // only their waiting_input / waiting_takeover states surface. A teammate's run is the
-            // team's work, shown as the chat list shows it (branch play 11-29: a role's search
-            // given by Kruit left the role's chat looking idle).
-            OR: [
-              { trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] } },
-              { status: { in: ["waiting_input", "waiting_takeover"] } },
-            ],
-          },
-          orderBy: { createdAt: "desc" },
-        }),
-        // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
-        // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
-            status: { in: ["failed", "completed", "cancelled"] },
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 50,
-        }),
-        loadQueuedMessageIds(tx, target.threadId),
-        loadBackgroundWorkTiming(tx, target.threadId),
-        listThreadBackgroundTasks(tx, target),
-      ]);
+      const [messagePage, last, work, recentTerminals, queuedMessageIds, backgroundWork] =
+        await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          // Every agent's live turn here, a teammate's included, as the chat list reads it.
+          conversationWork(tx, target.threadId),
+          // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
+          // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
+          tx.run.findMany({
+            where: {
+              threadId: target.threadId,
+              trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
+              status: { in: ["failed", "completed", "cancelled"] },
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: 50,
+          }),
+          loadQueuedMessageIds(tx, target.threadId),
+          loadBackgroundWorkTiming(tx, target.threadId),
+        ]);
+      const activeRuns = work.turns;
       const liveEvents =
         activeRuns.length > 0
           ? await tx.event.findMany({
@@ -592,7 +574,7 @@ async function readThreadSnapshot(
         liveEvents,
         queuedMessageIds,
         backgroundWork,
-        backgroundTasks,
+        backgroundTasks: work.background,
       };
     },
     {
@@ -1134,10 +1116,10 @@ function backgroundRunWhere(scope: {
 
 /** The target is already authorized; every joined record must still share its thread owner. */
 export async function listThreadBackgroundTasks(
-  prisma: Pick<PrismaClient, "$queryRaw">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "run">,
   target: ThreadTarget,
 ): Promise<ThreadBackgroundTask[]> {
-  return listThreadBackgroundWork(prisma, target.threadId);
+  return (await conversationWork(prisma, target.threadId)).background;
 }
 
 export async function cancelThreadBackgroundTask(

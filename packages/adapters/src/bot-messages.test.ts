@@ -10,6 +10,25 @@ import {
 import type { ExecutorDeps } from "./executor.js";
 import * as mailReplies from "./mail-reply.js";
 
+// The role team's live turns come from the conversation's one list of live work.
+const { conversationWork } = vi.hoisted(() => ({ conversationWork: vi.fn() }));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
+  conversationWork,
+}));
+/** A live turn as the one list reports it. */
+function turn(fields: Record<string, unknown>) {
+  return {
+    status: "running",
+    trigger: "bot_message",
+    returnThreadId: "thread-global",
+    createdAt: new Date(),
+    startedAt: null,
+    bot: { name: "Lead" },
+    ...fields,
+  };
+}
+
 const run = {
   id: "run-1",
   spaceId: "workspace-1",
@@ -98,6 +117,10 @@ function deps(
     thread: { update: vi.fn().mockResolvedValue({}) },
     steeringMessage: { create: vi.fn().mockResolvedValue({ id: "steer-1" }) },
   };
+  conversationWork.mockReset();
+  conversationWork.mockResolvedValue({
+    turns: options.teamWorking ? [turn(options.teamWorking as Record<string, unknown>)] : [],
+  });
   let transactionAttempts = 0;
   const prisma = {
     recruitingCandidateOccurrence: {
@@ -604,17 +627,33 @@ describe("delegating to a role team in another conversation", () => {
     ]);
     expect(harness.wake).toHaveBeenCalledWith(["thread-role:bot-sourcer"]);
     expect(sent.note).toContain("Sourcer has been working on the recruiter's request for 3 min");
-    expect(harness.tx.run.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          threadId: "thread-role",
-          status: { in: ["leased", "running"] },
-          // The teammate the work was handed to counts too: with one lane per agent, a request
-          // that missed it would start a second search beside it (reliability plan S3/S4).
-          OR: expect.arrayContaining([{ trigger: "follow_up" }]),
+    expect(conversationWork).toHaveBeenCalledWith(harness.tx, "thread-role");
+  });
+
+  it("steers into the teammate the work was handed to, and never into a queued turn", async () => {
+    // With one lane per agent, a request that missed the handed-to teammate would start a second
+    // search beside it (reliability plan S3/S4).
+    const harness = deps({ bots: mainBot, addressedThread: { id: "thread-role" } });
+    conversationWork.mockResolvedValue({
+      turns: [
+        turn({ id: "run-queued", botId: "bot-other", status: "queued" }),
+        turn({ id: "run-other", botId: "bot-other", returnThreadId: "thread-elsewhere" }),
+        turn({
+          id: "run-handed",
+          botId: "bot-sourcer",
+          trigger: "follow_up",
+          returnThreadId: null,
         }),
-      }),
-    );
+      ],
+    });
+    await messageBot(harness.deps, globalRun, kruit, {
+      bot_id: "bot-main",
+      thread_id: "thread-role",
+      message: "Where are the new people?",
+    });
+    expect(harness.inputs).toEqual([
+      expect.objectContaining({ sessionId: "thread-role:bot-sourcer", kind: "message" }),
+    ]);
   });
 
   it("says nothing about earlier work when the team is idle", async () => {
@@ -1108,10 +1147,18 @@ describe("teamProgress", () => {
   it("says a round recorded while the team works is already shown (staging 2026-11-15)", async () => {
     // Global Kruit said "the new ten aren't finalized yet" a minute after round 2 was recorded.
     const startedAt = new Date(Date.now() - 3 * 60_000);
+    conversationWork.mockResolvedValue({
+      turns: [
+        turn({
+          id: "run-team",
+          botId: "bot-lead",
+          returnThreadId: "global",
+          createdAt: startedAt,
+          startedAt,
+        }),
+      ],
+    });
     const prisma = {
-      run: {
-        findFirst: vi.fn(async () => ({ createdAt: startedAt, startedAt, bot: { name: "Lead" } })),
-      },
       thread: { findUnique: vi.fn() },
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => [{ candidateKey: "a" }]) },
       recruitingCalibrationRound: {
@@ -1129,13 +1176,25 @@ describe("teamProgress", () => {
   it("counts a team turn requeued after a follow-up as still working (staging 2026-11-15)", async () => {
     // A follow-up steered into the team's turn requeued it for 50 s; in between Kruit listed
     // three pages of unchecked people from Results with repeats.
+    conversationWork.mockResolvedValue({
+      turns: [
+        turn({ id: "run-team", botId: "bot-lead", status: "queued", returnThreadId: "global" }),
+      ],
+    });
     const findFirst = vi.fn(async () => null);
-    const prisma = { run: { findFirst } } as unknown as PrismaClient;
-    await teamProgress(prisma, { threadId: "role-thread", returnThreadId: "global", roleId: "r" });
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ status: { in: ["queued", "leased", "running"] } }),
-      }),
-    );
+    const prisma = {
+      run: { findFirst },
+      thread: { findUnique: vi.fn() },
+      recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
+      recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
+    } as unknown as PrismaClient;
+    const progress = await teamProgress(prisma, {
+      threadId: "role-thread",
+      returnThreadId: "global",
+      roleId: "r",
+    });
+    expect(progress?.name).toBe("Lead");
+    // The finished-turn fallback is not read: the requeued turn is the team still working.
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });
