@@ -4,7 +4,7 @@ import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { IsolationError } from "@rakazo/db";
 import { approvalRoutesMatch } from "../../../approval-effect.js";
-import type { SendOutcome, SendRequest, ToolCall } from "../contract.js";
+import type { SendRequest, ToolCall } from "../contract.js";
 import type { RecruitingToolDeps } from "./turn.js";
 
 // What the three recruiting sends share: each resolves to one connector call, its card and effect
@@ -15,15 +15,8 @@ import type { RecruitingToolDeps } from "./turn.js";
 /** The executor's marker for a bound approval request (executor.ts `CATALOG_APPROVAL_TOOL`). */
 export const BOUND_REQUEST_MARKER = "__rakazoCatalogTool";
 
-/** C's shared send (`createConnectorSend`, tools/connector/catalog.ts). */
-export type ConnectorSend = (
-  call: ToolCall,
-  target: { tool: Pick<ConnectorTool, "name" | "route">; args: Record<string, unknown> },
-  effectId: string,
-  extra?: Partial<AdapterContext>,
-  /** The effect is already `executing`: a domain service claimed it in its own transaction. */
-  options?: { begun?: true },
-) => Promise<SendOutcome>;
+/** C's shared send (`createConnectorSend`). */
+export type { ConnectorSend } from "../connector/catalog.js";
 
 export interface ResolvedSend {
   tool: Pick<ConnectorTool, "name" | "route">;

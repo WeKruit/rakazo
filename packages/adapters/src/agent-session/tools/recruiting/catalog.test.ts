@@ -19,6 +19,7 @@ import type {
   ToolCall,
   ToolScope,
 } from "../contract.js";
+import { effectKey } from "../effects.js";
 import { recruitingCatalog } from "./catalog.js";
 import { withEffect } from "./effects.js";
 import { BOUND_REQUEST_MARKER } from "./sends.js";
@@ -89,7 +90,7 @@ describe("withEffect", () => {
       expect.objectContaining({
         runId: "run-1",
         kind: "recruiting_notes",
-        idempotencyKey: "inv-1",
+        idempotencyKey: effectKey("inv-1"),
       }),
     );
     expect(effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { saved: true });
@@ -273,8 +274,8 @@ describe("recruiting_role", () => {
     );
     expect(result).toEqual(saved);
     expect(vi.mocked(effects.claim).mock.calls.map(([input]) => input.idempotencyKey)).toEqual([
-      "inv-1",
-      "inv-1:repaired",
+      effectKey("inv-1"),
+      effectKey("inv-1:repaired"),
     ]);
     expect(JSON.stringify(vi.mocked(executeRecruitingRoleTool).mock.calls[1]?.[2])).not.toContain(
       '"quote":"Berlin only"}]',
