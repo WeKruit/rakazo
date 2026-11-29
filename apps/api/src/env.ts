@@ -40,8 +40,6 @@ export interface AppEnv {
   encryptionKey: string;
   dataDir: string;
   artifactStorage?: ArtifactStorageOptions;
-  /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
-  piSessionRecording: boolean;
   ticketBoardEnabled: boolean;
   sandboxSupervisorUrl: string;
   sandboxSupervisorToken: string | undefined;
@@ -176,7 +174,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     encryptionKey: resolveEncryptionKey(source),
     dataDir: source.DATA_DIR ?? "./data",
     artifactStorage,
-    piSessionRecording: source.PI_SESSION_RECORDING === "true",
     ticketBoardEnabled: source.TICKET_BOARD_ENABLED === "true",
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:
