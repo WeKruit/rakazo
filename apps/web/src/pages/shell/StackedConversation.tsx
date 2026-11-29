@@ -4,6 +4,7 @@ import type { AskAnswer, Bot, ThreadSnapshot } from "@rakazo/contracts";
 import {
   answerableAskMessageIds,
   reopenedAskMessageIds,
+  runThreadSubscription,
   threadTailPhase,
   userVisibleMessages,
 } from "@rakazo/core";
@@ -14,12 +15,12 @@ import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
 import { rpc } from "../../lib/rpc";
+import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
 
 const MessageView = lazyPanel(() => import("../ShellMessage").then((module) => module.MessageView));
 
-const REFRESH_MS = 3000;
 /** How long a sent answer shows as starting while the run has not been seen yet. */
 const PENDING_MS = 30_000;
 const noop = () => undefined;
@@ -73,20 +74,29 @@ export function StackedConversation({
   const current = useRef(groupId);
   current.current = groupId;
 
-  const load = useCallback(async () => {
-    const next = await rpc.threads.get({ groupId });
-    if (current.current !== groupId) return;
-    // Polls and action refreshes can arrive out of order; the cursor is a durable event sequence.
-    const accepted = acceptedSnapshot.current;
-    if (accepted?.threadId === next.threadId && next.cursor < accepted.cursor) return;
+  const commit = useCallback((next: ThreadSnapshot) => {
     acceptedSnapshot.current = next;
     setSnapshot(next);
-    const latest = new Map(next.messages.map((message) => [message.id, message]));
-    setAround((previous) => previous?.map((message) => latest.get(message.id) ?? message) ?? null);
+    if (isRunPhase(threadTailPhase(next))) setPendingSince(null);
+  }, []);
+
+  const load = useCallback(async () => {
+    const next = await rpc.threads.get({ groupId });
+    if (current.current !== groupId) return next;
+    // A read can land after events that are newer; the cursor is a durable event sequence.
+    const accepted = acceptedSnapshot.current;
+    if (accepted?.threadId === next.threadId && next.cursor < accepted.cursor) return accepted;
+    commit(next);
     setLoadError(null);
-    const phase = threadTailPhase(next);
-    if (isRunPhase(phase)) setPendingSince(null);
-  }, [groupId]);
+    return next;
+  }, [groupId, commit]);
+
+  // A message shown around a link follows the live copy of it.
+  useEffect(() => {
+    if (!snapshot) return;
+    const latest = new Map(snapshot.messages.map((message) => [message.id, message]));
+    setAround((previous) => previous?.map((message) => latest.get(message.id) ?? message) ?? null);
+  }, [snapshot]);
 
   useEffect(() => {
     if (!focused) return;
@@ -104,22 +114,37 @@ export function StackedConversation({
     };
   }, [groupId, focused]);
 
+  // One read, then the conversation's live updates from its cursor, like the full conversation.
   useEffect(() => {
     setSnapshot(null);
+    acceptedSnapshot.current = null;
     setLoadError(null);
     setActionError(null);
-    let alive = true;
-    const tick = () =>
+    const abort = new AbortController();
+    const read = () =>
       load().catch((err: unknown) => {
-        if (alive) setLoadError(errorText(err, t`Could not load this conversation`));
+        if (!abort.signal.aborted)
+          setLoadError(errorText(err, t`Could not load this conversation`));
+        throw err;
       });
-    void tick();
-    const timer = setInterval(tick, REFRESH_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [load]);
+    void runThreadSubscription({
+      signal: abort.signal,
+      loadInitial: read,
+      loadHead: () => rpc.threads.head({ groupId }, { signal: abort.signal }),
+      refresh: read,
+      currentSnapshot: () => acceptedSnapshot.current,
+      subscribe: (cursor) => rpc.threads.subscribe({ groupId, cursor }, { signal: abort.signal }),
+      applyEvent: (event) => {
+        if (!isThreadSnapshotEvent(event)) return;
+        const next = reduceThreadSnapshot(acceptedSnapshot.current, event);
+        if (next && current.current === groupId) commit(next);
+      },
+      onEvent: (_event, _initial, sync) => {
+        if (sync?.snapshotStale) void read().catch(noop);
+      },
+    });
+    return () => abort.abort();
+  }, [groupId, load, commit]);
 
   // Same filter as the full conversation: internal continuations and peer chatter stay hidden.
   const source = focused ? around : (snapshot?.messages ?? null);
@@ -173,12 +198,13 @@ export function StackedConversation({
     setActionError(null);
     try {
       await answering.current;
+      // Set before the call: the run's own events can arrive before it returns, and clear it.
+      setPendingSince(Date.now());
       await rpc.threads.send({ groupId, text, uiLocale: i18n.locale || undefined });
       if (editRevision.current === revision) setDraft("");
       jumpToLatest();
-      setPendingSince(Date.now());
-      await load().catch(noop);
     } catch (err) {
+      setPendingSince(null);
       setActionError(errorText(err, t`Could not send`));
     } finally {
       setSending(false);
@@ -250,6 +276,7 @@ export function StackedConversation({
                 message={message}
                 canAnswer={answerable.includes(message.id)}
                 onAnswer={async (target, answer: AskAnswer, username?: string) => {
+                  setPendingSince(Date.now());
                   const answered = rpc.threads.answer({
                     groupId,
                     runId: target.runId ?? "",
@@ -258,10 +285,11 @@ export function StackedConversation({
                     ...(username ? { username } : {}),
                   });
                   answering.current = answered.catch(noop);
-                  await answered;
+                  await answered.catch((err: unknown) => {
+                    setPendingSince(null);
+                    throw err;
+                  });
                   jumpToLatest();
-                  setPendingSince(Date.now());
-                  await load().catch(noop);
                 }}
                 onOpenBot={noop}
                 onOpenPeerMessages={noop}
@@ -270,7 +298,9 @@ export function StackedConversation({
                   const bot = bots.find((item) => item.id === botId);
                   return bot ? { name: bot.name, color: bot.color } : undefined;
                 }}
-                onRefresh={load}
+                onRefresh={async () => {
+                  await load();
+                }}
                 onBotChanged={asyncNoop}
                 onAddRoutine={noop}
                 voiceReady={false}
