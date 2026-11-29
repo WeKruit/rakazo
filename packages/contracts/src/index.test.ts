@@ -32,7 +32,7 @@ import {
 } from "./index.js";
 
 describe("contracts", () => {
-  it("accepts steering and next-turn input, never a follow-up that also interrupts", () => {
+  it("accepts steering and next-turn input", () => {
     const schema = appContract.threads.send["~orpc"].inputSchema!;
     for (const queueMode of ["steer", "follow_up"] as const) {
       expect(schema.parse({ botId: "bot", text: "Continue", queueMode }).queueMode).toBe(queueMode);
@@ -40,36 +40,6 @@ describe("contracts", () => {
     expect(schema.safeParse({ botId: "bot", text: "Continue", queueMode: "later" }).success).toBe(
       false,
     );
-    expect(
-      schema.safeParse({ botId: "bot", text: "Continue", queueMode: "follow_up", interrupt: true })
-        .success,
-    ).toBe(false);
-  });
-  it("accepts an explicit group addressing mode without changing direct bot sends", () => {
-    const schema = appContract.threads.send["~orpc"].inputSchema!;
-    for (const addressing of ["coordinator", "mentions"] as const) {
-      const input = { groupId: "group-1", text: "@Sourcer ask @everyone", addressing };
-      expect(schema.parse(input)).toEqual(input);
-      expect(schema.safeParse({ botId: "bot-1", text: "Hello", addressing }).success).toBe(false);
-    }
-    expect(schema.parse({ botId: "bot-1", text: "Hello" })).toEqual({
-      botId: "bot-1",
-      text: "Hello",
-    });
-    expect(schema.parse({ groupId: "group-1", text: "Hello" })).toEqual({
-      groupId: "group-1",
-      text: "Hello",
-    });
-    expect(schema.safeParse({ groupId: "group-1", text: "Hello", addressing: "all" }).success).toBe(
-      false,
-    );
-  });
-
-  it("accepts an optional interject flag on threads.send", () => {
-    const schema = appContract.threads.send["~orpc"].inputSchema!;
-    const input = { botId: "bot-1", text: "Stop, use the other file", interrupt: true };
-    expect(schema.parse(input)).toEqual(input);
-    expect(schema.safeParse({ botId: "bot-1", text: "Hi", interrupt: "yes" }).success).toBe(false);
   });
 
   it("accepts one optional bootstrap target without dropping group identity", () => {

@@ -313,9 +313,17 @@ it("keeps a newer draft when the previous send receipt arrives", async () => {
       .querySelector("form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
+  // The sent message shows at once, before the server confirms it.
+  expect(host!.querySelector('[data-message-id^="pending:"]')).not.toBeNull();
   await typeDraft("New draft while waiting");
   await act(async () => accepted());
-  expect(api.send).toHaveBeenCalledWith({ groupId: "role", text: "First message" });
+  expect(api.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      groupId: "role",
+      text: "First message",
+      clientNonce: expect.any(String),
+    }),
+  );
   expect(host!.querySelector("textarea")!.value).toBe("New draft while waiting");
 });
 

@@ -2991,8 +2991,6 @@ export function createRouter(deps: RouterDeps) {
             throw new IsolationError();
           }
           const botIds = resolveGroupTargetBotIds({
-            // ponytail: only explicit recipient choices route follow-ups; evidence text stays intact.
-            text: "",
             members,
             explicitMentions: input.mentions,
           });
@@ -3181,7 +3179,6 @@ export function createRouter(deps: RouterDeps) {
             ...(groupId
               ? {
                   groupId,
-                  addressing: "mentions" as const,
                   mentions: [{ kind: "bot" as const, id: closed.botId }],
                 }
               : { botId: closed.botId }),
