@@ -14,6 +14,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
+import type { SendCardInput } from "../../../send-cards.js";
+import { activationCardChanged, prepareSendCard } from "../../../send-cards.js";
 import type {
   ActionToolDefinition,
   SendOutcome,
@@ -34,10 +36,9 @@ import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
 // `executionId` (the provider's idempotency key). The effect class is a structured fact from the
 // approval lists in core/action-approval.ts (P9); a write no list classifies is `send`.
 
-type Store = Pick<PrismaClient, "mcpServer" | "externalEffect">;
-
 export interface ConnectorCatalogDeps {
-  prisma: Store;
+  /** The send cards read the role, its campaign records and stops (send-cards.ts). */
+  prisma: PrismaClient;
   connector: ConnectorProvider;
   effects: Ledger;
   /** The adapter context of a call, built by the composition root from the call's scope. */
@@ -198,10 +199,15 @@ function sendDefinition(
             runInternal(deps, tool, args, call),
         }
       : {}),
-    async prepareSend(args) {
+    async prepareSend(args, call) {
+      // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
+      // shows its arguments.
+      const prepared = await prepareSendCard(cardInput(deps, tool, args, call, effectKey(call.invocationId)));
       return {
-        request: args as JsonValue,
+        request: (prepared?.request ?? args) as JsonValue,
         card: { title: "", recipients: [], content: "" },
+        ...(prepared?.display ? { display: prepared.display } : {}),
+        ...(prepared?.evidence ? { evidence: prepared.evidence as JsonValue } : {}),
       };
     },
     async dispatch(request, call, effectId) {
@@ -209,6 +215,23 @@ function sendDefinition(
         request && typeof request === "object" && !Array.isArray(request)
           ? (request as Record<string, unknown>)
           : {};
+      // The recruiter confirmed the exact emails and people the card showed (P17); a send
+      // already taken reads its stored outcome below instead.
+      const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
+        where: { id: effectId },
+        select: { status: true, result: true },
+      });
+      const changed =
+        effect.status === "approved"
+          ? await activationCardChanged(
+              cardInput(deps, tool, args, call, effectKey(call.invocationId)),
+              effect.result,
+            )
+          : undefined;
+      if (changed) {
+        await deps.effects.complete(effectId, "failed", { error: changed });
+        throw new Error(changed);
+      }
       const sender =
         tool.route?.toolName === "native_instantly_ensure_sender" &&
         (args.operation === "confirm" || args.operation === "select")
@@ -216,6 +239,25 @@ function sendDefinition(
           : {};
       return createConnectorSend(deps)(call, { tool, args }, effectId, sender);
     },
+  };
+}
+
+function cardInput(
+  deps: ConnectorCatalogDeps,
+  tool: ConnectorTarget,
+  args: Record<string, unknown>,
+  call: ToolCall,
+  executionId: string,
+): SendCardInput {
+  return {
+    prisma: deps.prisma,
+    connector: deps.connector,
+    context: { ...deps.context(call.scope, call), signal: call.signal },
+    route: tool.route,
+    args,
+    threadId: call.scope.threadId,
+    roleId: call.scope.roleId,
+    executionId,
   };
 }
 
