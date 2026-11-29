@@ -35,6 +35,20 @@ export const MODEL_STREAM_RETRY_FIRST_EVENT_TIMEOUT_MS = 90_000;
 export const MODEL_ERROR_BODY_TIMEOUT_MS = 15_000;
 /** One model response, even one that keeps streaming, ends within this; a lease is 5 minutes. */
 export const MODEL_STREAM_TOTAL_TIMEOUT_MS = 240_000;
+/** The bounds a session lane's model stream gets once its headers arrive. */
+export const MODEL_STREAM_BOUNDS = {
+  firstEventMs: MODEL_STREAM_FIRST_EVENT_TIMEOUT_MS,
+  retryFirstEventMs: MODEL_STREAM_RETRY_FIRST_EVENT_TIMEOUT_MS,
+  idleMs: MODEL_STREAM_IDLE_TIMEOUT_MS,
+  totalMs: MODEL_STREAM_TOTAL_TIMEOUT_MS,
+};
+/**
+ * pi-ai's provider-level retry (`retryProviderRequest`), which waits as `retry-after` says and
+ * otherwise backs off from 0.5 s, as the Anthropic and OpenAI SDKs do (their default is 2).
+ */
+export const MODEL_PROVIDER_MAX_RETRIES = 2;
+/** A provider asking for a longer wait fails the attempt, and the lane's own retry takes over. */
+export const MODEL_PROVIDER_MAX_RETRY_DELAY_MS = 60_000;
 export const DEFAULT_MODEL_STREAM_MAX_RETRIES = 1;
 
 /** More retries extend the worst-case turn; the executor heartbeat renews its leases. */

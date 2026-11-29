@@ -206,7 +206,7 @@ export function thinkingSummary(lastToolName: string | undefined, lastToolArgs?:
   );
 }
 
-function thinkingLevelFor(
+export function thinkingLevelFor(
   model: Model<Api>,
   preferred?: ModelThinkingLevel | null,
 ): ModelThinkingLevel {
@@ -2339,8 +2339,6 @@ export interface FallbackStreamState {
   nextIndex: number;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   isProviderFailure(message: AssistantMessage): boolean;
-  /** False when the caller (a Pi harness lane) retries the same model itself; backups still switch. */
-  retriesSameModel?: false;
   /** A thinking level that overrides the target's own for the current step only. */
   stepThinkingLevel?(): AgentRunRequest["model"]["firstStepThinkingLevel"];
   stream(
@@ -2570,6 +2568,71 @@ function fallbackSupportsContext(
   return !requiresReasoning || candidate.model.reasoning;
 }
 
+/**
+ * The next configured backup that can take this context, in the account's order, with its own
+ * key; undefined when none is left. Advances the cursor past every candidate it looks at.
+ */
+export async function nextFallbackTarget(
+  request: FallbackStreamState["request"],
+  cursor: Pick<FallbackStreamState, "attempted" | "nextIndex">,
+  current: RuntimeModelTarget,
+  context: TranscriptContext,
+  options: ModelsSimpleStreamOptions | undefined,
+  signalAborted: () => boolean,
+): Promise<RuntimeModelTarget | undefined> {
+  const choices = request.fallbackModels ?? [];
+  while (cursor.nextIndex < choices.length && !signalAborted()) {
+    const choice = choices[cursor.nextIndex++];
+    if (!choice) continue;
+    const key = JSON.stringify([choice.provider, choice.id]);
+    if (cursor.attempted.has(key)) continue;
+    cursor.attempted.add(key);
+    if (choice.provider === current.config.provider && choice.id === current.config.id) continue;
+    try {
+      const config = request.resolveFallbackModel
+        ? await request.resolveFallbackModel(choice.provider, choice.id)
+        : (choice as AgentRunRequest["model"]);
+      if (signalAborted()) return undefined;
+      if (config.provider !== choice.provider || config.id !== choice.id) continue;
+      // Never borrow the primary or process-wide key for a backup. Production resolves
+      // each candidate lazily from the authenticated user's Space-scoped credential store.
+      if (!config.apiKey && !config.oauth && config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+        continue;
+      }
+      const resolved = resolveRuntimeModel(config);
+      if (
+        !resolved.model ||
+        resolved.model.provider !== config.provider ||
+        resolved.model.id !== config.id
+      ) {
+        continue;
+      }
+      const candidate: RuntimeModelTarget = {
+        config,
+        models: resolved.models,
+        model: modelForCompletion(resolved.model, config.maxTokens),
+        apiKey: resolved.apiKey,
+        credentials: resolved.credentials,
+      };
+      if (
+        !fallbackSupportsContext(
+          candidate,
+          context,
+          options,
+          request.model.thinkingLevel,
+          request.tools,
+        )
+      ) {
+        continue;
+      }
+      return candidate;
+    } catch {
+      // Missing connections and changed credentials are skipped in configured order.
+    }
+  }
+  return undefined;
+}
+
 export function fallbackAwareModelStream(
   state: FallbackStreamState,
   context: TranscriptContext,
@@ -2609,61 +2672,8 @@ export function fallbackAwareModelStream(
     finishWithThrownError(target, new Error("Model request was aborted"));
     return true;
   };
-  const resolveNext = async (
-    current: RuntimeModelTarget,
-  ): Promise<RuntimeModelTarget | undefined> => {
-    const choices = state.request.fallbackModels ?? [];
-    while (state.nextIndex < choices.length && !signalAborted()) {
-      const choice = choices[state.nextIndex++];
-      if (!choice) continue;
-      const key = JSON.stringify([choice.provider, choice.id]);
-      if (state.attempted.has(key)) continue;
-      state.attempted.add(key);
-      if (choice.provider === current.config.provider && choice.id === current.config.id) continue;
-      try {
-        const config = state.request.resolveFallbackModel
-          ? await state.request.resolveFallbackModel(choice.provider, choice.id)
-          : (choice as AgentRunRequest["model"]);
-        if (signalAborted()) return undefined;
-        if (config.provider !== choice.provider || config.id !== choice.id) continue;
-        // Never borrow the primary or process-wide key for a backup. Production resolves
-        // each candidate lazily from the authenticated user's Space-scoped credential store.
-        if (!config.apiKey && !config.oauth && config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-          continue;
-        }
-        const resolved = resolveRuntimeModel(config);
-        if (
-          !resolved.model ||
-          resolved.model.provider !== config.provider ||
-          resolved.model.id !== config.id
-        ) {
-          continue;
-        }
-        const candidate: RuntimeModelTarget = {
-          config,
-          models: resolved.models,
-          model: modelForCompletion(resolved.model, config.maxTokens),
-          apiKey: resolved.apiKey,
-          credentials: resolved.credentials,
-        };
-        if (
-          !fallbackSupportsContext(
-            candidate,
-            context,
-            options,
-            state.request.model.thinkingLevel,
-            state.request.tools,
-          )
-        ) {
-          continue;
-        }
-        return candidate;
-      } catch {
-        // Missing connections and changed credentials are skipped in configured order.
-      }
-    }
-    return undefined;
-  };
+  const resolveNext = (current: RuntimeModelTarget) =>
+    nextFallbackTarget(state.request, state, current, context, options, signalAborted);
   const run = async () => {
     let buffered: AssistantMessageEvent[] = [];
     let retries = 0;
@@ -2728,7 +2738,6 @@ export function fallbackAwareModelStream(
               firstRetryableError ??= event;
               // A stream that opened and then went silent is retried once on a fresh connection.
               if (
-                state.retriesSameModel !== false &&
                 !retriedSilentStream &&
                 event.error.errorMessage?.includes(CODEX_STREAM_IDLE_TIMEOUT_MESSAGE)
               ) {
@@ -2745,7 +2754,7 @@ export function fallbackAwareModelStream(
                   ? MODEL_RATE_LIMIT_RETRY_DELAYS_MS[rateLimitRetries]
                   : MODEL_PROVIDER_RETRY_DELAYS_MS[retries];
               const delay =
-                scheduled === undefined || state.retriesSameModel === false
+                scheduled === undefined
                   ? undefined
                   : Math.max(scheduled, providerRetryAfterMs(event.error) ?? 0);
               if (delay !== undefined) {

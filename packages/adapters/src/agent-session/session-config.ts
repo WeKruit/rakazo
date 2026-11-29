@@ -16,8 +16,14 @@ import {
   pruneStalePageStateContext,
   pruneStaleToolResults,
 } from "../pi-runtime.js";
+import {
+  MODEL_PROVIDER_MAX_RETRIES,
+  MODEL_PROVIDER_MAX_RETRY_DELAY_MS,
+  MODEL_STREAM_TIMEOUT_MS,
+} from "../pi-runtime-limits.js";
 import type { GuardrailDeps } from "./guardrails.js";
 import { installGuardrails } from "./guardrails.js";
+import type { ModelRequestAttempt } from "./harness-models.js";
 import type { RakazoToolContext } from "./harness-tools.js";
 import { toHarnessTool } from "./harness-tools.js";
 import { createToolSearch } from "./tool-search.js";
@@ -45,6 +51,38 @@ export const SESSION_COMPACTION: CompactionSettings = {
   keepRecentTokens: 20_000,
 };
 
+/**
+ * Same-model retries of one assistant request, after pi-ai's provider retry inside each attempt:
+ * Claude Code retries transient failures "up to 10 times with exponential backoff"; this waits
+ * 2, 4, 8, 16, 32 and 60 s, about two minutes, while the recruiter sees "retrying".
+ */
+export const SESSION_RETRY: RetryPolicy = {
+  enabled: true,
+  maxRetries: 6,
+  baseDelayMs: 2_000,
+  maxAgentDelayMs: 60_000,
+};
+
+/** Each request's time to headers and its provider-level retries (pi-ai `retryProviderRequest`). */
+export const SESSION_STREAM_OPTIONS: AgentHarnessStreamOptions = {
+  timeoutMs: MODEL_STREAM_TIMEOUT_MS,
+  maxRetries: MODEL_PROVIDER_MAX_RETRIES,
+  maxRetryDelayMs: MODEL_PROVIDER_MAX_RETRY_DELAY_MS,
+};
+
+/** A run's own model, as its input names it (a routine's choice). */
+export interface SessionModelPin {
+  modelProvider: string;
+  modelId: string;
+  thinkingLevel?: string | null;
+}
+
+/** The model a run starts on and its thinking level. */
+export interface SessionRunModel {
+  model: Model<Api>;
+  thinkingLevel?: ThinkingLevel;
+}
+
 /** Everything the session host needs to attach a harness to one (thread, bot) session. */
 export interface SessionConfig {
   models: Models;
@@ -56,8 +94,13 @@ export interface SessionConfig {
   activeTools: string[];
   toolContext?: RakazoToolContext;
   compaction: CompactionSettings;
-  retry?: RetryPolicy;
-  streamOptions?: AgentHarnessStreamOptions;
+  retry: RetryPolicy;
+  streamOptions: AgentHarnessStreamOptions;
+  /**
+   * Read when an input starts a run: the input's pin, else the agent's current setting.
+   * Undefined keeps the lane's model.
+   */
+  modelFor?(pin: SessionModelPin | undefined): Promise<SessionRunModel | undefined>;
   /** Supplier names are hidden from the recruiter in projected rows. */
   hideVendors?: boolean;
   /** The `before_tool` checks, also met by an approved call that replays in run setup. */
@@ -77,6 +120,9 @@ export interface SessionConfigPieces {
   /** Connector tools offered once the tool search finds them, by their exposed names. */
   deferred?: ConnectorTool[];
   retry?: RetryPolicy;
+  /** Pi `before_request` for the account's models (`AccountModels.beforeRequest`). */
+  beforeRequest?(request: ModelRequestAttempt): void;
+  modelFor?: SessionConfig["modelFor"];
   hideVendors?: boolean;
   /** Waits until an operation's tools can execute (its run setup has finished). */
   beforeExecute?: (operationId: string) => Promise<void>;
@@ -85,8 +131,18 @@ export interface SessionConfigPieces {
 function installContextHooks(
   harness: AgentHarness<RakazoToolContext>,
   pieces: SessionConfigPieces,
+  retry: RetryPolicy,
 ): () => void {
   const disposers = [
+    harness.hooks.on("before_request", (event) => {
+      if (event.step === "assistant")
+        pieces.beforeRequest?.({
+          runId: event.runId,
+          attempt: event.attempt,
+          finalAttempt: !retry.enabled || event.attempt > retry.maxRetries,
+        });
+      return undefined;
+    }),
     harness.hooks.on("transform_context", (event) => ({
       messages: pruneComputerScreenshotContext(
         pruneStaleToolResults(pruneStalePageStateContext(event.messages)),
@@ -105,7 +161,7 @@ function installContextHooks(
         pieces.model,
         instructions,
         pieces.thinkingLevel,
-        pieces.retry,
+        retry,
         undefined,
         context,
       );
@@ -125,6 +181,7 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
   const deferred = new Set(pieces.deferred?.map((tool) => tool.name));
   const search = deferred.size ? createToolSearch(pieces.deferred ?? []) : undefined;
   const tools = [...pieces.tools, ...(search ? [search.tool] : [])];
+  const retry = pieces.retry ?? SESSION_RETRY;
   return {
     models: pieces.models,
     model: pieces.model,
@@ -135,11 +192,13 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
     ...(pieces.hideVendors === undefined ? {} : { hideVendors: pieces.hideVendors }),
     ...(pieces.guardrails?.checkTool ? { checkTool: pieces.guardrails.checkTool } : {}),
     compaction: SESSION_COMPACTION,
-    ...(pieces.retry === undefined ? {} : { retry: pieces.retry }),
+    retry,
+    streamOptions: SESSION_STREAM_OPTIONS,
+    ...(pieces.modelFor ? { modelFor: pieces.modelFor } : {}),
     install(harness, lane) {
       search?.bind(lane);
       const disposers = [
-        installContextHooks(harness, pieces),
+        installContextHooks(harness, pieces, retry),
         installGuardrails(harness, lane, pieces.guardrails ?? {}),
       ];
       return () => {
