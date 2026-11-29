@@ -2,7 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { createDb, type Prisma } from "@rakazo/db";
+import {
+  createDb,
+  createRoleCampaign,
+  type Prisma,
+  roleCampaignKey,
+  roleSequenceKey,
+} from "@rakazo/db";
 import { expect, it } from "vitest";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { ownedInstantly, requireReplySendingMailboxReady } from "./instantly-native-writes.js";
@@ -203,17 +209,19 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         });
         await tx.thread.update({ where: { id }, data: { activeRecruitingRoleId: id } });
       });
-      await p.externalEffect.create({
-        data: {
+      await createRoleCampaign(
+        p,
+        {
+          key: roleCampaignKey(id, id),
           spaceId: id,
+          userId: id,
+          roleId: id,
+          mcpServerId: id,
           runId: contexts[0]!.runId!,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `instantly-role-campaign:${id}:${id}`,
-          status: "completed",
-          request: { serverId: id, roleId: id },
-          result: { eaccount: legacyEmail, campaignId: "campaign-proof" },
+          link: "own",
         },
-      });
+        { eaccount: legacyEmail, campaignId: "campaign-proof", leads: {} },
+      );
       // Noise belongs to a different actor: history growth must not turn an owned reply into a table scan.
       await p.run.create({
         data: {
@@ -241,9 +249,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           EXPLAIN (ANALYZE, FORMAT JSON) SELECT e.result FROM external_effects e JOIN runs r ON r.id=e."runId"
           WHERE e."idempotencyKey"=$1 AND e."spaceId"=$2 AND r."userId"=$2 AND r."spaceId"=$2
             AND e.kind='instantly_role_campaign' AND e.status='completed'
-            AND e.request->>'serverId'=$2 AND e.request->>'roleId'=$2 AND e.result->>'campaignId'='campaign-proof'
+            AND e.request->>'serverId'=$2 AND e.result->>'campaignId'='campaign-proof'
         `,
-          `instantly-role-campaign:${id}:${id}`,
+          `instantly-direct-campaign:${id}:campaign-proof`,
           id,
         ),
         await p.$queryRawUnsafe<unknown[]>(
@@ -283,9 +291,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       await expect(
         requireReplySendingMailboxReady(p, rest, contexts[1]!, id, original, legacyEmail),
       ).resolves.toMatchObject({ usable: true });
-      await p.externalEffect.update({
-        where: { idempotencyKey: `instantly-role-campaign:${id}:${id}` },
-        data: { idempotencyKey: `instantly-role-campaign:${id}:${id}:campaign:campaign-proof` },
+      await p.recruitingRoleCampaign.update({
+        where: { key: roleCampaignKey(id, id) },
+        data: { key: roleSequenceKey(id, id, "campaign-proof"), link: "sequence" },
       });
       await expect(
         requireReplySendingMailboxReady(p, rest, contexts[1]!, id, original, legacyEmail),

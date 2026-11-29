@@ -59,17 +59,14 @@ import {
   McpConnector,
   McpOAuthBroker,
   messagingPlatformsFromEnv,
-  PiAgentRuntime,
+  PiCompletionRuntime,
   PipedreamConnector,
   PostgresRealtimeFanout,
   pipedreamConfigFromEnv,
-  piSessionsRoot,
   reconcileCloudAgents,
   reconcileComputerUpdates,
-  removePiUserSessions,
   ScriptedAgentRuntime,
   SmtpEmailProvider,
-  SpaceMemoryProviderResolver,
   StripeBillingProvider,
   sandboxProviderOptionsFromEnv,
   stripeBillingConfigFromEnv,
@@ -141,7 +138,6 @@ import { mountApiRequestBodyLimits } from "./request-body-limit.js";
 import { createRouter } from "./router.js";
 import { mountScreenTarget } from "./screen-proxy.js";
 import { isDeferredReservationLost, TeamChatBridge } from "./team-chat-bridge.js";
-import { ModelTeamChatEngagementJudge } from "./team-chat-judge.js";
 import {
   PendingTeamChatInbound,
   prefersTeamChatSurface,
@@ -330,7 +326,6 @@ export async function createApp(
     remoteConnectors,
     env.mcpAllowPrivateEndpoint,
   );
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new DurablePiOAuthLogins(prisma, secrets, realtime);
   await assertHomeStorageConfiguration(prisma, env.artifactStorage);
   const home = createAgentHomeStore(env.dataDir, env.artifactStorage, prisma);
@@ -444,11 +439,7 @@ export async function createApp(
   integrationSettings.warmDirectories();
   const runtime =
     runtimeOverride ??
-    (env.agentRuntime === "scripted"
-      ? new ScriptedAgentRuntime()
-      : new PiAgentRuntime({
-          sessionRoot: env.piSessionRecording ? piSessionsRoot(env.dataDir) : undefined,
-        }));
+    (env.agentRuntime === "scripted" ? new ScriptedAgentRuntime() : new PiCompletionRuntime());
   const notifications = new ExpoPushProvider(prisma, (sessionId) =>
     pushSessionExpiresAt(prisma, sessionId),
   );
@@ -513,7 +504,6 @@ export async function createApp(
           ),
         ),
       );
-      await removePiUserSessions(env.dataDir, userId);
       await deletePushToken(prisma, userId).catch((error) =>
         getLogger().error("push token removal failed", error),
       );
@@ -550,7 +540,6 @@ export async function createApp(
     replySuggestions: true,
     sandbox,
     memory,
-    memoryProviders,
     home,
     artifacts,
     connector: stack.connector,
@@ -591,6 +580,17 @@ export async function createApp(
     cloudAgent,
   });
 
+  // Auth, webhooks and background work retain their explicit privileged client; the session
+  // tools this process runs use the restricted one, like the worker's.
+  // The protected RPC client has no privileged fallback when actor context is missing.
+  const actorDb = env.actorDatabaseUrl
+    ? createActorDb(env.actorDatabaseUrl, {
+        poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
+        applicationName: "rakazo-api-actor",
+      })
+    : undefined;
+  const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : prisma;
+  if (actorDb) await actorDb.prisma.$connect();
   const jobHandlers = createBackgroundJobHandlers({
     executor,
     prisma,
@@ -601,7 +601,6 @@ export async function createApp(
     workerId: "api",
     runtime,
     secretStore: secrets,
-    memoryProviders,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,
@@ -615,6 +614,7 @@ export async function createApp(
       workerId: "api",
       projection: { events, jobs, notifications },
       afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
+      ...(actorDb ? { actorPrisma } : {}),
     }),
     sessionHostSignal: shutdown.signal,
   });
@@ -639,16 +639,6 @@ export async function createApp(
     signal: shutdown.signal,
   });
 
-  // Auth, webhook and worker composition retain their explicit privileged client.
-  // The protected RPC client has no privileged fallback when actor context is missing.
-  const actorDb = env.actorDatabaseUrl
-    ? createActorDb(env.actorDatabaseUrl, {
-        poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
-        applicationName: "rakazo-api-actor",
-      })
-    : undefined;
-  const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : prisma;
-  if (actorDb) await actorDb.prisma.$connect();
   const actorEvents = actorDb
     ? createThreadEvents(actorPrisma, realtime, {
         runSecretWriter: createRunSecretWriter(secrets),
@@ -669,9 +659,6 @@ export async function createApp(
     jobs,
     sandbox,
     memory: actorDb ? new MarkdownMemoryStore(actorPrisma) : memory,
-    memoryProviders: actorDb
-      ? new SpaceMemoryProviderResolver(actorPrisma, secrets)
-      : memoryProviders,
     home,
     secrets,
     oauthLogins,
@@ -694,8 +681,6 @@ export async function createApp(
       agentRuntime: env.agentRuntime,
       defaultProvider: env.defaultProvider,
       defaultModel: env.defaultModel,
-      teamChatJudgeProvider: env.teamChatJudgeProvider,
-      teamChatJudgeModel: env.teamChatJudgeModel,
       deploymentModelConfigured: env.deploymentModelConfigured,
       deploymentModelHostCredentials: env.deploymentModelHostCredentials,
       webOrigin: env.webOrigin,
@@ -1015,26 +1000,6 @@ export async function createApp(
       pendingTeamChatInbound.flush((event) => handleTeamChatInbound(bridge, event));
     };
     if (env.teamChatBotId) {
-      const judge =
-        env.teamChatJudgeProvider && env.teamChatJudgeModel
-          ? new ModelTeamChatEngagementJudge({
-              prisma,
-              runtime,
-              secrets,
-              deploymentProvider: env.defaultProvider,
-              deploymentModel: env.defaultModel,
-              deploymentModelKey: env.deploymentModelKey,
-              providerOverride: env.teamChatJudgeProvider,
-              modelOverride: env.teamChatJudgeModel,
-            })
-          : new ModelTeamChatEngagementJudge({
-              prisma,
-              runtime,
-              secrets,
-              deploymentProvider: env.defaultProvider,
-              deploymentModel: env.defaultModel,
-              deploymentModelKey: env.deploymentModelKey,
-            });
       const bridge = new TeamChatBridge({
         prisma,
         events,
@@ -1042,7 +1007,6 @@ export async function createApp(
         send: createMessagingTeamChatSender(messaging),
         providerId: "slack",
         botId: env.teamChatBotId,
-        judge,
       });
       teamChatBridgeInstance = bridge;
       try {

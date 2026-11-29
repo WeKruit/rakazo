@@ -134,6 +134,7 @@ async function showCard(
   const block = buildApprovalAskBlock(effectId, toolName, args, secrets, {
     oneTimeOnly: true,
     emailSend: true,
+    ...send.display,
   });
   block.text = send.card.title || block.text;
   const lines = [

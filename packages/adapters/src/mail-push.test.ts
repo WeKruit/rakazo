@@ -87,11 +87,10 @@ describe("Instantly reply push", () => {
 
   it("starts the check-in of the role whose campaign got the reply, and only that", async () => {
     const prisma = {
+      recruitingRoleCampaign: { findMany: vi.fn(async () => [{ roleId: "role-1" }]) },
+      // A one-off campaign from before every email belonged to a role.
       externalEffect: {
-        findMany: vi.fn(async () => [
-          { request: { roleId: "role-1" }, run: { threadId: "thread-of-run" } },
-          { request: { direct: true }, run: { threadId: "one-off-thread" } },
-        ]),
+        findMany: vi.fn(async () => [{ run: { threadId: "one-off-thread" } }]),
       },
       recruitingRole: {
         findMany: vi.fn(async () => [{ sourceThreadId: "role-thread" }]),
@@ -159,6 +158,7 @@ describe("Gmail reply push", () => {
     ]);
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       mcpServer: { findMany: vi.fn(async () => []) },
       thread: { findMany: threads },
     } as unknown as PrismaClient;
@@ -206,6 +206,7 @@ describe("Gmail reply push", () => {
         findMany: vi.fn(async () => [sentIn("t-1", "conv-1"), sentIn("t-2", "conv-2")]),
       },
       mcpServer: { findMany: vi.fn(async () => [{ id: "s1" }]) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       thread: { findMany: sweep },
     } as unknown as PrismaClient;
     const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
@@ -243,6 +244,7 @@ describe("Gmail reply push", () => {
     ]);
     const prisma = {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       mcpServer: { findMany: vi.fn(async () => []) },
       thread: { findMany: threads },
     } as unknown as PrismaClient;

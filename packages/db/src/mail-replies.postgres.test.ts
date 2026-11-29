@@ -18,6 +18,7 @@ import {
 } from "./mail-replies.js";
 import { createThreadMessage } from "./messages.js";
 import { provisionMessagingIdentity } from "./messaging.js";
+import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
 const pg = process.env.VERIFY_DATABASE === "1" && url ? describe.sequential : describe.skip;
@@ -470,28 +471,68 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     ).toBe(0);
     // A reply in another campaign this user created is the role's when the role emailed the sender.
     const tag = `${Date.now()}`;
-    for (const [key, request, result] of [
-      ["role", { roleId: "role-x", serverId: "mail" }, { campaignId: "campaign-a" }],
-      [
-        "one-off",
-        { serverId: "mail", direct: true },
-        { campaignId: "campaign-c", eaccount: "Me@Example.test" },
-      ],
-    ] as const)
-      await prisma.externalEffect.create({
+    const server = await prisma.mcpServer.create({
+      data: {
+        id: `mail-${tag}`,
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        slug: `mail-${tag}`,
+        name: "mail",
+        transport: "streamable_http",
+      },
+    });
+    const roleX = await prisma.$transaction(async (tx) => {
+      const role = await tx.recruitingRole.create({
         data: {
           spaceId: identity.spaceId,
-          runId: earlier.effect.runId,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `test-${key}-${tag}`,
-          status: "completed",
-          request,
-          result,
+          userId: identity.userId,
+          sourceThreadId: identity.threadId,
+          title: "Role X",
+          revision: 1,
+          currentRevisionId: `role-x-${tag}`,
         },
       });
+      await tx.recruitingRoleRevision.create({
+        data: {
+          id: role.currentRevisionId,
+          roleId: role.id,
+          revision: 1,
+          sourceRefs: [],
+          criteria: [],
+          preferences: [],
+          definitionQuestions: [],
+        },
+      });
+      return role;
+    });
+    await createRoleCampaign(
+      prisma,
+      {
+        key: roleCampaignKey(server.id, roleX.id),
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        roleId: roleX.id,
+        mcpServerId: server.id,
+        runId: earlier.effect.runId,
+        link: "own",
+      },
+      { campaignId: "campaign-a", leads: {} },
+    );
+    // A role-less one-off campaign from before role campaigns had their own table.
+    await prisma.externalEffect.create({
+      data: {
+        spaceId: identity.spaceId,
+        runId: earlier.effect.runId,
+        kind: "instantly_role_campaign",
+        idempotencyKey: `instantly-direct-campaign:${server.id}:campaign-c`,
+        status: "completed",
+        request: { serverId: server.id, direct: true },
+        result: { campaignId: "campaign-c", eaccount: "Me@Example.test" },
+      },
+    });
     const reply = {
-      serverId: "mail",
-      roleId: "role-x",
+      serverId: server.id,
+      roleId: roleX.id,
       threadId: identity.threadId,
       campaignId: "campaign-c",
       senders: ["Noah@example.test"],

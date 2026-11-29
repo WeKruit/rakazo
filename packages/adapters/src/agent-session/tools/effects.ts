@@ -26,8 +26,12 @@ const STORED_STATUS = {
   unknown: "uncertain",
 } as const;
 
-/** Statuses a call's own effect can be completed from. */
-const OPEN_STATUSES = ["intended", "approved", "executing"];
+/**
+ * Statuses a call's own effect can be completed from. `uncertain` too: a second caller that found
+ * the call still running stored "unknown", and the provider's own answer, once it arrives, is the
+ * outcome.
+ */
+const OPEN_STATUSES = ["intended", "approved", "executing", "uncertain"];
 
 export interface Ledger extends EffectLedger {
   /**

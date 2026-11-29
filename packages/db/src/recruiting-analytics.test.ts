@@ -32,7 +32,7 @@ beforeAll(async () => {
     CREATE TEMP TABLE recruiting_candidate_occurrences ("candidateKey" text, "roleId" text, name text, "pageId" text, "rowIndex" int);
     CREATE TEMP TABLE recruiting_candidate_pages ("effectId" text, "roleId" text, "observedAt" timestamp);
     CREATE TEMP TABLE recruiting_crm_messages ("userId" text, "spaceId" text, "mcpServerId" text, "organizationId" text, "crmCandidateId" text, "crmRoleId" text, direction text, "sentAt" timestamp);
-    CREATE TEMP TABLE external_effects ("spaceId" text, kind text, status text, request jsonb);
+    CREATE TEMP TABLE recruiting_role_campaigns ("spaceId" text, "roleId" text);
     INSERT INTO threads VALUES ('t1','g1'),('t2','g2');
     INSERT INTO recruiting_roles VALUES ('r1','One','t1','u','s',NULL),('r2','Two','t2','u','s',NULL),('foreign','Other','t1','other','s',NULL);
     INSERT INTO recruiting_candidates VALUES ('r1','linkedin:/in/a',true,'2026-10-02'),('r2','linkedin:/in/a',true,'2026-10-03'),('r1','unknown',true,NULL),('foreign','private',true,'2026-10-02');
@@ -206,7 +206,7 @@ it.skipIf(!url)(
       INSERT INTO recruiting_roles VALUES ('r3','Three','t3','u','s',NULL),('r4','Four','t4','u','s',NULL);
       INSERT INTO recruiting_candidate_pages VALUES ('p3','r3','2026-12-02'),('p4','r4','2026-12-02');
       INSERT INTO recruiting_candidate_occurrences VALUES ('linkedin:/in/d','r3',NULL,'p3',0),('linkedin:/in/e','r4',NULL,'p4',0);
-      INSERT INTO external_effects VALUES ('s','instantly_role_campaign','completed','{"roleId":"r4"}'),('other','instantly_role_campaign','completed','{"roleId":"r3"}');
+      INSERT INTO recruiting_role_campaigns VALUES ('s','r4'),('other','r3');
     `);
     const result = await readRecruitingActivity(prisma, actor, {
       since: "2026-12-01T00:00:00Z",

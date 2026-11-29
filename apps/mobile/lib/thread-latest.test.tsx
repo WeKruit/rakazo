@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { parseAskFormResponse } from "@rakazo/contracts";
 import type { ThreadScrollState } from "@rakazo/core";
 import {
-  answerableAskMessageIds,
   appendNewerThreadPage,
   askFormContent,
   askFormDefaults,
@@ -12,6 +11,7 @@ import {
   isApprovalAskBlock,
   isSecretAskBlock,
   leaveThreadWindow,
+  openAskMessageIds,
   openThreadWindow,
   reconcileThreadScrollState,
   selectedAskActionLabel,
@@ -793,15 +793,16 @@ it("keeps each waiting agent's original question enabled in a mobile group", () 
       { id: "sourcer", status: "waiting_input" },
       { id: "busy", status: "running" },
     ],
+    // Each card's state is the one the server wrote; the screen renders it as given.
     messages: [
-      { id: "main-old", runId: "main" },
-      { id: "main-ask", runId: "main" },
-      { id: "sourcer-ask", runId: "sourcer" },
-      { id: "busy-ask", runId: "busy" },
-    ].map((message) => ({
+      { id: "main-old", runId: "main", status: "answered" as const },
+      { id: "main-ask", runId: "main", status: "pending" as const },
+      { id: "sourcer-ask", runId: "sourcer", status: "pending" as const },
+      { id: "busy-ask", runId: "busy", status: "answered" as const },
+    ].map(({ status, ...message }) => ({
       ...message,
       role: "bot",
-      blocks: [{ kind: "ask", text: "Which priority?", status: "pending" }],
+      blocks: [{ kind: "ask", text: "Which priority?", status }],
     })),
   };
   const selection = source.match(/^ {2}const answerableAsk\w+ = .*;/m)![0];
@@ -816,7 +817,7 @@ it("keeps each waiting agent's original question enabled in a mobile group", () 
     const scope = {
       React,
       useCallback,
-      answerableAskMessageIds,
+      openAskMessageIds,
       snap: snapshot,
       readOnly,
       messagesById: new Map(),

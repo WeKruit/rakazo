@@ -1416,14 +1416,6 @@ export const ModelOAuthBeginSchema = z.discriminatedUnion("mode", [
 ]);
 export type ModelOAuthBegin = z.infer<typeof ModelOAuthBeginSchema>;
 
-export const SpaceMemoryConfigSchema = z.object({
-  provider: z.string(),
-  settings: z.record(z.string(), z.string()),
-  defaultMemoryScope: MemoryScopeSchema,
-  updatedAt: z.string(),
-});
-export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
-
 export const ModelCatalogEntrySchema = z.object({
   provider: z.string(),
   providerName: z.string().optional(),

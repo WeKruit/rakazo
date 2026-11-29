@@ -7,12 +7,9 @@ import {
   ATTACHMENT_MAX_BASE64_LENGTH,
   ATTACHMENT_MAX_COUNT,
 } from "./attachments.js";
-import { BotSecretMetadata, BotSecretPutInput, StoredBotSecretName } from "./bot-secrets.js";
 import {
   ActionApprovalRuleSchema,
   ActionAutoReviewSettingsSchema,
-  AgentSecretInputSchema,
-  AgentSecretSchema,
   AgentSkillCatalogEntrySchema,
   AgentSkillSchema,
   AppBootstrapSchema,
@@ -39,7 +36,6 @@ import {
   DeploymentSettingsSchema,
   EffortModeSchema,
   ExportManifestSchema,
-  ExternalConversationPolicySchema,
   GroupDetailSchema,
   GroupSchema,
   IntegrationCatalogResultSchema,
@@ -48,7 +44,6 @@ import {
   McpServerSchema,
   MemoryDocumentSchema,
   MemoryRevisionSchema,
-  MemoryScopeSchema,
   MeSchema,
   MessagingStatusSchema,
   ModelCatalogEntrySchema,
@@ -66,7 +61,6 @@ import {
   ServerUpdateStatusSchema,
   SharedRoutineSchema,
   SkillPlaybookSchema,
-  SpaceMemoryConfigSchema,
   SpaceNavigationSchema,
   SpaceSchema,
   TaughtSkillSchema,
@@ -77,7 +71,6 @@ import {
   ThreadSnapshotSchema,
   UpdateAgentSkillInput,
   UpdateBotInput,
-  UpdateExternalConversationPolicyInput,
   UpdateGroupInput,
   UpdateRoutineInput,
   UsageCostsSchema,
@@ -998,21 +991,6 @@ export const appContract = {
       .input(z.object({ documentId: Id }).safeExtend(listPageFields))
       .output(z.array(MemoryRevisionSchema)),
     exportMarkdown: oc.input(z.object({ botId: Id.optional() })).output(z.string()),
-    providerConfig: oc.output(SpaceMemoryConfigSchema.nullable()),
-    connectProvider: oc
-      .input(
-        z.object({
-          provider: z.string().min(1),
-          settings: z.record(z.string(), z.string()),
-          credentials: z.record(z.string(), z.string()),
-          defaultMemoryScope: MemoryScopeSchema.default("isolated"),
-        }),
-      )
-      .output(SpaceMemoryConfigSchema),
-    setDefaultScope: oc
-      .input(z.object({ defaultMemoryScope: MemoryScopeSchema }))
-      .output(SpaceMemoryConfigSchema),
-    disconnectProvider: oc.output(z.object({ ok: z.literal(true) })),
   },
   routines: {
     list: oc
@@ -1467,25 +1445,6 @@ export const appContract = {
         }),
       )
       .output(z.object({ ready: z.boolean(), utterances: z.array(z.string()) })),
-  },
-  externalConversations: {
-    updatePolicy: oc
-      .input(UpdateExternalConversationPolicyInput)
-      .output(ExternalConversationPolicySchema),
-  },
-  agentSecrets: {
-    list: oc.input(z.object(listPageFields).nullish()).output(z.array(AgentSecretSchema)),
-    put: oc.input(AgentSecretInputSchema).output(AgentSecretSchema),
-    remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
-  },
-  botSecrets: {
-    list: oc
-      .input(z.object({ botId: Id }).safeExtend(listPageFields))
-      .output(z.array(BotSecretMetadata)),
-    put: oc.input(BotSecretPutInput).output(BotSecretMetadata),
-    remove: oc
-      .input(z.object({ botId: Id, name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
   },
 };
 

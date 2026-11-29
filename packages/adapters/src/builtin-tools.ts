@@ -946,20 +946,6 @@ export const builtinAgentTools: ConnectorTool[] = [
       required: ["messageId"],
     },
   },
-  // Offered by selectMemoryTools() only when the Space has a semantic memory provider. It reads
-  // facts saved there before the memory tool replaced save_memory; nothing new is saved to it.
-  {
-    name: "recall_memory",
-    description:
-      "Semantically search the facts this bot saved to its semantic memory before the memory tool, for ones relevant to a query. Read-only; current memory is in /memories.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string" },
-      },
-      required: ["query"],
-    },
-  },
   {
     name: "task_catalog",
     description:

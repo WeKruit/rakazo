@@ -38,7 +38,7 @@ import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
-import { NO_LONGER_AVAILABLE, runApprovedCall } from "./session-driver.js";
+import { driveAsSessionAccount, NO_LONGER_AVAILABLE, runApprovedCall } from "./session-driver.js";
 import type {
   SessionHostDeps,
   SessionHostOutcome,
@@ -1932,5 +1932,23 @@ describe("the runner's card press", () => {
     expect(dispatched).toHaveLength(1);
     expect(results).toEqual([{ id: "send-1", text: '{"error":"Mailbox rejected the send."}' }]);
     expect(errors).toEqual([true]);
+  });
+});
+
+describe("driveAsSessionAccount", () => {
+  it("drives an existing session as its account and leaves a missing one alone", async () => {
+    const findUnique = vi.fn(async ({ where }: { where: { id: string } }) =>
+      where.id === "session-a" ? { userId: "user-a", spaceId: "space-a" } : null,
+    );
+    const drive = vi.fn(async () => "released" as const);
+    const prisma = { conversationSession: { findUnique } } as unknown as Parameters<
+      typeof driveAsSessionAccount
+    >[0];
+    const driven = driveAsSessionAccount(prisma, drive);
+    const signal = new AbortController().signal;
+    expect(await driven("missing", signal)).toBe("not_owner");
+    expect(drive).not.toHaveBeenCalled();
+    expect(await driven("session-a", signal)).toBe("released");
+    expect(drive).toHaveBeenCalledWith("session-a", signal);
   });
 });

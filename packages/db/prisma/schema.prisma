@@ -29,6 +29,7 @@ model User {
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   aiDataConsents AiDataConsent[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
@@ -235,6 +236,7 @@ model Space {
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   aiDataConsents AiDataConsent[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
@@ -282,7 +284,6 @@ model Space {
   messagingIdentities         MessagingIdentity[]
   actionApprovalRules         ActionApprovalRule[]
   actionAutoReviewPreferences ActionAutoReviewPreference[]
-  memoryConfig                SpaceMemoryConfig?
   secrets                     Secret[]
   chatGroups                  ChatGroup[]
   botSecrets BotSecret[]
@@ -852,6 +853,7 @@ model Task {
 }
 
 model Run {
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   initialRecruitingRoleRevisionId String?
   initialRecruitingRoleRevision RecruitingRoleRevision? @relation(fields: [initialRecruitingRoleRevisionId], references: [id], onDelete: SetNull)
   recruitingTasks RecruitingResearchTask[]
@@ -1351,22 +1353,6 @@ model NotificationPreference {
   @@map("notification_preferences")
 }
 
-model SpaceMemoryConfig {
-  id                 String   @id @default(cuid())
-  spaceId            String   @unique
-  space              Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  userId             String
-  provider           String
-  settings           Json
-  secretId           String   @unique
-  secret             Secret   @relation(fields: [secretId], references: [id], onDelete: Cascade)
-  defaultMemoryScope String   @default("isolated")
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  @@map("space_memory_configs")
-}
-
 model Secret {
   id                String             @id @default(cuid())
   userId            String
@@ -1377,7 +1363,6 @@ model Secret {
   ciphertext        String
   createdAt         DateTime           @default(now())
   mcpServers        McpServer[]
-  spaceMemoryConfig SpaceMemoryConfig?
   agentSecret       AgentSecret?
 
   @@index([userId, spaceId])
@@ -1386,6 +1371,7 @@ model Secret {
 
 model McpServer {
   recruitingCrmCampaigns RecruitingCrmCampaign[]
+  recruitingRoleCampaigns RecruitingRoleCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
   recruitingTasks RecruitingResearchTask[]
   recruitingCrmRoles RecruitingCrmRole[]
@@ -1722,6 +1708,7 @@ model TicketComment {
 
 model RecruitingRole {
   inboxMessages RecruitingInboxMessage[]
+  campaigns RecruitingRoleCampaign[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
   crmBindingEffectId String? @unique
   crmBindingEffect ExternalEffect? @relation("RecruitingCrmBinding", fields: [crmBindingEffectId], references: [id], onDelete: NoAction)
@@ -1956,6 +1943,10 @@ model RecruitingCandidateOccurrence {
   profileFacts Json?
   /// The search's own sentence on why it returned the person; null when it gave none.
   reason String?
+  /// The search call whose result held this person's profile facts; null when none did.
+  profileSourceEffectId String?
+  /// The address the saved row gave for the person (a recruiter's list or the profile).
+  email String?
 
   @@id([pageId, rowIndex])
   @@index([roleId, candidateKey])
@@ -2280,6 +2271,41 @@ model RecruitingCrmCampaign {
 
   @@unique([userId, spaceId, mcpServerId, organizationId, crmCampaignId])
   @@map("recruiting_crm_campaigns")
+}
+
+/// A role's campaign on a sending connection (audit 11 D12: stored once, not in receipt JSON).
+/// `link` is "own" (the role sends from it), "history" (an imported campaign the role reads and
+/// replies in) or "sequence" (another sequence drafted for the role). `key` is the role-campaign
+/// key the tools address it by; `state` holds what the role keeps about it (leads, staged people,
+/// own emails, send hours).
+model RecruitingRoleCampaign {
+  id String @id @default(cuid())
+  key String @unique
+  spaceId String
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Null once the role is deleted: its campaign stays this account's, and the people it holds
+  /// still count against a second first email.
+  roleId String?
+  role RecruitingRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  mcpServerId String
+  mcpServer McpServer @relation(fields: [mcpServerId], references: [id], onDelete: Cascade)
+  /// The run that linked it, kept for the reverse migration.
+  runId String?
+  run Run? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  link String
+  campaignId String
+  campaignName String?
+  eaccount String?
+  state Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([spaceId, campaignId])
+  @@index([spaceId, roleId])
+  @@index([mcpServerId, userId])
+  @@map("recruiting_role_campaigns")
 }
 
 /// One stored lead of a campaign: who (CRM candidate) and how the outreach went.

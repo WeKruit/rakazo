@@ -64,7 +64,7 @@ const input: GlobalRecruitingInboxInput = {
 const deps = () => ({
   prisma: {
     thread: { findFirst: mocks.thread },
-    externalEffect: { findMany: mocks.bindings },
+    recruitingRoleCampaign: { findMany: mocks.bindings },
   } as never,
   connectors: { execute: vi.fn() } as never,
   jobs: { enqueue: vi.fn() } as never,
@@ -148,7 +148,7 @@ it("does not publish a body if the role group changes while the provider read is
 // Gate b2005684, send-at-night: both emails had gone out and showed in the role's inbox, while the
 // account Inbox, stored only from earlier reads, was empty.
 it("reads the newest mail of a sending role behind the list, at most once in two minutes", async () => {
-  mocks.bindings.mockResolvedValue([{ request: { roleId: "role" } }]);
+  mocks.bindings.mockResolvedValue([{ roleId: "role" }]);
   mocks.detail.mockResolvedValue({ emails: [] });
   const list = { ...page(), roles: [{ ...page().roles[0]!, id: "role-sending" }, ...page().roles] };
   mocks.read.mockResolvedValue(list);

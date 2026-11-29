@@ -1065,6 +1065,37 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(entry._profile).toBeTruthy();
     expect(occurrence.profileFacts).toEqual(entry._profile);
     expect(occurrence.reason).toBe(entry.reason ?? null);
+    // A row saved before these columns gets them once from the save's result.
+    await prisma.recruitingCandidateOccurrence.updateMany({
+      where: { pageId: saving.id },
+      data: {
+        profileFacts: PrismaSql.DbNull,
+        reason: null,
+        profileSourceEffectId: null,
+        email: null,
+      },
+    });
+    const backfill = await readFile(
+      new URL(
+        "../prisma/migrations/20261129220000_candidate_occurrence_saved_row_facts/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const statement of backfill.split(/;\s*$/m))
+      if (statement.replace(/^\s*--.*$/gm, "").trim()) await prisma.$executeRawUnsafe(statement);
+    expect(
+      await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+        where: { pageId: saving.id, candidateKey: `linkedin:/in/${slug}` },
+        select: { profileFacts: true, reason: true, profileSourceEffectId: true, email: true },
+      }),
+    ).toEqual({
+      profileFacts: occurrence.profileFacts,
+      reason: occurrence.reason,
+      profileSourceEffectId: occurrence.profileSourceEffectId,
+      email: occurrence.email,
+    });
+    expect(occurrence.profileSourceEffectId).toBe(effect.id);
     const displayed = immediate.items.find((item) => item.candidateKey === `linkedin:/in/${slug}`)!;
     // The list carries the report saved with the row; it never re-reads the saved page.
     const snapshotRows = JSON.parse(Buffer.from(files[0]!).toString("utf8")).rows.map(

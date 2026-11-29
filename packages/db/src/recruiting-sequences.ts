@@ -42,15 +42,15 @@ export async function readSavedRecruitingSequences(
         AND ((g.id IS NOT NULL AND g."archivedAt" IS NULL AND g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId})
           OR (b.id IS NOT NULL AND b."archivedAt" IS NULL AND b."userId"=${actor.userId} AND b."spaceId"=${actor.spaceId}))
     ), bindings AS MATERIALIZED (
-      SELECT DISTINCT ON(r.id,s.id,e.result->>'campaignId') r.id role_id,s.id server_id,s.revision,e.result,e."updatedAt"
+      SELECT DISTINCT ON(r.id,s.id,c."campaignId") r.id role_id,s.id server_id,s.revision,
+        c.state||jsonb_strip_nulls(jsonb_build_object('campaignId',c."campaignId",'campaignName',c."campaignName",'eaccount',c.eaccount)) result,c."updatedAt"
       FROM owned_roles r JOIN runs run ON run."threadId"=r."sourceThreadId"
       JOIN bots bot ON bot.id=run."botId" AND bot."userId"=${actor.userId} AND bot."spaceId"=${actor.spaceId}
-      JOIN external_effects e ON e."runId"=run.id AND e.request->>'roleId'=r.id
-      JOIN mcp_servers s ON s.id=e.request->>'serverId' AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s.enabled
-      WHERE run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId} AND e."spaceId"=${actor.spaceId}
-        AND e.kind='instantly_role_campaign' AND e.status='completed'
-        AND jsonb_typeof(e.result->'campaignId')='string' AND jsonb_typeof(e.result->'campaignName')='string'
-      ORDER BY r.id,s.id,e.result->>'campaignId',e."updatedAt" DESC,e.id DESC
+      JOIN recruiting_role_campaigns c ON c."runId"=run.id AND c."roleId"=r.id
+      JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s.enabled
+      WHERE run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId} AND c."spaceId"=${actor.spaceId}
+        AND c."userId"=${actor.userId} AND c."campaignName" IS NOT NULL
+      ORDER BY r.id,s.id,c."campaignId",c."updatedAt" DESC,c.id DESC
     ), raw_reads AS MATERIALIZED (
       SELECT r.id role_id,e.id,e."updatedAt",
         CASE WHEN e.request->>1='direct' THEN e.request->2->'route' ELSE e.request->3 END route,
@@ -226,11 +226,11 @@ export async function rememberRecruitingSequenceObservation(
   return withTransactionRetry(() =>
     prisma.$executeRaw(Prisma.sql`
     WITH owned AS (
-      SELECT e.id FROM external_effects e JOIN runs run ON run.id=e."runId"
+      SELECT c.id FROM recruiting_role_campaigns c JOIN runs run ON run.id=c."runId"
       JOIN recruiting_roles r ON r.id=${input.roleId} JOIN threads t ON t.id=r."sourceThreadId"
       JOIN mcp_servers s ON s.id=${input.serverId}
-      WHERE e."spaceId"=${actor.spaceId} AND e.kind='instantly_role_campaign' AND e.status='completed'
-        AND e.request->>'roleId'=r.id AND e.request->>'serverId'=s.id AND e.result->>'campaignId'=${input.campaign.id}
+      WHERE c."spaceId"=${actor.spaceId} AND c."userId"=${actor.userId}
+        AND c."roleId"=r.id AND c."mcpServerId"=s.id AND c."campaignId"=${input.campaign.id}
         AND run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId} AND run."threadId"=t.id
         AND r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL
         AND t.id=${input.threadId} AND t."activeRecruitingRoleId"=r.id AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
@@ -243,26 +243,27 @@ export async function rememberRecruitingSequenceObservation(
         AND EXISTS(SELECT 1 FROM space_members sm JOIN spaces sp ON sp.id=sm."spaceId" AND sp."organizationId"=sm."organizationId"
           JOIN member m ON m."organizationId"=sm."organizationId" AND m."userId"=sm."userId"
           WHERE sm."spaceId"=${actor.spaceId} AND sm."userId"=${actor.userId})
-      ORDER BY e."updatedAt" DESC,e.id DESC LIMIT 1
-    ) UPDATE external_effects e SET result=jsonb_set(jsonb_set(e.result,'{campaignName}',to_jsonb(${input.campaign.name}::text)),'{__rakazoSequenceObservation}',${JSON.stringify(observation)}::jsonb ||
-        CASE WHEN e.result->'__rakazoSequenceObservation'->>'sourceRevision'=${String(input.sourceRevision)}
-          AND jsonb_typeof(e.result->'__rakazoSequenceObservation'->'stats')='object'
+      ORDER BY c."updatedAt" DESC,c.id DESC LIMIT 1
+    ) UPDATE recruiting_role_campaigns c SET "campaignName"=${input.campaign.name}::text,
+      state=jsonb_set(c.state,'{__rakazoSequenceObservation}',${JSON.stringify(observation)}::jsonb ||
+        CASE WHEN c.state->'__rakazoSequenceObservation'->>'sourceRevision'=${String(input.sourceRevision)}
+          AND jsonb_typeof(c.state->'__rakazoSequenceObservation'->'stats')='object'
           AND NOT ${Boolean(observation.stats)}
-          THEN jsonb_build_object('stats',e.result->'__rakazoSequenceObservation'->'stats','statsObservedAt',e.result->'__rakazoSequenceObservation'->'statsObservedAt')
+          THEN jsonb_build_object('stats',c.state->'__rakazoSequenceObservation'->'stats','statsObservedAt',c.state->'__rakazoSequenceObservation'->'statsObservedAt')
           ELSE '{}'::jsonb END)
       FROM owned,runs target_run,recruiting_roles target_role,threads target_thread
-        WHERE e."runId"=target_run.id AND target_run."userId"=${actor.userId} AND target_run."spaceId"=${actor.spaceId}
-          AND e."spaceId"=${actor.spaceId} AND e.kind='instantly_role_campaign' AND e.status='completed'
-          AND e.request->>'serverId'=${input.serverId} AND e.result->>'campaignId'=${input.campaign.id}
-          AND target_role.id=e.request->>'roleId' AND target_role."userId"=${actor.userId} AND target_role."spaceId"=${actor.spaceId} AND target_role."archivedAt" IS NULL
+        WHERE c."runId"=target_run.id AND target_run."userId"=${actor.userId} AND target_run."spaceId"=${actor.spaceId}
+          AND c."spaceId"=${actor.spaceId} AND c."userId"=${actor.userId}
+          AND c."mcpServerId"=${input.serverId} AND c."campaignId"=${input.campaign.id}
+          AND target_role.id=c."roleId" AND target_role."userId"=${actor.userId} AND target_role."spaceId"=${actor.spaceId} AND target_role."archivedAt" IS NULL
           AND target_thread.id=target_role."sourceThreadId" AND target_run."threadId"=target_thread.id AND target_thread."activeRecruitingRoleId"=target_role.id
           AND target_thread."userId"=${actor.userId} AND target_thread."spaceId"=${actor.spaceId}
-        AND (e.result->'__rakazoSequenceObservation'->>'sourceRevision' IS NULL
-          OR (e.result->'__rakazoSequenceObservation'->>'sourceRevision')::int<=${input.sourceRevision})
+        AND (c.state->'__rakazoSequenceObservation'->>'sourceRevision' IS NULL
+          OR (c.state->'__rakazoSequenceObservation'->>'sourceRevision')::int<=${input.sourceRevision})
         AND (
-        e.result->'__rakazoSequenceObservation'->>'sourceRevision' IS DISTINCT FROM ${String(input.sourceRevision)}
-        OR e.result->'__rakazoSequenceObservation'->>'observedAt' IS NULL
-        OR e.result->'__rakazoSequenceObservation'->>'observedAt'<=${input.observedAt})
+        c.state->'__rakazoSequenceObservation'->>'sourceRevision' IS DISTINCT FROM ${String(input.sourceRevision)}
+        OR c.state->'__rakazoSequenceObservation'->>'observedAt' IS NULL
+        OR c.state->'__rakazoSequenceObservation'->>'observedAt'<=${input.observedAt})
   `),
   );
 }

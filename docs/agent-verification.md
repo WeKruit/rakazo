@@ -9,15 +9,12 @@ model can demonstrate that it chooses a useful action for a natural request.
 | Layer | Real components | Stand-ins | Command |
 | --- | --- | --- | --- |
 | Existing fast tests | Product functions and contracts | Scripted agent, services, sandbox | `pnpm test` |
-| Pi protocol regressions | Pi agent loop, HTTP/SSE parsing, tool dispatch | Loopback model endpoint, tool effects | `pnpm test:pi` |
 | Pi product journey | API, saved model connection, Postgres, executor, Pi | Model endpoint, sandbox, connectors | `pnpm test:integration` |
-| Computer replay | Pi, browser tool handlers, page state | Model endpoint, browser and sandbox | `pnpm test` |
-| Docker computer replay | Pi, supervisor, Chromium, page helper, downloads and files | Model endpoint, local fixture website | `pnpm test:computer-replay` |
 | Agent quality | Product API, Postgres, executor, Pi, real model | Sandbox and connected services | `pnpm test:evals --live ...` |
 | Vision acceptance | Product API, Pi, real vision model, Box or E2B desktop | Fixture website | `pnpm test:computer` |
 
 Default and PR tests never require paid inference. Nightly runs only the web
-tests with emulated providers. Docker topology and browser replay have a manual
+tests with emulated providers. Docker topology has a manual
 workflow; hosted sandboxes and real-model quality runs require an explicit local
 command. Nightly verification never starts computer sandboxes or requests model
 or sandbox credentials.
@@ -31,67 +28,8 @@ Each step validates the actual request before streaming a response, and tests
 must assert that all expected steps were consumed without unexpected requests.
 The next request must contain the tool result from real execution.
 
-Coverage includes fragmented tool arguments, tool failures, rejected model
-requests, interrupted streams, cancellation of a quiet stream, and concurrent
-connections. The Postgres journey also verifies the persisted run, message and
-file through the product boundary.
-
-## Computer replay
-
-The synthetic contacts-export scenario navigates a fixture page, observes the
-computer, uses fresh element references to open an export dialog and download a
-CSV, then reads the artifact. Independent checks require the exact CSV and one
-export. Invalid or stale clicks and cancellation cannot create the artifact.
-
-The emulator models page state; it does not advance just because another tool
-was called. The Docker lane executes the same scenario against real Chromium
-and the production supervisor/page-browser helper. It checks a real screenshot
-and browser-created file. The generic compatible model fixture is text-only;
-Pi's image-omission behavior is checked explicitly. Vision interpretation is
-covered by the separate real-model acceptance test.
-
-```bash
-pnpm sandbox:build
-pnpm test:computer-replay
-# Or use an already built image:
-pnpm test:computer-replay --image=rakazo/computer:local
-# If Docker has exhausted its automatic address pools, choose an unused subnet:
-pnpm test:computer-replay --subnet=<unused-private-cidr>
-```
-
-Docker replay does not open Electron windows, use model credentials, or attach
-to an existing browser. It owns and cleans up its test resources. It exercises
-the runtime and computer boundary; it does not claim UI, approval, or database
-executor coverage.
-
-The suite includes authored failure scenarios and a contacts-export recording
-captured with Luna through OpenRouter against real Docker Chromium. Replay uses
-the HTTP model emulator with real Pi and resolves fresh page references. Tests
-cover cancellation, a transient download failure, workspace restoration, and
-an interrupted model stream after export without duplicating the export.
-Separate Postgres integration tests verify that computer actions wait for
-approval, execute the approved payload once, and have no effects after denial.
-
-To capture another successful run manually:
-
-```bash
-# Requires OPENROUTER_API_KEY; incurs inference usage, with a local Docker sandbox.
-pnpm test:computer-replay --image=rakazo/computer:local \
-  --live --record=new-fixture.json
-```
-
-The recorder accepts only this synthetic contacts scenario. Its closed
-vocabulary retains action names, known button labels and success/error outcomes;
-it excludes model prose, raw responses, URLs, credentials, IDs, element refs and
-screenshots. A new fixture is written only after both live execution and an
-immediate offline replay produce the exact CSV and exactly one export. Failed
-attempts print only the sanitized decisions and do not publish a fixture.
-
-This records semantic browser actions, not coordinate or vision decisions.
-Box currently lacks the page-browser capability used here, so this capture uses
-local Docker. Box remains the default for the separate screenshot/coordinate
-acceptance journey. One successful captured run demonstrates replay coverage;
-it does not measure the live model's reliability.
+The Postgres journeys verify the persisted run, message and file through the
+product boundary.
 
 ## Live computer acceptance
 

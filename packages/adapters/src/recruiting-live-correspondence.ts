@@ -14,7 +14,9 @@ import {
   confirmedSendRecipients,
   IsolationError,
   listRecruitingSchedulingPlans,
+  listRoleCampaigns,
   otherCampaignsThatEmailed,
+  roleCampaignKey,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
@@ -41,8 +43,6 @@ type Source = {
 const allows = (permission: Source["assignments"][number], tool: string) =>
   permission.allowAllTools ||
   (Array.isArray(permission.allowedTools) && permission.allowedTools.includes(tool));
-const bindingKey = (serverId: string, roleId: string) =>
-  `instantly-role-campaign:${serverId}:${roleId}`;
 // ponytail: an in-process cache bounds provider reads; permissions are checked before and after every use.
 // The calendar is the account's, so every role of the account shares one read (and one failure)
 // instead of reading the same calendar again for each role. A read older than CALENDAR_FRESH_MS is
@@ -355,23 +355,14 @@ export async function refreshRecruitingCorrespondence(
   // (a clone sends a follow-up wave on its own campaign; gate d06ea499, send-at-night: its mail
   // never reached the Inbox). Read by kind within the account, then matched by exact key.
   const roleKeys = (source: { id: string }) => {
-    const key = bindingKey(source.id, scope.roleId);
+    const key = roleCampaignKey(source.id, scope.roleId);
     return { key, exact: [key, `${key}:history`], associated: `${key}:campaign:` };
   };
   const campaignBindings = sources.length
-    ? await deps.prisma.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          kind: "instantly_role_campaign",
-          status: "completed",
-          request: { path: ["roleId"], equals: scope.roleId },
-        },
-        orderBy: { createdAt: "asc" },
-        select: { idempotencyKey: true, result: true },
-      })
+    ? await listRoleCampaigns(deps.prisma, { spaceId: actor.spaceId, roleId: scope.roleId })
     : [];
   for (const binding of campaignBindings)
-    for (const value of Object.values(record(record(binding.result)?.leads) ?? {})) {
+    for (const value of Object.values(record(binding.binding.leads) ?? {})) {
       const email = record(value)?.email;
       if (typeof email === "string") contactEmails.add(email.toLowerCase());
     }
@@ -475,12 +466,9 @@ export async function refreshRecruitingCorrespondence(
         const readCampaigns = new Set<string>();
         for (const binding of campaignBindings) {
           const keys = roleKeys(source);
-          if (
-            !keys.exact.includes(binding.idempotencyKey) &&
-            !binding.idempotencyKey.startsWith(keys.associated)
-          )
+          if (!keys.exact.includes(binding.row.key) && !binding.row.key.startsWith(keys.associated))
             continue;
-          const campaignId = record(binding.result)?.campaignId;
+          const campaignId = binding.row.campaignId;
           if (
             typeof campaignId !== "string" ||
             readCampaigns.has(campaignId) ||

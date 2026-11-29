@@ -2,6 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import * as schedulingDb from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
+import { fakeRoleCampaigns } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
@@ -1408,9 +1409,12 @@ describe("local native Instantly thread history", () => {
       const reply = { ...structuredClone(anchor), lead: "person@example.test" };
       f.state.callResult = { content: [], structuredContent: reply };
       // The reply's campaign is the account's own, not the role's.
-      (f.prisma as unknown as { $queryRaw: unknown }).$queryRaw = vi.fn(async () => [
-        { kind: "instantly_role_campaign", result: { campaignId: anchor.campaign_id } },
-      ]);
+      Object.assign(f.prisma, {
+        $queryRaw: vi.fn(async () => []),
+        recruitingRoleCampaign: {
+          findMany: vi.fn(async () => [{ campaignId: anchor.campaign_id }]),
+        },
+      });
       f.state.page = {
         items: emailed
           ? [
@@ -4184,7 +4188,9 @@ describe("local native Instantly campaign and lead tools", () => {
       effects: new Map<string, Record<string, unknown>>(),
       requests: [] as { method: string; path: string; body?: unknown }[],
     };
+    const roles = fakeRoleCampaigns();
     const prisma = {
+      recruitingRoleCampaign: roles.delegate,
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
       user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
@@ -4227,6 +4233,8 @@ describe("local native Instantly campaign and lead tools", () => {
                 })),
         ),
       },
+      // Imported lists' addresses, on their saved rows.
+      recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
       // Saved contact lookup receipts.
       $queryRaw: vi.fn(async () => state.lookups),
       $executeRaw: vi.fn(async () => 1),
@@ -4234,25 +4242,9 @@ describe("local native Instantly campaign and lead tools", () => {
       externalEffect: {
         findUnique: vi.fn(async ({ where }) => state.effects.get(where.idempotencyKey) ?? null),
         findMany: vi.fn(async ({ where }) =>
-          where.OR && where.kind !== "instantly_role_campaign"
-            ? []
-            : [...state.effects.values()].filter((e) => {
-                const request = e.request as
-                  | { roleId?: string; importedHistory?: boolean }
-                  | undefined;
-                const role = where.OR?.[0]?.NOT?.request?.equals ?? where.NOT?.request?.equals;
-                return (
-                  e.kind === where.kind &&
-                  (request?.roleId !== role || (where.OR && request?.importedHistory === true))
-                );
-              }),
+          [...state.effects.values()].filter((e) => !where.kind || e.kind === where.kind),
         ),
-        findFirst: vi.fn(async () => {
-          const bound = [...state.effects.values()].filter(
-            (e) => e.kind === "instantly_role_campaign",
-          );
-          return bound.at(-1) ?? null;
-        }),
+        findFirst: vi.fn(async () => null),
         create: vi.fn(async ({ data }) => {
           const effect = { id: `effect-${state.effects.size}`, ...data };
           state.effects.set(data.idempotencyKey, effect);
@@ -4387,7 +4379,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const result = (events: unknown[]) =>
       (events[0] as { data: { structuredContent: { result: Record<string, unknown> } } }).data
         .structuredContent.result;
-    return { state, run, result, prisma, context };
+    return { state, run, result, prisma, context, roles };
   }
 
   it("defers native agent readback propagation with the verified read time and scoped run", async () => {
@@ -4397,10 +4389,9 @@ describe("local native Instantly campaign and lead tools", () => {
     const jobs: (() => Promise<void>)[] = [];
     const f = fixture((work) => jobs.push(work));
     f.state.campaign.name = "Renamed by agent";
-    f.state.effects.set(`instantly-role-campaign:${SERVER.id}:role-1`, {
-      spaceId: "w1",
-      status: "completed",
-      result: { campaignId: CAMPAIGN, campaignName: "Old name" },
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1`, {
+      campaignId: CAMPAIGN,
+      campaignName: "Old name",
     });
     try {
       const events = await f.run("get_role_draft", {
@@ -4543,10 +4534,7 @@ describe("local native Instantly campaign and lead tools", () => {
         },
       };
       if (name === "update_role_draft")
-        f.state.effects.set(`instantly-role-campaign:${SERVER.id}:role-1`, {
-          spaceId: "w1",
-          result: { campaignId: CAMPAIGN },
-        });
+        f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1`, { campaignId: CAMPAIGN });
       const events = await f.run(name, {
         name: "Draft",
         eaccount: "team@example.test",
@@ -4782,10 +4770,8 @@ describe("local native Instantly campaign and lead tools", () => {
       body: { name: "Founding Engineer", stop_on_reply: true, email_list: ["team@example.test"] },
     });
     expect(JSON.stringify(create.body)).not.toContain("[role");
-    const binding = [...f.state.effects.values()].find(
-      (effect) => effect.kind === "instantly_role_campaign",
-    )!;
-    Object.assign(binding.result as object, {
+    const binding = [...f.roles.rows.values()][0]!;
+    Object.assign(binding.state, {
       __rakazoSequenceObservation: { internal: "derived-cache-only" },
     });
     f.state.requests.length = 0;
@@ -4800,7 +4786,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.requests.filter((r) => r.method !== "GET")).toEqual([
       { method: "POST", path: "/api/v2/leads/list", body: { campaign: CAMPAIGN, limit: 1 } },
     ]);
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.rows.size).toBe(1);
     f.state.campaign.stop_on_reply = false;
     f.state.requests.length = 0;
     const third = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
@@ -4857,10 +4843,10 @@ describe("local native Instantly campaign and lead tools", () => {
     const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(ensured).toMatchObject({ created: false, campaignId: CAMPAIGN });
     expect(f.state.requests.filter((r) => r.path === "/api/v2/campaigns")).toEqual([]);
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
     // A second create never steals an existing mapping.
     await f.run("create_campaign", { name: "Another", eaccount: "team@example.test" });
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("ensure_role_campaign adopts an unbound same-title draft (leads first) before creating", async () => {
@@ -4882,7 +4868,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(
       f.state.requests.some((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
     ).toBe(false);
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("never adopts a same-title campaign another role is bound to", async () => {
@@ -4897,12 +4883,8 @@ describe("local native Instantly campaign and lead tools", () => {
       },
     ];
     // The original role already owns it; this role (a test copy with the same title) does not.
-    f.state.effects.set("other-role-binding", {
-      id: "effect-other",
-      kind: "instantly_role_campaign",
-      idempotencyKey: "other-role-binding",
-      request: { roleId: "role-original" },
-      result: { campaignId: "with-leads" },
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-original`, {
+      campaignId: "with-leads",
     });
     const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(ensured).toMatchObject({ created: true });
@@ -4914,14 +4896,12 @@ describe("local native Instantly campaign and lead tools", () => {
     f.state.campaigns = [
       { id: "imported", name: "Founding Engineer", status: 2, timestamp_created: "2026-10-01" },
     ];
-    f.state.effects.set(`instantly-role-campaign:${SERVER.id}:role-1:history`, {
-      id: "effect-history",
-      kind: "instantly_role_campaign",
-      status: "completed",
-      spaceId: "w1",
-      idempotencyKey: `instantly-role-campaign:${SERVER.id}:role-1:history`,
-      request: { roleId: "role-1", serverId: SERVER.id, importedHistory: true },
-      result: { campaignId: "imported", eaccount: "team@example.test", leads: {}, created: false },
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1:history`, {
+      campaignId: "imported",
+      eaccount: "team@example.test",
+      leads: {},
+      created: false,
+      importedHistory: true,
     });
     f.state.importedLeads = [{ id: "lead-old", email: "old@x.test" }];
     const out = f.result(
@@ -4968,8 +4948,8 @@ describe("local native Instantly campaign and lead tools", () => {
     f.state.requests.length = 0;
     const repaired = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(repaired).toMatchObject({ created: false, adopted: true, campaignId: "with-leads" });
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
-    expect(f.prisma.externalEffect.update).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.update).toHaveBeenCalledTimes(1);
     expect(f.state.requests.some((r) => r.path.endsWith("/activate"))).toBe(false);
     expect(
       f.state.requests.some((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
@@ -4993,7 +4973,7 @@ describe("local native Instantly campaign and lead tools", () => {
     ];
     const readopted = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(readopted).toMatchObject({ adopted: true, campaignId: "empty" });
-    expect(f.prisma.externalEffect.update).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.update).toHaveBeenCalledTimes(1);
   });
 
   it("add_shortlist_leads ensures the role campaign itself when the role has none", async () => {
@@ -5008,7 +4988,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.requests.map((r) => `${r.method} ${r.path}`)).toContain(
       "POST /api/v2/campaigns",
     );
-    expect(f.state.effects.size).toBe(1);
+    expect(f.roles.rows.size).toBe(1);
   });
 
   it("resolves the role from the conversation when role_id is omitted", async () => {
@@ -5020,7 +5000,7 @@ describe("local native Instantly campaign and lead tools", () => {
     f.state.activeRoleId = "role-1";
     const ensured = f.result(await f.run("ensure_role_campaign", {}));
     expect(ensured).toMatchObject({ created: true, campaignId: CAMPAIGN });
-    expect(f.state.effects.has(`instantly-role-campaign:${SERVER.id}:role-1`)).toBe(true);
+    expect(f.roles.rows.has(`instantly-role-campaign:${SERVER.id}:role-1`)).toBe(true);
     const added = f.result(
       await f.run("add_shortlist_leads", {
         candidates: [{ candidate_key: "a", email: "a@x.test" }],
@@ -5373,9 +5353,9 @@ describe("local native Instantly campaign and lead tools", () => {
       f.state.activeRoleId = "role-1";
       await f.run("ensure_role_campaign", {});
       f.state.campaignLeads = [{ ...ABE }, ...OTHERS.map((lead) => ({ ...lead }))];
-      const binding = f.state.effects.get(`instantly-role-campaign:${SERVER.id}:role-1`)!;
-      binding.result = {
-        ...(binding.result as object),
+      const binding = f.roles.rows.get(`instantly-role-campaign:${SERVER.id}:role-1`)!;
+      binding.state = {
+        ...binding.state,
         leads: Object.fromEntries(
           [ABE, ...OTHERS].map((lead) => [
             `key-${lead.email}`,
@@ -5397,13 +5377,9 @@ describe("local native Instantly campaign and lead tools", () => {
       const { f } = await roleWithSixteen();
       const OTHER = "223e4567-e89b-42d3-a456-4266141740c2";
       f.state.campaigns = [{ id: OTHER, name: "Senior Data Engineer Seattle", status: 1 }];
-      f.state.effects.set("instantly-role-campaign:other-role", {
-        id: "binding-other",
-        kind: "instantly_role_campaign",
-        status: "completed",
-        spaceId: "w1",
-        request: { roleId: "role-2", serverId: SERVER.id },
-        result: { campaignId: OTHER, leads: { abe: { leadId: "x-abe", email: "abe@x.test" } } },
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, {
+        campaignId: OTHER,
+        leads: { abe: { leadId: "x-abe", email: "abe@x.test" } },
       });
       const events = await f.run("activate_campaign", { recipients: ["Abe Stone"] });
       expect((events[0] as { message: string }).message).toMatch(
@@ -5423,13 +5399,9 @@ describe("local native Instantly campaign and lead tools", () => {
       const { f } = await roleWithSixteen();
       const OTHER = "223e4567-e89b-42d3-a456-4266141740c2";
       f.state.campaigns = [{ id: OTHER, name: "Senior Data Engineer Seattle", status: 1 }];
-      f.state.effects.set("instantly-role-campaign:other-role", {
-        id: "binding-other",
-        kind: "instantly_role_campaign",
-        status: "completed",
-        spaceId: "w1",
-        request: { roleId: "role-2", serverId: SERVER.id },
-        result: { campaignId: OTHER, leads: { abe: { leadId: "x-abe", email: "abe@x.test" } } },
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, {
+        campaignId: OTHER,
+        leads: { abe: { leadId: "x-abe", email: "abe@x.test" } },
       });
       const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
       expect(read).toMatchObject({
@@ -5454,7 +5426,7 @@ describe("local native Instantly campaign and lead tools", () => {
           .filter((r) => r.method !== "GET" && !r.path.endsWith("/leads/list"))
           .map((r) => `${r.method} ${r.path}`),
       ).toEqual([`DELETE /api/v2/leads/${ABE.id}`]);
-      expect(Object.keys((binding.result as { leads: object }).leads)).not.toContain(
+      expect(Object.keys((binding.state as { leads: object }).leads)).not.toContain(
         "key-abe@x.test",
       );
       expect(f.state.effects.get("outreach-contact-stop:w1:abe@x.test")).toMatchObject({
@@ -5491,7 +5463,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(paths.at(-3)).toBe("POST /api/v2/leads/list");
       expect(f.state.campaignLeads.map((lead) => lead.email)).toEqual(["abe@x.test"]);
       // The role's lead map drops them too, so a later send adds them again from saved emails.
-      expect(Object.keys((binding.result as { leads: object }).leads)).toEqual(["key-abe@x.test"]);
+      expect(Object.keys((binding.state as { leads: object }).leads)).toEqual(["key-abe@x.test"]);
     });
 
     it("never activates when someone unnamed is still in the campaign after the removals", async () => {
@@ -5630,7 +5602,7 @@ describe("local native Instantly campaign and lead tools", () => {
         state: expect.stringContaining("Nobody is emailed at this moment"),
       });
       expect(f.state.requests.some((r) => r.method === "DELETE")).toBe(false);
-      const saved = binding.result as { leads: object; staged: object };
+      const saved = binding.state as { leads: object; staged: object };
       expect(saved.leads).toHaveProperty("abe-new", {
         leadId: "lead-abe.new@x.test",
         email: "abe.new@x.test",
@@ -6086,7 +6058,7 @@ describe("local native Instantly campaign and lead tools", () => {
           },
         });
         expect(writes).toHaveLength(17);
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           roleEmail: { subject: "Hi", body: "<p>Hi {{firstName}}</p>" },
           drafts: { "abe@x.test": OWN },
         });
@@ -6129,7 +6101,7 @@ describe("local native Instantly campaign and lead tools", () => {
           }),
         );
         expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test", "p0@x.test"] });
-        expect(binding.result).toMatchObject({ drafts: { "abe@x.test": OWN, "p0@x.test": P0 } });
+        expect(binding.state).toMatchObject({ drafts: { "abe@x.test": OWN, "p0@x.test": P0 } });
       });
 
       it("fills {{firstName}} for each person when one email is saved for several", async () => {
@@ -6141,7 +6113,7 @@ describe("local native Instantly campaign and lead tools", () => {
           }),
         );
         expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test", "p0@x.test"] });
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           drafts: {
             "abe@x.test": { subject: "A data role", body: "Hi Abe,\n\nA role in Seattle." },
             "p0@x.test": { subject: "A data role", body: "Hi P0,\n\nA role in Seattle." },
@@ -6243,13 +6215,13 @@ describe("local native Instantly campaign and lead tools", () => {
         ]) {
           const { f, binding } = await roleWithSixteen();
           emailed(f);
-          const before = JSON.stringify(binding.result);
+          const before = JSON.stringify(binding.state);
           const events = await saveForAbe(f);
           expect((events[0] as { message: string }).message).toBe(
             "The email service's native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
           );
           expect(patches(f)).toEqual([]);
-          expect(JSON.stringify(binding.result)).toBe(before);
+          expect(JSON.stringify(binding.state)).toBe(before);
         }
       });
 
@@ -6331,7 +6303,7 @@ describe("local native Instantly campaign and lead tools", () => {
             }),
           }),
         ]);
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           leads: { [ZOE_PROFILE]: { email: "zoe@x.test" } },
           drafts: { "zoe@x.test": zoe },
         });
@@ -6342,7 +6314,7 @@ describe("local native Instantly campaign and lead tools", () => {
         sending.f.state.lookups = f.state.lookups;
         await sending.f.run("ensure_role_campaign", { steps: [zoe], recipients: ["zoe@x.test"] });
         expect(sends(sending.f)).toEqual([]);
-        expect(Object.keys((sending.binding.result as { staged: object }).staged)).toEqual([
+        expect(Object.keys((sending.binding.state as { staged: object }).staged)).toEqual([
           ZOE_PROFILE,
         ]);
       });
@@ -6368,7 +6340,7 @@ describe("local native Instantly campaign and lead tools", () => {
             }),
           }),
         ]);
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           leads: { "email:noah@x.test": { email: "noah@x.test" } },
           drafts: { "noah@x.test": note },
         });
@@ -6390,7 +6362,7 @@ describe("local native Instantly campaign and lead tools", () => {
           }),
         );
         expect(out).toMatchObject({ ownEmailSavedFor: ["noah@x.test", "ada@x.test"] });
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           drafts: {
             "noah@x.test": { body: "Hi Noah,\n\nA note just for you." },
             "ada@x.test": { body: "Hi Ada,\n\nA note just for you." },

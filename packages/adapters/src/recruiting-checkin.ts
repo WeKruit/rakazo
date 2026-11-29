@@ -72,19 +72,26 @@ export async function sweepRecruitingCheckins(deps: {
   const recent = new Date(deps.now.getTime() - CHECKIN_ACTIVE_WITHIN_MS);
   // Campaigns that are set up: their candidates' replies land in the role's mailbox, or, for an
   // email sent outside a role, in the campaign of the conversation that sent it.
-  const campaigns = await deps.prisma.externalEffect.findMany({
-    where: { kind: "instantly_role_campaign", status: "completed", updatedAt: { gte: recent } },
+  const campaigns = await deps.prisma.recruitingRoleCampaign.findMany({
+    where: { updatedAt: { gte: recent } },
     orderBy: { updatedAt: "desc" },
     take: deps.batchSize * 4,
-    select: { request: true, run: { select: { threadId: true } } },
+    select: { roleId: true },
   });
-  const sending = new Set<string>();
-  const direct = new Set<string>();
-  for (const effect of campaigns) {
-    const request = effect.request as { roleId?: unknown; direct?: unknown } | null;
-    if (typeof request?.roleId === "string") sending.add(request.roleId);
-    else if (request?.direct === true) direct.add(effect.run.threadId);
-  }
+  // A one-off campaign from before every email belonged to a role is still only a receipt.
+  const oneOff = await deps.prisma.externalEffect.findMany({
+    where: {
+      kind: "instantly_role_campaign",
+      status: "completed",
+      updatedAt: { gte: recent },
+      request: { path: ["direct"], equals: true },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: deps.batchSize * 4,
+    select: { run: { select: { threadId: true } } },
+  });
+  const sending = new Set(campaigns.flatMap((row) => (row.roleId ? [row.roleId] : [])));
+  const direct = new Set(oneOff.map((effect) => effect.run.threadId));
   // Conversations that emailed people from the recruiter's own Gmail: replies land in its threads.
   for (const threadId of await recentGmailSenders(deps.prisma, recent, deps.batchSize * 4))
     direct.add(threadId);

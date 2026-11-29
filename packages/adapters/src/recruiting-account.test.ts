@@ -97,6 +97,7 @@ function fixture() {
       ),
     },
     externalEffect: { findMany: vi.fn(async () => []) },
+    recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
     run: {
       findMany: vi.fn(async ({ where }) =>
         where.threadId.in.includes("thread-a") ? [{ id: "run-waiting-a" }] : [],
@@ -596,9 +597,9 @@ describe("account recruiting reads", () => {
         } as never);
         Object.assign(deps, { firstPartyMcpUrl: "https://crm.example.test/mcp" });
       }
-      vi.mocked(prisma.externalEffect.findMany).mockResolvedValue([
-        { request: { roleId: "a", serverId: "one" }, result: { campaignId: "one" } },
-        { request: { roleId: "a", serverId: "two" }, result: { campaignId: "two" } },
+      vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValue([
+        { mcpServerId: "one", campaignId: "one" },
+        { mcpServerId: "two", campaignId: "two" },
       ] as never);
       vi.mocked(reads.getRecruitingRoleCampaign).mockImplementation(
         async (_deps, _actor, _target, selection) => ({

@@ -13,7 +13,7 @@ import {
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
-import { delegateWorkToolFor } from "../delegate-work.js";
+import { delegateChoices, delegateWorkToolFor } from "../delegate-work.js";
 import type { ExecutorDeps } from "../executor.js";
 import { loadGroupContext } from "../group-handoff.js";
 import { requireMcpToolAssignment } from "../mcp-connector.js";
@@ -61,7 +61,6 @@ export type SessionLoadDeps = ModelDeps &
     | "browser"
     | "connector"
     | "memory"
-    | "memoryProviders"
     | "cloudAgent"
     | "messaging"
     | "email"
@@ -115,7 +114,6 @@ export async function loadSessionConfig(
     bot,
     thread,
     storedConnections,
-    configuredMemory,
     agentSkills,
     agentSecretRows,
     botCommandEnvironment,
@@ -137,7 +135,6 @@ export async function loadSessionConfig(
         status: true,
       },
     }),
-    deps.memoryProviders.resolve(key.spaceId),
     listAgentSkillRecords(deps.prisma, botScope),
     deps.prisma.agentSecret.findMany({
       where: { spaceId: key.spaceId },
@@ -214,7 +211,6 @@ export async function loadSessionConfig(
     run: { trigger: SESSION_TRIGGER, spaceId: key.spaceId, userId: key.userId },
     bot,
     thread,
-    semanticMemoryEnabled: Boolean(configuredMemory?.provider),
     cloudAgentEnabled: cloudAgentsEnabled(deps.cloudAgent, key.spaceId),
     messagingChannelRun: false,
     voiceCall: false,
@@ -224,23 +220,15 @@ export async function loadSessionConfig(
     connectedPlugins,
   });
   const { disabledBuiltinTools } = assembled;
-  const accountWide = Boolean(thread.groupId?.startsWith("recruiting-global-"));
-  const teammates =
-    thread.groupId && !accountWide
-      ? (
-          await deps.prisma.chatGroupMember.findMany({
-            where: { groupId: thread.groupId, botId: { not: bot.id }, bot: { archivedAt: null } },
-            select: { bot: { select: { name: true } } },
-            orderBy: { createdAt: "asc" },
-          })
-        ).map((member) => member.bot.name)
-      : undefined;
+  // Who this agent can give work to here (the open roles account-wide, else the teammates other
+  // than itself and the agent whose job it is doing); none, or at the job depth limit: no tool.
+  const choices = await delegateChoices(deps.prisma, {
+    ...botScope,
+    threadId: key.threadId,
+    groupId: thread.groupId,
+  });
   const tools = assembled.tools.flatMap((tool) =>
-    tool.name !== "delegate_work"
-      ? [tool]
-      : teammates && teammates.length === 0
-        ? []
-        : [delegateWorkToolFor(tool, { accountWide, teammates })],
+    tool.name !== "delegate_work" ? [tool] : choices ? [delegateWorkToolFor(tool, choices)] : [],
   );
   // A recruiter never sees a provider's name; a bot with the people search is recruiting too.
   const hideVendors = Boolean(

@@ -949,7 +949,7 @@ describe("savedContactLookups", () => {
     const mcpServers = vi.fn(async () => [{ id: "enrich", revision: 1 }]);
     const prisma = {
       $queryRaw: receipts,
-      externalEffect: { findMany },
+      recruitingCandidateOccurrence: { findMany },
       mcpServer: { findMany: mcpServers },
     } as never;
     const actor = { userId: "user", spaceId: "space" };
@@ -1000,22 +1000,18 @@ describe("savedContactLookups", () => {
         },
       },
     };
-    const imported = {
-      result: {
-        candidateRows: [
-          { candidateKey: "source-row:import:0", email: "noah@x.test", linkedinUrl: null },
-          {
-            candidateKey: "linkedin:/in/found",
-            email: "list@x.test",
-            linkedinUrl: "https://www.linkedin.com/in/found",
-          },
-          { candidateKey: "linkedin:/in/none" },
-        ],
+    // Imported rows with an address, as their saved rows hold it.
+    const imported = [
+      { candidateKey: "source-row:import:0", email: "noah@x.test", linkedinUrl: null },
+      {
+        candidateKey: "linkedin:/in/found",
+        email: "list@x.test",
+        linkedinUrl: "https://www.linkedin.com/in/found",
       },
-    };
+    ];
     const prisma = {
       $queryRaw: vi.fn(receiptQuery(() => [lookup])),
-      externalEffect: { findMany: vi.fn(async () => [imported]) },
+      recruitingCandidateOccurrence: { findMany: vi.fn(async () => imported) },
       mcpServer: { findMany: vi.fn(async () => [{ id: "enrich", revision: 1 }]) },
     } as never;
     const { emails } = await lookedUpContacts(prisma, { userId: "list-user", spaceId: "space" });

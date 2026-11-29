@@ -83,7 +83,6 @@ export const actorRlsTables = [
   "recruiting_crm_sync_passes",
   "routines",
   "scratchpad_items",
-  "space_memory_configs",
   "space_model_preferences",
   "space_voice_preferences",
   "taught_skills",

@@ -801,7 +801,6 @@ describe("specific step labels", () => {
     );
     expect(workActivityForTool("memory", { command: "view" })).toBe("recall");
     expect(workActivityForTool("memory", { command: "create" })).toBe("memory");
-    expect(workActivityForTool("recall_memory")).toBe("recall");
     expect(workActivityForTool("recruiting_candidates", { operation: "roles" })).toBe("roles");
     expect(workActivityForTool("recruiting_candidates", { operation: "list" })).toBe("candidates");
     expect(workActivityForTool("recruiting_role", { operation: "create" })).toBe("role_save");

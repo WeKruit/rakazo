@@ -13,9 +13,14 @@ it("refuses to treat a campaign it cannot read as not sending", async () => {
   // Plan R4 (campaign-send-record.ts read failure): an unreadable campaign was skipped, so a
   // person it already emails could get a second first email with nothing recorded.
   const prisma = {
-    externalEffect: {
+    recruitingRoleCampaign: {
       findMany: async () => [
-        { result: { campaignId: "other", leads: { a: { email: "Abe@x.test" } } } },
+        {
+          campaignId: "other",
+          campaignName: null,
+          eaccount: null,
+          state: { leads: { a: { email: "Abe@x.test" } } },
+        },
       ],
     },
   } as unknown as Parameters<typeof sendingElsewhere>[0];

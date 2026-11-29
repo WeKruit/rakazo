@@ -607,7 +607,7 @@ export async function confirmedSendRecipients(
  * in the role's conversation) emailed every sender. Null when either is not so.
  */
 export async function roleRepliesCampaignMailbox(
-  prisma: Pick<PrismaClient, "$queryRaw" | "externalEffect">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "externalEffect" | "recruitingRoleCampaign">,
   owner: { spaceId: string; userId: string },
   input: {
     serverId: string;
@@ -617,42 +617,40 @@ export async function roleRepliesCampaignMailbox(
     senders: readonly string[];
   },
 ): Promise<string | null> {
-  const created = {
-    spaceId: owner.spaceId,
-    kind: "instantly_role_campaign",
-    status: "completed",
-  } as const;
-  const campaign = await prisma.externalEffect.findFirst({
+  const owned = { spaceId: owner.spaceId, userId: owner.userId, mcpServerId: input.serverId };
+  const campaign = await prisma.recruitingRoleCampaign.findFirst({
+    where: { ...owned, campaignId: input.campaignId },
+    select: { eaccount: true },
+  });
+  // A role-less one-off campaign from before role campaigns had their own table keeps its receipt.
+  const direct = campaign
+    ? null
+    : await prisma.externalEffect.findUnique({
+        where: {
+          idempotencyKey: `instantly-direct-campaign:${input.serverId}:${input.campaignId}`,
+          spaceId: owner.spaceId,
+          run: { userId: owner.userId, spaceId: owner.spaceId },
+          kind: "instantly_role_campaign",
+          status: "completed",
+        },
+        select: { result: true },
+      });
+  const eaccount =
+    campaign?.eaccount ?? (direct?.result as { eaccount?: unknown } | null | undefined)?.eaccount;
+  if (typeof eaccount !== "string" || !input.senders.length) return null;
+  const roleCampaigns = await prisma.recruitingRoleCampaign.findMany({
     where: {
-      ...created,
-      run: { userId: owner.userId, spaceId: owner.spaceId },
-      AND: [
-        { request: { path: ["serverId"], equals: input.serverId } },
-        { result: { path: ["campaignId"], equals: input.campaignId } },
-      ],
+      ...owned,
+      roleId: input.roleId,
+      run: { threadId: input.threadId },
+      NOT: { campaignId: input.campaignId },
     },
-    select: { result: true },
+    select: { campaignId: true },
   });
-  const result = campaign?.result as { eaccount?: unknown } | null | undefined;
-  if (typeof result?.eaccount !== "string" || !input.senders.length) return null;
-  const roleCampaigns = await prisma.externalEffect.findMany({
-    where: {
-      ...created,
-      run: { userId: owner.userId, spaceId: owner.spaceId, threadId: input.threadId },
-      AND: [
-        { request: { path: ["serverId"], equals: input.serverId } },
-        { request: { path: ["roleId"], equals: input.roleId } },
-      ],
-    },
-    select: { result: true },
-  });
-  const ids = roleCampaigns.flatMap((effect) => {
-    const id = (effect.result as { campaignId?: unknown } | null)?.campaignId;
-    return typeof id === "string" && id !== input.campaignId ? [id] : [];
-  });
+  const ids = roleCampaigns.map((row) => row.campaignId);
   const sent = await confirmedSendRecipients(prisma, owner, ids, input.senders);
   return input.senders.every((sender) => sent.has(sender.trim().toLowerCase()))
-    ? result.eaccount.trim().toLowerCase()
+    ? eaccount.trim().toLowerCase()
     : null;
 }
 

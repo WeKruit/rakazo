@@ -2598,6 +2598,7 @@ describe("saved recruiting correspondence", () => {
         return [];
       });
       Object.assign(f.client, {
+        recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
         botMcpServer: { findFirst: vi.fn(async () => calendar.assignments[0]) },
       });
       const plans = vi
@@ -4380,6 +4381,7 @@ describe("live CRM browser reads", () => {
     );
     Object.assign(f.mockPrisma, {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       thread: { findFirst: vi.fn(async () => ({ id: "thread" })) },
     });
     const plans = vi
@@ -5293,6 +5295,7 @@ describe("live CRM browser reads", () => {
     const prisma = {
       ...f.mockPrisma,
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
     } as unknown as PrismaClient;
     return {
       ...f,
@@ -6270,7 +6273,19 @@ describe("role campaign read", () => {
   const CAMPAIGN = "00000000-0000-4000-8000-0000000000c1";
   function fixture(effect: unknown) {
     const calls: ConnectorCall[] = [];
-    const findUnique = vi.fn(async () => effect);
+    // The role campaign row for a binding written the way the tools save it.
+    const saved = effect as {
+      spaceId: string;
+      result: { campaignId: string; campaignName?: string; eaccount?: string };
+    } | null;
+    const row = saved && {
+      spaceId: saved.spaceId,
+      campaignId: saved.result.campaignId,
+      campaignName: saved.result.campaignName ?? null,
+      eaccount: saved.result.eaccount ?? null,
+      state: saved.result,
+    };
+    const findUnique = vi.fn(async () => row);
     const deps = {
       prisma: {
         botMcpServer: {
@@ -6281,7 +6296,7 @@ describe("role campaign read", () => {
             server: { id: "instantly", revision: 4 },
           })),
         },
-        externalEffect: { findUnique },
+        recruitingRoleCampaign: { findUnique },
         run: { findFirst: vi.fn(async () => null) },
         message: { findFirst: vi.fn(async () => null) },
       } as unknown as PrismaClient,
@@ -6365,7 +6380,7 @@ describe("role campaign read", () => {
     const output = await api.getRecruitingRoleCampaign(f.deps, actor, target);
     expect(f.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { idempotencyKey: "instantly-role-campaign:instantly:role" },
+        where: { key: "instantly-role-campaign:instantly:role" },
       }),
     );
     expect(f.calls.map((call) => [call.route?.toolName, call.args])).toEqual([

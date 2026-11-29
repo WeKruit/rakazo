@@ -16,6 +16,13 @@ type CrmApprovalOperation =
   | "crm_update_candidate_stage"
   | "crm_append_candidate_note";
 
+/** A send card's structured body: the campaign it sends, the reply, or the sending address. */
+export type SendCardDisplay = {
+  instantlyActivation?: InstantlyActivationDisplay;
+  instantlyReply?: InstantlyReplyDisplay;
+  instantlySender?: { email: string; displayName: string; select: boolean };
+};
+
 export function buildApprovalAskBlock(
   effectId: string,
   toolName: string,
