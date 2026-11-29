@@ -80,6 +80,8 @@ async function runSend(
   call: ToolCall,
 ): Promise<ToolOutput> {
   const { args, confirmation } = call.services.confirmation.split(params);
+  // Not an outside send: an internal action, no card and no confirmation.
+  if (definition.confirms?.(args) === false && definition.run) return definition.run(args, call);
   const send = await definition.prepareSend(args, call);
   // Sends nothing: no card and no confirmation used; the ledger keeps the call's result.
   if ("settled" in send) return recordSettled(definition, args, call, send.settled);

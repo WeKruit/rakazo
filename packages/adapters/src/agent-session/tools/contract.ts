@@ -145,6 +145,13 @@ export interface SendToolDefinition<TArgs = Record<string, unknown>>
    */
   dispatches?(effect: { kind: string; request: JsonValue; result: JsonValue | null }): boolean;
   /**
+   * Whether this call is an outside send (OpenAI Agents SDK `needsApproval`, decided per call);
+   * true by default. A call it says is not one runs `run` as an internal action, with no card.
+   */
+  confirms?(args: TArgs): boolean;
+  /** An operation of the tool that is not an outside send (e.g. a sender's setup or read). */
+  run?(args: TArgs, call: ToolCall): Promise<ToolOutput>;
+  /**
    * Sends one confirmed request, once. Called by the factory in this call's `execute`, or by the
    * runner for a card answered with a press (`SessionRunner.runApproved`): either way its result
    * is the card call's result.
