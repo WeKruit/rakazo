@@ -279,6 +279,8 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           return turns.approvedCall(operationId, effectId);
         },
         offerConfirmation: (offer) => offerCardConfirmation(deps.prisma, key, offer),
+        // Stop pressed while that approved tool runs: it hears the stop before reaching out.
+        abortRun: (runId) => turns.abort(runId),
         async onEvent(event, context) {
           if (!projection) return;
           if (event.type === "run_start") {
@@ -309,6 +311,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             }
             return;
           }
+          if (event.type === "operation_abort") turns.abort(event.operationId);
           if (event.type === "message_end") {
             const messageId = rakazoMessageId(event.message);
             if (messageId && event.runId) turns.consumed(event.runId, messageId);

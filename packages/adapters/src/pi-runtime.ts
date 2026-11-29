@@ -3297,10 +3297,18 @@ export function reliableStreamOptions(
 export const STOPPED_TOOL_GRACE_MS = 10_000;
 
 /**
+ * What the model reads for a call a stop abandoned: Pi's own interruption marker says the same
+ * for a call cut off by a crash (`drive/tools.js` INTERRUPTION_MARKER). A fact only.
+ */
+export const STOPPED_TOOL_OUTCOME =
+  "Tool execution was interrupted by a stop before it finished; the external outcome is unknown.";
+
+/**
  * A stopped run (user stop, lease loss or the silence watch) must end even when a tool call
  * never settles. The call gets a short grace to honour the abort; after that the run stops
- * waiting, `onAbandon` runs once, and the call is left to finish or fail on its own. Its write
- * effect stays `executing`, which every later attempt treats as uncertain, so nothing is replayed.
+ * waiting, `onAbandon` runs once, the call fails with STOPPED_TOOL_OUTCOME, and it is left to
+ * finish or fail on its own. Its write effect stays `executing`, which every later attempt treats
+ * as uncertain, so nothing is replayed.
  */
 export function untilStopped<T>(
   promise: Promise<T>,
@@ -3313,7 +3321,7 @@ export function untilStopped<T>(
     const onAbort = () => {
       timer = setTimeout(() => {
         onAbandon?.();
-        reject(signal.reason);
+        reject(new Error(STOPPED_TOOL_OUTCOME));
       }, graceMs);
       timer.unref?.();
     };
