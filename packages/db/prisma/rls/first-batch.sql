@@ -177,7 +177,7 @@ ALTER TABLE recruiting_assessments ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_assessments;
 CREATE POLICY rakazo_actor_isolation ON recruiting_assessments FOR ALL
 USING (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_assessments."roleId"))
-WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_assessments."roleId") AND EXISTS (SELECT 1 FROM runs parent WHERE parent."id"=recruiting_assessments."createdByRunId") AND EXISTS (SELECT 1 FROM recruiting_role_revisions rev WHERE rev.id=recruiting_assessments."roleRevisionId" AND rev."roleId"=recruiting_assessments."roleId"));
+WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_assessments."roleId"));
 ALTER TABLE recruiting_candidate_pages ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_candidate_pages;
 CREATE POLICY rakazo_actor_isolation ON recruiting_candidate_pages FOR ALL

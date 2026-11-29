@@ -103,6 +103,11 @@ import {
   isNativeHumanMessage,
   loadRunHumanSources,
 } from "./messages.js";
+import {
+  readRecruitingAssessments,
+  recruitingAssessmentFields,
+  saveRecruitingAssessments,
+} from "./recruiting-assessments.js";
 import { carryCriteriaEdit } from "./recruiting-criteria-merge.js";
 import {
   RECRUITING_GRADES,
@@ -3811,19 +3816,22 @@ export async function saveRecruitingCandidatePeopleSearch(
       actor,
       { run, thread, role, saving, trusted, file },
       {
-        // A person's grade for the role is given once, by the search that found them. The requirement check's
-        // verdicts ride with it and never grade anyone. Someone already graded keeps theirs.
+        // A person's grade for the role is given once, by the search that found them. The saved
+        // row is what the search returned: the requirement check's verdicts are kept apart.
         rows: captured.rows.map((entry) => {
-          const key = normalizeRecruitingCandidateRow(entry.row, {
-            schemaKnown: true,
-          }).candidateKey;
-          if (key && graded.has(key)) return entry;
-          const check = (entry as { check?: Prisma.InputJsonObject }).check;
-          const { match_tier: tier, match_score: score } = check ?? entry.row;
-          if (typeof tier === "string" && SEARCH_MATCH_TIERS.has(tier) && typeof score === "number")
-            return { ...entry, matchFields: check ?? { match_score: score, match_tier: tier } };
-          // No search grade yet: the check's verdicts are kept and grade nobody.
-          return check ? { ...entry, matchFields: check } : entry;
+          const {
+            requirements_assessment: _assessment,
+            location_tag: _locationTag,
+            ...row
+          } = entry.row;
+          const key = normalizeRecruitingCandidateRow(row, { schemaKnown: true }).candidateKey;
+          const { match_tier: tier, match_score: score } = row;
+          return !(key && graded.has(key)) &&
+            typeof tier === "string" &&
+            SEARCH_MATCH_TIERS.has(tier) &&
+            typeof score === "number"
+            ? { ...entry, row, matchFields: { match_score: score, match_tier: tier } }
+            : { ...entry, row };
         }),
         describe: ({ artifact, observedAt, candidateRows }) => ({
           source: {
@@ -3864,6 +3872,33 @@ export async function saveRecruitingCandidatePeopleSearch(
           truncated: captured.truncated,
         }),
       },
+    );
+    // The check's verdicts on each person, or why they were not checked.
+    const keys = new Map(
+      (
+        (saved as { candidateRows?: Array<{ rowIndex: number; candidateKey: string }> })
+          .candidateRows ?? []
+      ).map((row) => [row.rowIndex, row.candidateKey]),
+    );
+    await saveRecruitingAssessments(
+      tx,
+      role.id,
+      captured.rows.flatMap((entry, rowIndex) => {
+        const candidateKey = keys.get(rowIndex);
+        const summary = entry.row.requirements_assessment;
+        if (!candidateKey || typeof summary !== "string") return [];
+        const check = (entry as { check?: { requirementsRevision: number; criteria: unknown[] } })
+          .check;
+        return [
+          {
+            candidateKey,
+            requirementsRevision: check?.requirementsRevision ?? role.revision,
+            criteria: check?.criteria ?? null,
+            summary,
+            locationTag: typeof entry.row.location_tag === "string" ? entry.row.location_tag : null,
+          },
+        ];
+      }),
     );
     return saved;
   });
@@ -6892,6 +6927,21 @@ export async function listRecruitingCandidates(
           return report.success ? [[`${row.pageId}:${row.rowIndex}`, report.data] as const] : [];
         }),
       );
+      // The judge's verdicts are kept apart from what the search returned; Results shows them as
+      // the person's report lines.
+      const assessments = await readRecruitingAssessments(
+        tx,
+        role.id,
+        selected.map((row) => row.candidateKey),
+      );
+      for (const row of selected) {
+        if (!row.sourcePageId || row.sourceRowIndex === null) continue;
+        const at = `${row.sourcePageId}:${row.sourceRowIndex}` as const;
+        const report = reports.get(at);
+        const lines = recruitingAssessmentFields(assessments.get(row.candidateKey));
+        if (report && lines.length)
+          reports.set(at, { ...report, fields: [...report.fields, ...lines] });
+      }
       // The source receipt is already read and authorized with these pages. Display its facts
       // before the background projection finishes, without another query or waiting for media.
       const selectedSources = new Map(
