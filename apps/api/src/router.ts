@@ -185,7 +185,6 @@ import {
   ComputerCommandSchema,
   foldComputerCommands,
   IntegrationProviderIdSchema,
-  MailReplySendAnswerSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   parseTicketRef,
   SIDEBAR_PREVIEW_MAX_LENGTH,
@@ -3246,8 +3245,9 @@ export function createRouter(deps: RouterDeps) {
             threadId: target.threadId,
             messageId: input.messageId,
           });
-          if (source) {
-            const answeredSource = await deps.events.answerRunInput({
+          if (
+            source &&
+            (await deps.events.answerRunInput({
               spaceId: context.actor.spaceId,
               threadId: source.threadId,
               runId: source.runId,
@@ -3256,52 +3256,50 @@ export function createRouter(deps: RouterDeps) {
               answer: input.answer,
               clientNonce: input.clientNonce,
               username: input.username,
-            });
-            if (!answeredSource)
-              throw new ORPCError("CONFLICT", {
-                message: "This prompt is no longer awaiting an answer",
-              });
+            }))
+          )
             return { ok: true as const };
-          }
-          if (MailReplySendAnswerSchema.safeParse(input.answer).success)
-            throw new ORPCError("CONFLICT", {
-              message: "This reply is no longer awaiting approval",
-            });
-          // The wait already ended (it expired or was stopped). The answer starts the work the
-          // way a message does, replying to the card so the run still sees the question.
+          // The card's paused call can no longer take the press (its run ended or moved on, or
+          // it was answered): the press reaches the agent as the person's words, as typed text
+          // does, replying to the card. Nothing is refused but a secret, which is never text.
+          const where = source
+            ? await deps.prisma.thread.findFirst({
+                where: { id: source.threadId, spaceId: context.actor.spaceId },
+                select: { groupId: true, botId: true },
+              })
+            : null;
+          const card = source
+            ? { threadId: source.threadId, runId: source.runId, messageId: source.messageId }
+            : { threadId: target.threadId, runId: input.runId, messageId: input.messageId };
           const closed = await findClosedAskAnswer(deps.prisma, {
             spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            runId: input.runId,
-            messageId: input.messageId,
+            ...card,
             answer: input.answer,
           });
-          if (!closed) {
+          if (!closed)
             throw new ORPCError("CONFLICT", {
               message: "This prompt is no longer awaiting an answer",
             });
-          }
+          const groupId = where ? where.groupId : target.kind === "group" ? target.groupId : null;
           await sendAsActor(context.actor, {
-            ...(target.kind === "group"
+            ...(groupId
               ? {
-                  groupId: target.groupId,
+                  groupId,
                   addressing: "mentions" as const,
                   mentions: [{ kind: "bot" as const, id: closed.botId }],
                 }
-              : { botId: target.botId }),
+              : { botId: where?.botId ?? closed.botId }),
             text: closed.text,
-            replyToMessageId: input.messageId,
-            clientNonce: closedAskClientNonce(input.messageId),
+            replyToMessageId: card.messageId,
+            clientNonce: closedAskClientNonce(card.messageId),
           });
           const seq = await recordClosedAskAnswer(deps.prisma, {
             spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            runId: input.runId,
-            messageId: input.messageId,
+            ...card,
             answer: closed,
           });
           if (seq !== null) {
-            await deps.events.notify(target.threadId, seq).catch((error) => {
+            await deps.events.notify(card.threadId, seq).catch((error) => {
               getLogger().error("closed ask realtime notification", error);
             });
           }

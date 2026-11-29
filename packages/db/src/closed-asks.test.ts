@@ -61,12 +61,12 @@ describe("closed cards", () => {
     ).resolves.toEqual({ botId: "sourcer", text: "Onsite only", recorded: "onsite" });
   });
 
-  it("leaves a card whose run is still waiting to the live answer path", async () => {
+  it("gives a press the waiting call could not take as words, even while a run waits", async () => {
     for (const runStatus of ["waiting_input", "queued", "running"]) {
-      const { prisma } = client({ runStatus });
+      const { prisma } = client({ runStatus, newerCard: true });
       await expect(
         findClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: "onsite" }),
-      ).resolves.toBeNull();
+      ).resolves.toEqual({ botId: "sourcer", text: "Onsite only", recorded: "onsite" });
     }
   });
 
@@ -77,21 +77,14 @@ describe("closed cards", () => {
     ).resolves.toMatchObject({ text: "Remote is fine" });
   });
 
-  it("leaves a newer waiting card from the same agent to be answered on its own", async () => {
-    const { prisma } = client({ runStatus: "cancelled", newerCard: true });
-    await expect(
-      findClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: "onsite" }),
-    ).resolves.toBeNull();
-  });
-
-  it("does not answer a card twice", async () => {
+  it("passes a second press on as words but records the card's answer once", async () => {
     const { prisma } = client({
       runStatus: "cancelled",
       blocks: [{ ...card, status: "answered", answer: "remote" }],
     });
     await expect(
       findClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: "onsite" }),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({ text: "Onsite only" });
     await expect(
       recordClosedAskAnswer(prisma as unknown as PrismaClient, {
         ...target,

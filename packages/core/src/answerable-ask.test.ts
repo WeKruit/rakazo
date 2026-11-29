@@ -273,10 +273,10 @@ describe("closed cards", () => {
         { kind: "ask", text: "Details", status: "expired", requestedSchema },
         { action: "cancel" },
       ),
-    ).toBeNull();
+    ).toEqual({ text: "Cancelled", recorded: "Cancelled", formResponse: { action: "cancel" } });
   });
 
-  it("never replays a stale approval or a secret as a message", () => {
+  it("gives a stale approval or an answered card as its words, and never a secret", () => {
     expect(
       closedAskAnswer(
         {
@@ -291,17 +291,17 @@ describe("closed cards", () => {
         },
         "allow",
       ),
-    ).toBeNull();
+    ).toEqual({ text: "Allow", recorded: "allow" });
     expect(
       closedAskAnswer({ kind: "ask", text: "API key", status: "expired", input: "secret" }, "sk"),
     ).toBeNull();
     expect(
       closedAskAnswer({ kind: "ask", text: "Which city?", status: "answered" }, "Paris"),
-    ).toBeNull();
+    ).toEqual({ text: "Paris", recorded: "Paris" });
   });
 
   // 11-14 gate: the recruiter asked a question after the Connect Gmail card, and the card died.
-  it("turns a sign-in on an ended connect card into a message, and only a sign-in", () => {
+  it("turns a press on an ended connect card into a message", () => {
     const connect = {
       kind: "ask" as const,
       text: "Connect Gmail",
@@ -312,7 +312,10 @@ describe("closed cards", () => {
       text: "Connected Gmail.",
       recorded: "connected",
     });
-    expect(closedAskAnswer(connect, "not_connected")).toBeNull();
+    expect(closedAskAnswer(connect, "not_connected")).toEqual({
+      text: "Not connected Gmail.",
+      recorded: "not_connected",
+    });
     const notNow = { ...connect, status: "answered" as const, answer: "not_connected" };
     expect(closedAskAnswer(notNow, "connected")).toMatchObject({ recorded: "connected" });
     expect(closedAskAnswer({ ...notNow, answer: "connected" }, "connected")).toBeNull();
