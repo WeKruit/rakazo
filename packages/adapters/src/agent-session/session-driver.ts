@@ -209,6 +209,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           const held = lease;
           if (!held) return null;
           return {
+            previous: held.previous,
             renew: () => renewSessionLease(deps.prisma, held),
             release: () => releaseSessionLease(deps.prisma, held),
           };

@@ -81,7 +81,13 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
   it("second acquire while live returns null", async () => {
     const { id } = await freshSession();
     const lease = await acquireSessionLease(prisma, id, "worker-a");
-    expect(lease).toMatchObject({ sessionId: id, threadId, workerId: "worker-a", fence: 1 });
+    expect(lease).toMatchObject({
+      sessionId: id,
+      threadId,
+      workerId: "worker-a",
+      fence: 1,
+      previous: "handed_back",
+    });
     await expect(acquireSessionLease(prisma, id, "worker-b")).resolves.toBeNull();
     // The same owner name does not take a held lease either.
     await expect(acquireSessionLease(prisma, id, "worker-a")).resolves.toBeNull();
@@ -93,6 +99,8 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     const later = new Date(Date.now() + SESSION_LEASE_TTL_MS + 1);
     const second = await acquireSessionLease(prisma, id, "worker-b", later);
     expect(second?.fence).toBe(first!.fence + 1);
+    // The owner stopped renewing: the new owner learns the last lease expired.
+    expect(second?.previous).toBe("expired");
     await expect(renewSessionLease(prisma, first!)).resolves.toBe(false);
     await expect(renewSessionLease(prisma, second!)).resolves.toBe(true);
   });
@@ -103,6 +111,8 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     await releaseSessionLease(prisma, first!);
     const second = await acquireSessionLease(prisma, id, "worker-b");
     expect(second?.workerId).toBe("worker-b");
+    expect(second?.previous).toBe("handed_back");
+    await expect(renewSessionLease(prisma, first!)).resolves.toBe(false);
     // A stale owner's release does not free the new owner's lease.
     await releaseSessionLease(prisma, first!);
     await expect(acquireSessionLease(prisma, id, "worker-c")).resolves.toBeNull();

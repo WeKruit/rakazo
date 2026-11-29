@@ -43,6 +43,7 @@ import type {
   SessionHostOutcome,
   SessionInputKind,
   SessionInputRow,
+  SessionLeaseKeeper,
 } from "./session-host.js";
 import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
 import { createToolGate } from "./tool-gate.js";
@@ -204,6 +205,8 @@ function startHost(options: {
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
   abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
+  /** How the lease before this owner's ended. */
+  previous?: SessionLeaseKeeper["previous"];
   idleEvictMs?: number;
 }): HostHandle {
   const events: HarnessEvent[] = [];
@@ -215,6 +218,7 @@ function startHost(options: {
   const controller = new AbortController();
   const deps: SessionHostDeps = {
     acquireLease: async () => ({
+      previous: options.previous ?? "handed_back",
       renew: async () => {
         renewals.value += 1;
         return alive.value;
@@ -561,7 +565,11 @@ describe("session host", () => {
       "aborted",
       "completed",
     ]);
-    expect(userTexts(seen[0]!)).toEqual(["find ten engineers", STOPPED_FACT, "change it to find A"]);
+    expect(userTexts(seen[0]!)).toEqual([
+      "find ten engineers",
+      STOPPED_FACT,
+      "change it to find A",
+    ]);
   });
 
   it("a stop with nothing waiting starts no run", async () => {
@@ -691,7 +699,7 @@ describe("session host", () => {
     expect(ofType(host.events, "handler_error")).toHaveLength(0);
   });
 
-  it("crash mid effect: no replay for replay=never", async () => {
+  it("after a crash the unfinished run ends: no replay, outcome unknown, no new model turn", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
       fauxAssistantMessage(fauxToolCall("send_email", {})),
@@ -710,18 +718,30 @@ describe("session host", () => {
     expect(await first.done).toBe("lease_lost");
     expect(first.released.value).toBe(false);
 
+    const resumed: string[] = [];
     const second = track(
-      startHost({ openSession, inputs, config: simpleConfig(models, model, [send]) }),
+      startHost({
+        openSession,
+        inputs,
+        config: simpleConfig(models, model, [send]),
+        previous: "expired",
+        resumeRun: async (runId) => {
+          resumed.push(runId);
+        },
+      }),
     );
     await vi.waitFor(() => expect(ofType(second.events, "run_end")).toHaveLength(1));
+    // The run's bookkeeping is set up so its end is recorded, then Pi ends it.
+    expect(resumed).toEqual([ofType(first.events, "run_start")[0]!.runId]);
     expect(send.calls).toHaveLength(1);
     const [ended] = ofType(second.events, "tool_end");
     expect(ended?.isError).toBe(true);
     expect(JSON.stringify(ended?.result.content)).toContain(INTERRUPTED);
-    expect(ofType(second.events, "run_end")[0]?.status).toBe("completed");
+    expect(ofType(second.events, "run_end")[0]?.status).toBe("aborted");
+    expect(faux.state.callCount).toBe(1);
   });
 
-  it("safe tool replays after crash", async () => {
+  it("after a hand-back the unfinished run resumes and a safe tool replays", async () => {
     const { faux, models, model } = fauxModels();
     await settle(faux, [
       fauxAssistantMessage(fauxToolCall("artifact_read", {})),
@@ -741,8 +761,8 @@ describe("session host", () => {
     inputs.submit("message", "what do you remember");
     first.notify();
     await vi.waitFor(() => expect(read.calls).toHaveLength(1));
-    first.alive.value = false;
-    await first.done;
+    // A deploy drain: the turn does not finish within the quiesce time, the lease is handed back.
+    expect(await first.stop()).toBe("released");
 
     // Pi emits no run_start for a run restored from storage; the new owner is told before the
     // lane continues it, so the run's tools and reply have somewhere to go.
@@ -752,6 +772,7 @@ describe("session host", () => {
         openSession,
         inputs,
         config: simpleConfig(models, model, [read]),
+        previous: "handed_back",
         resumeRun: async (runId) => {
           resumed.push({ runId, eventsSoFar: second.events.length });
         },
@@ -768,6 +789,7 @@ describe("session host", () => {
     const [ended] = ofType(second.events, "tool_end");
     expect(ended?.isError).toBe(false);
     expect(JSON.stringify(ended?.result.content)).toContain("memory contents");
+    expect(ofType(second.events, "run_end")[0]?.status).toBe("completed");
   });
 
   it("duplicate delivery after crash is skipped by rakazoInputId", async () => {
