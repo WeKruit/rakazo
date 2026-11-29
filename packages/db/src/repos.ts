@@ -195,13 +195,6 @@ export async function createBotInTransaction(
     });
     await tx.bot.update({ where: { id: created.id }, data: { computerId: dedicated.id } });
   }
-  await tx.browserProfile.create({
-    data: {
-      spaceId: actor.spaceId,
-      botId: created.id,
-      userId: actor.userId,
-    },
-  });
   await tx.memoryDocument.create({
     data: {
       spaceId: actor.spaceId,

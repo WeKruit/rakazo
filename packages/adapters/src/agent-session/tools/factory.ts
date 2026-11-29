@@ -9,6 +9,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
+import { effectKey } from "./effects.js";
 
 // The one factory from our tool definitions to Pi tools (plan step 5). Pi runs the call: hooks
 // (`before_tool` guardrails, `after_tool` isError, guardrails.ts), abort, replay and the result
@@ -54,6 +55,25 @@ function sendParameters(
   }) as unknown as TSchema;
 }
 
+/** A send tool's call that sent nothing, recorded once under its invocation id. */
+async function recordSettled(
+  definition: SendToolDefinition,
+  args: Record<string, unknown>,
+  call: ToolCall,
+  result: ToolOutput,
+): Promise<ToolOutput> {
+  const claimed = await call.services.effects.claim({
+    scope: call.scope,
+    runId: call.operationId,
+    kind: definition.name,
+    idempotencyKey: effectKey(call.invocationId),
+    request: args as JsonValue,
+  });
+  if (claimed.duplicate) return claimed.duplicate.result as ToolOutput;
+  await call.services.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
+  return result;
+}
+
 /** The send step inside `execute`: confirmation decides, then the tool dispatches once. */
 async function runSend(
   definition: SendToolDefinition,
@@ -61,7 +81,11 @@ async function runSend(
   call: ToolCall,
 ): Promise<ToolOutput> {
   const { args, confirmation } = call.services.confirmation.split(params);
+  // Not an outside send: an internal action, no card and no confirmation.
+  if (definition.confirms?.(args) === false && definition.run) return definition.run(args, call);
   const send = await definition.prepareSend(args, call);
+  // Sends nothing: no card and no confirmation used; the ledger keeps the call's result.
+  if ("settled" in send) return recordSettled(definition, args, call, send.settled);
   const decision = await call.services.confirmation.decide({
     call,
     toolName: definition.name,
@@ -146,10 +170,14 @@ export function buildToolSet(
  */
 export async function dispatchApproved(
   set: SessionToolSet,
-  effect: { id: string; kind: string; request: JsonValue },
+  effect: { id: string; kind: string; request: JsonValue; result?: JsonValue | null },
   call: ToolCall,
 ): Promise<AgentToolResult<unknown>> {
-  const definition = set.byName.get(effect.kind);
+  const stored = { kind: effect.kind, request: effect.request, result: effect.result ?? null };
+  const owner = [...set.byName.values()].find(
+    (candidate) => candidate.effect === "send" && candidate.dispatches?.(stored) === true,
+  );
+  const definition = owner ?? set.byName.get(effect.kind);
   if (definition?.effect !== "send") throw new Error(`No send tool ${effect.kind} for this card.`);
   return toToolResult((await definition.dispatch(effect.request, call, effect.id)).result);
 }

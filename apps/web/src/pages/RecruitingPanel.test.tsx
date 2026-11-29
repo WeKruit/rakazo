@@ -6329,27 +6329,30 @@ it("adds and removes filters, rejects blank statements, and can save no addition
   expect(api.editCriteria.mock.calls.at(-1)?.[0].searchFilters).toEqual([]);
 });
 
-it("retains failed filter edits across refresh without silently adopting a newer version", async () => {
+it("keeps a filter edit refused because it changed elsewhere, says so, and saves it on the newer version", async () => {
   const initial = searchFilterWorkspace();
   api.getWorkspace.mockResolvedValue(initial);
-  api.editCriteria.mockRejectedValue(new ORPCError("CONFLICT"));
+  api.editCriteria.mockRejectedValueOnce(new ORPCError("CONFLICT"));
   const view = await mounted();
   await view.click("Edit search filters");
   await changeSearchFilter(view.container, "Keep this filter draft");
-  await view.click("Save");
   api.getWorkspace.mockResolvedValue({
     ...initial,
     revision: { ...initial.revision, revision: 3, id: "revision-3" },
   });
-  await view.click("Refresh");
+  await view.click("Save");
+  expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
+    "changed while you were editing",
+  );
   expect(
     view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search filter"]')
       ?.value,
   ).toBe("Keep this filter draft");
+  api.editCriteria.mockResolvedValueOnce(initial);
   await view.click("Save");
-  expect(api.editCriteria.mock.calls.at(-1)?.[0].expectedRevision).toBe(2);
-  expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
-    "could not be saved",
+  expect(api.editCriteria.mock.calls.at(-1)?.[0]).toMatchObject({ expectedRevision: 3 });
+  expect(api.editCriteria.mock.calls.at(-1)?.[0].searchFilters[0].statement).toBe(
+    "Keep this filter draft",
   );
 });
 
@@ -6505,30 +6508,28 @@ it("edits one shared atom definition across repeated leaves and criteria", async
   });
 });
 
-it.each([new Error("offline"), new ORPCError("CONFLICT")])(
-  "keeps edited criteria after a save failure %s and same-role refresh",
-  async (error) => {
-    api.editCriteria.mockRejectedValue(error);
-    const view = await mounted();
-    await view.click("Edit criteria");
-    await changeStatement(view.container, "Keep this draft");
-    await view.click("Save");
-    expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-      "Keep this draft",
-    );
-    expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
-      "could not be saved",
-    );
-    api.getWorkspace.mockResolvedValue(savedCriteria("Server edited systems"));
-    await view.click("Refresh");
-    expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
-      "Keep this draft",
-    );
-    await view.click("Cancel");
-    expect(view.container.textContent).toContain("Server edited systems");
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
-  },
-);
+it.each([
+  [new Error("offline"), "could not be saved"],
+  [new ORPCError("CONFLICT"), "changed while you were editing"],
+])("keeps edited criteria after a save failure %s and same-role refresh", async (error, alert) => {
+  api.editCriteria.mockRejectedValue(error);
+  const view = await mounted();
+  await view.click("Edit criteria");
+  await changeStatement(view.container, "Keep this draft");
+  await view.click("Save");
+  expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+    "Keep this draft",
+  );
+  expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(alert);
+  api.getWorkspace.mockResolvedValue(savedCriteria("Server edited systems"));
+  await view.click("Refresh");
+  expect(view.container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+    "Keep this draft",
+  );
+  await view.click("Cancel");
+  expect(view.container.textContent).toContain("Server edited systems");
+  expect(view.container.querySelector('[role="alert"]')).toBeNull();
+});
 
 it("keeps newer edits made while saving and saves them against the returned revision", async () => {
   let finish!: (value: ReturnType<typeof savedCriteria>) => void;

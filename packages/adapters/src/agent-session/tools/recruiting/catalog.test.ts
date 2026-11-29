@@ -1,19 +1,46 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import {
+  admitRecruitingCrmImport,
+  bindRecruitingSchedulingOperation,
+  claimRecruitingCrmImport,
+  IsolationError,
+  loadVerifiedRecruitingSchedulingPlan,
+  resolveRecruitingCrmImport,
+} from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { executeRecruitingRoleTool } from "../../../recruiting-tools.js";
-import type { EffectLedger, ToolCall, ToolScope } from "../contract.js";
+import type {
+  ActionToolDefinition,
+  EffectLedger,
+  SendToolDefinition,
+  ToolCall,
+  ToolScope,
+} from "../contract.js";
+import { effectKey } from "../effects.js";
 import { recruitingCatalog } from "./catalog.js";
 import { withEffect } from "./effects.js";
+import { BOUND_REQUEST_MARKER } from "./sends.js";
 
 vi.mock("../../../recruiting-tools.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../recruiting-tools.js")>()),
   executeRecruitingRoleTool: vi.fn(),
 }));
+vi.mock("../../../recruiting-scheduling.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../recruiting-scheduling.js")>()),
+  schedulingPlanHash: () => "a".repeat(64),
+  assertSchedulingCall: vi.fn(),
+}));
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
   fillRecruitingRoleArgs: vi.fn(async (_prisma, _actor, _thread, args) => args),
+  loadVerifiedRecruitingSchedulingPlan: vi.fn(),
+  bindRecruitingSchedulingOperation: vi.fn(),
+  resolveRecruitingCrmImport: vi.fn(),
+  admitRecruitingCrmImport: vi.fn(),
+  claimRecruitingCrmImport: vi.fn(),
 }));
 
 const scope: ToolScope = {
@@ -63,7 +90,7 @@ describe("withEffect", () => {
       expect.objectContaining({
         runId: "run-1",
         kind: "recruiting_notes",
-        idempotencyKey: "inv-1",
+        idempotencyKey: effectKey("inv-1"),
       }),
     );
     expect(effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { saved: true });
@@ -144,12 +171,14 @@ describe("recruitingCatalog", () => {
     const names = (await catalog.load(scope)).map((definition) => definition.name).sort();
     expect(names).toEqual([
       "recruiting_candidates",
+      "recruiting_crm_import",
       "recruiting_crm_target",
       "recruiting_feedback",
       "recruiting_notes",
       "recruiting_profiles",
       "recruiting_reminders",
       "recruiting_role",
+      "recruiting_scheduling",
       "recruiting_shortlist",
     ]);
   });
@@ -174,7 +203,10 @@ describe("recruitingCatalog", () => {
       events: {} as never,
     });
     const definitions = await catalog.load(scope);
-    expect(definitions.every((definition) => definition.effect === "internal")).toBe(true);
+    // Only booking or confirming an interview reaches a person outside the product (P17).
+    expect(
+      definitions.filter((definition) => definition.effect === "send").map((d) => d.name),
+    ).toEqual(["recruiting_scheduling"]);
     expect(definitions.every((definition) => definition.family === "recruiting")).toBe(true);
   });
 });
@@ -242,8 +274,8 @@ describe("recruiting_role", () => {
     );
     expect(result).toEqual(saved);
     expect(vi.mocked(effects.claim).mock.calls.map(([input]) => input.idempotencyKey)).toEqual([
-      "inv-1",
-      "inv-1:repaired",
+      effectKey("inv-1"),
+      effectKey("inv-1:repaired"),
     ]);
     expect(JSON.stringify(vi.mocked(executeRecruitingRoleTool).mock.calls[1]?.[2])).not.toContain(
       '"quote":"Berlin only"}]',
@@ -275,5 +307,169 @@ describe("recruiting_feedback", () => {
     );
     expect(result).toEqual({ status: "needs_clarification" });
     expect(effects.claim).not.toHaveBeenCalled();
+  });
+});
+
+async function definitionNamed(name: string, prisma: PrismaClient, send?: never) {
+  const definition = (
+    await recruitingCatalog({ prisma, events: {} as never }, send ? { send } : {}).load(scope)
+  ).find((candidate) => candidate.name === name);
+  if (!definition) throw new Error(`no ${name}`);
+  return definition;
+}
+
+describe("recruiting_scheduling", () => {
+  const plan = {
+    id: "plan-1",
+    calendar: { provider: "google_calendar", sourceId: "cal", sourceRevision: 1, start: "x" },
+    candidate: { name: "Jane", email: "jane@example.com" },
+    interviewer: { name: "Sam" },
+    bookingEffectId: null,
+  };
+  const request = boundDirectApprovalRequest(
+    { connectorId: "mcp", resourceId: "cal", resourceRevision: 1, toolName: "create_event" },
+    { summary: "Interview" },
+    BOUND_REQUEST_MARKER,
+  );
+
+  it("asks for a card only to book or confirm, and claims only cards with plan evidence", async () => {
+    const scheduling = (await definitionNamed(
+      "recruiting_scheduling",
+      turnPrisma(),
+    )) as SendToolDefinition;
+    expect(scheduling.confirms?.({ operation: "read" })).toBe(false);
+    expect(scheduling.confirms?.({ operation: "prepare" })).toBe(false);
+    expect(scheduling.confirms?.({ operation: "book", planId: "plan-1" })).toBe(true);
+    expect(scheduling.confirms?.({ operation: "confirm", planId: "plan-1" })).toBe(true);
+    expect(
+      scheduling.dispatches?.({
+        kind: "create_event",
+        request: [],
+        result: { schedulingApprovalEvidence: {} },
+      }),
+    ).toBe(true);
+    expect(scheduling.dispatches?.({ kind: "create_event", request: [], result: null })).toBe(
+      false,
+    );
+  });
+
+  function withEvidence(requestHash: string) {
+    const prisma = turnPrisma() as unknown as Record<string, unknown>;
+    prisma.externalEffect = {
+      findFirst: vi.fn(async () => ({
+        kind: "create_event",
+        result: {
+          schedulingApprovalEvidence: {
+            kind: "recruiting_scheduling",
+            version: 1,
+            planId: "plan-1",
+            operation: "book",
+            requestHash,
+            planHash: "a".repeat(64),
+            bookingEffectId: null,
+          },
+        },
+      })),
+    };
+    return prisma as unknown as PrismaClient;
+  }
+
+  it("books only the request the card showed, once, through the connector send", async () => {
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValue(plan as never);
+    const send = vi.fn(async () => ({ status: "sent" as const, result: { booked: true } }));
+    const scheduling = (await definitionNamed(
+      "recruiting_scheduling",
+      withEvidence(calendarEvidenceHash(request)),
+      send as never,
+    )) as SendToolDefinition;
+    // A plan whose request differs from the card's is refused before anything is sent.
+    const changed = (await definitionNamed(
+      "recruiting_scheduling",
+      withEvidence("b".repeat(64)),
+      send as never,
+    )) as SendToolDefinition;
+    await expect(
+      changed.dispatch(request as never, callWith(ledger()), "effect-1"),
+    ).rejects.toThrow("nothing was sent");
+    expect(send).not.toHaveBeenCalled();
+    expect(bindRecruitingSchedulingOperation).not.toHaveBeenCalled();
+    await expect(
+      scheduling.dispatch(request as never, callWith(ledger()), "effect-1"),
+    ).resolves.toEqual({ status: "sent", result: { booked: true } });
+    expect(bindRecruitingSchedulingOperation).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ args: { summary: "Interview" } }),
+      "effect-1",
+      {},
+    );
+  });
+});
+
+describe("recruiting_crm_import", () => {
+  const input = {
+    roleId: "role",
+    candidateKey: "linkedin:/in/jane-doe",
+    bindingEffectId: "binding-1",
+    sourceEffectId: "page-1",
+    rowIndex: 0,
+  };
+  const route = {
+    connectorId: "mcp",
+    resourceId: "crm",
+    resourceRevision: 1,
+    toolName: "crm_import_candidate",
+  };
+
+  it("sends nothing and reports an import whose earlier outcome is unknown", async () => {
+    vi.mocked(resolveRecruitingCrmImport).mockResolvedValue({
+      route,
+      args: { a: 1 },
+      effect: { kind: "crm__crm_import_candidate", request: ["stored"] },
+    } as never);
+    vi.mocked(admitRecruitingCrmImport).mockResolvedValue({
+      status: "unknown",
+      effect: { id: "effect-1" },
+    } as never);
+    const send = vi.fn();
+    const crmImport = (await definitionNamed(
+      "recruiting_crm_import",
+      turnPrisma(),
+      send as never,
+    )) as ActionToolDefinition;
+    await expect(crmImport.run(input, callWith(ledger()))).rejects.toThrow("unknown outcome");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("calls the connector once under the effect the import claimed", async () => {
+    vi.mocked(resolveRecruitingCrmImport).mockResolvedValue({
+      route,
+      args: { a: 1 },
+      effect: { kind: "crm__crm_import_candidate", request: ["stored"] },
+    } as never);
+    vi.mocked(admitRecruitingCrmImport).mockResolvedValue({
+      status: "ready",
+      effect: { id: "effect-1", kind: "crm__crm_import_candidate", request: ["stored"] },
+    } as never);
+    vi.mocked(claimRecruitingCrmImport).mockResolvedValue(true);
+    const send = vi.fn(async () => ({ status: "sent" as const, result: { imported: true } }));
+    const crmImport = (await definitionNamed(
+      "recruiting_crm_import",
+      turnPrisma(),
+      send as never,
+    )) as ActionToolDefinition;
+    await expect(crmImport.run(input, callWith(ledger()))).resolves.toEqual({ imported: true });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      { tool: { name: "crm__crm_import_candidate", route }, args: { a: 1 } },
+      "effect-1",
+      {},
+      { begun: true },
+    );
+    expect(vi.mocked(admitRecruitingCrmImport).mock.calls[0]?.[4]).toEqual({
+      effectKind: "crm__crm_import_candidate",
+      effectRequest: ["stored"],
+    });
   });
 });

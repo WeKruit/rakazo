@@ -84,6 +84,57 @@ async function earlierOwnMailboxSend(
   return sent && { at: sent.updatedAt.toISOString(), unknown: sent.status === "uncertain" };
 }
 
+/**
+ * Settles this account's earlier own-mailbox sends to this address whose outcome is unknown, from
+ * the mailbox's own Sent folder, before another email goes to them. Stripe's idempotency rules
+ * (docs.stripe.com/api/idempotent_requests): an unknown result is resolved from the provider's
+ * state, never by sending blind. Found there: that send becomes sent and this one stops, returning
+ * why. Not there: it becomes failed (it never went out) and this one goes ahead.
+ */
+export async function settleUnknownOwnMailboxSends(
+  prisma: Pick<PrismaClient, "externalEffect">,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+  to: string,
+  sentSince: (to: string, after: Date) => Promise<{ id: string; threadId?: unknown } | undefined>,
+): Promise<string | undefined> {
+  const address = to.trim().toLowerCase();
+  const rows = await prisma.externalEffect.findMany({
+    where: {
+      spaceId: context.spaceId,
+      run: { userId: context.userId },
+      status: "uncertain",
+      kind: { endsWith: "__send_message" },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 50,
+    select: { id: true, status: true, request: true, createdAt: true },
+  });
+  for (const row of rows) {
+    if (requestedTo(row.request) !== address) continue;
+    // A minute before the attempt, so a clock gap between us and the mailbox never hides it.
+    const found = await sentSince(address, new Date(row.createdAt.getTime() - 60_000));
+    await prisma.externalEffect.updateMany({
+      where: { id: row.id, spaceId: context.spaceId, status: "uncertain" },
+      data: found
+        ? {
+            status: "completed",
+            result: {
+              structuredContent: {
+                sent: true,
+                to: address,
+                messageId: found.id,
+                threadId: typeof found.threadId === "string" ? found.threadId : null,
+              },
+            },
+          }
+        : { status: "failed" },
+    });
+    if (found)
+      return `Nothing was sent: the earlier email to ${address} (${row.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC) went out; it is in the mailbox's Sent folder.`;
+  }
+  return undefined;
+}
+
 /** Emails a day from a recruiter's own mailbox: more than a person sends by hand gets it flagged. */
 export const OWN_MAILBOX_DAILY_SENDS = 50;
 

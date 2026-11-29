@@ -22,7 +22,7 @@ import {
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowDown, TextQuote } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import {
   Fragment,
   memo,
@@ -123,7 +123,6 @@ export const Transcript = memo(function Transcript({
   onSpeak,
   onOpenComputer,
   onStopRun,
-  liveDetail,
   workEstimate,
 }: {
   narrow: boolean;
@@ -170,8 +169,6 @@ export const Transcript = memo(function Transcript({
   onSpeak: (message: ThreadMessage) => void;
   onOpenComputer: (botId?: string) => void;
   onStopRun?: (runId: string) => Promise<void>;
-  /** Business progress for the live work line, e.g. people added to Results. */
-  liveDetail?: ReactNode;
   /** Big or background work this conversation is waiting on. */
   workEstimate?: WorkEstimate | null;
 }) {
@@ -743,7 +740,6 @@ export const Transcript = memo(function Transcript({
                 }
                 live
                 label={workingLabel}
-                detail={liveDetail}
                 showSteps={!showToolActivity}
                 stageKind={stageKind}
                 estimate={workEstimate}

@@ -19,7 +19,7 @@ import {
 } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
 import type { CriteriaEdit } from "../recruiting/criteria-draft";
-import { criteriaDraft, searchFilterDraft } from "../recruiting/criteria-draft";
+import { criteriaDraft, rebaseCriteriaEdit, searchFilterDraft } from "../recruiting/criteria-draft";
 import { useArrivals } from "../recruiting/shared";
 import type { CandidateDiscussionContext, Props, Snapshot } from "../recruiting/workspace-types";
 
@@ -184,7 +184,8 @@ export function useRecruitingWorkspace({
   );
   const [criteriaEdit, setCriteriaEdit] = useState<CriteriaEdit | null>(null);
   const [savingCriteria, setSavingCriteria] = useState(false);
-  const [criteriaFailed, setCriteriaFailed] = useState(false);
+  // "changed": the same requirement was saved elsewhere since the edit opened; the edit is kept.
+  const [criteriaFailed, setCriteriaFailed] = useState<false | "failed" | "changed">(false);
   const editScope = useRef({
     active: true,
     roleId: workspaceSnapshot?.workspace?.role.id ?? (null as string | null),
@@ -365,6 +366,18 @@ export function useRecruitingWorkspace({
     sharedWorkspaceRead,
   ]);
   const workspace = workspaceSnapshot?.workspace;
+  // After a save refused because the same requirement changed elsewhere, the kept edit moves onto
+  // the newer version as it loads, so the next Save is made against what the page now shows.
+  useEffect(() => {
+    if (criteriaFailed !== "changed" || !workspace) return;
+    setCriteriaEdit((current) =>
+      current &&
+      current.roleId === workspace.role.id &&
+      current.revision.revision < workspace.revision.revision
+        ? rebaseCriteriaEdit(current, workspace.revision)
+        : current,
+    );
+  }, [criteriaFailed, workspace]);
   const criteria = workspace?.revision.criteria ?? [];
   const brief = workspace?.revision.brief;
   const briefClarifications = brief ? recruitingBriefClarifications(brief) : [];
@@ -919,8 +932,11 @@ export function useRecruitingWorkspace({
         current === submitted ? null : current ? { ...current, revision: saved.revision } : null,
       );
       setRefresh((value) => value + 1);
-    } catch {
-      if (isCurrent()) setCriteriaFailed(true);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const changedMeanwhile = error instanceof ORPCError && error.code === "CONFLICT";
+      setCriteriaFailed(changedMeanwhile ? "changed" : "failed");
+      if (changedMeanwhile) setRefresh((value) => value + 1);
     } finally {
       if (isCurrent()) setSavingCriteria(false);
     }

@@ -1,0 +1,385 @@
+import { randomUUID } from "node:crypto";
+import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
+import { Type } from "@earendil-works/pi-ai";
+import type {
+  ConnectorCall,
+  ConnectorEvent,
+  ConnectorProvider,
+  ConnectorTool,
+} from "@rakazo/adapter-kit";
+import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { calendarEvidenceHash } from "../../../calendar-approval.js";
+import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
+import { createSendConfirmation } from "../confirmation.js";
+import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
+import { createEffectLedger, effectKey } from "../effects.js";
+import { buildToolSet, dispatchApproved } from "../factory.js";
+import { connectorDefinitions, createConnectorSend } from "./catalog.js";
+
+// The send path of the runner on a real database (plan step 5, workstream C): a connector write
+// no list classifies shows a card; one invocation sends once; a confirmation named in another run
+// is refused and shows a new card; a send whose outcome is unknown is never sent again.
+
+const skip = process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL;
+const REQUEST = { to: "ada@example.test", subject: "Backend role", body: "Hello Ada" };
+const context: Context = withAbortSignal(new AbortController().signal, BACKGROUND_CONTEXT);
+
+/** A tool no approval list names: its effect is unknown, so it is a send. */
+const unknownWrite: ConnectorTool = {
+  name: "frobnicate_widget",
+  description: "Does something to a widget.",
+  inputSchema: {
+    type: "object",
+    properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" } },
+  },
+};
+
+describe.skipIf(skip)("connector sends (Postgres)", () => {
+  let db: ReturnType<typeof createDb>;
+  let p: PrismaClient;
+  const id = `connector-sends-${randomUUID()}`;
+  const scope: ToolScope = {
+    spaceId: id,
+    userId: id,
+    botId: `${id}-kruit`,
+    threadId: `${id}-kruit`,
+    sessionId: `${id}-session`,
+    roleId: null,
+    hideVendors: true,
+  };
+
+  beforeAll(async () => {
+    db = createDb(process.env.DATABASE_URL!);
+    p = db.prisma;
+    await p.user.create({ data: { id, name: "Synthetic recruiter", email: `${id}@test.invalid` } });
+    await p.organization.create({ data: { id, name: id, slug: id, createdAt: new Date() } });
+    await p.space.create({ data: { id, name: id, organizationId: id } });
+    await p.bot.create({
+      data: { id: scope.botId, spaceId: id, userId: id, name: "kruit", color: "purple" },
+    });
+    await p.thread.create({
+      data: { id: scope.threadId, spaceId: id, userId: id, botId: scope.botId },
+    });
+  });
+  afterAll(async () => {
+    await p.thread.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
+    await p.bot.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
+    await p.space.deleteMany({ where: { id } }).catch(() => undefined);
+    await p.organization.deleteMany({ where: { id } }).catch(() => undefined);
+    await p.user.deleteMany({ where: { id } }).catch(() => undefined);
+    await p.$disconnect();
+  });
+
+  async function run(status = "running") {
+    await p.run.updateMany({
+      where: { threadId: scope.threadId, status: { in: ["running", "waiting_input"] } },
+      data: { status: "completed", completedAt: new Date() },
+    });
+    const task = await p.task.create({
+      data: {
+        spaceId: id,
+        botId: scope.botId,
+        threadId: scope.threadId,
+        userId: id,
+        prompt: "send",
+        status: "running",
+      },
+    });
+    return p.run.create({
+      data: {
+        spaceId: id,
+        botId: scope.botId,
+        threadId: scope.threadId,
+        taskId: task.id,
+        userId: id,
+        status,
+        trigger: "user",
+      },
+    });
+  }
+
+  function harness(events: () => ConnectorEvent[], tool: ConnectorTool = unknownWrite) {
+    const execute = vi.fn(async function* (_call: ConnectorCall): AsyncIterable<ConnectorEvent> {
+      yield* events();
+    });
+    const connector: ConnectorProvider = {
+      describe: () => ({}) as never,
+      discoverTools: async () => [tool],
+      execute,
+    };
+    const effects = createEffectLedger(p);
+    const services: ToolServices = {
+      effects,
+      confirmation: createSendConfirmation({ prisma: p, effects }),
+    };
+    const deps = {
+      prisma: p,
+      connector,
+      effects,
+      context: () => ({
+        operationId: "op",
+        traceId: "trace",
+        spaceId: id,
+        userId: id,
+        signal: new AbortController().signal,
+      }),
+    };
+    const definitions = connectorDefinitions(deps, [tool], new Map());
+    const set = buildToolSet(definitions, { services });
+    return { set, execute, services };
+  }
+
+  const invocation = (operationId: string, invocationId = randomUUID()) =>
+    ({
+      invocationId,
+      operationId,
+      turnId: "turn",
+      getMemo: async () => undefined,
+      setMemo: async () => undefined,
+    }) satisfies AgentHarnessToolInvocation;
+
+  const call = (services: ToolServices, operationId: string): ToolCall => ({
+    scope,
+    invocationId: randomUUID(),
+    operationId,
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    memo: invocation(operationId),
+    services,
+  });
+
+  it("an unknown connector write shows a card and sends nothing", async () => {
+    const { set, execute } = harness(() => [{ type: "result", data: { ok: true } }]);
+    expect(set.byName.get(unknownWrite.name)?.effect).toBe("send");
+    const current = await run();
+    const result = await set.tools[0]!.execute(
+      "call",
+      REQUEST,
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(result.terminate).toBe(true);
+    expect(result.details).toMatchObject({ approval: "paused" });
+    expect(execute).not.toHaveBeenCalled();
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect).toMatchObject({ status: "intended", kind: unknownWrite.name });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    expect(card.blocks).toEqual([
+      expect.objectContaining({
+        kind: "ask",
+        status: "pending",
+        approvalEffectId: effect.id,
+        approvalEvidenceHash: sendRequestHash(REQUEST),
+      }),
+    ]);
+  });
+
+  it("the same invocation id sends once", async () => {
+    const { set, execute, services } = harness(() => [{ type: "result", data: { sent: 1 } }]);
+    const current = await run();
+    const pressed = invocation(current.id);
+    await set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context);
+    const effect = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(pressed.invocationId) },
+    });
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
+    const first = await dispatchApproved(set, approved, call(services, current.id));
+    const second = await dispatchApproved(set, approved, call(services, current.id));
+    // The repeat of the same call finds the stored outcome as well.
+    const repeat = await set.tools[0]!.execute(
+      "call",
+      REQUEST,
+      () => undefined,
+      scope,
+      pressed,
+      context,
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]![0].executionId).toBe(effectKey(pressed.invocationId));
+    expect(first.details).toEqual({ sent: 1 });
+    expect(second.details).toEqual({ sent: 1 });
+    expect(repeat.details).toEqual({ sent: 1 });
+    expect(await p.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
+      status: "completed",
+    });
+  });
+
+  it("a confirmation named in another run is refused and shows a new card", async () => {
+    const { set, execute } = harness(() => [{ type: "result", data: { sent: 1 } }]);
+    const shownBy = await run();
+    const first = invocation(shownBy.id);
+    await set.tools[0]!.execute("call", REQUEST, () => undefined, scope, first, context);
+    const card = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(first.invocationId) },
+    });
+    const yes = await p.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: scope.threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "yes send it" }],
+      }),
+    );
+    // Offered to the run the typed yes started, not to the one that names it below.
+    const offeredTo = await run();
+    await offerCardConfirmation(p, scope, {
+      runId: offeredTo.id,
+      effectIds: [card.id],
+      messageId: yes.id,
+    });
+    const other = await run();
+    const result = await set.tools[0]!.execute(
+      "call",
+      { ...REQUEST, confirmed_by: { card: card.id, message: yes.id } },
+      () => undefined,
+      scope,
+      invocation(other.id),
+      context,
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(result.terminate).toBe(true);
+    expect(await p.externalEffect.findUnique({ where: { id: card.id } })).toMatchObject({
+      status: "intended",
+    });
+    const fresh = await p.externalEffect.findFirstOrThrow({ where: { runId: other.id } });
+    expect(fresh).toMatchObject({ status: "intended", kind: unknownWrite.name });
+    expect(fresh.id).not.toBe(card.id);
+  });
+
+  it("a send whose outcome is unknown is not sent again", async () => {
+    const { set, execute, services } = harness(() => [
+      {
+        type: "error",
+        message: "connection reset after the request was sent",
+        outcome: "uncertain",
+      },
+    ]);
+    const current = await run();
+    const pressed = invocation(current.id);
+    await set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context);
+    const effect = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(pressed.invocationId) },
+    });
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
+    const first = await dispatchApproved(set, approved, call(services, current.id));
+    expect(first.details).toMatchObject({ uncertain: true });
+    expect(await p.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
+      status: "uncertain",
+    });
+    const again = await dispatchApproved(set, approved, call(services, current.id));
+    expect(again.details).toMatchObject({ uncertain: true });
+    await expect(
+      set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context),
+    ).rejects.toThrow("outcome is unknown");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+  it("a send's evidence is saved with its card, under the send's own kind", async () => {
+    const { services } = harness(() => []);
+    const evidence = { schedulingApprovalEvidence: { requestHash: sendRequestHash(REQUEST) } };
+    const booking: SendToolDefinition = {
+      name: "recruiting_scheduling",
+      description: "Books an interview.",
+      parameters: Type.Object({}),
+      family: "recruiting",
+      effect: "send",
+      prepareSend: async () => ({
+        request: REQUEST,
+        card: { title: "Book this interview?", recipients: [REQUEST.to], content: "Tue 10:00" },
+        kind: "create_event",
+        evidence,
+      }),
+      dispatch: vi.fn(),
+    };
+    const current = await run();
+    const set = buildToolSet([booking], { services });
+    const result = await set.tools[0]!.execute(
+      "call",
+      {},
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(result.terminate).toBe(true);
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect).toMatchObject({ kind: "create_event", status: "intended", result: evidence });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    expect(card.blocks).toEqual([
+      expect.objectContaining({
+        approvalEffectId: effect.id,
+        approvalEvidenceHash: calendarEvidenceHash(evidence.schedulingApprovalEvidence),
+      }),
+    ]);
+  });
+  it("choosing a sending address shows a card; setting one up runs with none", async () => {
+    const sender: ConnectorTool = {
+      name: "native_instantly_ensure_sender",
+      description: "Sets up or chooses the sending address.",
+      inputSchema: { type: "object", properties: { operation: { type: "string" } } },
+      route: { connectorId: "mcp", toolName: "native_instantly_ensure_sender", resourceId: "s" },
+    };
+    const { set, execute } = harness(() => [{ type: "result", data: { ready: true } }], sender);
+    const current = await run();
+    const setup = await set.tools[0]!.execute(
+      "call",
+      { operation: "status" },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(setup.details).toEqual({ ready: true });
+    expect(execute).toHaveBeenCalledTimes(1);
+    const choose = await set.tools[0]!.execute(
+      "call",
+      { operation: "select" },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(choose.terminate).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+  it("a write its domain service already took is sent once, under that effect", async () => {
+    const { execute, services } = harness(() => [{ type: "result", data: { imported: 1 } }]);
+    const current = await run();
+    const effect = await p.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId: current.id,
+        kind: "crm_import_candidate",
+        idempotencyKey: `${id}:${randomUUID()}`,
+        status: "executing",
+        request: REQUEST,
+      },
+    });
+    const send = createConnectorSend({
+      prisma: p,
+      connector: { describe: () => ({}) as never, discoverTools: async () => [], execute },
+      effects: createEffectLedger(p),
+      context: () => ({
+        operationId: "op",
+        traceId: "trace",
+        spaceId: id,
+        userId: id,
+        signal: new AbortController().signal,
+      }),
+    });
+    const target = { tool: { name: "crm_import_candidate" }, args: REQUEST };
+    const first = await send(call(services, current.id), target, effect.id, {}, { begun: true });
+    const again = await send(call(services, current.id), target, effect.id, {}, { begun: true });
+    expect(first).toEqual({ status: "sent", result: { imported: 1 } });
+    expect(again).toEqual({ status: "sent", result: { imported: 1 } });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
