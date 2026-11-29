@@ -127,12 +127,13 @@ test("a bare English template (no To or Subject line) in reply to Chinese is not
 });
 
 test("an English draft whose greeting runs on is the candidate's, not the reply's language", () => {
-  const draft = "Hi Li Wei, I'm hiring for a Staff ML role based in Beijing. Would you be open to a chat?\n\nBest,\nAlex";
+  const draft =
+    "Hi Li Wei, I'm hiring for a Staff ML role based in Beijing. Would you be open to a chat?\n\nBest,\nAlex";
   const recruiter = user("我不能发 InMail 的话，你能做什么？");
   assert.deepEqual(conversationChecks([recruiter, bot(`可直接粘贴：\n\n${draft}`)]), []);
   assert(
-    conversationChecks([recruiter, bot(`Here is a draft you can paste:\n\n${draft}`)]).some((failure) =>
-      failure.startsWith("language"),
+    conversationChecks([recruiter, bot(`Here is a draft you can paste:\n\n${draft}`)]).some(
+      (failure) => failure.startsWith("language"),
     ),
   );
 });
@@ -646,7 +647,11 @@ test("a card answer does not set the recruiter's language", () => {
     at(bot("已保存并检查到 57 名 Strong 或 Promising 候选人，尚差 3 名。"), "59:00"),
   ];
   assert(!conversationChecks(chat).some((f) => f.startsWith("language")));
-  assert(!conversationChecks(chat, { recruiter: chat.filter((m) => m.role === "user") }).some((f) => f.startsWith("language")));
+  assert(
+    !conversationChecks(chat, { recruiter: chat.filter((m) => m.role === "user") }).some((f) =>
+      f.startsWith("language"),
+    ),
+  );
 });
 
 test("the number Kruit says is the number of people listed", () => {

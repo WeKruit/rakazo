@@ -160,9 +160,11 @@ async function savedPeople(group) {
   const threadId = (await rpc("groups/get", { groupId: group.id }).catch(() => null))?.threadId;
   if (!threadId) return 0;
   return (
-    (await rpc("recruiting/roleCandidates", { groupId: group.id, threadId, limit: 1 }).catch(
-      () => null,
-    ))?.total ?? 0
+    (
+      await rpc("recruiting/roleCandidates", { groupId: group.id, threadId, limit: 1 }).catch(
+        () => null,
+      )
+    )?.total ?? 0
   );
 }
 // The checks ask for saved people, so the fixture is the test role with the most of them, never one
@@ -435,42 +437,42 @@ try {
       await discard(new RegExp(`Regression check ${mailTag}\\.`));
     }
     async function sendAndCount() {
-    await rpc("threads/send", {
-      groupId: kruit.id,
-      addressing: "coordinator",
-      text: `在「${roleName}」里，回复 ${to} 那封邮件（同一个线程），正文只写：\nRegression check ${mailTag}. Test note, no action needed.\n只发给这个测试邮箱。`,
-    });
-    let found = [];
-    for (let end = Date.now() + 5 * 60_000; Date.now() < end && !found.length; await sleep(5_000))
-      found = await cards();
-    if (!found.length) return failures.push("no Send card for the reply within 5 min");
-    // The duplicate came from a second run about 1.5 min after the first card.
-    await sleep(150_000);
-    found = await recount();
-    if (found.length !== 1) failures.push(`${found.length} Send cards for one email, not 1`);
-    for (let attempt = 0; attempt < 12; attempt += 1, await sleep(10_000)) {
-      await page.goto(`${ORIGIN}/app/g/${role.id}`).catch(() => {});
-      if (
-        !/no upstreams available/.test(
-          await page
-            .locator("body")
-            .innerText()
-            .catch(() => ""),
+      await rpc("threads/send", {
+        groupId: kruit.id,
+        addressing: "coordinator",
+        text: `在「${roleName}」里，回复 ${to} 那封邮件（同一个线程），正文只写：\nRegression check ${mailTag}. Test note, no action needed.\n只发给这个测试邮箱。`,
+      });
+      let found = [];
+      for (let end = Date.now() + 5 * 60_000; Date.now() < end && !found.length; await sleep(5_000))
+        found = await cards();
+      if (!found.length) return failures.push("no Send card for the reply within 5 min");
+      // The duplicate came from a second run about 1.5 min after the first card.
+      await sleep(150_000);
+      found = await recount();
+      if (found.length !== 1) failures.push(`${found.length} Send cards for one email, not 1`);
+      for (let attempt = 0; attempt < 12; attempt += 1, await sleep(10_000)) {
+        await page.goto(`${ORIGIN}/app/g/${role.id}`).catch(() => {});
+        if (
+          !/no upstreams available/.test(
+            await page
+              .locator("body")
+              .innerText()
+              .catch(() => ""),
+          )
         )
-      )
-        break;
-    }
-    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
-    await sleep(3_000);
-    // The screenshot shows this run's card, not older ones above it.
-    await page.evaluate((mark) => {
-      const area = [...document.querySelectorAll("textarea")].find((item) =>
-        item.value.includes(mark),
-      );
-      area?.scrollIntoView({ block: "center" });
-    }, mailTag);
-    await sleep(1_000);
-    await page.screenshot({ path: path.join(OUT, "onemail.png") }).catch(() => {});
+          break;
+      }
+      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+      await sleep(3_000);
+      // The screenshot shows this run's card, not older ones above it.
+      await page.evaluate((mark) => {
+        const area = [...document.querySelectorAll("textarea")].find((item) =>
+          item.value.includes(mark),
+        );
+        area?.scrollIntoView({ block: "center" });
+      }, mailTag);
+      await sleep(1_000);
+      await page.screenshot({ path: path.join(OUT, "onemail.png") }).catch(() => {});
     }
   });
 

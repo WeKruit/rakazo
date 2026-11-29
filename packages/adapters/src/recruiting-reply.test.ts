@@ -440,7 +440,12 @@ describe("fresh CRM and Instantly reply preflight", () => {
       reasons: [],
       gaps: [],
     });
-    expect(f.resolveCall.mock.calls.map(([call]) => [`${call.route.resourceId}:${call.route.toolName}`, call.args])).toEqual([
+    expect(
+      f.resolveCall.mock.calls.map(([call]) => [
+        `${call.route.resourceId}:${call.route.toolName}`,
+        call.args,
+      ]),
+    ).toEqual([
       ["crm:get_crm_candidate_outreach_context", { p_org: orgId, p_candidate: candidateId }],
       ["mail:get_email", { id: anchorId }],
       ["mail:native_instantly_get_thread_history", { anchor_id: anchorId, limit: 100 }],

@@ -671,7 +671,9 @@ export const MessageView = memo(function MessageView({
                     className="mt-2 border-t border-border pt-2 text-sm text-muted-foreground"
                     data-testid="message-email-reference"
                   >
-                    <span>{vendorNeutralServiceName(block.correspondenceReference.sourceName)}</span>
+                    <span>
+                      {vendorNeutralServiceName(block.correspondenceReference.sourceName)}
+                    </span>
                     {block.correspondenceReference.sender ? (
                       <span> · {block.correspondenceReference.sender}</span>
                     ) : null}

@@ -351,7 +351,10 @@ export async function runTrial(
                 await prisma.sessionInput.findFirst({
                   where: {
                     messageId: (
-                      await prisma.message.findFirst({ where: { clientNonce }, select: { id: true } })
+                      await prisma.message.findFirst({
+                        where: { clientNonce },
+                        select: { id: true },
+                      })
                     )?.id,
                     operationId: { not: null },
                   },

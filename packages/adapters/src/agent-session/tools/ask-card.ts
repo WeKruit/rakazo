@@ -31,9 +31,7 @@ export async function showAskCard(
   if (card.requestedSchema && containsSecret(JSON.stringify(card.requestedSchema), secrets.values))
     throw new Error("Ask form contains protected input");
   const safeText = redactSecrets(card.text, secrets.values);
-  const safeDetail = card.detail
-    ? redactSecrets(card.detail, secrets.values)
-    : card.detail;
+  const safeDetail = card.detail ? redactSecrets(card.detail, secrets.values) : card.detail;
   const safeActions = card.actions?.map((action) => ({
     id: action.id,
     label: redactSecrets(action.label, secrets.values),

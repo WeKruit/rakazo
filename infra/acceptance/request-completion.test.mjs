@@ -53,9 +53,7 @@ test("a large ask also counts the new graded fits in Results", () => {
     { ...say(2, 100, 3), records: [{ chat: "Role", saved: 95, fit: 58 }] },
   ];
   // The chat lists the top two and a link; three more are shown for the small ask.
-  const chats = [
-    { messages: [bot(50, `${link("a")} ${link("b")}`), bot(150, link("c"))] },
-  ];
+  const chats = [{ messages: [bot(50, `${link("a")} ${link("b")}`), bot(150, link("c"))] }];
   assert.deepEqual(
     requestCompletion(turns, chats).map((row) => row.shown),
     [55, 1],

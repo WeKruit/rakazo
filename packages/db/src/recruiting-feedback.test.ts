@@ -180,7 +180,11 @@ describe("run memory admission", () => {
   ])("refuses a save outside the run's own bot, run, thread or group: %j", async (patch) => {
     const f = fixture();
     await expect(
-      authorizeRunMemoryCommit(f.tx as never, { ...request, ...patch } as MemoryCommitRequest, context),
+      authorizeRunMemoryCommit(
+        f.tx as never,
+        { ...request, ...patch } as MemoryCommitRequest,
+        context,
+      ),
     ).rejects.toThrow(IsolationError);
   });
 

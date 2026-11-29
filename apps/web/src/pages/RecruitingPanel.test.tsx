@@ -406,7 +406,7 @@ it("shows exact candidate native correspondence with CRM history without treatin
     await vi.dynamicImportSettled();
   });
   expect(view.container.textContent).toContain("read full body");
-  expect(view.container.textContent).toContain("Email account");
+  expect(view.container.textContent).toContain("Email sending");
   expect(view.container.textContent).not.toContain("Instantly");
   expect(view.container.textContent).toContain("Send outcome unknown");
   expect(view.container.querySelectorAll('[aria-label="Saved emails"] button')).toHaveLength(4);
@@ -6353,8 +6353,7 @@ it("keeps a filter edit refused because it changed elsewhere, says so, and saves
     "changed while you were editing",
   );
   expect(
-    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')
-      ?.value,
+    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')?.value,
   ).toBe("Keep this filter draft");
   api.editCriteria.mockResolvedValueOnce(initial);
   await view.click("Save");
@@ -6395,8 +6394,7 @@ it("keeps newer filter edits during save and advances only to the returned revis
   api.getWorkspace.mockResolvedValue(saved);
   await act(async () => finish(saved));
   expect(
-    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')
-      ?.value,
+    view.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Search hint"]')?.value,
   ).toBe("Newer filter draft");
   api.editCriteria.mockResolvedValue(saved);
   await view.click("Save");

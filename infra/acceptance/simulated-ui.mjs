@@ -62,7 +62,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     await context.addCookies(
       cookie.split("; ").map((pair) => {
         const at = pair.indexOf("=");
-        return { name: pair.slice(0, at), value: pair.slice(at + 1), url: origin, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "Lax" };
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: origin,
+          secure: origin.startsWith("https:"),
+          httpOnly: true,
+          sameSite: "Lax",
+        };
       }),
     );
   const startedAt = Date.now();
@@ -76,7 +83,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     if (response.status() !== 429 || attempt >= 4) {
       const headers = new Headers(response.headers());
       const text = await response.text().catch(() => "");
-      throw new Error(`browser sign-in ${response.status()} ${edgeDetail(headers, text, attempt + 1, startedAt)}`);
+      throw new Error(
+        `browser sign-in ${response.status()} ${edgeDetail(headers, text, attempt + 1, startedAt)}`,
+      );
     }
     await sleep(60_000);
   }

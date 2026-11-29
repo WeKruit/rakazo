@@ -139,8 +139,7 @@ export function searchCatalog(
     .filter(({ score }) => score < 4)
     .sort(
       (left, right) =>
-        left.score - right.score ||
-        left.entry.tool.name.localeCompare(right.entry.tool.name),
+        left.score - right.score || left.entry.tool.name.localeCompare(right.entry.tool.name),
     )
     .slice(0, limit)
     .map(({ entry }) => ({

@@ -38,9 +38,7 @@ describe("development standard", () => {
   it("stops a very large file from growing", () => {
     const file = modified("apps/api/src/app.ts", 20314, 220, 10);
     expect(rules({ files: [file] })).toEqual(["large-file"]);
-    expect(
-      rules({ files: [modified("apps/api/src/app.ts", 20314, 85, 20)] }),
-    ).toEqual([]);
+    expect(rules({ files: [modified("apps/api/src/app.ts", 20314, 85, 20)] })).toEqual([]);
   });
 
   it("flags a whole-file rewrite or reformat of a shared file", () => {
@@ -63,7 +61,10 @@ describe("development standard", () => {
       rules({ files, body: `${TESTED}\nEval: one-off-email, see https://example.test/runs/1.` }),
     ).toEqual(["eval"]);
     expect(
-      rules({ files, body: `${TESTED}\nEval: one-off-email, not run.\nStandard-Exception: eval — runs in the final gate` }),
+      rules({
+        files,
+        body: `${TESTED}\nEval: one-off-email, not run.\nStandard-Exception: eval — runs in the final gate`,
+      }),
     ).toEqual([]);
     expect(
       rules({ files: [modified("packages/core/src/recruiting-playbook.ts", 900, 4, 4)] }),
@@ -75,7 +76,9 @@ describe("development standard", () => {
     expect(rules({ files })).toEqual(["eval"]);
     const body = `${TESTED}\nEval: pnpm sim:branch, 9/12 on stage before, 10/12 after, https://example.test/plays/2/summary.md`;
     expect(rules({ files, body })).toEqual([]);
-    expect(rules({ files: [modified("packages/adapters/src/turn-end-guard.test.ts", 400, 10, 3)] })).toEqual([]);
+    expect(
+      rules({ files: [modified("packages/adapters/src/turn-end-guard.test.ts", 400, 10, 3)] }),
+    ).toEqual([]);
   });
 
   it("refuses a new script that nothing calls", () => {
@@ -125,10 +128,7 @@ describe("development standard", () => {
   });
 
   it("lets a PR skip one named rule with a reason, and only that rule", () => {
-    const files = [
-      modified("apps/api/src/app.ts", 20314, 400, 0),
-      added("scripts/backfill.mjs"),
-    ];
+    const files = [modified("apps/api/src/app.ts", 20314, 400, 0), added("scripts/backfill.mjs")];
     const body = `${TESTED}\nStandard-Exception: large-file — moving the round guidance out next.`;
     expect(rules({ files, body })).toEqual(["orphan-script"]);
     // A bare rule name without a reason does not count.

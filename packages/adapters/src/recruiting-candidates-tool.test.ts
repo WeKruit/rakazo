@@ -904,12 +904,7 @@ describe("native recruiting web material", () => {
   it("keeps empty extracted text without a read claim or retained artifact", async () => {
     const f = fixture();
     expect(
-      await retainRecruitingWebMaterial(
-        f.deps,
-        trusted,
-        { ...material, text: " \n\t" },
-        context,
-      ),
+      await retainRecruitingWebMaterial(f.deps, trusted, { ...material, text: " \n\t" }, context),
     ).toBeUndefined();
     expect(f.put).not.toHaveBeenCalled();
     expect(db.material).not.toHaveBeenCalled();
@@ -919,12 +914,7 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const first = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     db.material.mockResolvedValue({ event: { payload: materialPayload }, created: false });
-    const repeated = await retainRecruitingWebMaterial(
-      f.deps,
-      trusted,
-      { ...material },
-      context,
-    );
+    const repeated = await retainRecruitingWebMaterial(f.deps, trusted, { ...material }, context);
     expect(repeated).toEqual(first);
     expect(db.material.mock.calls[1]?.[3].artifact.clientNonce).toBe(
       db.material.mock.calls[0]?.[3].artifact.clientNonce,
@@ -945,9 +935,9 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const failure = new Error("Storage unavailable");
     f.put.mockRejectedValue(failure);
-    await expect(
-      retainRecruitingWebMaterial(f.deps, trusted, material, context),
-    ).rejects.toBe(failure);
+    await expect(retainRecruitingWebMaterial(f.deps, trusted, material, context)).rejects.toBe(
+      failure,
+    );
     expect(db.material).not.toHaveBeenCalled();
   });
 
@@ -955,9 +945,9 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const failure = new Error("Stale lease");
     db.material.mockRejectedValue(failure);
-    await expect(
-      retainRecruitingWebMaterial(f.deps, trusted, material, context),
-    ).rejects.toBe(failure);
+    await expect(retainRecruitingWebMaterial(f.deps, trusted, material, context)).rejects.toBe(
+      failure,
+    );
     expect(f.put).toHaveBeenCalledOnce();
   });
 });

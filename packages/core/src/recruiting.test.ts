@@ -169,4 +169,3 @@ describe("native recruiting result snapshot reads", () => {
     },
   );
 });
-

@@ -4033,9 +4033,7 @@ async function saveUnassessedCandidatePage(
               : Prisma.DbNull,
           reason: typeof entry?.reason === "string" ? entry.reason : null,
           profileSourceEffectId:
-            typeof entry?._profileSourceEffectId === "string"
-              ? entry._profileSourceEffectId
-              : null,
+            typeof entry?._profileSourceEffectId === "string" ? entry._profileSourceEffectId : null,
           email: typeof entry?.email === "string" ? entry.email : null,
           shown: entry ? savedRowShown(entry) : Prisma.DbNull,
         };

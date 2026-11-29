@@ -9,7 +9,8 @@ export function assertCardDeadlines(snapshot, renderedDeadlines) {
     return (
       run &&
       (message.blocks ?? []).some(
-        (block) => block.kind === "ask" && block.status !== "answered" && block.status !== "expired",
+        (block) =>
+          block.kind === "ask" && block.status !== "answered" && block.status !== "expired",
       )
     );
   });

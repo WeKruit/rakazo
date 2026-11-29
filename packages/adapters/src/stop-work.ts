@@ -93,9 +93,7 @@ async function openJobTree(prisma: Deps["prisma"], threadId: string) {
 async function stopIn(
   deps: Deps,
   threadId: string,
-  stop: (
-    tx: Parameters<Parameters<Deps["prisma"]["$transaction"]>[0]>[0],
-  ) => Promise<{
+  stop: (tx: Parameters<Parameters<Deps["prisma"]["$transaction"]>[0]>[0]) => Promise<{
     live: unknown[];
     eventSeq: number | null;
     sessionIds: string[];

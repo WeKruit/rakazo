@@ -72,7 +72,9 @@ async function activationCard(
     executionId: input.executionId,
   });
   if (!campaignId)
-    throw new Error("No campaign_id, and this conversation has no role campaign. Nothing was sent.");
+    throw new Error(
+      "No campaign_id, and this conversation has no role campaign. Nothing was sent.",
+    );
   const emails = display.recipients.map((recipient) => recipient.email);
   // Someone this account already sent a first email from another campaign: refused without
   // resend; with it, the card shows when.
@@ -100,7 +102,9 @@ async function activationCard(
     (stops.size ? outreachStopRefusal(stops) : undefined) ??
     (repeats.size && args.resend !== true ? repeatedSendRefusal(repeats) : undefined) ??
     display.refusal ??
-    (display.firstEmail === null ? "Nothing was sent: this campaign has no email saved yet." : undefined) ??
+    (display.firstEmail === null
+      ? "Nothing was sent: this campaign has no email saved yet."
+      : undefined) ??
     (emailsShown.some((email) => email && unfilledPlaceholder(`${email.subject}\n${email.body}`))
       ? PLACEHOLDER_NOTE
       : undefined) ??
@@ -113,7 +117,10 @@ async function activationCard(
     request: args,
     display: { instantlyActivation: display },
     // The executor's keys: the send checks this hash, and a waiting card is found by it.
-    evidence: { instantlyActivationCard: campaignSendCardHash(card), instantlyActivationShown: card },
+    evidence: {
+      instantlyActivationCard: campaignSendCardHash(card),
+      instantlyActivationShown: card,
+    },
   };
 }
 

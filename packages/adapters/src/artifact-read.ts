@@ -80,8 +80,7 @@ export async function artifactReadFromTool(
   } catch (error) {
     if (error instanceof IsolationError)
       return {
-        error:
-          error instanceof InternalArtifactError ? error.message : "Artifact is unavailable.",
+        error: error instanceof InternalArtifactError ? error.message : "Artifact is unavailable.",
       };
     // Storage errors may contain paths, credentials or provider internals.
     return { error: "Saved artifact could not be read or verified." };

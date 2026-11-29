@@ -37,17 +37,15 @@ describe("recruiterConnectBlock", () => {
         reason: "Coresignal adds dated history.",
       },
     };
-    expect(recruiterConnectBlock(saved)).toEqual(
-      {
-        ...saved,
-        text: "Connect Profile data",
-        connection: {
-          serverId: "server",
-          name: "Profile data",
-          reason: "Used to fill in candidates' full experience, education and company details.",
-        },
+    expect(recruiterConnectBlock(saved)).toEqual({
+      ...saved,
+      text: "Connect Profile data",
+      connection: {
+        serverId: "server",
+        name: "Profile data",
+        reason: "Used to fill in candidates' full experience, education and company details.",
       },
-    );
+    });
     const gmail = {
       ...saved,
       text: "Connect Gmail",
@@ -90,7 +88,10 @@ describe("exposedConnectorToolName", () => {
       exposedConnectorToolName("mcp__fullenrich__find_emails", "https://mcp.fullenrich.com/mcp"),
     ).toBe("contacts__find_emails");
     expect(
-      exposedConnectorToolName("mcp__gmail__send_message", "https://gmailmcp.googleapis.com/mcp/v1"),
+      exposedConnectorToolName(
+        "mcp__gmail__send_message",
+        "https://gmailmcp.googleapis.com/mcp/v1",
+      ),
     ).toBe("mcp__gmail__send_message");
     expect(exposedConnectorToolName("mcp__crm__whoami", undefined)).toBe("mcp__crm__whoami");
   });

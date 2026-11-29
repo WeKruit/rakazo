@@ -1,12 +1,12 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
   isPipedreamEnabled,
   MAX_PIPEDREAM_RESPONSE_BYTES,
   PipedreamConnector,
   pipedreamConfigFromEnv,
 } from "./pipedream-connector.js";
-import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import { ThirdPartyConnectorEmulator } from "./third-party-connector-emulator.js";
 
 const context: AdapterContext = {

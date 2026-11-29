@@ -49,7 +49,9 @@ describe("internalMcpWriteEndpoint", () => {
   // 11-29: opening a role is internal, so it is asked as a question (ask_user), whose answer,
   // pressed or typed, is the paused call's result; only outside sends keep an approval.
   it("never holds delegate_work for approval, a new role included", () => {
-    expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: "PM" })).toBe(false);
+    expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: "PM" })).toBe(
+      false,
+    );
     expect(toolRequiresApproval("delegate_work", false)).toBe(false);
   });
   it("requires explicit confirmation only for sender creation and selection", () => {
@@ -530,21 +532,18 @@ describe("unattendedMemoryWrite", () => {
     ["tickets", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["recruiting_research", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["cloud_agent", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
-  ])(
-    "holds memory and skill writes in a %s run after external text",
-    async (trigger, held) => {
-      for (const command of ["create", "str_replace", "insert", "delete", "rename"])
-        expect(await refusal(trigger, "memory", true, { ...write, command })).toEqual(held);
-      // Reading memory changes nothing a later run follows.
-      for (const command of ["view", "search"])
-        expect(await refusal(trigger, "memory", true, { command })).toBeUndefined();
-      // A written SKILL.md is saved as a skill, so it is the same durable write.
-      expect(
-        await refusal(trigger, "write_file", true, { path: "skills/reply/SKILL.md" }),
-      ).toEqual(held);
-      expect(await refusal(trigger, "memory", false)).toBeUndefined();
-    },
-  );
+  ])("holds memory and skill writes in a %s run after external text", async (trigger, held) => {
+    for (const command of ["create", "str_replace", "insert", "delete", "rename"])
+      expect(await refusal(trigger, "memory", true, { ...write, command })).toEqual(held);
+    // Reading memory changes nothing a later run follows.
+    for (const command of ["view", "search"])
+      expect(await refusal(trigger, "memory", true, { command })).toBeUndefined();
+    // A written SKILL.md is saved as a skill, so it is the same durable write.
+    expect(await refusal(trigger, "write_file", true, { path: "skills/reply/SKILL.md" })).toEqual(
+      held,
+    );
+    expect(await refusal(trigger, "memory", false)).toBeUndefined();
+  });
 
   it.each(["webhook", "messaging"])("refuses a %s prompt's memory write", async (trigger) => {
     expect(await refusal(trigger, "memory", false)).toEqual({

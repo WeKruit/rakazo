@@ -20,6 +20,7 @@
       "!**/test-report",
       "!**/verify-report",
       "!**/data",
+      "!**/docs/wekruit/recruiting-uiux-2026-10-31",
       "!**/*.astro",
       "!**/apps/www",
       "!**/.agents/skills/systematic-debugging"
