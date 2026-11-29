@@ -1095,22 +1095,24 @@ async function commitAnswerRunInput(
       },
     });
   }
-  // What the session reads: the question and its answer. A protected value never appears in it.
-  const cardAnswerText = secretAsk
-    ? `${pendingAsk.text}\nThe person entered it on the card.`
-    : `${pendingAsk.text}\nAnswer: ${
-        formResponse
-          ? JSON.stringify(formResponse)
+  // The card's paused tool call gets this as its result. A protected value never appears in it.
+  const choiceLabel = selectedChoice
+    ? selectedChoice.id && run.checkpoint
+      ? resumeChoiceLabel(selectedChoice, run.checkpoint)
+      : selectedChoice.label
+    : undefined;
+  const cardResult: CardAnswerResult = approvalAsk
+    ? {
+        effectId: approvalEffect!.id,
+        approved: answerText === "allow" || answerText === "always",
+      }
+    : {
+        result: secretAsk
+          ? { entered: true }
           : connection
-            ? connectAnswer === "connected"
-              ? `${connection.name} is connected.`
-              : `${connection.name} is still not connected.`
-            : selectedChoice
-              ? selectedChoice.id && run.checkpoint
-                ? resumeChoiceLabel(selectedChoice, run.checkpoint)
-                : selectedChoice.label
-              : answerText
-      }`;
+            ? { app: connection.name, connected: connectAnswer === "connected" }
+            : { answer: formResponse ?? choiceLabel ?? answerText },
+      };
   const cardInput = await submitConversationInput(
     tx,
     { spaceId: input.spaceId, userId: run.userId, threadId: input.threadId, botId: run.botId },
@@ -1118,7 +1120,16 @@ async function commitAnswerRunInput(
       kind: "cardAnswer",
       trigger: run.trigger,
       ...(answerMessageId ? { messageId: answerMessageId } : {}),
-      payload: { text: cardAnswerText },
+      payload: {
+        ...cardResult,
+        // The recruiter's own words for the card, used when the conversation moved on past it.
+        text: secretAsk
+          ? ""
+          : approvalAsk
+            ? (pendingAsk.actions?.find((action) => action.id === answerText)?.label ??
+              answerText)
+            : (choiceLabel ?? (formResponse ? JSON.stringify(formResponse) : answerText)),
+      },
     },
   );
 
@@ -1202,6 +1213,14 @@ async function commitAnswerRunInput(
   }
   return { threadId: updated.threadId, seq: updated.seq, mirrors, sessionId: cardInput.sessionId };
 }
+
+/**
+ * A card answer as its session input carries it: the paused call's result, or for an approval
+ * card the decision on its effect (an allowed effect runs, and its outcome is the result).
+ */
+export type CardAnswerResult =
+  | { result: Record<string, unknown> }
+  | { effectId: string; approved: boolean };
 
 /** The answered card's event, plus the events of its copies in other conversations. */
 export type AnsweredCard = {

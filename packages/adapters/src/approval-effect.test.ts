@@ -20,7 +20,6 @@ import {
   completeExternalEffect,
   createApprovedEffectReplayQueue,
   deniedCardsSince,
-  deniedContinuationNote,
   deniedEarlierThisTurn,
   inputPausedToolResult,
   isApprovalPausedResult,
@@ -305,24 +304,6 @@ describe("resolveDuplicateEffectGate", () => {
       action: "return",
       result: { error: expect.stringContaining('subject was "Old subject"') },
     });
-  });
-
-  it("tells a resumed run which of its cards were denied", () => {
-    const note = deniedContinuationNote([
-      { kind: "instantly__x__activate_campaign", status: "denied", result: null },
-      { kind: "destination.write", status: "approved" },
-    ]);
-    expect(note).toContain("Card answered for instantly__x__activate_campaign: The user denied");
-    expect(note).not.toContain("destination.write");
-    expect(deniedContinuationNote([{ kind: "destination.write", status: "approved" }])).toBe(
-      undefined,
-    );
-    expect(
-      deniedContinuationNote([
-        { kind: "instantly__x__activate_campaign", status: "denied", result: null },
-        { kind: "instantly__x__activate_campaign", status: "approved" },
-      ]),
-    ).toBe(undefined);
   });
 
   it("tells a run about another run's cancelled card only before it has acted on it", () => {
