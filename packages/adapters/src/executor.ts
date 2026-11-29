@@ -1083,19 +1083,6 @@ export { shortQuestion };
 /** How recent a finished run's one-line reply must be for the next run's answer to take its place. */
 const LINE_TAKEOVER_MS = 120_000;
 
-/**
- * How long to wait before resuming a turn the model dropped, or undefined when it has been resumed
- * enough. A brief outage gets a few spaced tries before the recruiter sees a failure; a turn that
- * went silent for the whole silence limit is resumed once, since each try already took that long.
- */
-export function modelOutageRetryDelayMs(
-  previousRetries: number,
-  silent: boolean,
-): number | undefined {
-  const delays = silent ? [0] : [2_000, 10_000, 30_000];
-  return delays[previousRetries];
-}
-
 export const questionAlreadyWaiting = (question: string) =>
   `Not asked: the recruiter has not answered the question already waiting in this conversation ("${question.slice(0, 300)}"). One question card waits at a time.`;
 
@@ -9482,8 +9469,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
               }
             : returned;
         };
-        // A role save still running when a question card pauses the turn would lose its lease and be
-        // refused; the card waits for it instead.
+        // A role save still running when a question card pauses the turn would find its run no
+        // longer running and be refused; the card waits for it instead.
         const savesInFlight = new Set<Promise<unknown>>();
         const toolFixes = createToolFixMemory({
           memory: deps.memory,
@@ -10277,9 +10264,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           adoptSourceMessage,
           approvedCalls,
         });
-        await withinDeadline<unknown>(Promise.all(savesInFlight), SAVE_WAIT_MS, () =>
-          getLogger().warn("run.end.saves_still_running", { runId }),
-        );
         await workspaceCheckpoint
           .flush()
           .catch((error: unknown) =>
