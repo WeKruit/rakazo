@@ -49,9 +49,9 @@ export function isSenderRead(name: string, args: Record<string, unknown>): boole
   return /ensure_sender$/.test(name) && toolOperation(args) === "read";
 }
 
-function noSelfSetup(ownEmail: boolean) {
+export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
-    ? "No product sending mailbox: this account sends from the recruiter's own connected email, one send_message per person, each on its own card."
+    ? "No product sending mailbox: this account sends from the recruiter's own Gmail, one send_message per person, each on its own card; send_message is offered only while their Gmail is connected."
     : "No sending email yet: the product sets this account's mailbox up and has been notified that it is needed.";
 }
 
