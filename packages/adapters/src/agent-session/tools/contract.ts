@@ -4,6 +4,7 @@ import type {
   JsonValue,
 } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
+import type { SendCardDisplay } from "../../approval-ask.js";
 
 // The runner's tool contract (plan step 5, maintainer 11-29 16:16): every tool a session offers is
 // a Pi `AgentHarnessTool` built by one factory (./factory.ts) from a definition below; its
@@ -113,6 +114,11 @@ export interface SendRequest {
    * open in production do.
    */
   kind?: string;
+  /**
+   * The card's structured body when the send has one (a campaign's recipients and emails, the
+   * sending address being chosen): the card shows it and its buttons, not `card` above.
+   */
+  display?: SendCardDisplay;
   /**
    * Saved in the intended effect's `result` when the card is shown (a scheduling plan's approval
    * evidence, a reply's draft state), for the tool's `dispatch` and `dispatches` to read back.

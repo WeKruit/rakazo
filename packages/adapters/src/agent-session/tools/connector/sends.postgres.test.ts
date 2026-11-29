@@ -133,7 +133,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     };
     const definitions = connectorDefinitions(deps, [tool], endpoints);
     const set = buildToolSet(definitions, { services });
-    return { set, execute, services };
+    return { set, execute, services, definitions };
   }
 
   const invocation = (operationId: string, invocationId = randomUUID()) =>
@@ -325,7 +325,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       }),
     ]);
   });
-  it("choosing a sending address shows a card; setting one up runs with none", async () => {
+  it("choosing a sending address shows a card naming it; setting one up runs with none", async () => {
     const sender: ConnectorTool = {
       name: "native_instantly_ensure_sender",
       description: "Sets up or chooses the sending address.",
@@ -346,7 +346,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(execute).toHaveBeenCalledTimes(1);
     const choose = await set.tools[0]!.execute(
       "call",
-      { operation: "select" },
+      { operation: "confirm", email: "jo@send.example.test", display_name: "Acme" },
       () => undefined,
       scope,
       invocation(current.id),
@@ -354,6 +354,123 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     );
     expect(choose.terminate).toBe(true);
     expect(execute).toHaveBeenCalledTimes(1);
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    expect(card.blocks).toEqual([
+      expect.objectContaining({
+        text: "Use this sending address?",
+        detail: "Acme <jo@send.example.test>",
+        actions: [
+          expect.objectContaining({ label: "Use this address" }),
+          expect.objectContaining({ label: "Change the address" }),
+        ],
+      }),
+    ]);
+  });
+  it("a campaign send's card shows its people and email, and nothing goes out once they change", async () => {
+    const activate: ConnectorTool = {
+      name: "native_instantly_activate_campaign",
+      description: "Sends the campaign's first email.",
+      inputSchema: { type: "object", properties: { campaign_id: { type: "string" } } },
+      route: {
+        connectorId: "mcp",
+        toolName: "native_instantly_activate_campaign",
+        resourceId: "s",
+      },
+    };
+    const campaignId = randomUUID();
+    let subject = "Backend role at Acme";
+    const read = (data: unknown): ConnectorEvent[] => [
+      { type: "result", data: { structuredContent: { result: data } } },
+    ];
+    const { set, execute, services, definitions } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_instantly_get_campaign"
+          ? read({
+              id: campaignId,
+              name: "Backend role",
+              status: 0,
+              email_list: ["sender@send.example.test"],
+              sequences: [{ steps: [{ variants: [{ subject, body: "<p>Hello Ada</p>" }] }] }],
+            })
+          : connectorCall.tool === "native_instantly_list_leads"
+            ? read({ items: [{ id: randomUUID(), email: "ada@example.test", first_name: "Ada" }] })
+            : [{ type: "result", data: { activated: true } }],
+      activate,
+    );
+    const current = await run();
+    const shown = await set.tools[0]!.execute(
+      "call",
+      { campaign_id: campaignId },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    expect(shown.terminate).toBe(true);
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect.result).toMatchObject({ instantlyActivationCard: expect.any(String) });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    const [block] = card.blocks as { text: string; detail: string }[];
+    expect(block!.text).toBe("Confirm sending the first email");
+    expect(block!.detail).toContain("ada@example.test");
+    expect(block!.detail).toContain("Subject: Backend role at Acme");
+    // The email changes after the card: the confirmed send no longer shows what would go out.
+    subject = "Another email";
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    const sent = execute.mock.calls.length;
+    await expect(
+      (definitions[0] as SendToolDefinition).dispatch(
+        effect.request as never,
+        call(services, current.id),
+        effect.id,
+      ),
+    ).rejects.toThrow("changed after this card was shown");
+    expect(execute.mock.calls.slice(sent).map(([c]) => c.tool)).not.toContain(activate.name);
+    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject({
+      status: "failed",
+    });
+  });
+  it("a Gmail reply's card shows its thread's subject and saves the headers the send uses", async () => {
+    const gmail: ConnectorTool = {
+      name: "mcp__gmail__send_message",
+      description: "Sends one email.",
+      inputSchema: { type: "object", properties: { to: { type: "array" } } },
+      route: { connectorId: "mcp", toolName: "send_message", resourceId: "g" },
+    };
+    const headers = {
+      subject: "Re: Backend role",
+      inReplyTo: "<m1@mail.test>",
+      references: ["<m1@mail.test>"],
+    };
+    const { set } = harness(
+      (connectorCall) =>
+        connectorCall.tool === "native_gmail_reply_headers"
+          ? [{ type: "result", data: headers }]
+          : [{ type: "result", data: { sent: true } }],
+      gmail,
+    );
+    const current = await run();
+    await set.tools[0]!.execute(
+      "call",
+      { to: ["ada@example.test"], body: "Tuesday works.", replyThreadId: "18c2f0a1b2" },
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(effect.request).toMatchObject({ subject: "Re: Backend role" });
+    expect(effect.result).toEqual({
+      gmailReplyHeaders: { replyThreadId: "18c2f0a1b2", headers },
+    });
+    const card = await p.message.findFirstOrThrow({
+      where: { threadId: scope.threadId, runId: current.id, role: "bot" },
+    });
+    expect(JSON.stringify(card.blocks)).toContain("Re: Backend role");
   });
   it("a write its domain service already took is sent once, under that effect", async () => {
     const { execute, services } = harness(() => [{ type: "result", data: { imported: 1 } }]);

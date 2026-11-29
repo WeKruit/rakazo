@@ -46,6 +46,41 @@ export const isGmailReplySend = (
   typeof args.replyThreadId === "string";
 
 /**
+ * A Gmail reply's card: the call's own arguments with the subject its thread gives, and the
+ * thread's headers as the effect's saved result, read once from the thread.
+ */
+export async function gmailReplyCard(input: {
+  connector: ConnectorProvider;
+  context: AdapterContext;
+  route: ConnectorRoute;
+  args: Record<string, unknown>;
+  executionId: string;
+}): Promise<{
+  args: Record<string, unknown>;
+  result: { gmailReplyHeaders: { replyThreadId: string; headers: GmailReplyHeaders } };
+}> {
+  const replyThreadId = String(input.args.replyThreadId);
+  let headers: GmailReplyHeaders | undefined;
+  for await (const event of input.connector.execute(
+    {
+      tool: GMAIL_REPLY_HEADERS,
+      route: { ...input.route, toolName: GMAIL_REPLY_HEADERS },
+      args: input.args,
+      executionId: `${input.executionId}:reply-headers`,
+    },
+    input.context,
+  )) {
+    if (event.type === "error") throw new Error(event.message);
+    if (event.type === "result") headers = ReplyHeaders.parse(event.data);
+  }
+  if (!headers) throw new Error("The reply's Gmail thread could not be read.");
+  return {
+    args: { ...input.args, subject: headers.subject },
+    result: { gmailReplyHeaders: { replyThreadId, headers } },
+  };
+}
+
+/**
  * The card's arguments for a Gmail reply: the call's own, with the subject its thread gives.
  * Reads the thread once and saves its headers on the effect while it waits for its card.
  */
@@ -58,28 +93,14 @@ export async function gmailReplyApprovalArgs(input: {
   effect: { id: string; result: unknown };
 }): Promise<Record<string, unknown>> {
   const replyThreadId = String(input.args.replyThreadId);
-  let headers = savedGmailReplyHeaders(input.effect.result, replyThreadId);
-  if (!headers) {
-    for await (const event of input.connector.execute(
-      {
-        tool: GMAIL_REPLY_HEADERS,
-        route: { ...input.route, toolName: GMAIL_REPLY_HEADERS },
-        args: input.args,
-        executionId: `${input.effect.id}:reply-headers`,
-      },
-      input.context,
-    )) {
-      if (event.type === "error") throw new Error(event.message);
-      if (event.type === "result") headers = ReplyHeaders.parse(event.data);
-    }
-    if (!headers) throw new Error("The reply's Gmail thread could not be read.");
-    const result = { gmailReplyHeaders: { replyThreadId, headers } };
-    const saved = await input.prisma.externalEffect.updateMany({
-      where: { id: input.effect.id, status: "intended", result: { equals: Prisma.DbNull } },
-      data: { result },
-    });
-    if (saved.count !== 1) throw new Error("The reply's card changed while it was being made.");
-    input.effect.result = result;
-  }
-  return { ...input.args, subject: headers.subject };
+  const headers = savedGmailReplyHeaders(input.effect.result, replyThreadId);
+  if (headers) return { ...input.args, subject: headers.subject };
+  const card = await gmailReplyCard({ ...input, executionId: input.effect.id });
+  const saved = await input.prisma.externalEffect.updateMany({
+    where: { id: input.effect.id, status: "intended", result: { equals: Prisma.DbNull } },
+    data: { result: card.result },
+  });
+  if (saved.count !== 1) throw new Error("The reply's card changed while it was being made.");
+  input.effect.result = card.result;
+  return card.args;
 }
