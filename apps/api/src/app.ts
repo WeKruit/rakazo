@@ -591,6 +591,17 @@ export async function createApp(
     cloudAgent,
   });
 
+  // Auth, webhooks and background work retain their explicit privileged client; the session
+  // tools this process runs use the restricted one, like the worker's.
+  // The protected RPC client has no privileged fallback when actor context is missing.
+  const actorDb = env.actorDatabaseUrl
+    ? createActorDb(env.actorDatabaseUrl, {
+        poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
+        applicationName: "rakazo-api-actor",
+      })
+    : undefined;
+  const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : prisma;
+  if (actorDb) await actorDb.prisma.$connect();
   const jobHandlers = createBackgroundJobHandlers({
     executor,
     prisma,
@@ -615,6 +626,7 @@ export async function createApp(
       workerId: "api",
       projection: { events, jobs, notifications },
       afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
+      ...(actorDb ? { actorPrisma } : {}),
     }),
     sessionHostSignal: shutdown.signal,
   });
@@ -639,16 +651,6 @@ export async function createApp(
     signal: shutdown.signal,
   });
 
-  // Auth, webhook and worker composition retain their explicit privileged client.
-  // The protected RPC client has no privileged fallback when actor context is missing.
-  const actorDb = env.actorDatabaseUrl
-    ? createActorDb(env.actorDatabaseUrl, {
-        poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
-        applicationName: "rakazo-api-actor",
-      })
-    : undefined;
-  const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : prisma;
-  if (actorDb) await actorDb.prisma.$connect();
   const actorEvents = actorDb
     ? createThreadEvents(actorPrisma, realtime, {
         runSecretWriter: createRunSecretWriter(secrets),
