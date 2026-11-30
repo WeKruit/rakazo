@@ -239,19 +239,25 @@ log "active runs (30 min): $ACTIVE"
 LEDGER_BEFORE=$(db_query "$LEDGER_SQL") || LEDGER_BEFORE="unknown (db query failed)"
 log "ledger before: $LEDGER_BEFORE"
 # Preflight for long migrations: a data statement in a pending migration can outlast the
-# pooler's statement_timeout (it cancelled a backfill on 11-30 and left a failed ledger row), and
-# the session pooler drops a URL's `options`, so only a SET in the file lifts it. Production
-# refuses such a migration here, before anything changes; the test environment warns.
-if [ "$LIVE" != unknown ]; then
-  LONG=$(git -C "$REPO" diff --name-only --diff-filter=A "$LIVE" "$SHA" -- 'packages/db/prisma/migrations/*/migration.sql' 2>/dev/null \
-    | while read -r f; do body=$(git -C "$REPO" show "$SHA:$f")
-        if grep -qiE '^[[:space:]]*(update|delete[[:space:]]+from|insert[[:space:]]+into)[[:space:]]' <<<"$body" \
-          && ! grep -qi 'set[[:space:]]\+statement_timeout' <<<"$body"; then basename "$(dirname "$f")"; fi; done)
-  if [ -n "$LONG" ]; then
-    log "pending data migrations without SET statement_timeout = 0:"; echo "$LONG" | sed 's/^/  /'
-    [ "$TARGET" = test ] || [ "${RELEASE_LONG_MIGRATIONS_OK:-}" = "$SHORT" ] \
-      || die "add SET statement_timeout = 0; to each migration above (or RELEASE_LONG_MIGRATIONS_OK=$SHORT once each is known to finish in seconds on production)"
-  fi
+# pooler's statement_timeout (it cancelled backfills on 11-30 and left failed ledger rows), and
+# the session pooler drops a URL's `options`, so only a SET in the file lifts it. Both
+# environments refuse such a migration here, before anything changes. Pending means not yet
+# finished in this environment's ledger (the git diff from the live build when it can't be read).
+APPLIED=$(db_query "select migration_name from _prisma_migrations where finished_at is not null and rolled_back_at is null" 2>/dev/null \
+  | python3 -c 'import json,sys; print("\n".join(r["migration_name"] for r in json.load(sys.stdin)))' 2>/dev/null) || APPLIED=""
+if [ -n "$APPLIED" ]; then
+  PENDING=$(git -C "$REPO" ls-tree --name-only "$SHA" packages/db/prisma/migrations/ | xargs -n1 basename | grep -vxF -f <(echo "$APPLIED") || true)
+elif [ "$LIVE" != unknown ]; then
+  PENDING=$(git -C "$REPO" diff --name-only --diff-filter=A "$LIVE" "$SHA" -- 'packages/db/prisma/migrations/*/migration.sql' 2>/dev/null \
+    | xargs -r -n1 dirname | xargs -r -n1 basename || true)
+else PENDING=""; fi
+LONG=$(for m in $PENDING; do body=$(git -C "$REPO" show "$SHA:packages/db/prisma/migrations/$m/migration.sql" 2>/dev/null) || continue
+    if grep -qiE '^[[:space:]]*(update|delete[[:space:]]+from|insert[[:space:]]+into)[[:space:]]' <<<"$body" \
+      && ! grep -qi 'set[[:space:]]\+statement_timeout' <<<"$body"; then echo "$m"; fi; done)
+if [ -n "$LONG" ]; then
+  log "pending data migrations without SET statement_timeout = 0:"; echo "$LONG" | sed 's/^/  /'
+  [ "${RELEASE_LONG_MIGRATIONS_OK:-}" = "$SHORT" ] \
+    || die "add SET statement_timeout = 0; to each migration above (or RELEASE_LONG_MIGRATIONS_OK=$SHORT once each is known to finish in seconds here)"
 fi
 [ "$MODE" = check ] && { log "CHECK DONE $SHORT (nothing deployed)"; exit 0; }
 [ "$MODE" = deploy ] || die "mode must be check, test, journeys or deploy"
