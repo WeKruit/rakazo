@@ -1,5 +1,5 @@
-import type { UserMessage } from "@earendil-works/pi-ai";
 import { value } from "@earendil-works/pi-agent-core";
+import type { UserMessage } from "@earendil-works/pi-ai";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, closeEndedAsks, isOpenAskBlock } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -174,7 +174,11 @@ export async function roomCatchup(
     source.waitingRunIds(cardRunIds),
   ]);
   const author = (m: CatchupMessage) =>
-    m.role !== "bot" ? "" : m.botId === key.botId ? "[you] " : `[bot ${teammateLabel(m.botId, teammateNames)}] `;
+    m.role !== "bot"
+      ? ""
+      : m.botId === key.botId
+        ? "[you] "
+        : `[bot ${teammateLabel(m.botId, teammateNames)}] `;
   const texts = [
     [CATCHUP_HEADER, ...(summary ? [summary] : [])].join("\n\n"),
     ...shown.map(
@@ -190,7 +194,11 @@ export async function roomCatchup(
   ];
   const now = Date.now();
   return {
-    messages: texts.map((text) => ({ role: "user", content: [{ type: "text", text }], timestamp: now })),
+    messages: texts.map((text) => ({
+      role: "user",
+      content: [{ type: "text", text }],
+      timestamp: now,
+    })),
     seenThrough,
   };
 }

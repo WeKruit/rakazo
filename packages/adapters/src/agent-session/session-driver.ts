@@ -20,8 +20,14 @@ import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
+import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
-import { createRunProjection, rakazoMessageId, toolResultError } from "./run-projection.js";
+import {
+  createRunProjection,
+  rakazoMessageId,
+  replayProjection,
+  toolResultError,
+} from "./run-projection.js";
 import type { OpenRunTurn } from "./run-turns.js";
 import { createRunTurns } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
@@ -34,7 +40,6 @@ import type {
 import { runSessionHost } from "./session-host.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
-import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { ToolScope, ToolServices } from "./tools/contract.js";
 import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
@@ -252,7 +257,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             ? { storedToolName: (name: string) => config?.storedToolName?.(name) ?? name }
             : {}),
         },
-        key,
+        { ...key, sessionId },
       );
       return config;
     };
@@ -273,6 +278,13 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         });
         await session.setValue(SEEN_SEQ, thread.nextMessageSeq - 1, BACKGROUND_CONTEXT);
       }
+      // A previous owner may have stopped between Pi's commit and its projection.
+      const replayed = await replayProjection(
+        { ...deps.projection, prisma: deps.prisma, secrets },
+        { ...key, sessionId },
+      );
+      if (replayed.replies || replayed.usage)
+        getLogger().info("session.projection.replayed", { sessionId, ...replayed });
       return session;
     };
     const catchUpSource = prismaCatchupSource(deps.prisma);

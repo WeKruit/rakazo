@@ -933,6 +933,89 @@ describe("the send card's time", () => {
   });
 });
 
+describe("email service rate limit", () => {
+  const limited = (retryAfter?: string) =>
+    new Response(JSON.stringify({ message: "Too many requests" }), {
+      status: 429,
+      headers: retryAfter ? { "retry-after": retryAfter } : {},
+    });
+
+  it("waits as Retry-After says and reads again", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: number[] = [];
+      const rest = instantlyRest(
+        async () => {
+          calls.push(Date.now());
+          return calls.length === 1 ? limited("2") : Response.json({ items: [] });
+        },
+        "any-key",
+        new AbortController().signal,
+      );
+      const read = rest("GET", "/emails?search=thread:t1");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(read).resolves.toEqual({ items: [] });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]! - calls[0]!).toBeGreaterThanOrEqual(2_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails as rate-limited after its bounded retries", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const rest = instantlyRest(
+        async () => {
+          calls += 1;
+          return limited("1");
+        },
+        "any-key",
+        new AbortController().signal,
+      );
+      const read = rest("GET", "/emails?search=thread:t1");
+      const outcome = expect(read).rejects.toMatchObject({
+        status: 429,
+        message: expect.stringContaining("rate-limited"),
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await outcome;
+      expect(calls).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait past its budget when Retry-After is longer", async () => {
+    let calls = 0;
+    const rest = instantlyRest(
+      async () => {
+        calls += 1;
+        return limited("600");
+      },
+      "any-key",
+      new AbortController().signal,
+    );
+    await expect(rest("GET", "/emails")).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(1);
+  });
+
+  it("never repeats a write", async () => {
+    let calls = 0;
+    const rest = instantlyRest(
+      async () => {
+        calls += 1;
+        return limited("1");
+      },
+      "any-key",
+      new AbortController().signal,
+    );
+    await expect(rest("POST", "/emails/reply", {})).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(1);
+  });
+});
+
 describe("emulated outreach mail service", () => {
   it("queues a confirmed send, emails one person per gap, and holds the rest once paused", async () => {
     let now = new Date("2026-11-20T15:00:00Z");
