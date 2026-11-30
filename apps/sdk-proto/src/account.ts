@@ -1,0 +1,73 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Actor } from "@rakazo/contracts";
+import {
+  RECRUITER_LANGUAGE,
+  RECRUITING_DEFAULT_BOTS,
+  RECRUITING_DEFAULT_SKILLS,
+} from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { bootstrapUserSpace, openRecruitingRoleInTransaction } from "@rakazo/db";
+
+/** What the prototype maps the current tool names onto (the skills are kept word for word). */
+const TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_role is mcp__recruiting__recruiting_role; agent_run is mcp__people-search__agent_run; calibration_round is mcp__recruiting__calibration_round; sending outreach is mcp__recruiting__send_outreach; candidate replies are mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email; the recruiter's calendar is mcp__calendar__*. delegate_work and teammates do not exist here: do the work yourself. Account memory (/memories/account) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+
+/**
+ * A new account: a user, their space (the product's own bootstrap), and the account's working
+ * directory with the maintained recruiting instructions as CLAUDE.md and the recruiting skills as
+ * SKILL.md files (Agent Skills), which the SDK loads from `settingSources: ['project']`.
+ */
+export async function createAccount(prisma: PrismaClient, root: string, label: string) {
+  const userId = randomUUID().replace(/-/g, "");
+  const email = `${label}-${userId.slice(0, 8)}@sdk-proto.example.test`;
+  await prisma.user.create({ data: { id: userId, name: label, email, emailVerified: true } });
+  const { spaceId } = await bootstrapUserSpace(
+    prisma,
+    { id: userId },
+    { signupsEnabled: "true", signupAllowlist: undefined },
+    { claimDeploymentOwner: false },
+  );
+  const actor: Actor = { userId, spaceId, email, isDeploymentOwner: false };
+  const cwd = join(root, "accounts", userId);
+  const main = RECRUITING_DEFAULT_BOTS.find((bot) => bot.key === "main");
+  if (!main) throw new Error("no Main instructions");
+  await mkdir(join(cwd, ".claude", "skills"), { recursive: true });
+  await mkdir(join(cwd, "memory"), { recursive: true });
+  await writeFile(join(cwd, "memory", "account.md"), "# Account memory\n");
+  await writeFile(
+    join(cwd, "CLAUDE.md"),
+    `${RECRUITER_LANGUAGE}\n\n${main.instructions}\n\n${TOOL_NAMES}\n\n@memory/account.md\n`,
+  );
+  for (const skill of RECRUITING_DEFAULT_SKILLS) {
+    const dir = join(cwd, ".claude", "skills", slug(skill.name));
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "SKILL.md"),
+      `---\nname: ${slug(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.body}\n`,
+    );
+  }
+  return { actor, cwd };
+}
+
+/** A role conversation: its thread row and its role, opened together (the product's own call). */
+export async function openRoleConversation(prisma: PrismaClient, actor: Actor, title: string) {
+  // A role conversation is a group conversation in the product's schema (threads_owner_chk).
+  const group = await prisma.chatGroup.create({
+    data: { id: randomUUID(), spaceId: actor.spaceId, userId: actor.userId, name: title },
+  });
+  const thread = await prisma.thread.create({
+    data: { id: randomUUID(), spaceId: actor.spaceId, userId: actor.userId, groupId: group.id },
+  });
+  const role = await prisma.$transaction((tx) =>
+    openRecruitingRoleInTransaction(tx as never, actor, { threadId: thread.id, title }),
+  );
+  return { threadId: thread.id, roleId: role.role.id, sessionId: randomUUID() };
+}
+
+function slug(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
