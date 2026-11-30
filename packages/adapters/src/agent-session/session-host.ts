@@ -852,9 +852,11 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     await harness.setTools(next.tools, context);
     uninstall();
     uninstall = next.install?.(harness, lane) ?? (() => undefined);
-    // The run's model is chosen next (`chooseRunModel`), from the models the session opened with.
+    // The run's model is chosen next (`chooseRunModel`), from the models the session opened with:
+    // the lane reads that registry, so the opening `modelFor`, which adds to it, is kept.
     await syncLaneTools(lane, next, context);
-    own.config.config = next;
+    const { modelFor } = own.config.config;
+    own.config.config = modelFor ? { ...next, modelFor } : next;
   };
 
   // An input that starts a run sets its model first: a routine's pin, else the agent's current
