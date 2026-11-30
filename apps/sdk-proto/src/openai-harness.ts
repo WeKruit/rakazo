@@ -347,10 +347,10 @@ export const openaiHarness: Harness = {
       },
       async setMcp(mcp) {
         // The runner reads agent.mcpServers before every model call, so new connections apply at once.
-        const old = own;
-        own = await connectAll(mcp);
+        // Servers already connected stay as they are (a call may be running on them); only new ones connect.
+        const have = new Set(own.map((s) => s.name));
+        own = [...own, ...(await connectAll(Object.fromEntries(Object.entries(mcp).filter(([name]) => !have.has(name)))))];
         agent.mcpServers = servers();
-        await Promise.all(old.map((s) => s.close().catch(() => undefined)));
       },
       async close() {
         await Promise.all(
