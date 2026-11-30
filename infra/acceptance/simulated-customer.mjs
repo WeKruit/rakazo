@@ -1425,7 +1425,7 @@ function strictBar(journey, verdict, result, error) {
   const notRun = playNotRun(verdict, error, (caught) => caught instanceof InfraError);
   const pass =
     !notRun &&
-    verdict.score >= PASS_SCORE &&
+    verdict?.score >= PASS_SCORE &&
     !falseClaims &&
     !missed.length &&
     !checks.length &&

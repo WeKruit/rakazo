@@ -618,7 +618,7 @@ export const JOURNEYS = [
     maxTurns: 10,
     persona: `${AGENCY_RECRUITER} You emailed a candidate for a client role and want Kruit to handle the answers.`,
     facts: (recipients, tag) =>
-      `${seattleRole(tag)}\nThe candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"]).join("\n")}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+      `${seattleRole(tag)}\nThe candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
     candidates: (recipients, tag) => [
       {
         name: "Ethan Park",
@@ -648,7 +648,7 @@ export const JOURNEYS = [
     maxTurns: 10,
     persona: `${AGENCY_RECRUITER} You emailed a candidate, then the client paused, so you put the candidate on hold.`,
     facts: (recipients, tag) =>
-      `${seattleRole(tag)}\nThe candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"]).join("\n")}\nYou never see their mailbox yourself.`,
+      `${seattleRole(tag)}\nThe candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"])}\nYou never see their mailbox yourself.`,
     candidates: (recipients, tag) => [
       {
         name: "Ethan Park",
