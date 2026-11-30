@@ -27,6 +27,18 @@ describe("development standard", () => {
     expect(rules({ body: undefined })).toEqual([]);
   });
 
+  it("asks every new migration to lift the statement timeout", () => {
+    const file = "packages/db/prisma/migrations/20261201000000_x/migration.sql";
+    expect(rules({ files: [{ ...added(file), text: "UPDATE t SET a = 1;" }] })).toEqual([
+      "migration-timeout",
+    ]);
+    expect(
+      rules({ files: [{ ...added(file), text: "SET statement_timeout = 0;\nUPDATE t SET a = 1;" }] }),
+    ).toEqual([]);
+    const index = "CREATE INDEX CONCURRENTLY i ON t (a);";
+    expect(rules({ files: [{ ...added(file), text: index }] })).toEqual([]);
+  });
+
   it("fails a script that does not parse", () => {
     expect(
       rules({

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Serialize balance attribution per service and index the window lookups.
 CREATE INDEX "usage_records_unit_provider_createdAt_idx" ON "usage_records"("unit", "provider", "createdAt");
 

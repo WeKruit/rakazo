@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Research credits are now attributed from balance readings only; per-task readings never
 -- arrive from the provider, and keeping both paths could count the same spend twice.
 DROP TRIGGER IF EXISTS "usage_research_credits" ON "recruiting_research_actions";

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Calibration review rounds: which ten saved people each round showed, and the recruiter's decision.
 CREATE TABLE "recruiting_calibration_rounds" (
     "id" TEXT NOT NULL,

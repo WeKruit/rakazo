@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Voice: per-user provider credentials (key stays encrypted) and per-bot voice/auto-speak.
 
 CREATE TABLE "user_voice_credentials" (

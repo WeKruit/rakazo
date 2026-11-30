@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- The Pi session entry a projected message came from, so a replay writes it once.
 ALTER TABLE "messages" ADD COLUMN "piEntryId" TEXT;
 

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Copy each saved provider row's match cells onto its occurrence once, so the candidate list
 -- no longer reads the provider body kept in external_effects.result. Rows without cells get {}.
 -- Reverse: none needed. It only fills rows whose matchFields was NULL, and the code before this

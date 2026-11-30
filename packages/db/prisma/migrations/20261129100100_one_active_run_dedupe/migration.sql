@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- An agent's session runs one operation at a time, so a conversation holds at most one live run per
 -- agent. The run harness allowed parallel runs; before the unique index, every live run but the
 -- newest per (thread, agent) ends as "upgraded", the same record the session cutover writes.

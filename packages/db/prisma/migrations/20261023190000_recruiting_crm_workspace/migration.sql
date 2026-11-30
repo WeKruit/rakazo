@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "recruiting_crm_workspace_attachments" (
   "roleId" TEXT PRIMARY KEY REFERENCES "recruiting_roles"("id") ON DELETE CASCADE,
   "userId" TEXT NOT NULL,

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Environments that already applied the case-sensitive unique index from an earlier revision.
 DROP INDEX IF EXISTS "agent_skills_workspaceId_userId_name_key";
 DROP INDEX IF EXISTS "agent_skills_workspaceId_userId_name_ci_key";

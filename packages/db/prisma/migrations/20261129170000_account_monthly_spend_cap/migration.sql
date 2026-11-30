@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Each account's monthly spend cap in USD, one deployment setting beside the credit pricing.
 -- A one-row table: a constant default needs no rewrite.
 BEGIN;

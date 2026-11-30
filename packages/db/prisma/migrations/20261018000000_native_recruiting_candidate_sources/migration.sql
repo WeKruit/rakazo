@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "recruiting_candidate_pages"
   ALTER COLUMN "taskId" DROP NOT NULL,
   ALTER COLUMN "actionId" DROP NOT NULL,

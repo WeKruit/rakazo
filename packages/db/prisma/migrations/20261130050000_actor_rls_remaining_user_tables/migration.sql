@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Row-level security for the remaining user-data tables (plan step 11, "RLS on every user table"):
 -- cloud agents, team-chat conversations and their messages, messaging identities, link codes,
 -- channels, channel members and outbound messages, the Space board with its tickets and comments,

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- When each owner's last CRM pass reached the end, so a restart does not read every CRM again.
 CREATE TABLE "recruiting_crm_sync_passes" (
     "userId" TEXT NOT NULL,

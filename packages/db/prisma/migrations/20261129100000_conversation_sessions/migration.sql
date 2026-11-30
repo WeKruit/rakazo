@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Pi agent sessions: one per agent per conversation, with its storage and its input outbox.
 
 -- CreateTable

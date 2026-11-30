@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- ValidateConstraint
 -- Kept separate from creation so PostgreSQL validates existing rows without holding an
 -- ACCESS EXCLUSIVE lock on the bots table for the duration of the scan.

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Two facts a run used to leave only in text. Both are NULL on runs from before these columns.
 -- stopKind: why a completed run ended early (loop_guard, cost, time).
 -- checkinReplyIds: the candidate reply ids a reply check-in reported.

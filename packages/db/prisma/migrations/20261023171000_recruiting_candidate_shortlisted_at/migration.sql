@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- AlterTable
 ALTER TABLE "recruiting_candidates" ADD COLUMN "shortlistedAt" TIMESTAMP(3);
 

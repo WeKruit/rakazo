@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- The judge's verdicts on a person live once, in recruiting_assessments: one row per person per
 -- revision of the role's requirements (plan step 16 class E, audit 11 D10). Saved rows go back to
 -- being what the search returned. The old recruiting_assessments shape had no writer or reader;

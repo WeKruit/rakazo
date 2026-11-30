@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Tables and a column nothing reads any more (plan step 10, audit 11 D14 and D16):
 -- agent_homes: replaced by computers.homeRevision, no reader or writer.
 -- browser_profiles: written once per bot, never read; the writer was removed first.

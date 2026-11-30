@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Tie request idempotency to the user message rather than the current set of fan-out runs.
 ALTER TABLE "messages" ADD COLUMN "clientNonce" TEXT;
 ALTER TABLE "runs" ADD COLUMN "sourceMessageId" TEXT;

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A confirmed sending address and the recruiter's default address are stored once, in their own
 -- rows (plan step 16 class D), instead of being read out of receipt JSON. The
 -- `instantly_sender_account` receipts stay: they guard against ordering one address twice and

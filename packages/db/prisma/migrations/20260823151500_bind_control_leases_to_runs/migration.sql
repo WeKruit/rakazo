@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "computers" ADD COLUMN "controlRunId" TEXT;
 
 UPDATE "computers" AS computer
