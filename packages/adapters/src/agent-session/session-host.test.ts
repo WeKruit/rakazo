@@ -211,6 +211,7 @@ function startHost(options: {
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
   answeredInChat?: SessionHostDeps["answeredInChat"];
   routineCheck?: SessionHostDeps["routineCheck"];
+  catchUp?: SessionHostDeps["catchUp"];
   abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
   /** How the lease before this owner's ended. */
@@ -253,6 +254,7 @@ function startHost(options: {
     ...(options.offerConfirmation ? { offerConfirmation: options.offerConfirmation } : {}),
     ...(options.answeredInChat ? { answeredInChat: options.answeredInChat } : {}),
     ...(options.routineCheck ? { routineCheck: options.routineCheck } : {}),
+    ...(options.catchUp ? { catchUp: options.catchUp } : {}),
     ...(options.abortRun ? { abortRun: options.abortRun } : {}),
     ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
@@ -566,6 +568,68 @@ describe("session host", () => {
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
     expect(ofType(host.events, "run_start")).toHaveLength(1);
     expect(userTexts(seen[0]!)).toEqual(["find five engineers", "only in Berlin"]);
+  });
+
+  // Workloop room catch-up (PRD §2.10): what the session has not seen goes in first, as context,
+  // whether the message starts a run or is steered into one, and is seen only once delivered.
+  it("the messages a session has not seen go before the input that starts or steers a run", async () => {
+    const { faux, models, model } = fauxModels();
+    const gate = deferred();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      async (context) => {
+        seen.push(context);
+        await gate.promise;
+        return fauxAssistantMessage("first answer");
+      },
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("second answer");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const marked: string[] = [];
+    const skipped: string[][] = [];
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model),
+        async catchUp(input, skip) {
+          skipped.push([...skip]);
+          return {
+            messages: [
+              {
+                role: "user",
+                content: [{ type: "text", text: `unseen before ${input.messageId}` }],
+                timestamp: Date.now(),
+              },
+            ],
+            seen: async () => {
+              marked.push(input.messageId!);
+            },
+          };
+        },
+      }),
+    );
+    inputs.submit("message", "find five engineers");
+    host.notify();
+    await vi.waitFor(() => expect(faux.state.callCount).toBe(1));
+    expect(marked).toEqual(["message-1"]);
+    const steer = inputs.submit("message", "only in Berlin");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(steer.id)).toBe(true));
+    gate.resolve();
+
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(userTexts(seen[1]!)).toEqual([
+      "unseen before message-1",
+      "find five engineers",
+      "unseen before message-2",
+      "only in Berlin",
+    ]);
+    expect(marked).toEqual(["message-1", "message-2"]);
+    expect(skipped[0]).toEqual(["message-1"]);
   });
 
   it("a routine whose check printed nothing starts no run; its output is the run's data", async () => {

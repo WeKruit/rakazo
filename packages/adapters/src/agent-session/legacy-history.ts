@@ -1,6 +1,6 @@
 /**
- * The one-time import of a conversation's earlier history into its agent session: the summary the
- * run harness kept and the messages after it.
+ * A new session's catch-up on its conversation's earlier history (room-catchup.ts): the summary
+ * the run harness kept and the messages after it.
  */
 export const LEGACY_HISTORY_WINDOW_SIZE = 200;
 export const MAX_COMPACTED_SUMMARY_CHARS = 20_000;

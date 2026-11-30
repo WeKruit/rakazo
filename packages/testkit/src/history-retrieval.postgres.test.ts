@@ -239,7 +239,7 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
           modelId: model.model.id,
         });
         // The intro opened the bot's session; clearing ends it with its transcript, so the seeded
-        // messages are the thread's history when the first ask opens a new one (session-seed.ts).
+        // messages are the thread's history when the first ask opens a new one (room-catchup.ts).
         await rpc("threads/clear", { botId: bot.id });
         const thread = await handles.prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
         const base = thread.nextMessageSeq;
