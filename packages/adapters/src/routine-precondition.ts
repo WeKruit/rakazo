@@ -14,13 +14,10 @@ import { getLogger } from "@rakazo/logging";
  * `precondition: new_activity`. The line costs nothing to the model and needs no new column.
  * `new_activity`: a person wrote in the routine's thread, an inbound external message arrived
  * for the bot, or a recruiting role changed since the routine last actually ran.
- * `bot_memory`: the bot has saved memory that changed since the last run, or was last reviewed a
- * week or more ago. `memory`: the same, counting the user's shared memory too.
  */
-export type RoutinePrecondition = "new_activity" | "memory" | "bot_memory";
+export type RoutinePrecondition = "new_activity";
 
-const DIRECTIVE = /^[ \t]*precondition:[ \t]*(new_activity|memory|bot_memory)[ \t]*$/im;
-const MEMORY_REVIEW_MS = 7 * 24 * 60 * 60 * 1000;
+const DIRECTIVE = /^[ \t]*precondition:[ \t]*(new_activity)[ \t]*$/im;
 
 export function parseRoutinePrecondition(prompt: string): RoutinePrecondition | undefined {
   return DIRECTIVE.exec(prompt)?.[1]?.toLowerCase() as RoutinePrecondition | undefined;
@@ -35,28 +32,10 @@ type RoutineScope = Pick<
 export async function routinePreconditionMet(
   prisma: PrismaClient,
   routine: RoutineScope,
-  precondition: RoutinePrecondition,
   threadId: string | undefined,
 ): Promise<boolean> {
   const since = routine.lastRunAt;
   const { spaceId, userId, botId } = routine;
-  if (precondition !== "new_activity") {
-    const latest = await prisma.memoryDocument.findFirst({
-      where: {
-        spaceId,
-        userId,
-        content: { not: "" },
-        OR: [{ scope: "bot", botId }, ...(precondition === "memory" ? [{ scope: "user" }] : [])],
-      },
-      orderBy: { updatedAt: "desc" },
-      select: { updatedAt: true },
-    });
-    if (!latest) return false;
-    // A routine that never ran compares with its creation: a new bot's first night has nothing
-    // to tidy unless memory changed since it was set up.
-    const base = since ?? routine.createdAt;
-    return latest.updatedAt > base || Date.now() - base.getTime() >= MEMORY_REVIEW_MS;
-  }
   if (!since) return true;
   const [messages, inbound, recruiting] = await Promise.all([
     threadId
@@ -120,10 +99,7 @@ export async function skipRoutineWithoutNewActivity(
       : !conditionHolds.ok || conditionHolds.value
         ? null
         : "condition_false";
-  if (
-    !reason &&
-    (!precondition || (await routinePreconditionMet(deps.prisma, routine, precondition, threadId)))
-  )
+  if (!reason && (!precondition || (await routinePreconditionMet(deps.prisma, routine, threadId))))
     return false;
   const nextRunAt = nextRoutineWakeAt(
     routine,

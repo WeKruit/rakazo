@@ -5,7 +5,7 @@ import type {
   MemorySnapshot,
   MemoryStore,
 } from "@rakazo/adapter-kit";
-import { memoryDisplayPath } from "./memory-tools.js";
+import { memoryDisplayPath } from "./memory-paths.js";
 
 /**
  * The memory a run starts with, in Claude Code's auto-memory shape
