@@ -35,7 +35,6 @@ const RECRUITING_BASE_TOOLS = [
   "message_user",
   "wait_for_work",
   "stop_work",
-  "end_call",
   "memory",
   "web_search",
   "web_fetch",

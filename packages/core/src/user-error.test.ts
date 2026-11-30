@@ -74,7 +74,7 @@ describe("isTechnicalErrorMessage", () => {
       '{"error":"boom"}',
       "rpc bots/list failed",
       "rpc threads/subscribe failed (502)",
-      "Voice failed (500)",
+      "Search failed (500)",
       "connect ECONNREFUSED 127.0.0.1:3000",
       "VALIDATION_ERROR",
       "Response body exceeds 262144 bytes",
