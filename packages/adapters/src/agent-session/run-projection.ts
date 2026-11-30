@@ -38,7 +38,9 @@ import { sanitizeConnectorError } from "../connector-safety.js";
 import { estimateCatalogTokenCostUsd } from "../pi-models.js";
 import { normalizePiUsage, PI_PRICING_VERSION } from "../pi-usage.js";
 import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
+
 export { toolResultError } from "./tool-result-error.js";
+
 import { TAKEOVER_RESUME_CHECKPOINTS } from "../takeover-resume.js";
 
 /**
@@ -943,7 +945,10 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     });
   };
 
-  const endRun = async (event: { runId: string; status: string; error?: { message: string } }) => {
+  const endRun = async (
+    event: { runId: string; status: string; error?: { message: string } },
+    settle?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ) => {
     const run = runs.get(event.runId);
     runs.delete(event.runId);
     if (current?.id === event.runId) current = undefined;
@@ -997,6 +1002,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             where: { id: event.runId },
             data: { status, error, completedAt: now },
           });
+          await settle?.(tx);
           events.push({
             spaceId: key.spaceId,
             threadId: key.threadId,
@@ -1069,8 +1075,15 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       const run = runs.get(runId);
       if (run) await endTool(run, { toolName, toolCallId, result, isError });
     },
-    finishRun(runId: string, error?: Error) {
-      return endRun(error ? { runId, status: "failed", error } : { runId, status: "completed" });
+    finishRun(
+      runId: string,
+      error?: Error,
+      settle?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    ) {
+      return endRun(
+        error ? { runId, status: "failed", error } : { runId, status: "completed" },
+        settle,
+      );
     },
     /** Writes a run's row before its operation starts; the run's own start then finds it. */
     openRun: (runId: string, input: RunInput) => startRun(runId, Date.now(), input),

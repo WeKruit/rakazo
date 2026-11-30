@@ -30,13 +30,14 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import {
+  foldedSupervisorPrompts,
   type NativePeerReceipt,
   peerBodyHash,
   publishedPeerAnswer,
   recordSupervisorInput,
 } from "./claude-peer-inbox.js";
-import { writeClaudeSkills } from "./claude-skills.js";
 import { openClaudePeer } from "./claude-peers.js";
+import { writeClaudeSkills } from "./claude-skills.js";
 import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
@@ -142,16 +143,8 @@ export async function driveClaudeRecruitingSession(
   const allSignals = AbortSignal.any([controller.signal, signal]);
   const queue: SDKUserMessage[] = [];
   const submitted = new Map<string, Input>();
-  let lastPeerAnswer: { uuid: string; text: string } | undefined;
-  const peerInputsFor = (prompt?: string, prompts?: string[]) =>
-    [...submitted].flatMap(([uuid, i]) =>
-      i.payload.nativePeer &&
-      (uuid === prompt ||
-        prompts?.includes(uuid) ||
-        (!prompt && !prompts?.length && run?.input?.id === i.id))
-        ? [i]
-        : [],
-    );
+  let lastAnswer: { uuid: string; text: string } | undefined;
+  let withheld: { uuid: string; text: string }[] = [];
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
@@ -223,10 +216,25 @@ export async function driveClaudeRecruitingSession(
     }
     return r;
   };
-  const finish = async (error?: Error) => {
+  const finish = async (error?: Error, settledReturn?: PeerReturn) => {
     if (!run) return;
     const id = run.id;
-    await projection.finishRun(id, error && new Error(redactSecrets(error.message, secrets)));
+    // A dead owner with a completed run has no reason to be woken again. Retire the
+    // exact saved return in the transaction that marks that run terminal.
+    await projection.finishRun(
+      id,
+      error && new Error(redactSecrets(error.message, secrets)),
+      settledReturn
+        ? (tx) =>
+            tx.sessionValue.deleteMany({
+              where: {
+                ...getKey("peerReturn"),
+                session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
+                value: { equals: settledReturn },
+              },
+            })
+        : undefined,
+    );
     await closeUnusedCardConfirmations(db, key, id);
     await deps.runner.operations?.end(id);
     await deps
@@ -916,7 +924,7 @@ export async function driveClaudeRecruitingSession(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
-          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Load the relevant skill using its exact name in the SDK Skill catalog, including the plugin prefix. Read its instructions before acting. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For a status check, read_send_receipts gives Kruit the human decisions and provider outcomes directly. If a fact is missing, ask the role only for that fact. A discarded card ends the earlier request, including any copy still in transit. Report a future draft only when a later recruiter instruction and an actual active request support it. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns its actual result to Kruit once. When the role already published a draft or list in its own conversation, Kruit names that role and tells the recruiter in one sentence what is ready there. For a question about a candidate’s reply, give the requested answer here. Current peers:",
+          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Load the relevant skill using its exact name in the SDK Skill catalog, including the plugin prefix. Read its instructions before acting. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For candidate reply cards, read_send_receipts shows the human decision and provider outcome. For a question about the recipients of earlier outreach, use recruiting_candidates sequences for campaign recipients and their send status, or read the sent messages in the sending Gmail account. Use the role’s mail history to answer what each recipient actually wrote. If a fact is missing, ask the role only for that fact. A discarded card ends the earlier request, including any copy still in transit. Report a future draft only when a later recruiter instruction and an actual active request support it. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns its actual result to Kruit once. When the role already published a draft or list in its own conversation, Kruit names that role and tells the recruiter in one sentence what is ready there. For a question about a candidate’s reply, give the requested answer here. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -1133,7 +1141,11 @@ export async function driveClaudeRecruitingSession(
             }
             if (input) {
               submitted.set(deliveryId, input);
-              await db.sessionInput.update({ where: { id: input.id }, data: { operationId: id } });
+              if (!run)
+                await db.sessionInput.update({
+                  where: { id: input.id },
+                  data: { operationId: id },
+                });
             }
             if (!run) await start({ id, input, source });
             else if (source) await deps.runner.operations?.steered(run.id, source.messageId);
@@ -1152,8 +1164,9 @@ export async function driveClaudeRecruitingSession(
             .flatMap((b) => (b.type === "text" ? [b.text] : []))
             .join("");
           if (text.trim()) {
-            if (peerInputsFor(m.user_message_uuid, m.user_message_uuids).length)
-              lastPeerAnswer = { uuid: m.uuid, text };
+            lastAnswer = { uuid: m.uuid, text };
+            if ([...submitted.values()].some((i) => i.payload.nativePeer))
+              withheld.push(lastAnswer);
             else await projection.postText(run.id, text, m.uuid);
           }
         }
@@ -1198,11 +1211,33 @@ export async function driveClaudeRecruitingSession(
         }
         if (Object.keys(m.modelUsage ?? {}).length) await setValue("usage", priorUsage);
         const held = m.subtype === "success" ? m.deferred_tool_use : undefined;
-        const incoming = peerInputsFor(m.user_message_uuid, m.user_message_uuids);
+        const consumed = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : []);
+        // An independent peer turn echoes its native envelope ID. A folded peer can instead
+        // appear only in the assistant's persisted parent chain, inside an echoed human turn.
+        const originId =
+          m.origin?.kind === "peer" && "msg_id" in m.origin ? m.origin.msg_id : undefined;
+        const incoming: Input[] = [];
+        const pending: Input[] = [];
+        for (const [uuid, i] of submitted) {
+          const peer = i.payload.nativePeer;
+          if (!peer) continue;
+          if (consumed.includes(uuid) || peer.id === originId) incoming.push(i);
+          else pending.push(i);
+        }
+        if (pending.length && lastAnswer && m.subtype === "success" && !error && !held) {
+          const folded = await foldedSupervisorPrompts(
+            db,
+            key.sessionId,
+            lastAnswer.uuid,
+            consumed,
+            pending.map((i) => i.payload.nativePeer!.prompt),
+          );
+          incoming.push(...pending.filter((i) => folded.includes(i.payload.nativePeer!.prompt)));
+        }
         if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
           // Bind the true final SDK answer before exposing it. A worker that dies after
           // publication can acknowledge this exact message without asking the model again.
-          const answerId = lastPeerAnswer?.text === m.result ? lastPeerAnswer.uuid : m.uuid;
+          const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
           await db.sessionInput.updateMany({
             where: {
               sessionId: key.sessionId,
@@ -1213,7 +1248,10 @@ export async function driveClaudeRecruitingSession(
           });
           await projection.postText(id, m.result, answerId);
         }
-        lastPeerAnswer = undefined;
+        if (!incoming.length && !held && !error)
+          for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
+        withheld = [];
+        lastAnswer = undefined;
         if (!held && !error && owed?.runId === id && !owed.receipt && awaitingBackground) {
           // Native tasks wake this same live query. Their current result is an idle boundary.
           settling = false;
@@ -1262,7 +1300,6 @@ export async function driveClaudeRecruitingSession(
             cursor,
           });
         }
-        const consumed = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : []);
         // A native replay can finish before the following keyboard message runs. Both belong
         // to the same human decision; keep its product run open until the SDK consumes it.
         if (
@@ -1285,9 +1322,10 @@ export async function driveClaudeRecruitingSession(
         // Older error/deferral frames omit the UUID. Match only an unambiguous active original.
         if (!acknowledgements.length && (held || error) && run.input && submitted.has(run.input.id))
           acknowledgements.push(run.input);
-        await finish(error);
+        const settledReturn = owed?.runId === id && owed.receipt && !held ? owed : undefined;
+        await finish(error, settledReturn);
         recoveringReturn = false;
-        if (owed?.runId === id && owed.receipt && !held) await saveReturn(null);
+        if (settledReturn && settledReturn === owed) owed = null;
         for (const i of acknowledgements) await mark(i, id);
         resumeInput = undefined;
         if (held || error) {
@@ -1370,14 +1408,16 @@ export async function driveClaudeRecruitingSession(
         if (receipt || verifiedReceipt) await confirmReturn(owed, (receipt ?? verifiedReceipt)!);
         if (owed.callId || owed.receipt) {
           // A submitted tool is never retried when its native receipt cannot be recovered.
+          const settledReturn = owed;
           await finish(
             owed.receipt
               ? undefined
               : new Error(
                   "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",
                 ),
+            settledReturn,
           );
-          await saveReturn(null);
+          if (settledReturn === owed) owed = null;
         } else {
           recoveringReturn = true;
           queue.push({

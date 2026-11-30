@@ -56,6 +56,9 @@ assert.ok(
     "stop",
     "receiver",
     "published",
+    "adjacent",
+    "steer",
+    "double",
   ].includes(mode),
   "choose a supported scenario",
 );
@@ -66,6 +69,11 @@ let supervisorAnswersRequested = 0;
 let crashPending = false,
   allowRetry = false,
   crashedPid;
+let roleReturnSent = false;
+let steeringTurnStarted = false;
+const steerText = "Include the changed interview time of 16:30.";
+const nextQuestion = "Which ten names were confirmed?";
+const namesAnswer = "Ari, Bo, Cam, Dee, Eli, Fay, Gus, Hal, Ian, Joy.";
 const decision = "Decision " + randomUUID();
 const answer = "Parent received " + decision;
 const directAnswer = "Only the role answers this direct question.";
@@ -111,7 +119,8 @@ const server = createServer(async (req, res) => {
     msgs.some(
       (m) => m.role === "user" && JSON.stringify(m.content).includes("Private direct role request"),
     );
-  if (isRole && !returnFeedback && !direct)
+  if (isRole && calls.some((c) => c.name === "SendMessage")) roleReturnSent = true;
+  if (!["adjacent", "double"].includes(mode) && isRole && !returnFeedback && !direct)
     await until("independently completed original parent", () =>
       app.prisma.run.findFirst({ where: { trigger: "user", status: "completed" } }),
     );
@@ -124,7 +133,62 @@ const server = createServer(async (req, res) => {
     await new Promise((resolve) => req.socket.once("close", resolve));
     return;
   }
-  if (cardMode) {
+  if (mode === "steer") {
+    if (!calls.some((c) => c.id === "toolu_steer")) {
+      steeringTurnStarted = true;
+      await until(
+        "SDK enqueued the second live prompt",
+        async () =>
+          (await app.prisma.sessionEntry.count({
+            where: {
+              AND: [
+                { body: { path: ["operation"], equals: "enqueue" } },
+                { body: { path: ["type"], equals: "queue-operation" } },
+              ],
+            },
+          })) >= 2,
+      );
+      block = call("toolu_steer", "ListAgents", {});
+    } else {
+      assert.ok(
+        JSON.stringify(d).includes(steerText),
+        "SDK consumed recruiter steer before drafting",
+      );
+      block = textBlock(steerText);
+    }
+  } else if (mode === "double") {
+    const cardId = isRole ? "toolu_role_card" : "toolu_kruit_card";
+    if (!isRole && !made)
+      block = call("toolu_new", "mcp__recruiting__new_role", { title: "Platform Product" });
+    else if (!calls.some((c) => c.id === cardId))
+      block = call(cardId, "mcp__recruiting__ask_user", {
+        question: "Which schedule?",
+        options: ["Keep", "Withdraw"],
+      });
+    else block = textBlock("Decision recorded for " + cardId);
+  } else if (
+    (mode === "adjacent" || cardMode) &&
+    !isRole &&
+    texts.some((t) => t.includes(nextQuestion))
+  )
+    block = calls.some((c) => c.id === "toolu_query_names")
+      ? textBlock(namesAnswer)
+      : call("toolu_query_names", "ListAgents", {});
+  else if (mode === "adjacent" && !isRole && calls.some((c) => c.id === "toolu_fold_return")) {
+    assert.ok(
+      JSON.stringify(d).includes(roleResult),
+      "the real SDK model input included the original role result",
+    );
+    block = textBlock(answer);
+  } else if (
+    mode === "adjacent" &&
+    !isRole &&
+    !returned &&
+    calls.some((c) => c.name === "SendMessage")
+  ) {
+    await until("role returned during the active supervisor turn", () => roleReturnSent);
+    block = call("toolu_fold_return", "ListAgents", {});
+  } else if (cardMode) {
     if (texts.some((t) => t.includes(wakeText))) block = textBlock("Processed " + wakeText);
     else if (!calls.some((c) => c.id === "toolu_card"))
       block = call("toolu_card", "mcp__recruiting__ask_user", {
@@ -266,6 +330,14 @@ try {
     await app.prisma.$executeRawUnsafe(
       `CREATE TRIGGER delay_native_ack BEFORE UPDATE OF "deliveredAt" ON session_inputs FOR EACH ROW EXECUTE FUNCTION delay_native_ack()`,
     );
+    // The same worker hosts the sender. Freeze its terminal receipt deletion at the
+    // cut so a replacement must either see a still-running role or a fully settled one.
+    await app.prisma.$executeRawUnsafe(`CREATE FUNCTION delay_role_settlement() RETURNS trigger AS $f$ BEGIN
+      IF OLD.key = 'peerReturn' AND OLD.value ? 'receipt' THEN PERFORM pg_sleep(30); END IF;
+      RETURN OLD; END $f$ LANGUAGE plpgsql`);
+    await app.prisma.$executeRawUnsafe(
+      `CREATE TRIGGER delay_role_settlement BEFORE DELETE ON session_values FOR EACH ROW EXECUTE FUNCTION delay_role_settlement()`,
+    );
   }
   const threadId = global.thread.id;
   await rpc("threads/send", {
@@ -273,7 +345,104 @@ try {
     addressing: "coordinator",
     text: "Open a new Platform Product role, and have its lead confirm this exact request.",
   });
-  if (cardMode) {
+  if (mode === "steer") {
+    await until("the first prompt is processing", () => steeringTurnStarted);
+    await rpc("threads/send", { groupId: global.id, addressing: "coordinator", text: steerText });
+    const messages = await until("two human inputs consumed", async () => {
+      const rows = await app.prisma.sessionInput.findMany({
+        where: { session: { threadId }, trigger: "user", deliveredAt: { not: null } },
+        orderBy: { seq: "asc" },
+      });
+      return rows.length === 2 && rows;
+    });
+    assert.equal(messages[0].operationId, messages[1].operationId);
+    const turn = await app.prisma.run.findUniqueOrThrow({ where: { id: messages[0].operationId } });
+    assert.equal(turn.sourceMessageId, messages[0].messageId);
+    const visible = await rpc("threads/get", { groupId: global.id });
+    assert.equal(
+      visible.messages.filter(
+        (m) =>
+          m.runId === turn.id && m.blocks.some((b) => b.text === steerText) && m.role === "bot",
+      ).length,
+      1,
+    );
+    console.log(
+      "PASS SAME-RUN STEER",
+      JSON.stringify({ run: turn.id, inputs: messages.map((m) => m.id) }),
+    );
+  } else if (mode === "double") {
+    const getCard = async (groupId, toolCallId) => {
+      const chat = await rpc("threads/get", { groupId });
+      return chat.messages
+        .flatMap((m) =>
+          m.blocks
+            .filter((b) => b.kind === "ask" && b.toolCallId === toolCallId)
+            .map((b) => ({
+              messageId: m.id,
+              runId: m.runId,
+              status: b.status,
+              answer: b.answer,
+              toolCallId,
+            })),
+        )
+        .at(-1);
+    };
+    const main = await until("first pending native card", async () => {
+      const c = await getCard(global.id, "toolu_kruit_card");
+      return c?.status === "pending" && c;
+    });
+    const role = await app.prisma.recruitingRole.findFirstOrThrow({
+      where: { title: "Platform Product" },
+      select: { sourceThread: { select: { groupId: true, id: true } } },
+    });
+    const roleGroup = role.sourceThread.groupId;
+    await rpc("threads/send", {
+      groupId: roleGroup,
+      addressing: "coordinator",
+      text: "Which role schedule should we use?",
+    });
+    const child = await until("second independent native card", async () => {
+      const c = await getCard(roleGroup, "toolu_role_card");
+      return c?.status === "pending" && c;
+    });
+    assert.notEqual(main.runId, child.runId);
+    async function press(groupId, card, answer, choice) {
+      await rpc("threads/answer", {
+        groupId,
+        runId: card.runId,
+        messageId: card.messageId,
+        answer,
+      });
+      const input = await until("native card decision consumed", () =>
+        app.prisma.sessionInput.findFirst({
+          where: {
+            session: { thread: { groupId } },
+            kind: "cardAnswer",
+            deliveredAt: { not: null },
+            payload: { path: ["toolCallId"], equals: card.toolCallId },
+          },
+        }),
+      );
+      assert.equal(input.payload.runId, card.runId);
+      const closed = await getCard(groupId, card.toolCallId);
+      assert.equal(closed.status, "answered");
+      assert.equal(closed.answer, choice);
+      return input.id;
+    }
+    const roleInput = await press(roleGroup, child, "Withdraw", "choice-2");
+    assert.equal((await getCard(global.id, main.toolCallId)).status, "pending");
+    const mainInput = await press(global.id, main, "Keep", "choice-1");
+    assert.notEqual(roleInput, mainInput);
+    console.log(
+      "PASS TWO CARDS",
+      JSON.stringify({
+        roleInput,
+        mainInput,
+        roleTool: child.toolCallId,
+        mainTool: main.toolCallId,
+      }),
+    );
+  } else if (cardMode) {
     const { submitConversationWakeOnce, wakeSessions } = await import(
       "../../packages/db/src/session-inputs.ts"
     );
@@ -351,6 +520,37 @@ try {
       assert.equal(closed.block.status, "answered");
       assert.equal(closed.block.answer, mode === "edit" ? typedText : "choice-2");
     }
+    if (mode === "withdraw") {
+      await rpc("threads/send", {
+        groupId: global.id,
+        addressing: "coordinator",
+        text: nextQuestion,
+      });
+      const question = await until("new question after the clicked card", () =>
+        app.prisma.sessionInput.findFirst({
+          where: {
+            session: { threadId },
+            payload: { path: ["text"], equals: nextQuestion },
+            deliveredAt: { not: null },
+          },
+        }),
+      );
+      const turn = await app.prisma.run.findUniqueOrThrow({ where: { id: question.operationId } });
+      assert.equal(turn.trigger, "user");
+      assert.equal(turn.sourceMessageId, question.messageId);
+      assert.notEqual(turn.id, card.runId);
+      const visible = await rpc("threads/get", { groupId: global.id });
+      assert.equal(
+        visible.messages.filter(
+          (m) => m.runId === turn.id && m.blocks.some((b) => b.text === namesAnswer),
+        ).length,
+        1,
+      );
+      console.log(
+        "PASS QUERY AFTER CLICK",
+        JSON.stringify({ tool: card.block.toolCallId, questionRun: turn.id }),
+      );
+    }
     console.log(
       "PENDING CARD SURVIVED INDEPENDENT WAKE",
       JSON.stringify({
@@ -364,6 +564,72 @@ try {
       }),
     );
   } else {
+    if (mode === "adjacent") {
+      await until("original user turn ended", () =>
+        app.prisma.run.findFirst({
+          where: { threadId, trigger: "user", status: "completed" },
+        }),
+      );
+      await rpc("threads/send", {
+        groupId: global.id,
+        addressing: "coordinator",
+        text: nextQuestion,
+      });
+      const question = await until("new question completed", () =>
+        app.prisma.sessionInput.findFirst({
+          where: {
+            session: { threadId },
+            payload: { path: ["text"], equals: nextQuestion },
+            deliveredAt: { not: null },
+          },
+        }),
+      );
+      const roleReturn = await app.prisma.sessionInput.findFirstOrThrow({
+        where: {
+          session: { threadId },
+          payload: { path: ["nativePeer", "id"], string_starts_with: "" },
+        },
+      });
+      const nativeQueue = await app.prisma.sessionEntry.findFirstOrThrow({
+        where: {
+          sessionId: roleReturn.sessionId,
+          body: {
+            path: ["attachment", "source_uuid"],
+            equals: roleReturn.payload.nativePeer.prompt,
+          },
+        },
+      });
+      assert.equal(nativeQueue.body.attachment.type, "queued_command");
+      assert.ok(
+        roleReturn.deliveredAt,
+        "the SDK consumed the merged role report and published its answer",
+      );
+      const own = await app.prisma.run.findFirstOrThrow({
+        where: { id: question.operationId, threadId },
+      });
+      assert.equal(own.trigger, "user");
+      assert.equal(own.sourceMessageId, question.messageId);
+      const visible = await rpc("threads/get", { groupId: global.id });
+      for (const [id, text] of [
+        [own.id, namesAnswer],
+        [roleReturn.operationId, answer],
+      ])
+        assert.equal(
+          visible.messages.filter((m) => m.runId === id && m.blocks.some((b) => b.text === text))
+            .length,
+          1,
+          "one visible answer on its own run",
+        );
+      assert.notEqual(roleReturn.operationId, own.id);
+      console.log(
+        "PASS ADJACENT",
+        JSON.stringify({
+          mergedCommand: nativeQueue.body.attachment.source_uuid,
+          roleReportRun: roleReturn.operationId,
+          questionRun: own.id,
+        }),
+      );
+    }
     if (mode === "receiver" || mode === "published") {
       if (mode === "receiver") {
         await until("provider paused before Kruit answers", () => crashPending);
@@ -398,12 +664,21 @@ try {
             })
           );
         });
+      if (mode === "published")
+        await until("role finishing its original native return", async () => {
+          const rows = await app.prisma
+            .$queryRaw`SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+            AND wait_event='PgSleep' AND query ILIKE '%DELETE%session_values%'`;
+          return rows.length > 0;
+        });
       const exited = once(worker, "exit");
       crashedPid = worker.pid;
       process.kill(-worker.pid, "SIGKILL");
       await exited;
-      if (mode === "published")
+      if (mode === "published") {
+        await app.prisma.$executeRawUnsafe("DROP TRIGGER delay_role_settlement ON session_values");
         await app.prisma.$executeRawUnsafe("DROP TRIGGER delay_native_ack ON session_inputs");
+      }
       allowRetry = true;
       await startWorker();
     }

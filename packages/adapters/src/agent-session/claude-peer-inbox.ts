@@ -89,6 +89,37 @@ export async function recordSupervisorInput(
   return tx.sessionInput.findUniqueOrThrow({ where: { id: inputId } });
 }
 
+/** A peer prompt folded into a human turn is not necessarily listed in the SDK result's
+ * client UUIDs. The CLI journals its exact source UUID on the assistant's parent chain.
+ * Stop at the echoed turn start so a later recruiter answer cannot satisfy an older receipt. */
+export async function foldedSupervisorPrompts(
+  db: PrismaClient,
+  sessionId: string,
+  assistantId: string,
+  roots: string[],
+  prompts: string[],
+) {
+  if (!roots.length || !prompts.length) return [];
+  const rows = await db.$queryRaw<{ prompt: string }[]>`
+    WITH RECURSIVE ancestry AS (
+      SELECT seq, body FROM session_entries
+      WHERE "sessionId" = ${sessionId} AND id = ${JSON.stringify(["claude", "", assistantId])}
+        AND body->>'type' = 'assistant'
+      UNION ALL
+      SELECT parent.seq, parent.body FROM ancestry AS child
+      JOIN session_entries AS parent ON parent."sessionId" = ${sessionId}
+        AND parent.id = concat('["claude","","', child.body->>'parentUuid', '"]')
+        AND parent.seq < child.seq
+      WHERE NOT (child.body->>'uuid' = ANY(${roots}::text[]))
+    )
+    SELECT body->'attachment'->>'source_uuid' AS prompt FROM ancestry
+    WHERE body->'attachment'->>'type' = 'queued_command'
+      AND body->'attachment'->'origin'->>'kind' = 'peer'
+      AND body->'attachment'->>'source_uuid' = ANY(${prompts}::text[])
+      AND EXISTS (SELECT 1 FROM ancestry WHERE body->>'uuid' = ANY(${roots}::text[]))`;
+  return rows.map((row) => row.prompt);
+}
+
 /** Only a terminal SDK assistant frame previously bound to this exact receipt can satisfy it. */
 export async function publishedPeerAnswer(
   db: PrismaClient,
