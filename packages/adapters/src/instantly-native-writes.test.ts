@@ -669,7 +669,13 @@ describe("shared mail account isolation", () => {
       ),
     ).resolves.toEqual({ campaigns: [MINE, legacy].sort(), mailboxes: ["second@ours.test"] });
     expect(findMany).toHaveBeenCalledOnce();
-    expect(findMany.mock.calls[0]?.slice(1)).toEqual(["s", "server", "s", "owner"]);
+    expect(findMany.mock.calls[0]?.slice(1)).toEqual([
+      "s",
+      "instantly-direct-campaign:server:",
+      "server",
+      "s",
+      "owner",
+    ]);
     expect(bound).toHaveBeenCalledWith({
       where: { spaceId: "s", userId: "owner", mcpServerId: "server" },
       select: { campaignId: true },
