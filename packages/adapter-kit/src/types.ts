@@ -746,6 +746,8 @@ export type BackgroundJob = {
     keepExisting?: boolean;
     /** Cap retried executions; omit to use the job queue's default. */
     maxAttempts?: number;
+    /** Graphile named queue: the jobs of one queue run one at a time, so a queue bounds them. */
+    queue?: string;
   };
 }[BackgroundJobName];
 

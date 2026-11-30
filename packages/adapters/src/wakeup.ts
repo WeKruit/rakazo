@@ -35,6 +35,7 @@ export class GraphileJobPublisher implements JobPublisher {
         jobKey: key,
         maxAttempts: job.maxAttempts,
         ...(priority ? { priority } : {}),
+        ...(job.queue ? { queueName: job.queue } : {}),
       });
       return;
     }
@@ -51,7 +52,7 @@ export class GraphileJobPublisher implements JobPublisher {
           `select graphile_worker.add_job(
              identifier => $1::text, payload => $2::json, run_at => $3::timestamptz,
              max_attempts => $4::int, job_key => $5::text, priority => $6::int,
-             job_key_mode => $7::text)`,
+             job_key_mode => $7::text, queue_name => $8::text)`,
           [
             job.name,
             JSON.stringify(wrapJobPayload(job.payload)),
@@ -60,6 +61,7 @@ export class GraphileJobPublisher implements JobPublisher {
             key,
             priority || null,
             keepExistingMode(found.rows[0]),
+            job.queue ?? null,
           ],
         );
         await client.query("commit");
@@ -72,8 +74,11 @@ export class GraphileJobPublisher implements JobPublisher {
 
   private priority(job: BackgroundJob): number {
     // Staging 11-16: about 20,000 routine wakeups due in one hour queued ahead of recruiters'
-    // turns at the same priority, and a first reply waited 12 s to start.
-    return job.name === "routine.wakeup" ? BACKGROUND_PRIORITY : 0;
+    // turns at the same priority, and a first reply waited 12 s to start. Staging 11-30: reply
+    // check-ins held the pool and a new role's first input waited 21 s.
+    return job.name === "routine.wakeup" || job.name === "recruiting_checkin.start"
+      ? BACKGROUND_PRIORITY
+      : 0;
   }
 
   async cancel(key: string): Promise<void> {

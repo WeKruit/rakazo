@@ -208,16 +208,25 @@ export function cloudAgentPollJob(
   };
 }
 
-/** One pending reply check-in per conversation. */
+/** Reply check-ins that may run at once; recruiters' turns keep the other worker slots. */
+export const RECRUITING_CHECKIN_QUEUES = 2;
+
+/**
+ * One pending reply check-in per conversation, in one of the check-in queues: a sweep and any
+ * number of mail notices for the same conversation add up to one job.
+ */
 export function recruitingCheckinStartJob(
   payload: BackgroundJobPayloads["recruiting_checkin.start"],
   availableAt?: Date,
 ): BackgroundJob {
+  let hash = 0;
+  for (const char of payload.threadId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return {
     name: "recruiting_checkin.start",
     payload,
     replaceKey: `recruiting_checkin.start:${payload.threadId}`,
     keepExisting: true,
+    queue: `recruiting_checkin:${hash % RECRUITING_CHECKIN_QUEUES}`,
     ...(availableAt ? { availableAt } : {}),
   };
 }
