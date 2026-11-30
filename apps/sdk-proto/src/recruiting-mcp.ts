@@ -171,7 +171,7 @@ function recruitingTools(
       ),
       tool(
         "recruiting_candidates",
-        "This role's saved people (name, headline, grade, reason, LinkedIn), 10 per page, with the total.",
+        "This role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page, with the total.",
         { cursor: z.number().int().optional() },
         async ({ cursor }) => {
           const skip = cursor ?? 0;
@@ -227,7 +227,7 @@ function accountTools(prisma: PrismaClient, account: AccountRef) {
   const mine = { spaceId: account.spaceId, userId: account.userId };
   tool(
     "recruiting_candidates",
-    "Read the recruiter's roles. operation roles: every role with its title, saved requirements and how many people its Results hold. operation list: one role's saved people (name, headline, grade, reason, LinkedIn), 10 per page.",
+    "Read the recruiter's roles. operation roles: every role with its title, saved requirements and how many people its Results hold. operation list: one role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page.",
     { operation: z.enum(["roles", "list"]), roleId: z.string().optional(), cursor: z.number().int().optional() },
     async ({ operation, roleId, cursor }) => {
       if (operation === "roles") {

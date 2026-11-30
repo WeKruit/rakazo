@@ -114,8 +114,17 @@ async function seedBatch(prisma: PrismaClient, actor: Actor) {
       await tx.recruitingRoleRevision.create({ data: { id: next, roleId: saved.id, revision: saved.revision + 1, criteria: src.currentRevision.criteria as never, brief: (src.currentRevision.brief ?? undefined) as never, sourceRefs: saved.currentRevision.sourceRefs as never, preferences: saved.currentRevision.preferences as never, definitionQuestions: saved.currentRevision.definitionQuestions as never } });
       await tx.recruitingRole.update({ where: { id: saved.id }, data: { revision: saved.revision + 1, currentRevisionId: next } });
     });
-    for (const c of src.candidates)
-      await prisma.recruitingCandidate.create({ data: { roleId: role.roleId, candidateKey: c.candidateKey, grade: c.grade, consideration: c.consideration as never } });
+    // Earlier plays saved no addresses; each seeded person gets an internal test inbox, the first
+    // ones the journey's candidate inboxes so the simulated candidates can answer.
+    for (const [i, c] of src.candidates.entries())
+      await prisma.recruitingCandidate.create({
+        data: {
+          roleId: role.roleId,
+          candidateKey: c.candidateKey,
+          grade: c.grade,
+          consideration: { ...(c.consideration as object), email: seeded.length === 0 && i < RECIPIENTS.length ? RECIPIENTS[i] : `seed-${seeded.length}-${i}@branch-mail.example.test` } as never,
+        },
+      });
     for (const r of src.calibrationRounds)
       await prisma.recruitingCalibrationRound.create({ data: { roleId: role.roleId, round: r.round, candidateKeys: r.candidateKeys, effectId: randomUUID() } });
     seeded.push({ title: src.title, roleId: role.roleId, sessionId: role.sessionId });
