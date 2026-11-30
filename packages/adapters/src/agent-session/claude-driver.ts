@@ -15,12 +15,14 @@ import {
   RECRUITING_DEFAULT_BOTS,
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
+  type RunBudgetLimit,
   redactSecrets,
 } from "@rakazo/core";
 import {
   acquireSessionLease,
   type ConversationSessionKey,
   markSessionInputDelivered,
+  type Prisma,
   pendingSessionInputs,
   recordTypedCardAnswers,
   releaseSessionLease,
@@ -83,6 +85,7 @@ type Input = SessionInputRow & {
 };
 type Run = {
   id: string;
+  stopKind?: RunBudgetLimit;
   input?: Input;
   source?: Source;
   answer?: ClaudeCardAnswer;
@@ -194,10 +197,14 @@ export async function driveClaudeRecruitingSession(
     run = r;
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
-    turnTimeout = setTimeout(
-      () => fail(new Error("The recruiting run reached its time limit.")),
-      RUN_WALL_CLOCK_LIMIT_MS,
-    );
+    turnTimeout = setTimeout(() => {
+      r.stopKind = "time";
+      fail(
+        new Error(
+          `The recruiting run reached its ${RUN_WALL_CLOCK_LIMIT_MS / 60_000}-minute time limit.`,
+        ),
+      );
+    }, RUN_WALL_CLOCK_LIMIT_MS);
     openingRun = projection.openRun(r.id, {
       ...(r.input
         ? runInputOf(r.input)
@@ -220,22 +227,27 @@ export async function driveClaudeRecruitingSession(
   };
   const finish = async (error?: Error, settledReturn?: PeerReturn) => {
     if (!run) return;
-    const id = run.id;
-    // A dead owner with a completed run has no reason to be woken again. Retire the
-    // exact saved return in the transaction that marks that run terminal.
+    const { id, input, stopKind } = run;
+    // A limit is terminal for this input. A replacement worker must not start the expired
+    // request again. Inputs submitted later retain their own delivery records.
     await projection.finishRun(
       id,
       error && new Error(redactSecrets(error.message, secrets)),
-      settledReturn
-        ? (tx) =>
-            tx.sessionValue.deleteMany({
-              where: {
-                ...getKey("peerReturn"),
-                session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
-                value: { equals: settledReturn },
-              },
-            })
-        : undefined,
+      async (tx) => {
+        if (stopKind) {
+          await tx.run.update({ where: { id }, data: { stopKind } });
+          if (input) await recordDelivery(tx, input, id);
+        }
+        if (settledReturn) {
+          await tx.sessionValue.deleteMany({
+            where: {
+              ...getKey("peerReturn"),
+              session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
+              value: { equals: settledReturn },
+            },
+          });
+        }
+      },
     );
     await closeUnusedCardConfirmations(db, key, id);
     await deps.runner.operations?.end(id);
@@ -283,17 +295,20 @@ export async function driveClaudeRecruitingSession(
       });
     });
   };
-  async function mark(input: Input, operationId: string) {
+  async function recordDelivery(tx: Prisma.TransactionClient, input: Input, operationId: string) {
     const projected = input.payload.nativePeer
-      ? await db.sessionInput.findFirst({
+      ? await tx.sessionInput.findFirst({
           where: { id: input.id, sessionId: key.sessionId },
           select: { piEntryId: true },
         })
       : null;
-    await markSessionInputDelivered(db, lease!, input.id, {
+    await markSessionInputDelivered(tx, lease!, input.id, {
       operationId,
       piEntryId: projected?.piEntryId ?? input.payload.nativePeer?.prompt ?? input.id,
     });
+  }
+  async function mark(input: Input, operationId: string) {
+    await recordDelivery(db, input, operationId);
     for (const [uuid, queued] of submitted) if (queued.id === input.id) submitted.delete(uuid);
     const seen = seenWhenConsumed.get(input.id);
     if (seen !== undefined) {
@@ -1255,6 +1270,12 @@ export async function driveClaudeRecruitingSession(
               ? new Error(m.result)
               : undefined
             : new Error([m.subtype, ...m.errors].join(" "));
+        if (m.subtype === "error_max_budget_usd") {
+          run.stopKind = "cost";
+          error = new Error(
+            m.errors.join(" ") || `This run reached its $${RUN_COST_LIMIT_USD} spending limit.`,
+          );
+        }
         for (const [model, usage] of Object.entries(m.modelUsage ?? {})) {
           const last = priorUsage[model];
           // A resumed query restores cumulative counters; a reset starts a fresh accounting period.
