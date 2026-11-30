@@ -7,6 +7,17 @@ import type { PrismaClient } from "@rakazo/db";
 import * as z from "zod";
 
 export type RoleRef = { roleId: string; spaceId: string; userId: string };
+/**
+ * The account's main conversation: reads across the account's roles, opens a role, and gives a
+ * request to a role's own conversation. Opening and handing over are the host's (the session per
+ * role lives there), so they come in as callbacks.
+ */
+export type AccountRef = {
+  spaceId: string;
+  userId: string;
+  newRole(title: string): Promise<{ roleId: string }>;
+  delegate(roleId: string, message: string): void;
+};
 
 /**
  * The recruiting business tools as one standalone MCP server over streamable HTTP, so any harness
@@ -17,14 +28,17 @@ export type RoleRef = { roleId: string; spaceId: string; userId: string };
  */
 export async function startRecruitingMcp(prisma: PrismaClient, mail: { base: string; sender: string }) {
   const tokens = new Map<string, RoleRef>();
+  const accounts = new Map<string, AccountRef>();
   const server = createServer(async (req, res) => {
+    const bearer = String(req.headers.authorization ?? "").replace(/^Bearer /, "");
     const match = req.url?.match(/^\/role\/([^/]+)\/mcp/);
-    const role = match ? tokens.get(String(req.headers.authorization ?? "").replace(/^Bearer /, "")) : undefined;
-    if (!match || !role || role.roleId !== match[1]) {
+    const role = match ? tokens.get(bearer) : undefined;
+    const account = req.url?.startsWith("/account/mcp") ? accounts.get(bearer) : undefined;
+    if (!account && (!match || !role || role.roleId !== match[1])) {
       res.writeHead(401).end();
       return;
     }
-    const mcp = recruitingTools(prisma, role, mail);
+    const mcp = account ? accountTools(prisma, account) : recruitingTools(prisma, role as RoleRef, mail);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       transport.close();
@@ -38,6 +52,12 @@ export async function startRecruitingMcp(prisma: PrismaClient, mail: { base: str
   return {
     base,
     close: () => server.close(),
+    /** The MCP endpoint and bearer token for the account's main conversation. */
+    forAccount(account: AccountRef) {
+      const token = randomUUID();
+      accounts.set(token, account);
+      return { url: `${base}/account/mcp`, token };
+    },
     /** The MCP endpoint and bearer token for one role's conversation. */
     forRole(role: RoleRef) {
       const token = randomUUID();
@@ -150,6 +170,17 @@ function recruitingTools(
         },
       ),
       tool(
+        "recruiting_candidates",
+        "This role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page, with the total.",
+        { cursor: z.number().int().optional() },
+        async ({ cursor }) => {
+          const skip = cursor ?? 0;
+          const people = await prisma.recruitingCandidate.findMany({ where: { roleId: role.roleId }, orderBy: { candidateKey: "asc" }, skip, take: 10 });
+          const total = await prisma.recruitingCandidate.count({ where: { roleId: role.roleId } });
+          return text({ total, people: people.map((p) => ({ ...(p.consideration as object), grade: p.grade })), nextCursor: skip + 10 < total ? skip + 10 : null });
+        },
+      ),
+      tool(
         "send_outreach",
         "Send an outreach email to candidates from the recruiter's sending mailbox. The recruiter confirms the exact recipients, subject and body on a card before it goes out.",
         {
@@ -187,6 +218,47 @@ function recruitingTools(
       ),
     ];
   }
+  return server;
+}
+
+function accountTools(prisma: PrismaClient, account: AccountRef) {
+  const server = new McpServer({ name: "recruiting", version: "0.1.0" });
+  const tool = (name: string, description: string, shape: z.ZodRawShape, run: (args: any) => Promise<unknown>) =>
+    server.registerTool(name, { description, inputSchema: shape }, run as never);
+  const mine = { spaceId: account.spaceId, userId: account.userId };
+  tool(
+    "recruiting_candidates",
+    "Read the recruiter's roles. operation roles: every role with its title, saved requirements and how many people its Results hold. operation list: one role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page.",
+    { operation: z.enum(["roles", "list"]), roleId: z.string().optional(), cursor: z.number().int().optional() },
+    async ({ operation, roleId, cursor }) => {
+      if (operation === "roles") {
+        const roles = await prisma.recruitingRole.findMany({ where: mine, include: { currentRevision: true }, orderBy: { title: "asc" } });
+        const counts = await prisma.recruitingCandidate.groupBy({ by: ["roleId"], where: { roleId: { in: roles.map((r) => r.id) } }, _count: true });
+        return text(roles.map((r) => ({ roleId: r.id, title: r.title, requirements: r.currentRevision.criteria, people: counts.find((c) => c.roleId === r.id)?._count ?? 0 })));
+      }
+      const role = await prisma.recruitingRole.findFirst({ where: { ...mine, id: roleId } });
+      if (!role) return text({ error: "no such role" }, true);
+      const skip = cursor ?? 0;
+      const people = await prisma.recruitingCandidate.findMany({ where: { roleId: role.id }, orderBy: { candidateKey: "asc" }, skip, take: 10 });
+      const total = await prisma.recruitingCandidate.count({ where: { roleId: role.id } });
+      return text({ role: role.title, total, people: people.map((p) => ({ ...(p.consideration as object), grade: p.grade })), nextCursor: skip + 10 < total ? skip + 10 : null });
+    },
+  );
+  tool("new_role", "Open a new role with its own conversation, under a short title.", { title: z.string() }, async ({ title }) => {
+    const { roleId } = await account.newRole(title);
+    return text({ ok: true, roleId, title });
+  });
+  tool(
+    "delegate_work",
+    "Give a request to a role's own conversation, with the recruiter's words as written. The role does the work in its conversation, and its final answer comes back here once.",
+    { roleId: z.string(), message: z.string() },
+    async ({ roleId, message }) => {
+      const role = await prisma.recruitingRole.findFirst({ where: { ...mine, id: roleId } });
+      if (!role) return text({ error: "no such role" }, true);
+      account.delegate(role.id, message);
+      return text({ ok: true, role: role.title });
+    },
+  );
   return server;
 }
 
