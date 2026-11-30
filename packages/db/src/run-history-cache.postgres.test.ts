@@ -18,10 +18,10 @@ postgres("resident run history (PostgreSQL)", () => {
     await pool.query(`
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text,
         "botId" text, "runId" text, "replyToMessageId" text, "replyQuote" text, "clientNonce" text,
-        "createdAt" timestamp(3), "updatedAt" timestamp(3), blocks jsonb);
+        "createdAt" timestamp(3), "updatedAt" timestamp(3), blocks jsonb, "piEntryId" text);
       INSERT INTO messages SELECT 'm-' || n, 'synthetic-thread', n, 'user', NULL, NULL, NULL, NULL, NULL,
         '2026-01-01'::timestamp(3), '2026-01-01'::timestamp(3),
-        jsonb_build_array(jsonb_build_object('kind','text','text','message ' || n))
+        jsonb_build_array(jsonb_build_object('kind','text','text','message ' || n)), NULL
         FROM generate_series(1,300) n;
     `);
   });
@@ -41,7 +41,7 @@ postgres("resident run history (PostgreSQL)", () => {
     });
     await pool.query(`
       INSERT INTO messages VALUES ('m-301','synthetic-thread',301,'bot',NULL,NULL,'m-299',NULL,NULL,
-        now(), now(), '[{"kind":"text","text":"reply"}]');
+        now(), now(), '[{"kind":"text","text":"reply"}]', NULL);
       DELETE FROM messages WHERE id IN ('m-298', 'm-297');
     `);
     const read = vi.spyOn(prisma.message, "findMany");

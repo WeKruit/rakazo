@@ -223,20 +223,6 @@ async function routineInScope(prisma: PrismaClient, scope: UpdateScope, routineI
   });
 }
 
-/** The approval card's view of an update: the routine's name and the fields that change. */
-export async function prepareScheduleUpdateFromTool(
-  deps: Pick<ScheduleToolDeps, "prisma">,
-  scope: UpdateScope,
-  raw: unknown,
-) {
-  const { routineId, ...changes } = ScheduleUpdateToolInputSchema.parse(raw);
-  const existing = await routineInScope(deps.prisma, scope, routineId);
-  if (!existing) throw new RoutineUpdateError("NOT_FOUND");
-  if (!existing.name?.trim())
-    throw new RoutineUpdateError("BAD_REQUEST", { message: "Routine name is unavailable." });
-  return { routineName: existing.name, ...changes };
-}
-
 /** Edit, pause or resume one of this bot's routines through the editor's own update. */
 export async function updateScheduleFromTool(
   deps: ScheduleToolDeps,

@@ -8,7 +8,7 @@ import {
 import { isSecretAskBlock } from "@rakazo/core";
 import type { PrismaClient, RunSecretWriter } from "@rakazo/db";
 import { withTransactionRetry } from "@rakazo/db";
-import { type ApprovalPausedToolResult, resolveDuplicateEffectGate } from "./approval-effect.js";
+import type { ApprovalPausedToolResult } from "./approval-effect.js";
 import { prepareBotSecret } from "./bot-secrets.js";
 import { persistPreparedSecret } from "./secret-persistence.js";
 
@@ -45,41 +45,6 @@ export async function commitConsumedRunSecret<TResult, TFailed>(input: {
   const result = await input.afterSecretTaken();
   if (!(await input.persist(result))) return input.onPersistFailed;
   return result;
-}
-
-/**
- * When a completed request_secret effect still has a run-secret row, decide whether
- * that row is a crash leftover (same OTP, do not resubmit) or a newer replacement.
- */
-export function resolveCompletedSecretLeftover(input: {
-  secretCreatedAt: Date;
-  effectUpdatedAt: Date;
-}): "drop_leftover" | "consume_replacement" {
-  return input.secretCreatedAt.getTime() <= input.effectUpdatedAt.getTime()
-    ? "drop_leftover"
-    : "consume_replacement";
-}
-
-/**
- * When the stored run secret is already gone, decide whether to reuse a settled
- * effect result, settle an in-flight attempt, or ask again.
- */
-export function resolveMissingRunSecretAction(
-  effect: { status: string; result?: unknown } | null | undefined,
-):
-  | { action: "return"; result: unknown }
-  | { action: "uncertain"; toolName: string }
-  | { action: "settle_attempt" }
-  | { action: "ask" } {
-  if (!effect) return { action: "ask" };
-  const gate = resolveDuplicateEffectGate(effect, "request_secret");
-  if (gate.action === "return") return { action: "return", result: gate.result };
-  if (gate.action === "uncertain") {
-    // executing means connector may already have consumed the OTP
-    return { action: "settle_attempt" };
-  }
-  if (effect.status === "executing") return { action: "settle_attempt" };
-  return { action: "ask" };
 }
 
 export async function reconcileManagedConnection(

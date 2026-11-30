@@ -1,4 +1,3 @@
-import type { BackgroundJob } from "@rakazo/adapter-kit";
 import type { MessageBlock, PollBlock } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { canvasOf, changeCanvas, createDb, pollOf, votePoll } from "@rakazo/db";
@@ -16,8 +15,11 @@ describePostgres("poll votes and close (PostgreSQL)", () => {
   const userId = `poll-user-${suffix}`;
   let prisma: PrismaClient;
   let close: () => Promise<void>;
-  const enqueued: BackgroundJob[] = [];
-  const events = { notify: async () => undefined } as unknown as ThreadEvents;
+  const woken: string[][] = [];
+  const events = {
+    notify: async () => undefined,
+    wakeSessions: async (ids: string[]) => void woken.push(ids),
+  } as unknown as ThreadEvents;
 
   beforeAll(async () => {
     const db = createDb(databaseUrl!);
@@ -99,23 +101,23 @@ describePostgres("poll votes and close (PostgreSQL)", () => {
     });
     expect(team.ok && team.complete).toBe(true);
 
-    const deps = {
-      prisma,
-      events,
-      jobs: { enqueue: async (job: BackgroundJob) => void enqueued.push(job) },
-    };
+    const deps = { prisma, events };
     const payload = { messageId: f.message.id, pollId: f.poll.pollId };
     await closePollAndWake(deps, payload);
     await closePollAndWake(deps, payload);
     const stored = await prisma.message.findUniqueOrThrow({ where: { id: f.message.id } });
     expect(pollOf(stored.blocks as MessageBlock[], f.poll.pollId)?.status).toBe("closed");
-    const runs = await prisma.run.findMany({
-      where: { threadId: f.thread.id, trigger: "poll" },
-      include: { task: true },
+    // The asker is woken once: one input into its session in this conversation.
+    const wakes = await prisma.sessionInput.findMany({
+      where: { session: { threadId: f.thread.id }, trigger: "poll" },
+      include: { session: { select: { id: true, botId: true } } },
     });
-    expect(runs).toHaveLength(1);
-    expect(runs[0]!.botId).toBe(f.main.id);
-    expect(runs[0]!.task.prompt).toContain("- Tech lead: 2 (Poll tester, Sourcer)");
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]!.session.botId).toBe(f.main.id);
+    expect((wakes[0]!.payload as { text: string }).text).toContain(
+      "- Tech lead: 2 (Poll tester, Sourcer)",
+    );
+    expect(woken).toEqual([[wakes[0]!.session.id]]);
     const late = await votePoll(prisma, {
       threadId: f.thread.id,
       pollId: f.poll.pollId,
