@@ -50,6 +50,7 @@ const api = vi.hoisted(() => ({
   bindRole: vi.fn(),
   reviseRole: vi.fn(),
   editCriteria: vi.fn(),
+  restorePreviousCriteria: vi.fn(),
   list: vi.fn(),
   history: vi.fn(),
   update: vi.fn(),
@@ -4305,7 +4306,6 @@ it("does not fall back to raw file access when a product source cannot be verifi
   });
   api.readSource.mockRejectedValue(new Error("Source changed"));
   const view = await mounted("thread-1", undefined, false);
-  await view.click("Role");
   const evidence = await view.expand("Source", true);
   await vi.waitFor(() =>
     expect(evidence.querySelector('[role="alert"]')?.textContent).toBe("Source unavailable"),
@@ -5930,6 +5930,40 @@ it("edits the executed employment rule from 60 to 84 months with an exact fixed 
   expect(view.container.textContent).toContain("Minimum 84 complete calendar months");
   expect(view.container.textContent).toContain("2026-10-16");
   expect(view.container.textContent).not.toContain("Five years of systems work");
+});
+
+// R5 (E30): the page goes back to the previous requirements and says what happens to the people.
+it("goes back to the previous requirements and says the people keep their grades", async () => {
+  const current = searchFilterWorkspace();
+  api.getWorkspace.mockResolvedValue(current);
+  const restored = {
+    role: { ...role, revision: 3, currentRevisionId: "revision-3" },
+    revision: { ...current.revision, id: "revision-3", revision: 3 },
+  };
+  api.restorePreviousCriteria.mockResolvedValue(restored);
+  const view = await mounted("thread-1", undefined, false);
+  expect(view.container.textContent).not.toContain("People already found keep their grades");
+  api.getWorkspace.mockResolvedValue(restored);
+  await view.click("Go back to the previous requirements");
+  expect(api.restorePreviousCriteria).toHaveBeenCalledExactlyOnceWith({
+    threadId: "thread-1",
+    roleId: role.id,
+    expectedRevision: 2,
+  });
+  await vi.waitFor(() =>
+    expect(view.container.textContent).toContain("People already found keep their grades."),
+  );
+});
+
+it("offers no way back on a role's first requirements", async () => {
+  const current = searchFilterWorkspace();
+  api.getWorkspace.mockResolvedValue({
+    role: { ...role, revision: 1, currentRevisionId: "revision-1" },
+    revision: { ...current.revision, id: "revision-1", revision: 1 },
+  });
+  const view = await mounted("thread-1", undefined, false);
+  expect(view.container.textContent).toContain("Must-haves");
+  expect(view.container.textContent).not.toContain("Go back to the previous requirements");
 });
 
 it("validates employment months and qualification, and can use the assessment date", async () => {
