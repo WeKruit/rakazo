@@ -28,8 +28,6 @@ const listContacts = vi.hoisted(() => vi.fn());
 const contactFacets = vi.hoisted(() => vi.fn());
 const updateTags = vi.hoisted(() => vi.fn());
 const listServers = vi.hoisted(() => vi.fn());
-const threadHead = vi.hoisted(() => vi.fn());
-const subscribe = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/auth", () => ({ authClient: { useSession: () => ({ data: null }) } }));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
@@ -40,11 +38,11 @@ vi.mock("../../lib/rpc", () => ({
       contacts: { list: listContacts, facets: contactFacets, updateTags },
     },
     mcp: { servers: { list: listServers } },
-    threads: { head: threadHead, subscribe },
   },
 }));
 vi.mock("./RecruitingRoutines", () => ({ RecruitingRoutines: () => null }));
 
+import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { AccountRecruitingView } from "./AccountRecruitingView";
 
 const roles = ["one", "two"].map((id) => ({
@@ -370,24 +368,8 @@ it("pages saved mail by number and reads only the chosen page", async () => {
   }
 });
 
-it("reads the open Inbox again when Kruit's main conversation says mail was saved", async () => {
-  threadHead.mockResolvedValue({ threadId: "global-thread", cursor: 4 });
-  let announce: (() => void) | undefined;
-  subscribe.mockImplementation(async (_input: unknown, { signal }: { signal: AbortSignal }) => ({
-    async *[Symbol.asyncIterator]() {
-      await new Promise<void>((resolve) => (announce = resolve));
-      yield {
-        id: "event-5",
-        seq: 5,
-        threadId: "global-thread",
-        spaceId: "space",
-        type: "recruiting.changed",
-        payload: { roleId: "one" },
-        createdAt: "2026-11-16T05:57:40Z",
-      };
-      await new Promise((resolve) => signal.addEventListener("abort", resolve));
-    },
-  }));
+it("reads the open Inbox again when the account stream says recruiting rows changed", async () => {
+  vi.useFakeTimers();
   const container = document.createElement("div");
   const pageRoot = createRoot(container);
   try {
@@ -406,15 +388,16 @@ it("reads the open Inbox again when Kruit's main conversation says mail was save
         </MemoryRouter>,
       ),
     );
-    expect(subscribe).toHaveBeenCalledWith(
-      { groupId: "recruiting-global-user", cursor: 4 },
-      expect.anything(),
-    );
     const reads = globalRead.mock.calls.length;
-    await act(async () => announce?.());
+    // Mail saved at night: the mail rows announce the write, whoever made it.
+    await act(async () => {
+      publishRecruitingChange(null);
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
     expect(globalRead.mock.calls.length).toBeGreaterThan(reads);
   } finally {
     await act(async () => pageRoot.unmount());
+    vi.useRealTimers();
   }
 });
 

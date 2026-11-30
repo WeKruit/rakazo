@@ -300,9 +300,19 @@ export const SIDEBAR_PREVIEW_MAX_LENGTH = 120;
 /** One sidebar frame: a bot's busy state, unread flag and redacted preview as of `updatedAt`. */
 export const SidebarBotStateSchema = z.object({
   botId: Id.optional(),
+  /** A role's conversation; its frame carries `working` and `needsInput` instead of `status`. */
+  groupId: Id.optional(),
+  /** The bot's or role's current name; a rename (such as a new role's saved title) shows at once. */
+  name: z.string().optional(),
   status: z.enum(["idle", "queued", "running", "waiting"]).optional(),
+  /** The bot's last failed run, for the sidebar's error mark; null when the last run did not fail. */
+  runErrorId: Id.nullable().optional(),
+  working: z.boolean().optional(),
+  needsInput: z.boolean().optional(),
   unread: z.boolean().optional(),
   preview: z.string().max(SIDEBAR_PREVIEW_MAX_LENGTH).optional(),
+  /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
+  recruiting: z.object({ roleId: Id.nullable() }).optional(),
   updatedAt: IsoDate,
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;
@@ -336,10 +346,12 @@ export const appContract = {
       .input(z.object({ offset: z.number().int().min(0).max(1000000).optional() }).optional())
       .output(SpaceNavigationSchema),
     /**
-     * Sidebar live state for the caller's own bots in the current space. Opens with every bot's
-     * current state (durable rows, not replayed events), then one frame per change; a frame
-     * without `botId` is a liveness heartbeat. A `botId` the client does not know means the
-     * roster changed: refetch `spaces.list`.
+     * The account's one live stream in the current space. Opens with every bot's and role's
+     * current state (durable rows, not replayed events), then one frame per change: a bot or
+     * role frame, or a recruiting data change. A frame with none of `botId`, `groupId` and
+     * `recruiting` is a liveness heartbeat. An id the client does not know means the roster
+     * changed: refetch `spaces.list`. Each (re)connect starts with the full state, so a client
+     * that was away misses nothing.
      */
     subscribe: oc
       .input(z.object({ since: IsoDate.optional() }))

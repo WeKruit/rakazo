@@ -1,4 +1,4 @@
-import type { Bot, Group, ProductEvent } from "@rakazo/contracts";
+import type { Bot, Group, ProductEvent, SidebarBotState } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, isRunTerminalEvent } from "@rakazo/core";
 
 /** The sidebar status a run event implies, or null when the event says nothing about it. */
@@ -45,31 +45,62 @@ export function applyGroupRunStatus<T extends Pick<Group, "threadId" | "working"
   return groups.map((candidate) => (candidate === group ? { ...candidate, working } : candidate));
 }
 
-export type BotStatusMessage = { botId: string; status: string };
+/** A bot frame's status in the sidebar's status words. */
+const FRAME_STATUS = {
+  idle: "idle",
+  queued: "queued",
+  running: "running",
+  waiting: "waiting_input",
+};
 
 /**
- * Tabs of the same signed-in user share run status, so a page that is not showing the bot
- * (or is in the background) updates its sidebar without polling. Scoped by user and space;
- * nothing but ids and status crosses the channel.
+ * One frame of the account stream applied to the sidebar lists. `known` is false when the
+ * frame names a bot or role the lists do not have, which means the roster changed.
  */
-export function openBotStatusChannel(
-  scope: { userId: string; spaceId: string },
-  onStatus: (message: BotStatusMessage) => void,
-): { post: (message: BotStatusMessage) => void; close: () => void } {
-  if (typeof BroadcastChannel === "undefined") return { post: () => {}, close: () => {} };
-  const channel = new BroadcastChannel(`rakazo.bot-status:${scope.userId}:${scope.spaceId}`);
-  channel.onmessage = (message: MessageEvent<unknown>) => {
-    const data = message.data;
-    if (
-      data &&
-      typeof data === "object" &&
-      typeof (data as BotStatusMessage).botId === "string" &&
-      typeof (data as BotStatusMessage).status === "string"
-    )
-      onStatus(data as BotStatusMessage);
+export function applyAccountFrame<
+  B extends Pick<Bot, "id" | "status" | "name" | "unread" | "preview" | "runErrorId">,
+  G extends Pick<Group, "id" | "name" | "unread" | "preview" | "working" | "needsInput">,
+>(
+  lists: { bots: B[]; groups: G[] },
+  frame: SidebarBotState,
+): { bots: B[]; groups: G[]; known: boolean } {
+  const pick = <T extends object>(row: T, changes: Partial<T>) => {
+    const defined = Object.entries(changes).filter(([, value]) => value !== undefined);
+    return defined.some(([key, value]) => row[key as keyof T] !== value)
+      ? { ...row, ...Object.fromEntries(defined) }
+      : row;
   };
-  return {
-    post: (message) => channel.postMessage({ botId: message.botId, status: message.status }),
-    close: () => channel.close(),
-  };
+  if (frame.botId) {
+    const index = lists.bots.findIndex((bot) => bot.id === frame.botId);
+    if (index < 0) return { ...lists, known: false };
+    const bot = lists.bots[index]!;
+    const next = pick<B>(bot, {
+      name: frame.name,
+      status: frame.status && FRAME_STATUS[frame.status],
+      runErrorId: frame.runErrorId,
+      unread: frame.unread,
+      preview: frame.preview,
+    } as Partial<B>);
+    if (next === bot) return { ...lists, known: true };
+    const bots = [...lists.bots];
+    bots[index] = next;
+    return { ...lists, bots, known: true };
+  }
+  if (frame.groupId) {
+    const index = lists.groups.findIndex((group) => group.id === frame.groupId);
+    if (index < 0) return { ...lists, known: false };
+    const group = lists.groups[index]!;
+    const next = pick<G>(group, {
+      name: frame.name,
+      working: frame.working,
+      needsInput: frame.needsInput,
+      unread: frame.unread,
+      preview: frame.preview,
+    } as Partial<G>);
+    if (next === group) return { ...lists, known: true };
+    const groups = [...lists.groups];
+    groups[index] = next;
+    return { ...lists, groups, known: true };
+  }
+  return { ...lists, known: true };
 }
