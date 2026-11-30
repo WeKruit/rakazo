@@ -53,6 +53,32 @@ export async function stopRuns(
 
 const RUN_END_POLL_MS = 100;
 
+/**
+ * Waits until the messages a bot's sessions hold have started their runs, so a stop that follows
+ * reaches them: a message joins the session's outbox first, and its run row is written when the
+ * session's owner starts that run. Bounded by two session lease renewals, as `untilEnded`.
+ */
+export async function untilInputsStarted(prisma: PrismaClient, botId: string): Promise<void> {
+  const deadline = Date.now() + 2 * SESSION_HOST_TIMING.renewMs;
+  const since = new Date(Date.now() - 2 * SESSION_HOST_TIMING.renewMs);
+  const waiting = async () => {
+    const inputs = await prisma.sessionInput.findMany({
+      where: {
+        session: { botId },
+        kind: { not: "stop" },
+        OR: [{ deliveredAt: null }, { deliveredAt: { gte: since }, operationId: { not: null } }],
+      },
+      select: { deliveredAt: true, operationId: true },
+    });
+    if (inputs.some((input) => !input.deliveredAt)) return true;
+    const runIds = [...new Set(inputs.flatMap((input) => input.operationId ?? []))];
+    if (!runIds.length) return false;
+    return (await prisma.run.count({ where: { id: { in: runIds } } })) < runIds.length;
+  };
+  while ((await waiting()) && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, RUN_END_POLL_MS));
+}
+
 async function untilRunsEnded(prisma: PrismaClient, runIds: string[]) {
   const deadline = Date.now() + 2 * SESSION_HOST_TIMING.renewMs;
   const stillLive = () =>
