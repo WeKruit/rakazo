@@ -27,6 +27,8 @@ Postgres 实际返回 `has_any_column_privilege(..., 'SELECT') = false` 的表�
 | 第二位尚无外联邮箱的招聘者 | 在本人的受限数据库身份下，产品的账户路由及原生 `ensure_sender/read` 都返回 `own_gmail`，邮箱上限为 2，未访问任何外部服务。 |
 | 部署管理员 | 独立登录后 12 次 RPC 全部成功，涵盖工作区、五个招聘视图和 owner-only 设置的读、改、再读。将本地邮箱上限从 2 改为 3 后读回成功。系统表放入合成测试标记，管理员看到凭据已配置，响应中没有出现标记的内容。普通账号访问同一管理接口收到 HTTP 403。 |
 
+另一轮通过普通岗位聊天键入编辑指令。原卡 `cmx3hnoko00028iqiv8phncy6` 被新草稿 `cmx3hnp04000d8iqixwfhdy13` 替换；审批前合成邮箱没有出站邮件。在新卡上再编辑正文并确认后，唯一供应商回执为 `4c19205a-5844-4ce7-b9bd-723018fdc37e`，收件人仍为同一候选人。此轮普通账号 21 次 RPC、管理员 12 次 RPC 均成功。
+
 旧版在相同最小权限下，bootstrap 尝试取整行部署设置和用户资料而失败。岗位 Interview 在复核会员资格时也读取了认证表。修后，签名和个人资料由已认证的身份读取，业务内复核只核对工作区、会员和组织；邮箱归属使用账号受 RLS 保护的分配记录；收费检查通过 worker 的账户计费服务取得当前账号的金额及限额。部署管理员操作在站长授权检查后进入现有管理服务。[API](../../../../apps/api/src/router.ts) · [会员资格](../../../../packages/db/src/scope.ts) · [会话](../../../../packages/adapters/src/agent-session/session-driver.ts)
 
 代码回归覆盖 14 个文件的 633 个测试，API、DB 和 adapters 三个包的 TypeScript 检查均通过。

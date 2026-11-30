@@ -6,6 +6,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHECKIN_ACTIVE_WITHIN_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
+import { oneAtATime } from "./one-at-a-time.js";
 import { gmailSendersInThreads } from "./recruiting-checkin-mail.js";
 
 /**
@@ -141,6 +142,7 @@ export async function syncInstantlyReplyWebhooks(input: {
   apiKey: string;
   apiUrl: string;
   campaignIds: readonly string[];
+  retainUnlisted?: boolean;
   signal?: AbortSignal;
 }): Promise<{ added: number; removed: number } | { refused: number }> {
   const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
@@ -171,6 +173,8 @@ export async function syncInstantlyReplyWebhooks(input: {
   const kept = new Set<string>();
   let removed = 0;
   for (const hook of ours) {
+    if (input.retainUnlisted && (typeof hook.campaign !== "string" || !wanted.has(hook.campaign)))
+      continue;
     const keep =
       typeof hook.campaign === "string" &&
       wanted.has(hook.campaign) &&
@@ -206,6 +210,22 @@ export async function syncInstantlyReplyWebhooks(input: {
     added++;
   }
   return { added, removed };
+}
+
+/** The API sweep and an independent sending worker must see each other's subscriptions. */
+export function reconcileInstantlyReplyWebhooks(
+  prisma: PrismaClient,
+  input: Omit<Parameters<typeof syncInstantlyReplyWebhooks>[0], "campaignIds" | "retainUnlisted">,
+  campaignId?: string,
+) {
+  const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
+  return oneAtATime(prisma, ["instantly-reply-webhooks", target], async () =>
+    syncInstantlyReplyWebhooks({
+      ...input,
+      campaignIds: campaignId ? [campaignId] : await recentInstantlyCampaigns(prisma, new Date()),
+      retainUnlisted: Boolean(campaignId),
+    }),
+  );
 }
 
 export const GMAIL_PUSH_PATH = "/api/v1/mail-push/gmail";

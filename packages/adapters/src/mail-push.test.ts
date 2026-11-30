@@ -73,6 +73,24 @@ describe("Instantly reply push", () => {
     expect(left.items).toMatchObject([{ target_hook_url: "https://other.test/hook" }]);
   });
 
+  it("registers a newly bound campaign without touching other roles, then reconciles all campaigns", async () => {
+    const mail = new InstantlyEmulator([]);
+    const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
+    const sync = (campaignIds: string[], retainUnlisted = false) =>
+      syncInstantlyReplyWebhooks({
+        fetch,
+        apiKey: "key",
+        apiUrl: API_URL,
+        campaignIds,
+        retainUnlisted,
+      });
+    expect(await sync(["previous"])).toEqual({ added: 1, removed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 1, removed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 0, removed: 0 });
+    expect(await sync(["previous", "new"])).toEqual({ added: 0, removed: 0 });
+    expect(await sync(["new"])).toEqual({ added: 0, removed: 1 });
+  });
+
   it("says when the service refuses webhooks instead of reporting them set up", async () => {
     const fetch = async () => new Response("{}", { status: 402 });
     expect(

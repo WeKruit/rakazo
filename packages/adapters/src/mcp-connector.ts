@@ -90,6 +90,7 @@ import {
   relatedTools,
   resolveRoutedCall,
 } from "./lazy-tool-catalog.js";
+import { reconcileInstantlyReplyWebhooks } from "./mail-push.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
@@ -956,6 +957,7 @@ export class McpConnector implements ConnectorProvider {
     private readonly prisma: PrismaClient,
     private readonly secrets: SecretStore,
     private readonly options: {
+      apiUrl?: string;
       deferSequenceObservation?: (work: () => Promise<void>) => void;
       /** Queues the wait that tells a conversation once its refused send's mailbox is active. */
       jobs?: Pick<JobPublisher, "enqueue">;
@@ -1894,6 +1896,26 @@ export class McpConnector implements ConnectorProvider {
           throw new IsolationError();
       };
       if (scopedEmailOperation) await assertScope();
+      const apiUrl = this.options.apiUrl;
+      const enableReplyPush =
+        apiUrl &&
+        (new URL(apiUrl).protocol === "https:" || this.options.network?.fetch) &&
+        sharedInstantlyAccount(credential.server)
+          ? async (campaignId: string) => {
+              const outcome = await reconcileInstantlyReplyWebhooks(
+                this.prisma,
+                {
+                  fetch: (url, init) => safeFetch(url, init),
+                  apiUrl,
+                  apiKey: credential.key,
+                  signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+                },
+                campaignId,
+              );
+              if ("refused" in outcome)
+                throw new Error(`The email service refused reply notifications (HTTP ${outcome.refused}).`);
+            }
+          : undefined;
       const result = await runInstantlyWrite(
         this.prisma,
         async (method, path, body) => {
@@ -1918,6 +1940,7 @@ export class McpConnector implements ConnectorProvider {
                 credential.server.id,
                 context.userId,
               ).then((owned) => ({
+                enableReplyPush,
                 campaigns: new Set(owned.campaigns),
                 mailboxes: new Set(owned.mailboxes),
                 campaignsNow: async () =>
@@ -1932,6 +1955,23 @@ export class McpConnector implements ConnectorProvider {
               }))
           : undefined,
       );
+      // The provider and role binding have both committed by this point. A failed subscription
+      // cannot undo a saved draft; the send boundary verifies it again before releasing outreach.
+      if (
+        enableReplyPush &&
+        [
+          "native_instantly_ensure_role_campaign",
+          "native_instantly_create_role_draft",
+          "native_instantly_clone_role_draft",
+        ].includes(call.route!.toolName)
+      ) {
+        const saved = result as { campaignId?: string; campaign?: { id?: string } | null };
+        const id = saved?.campaignId ?? saved?.campaign?.id;
+        if (id)
+          await enableReplyPush(id).catch(() =>
+            getLogger().warn("mail_push.instantly.draft_subscription_failed", { campaignId: id }),
+          );
+      }
       if (call.route!.toolName === "native_instantly_get_email") await assertScope();
       if (emailScope && call.route!.toolName === "native_instantly_get_email") {
         const email = readInstantlyEmail(result);

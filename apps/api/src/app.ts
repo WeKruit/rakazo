@@ -350,6 +350,7 @@ export async function createApp(
     secrets,
     {
       deferSequenceObservation,
+      apiUrl: env.apiUrl,
       jobs,
       stdioEnabled: env.mcpStdioEnabled,
       allowedCommands: env.mcpStdioAllowedCommands,

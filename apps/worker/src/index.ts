@@ -223,6 +223,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     prisma,
     secrets,
     {
+      apiUrl: process.env.API_URL,
       // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
       jobs: { enqueue: (job) => jobs.enqueue(job) },
       stdioEnabled: process.env.MCP_STDIO_ENABLED === "true",

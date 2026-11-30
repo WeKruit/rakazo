@@ -381,13 +381,15 @@ describe("live role correspondence", () => {
   });
   it("follows campaign mail pagination and keeps definitive received direction", async () => {
     const { prisma } = fixture();
+    let includeOtherContact = false;
     const email = (index: number) => ({
       id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
       timestamp_created: "2026-10-30T12:00:00Z",
       timestamp_email: "2026-10-30T12:00:00Z",
       message_id: `msg-${index}`,
       subject: `Reply ${index}`,
-      from_address_email: "candidate@example.test",
+      from_address_email:
+        includeOtherContact && index === 15 ? "another@example.test" : "candidate@example.test",
       to_address_email_list: "recruiter@example.test",
       body: { text: "Interested" },
       organization_id: "00000000-0000-4000-8000-000000000002",
@@ -420,6 +422,21 @@ describe("live role correspondence", () => {
     expect(output.emails.every((email) => email.direction === "received")).toBe(true);
     expect(execute).toHaveBeenCalledTimes(3);
     expect(execute.mock.calls[1]?.[0].args.starting_after).toBe("100");
+    includeOtherContact = true;
+    execute.mockClear();
+    const exact = empty();
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> },
+      actor,
+      { roleId: "role", threadId: "thread", view: "inbox", contactEmail: "candidate@example.test" },
+      [source("instantly")],
+      exact,
+    );
+    expect(execute.mock.calls.every(([call]) => call.args.lead === "candidate@example.test")).toBe(
+      true,
+    );
+    expect(exact.emails).toHaveLength(204);
+    expect(exact.emails.every((mail) => mail.sender === "candidate@example.test")).toBe(true);
   });
   it("shows a reply the mail service filed under another of the account's campaigns when the role emailed that person", async () => {
     // The service files a person's reply under their newest campaign: Ada, emailed by the role and

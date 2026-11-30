@@ -1137,6 +1137,7 @@ export type OwnedInstantly = {
   mailboxes: ReadonlySet<string>;
   /** Reads the campaigns again: a call running beside this one may have bound a new one since. */
   campaignsNow?: () => Promise<Iterable<string>>;
+  enableReplyPush?: (campaignId: string) => Promise<void>;
 };
 
 const mailboxKey = (email: string) => email.trim().toLowerCase();
@@ -3849,6 +3850,19 @@ export async function runInstantlyWrite(
       // while the card waited went out 0.25 s later in place of the one the card showed).
       const input = ActivateCampaignInput.parse(args);
       const lock = roleLock(context, serverId, (await activeRoleId(prisma, context)) ?? "");
+      if (owned?.enableReplyPush) {
+        // Subscription registration takes its own cross-process lock. Complete it before reserving a send lock.
+        const campaignId =
+          input.campaign_id ??
+          (await oneAtATime(prisma, lock, () =>
+            ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }),
+          )).campaignId;
+        if (!campaignId) throw new Error("Choose a campaign for this role before sending.");
+        // Verify ownership with the same scoped read used by the actual send before registering any callback.
+        await rest("GET", `/campaigns/${campaignId}`);
+        await owned.enableReplyPush(campaignId);
+        input.campaign_id = campaignId;
+      }
       // Sends of different roles one at a time too, so each sees what the other already sent.
       return oneAtATime(prisma, [lock, ["instantly-send", context.spaceId, serverId]], () =>
         activateCampaign(prisma, rest, context, serverId, input, Boolean(owned)),
