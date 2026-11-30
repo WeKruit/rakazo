@@ -60,9 +60,7 @@ import {
   RecruitingProfileActivityInput,
   RecruitingProfileViewedPayloadSchema,
   RecruitingReplyTargetSchema,
-  RecruitingResearchActionSchema,
   RecruitingResearchSavedObservationSchema,
-  RecruitingResearchTaskSchema,
   RecruitingResearchToolInputSchema,
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
@@ -2785,8 +2783,6 @@ export async function recordRecruitingContextAdoption(
   });
 }
 
-type ResearchTaskRow = Prisma.RecruitingResearchTaskGetPayload<Record<string, never>>;
-type ResearchActionRow = Prisma.RecruitingResearchActionGetPayload<Record<string, never>>;
 export type RecruitingResearchArtifactInput = {
   name: string;
   mimeType: string;
@@ -3294,36 +3290,6 @@ async function approvalAnswerProof(
   return { run, proof };
 }
 
-export function recruitingResearchSnapshot(task: ResearchTaskRow, action: ResearchActionRow) {
-  return {
-    task: RecruitingResearchTaskSchema.parse(task),
-    action: RecruitingResearchActionSchema.parse({
-      id: action.id,
-      taskId: action.taskId,
-      roleRevisionId: action.roleRevisionId,
-      clientNonce: action.clientNonce,
-      kind: action.kind,
-      purpose: action.purpose ?? null,
-      candidateOutputSchema: action.candidateOutputSchema ?? null,
-      approvalEffectId: action.approvalEffectId ?? null,
-      runId: action.runId,
-      sourceMessageId: action.sourceMessageId,
-      deliveryState: action.deliveryState,
-      observedProviderState: action.observedProviderState,
-      requestArtifact: { artifactId: action.requestArtifactId, sha256: action.requestArtifactHash },
-      contextArtifact: { artifactId: action.contextArtifactId, sha256: action.contextArtifactHash },
-      recallScope: action.recallScope,
-      receiptArtifact: action.receiptArtifactId
-        ? { artifactId: action.receiptArtifactId, sha256: action.receiptArtifactHash }
-        : null,
-      outputArtifacts: action.outputArtifacts,
-      cursor: action.cursor,
-      effectId: action.effectId,
-      usage: action.usage,
-    }),
-  };
-}
-
 async function createResearchArtifact(
   tx: Tx,
   actor: Actor,
@@ -3389,12 +3355,11 @@ function agentRunPageRequest(request: unknown): boolean {
 
 function researchReadRequest(
   request: Prisma.JsonValue | Prisma.InputJsonValue,
-  task?: ResearchTaskRow,
   toolName?: ResearchReadTool,
   /** The finished body of a saved agent run page, which names the run the page is read as. */
   agentRun?: { id?: unknown; status?: unknown },
 ) {
-  if (!task && toolName !== "get_task" && agentRunPageRequest(request)) {
+  if (toolName !== "get_task" && agentRunPageRequest(request)) {
     const parts = request as unknown[];
     const routed = (
       parts[1] === "direct" ? (parts[2] as { route?: unknown } | null)?.route : parts[3]
@@ -3458,10 +3423,6 @@ function researchReadRequest(
     typeof args.task_id !== "string" ||
     !args.task_id ||
     (toolName && route.toolName !== toolName) ||
-    (task &&
-      (route.resourceId !== task.mcpServerId ||
-        route.resourceRevision !== task.serverRevision ||
-        args.task_id !== task.providerTaskId)) ||
     (catalog && payload.id !== `${route.resourceId}:${encodeURIComponent(route.toolName)}`)
   )
     throw new IsolationError();
@@ -3481,94 +3442,11 @@ export async function listRecruitingResearch(
     async (tx) => {
       const role = await requireRole(tx, actor, input.roleId);
       const paged = input.offset !== undefined;
-      const actionPage = paged
-        ? await tx.recruitingResearchAction.findMany({
-            where: { task: { roleId: role.id } },
-            orderBy: [{ taskId: "asc" }, { id: "asc" }],
-            take: 200,
-            skip: input.offset,
-          })
-        : null;
-      const rows = await tx.recruitingResearchTask.findMany({
-        where: { roleId: role.id },
-        orderBy: { id: "asc" },
-        ...(paged ? { take: 200, skip: input.offset } : {}),
-        include: { actions: { ...(paged ? { take: 0 } : {}), orderBy: { id: "asc" } } },
-      });
-      const taskPageIds = new Set(rows.map((row) => row.id));
-      if (actionPage) {
-        const missing = [...new Set(actionPage.map((action) => action.taskId))].filter(
-          (id) => !taskPageIds.has(id),
-        );
-        if (missing.length)
-          rows.push(
-            ...(await tx.recruitingResearchTask.findMany({
-              where: { roleId: role.id, id: { in: missing } },
-              include: { actions: { take: 0 } },
-            })),
-          );
-        for (const row of rows)
-          row.actions = actionPage.filter((action) => action.taskId === row.id);
-      }
-      const tasks = [];
-      const actions = [];
-      for (const row of rows) {
-        await requireRun(tx, actor, row.createdByRunId);
-        const server = await tx.mcpServer.findUnique({
-          where: { id: row.mcpServerId },
-          select: { id: true, spaceId: true, userId: true },
-        });
-        scoped(actor, server);
-        if (
-          row.pendingActionId &&
-          !(paged
-            ? await tx.recruitingResearchAction.findFirst({
-                where: { id: row.pendingActionId, taskId: row.id },
-                select: { id: true },
-              })
-            : row.actions.some((action) => action.id === row.pendingActionId))
-        )
-          throw new IsolationError();
-        const { actions: taskActions, ...task } = row;
-        if (taskPageIds.has(task.id)) tasks.push(RecruitingResearchTaskSchema.parse(task));
-        for (const action of taskActions) {
-          if (
-            !(await tx.recruitingRoleRevision.findFirst({
-              where: { id: action.roleRevisionId, roleId: role.id },
-            }))
-          )
-            throw new IsolationError();
-          const actionRun = await requireRun(tx, actor, action.runId);
-          const message = await tx.message.findUnique({ where: { id: action.sourceMessageId } });
-          if (!message || message.threadId !== actionRun.threadId) throw new IsolationError();
-          if (action.effectId) {
-            const effect = await tx.externalEffect.findFirst({
-              where: { id: action.effectId, spaceId: actor.spaceId },
-              select: { runId: true },
-            });
-            if (!effect) throw new IsolationError();
-            await requireRun(tx, actor, effect.runId);
-          }
-          const dto = recruitingResearchSnapshot(task, action).action;
-          for (const ref of [
-            dto.requestArtifact,
-            dto.contextArtifact,
-            ...(dto.receiptArtifact ? [dto.receiptArtifact] : []),
-            ...dto.outputArtifacts,
-          ])
-            await validateArtifact(tx, actor, ref);
-          actions.push(dto);
-        }
-      }
-      if (actionPage) {
-        const positions = new Map(actionPage.map((action, index) => [action.id, index]));
-        actions.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
-      }
       const observations = [];
       let accepted = 0;
       for (let pageOffset = 0; ; pageOffset += 200) {
         const pages = await tx.recruitingCandidatePage.findMany({
-          where: { roleId: role.id, taskId: null, actionId: null },
+          where: { roleId: role.id },
           orderBy: [{ observedAt: "asc" }, { effectId: "asc" }],
           include: { effect: { select: { runId: true, request: true } } },
           ...(paged ? { take: 200, skip: pageOffset } : {}),
@@ -3583,7 +3461,7 @@ export async function listRecruitingResearch(
           )
             continue;
           if (paged && accepted++ < input.offset!) continue;
-          const call = researchReadRequest(page.effect.request, undefined, "get_rows");
+          const call = researchReadRequest(page.effect.request, "get_rows");
           observations.push(
             RecruitingResearchSavedObservationSchema.parse({
               effectId: page.effectId,
@@ -3600,7 +3478,7 @@ export async function listRecruitingResearch(
         }
         if (!paged || pages.length < 200 || observations.length === 200) break;
       }
-      return { tasks, actions, observations };
+      return { observations };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
@@ -4051,8 +3929,6 @@ async function saveUnassessedCandidatePage(
     data: {
       effectId: saving.id,
       roleId: role.id,
-      taskId: null,
-      actionId: null,
       roleRevisionId: role.currentRevisionId,
       artifactId: artifact.id,
       artifactHash: artifact.hash,
@@ -4239,15 +4115,13 @@ export function candidateIndexQuery(
   roleId: string,
   sort?: CandidatesInput["sort"],
   rankDomainPageId?: string,
-  displayScope?: Pick<CandidatesInput, "sourceEffectId" | "actionId" | "rankingGroup">,
+  displayScope?: Pick<CandidatesInput, "sourceEffectId" | "rankingGroup">,
 ) {
   const includeMatches = sort !== undefined;
   const includeRanking = sort === "ranking" || displayScope?.rankingGroup !== undefined;
   const matchSort = sort === "rank" || sort === "tier" || sort === "score" || sort === "ranking";
-  const explicitSource =
-    displayScope?.sourceEffectId !== undefined || displayScope?.actionId !== undefined;
-  const sourceScope = Prisma.sql`${displayScope?.sourceEffectId !== undefined ? Prisma.sql`AND page."effectId" = ${displayScope.sourceEffectId}` : Prisma.empty}
-    ${displayScope?.actionId !== undefined ? Prisma.sql`AND page."actionId" = ${displayScope.actionId}` : Prisma.empty}`;
+  const explicitSource = displayScope?.sourceEffectId !== undefined;
+  const sourceScope = Prisma.sql`${displayScope?.sourceEffectId !== undefined ? Prisma.sql`AND page."effectId" = ${displayScope.sourceEffectId}` : Prisma.empty}`;
   // ponytail: original ranks and scores are comparable only within one exact saved result.
   const rankCell = Prisma.sql`CASE WHEN returned.value ? 'updated_rank'
         THEN returned.value -> 'updated_rank'
@@ -5130,10 +5004,6 @@ async function crmImportSource(
   const verified = verifiedPages?.get(page.effectId);
   if (
     !verified ||
-    page.taskId !== null ||
-    page.actionId !== null ||
-    verified.taskId !== null ||
-    verified.actionId !== null ||
     verified.effectId !== page.effectId ||
     verified.roleId !== input.roleId ||
     verified.roleId !== page.roleId ||
@@ -6643,8 +6513,7 @@ async function crmSourceSync(
     const source = sources.get(`${link.pageId}:${link.rowIndex}`);
     if (!source) throw new IsolationError();
     const page = source.page;
-    if (page.taskId === null && page.actionId === null && !pages.has(page.effectId))
-      missing.set(page.effectId, page);
+    if (!pages.has(page.effectId)) missing.set(page.effectId, page);
   }
   await candidatePageArtifacts(tx, actor, [...missing.values()]);
   for (const [id, page] of missing) pages.set(id, page);
@@ -6800,9 +6669,7 @@ function candidateSourceReference(
     providerTaskId:
       unassessedPageRequest(page.effect.request) || agentRunPageRequest(page.effect.request)
         ? null
-        : researchReadRequest(page.effect.request, undefined, "get_rows").args.task_id,
-    taskId: page.taskId,
-    actionId: page.actionId,
+        : researchReadRequest(page.effect.request, "get_rows").args.task_id,
     roleRevisionId: page.roleRevisionId,
     effectId: page.effectId,
     rowIndex,
@@ -6826,16 +6693,13 @@ export async function listRecruitingCandidates(
       const matchSort =
         sort === "rank" || sort === "tier" || sort === "score" || sort === "ranking";
       const limit = input.limit ?? 25;
-      const explicitSource = input.sourceEffectId !== undefined || input.actionId !== undefined;
+      const explicitSource = input.sourceEffectId !== undefined;
       // Every sort reads the same domain, so availability does not depend on the current sort
       // (a list sorted by name still reports that scores can sort it).
       let rankDomainPageId = input.sourceEffectId;
       if (rankDomainPageId === undefined) {
         const pages = await tx.recruitingCandidatePage.findMany({
-          where: {
-            roleId: role.id,
-            ...(input.actionId !== undefined ? { actionId: input.actionId } : {}),
-          },
+          where: { roleId: role.id },
           select: { effectId: true },
           // Ranks and scores compare only within one saved result; with several results the
           // newest one is the role's current ordering (older pages sort after it, unscored).
@@ -6861,7 +6725,6 @@ export async function listRecruitingCandidates(
         query: input.query ?? "",
         shortlisted: input.shortlisted ?? null,
         ...(input.shortlistedSince ? { shortlistedSince: input.shortlistedSince } : {}),
-        actionId: input.actionId ?? null,
         sourceEffectId: input.sourceEffectId ?? null,
       });
       const cursor = readCandidateCursor(input.cursor, scope);
@@ -7688,16 +7551,13 @@ export async function saveRecruitingCalibrationRound(
       where: { roleId: role.id },
       orderBy: { round: "desc" },
     });
-    const now = new Date();
     const round = await tx.recruitingCalibrationRound.create({
       data: {
         roleId: role.id,
         round: (previous?.round ?? 0) + 1,
         candidateKeys: [...keys],
         effectId: saving.id,
-        status: "shown",
         ownerBotId: run.botId,
-        statusAt: now,
       },
     });
     const result = {
@@ -7705,7 +7565,6 @@ export async function saveRecruitingCalibrationRound(
       roleId: role.id,
       round: round.round,
       candidateKeys: round.candidateKeys,
-      roundStatus: round.status,
     };
     const completed = await tx.externalEffect.updateMany({
       where: {

@@ -193,7 +193,6 @@ export function CandidateDetailDialog({
               <CandidateSources
                 key={`${selection.roleId}:${selection.candidateKey}`}
                 candidate={selection}
-                research={snapshot.research}
                 refreshSignal={candidateFresh ? candidatePage : null}
                 roleRevisionId={workspace.revision.id}
                 onAccessError={denyAccess}

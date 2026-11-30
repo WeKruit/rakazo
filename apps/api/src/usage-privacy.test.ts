@@ -4,16 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";
 
-const { internalCosts, workMetrics, listResearch } = vi.hoisted(() => ({
+const { internalCosts, workMetrics } = vi.hoisted(() => ({
   internalCosts: vi.fn(),
   workMetrics: vi.fn(),
-  listResearch: vi.fn(),
 }));
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
   summarizeInternalUsageCosts: internalCosts,
   summarizeWorkMetrics: workMetrics,
-  listRecruitingResearch: listResearch,
 }));
 
 const amounts = {
@@ -152,36 +150,3 @@ describe("usage diagnostic authorization", () => {
     expect(aggregate).toHaveBeenCalled();
   });
 });
-
-it.each([false, true])(
-  "research history reveals vendor-native usage only to verified staff (%s)",
-  async (staff) => {
-    const { client } = fixture(staff ? "staff@wekruit.com" : "external@example.test", true);
-    const usage = [{ scope: "task", unit: "credits", amount: 9 }];
-    const artifact = { artifactId: "artifact", sha256: "a".repeat(64) };
-    const action = {
-      id: "action",
-      taskId: "task",
-      roleRevisionId: "revision",
-      runId: "run",
-      sourceMessageId: "message",
-      clientNonce: "nonce",
-      kind: "create",
-      deliveryState: "unknown",
-      observedProviderState: null,
-      requestArtifact: artifact,
-      contextArtifact: artifact,
-      receiptArtifact: artifact,
-      outputArtifacts: [],
-      recallScope: null,
-      cursor: null,
-      effectId: "effect",
-      usage,
-    };
-    const stored = { tasks: [], actions: [action], observations: [] };
-    listResearch.mockResolvedValueOnce(stored);
-    const output = await client.recruiting.listResearch({ roleId: "role" });
-    expect(output.actions[0]?.usage).toEqual(staff ? usage : null);
-    expect(stored.actions[0]?.usage).toBe(usage);
-  },
-);

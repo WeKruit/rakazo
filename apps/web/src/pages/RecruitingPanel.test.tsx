@@ -1247,31 +1247,6 @@ function rawResultsFixture(actionId = "raw-action", name = "Synthetic raw candid
     artifactId: `artifact-${actionId}`,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };
-  const task = {
-    id: "raw-task",
-    roleId: "role-1",
-    providerTaskId: "raw-provider-task",
-    state: "completed",
-  };
-  const action = {
-    id: actionId,
-    taskId: task.id,
-    roleRevisionId: "old-revision",
-    kind: "continue",
-    deliveryState: "accepted",
-    observedProviderState: "completed",
-    runId: "original-run",
-    sourceMessageId: "original-message",
-    clientNonce: `nonce-${actionId}`,
-    requestArtifact: { artifactId: `request-${actionId}`, sha256: "b".repeat(64) },
-    contextArtifact: { artifactId: `context-${actionId}`, sha256: "c".repeat(64) },
-    receiptArtifact: null,
-    recallScope: null,
-    cursor: null,
-    effectId: "mutation-effect",
-    usage: null,
-    outputArtifacts: [reference],
-  };
   const artifact = {
     id: reference.artifactId,
     botId: "original-bot",
@@ -1284,15 +1259,7 @@ function rawResultsFixture(actionId = "raw-action", name = "Synthetic raw candid
     createdAt: "2026-01-01T00:00:00Z",
     contentBase64: bytes.toString("base64"),
   };
-  return { snapshot, reference, task, action, artifact };
-}
-
-function nativeOutput(f: ReturnType<typeof rawResultsFixture>, snapshot: unknown, id: string) {
-  const bytes = Buffer.from(JSON.stringify(snapshot));
-  return {
-    reference: { artifactId: id, sha256: createHash("sha256").update(bytes).digest("hex") },
-    artifact: { ...f.artifact, id, size: bytes.length, contentBase64: bytes.toString("base64") },
-  };
+  return { snapshot, reference, artifact };
 }
 
 function artifactSourceFixture(
@@ -1478,26 +1445,7 @@ beforeEach(() => {
     total: 0,
   });
   api.answer.mockResolvedValue({ ok: true });
-  api.listResearch.mockResolvedValue({
-    observations: [],
-    tasks: [{ id: "task-1", roleId: role.id, state: "active", providerTaskId: "provider-task-1" }],
-    actions: [
-      {
-        id: "action-1",
-        taskId: "task-1",
-        kind: "create",
-        roleRevisionId: revision.id,
-        deliveryState: "accepted",
-        observedProviderState: "running",
-        recallScope: "Compiler teams",
-        requestArtifact: request.reference,
-        contextArtifact: { artifactId: "artifact-context", sha256: "b".repeat(64) },
-        receiptArtifact: null,
-        outputArtifacts: [],
-        usage: null,
-      },
-    ],
-  });
+  api.listResearch.mockResolvedValue({ observations: [] });
   api.list.mockResolvedValue([
     {
       id: "doc-1",
@@ -1701,8 +1649,6 @@ it.each(["results", "shortlist", "contacts"] as const)(
         ],
       });
       candidate.latestSource = {
-        taskId: null,
-        actionId: null,
         roleRevisionId: revision.id,
         effectId: "source-effect",
         providerTaskId: "provider-task",
@@ -1769,9 +1715,6 @@ it.each(["results", "shortlist", "contacts"] as const)(
       }),
       { signal: expect.any(AbortSignal) },
     );
-    expect(
-      view.container.querySelector('select[aria-label="Research round"]')?.textContent,
-    ).toContain("Search update");
     await act(async () =>
       view.container
         .querySelector<HTMLButtonElement>(
@@ -2809,8 +2752,6 @@ it("defaults to a table with authoritative match ordering and leaves unknown sco
     name,
     latestSource: {
       providerTaskId: "provider-task-1",
-      taskId: "task-1",
-      actionId: "action-1",
       roleRevisionId: revision.id,
       effectId: "source-1",
       rowIndex: 0,
@@ -3078,7 +3019,7 @@ it("keeps a historical CRM receipt on its exact source with its original target 
       target: { ...crmTarget, clientLabel: "Current client" },
     },
   });
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   api.listCandidateSources.mockResolvedValue({
     roleId: role.id,
     candidateKey: "raw-person",
@@ -3086,9 +3027,7 @@ it("keeps a historical CRM receipt on its exact source with its original target 
     nextCursor: null,
     items: [
       {
-        providerTaskId: f.task.providerTaskId,
-        taskId: f.task.id,
-        actionId: f.action.id,
+        providerTaskId: f.snapshot.observation.providerTaskId,
         roleRevisionId: "old-revision",
         effectId: historical.sourceEffectId,
         rowIndex: historical.rowIndex,
@@ -3149,11 +3088,9 @@ it("refreshes CRM source receipts without new discoveries and ignores a late old
     nextCursor: null,
     items: [
       {
-        taskId: f.task.id,
-        actionId: f.action.id,
         roleRevisionId: revision.id,
         effectId: pending.sourceEffectId,
-        providerTaskId: f.task.providerTaskId,
+        providerTaskId: f.snapshot.observation.providerTaskId,
         rowIndex: pending.rowIndex,
         artifactRef: f.reference,
         requestCursor: null,
@@ -3166,7 +3103,7 @@ it("refreshes CRM source receipts without new discoveries and ignores a late old
   api.listCandidates.mockResolvedValue(
     candidatePage([{ ...candidateFixture("raw-person"), crm: pending }]),
   );
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   api.listCandidateSources.mockResolvedValueOnce(sourcePage);
   const view = await mounted();
   await view.click("Evidence");
@@ -3220,11 +3157,9 @@ it("omits stale current CRM details for an excluded selection while refreshing i
     nextCursor: null,
     items: [
       {
-        taskId: f.task.id,
-        actionId: f.action.id,
         roleRevisionId: revision.id,
         effectId: pending.crm.sourceEffectId,
-        providerTaskId: f.task.providerTaskId,
+        providerTaskId: f.snapshot.observation.providerTaskId,
         rowIndex: pending.crm.rowIndex,
         artifactRef: f.reference,
         requestCursor: null,
@@ -3244,7 +3179,7 @@ it("omits stale current CRM details for an excluded selection while refreshing i
       }),
     )
     .mockResolvedValue(freshSources);
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   const view = await mounted();
   await view.click("Evidence");
   await view.click(pending.candidateKey);
@@ -3415,7 +3350,7 @@ it("restores the recruiting list and selected candidate from fresh pages after c
     ...candidatePage([offset ? second : first]),
     total: 31,
   }));
-  api.listResearch.mockResolvedValue({ tasks: [], actions: [], observations: [savedObservation] });
+  api.listResearch.mockResolvedValue({ observations: [savedObservation] });
   const view = await mounted("thread-1", undefined, false);
   await view.click("Evidence");
   await view.click("Table");
@@ -3504,28 +3439,24 @@ it("restores an excluded selected candidate through the existing saved-candidate
   );
 });
 
-it.each(["source", "action"])(
+it.each(["source"])(
   "refreshes an excluded open candidate within the selected %s and closes an absent detail",
   async (kind) => {
-    const f = rawResultsFixture("action-1");
     api.listResearch.mockResolvedValue({
-      tasks: [f.task],
-      actions: [f.action],
       observations: [savedObservation, { ...savedObservation, effectId: "absent-page" }],
     });
     const selected = { ...candidateFixture("chosen-person"), name: "Current profile" };
     const historical = { ...selected, name: "Historical profile" };
     const other = { ...candidateFixture("other-person"), name: "Other profile" };
-    api.listCandidates.mockImplementation(async ({ query, sourceEffectId, actionId }) => {
+    api.listCandidates.mockImplementation(async ({ query, sourceEffectId }) => {
       if (sourceEffectId === "absent-page") return candidatePage(query ? [] : [other]);
-      if (sourceEffectId || actionId) return candidatePage(query ? [historical] : [other]);
+      if (sourceEffectId) return candidatePage(query ? [historical] : [other]);
       return candidatePage([selected]);
     });
     const view = await mounted("thread-1", undefined, false);
     await view.click("Evidence");
     await view.click(selected.name);
-    const scope =
-      kind === "source" ? { sourceEffectId: savedObservation.effectId } : { actionId: f.action.id };
+    const scope = { sourceEffectId: savedObservation.effectId };
     await changeSelect(view.container, "Research round", `${kind}:${Object.values(scope)[0]}`);
     expect(api.listCandidates).toHaveBeenLastCalledWith(
       {
@@ -3551,8 +3482,6 @@ it("ignores an old-round selected-candidate response after the source changes", 
   const fresh = { ...selected, name: "Fresh profile" };
   const other = { ...candidateFixture("other-person"), name: "Other profile" };
   api.listResearch.mockResolvedValue({
-    tasks: [],
-    actions: [],
     observations: [savedObservation, { ...savedObservation, effectId: "fresh-page" }],
   });
   let finish!: (page: ReturnType<typeof candidatePage>) => void;
@@ -3880,13 +3809,12 @@ it("requests server pages and filters while keeping selected evidence outside th
   expect(view.container.querySelector('[role="dialog"]')).toBe(dialog);
 });
 
-it("filters saved result pages alongside search updates and preserves the other candidate filters", async () => {
-  const f = rawResultsFixture("action-1");
+it("filters saved result pages and preserves the other candidate filters", async () => {
   const observations = [
     savedObservation,
     { ...savedObservation, effectId: "native-read-2", observedAt: "2026-10-16T01:00:00.000Z" },
   ];
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations });
+  api.listResearch.mockResolvedValue({ observations });
   api.listCandidates.mockResolvedValue({ ...candidatePage(), total: 31 });
   const view = await mounted("thread-1", undefined, false);
   await view.click("Evidence");
@@ -3895,7 +3823,6 @@ it("filters saved result pages alongside search updates and preserves the other 
   )!;
   expect([...select.options].map((option) => option.textContent)).toEqual([
     "All rounds",
-    "Search update 1",
     ...observations.map(
       (item) =>
         `Saved results · ${new Date(item.observedAt).toLocaleString(undefined, {
@@ -3910,7 +3837,7 @@ it("filters saved result pages alongside search updates and preserves the other 
   expect(savedOptions).toHaveLength(2);
   expect(new Set(savedOptions.map((option) => option.value)).size).toBe(2);
   expect(savedOptions[0]!.textContent).toContain("PDT");
-  for (const id of [savedObservation.effectId, savedObservation.providerTaskId, f.action.id])
+  for (const id of [savedObservation.effectId, savedObservation.providerTaskId])
     expect(select.textContent).not.toContain(id);
 
   await changeInput(view.container, "Search candidates", "Synthetic");
@@ -3921,51 +3848,25 @@ it("filters saved result pages alongside search updates and preserves the other 
     query: "Synthetic",
     sort: "recent",
   };
-  await changeSelect(view.container, "Research round", `action:${f.action.id}`);
+  await changeSelect(view.container, "Research round", savedOptions[1]!.value);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
-    {
-      ...filters,
-      actionId: f.action.id,
-      sourceEffectId: undefined,
-    },
+    { ...filters, sourceEffectId: "native-read-2" },
     { signal: expect.any(AbortSignal) },
   );
   await changeSelect(view.container, "Research round", savedOptions[0]!.value);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
-    {
-      ...filters,
-      actionId: undefined,
-      sourceEffectId: savedObservation.effectId,
-    },
+    { ...filters, sourceEffectId: savedObservation.effectId },
     { signal: expect.any(AbortSignal) },
   );
   await view.click("Page 2");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
-    {
-      ...filters,
-      actionId: undefined,
-      sourceEffectId: savedObservation.effectId,
-      offset: 30,
-    },
-    { signal: expect.any(AbortSignal) },
-  );
-  await changeSelect(view.container, "Research round", `action:${f.action.id}`);
-  expect(api.listCandidates).toHaveBeenLastCalledWith(
-    {
-      ...filters,
-      actionId: f.action.id,
-      sourceEffectId: undefined,
-    },
+    { ...filters, sourceEffectId: savedObservation.effectId, offset: 30 },
     { signal: expect.any(AbortSignal) },
   );
   await changeSelect(view.container, "Research round", savedOptions[1]!.value);
   await changeSelect(view.container, "Research round", "all");
   expect(api.listCandidates).toHaveBeenLastCalledWith(
-    {
-      ...filters,
-      actionId: undefined,
-      sourceEffectId: undefined,
-    },
+    { ...filters, sourceEffectId: undefined },
     { signal: expect.any(AbortSignal) },
   );
   expect(select.value).toBe("all");
@@ -3974,12 +3875,8 @@ it("filters saved result pages alongside search updates and preserves the other 
 });
 
 it("ignores late saved-result pages while retaining the original candidate discussion context", async () => {
-  const f = rawResultsFixture("source:native-read-1");
-  api.listResearch.mockResolvedValue({
-    tasks: [f.task],
-    actions: [f.action],
-    observations: [savedObservation],
-  });
+  const second = { ...savedObservation, effectId: "native-read-2" };
+  api.listResearch.mockResolvedValue({ observations: [savedObservation, second] });
   const candidate = { ...candidateFixture(), name: "Synthetic Avery" };
   api.listCandidates.mockResolvedValue({ ...candidatePage([candidate]), total: 31 });
   const view = await mounted("thread-1", undefined, false);
@@ -3993,14 +3890,13 @@ it("ignores late saved-result pages while retaining the original candidate discu
     }),
   );
   await view.click("Page 2");
-  await changeSelect(view.container, "Research round", `action:${f.action.id}`);
+  await changeSelect(view.container, "Research round", `source:${second.effectId}`);
   expect(api.listCandidates).toHaveBeenLastCalledWith(
     {
       roleId: role.id,
       limit: 30,
       sort: "ranking",
-      actionId: f.action.id,
-      sourceEffectId: undefined,
+      sourceEffectId: second.effectId,
     },
     { signal: expect.any(AbortSignal) },
   );
@@ -4023,7 +3919,7 @@ it("ignores late saved-result pages while retaining the original candidate discu
 it("shows saved source rounds with their exact original revision and Artifact", async () => {
   const f = rawResultsFixture();
   api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("raw-person")]));
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   api.listCandidateSources.mockResolvedValue({
     roleId: role.id,
     candidateKey: "raw-person",
@@ -4031,11 +3927,9 @@ it("shows saved source rounds with their exact original revision and Artifact", 
     nextCursor: null,
     items: [
       {
-        taskId: f.task.id,
-        actionId: f.action.id,
         roleRevisionId: "old-revision",
         effectId: "read-effect",
-        providerTaskId: f.task.providerTaskId,
+        providerTaskId: f.snapshot.observation.providerTaskId,
         rowIndex: 0,
         crmImports: [],
         artifactRef: f.reference,
@@ -4075,7 +3969,7 @@ it("shows saved source rounds with their exact original revision and Artifact", 
 it("shows a native candidate source Artifact without an empty custom-action heading", async () => {
   const f = rawResultsFixture();
   api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("native-person")]));
-  api.listResearch.mockResolvedValue({ tasks: [], actions: [], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   api.listCandidateSources.mockResolvedValue({
     roleId: role.id,
     candidateKey: "native-person",
@@ -4083,9 +3977,7 @@ it("shows a native candidate source Artifact without an empty custom-action head
     nextCursor: null,
     items: [
       {
-        providerTaskId: f.task.providerTaskId,
-        taskId: null,
-        actionId: null,
+        providerTaskId: f.snapshot.observation.providerTaskId,
         roleRevisionId: revision.id,
         effectId: "native-read-effect",
         rowIndex: 0,
@@ -4183,7 +4075,7 @@ it("distinguishes candidate index failures from an empty result and clears denie
   expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
 });
 
-it("renders Dashboard totals for the linked role and actual research delivery states", async () => {
+it("renders Dashboard totals for the linked role", async () => {
   const view = await mounted();
   await view.click("Dashboard");
   expect(view.container.textContent).toContain(role.title);
@@ -4194,8 +4086,6 @@ it("renders Dashboard totals for the linked role and actual research delivery st
     "10",
     "2",
   ]);
-  expect(view.container.textContent).toContain("task-1 · active");
-  expect(view.container.textContent).toContain("create · accepted · running");
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
 });
 
@@ -4220,15 +4110,6 @@ it("keeps recruiting diagnostics out of product views while opening verified evi
     end: 23,
   });
   api.listResearch.mockResolvedValue({
-    tasks: [
-      {
-        id: "internal-search-task",
-        roleId: role.id,
-        state: "active",
-        providerTaskId: "provider-task-secret",
-      },
-    ],
-    actions: [],
     observations: [
       {
         effectId: "internal-effect",
@@ -4262,7 +4143,7 @@ it("keeps recruiting diagnostics out of product views while opening verified evi
       expect(view.container.textContent).not.toContain(diagnostic);
   }
   const savedResearch = await api.listResearch.mock.results[0]!.value;
-  api.listResearch.mockResolvedValue({ ...savedResearch, tasks: [] });
+  api.listResearch.mockResolvedValue(savedResearch);
   await view.click("Refresh");
   expect(view.container.textContent).toContain("Results saved");
   expect(view.container.textContent).not.toContain("No research tasks");
@@ -4324,8 +4205,6 @@ it("keeps current findings ahead of collapsed feedback and source-specific evide
     linkedinUrl: "https://www.linkedin.com/in/profile-example",
     latestSource: {
       ...savedObservation,
-      taskId: null,
-      actionId: null,
       rowIndex: 0,
       outputId: null,
       report: {
@@ -4444,8 +4323,6 @@ it("shows exact search rule states from the latest report before source history 
     sourceUrls: [],
   };
   const saved = {
-    taskId: null,
-    actionId: null,
     providerTaskId: "provider-task",
     roleRevisionId: revision.id,
     effectId: "provider-read",
@@ -4512,8 +4389,6 @@ it("shows unnamed candidates and real profile links without exposing their stora
     items: [
       {
         providerTaskId: "provider-task",
-        taskId: null,
-        actionId: null,
         roleRevisionId: revision.id,
         effectId: "internal-source-effect",
         rowIndex: 0,
@@ -4560,8 +4435,6 @@ it("uses business gate labels only in explicit match-summary expressions while p
     company: "G2",
   };
   const source = {
-    taskId: "summary-task",
-    actionId: "summary-action",
     roleRevisionId: revision.id,
     effectId: "summary-effect",
     providerTaskId: "summary-provider-task",
@@ -4656,8 +4529,6 @@ it.each([
     resumeUrl: status === "available" ? "https://example.test/resume.pdf" : null,
     latestSource: {
       ...savedObservation,
-      taskId: null,
-      actionId: null,
       rowIndex: 0,
       outputId: null,
       report: {
@@ -4719,8 +4590,6 @@ it.each(["Cards", "Table"])(
     const candidate = { ...candidateFixture("internal-person"), name: "Synthetic Engineer" };
     api.listCandidates.mockResolvedValue(candidatePage([candidate]));
     const source = {
-      taskId: "internal-task",
-      actionId: "internal-action",
       roleRevisionId: revision.id,
       effectId: "internal-effect",
       providerTaskId: "internal-provider-task",
@@ -5040,8 +4909,6 @@ it.each(["Cards", "Table"])(
       name: `Synthetic rank person ${index}`,
       latestSource: {
         providerTaskId: "native-task",
-        taskId: null,
-        actionId: null,
         roleRevisionId: revision.id,
         effectId: "saved-page",
         rowIndex: index,
@@ -5083,8 +4950,6 @@ it.each(["Cards", "Table"])(
   async (viewName) => {
     const currentSource = {
       providerTaskId: "native-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: revision.id,
       effectId: "current-source",
       rowIndex: 0,
@@ -5158,8 +5023,6 @@ it("opens the newest saved source while preserving dated findings and source pag
     nextCursor: "more-sources",
     items: [1, 0].map((index) => ({
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: revision.id,
       effectId: `internal-read-${index}`,
       rowIndex: 0,
@@ -5316,8 +5179,6 @@ it.each(["candidate", "role", "denial"])(
         items: [
           {
             providerTaskId: "provider-task",
-            taskId: null,
-            actionId: null,
             roleRevisionId: revision.id,
             effectId: "first-read",
             rowIndex: 0,
@@ -5382,7 +5243,7 @@ it("renders native saved research history without inventing new search rounds", 
     requestCursor: null,
     artifactRef: { artifactId: `artifact-${effectId}`, sha256: "a".repeat(64) },
   }));
-  api.listResearch.mockResolvedValue({ tasks: [], actions: [], observations });
+  api.listResearch.mockResolvedValue({ observations });
   api.listCandidates.mockResolvedValue({
     ...candidatePage(),
     counts: {
@@ -5724,32 +5585,6 @@ it("ignores a superseded candidate read denial after a fresh shortlist receipt a
   expect(view.container.textContent).not.toContain("Could not load recruiting workspace");
 });
 
-it("preserves null and primitive provider rows in the exact raw Artifact viewer", async () => {
-  const f = rawResultsFixture();
-  const snapshot = {
-    ...f.snapshot,
-    observation: {
-      ...f.snapshot.observation,
-      rows: [null, 42, "unstructured", ["raw"], { name: "Synthetic Person" }],
-    },
-  };
-  const saved = nativeOutput(f, snapshot, f.reference.artifactId);
-  api.listResearch.mockResolvedValue({
-    observations: [],
-    tasks: [f.task],
-    actions: [{ ...f.action, outputArtifacts: [saved.reference] }],
-  });
-  api.getById.mockResolvedValue(saved.artifact);
-  const view = await mounted();
-  await view.click("Evidence");
-  const results = await view.expand("Raw search results");
-  await vi.waitFor(() => expect(results.textContent).toContain('"unstructured"'));
-  expect(results.textContent).toContain("null");
-  expect(results.textContent).toContain("42");
-  expect(results.textContent).toContain('"raw"');
-  expect(results.textContent).toContain("Synthetic Person");
-});
-
 it("refreshes saved sources when new discoveries arrive and ignores the replaced source denial", async () => {
   api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("raw-person")]));
   let deny!: (error: unknown) => void;
@@ -5793,24 +5628,15 @@ it("rechecks the workspace when the candidate index belongs to a newer role revi
   expect(api.listCandidates).toHaveBeenCalledTimes(2);
 });
 
-it.each(["action:action-1", "source:native-read-1"])(
+it.each(["source:native-read-1"])(
   "clears the previous role's %s result filter when the thread binds another role",
   async (filter) => {
-    const f = rawResultsFixture("action-1");
-    api.listResearch.mockResolvedValue({
-      tasks: [f.task],
-      actions: [f.action],
-      observations: [savedObservation],
-    });
+    api.listResearch.mockResolvedValue({ observations: [savedObservation] });
     const view = await mounted();
     await view.click("Evidence");
     await changeSelect(view.container, "Research round", filter);
     expect(api.listCandidates).toHaveBeenLastCalledWith(
-      expect.objectContaining(
-        filter === "action:action-1"
-          ? { actionId: f.action.id }
-          : { sourceEffectId: savedObservation.effectId },
-      ),
+      expect.objectContaining({ sourceEffectId: savedObservation.effectId }),
       { signal: expect.any(AbortSignal) },
     );
     const next = {
@@ -6871,7 +6697,7 @@ it("does not carry expanded evidence into another role with the same source refe
     revision: { ...original, id: nextRole.currentRevisionId, roleId: nextRole.id },
   });
   savedPeople();
-  api.listResearch.mockResolvedValue({ tasks: [], actions: [], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   await view.click("Refresh");
   expect(view.container.querySelector("mark")).toBeNull();
   expect(view.container.querySelector("[data-artifact-id]")).toBeNull();
@@ -6941,187 +6767,13 @@ it.each(["recruiting reads", "memory reads"])(
   },
 );
 
-it("shows raw provider rows from saved Artifacts without creating a search", async () => {
-  const f = rawResultsFixture();
-  savedPeople();
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
-  api.getById.mockResolvedValue(f.artifact);
-  const view = await mounted();
-  expect(api.getById).not.toHaveBeenCalled();
-  await view.click("Evidence");
-  await view.expand("Raw search results");
-  await vi.waitFor(() => expect(view.container.textContent).toContain("Synthetic raw candidate"));
-  expect(
-    view.container.querySelector('[data-research-action="raw-action"] > summary')?.textContent,
-  ).toBe("Raw search results · continue · Role · Outdated");
-  expect(view.container.textContent).toContain("Research findings");
-  expect(view.container.textContent).toContain("Strong Match");
-  expect(view.container.textContent).toContain("https://example.test/profile");
-  expect(view.container.textContent).toContain("Outdated");
-  expect(api.getById).toHaveBeenCalledExactlyOnceWith({
-    artifactId: f.reference.artifactId,
-    includeDiagnostics: true,
-  });
-  for (const method of [api.createRole, api.bindRole, api.reviseRole, api.update, api.search])
-    expect(method).not.toHaveBeenCalled();
-});
-
 it("keeps saved assessments visible when no domain research tasks exist", async () => {
-  api.listResearch.mockResolvedValue({ tasks: [], actions: [], observations: [] });
+  api.listResearch.mockResolvedValue({ observations: [] });
   const view = await mounted();
   await view.click("Evidence");
   expect(view.container.textContent).toContain("candidate-1");
   expect(view.container.textContent).not.toContain("Raw search results");
   expect(api.getById).not.toHaveBeenCalled();
-});
-
-it("does not reload immutable result bytes when refresh returns the same source references", async () => {
-  const f = rawResultsFixture();
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
-  api.getById.mockResolvedValue(f.artifact);
-  const view = await mounted();
-  await view.click("Evidence");
-  await view.expand("Raw search results");
-  await vi.waitFor(() => expect(view.container.textContent).toContain("Synthetic raw candidate"));
-  api.listResearch.mockResolvedValue({
-    observations: [],
-    tasks: [{ ...f.task }],
-    actions: [{ ...f.action, outputArtifacts: [{ ...f.reference }] }],
-  });
-  await view.click("Refresh");
-  expect(api.listResearch).toHaveBeenCalledTimes(2);
-  expect(view.container.textContent).toContain("Synthetic raw candidate");
-  expect(api.getById).toHaveBeenCalledTimes(1);
-});
-
-it("discards a pending result when refresh replaces that action's output references", async () => {
-  const f = rawResultsFixture();
-  const next = nativeOutput(
-    f,
-    rawResultsFixture(f.action.id, "Current raw snapshot").snapshot,
-    "current-output",
-  );
-  let finish!: (artifact: typeof f.artifact) => void;
-  savedPeople();
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
-  api.getById.mockImplementation(({ artifactId }) =>
-    artifactId === f.artifact.id
-      ? new Promise((resolve) => {
-          finish = resolve;
-        })
-      : Promise.resolve(next.artifact),
-  );
-  const view = await mounted();
-  await view.click("Evidence");
-  await view.expand("Raw search results");
-  api.listResearch.mockResolvedValue({
-    observations: [],
-    tasks: [f.task],
-    actions: [{ ...f.action, outputArtifacts: [next.reference] }],
-  });
-  await view.click("Refresh");
-  await vi.waitFor(() => expect(view.container.textContent).toContain("Current raw snapshot"));
-  await act(async () => {
-    finish(f.artifact);
-  });
-  expect(view.container.textContent).not.toContain("Synthetic raw candidate");
-  expect(view.container.textContent).toContain("Current raw snapshot");
-});
-
-it("keeps different rows snapshots at the same cursor while excluding status receipts", async () => {
-  const f = rawResultsFixture();
-  const second = rawResultsFixture(f.action.id, "Changed raw candidate");
-  const changed = nativeOutput(f, { ...second.snapshot, effectId: "second-read" }, "changed-page");
-  const { rows: _, nextCursor: __, ...observation } = f.snapshot.observation;
-  const status = nativeOutput(
-    f,
-    {
-      ...f.snapshot,
-      operation: "status",
-      providerResult: { state: "completed", done: true },
-      observation: { ...observation, observedProviderState: "completed", done: true },
-    },
-    "status-output",
-  );
-  const outputs = [f, changed, status];
-  savedPeople();
-  api.listResearch.mockResolvedValue({
-    observations: [],
-    tasks: [f.task],
-    actions: [{ ...f.action, outputArtifacts: outputs.map((output) => output.reference) }],
-  });
-  api.getById.mockImplementation(
-    async ({ artifactId }) => outputs.find((output) => output.artifact.id === artifactId)!.artifact,
-  );
-  const view = await mounted();
-  await view.click("Evidence");
-  await view.expand("Raw search results");
-  await vi.waitFor(() => expect(view.container.textContent).toContain("Changed raw candidate"));
-  expect(
-    view.container.querySelectorAll(
-      'section[aria-label="artifact-raw-action"], section[aria-label="changed-page"]',
-    ),
-  ).toHaveLength(2);
-  expect(view.container.querySelector('section[aria-label="status-output"]')).toBeNull();
-  expect(view.container.textContent).toContain("Synthetic raw candidate");
-  expect(view.container.textContent).toContain("  real-cursor==  ");
-  expect(view.container.textContent).toContain('"nextCursor": null');
-  expect(view.container.textContent).toContain("second-read");
-  expect(view.container.textContent).not.toContain('"effectId": "mutation-effect"');
-});
-
-it.each(["hash", "action", "artifact", "access"])(
-  "does not display raw rows after %s validation fails",
-  async (boundary) => {
-    const f = rawResultsFixture();
-    let artifact = f.artifact;
-    if (boundary === "hash")
-      artifact = { ...artifact, contentBase64: Buffer.from("{}").toString("base64") };
-    if (boundary === "action") {
-      const foreign = nativeOutput(
-        f,
-        { ...f.snapshot, actionId: "foreign-action" },
-        f.reference.artifactId,
-      );
-      f.reference.sha256 = foreign.reference.sha256;
-      artifact = foreign.artifact;
-    }
-    if (boundary === "artifact") artifact = { ...artifact, id: "foreign-artifact" };
-    savedPeople();
-    api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
-    if (boundary === "access") api.getById.mockRejectedValue(new Error("Private source details"));
-    else api.getById.mockResolvedValue(artifact);
-    const view = await mounted();
-    await view.click("Evidence");
-    await view.expand("Raw search results");
-    await vi.waitFor(() =>
-      expect(view.container.textContent).toContain("Could not load search results"),
-    );
-    expect(view.container.textContent).not.toContain("Synthetic raw candidate");
-    expect(view.container.textContent).not.toContain("Private source details");
-  },
-);
-
-it("discards a late original action Artifact after navigation to another thread", async () => {
-  const f = rawResultsFixture();
-  let finish!: (artifact: typeof f.artifact) => void;
-  savedPeople();
-  api.listResearch.mockResolvedValue({ tasks: [f.task], actions: [f.action], observations: [] });
-  api.getById.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  const view = await mounted();
-  await view.click("Evidence");
-  await view.expand("Raw search results");
-  api.getWorkspace.mockResolvedValue(null);
-  await view.render("thread-2");
-  await act(async () => {
-    finish(f.artifact);
-  });
-  expect(view.container.textContent).not.toContain("Synthetic raw candidate");
-  expect(view.container.textContent).not.toContain("Raw search results");
 });
 
 it("distinguishes an empty shortlist from the saved pool and browses all candidates without selecting anyone", async () => {
@@ -7144,7 +6796,7 @@ it("distinguishes an empty shortlist from the saved pool and browses all candida
   expect(api.answer).not.toHaveBeenCalled();
 });
 
-it("reads the native five views and lazily resolves memory history and Artifact references", async () => {
+it("reads the native five views and lazily resolves memory history", async () => {
   const view = await mounted();
   expect(view.container.textContent).toContain("Systems engineer");
   expect(view.container.textContent).toContain("Version 2");
@@ -7163,25 +6815,6 @@ it("reads the native five views and lazily resolves memory history and Artifact 
   await view.click("History");
   expect(api.history).toHaveBeenCalledWith({ documentId: "doc-1" });
   expect(view.container.textContent).toContain("Earlier preference");
-  await view.click("Activity");
-  expect(view.container.textContent).toContain("Compiler teams");
-  await view.expand("Request");
-  expect(api.getById).toHaveBeenCalledWith({
-    artifactId: "artifact-request",
-    includeDiagnostics: true,
-  });
-  // Artifact bytes are verified by asynchronous WebCrypto before the preview mounts.
-  await vi.waitFor(async () => {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(
-      view.container
-        .querySelector('[data-artifact-id="artifact-request"]')
-        ?.getAttribute("data-bot-id"),
-    ).toBe("source-bot");
-  });
-  expect(view.container.textContent).toContain("request.json");
   for (const method of [api.createRole, api.bindRole, api.reviseRole, api.update, api.search])
     expect(method).not.toHaveBeenCalled();
 });
@@ -7304,46 +6937,6 @@ it("rechecks the binding and revision after reading lists before publishing them
   await view.click("Evidence");
   expect(view.container.textContent).toContain("No candidates yet");
   expect(view.container.textContent).not.toContain("candidate-1");
-});
-it("drops cached Artifact metadata when its exact reference changes", async () => {
-  const next = artifactSourceFixture('{"next":true}', "application/json", "request-2");
-  const view = await mounted();
-  await view.click("Activity");
-  await view.expand("Request");
-  // The native SHA-256 verification completes after the metadata RPC and toggle's act scope.
-  await vi.waitFor(async () => {
-    await act(async () => {});
-    expect(view.container.textContent).toContain("request.json");
-  });
-  const research = await api.listResearch.mock.results[0]!.value;
-  api.listResearch.mockResolvedValue({
-    ...research,
-    actions: [
-      {
-        ...research.actions[0],
-        requestArtifact: next.reference,
-      },
-    ],
-  });
-  api.getById.mockResolvedValue({
-    ...next.artifact,
-    botId: null,
-    groupId: "source-group",
-    name: "request-2.json",
-  });
-  await view.click("Refresh");
-  expect(view.container.textContent).not.toContain("request.json");
-  await view.expand("Request");
-  expect(api.getById).toHaveBeenCalledWith({
-    artifactId: "request-2",
-    includeDiagnostics: true,
-  });
-  await vi.waitFor(async () => {
-    await act(async () => {});
-    expect(
-      view.container.querySelector('[data-artifact-id="request-2"]')?.getAttribute("data-group-id"),
-    ).toBe("source-group");
-  });
 });
 it("states which memory scopes a group actually queries", async () => {
   api.list.mockResolvedValue([]);
@@ -7606,8 +7199,6 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
     linkedinUrl: "https://example.test/taylor",
     latestSource: {
       providerTaskId: "native-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: revision.id,
       effectId: "saved-page",
       rowIndex: 0,
@@ -7899,6 +7490,9 @@ it("mounts the role tabs for a CRM-bound conversation and keeps stored CRM views
 });
 
 it("shows the search's criterion states, evidence, source round and saved decision for every returned candidate", async () => {
+  api.listResearch.mockResolvedValue({
+    observations: [{ ...savedObservation, effectId: "source-1" }],
+  });
   api.listCandidates.mockResolvedValue(
     candidatePage(
       Array.from({ length: 12 }, (_, index) => ({
@@ -7909,8 +7503,6 @@ it("shows the search's criterion states, evidence, source round and saved decisi
         latestSource: {
           // A recruiter-imported list has no provider task.
           providerTaskId: index === 2 ? null : "provider-task-1",
-          taskId: "task-1",
-          actionId: "action-1",
           roleRevisionId: revision.id,
           effectId: "source-1",
           rowIndex: index,
@@ -7963,13 +7555,13 @@ it("shows the search's criterion states, evidence, source round and saved decisi
   expect(rows[0]!.textContent).toContain("Match");
   expect(rows[0]!.textContent).toContain("Evidence 0");
   expect(rows[0]!.textContent).toContain("evidence.example.test");
-  expect(rows[0]!.textContent).toContain("Search update 1");
+  expect(rows[0]!.textContent).toContain("Saved results");
   expect(rows[0]!.textContent).toContain("On hold");
   expect(rows[0]!.textContent).toContain("Wait for the client");
   expect(rows[0]!.textContent).toContain("verified");
   expect(rows[1]!.textContent).toContain("Does not match");
   expect(rows[2]!.textContent).toContain("Imported list");
-  expect(rows[2]!.textContent).not.toContain("Search update");
+  expect(rows[2]!.textContent).not.toContain("Saved results");
   expect(api.correspondence).not.toHaveBeenCalled();
 });
 
@@ -8035,7 +7627,7 @@ it("uses only the Shell navigation's fresh workspace and waits for its next refr
   api.readView.mockImplementation(async (input) => ({
     kind: input.kind,
     workspace: { role, revision },
-    data: input.kind === "candidates" ? page : { tasks: [], actions: [], observations: [] },
+    data: input.kind === "candidates" ? page : { observations: [] },
   }));
   api.getWorkspace.mockRejectedValue(new Error("Unexpected duplicate workspace RPC"));
   const options = {

@@ -4470,11 +4470,6 @@ msgstr "搜索邮件序列"
 msgid "Search sequences…"
 msgstr "搜索邮件序列…"
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Search update {0}"
-msgstr "搜索更新 {0}"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
 msgstr "搜索…"

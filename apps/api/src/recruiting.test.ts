@@ -3356,16 +3356,8 @@ describe("native recruiting RPC", () => {
         shortlisted: true,
       }),
     ).toEqual(shortlist);
-    vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({
-      tasks: [],
-      actions: [],
-      observations: [],
-    });
-    expect(await client.recruiting.listResearch({ roleId: "role" })).toEqual({
-      tasks: [],
-      actions: [],
-      observations: [],
-    });
+    vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({ observations: [] });
+    expect(await client.recruiting.listResearch({ roleId: "role" })).toEqual({ observations: [] });
   });
   it("passes the authenticated actor to both role writes", async () => {
     const artifacts = { get: vi.fn() };
@@ -3592,8 +3584,6 @@ describe("retained candidate report API", () => {
     const occurrence = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: legacy ? "task" : null,
-      actionId: legacy ? "action" : null,
       roleRevisionId: "old-revision",
       effectId: "effect",
       rowIndex: 0,
@@ -3604,18 +3594,6 @@ describe("retained candidate report API", () => {
     };
     const page = { ...input, items: [occurrence], nextCursor: null, total: 1 };
     vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
-    vi.mocked(db.listRecruitingResearch).mockResolvedValue({
-      tasks: [{ id: "task", roleId: "role", providerTaskId: "provider-task" }],
-      actions: [
-        {
-          id: "action",
-          taskId: "task",
-          roleRevisionId: "old-revision",
-          outputArtifacts: [artifactRef],
-        },
-      ],
-      observations: [],
-    } as never);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
       id: artifactRef.artifactId,
@@ -3665,7 +3643,7 @@ describe("retained candidate report API", () => {
         /Neighbor|private-|source_id|structuredContent|request/,
       );
       expect(f.get).toHaveBeenCalledOnce();
-      expect(db.listRecruitingResearch).toHaveBeenCalledTimes(legacy ? 1 : 0);
+      expect(db.listRecruitingResearch).not.toHaveBeenCalled();
       expect(db.listRecruitingCandidateSources).toHaveBeenCalledWith(f.deps.prisma, actor, input);
       expect(result.items[0]?.roleRevisionId).toBe("old-revision");
     },
@@ -3910,7 +3888,6 @@ describe("retained candidate report API", () => {
     "row",
     "request",
     "envelope",
-    "legacy-binding",
     "legacy-effect",
     "legacy-result",
   ])("keeps authorized source metadata unavailable at the %s boundary", async (boundary) => {
@@ -3928,12 +3905,6 @@ describe("retained candidate report API", () => {
     if (boundary === "hash") f.occurrence.artifactRef.sha256 = "0".repeat(64);
     if (boundary === "bytes") f.get.mockResolvedValueOnce(Buffer.from("changed"));
     if (boundary === "row") f.occurrence.rowIndex = 99;
-    if (boundary === "legacy-binding")
-      vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({
-        tasks: [],
-        actions: [],
-        observations: [],
-      });
     const result = api.listRecruitingCandidateSources(f.deps, actor, input);
     if (boundary === "missing-occurrence")
       await expect(result).rejects.toMatchObject({

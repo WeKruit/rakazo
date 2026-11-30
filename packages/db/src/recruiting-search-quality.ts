@@ -309,7 +309,7 @@ export async function readRecruitingResultsMarks(
       distinct: ["candidateKey"],
     }),
     prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: input.roleId, status: "shown", candidateKeys: { hasSome: keys } },
+      where: { roleId: input.roleId, candidateKeys: { hasSome: keys } },
       select: { round: true, candidateKeys: true },
       orderBy: { round: "asc" },
     }),

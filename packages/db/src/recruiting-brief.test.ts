@@ -856,7 +856,6 @@ describe("native human criterion editing", () => {
 });
 it("saves a fact the agent attributes to the recruiter as given, and refuses another person's file", async () => {
   const f = materialFixture();
-  Object.assign(f.tx, { recruitingResearchAction: { findFirst: vi.fn(async () => null) } });
   const original = f.revisions[0]!;
   const artifact = f.artifacts[0]!;
   const { confirmation: _confirmation, ...brief } = original.brief;
@@ -905,7 +904,6 @@ it("saves a fact the agent attributes to the recruiter as given, and refuses ano
 
 it("renames the role's chat group only while it still carries the previous title", async () => {
   const f = materialFixture();
-  Object.assign(f.tx, { recruitingResearchAction: { findFirst: vi.fn(async () => null) } });
   f.thread.botId = null;
   f.thread.groupId = "group";
   const original = f.revisions[0]!;
@@ -1038,8 +1036,6 @@ describe("original file source validation (mocked DB and storage)", () => {
   function pdfFixture() {
     const f = materialFixture();
     const artifact = f.artifacts[1]!;
-    const provider = vi.fn(async () => null as { id: string } | null);
-    Object.assign(f.tx, { recruitingResearchAction: { findFirst: provider } });
     const source = {
       id: "pdf-evidence",
       kind: "original_material" as const,
@@ -1062,7 +1058,7 @@ describe("original file source validation (mocked DB and storage)", () => {
       definitionQuestions: [],
       brief: { fields: [], searchFilters: [], rules: [], questions: [] },
     });
-    return { ...f, artifact, source, input, provider };
+    return { ...f, artifact, source, input };
   }
 
   it("saves a quote that is not the file's own wording, and still refuses another file's fingerprint", async () => {
@@ -1165,21 +1161,19 @@ describe("original file source validation (mocked DB and storage)", () => {
   });
 
   // The session holds every read; a citation is where a fact came from, not a proof to check.
-  it.each(["bytes", "provider-label", "provider-origin", "unreceipted"])(
+  it.each(["bytes", "provider-label", "unreceipted"])(
     "saves a citation of the person's own file with %s, without reading the file again",
     async (boundary) => {
       const f = pdfFixture();
       let source = f.source;
       if (boundary === "bytes") f.bytes.set("pdf", new TextEncoder().encode("changed"));
       if (boundary === "provider-label") source = { ...source, kind: "provider_report" as never };
-      if (boundary === "provider-origin") f.provider.mockResolvedValue({ id: "provider" });
       if (boundary === "unreceipted") f.artifact.runId = "run";
       const saved = await recruiting.reviseRecruitingRole(f.prisma, actor, {
         ...f.input,
         sourceRefs: [source],
       });
       expect(saved.revision.sourceRefs).toEqual([source]);
-      expect(f.provider).not.toHaveBeenCalled();
       expect(f.tx.event.findFirst).not.toHaveBeenCalled();
     },
   );

@@ -716,7 +716,6 @@ export async function executeRecruitingCandidatesTool(
     const readReport = createRecruitingCandidateReportReader(
       { ...deps, artifacts },
       trusted.actor,
-      sourceRoleId,
       { fromTool: true },
     );
     const readOne = async (candidateKey: string) => {

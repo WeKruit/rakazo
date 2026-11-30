@@ -36,7 +36,6 @@ export async function roleShownCounts(
       where: {
         roleId: { in: [...roleIds] },
         role: owned,
-        status: "shown",
         ...(upTo ? { createdAt: { lte: upTo } } : {}),
       },
       select: { roleId: true, candidateKeys: true },

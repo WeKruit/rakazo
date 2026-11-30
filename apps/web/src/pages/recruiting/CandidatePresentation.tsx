@@ -6,7 +6,6 @@ import type {
   RecruitingCorrespondence,
   RecruitingCrmCandidateSync,
   RecruitingCrmTarget,
-  RecruitingResearchAction,
 } from "@rakazo/contracts";
 import { isVendorUrl } from "@rakazo/core";
 import { Badge, Checkbox } from "@rakazo/ui-web";
@@ -508,28 +507,6 @@ export function SourcingCandidateCard({
   );
 }
 
-export function ResearchActionStatus({ action }: { action: RecruitingResearchAction }) {
-  return (
-    <>
-      {action.kind === "create" ? <Trans>New search</Trans> : <Trans>Search follow-up</Trans>}
-      {" · "}
-      {action.deliveryState === "prepared" ? (
-        <Trans>Prepared</Trans>
-      ) : action.deliveryState === "sending" ? (
-        <Trans>Submitting</Trans>
-      ) : action.deliveryState === "accepted" ? (
-        <Trans>Submitted</Trans>
-      ) : action.deliveryState === "rejected" ? (
-        <Trans>Not accepted</Trans>
-      ) : action.deliveryState === "superseded" ? (
-        <Trans>Replaced</Trans>
-      ) : (
-        <Trans>Outcome unknown</Trans>
-      )}
-    </>
-  );
-}
-
 export function CrmStatus({ sync }: { sync: RecruitingCrmCandidateSync | null }) {
   if (!sync) return <Trans>Sync not confirmed</Trans>;
   switch (sync.status) {
@@ -701,10 +678,6 @@ export function CandidateSourceRound({
 }) {
   const source = candidate.latestSource;
   if (source && source.providerTaskId === null) return <Trans>Imported list</Trans>;
-  const index = source?.actionId
-    ? (research?.actions.findIndex((action) => action.id === source.actionId) ?? -1)
-    : -1;
-  if (index >= 0) return <Trans>Search update {index + 1}</Trans>;
   const observation = research?.observations.find((item) => item.effectId === source?.effectId);
   return observation ? (
     <>

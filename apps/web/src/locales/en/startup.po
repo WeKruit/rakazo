@@ -4470,11 +4470,6 @@ msgstr "Search sequences"
 msgid "Search sequences…"
 msgstr "Search sequences…"
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Search update {0}"
-msgstr "Search update {0}"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
 msgstr "Search…"

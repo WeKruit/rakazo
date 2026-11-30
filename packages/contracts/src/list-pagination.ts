@@ -27,7 +27,7 @@ export const ARRAY_LIST_RPC_PATHS = [
 
 export const STRUCTURED_LIST_RPC_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "recruiting/schedulingPlans": ["plans", "slots"],
-  "recruiting/listResearch": ["tasks", "actions", "observations"],
+  "recruiting/listResearch": ["observations"],
   "runs/list": ["runs"],
 };
 

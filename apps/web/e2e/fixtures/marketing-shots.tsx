@@ -797,42 +797,7 @@ async function prepareRecruitingSourceShot() {
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
   const rawRef = { artifactId: "result-demo", sha256: rawHash };
-  demoRpc["recruiting/listResearch"] = {
-    observations: [],
-    tasks: [
-      {
-        id: "task-demo",
-        roleId: role.id,
-        mcpServerId: "server-demo",
-        serverRevision: 1,
-        providerTaskId: "provider-task-demo",
-        pendingActionId: "action-demo",
-        state: "completed",
-        createdByRunId: "run-demo",
-      },
-    ],
-    actions: [
-      {
-        id: "action-demo",
-        taskId: "task-demo",
-        roleRevisionId: revision.id,
-        clientNonce: "nonce-demo",
-        kind: "create",
-        runId: "run-demo",
-        sourceMessageId: "source-message-demo",
-        requestArtifact: { artifactId: "request-demo", sha256: "a".repeat(64) },
-        contextArtifact: { artifactId: "context-demo", sha256: "b".repeat(64) },
-        recallScope: null,
-        deliveryState: "accepted",
-        observedProviderState: "completed",
-        receiptArtifact: null,
-        outputArtifacts: [rawRef],
-        cursor: null,
-        effectId: "effect-demo",
-        usage: null,
-      },
-    ],
-  };
+  demoRpc["recruiting/listResearch"] = { observations: [] };
   demoRpc["recruiting/listCandidateSources"] = (args: Record<string, unknown>) => {
     const index = candidates.findIndex((candidate) => candidate.candidateKey === args.candidateKey);
     const rowIndexes = index === 0 ? [0, 1] : [index + 1];
@@ -842,8 +807,6 @@ async function prepareRecruitingSourceShot() {
       total: rowIndexes.length,
       nextCursor: null,
       items: rowIndexes.map((rowIndex) => ({
-        taskId: "task-demo",
-        actionId: "action-demo",
         roleRevisionId: revision.id,
         effectId: "demo-read",
         rowIndex,
