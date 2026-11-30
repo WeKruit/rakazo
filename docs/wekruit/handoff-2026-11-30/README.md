@@ -16,7 +16,7 @@ This is the state of the Pi-only harness rebuild at hand-off. The plan is
 - **Code:** every plan row is merged to `stage`. That includes the executor delete (#2075), the frontend projection (#2057, #2063, #2083), RLS on every user table (#2050, #2055, #2064), and the developer-feature removals (#2066, #2071, #2073, #2084).
 - **Tests:** units pass, 10,116 tests (#2093). All 74 Postgres files pass on fresh databases (#2089). Tests for removed behaviour are deleted (#2089, #2093).
 - **Deploy:** migrations now run as a release step, not at boot (#2041). Every data migration starts with `SET statement_timeout = 0` (#2094). The deploy is migrate, recreate and a health wave (#2091).
-- **Staging:** the last deploy is 0b995140.
+- **Staging:** it still serves b1f61e75. The 0b995140 deploy failed: migration `20261130080000_runs_absorb_tasks` deadlocked with the live app (AccessShareLock) and rolled back. The ledger holds one failed row for it. To retry, run `prisma migrate resolve --rolled-back 20261130080000_runs_absorb_tasks`, then deploy again with the app stopped or quiet, because the old build still reads the tasks and attempts tables this migration drops.
 
 ## Not verified on staging
 
