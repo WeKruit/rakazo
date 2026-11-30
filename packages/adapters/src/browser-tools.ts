@@ -142,7 +142,7 @@ function formatBrowserResult<T extends { fallback?: "computer_act"; error?: stri
   if (result.fallback === "computer_act") {
     return {
       ...result,
-      note: "Page browser could not complete this step. Inspect the current state before continuing with computer_act if available, otherwise request_takeover. Do not replay completed or uncertain actions.",
+      note: "Page browser could not complete this step; the page may be partly changed.",
     };
   }
   return result;

@@ -94,6 +94,11 @@ export interface SessionHostDeps {
   openSession(): Promise<Session>;
   buildConfig(): Promise<SessionConfig>;
   /**
+   * The agent's configuration read again (instructions, tools, skills, guards), for a run that
+   * starts on an idle lane; the held session otherwise keeps what it opened with.
+   */
+  reloadConfig?(): Promise<SessionConfig>;
+  /**
    * Projection of harness events. Pi awaits it before the next event, so it must never await a
    * lane command (that command would wait behind this delivery).
    */
@@ -644,6 +649,10 @@ async function syncLaneModel(
 
 async function syncLaneConfiguration(lane: AgentLane, config: SessionConfig, context: Context) {
   await syncLaneModel(lane, config.model, config.thinkingLevel ?? "off", context);
+  await syncLaneTools(lane, config, context);
+}
+
+async function syncLaneTools(lane: AgentLane, config: SessionConfig, context: Context) {
   // The tools offered from the start, then those an earlier search found that still exist. A
   // lane that offers every tool has never been narrowed (Pi starts a lane with all of them).
   const offered = new Set(config.tools.map((tool) => tool.name));
@@ -678,6 +687,9 @@ export async function runSessionHost(
   try {
     const session = await deps.openSession();
     const config = await deps.buildConfig();
+    // Read through the owner's current configuration, which a new run may replace.
+    const current = { config };
+    const { toolContext } = config;
     const created = await AgentHarness.create<RakazoToolContext>(
       {
         session,
@@ -685,8 +697,18 @@ export async function runSessionHost(
         model: config.model,
         ...(config.thinkingLevel === undefined ? {} : { thinkingLevel: config.thinkingLevel }),
         tools: config.tools,
-        ...(config.toolContext === undefined ? {} : { toolContext: config.toolContext }),
-        systemPrompt: config.systemPrompt,
+        ...(toolContext === undefined
+          ? {}
+          : {
+              toolContext: (context: Context) => {
+                const scope = current.config.toolContext ?? toolContext;
+                return typeof scope === "function" ? scope(context) : scope;
+              },
+            }),
+        systemPrompt: (scope: RakazoToolContext, context: Context) => {
+          const prompt = current.config.systemPrompt;
+          return typeof prompt === "function" ? prompt(scope, context) : prompt;
+        },
         compaction: config.compaction,
         retry: config.retry,
         streamOptions: config.streamOptions,
@@ -703,7 +725,7 @@ export async function runSessionHost(
       timing,
       harness,
       lane,
-      config,
+      config: current,
       resumeOpen: created.open.find((operation) => operation.lane === SESSION_LANE),
     });
   } catch (error) {
@@ -721,7 +743,8 @@ interface Ownership {
   timing: typeof SESSION_HOST_TIMING;
   harness: AgentHarnessInstance<RakazoToolContext>;
   lane: AgentLane;
-  config: SessionConfig;
+  /** The configuration in use; a run that starts on an idle lane may replace it. */
+  config: { config: SessionConfig };
   resumeOpen: OpenOperation | undefined;
 }
 
@@ -787,10 +810,30 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
     }, failed);
   };
 
+  // A run that starts on an idle lane starts on the agent's configuration as it is now (Claude
+  // Code reads CLAUDE.md, skills and settings per session start; Pi `setTools`, a system prompt
+  // resolved per turn). One steered into a live run keeps that run's configuration.
+  // The session's first run starts on the configuration it just opened with.
+  let opened = true;
+  const reloadConfig = async () => {
+    if (!deps.reloadConfig || (await lane.inspectExecution(context)).current) return;
+    if (opened) {
+      opened = false;
+      return;
+    }
+    const next = await deps.reloadConfig();
+    await harness.setTools(next.tools, context);
+    uninstall();
+    uninstall = next.install?.(harness, lane) ?? (() => undefined);
+    // The run's model is chosen next (`chooseRunModel`), from the models the session opened with.
+    await syncLaneTools(lane, next, context);
+    own.config.config = next;
+  };
+
   // An input that starts a run sets its model first: a routine's pin, else the agent's current
   // setting. One steered into a live run leaves that run's model alone.
   const chooseRunModel = async (input: SessionInputRow) => {
-    const { modelFor } = own.config;
+    const { modelFor } = own.config.config;
     if (!modelFor || (await lane.inspectExecution(context)).current) return;
     const pin = modelPinOf(input.payload);
     const chosen = await modelFor(pin, input.trigger).catch((error: unknown) => {
@@ -811,7 +854,10 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         await deps.inputs.markDelivered(input.id, {});
         continue;
       }
-      if (input.kind !== "stop") await chooseRunModel(input);
+      if (input.kind !== "stop") {
+        await reloadConfig();
+        await chooseRunModel(input);
+      }
       const operationId = uuidv7();
       runInputs.set(operationId, input);
       const result = await deliverInput(lane, input, context, operationId, {
@@ -888,7 +934,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
       }),
     );
   }
-  disposers.push(own.config.install?.(harness, lane) ?? (() => undefined));
+  // The configuration's hooks, replaced with it.
+  let uninstall = own.config.config.install?.(harness, lane) ?? (() => undefined);
+  disposers.push(() => uninstall());
   disposers.push(deps.subscribe(schedule));
 
   // The heartbeat waits on nothing but the lease write (BullMQ's lock extender and Temporal's

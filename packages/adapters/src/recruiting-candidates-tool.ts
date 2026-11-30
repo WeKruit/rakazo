@@ -711,7 +711,7 @@ export async function executeRecruitingCandidatesTool(
     const keys = manyKeys ?? (oneKey ? [oneKey] : []);
     if (!keys.length) {
       succeeded = true;
-      return { next: "Name the people to read with candidateKeys." };
+      return { error: "No candidateKeys were given." };
     }
     const readReport = createRecruitingCandidateReportReader(
       { ...deps, artifacts },

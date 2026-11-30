@@ -867,7 +867,7 @@ export async function executeRecruitingProfilesTool(
   if (input.operation === "save") {
     if (items[0]?.saved) return items[0];
     throw new RecruitingProfileError(
-      "No profile lookup for this person in this run. Look the person up first with the people search, using their LinkedIn URL as the query, then save.",
+      "No profile lookup for this person in this run; a save takes a people search result for them.",
     );
   }
   return { items };
