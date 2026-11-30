@@ -1,5 +1,9 @@
 import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
-import { sessionDriveJob } from "@rakazo/adapter-kit";
+import {
+  RECRUITING_CHECKIN_QUEUES,
+  recruitingCheckinStartJob,
+  sessionDriveJob,
+} from "@rakazo/adapter-kit";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher, GraphileJobWorkerHost } from "./wakeup.js";
@@ -55,6 +59,46 @@ async function waitFor(assertion: () => void, timeoutMs = 10_000): Promise<void>
 }
 
 describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
+  it("runs reply check-ins once per conversation, a bounded few at a time, behind recruiters' turns", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 4, pollInterval: 25 });
+    const stamp = Date.now();
+    const threads = Array.from({ length: 6 }, (_, index) => `checkin-${stamp}-${index}`);
+    const release = deferred();
+    const started: string[] = [];
+    let running = 0;
+    let most = 0;
+    const drove = deferred();
+    const target = handlers({
+      "recruiting_checkin.start": async ({ threadId }) => {
+        started.push(threadId);
+        running += 1;
+        most = Math.max(most, running);
+        await release.promise;
+        running -= 1;
+      },
+      "session.drive": async () => drove.resolve(),
+    });
+    try {
+      // A sweep and a burst of mail notices ask for the same conversations again.
+      for (const threadId of [...threads, ...threads])
+        await publisher.enqueue(recruitingCheckinStartJob({ threadId }));
+      await host.start(target);
+      await waitFor(() => expect(started.length).toBeGreaterThan(0));
+      // A recruiter's turn still gets a worker slot while check-ins are running.
+      await publisher.enqueue(sessionDriveJob(`drive-${stamp}`));
+      await drove.promise;
+      expect(running).toBeLessThanOrEqual(RECRUITING_CHECKIN_QUEUES);
+      release.resolve();
+      await waitFor(() => expect([...started].sort()).toEqual([...threads].sort()));
+      expect(most).toBeLessThanOrEqual(RECRUITING_CHECKIN_QUEUES);
+    } finally {
+      release.resolve();
+      await host.stop();
+      await publisher.close();
+    }
+  });
+
   it("replaces a keyed delayed job without running the old payload or schedule", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
