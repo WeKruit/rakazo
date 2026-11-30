@@ -13,6 +13,8 @@ function store(input: {
   emails: Record<string, unknown>[];
   assigned: string[];
   taken?: boolean;
+  /** Another account's role is bound to the campaign, hidden by row-level security. */
+  boundElsewhere?: boolean;
   earlier?: Record<string, unknown>;
 }) {
   const created: Record<string, unknown>[] = [];
@@ -50,6 +52,7 @@ function store(input: {
     recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     recruitingRole: { findFirst: vi.fn(async () => ({ title: "Backend Engineer" })) },
     mcpServer: { findMany: vi.fn(async () => [{ id: "server-1" }]) },
+    $queryRaw: vi.fn(async () => (input.boundElsewhere ? [{ id: campaign }] : [])),
   };
   return { prisma: prisma as never, created, updated };
 }
@@ -118,6 +121,7 @@ describe("bindImportedCampaigns", () => {
       { emails: [mail(campaign, "a@x.com"), mail(campaign, "c@x.com")], assigned: ["a@x.com"] },
       { emails: [mail(campaign, "a@x.com"), mail(other, "a@x.com")], assigned: ["a@x.com"] },
       { emails: [mail(campaign, "a@x.com")], assigned: ["a@x.com"], taken: true },
+      { emails: [mail(campaign, "a@x.com")], assigned: ["a@x.com"], boundElsewhere: true },
     ]) {
       const { prisma, created } = store(input);
       await expect(bindImportedCampaigns(prisma, "user-1")).resolves.toBe(0);

@@ -95,6 +95,9 @@ export const actorRlsTables = [
   "memory_revisions",
   "message_embeddings",
   "chat_group_members",
+  "recruiting_role_campaigns",
+  "recruiting_sending_mailboxes",
+  "child_jobs",
 ] as const;
 const protectedSqlNames = actorRlsTables.map((name) => `'${name}'`).join(", ");
 const identity = new AsyncLocalStorage<Readonly<Identity>>();

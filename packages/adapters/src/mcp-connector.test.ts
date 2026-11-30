@@ -4932,6 +4932,29 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(ensured.campaignId).not.toBe("with-leads");
   });
 
+  it("never adopts a same-title campaign another account's role is bound to, though its binding is hidden", async () => {
+    const f = fixture();
+    f.state.campaigns = [
+      {
+        id: "with-leads",
+        name: "Founding Engineer",
+        status: 2,
+        timestamp_created: "2026-10-01",
+        stop_on_reply: true,
+      },
+    ];
+    // Row-level security hides the other account's binding; only the definer function knows.
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) =>
+      JSON.stringify(query).includes("rakazo_campaigns_bound_elsewhere")
+        ? [{ id: "with-leads" }]
+        : lookups,
+    );
+    const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
+    expect(ensured).toMatchObject({ created: true });
+    expect(ensured.campaignId).not.toBe("with-leads");
+  });
+
   it("gives a role with an imported campaign its own campaign, and leaves the imported campaign's people to it", async () => {
     const f = fixture();
     f.state.campaigns = [
