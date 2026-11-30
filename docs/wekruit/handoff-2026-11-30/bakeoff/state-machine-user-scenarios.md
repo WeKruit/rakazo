@@ -84,3 +84,12 @@
 | J | `/tmp/rakazo-partial-batch-verify-final-role.json` 的 `partial`、`oldCard`、`click`、`outbox`；`...-final-wait.json` 的 `atUnread`、`unreadClick`、`preservedOldEffect`、`explicitStop`；`/tmp/rakazo-candidate-multi-verify-mail-one.json` 的 `primaryAttempts`、`independentCard`、`outbox`；`/tmp/rakazo-candidate-write-race-first.json` 的 `inFlight`、`newInboxId` 记录提供方已开始收信时，另一工人的新入站如何排序。 |
 | K | `/tmp/rakazo-final-latest-offer-booking.json` 的 `originalEvent`、`offers`、`approval`、`final` 与 `reviewer`。已有更新不能覆盖同一轮的文案失败。取消使用 `/tmp/rakazo-candidate-cancel-verify-final-calendar.json` 的 `beforeClick`、`clicks`、`eventAfter`、`providerCalls`。 |
 | L | `/tmp/rakazo-canary-native-results-f23e5b31.json` 的 `tools` 中可见旧名称报错；`/tmp/rakazo-rc12-skills-worker/{cold-latest,restart-latest,supervisor-latest}.json` 有实际 SDK 目录及其 `tool_use`、`tool_result` 和载入正文。邮件技能在加入首封询问兴趣的要求后再次通过两次原生调用。该版本正文的 SHA-256 为 `ac6e3a17984c4131084b324512cddb418cce6523d8f8a29c6b6f65b222b72ec6`。 |
+
+## 退信和实际回信地址
+
+独立评审在复读候选人邮件时补出两个跨步骤情况。它们与首封被服务商接受、普通的跨主题回复、以及转发中出现第三人可以分别发生。下列预期写在相应产品实跑之前。
+
+| ID | 招聘者和候选人的情况 | Agent 判断需要的原件 | 本次覆盖 |
+| --- | --- | --- | --- |
+| USER.19 | 服务商先接受首封，随后为同一封信发来延迟或永久失败通知。招聘者问谁真正收到，同时还有其他人在回复。 | 以原 Message-ID 与通知中的原收件人为准，说明各人的服务商状态和收件证据。通知不算候选人表达兴趣；重新投递或改投另一地址仍需招聘者授权。 | 已见过服务商接受首封以及自动回复。此组合缺能关联原信的异步投递状态通知。 |
+| USER.20 | 一封真实来信的 From、Reply-To 和转发正文中的第三人地址各不相同。 | 让 agent 从原始头部和上下文判断回复对象；仍有歧义就向招聘者澄清。人审卡、最终信封收件人和线程逐一核对。 | 在正式 SDK 与隔离邮箱中，招聘者选原 From 后，同一原线程只发一封；其他两址零发。线上自主澄清待验。[原件及人审卡](launch-reply-address.md) |

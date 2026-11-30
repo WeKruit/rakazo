@@ -303,3 +303,25 @@ that repeats into the existing line instead of adding another.
 - A Gmail reply approved under one OAuth mailbox was sent from a replacement mailbox that had the same thread. Bind the sender shown on the card to Gmail’s verified address, include it in the submitted message, and recheck both sender and original thread before sending.
 
 - Revoking a tool while its approval was open could leave the effect marked approved indefinitely. Return the permission decision for that original SDK call, close its effect and verify the recruiter sees the terminal result.
+
+- 2026-11-30 · A partial requirements check must name each missing result. Reconcile the full-profile responses to the saved requirements and candidate keys. Keep an unanswered check distinct from an actual verdict that a profile lacks evidence, including in the recruiter’s round and Results. [123-person product replay](wekruit/handoff-2026-11-30/bakeoff/launch-profile-evidence.md)
+
+- 2026-11-30 · When a native SDK budget result or the run deadline ends a recruiting request, commit its delivery acknowledgment and stop reason with the terminal run. Replacing a worker after a deadline must leave the original request closed while allowing a new recruiter input. [Cost and elapsed-time replay](wekruit/handoff-2026-11-30/bakeoff/launch-run-limits.md)
+
+- 2026-11-30 · Keep each saved requirements status separate in both the candidate table and profile. A mixed Match and Not checked must survive the public API, the rendered row and its count. Verify the actual profile view against the underlying assessment.
+
+- 2026-11-30 · A queued recruiter message entered both the interrupted SDK request and the next request although the chat showed one answer. Verify queue versus immediate steer at the native model boundary and link both human inputs to their actual operation IDs.
+
+- 2026-11-30 · A role mailbox delivered an approved reply containing an unresolved merge field. Validate final plain text, HTML and subject before showing its card, and return the draft error separately from sender authorization. [Isolated mailbox delivery](wekruit/handoff-2026-11-30/bakeoff/launch-template-delivery.md)
+
+- 2026-11-30 · Retain the judge’s selected passage from the candidate’s own full profile alongside each requirement. Check the saved text in Results after switching between two people with the same name. Show missing evidence and an unperformed check distinctly. [Profile evidence](wekruit/handoff-2026-11-30/bakeoff/launch-profile-evidence.md)
+- When a recruiter resolves an unknown sender in the account inbox, bind the role choice to the exact authenticated mailbox read. A plain title selection cannot carry the original email, sender or attachments into the chosen role.
+
+- 2026-11-30 · Two batch-approval envelopes counted against the recruiter’s personal Gmail limit despite addressing nobody. Reconcile the daily cap to individual deliveries across roles, and claim the last slot atomically before provider dispatch. [Two-role verification](wekruit/handoff-2026-11-30/bakeoff/launch-gmail-daily-limit.md)
+
+- 2026-11-30 · A sending-address order was approved in one SDK run and resumed in another. Bind the human decision to its exact effect, connector generation, input and owning role conversation across the resume. Verify one provider order and the assigned mailbox from a new account.
+- 2026-11-30 · A native subagent can start with no usable business tools. Verify both SDK tool discovery and the permission hook against the original role data. A directly requested role can also stop while those children still run. Read their native return IDs and the final recruiter-visible answer before calling the handoff complete.
+
+- 2026-11-30 · Two finished specialists can already be queued when the parent Stop hook sees no running tasks. Ask the installed SDK for its session idle event and retain each consumed human input through that boundary. Verify the final visible response, single completed run and its delivery record for both arrival orders.
+
+- 2026-11-30 · Keep the saved per-requirement level, identity and evidence all the way through Results. A localized display summary can contradict a missing provider assessment. Render the stored decision and verify that the same-named candidate on the next page retains their own evidence.
