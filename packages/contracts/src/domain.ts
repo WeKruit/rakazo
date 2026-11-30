@@ -132,6 +132,10 @@ export const GroupSchema = z.object({
   working: z.boolean().optional(),
   /** What the user owes: a confirmation of an exact action, or an answer to a question. */
   attention: z.enum(["approval", "question"]).nullable().optional(),
+  /** For a role's conversation: P5's one count, the people shown to the recruiter. */
+  shown: z.number().int().nonnegative().optional(),
+  /** For a role's conversation: a people search is running for the role. */
+  searching: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });

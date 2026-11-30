@@ -186,6 +186,10 @@ export function useRecruitingWorkspace({
   const [savingCriteria, setSavingCriteria] = useState(false);
   // "changed": the same requirement was saved elsewhere since the edit opened; the edit is kept.
   const [criteriaFailed, setCriteriaFailed] = useState<false | "failed" | "changed">(false);
+  // Set once the requirements were changed or restored from this page, for its note on grades.
+  const [requirementsChanged, setRequirementsChanged] = useState(false);
+  const [restoringCriteria, setRestoringCriteria] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const editScope = useRef({
     active: true,
     roleId: workspaceSnapshot?.workspace?.role.id ?? (null as string | null),
@@ -231,6 +235,9 @@ export function useRecruitingWorkspace({
       setCriteriaEdit(null);
       setSavingCriteria(false);
       setCriteriaFailed(false);
+      setRequirementsChanged(false);
+      setRestoringCriteria(false);
+      setRestoreFailed(false);
       const key =
         userId && workspace
           ? `${rightPanelStorageKey(userId, workspace.role.spaceId, botId ? "bot" : "group", threadId)}:recruiting:${roleId}`
@@ -930,6 +937,7 @@ export function useRecruitingWorkspace({
       setCriteriaEdit((current) =>
         current === submitted ? null : current ? { ...current, revision: saved.revision } : null,
       );
+      setRequirementsChanged(true);
       setRefresh((value) => value + 1);
     } catch (error) {
       if (!isCurrent()) return;
@@ -938,6 +946,35 @@ export function useRecruitingWorkspace({
       if (changedMeanwhile) setRefresh((value) => value + 1);
     } finally {
       if (isCurrent()) setSavingCriteria(false);
+    }
+  }
+  /** Back to the previous requirements version, saved as a new version by the server. */
+  async function restorePreviousCriteria() {
+    if (loading || failed || !workspace || criteriaEdit || restoringCriteria) return;
+    if (workspace.revision.revision < 2) return;
+    const roleId = workspace.role.id;
+    const generation = editScope.current.generation;
+    const isCurrent = () =>
+      editScope.current.active &&
+      editScope.current.generation === generation &&
+      editScope.current.roleId === roleId;
+    setRestoringCriteria(true);
+    setRestoreFailed(false);
+    try {
+      await rpc.recruiting.restorePreviousCriteria({
+        threadId,
+        roleId,
+        expectedRevision: workspace.revision.revision,
+      });
+      if (!isCurrent()) return;
+      setRequirementsChanged(true);
+      setRefresh((value) => value + 1);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setRestoreFailed(true);
+      if (error instanceof ORPCError && error.code === "CONFLICT") setRefresh((value) => value + 1);
+    } finally {
+      if (isCurrent()) setRestoringCriteria(false);
     }
   }
   return {
@@ -1026,5 +1063,9 @@ export function useRecruitingWorkspace({
     invalidSearchFilters,
     invalidCriteria,
     saveCriteria,
+    requirementsChanged,
+    restoringCriteria,
+    restoreFailed,
+    restorePreviousCriteria,
   };
 }

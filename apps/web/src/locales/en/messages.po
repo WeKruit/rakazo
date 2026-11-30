@@ -1548,6 +1548,10 @@ msgstr "Could not dismiss"
 msgid "Could not dismiss this server"
 msgstr "Could not dismiss this server"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Could not go back to the previous requirements."
+msgstr "Could not go back to the previous requirements."
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not install connector"
 msgstr "Could not install connector"
@@ -2629,6 +2633,10 @@ msgstr "Git event"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Give feedback"
 msgstr "Give feedback"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Go back to the previous requirements"
+msgstr "Go back to the previous requirements"
 
 #: src/components/LiveWork.tsx
 msgid "Going over candidate records"
@@ -4181,6 +4189,10 @@ msgstr "Pending approval"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Pending usage"
 msgstr "Pending usage"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
+msgstr "People already found keep their grades. Ask Kruit if you want them re-checked."
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx

@@ -331,6 +331,8 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(result).toMatchObject({
       status: "saved",
       source: { anchor: { kind: "message", messageId: f.message.id } },
+      // R5 (E30): the result says what the change does to the people already found.
+      alreadyFound: recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT,
     });
   });
 
@@ -2863,6 +2865,62 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).toEqual(saved);
     expect(await prisma.message.count({ where: { threadId: f.thread.id } })).toBe(before + 1);
     expect(await recruiting.eventsAfter(prisma, f.thread.id, cursor)).toHaveLength(1);
+  });
+
+  // R5 (E30): the page goes back to the previous requirements; grades stay as they were.
+  it("goes back to the previous requirements as a new version and keeps earlier assessments", async () => {
+    const f = await researchFixture(true);
+    const first = await prisma.recruitingRoleRevision.findUniqueOrThrow({
+      where: { id: f.role.revision.id },
+    });
+    await prisma.recruitingCandidate.create({
+      data: { roleId: f.role.role.id, candidateKey: "synthetic-row" },
+    });
+    const assessment = await prisma.recruitingAssessment.create({
+      data: {
+        roleId: f.role.role.id,
+        candidateKey: "synthetic-row",
+        requirementsRevision: f.role.role.revision,
+        criteria: [],
+        summary: "",
+      },
+    });
+    const edited = await recruiting.editRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: f.role.role.revision,
+      criteria: [
+        {
+          criterionId: "compensation",
+          priority: "preferred" as const,
+          atoms: [{ atomId: "salary", statement: "GBP 100,000 to 120,000" }],
+        },
+      ],
+    });
+    const restored = await recruiting.restorePreviousRecruitingCriteria(prisma, actor, {
+      threadId: f.thread.id,
+      roleId: f.role.role.id,
+      expectedRevision: edited.role.revision,
+    });
+    expect(restored.role.revision).toBe(edited.role.revision + 1);
+    expect(restored.revision.criteria).toEqual(first.criteria);
+    expect(restored.revision.brief?.rules).toEqual(
+      (first.brief as { rules: unknown } | null)?.rules,
+    );
+    const human = restored.revision.sourceRefs.at(-1)!;
+    expect(human.kind).toBe("recruiter_verified");
+    expect(human.quote).toContain(recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT);
+    expect(
+      await prisma.recruitingAssessment.findUniqueOrThrow({
+        where: {
+          roleId_candidateKey_requirementsRevision: {
+            roleId: assessment.roleId,
+            candidateKey: assessment.candidateKey,
+            requirementsRevision: assessment.requirementsRevision,
+          },
+        },
+      }),
+    ).toEqual(assessment);
   });
 
   it("rolls back the recruiting change event and its saved mutation if native event persistence fails", async () => {
