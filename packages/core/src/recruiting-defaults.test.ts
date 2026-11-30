@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   creditEstimateNote,
+  literalEmailReady,
   RECRUITER_LANGUAGE,
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
@@ -41,6 +42,13 @@ describe("maintained recruiting defaults", () => {
 });
 
 describe("unfilledPlaceholder", () => {
+  it("only lets a provider expand fields on a campaign template", () => {
+    expect(unfilledPlaceholder("Hi {{firstName}}")).toBeUndefined();
+    expect(literalEmailReady("Hi {{firstName}}")).toBe(false);
+    expect(literalEmailReady("Hi {{unknownField}}")).toBe(false);
+    expect(literalEmailReady("Hi Riley")).toBe(true);
+  });
+
   it("finds a merge field the sending account does not fill", () => {
     expect(unfilledPlaceholder("Hi {{firstName}},\n\nA role.")).toBeUndefined();
     expect(unfilledPlaceholder("Hi {{ first_name }} at {{companyName}}.")).toBeUndefined();

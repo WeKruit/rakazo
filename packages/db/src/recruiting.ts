@@ -3552,6 +3552,7 @@ function gradeShown(entry: { row: Record<string, unknown>; check?: unknown }, al
       .filter((item) => item.level === level && !!item.avoid === avoid)
       .map((item) => item.statement.slice(0, 80));
   const notShown = said("silent", false);
+  const unchecked = said("not_checked", false);
   const doesNotMeet = said("opposite", false);
   const turnedDownFor = said("opposite", true);
   return {
@@ -3559,6 +3560,7 @@ function gradeShown(entry: { row: Record<string, unknown>; check?: unknown }, al
     score: check?.match_score ?? entry.row.match_score ?? null,
     ...(doesNotMeet.length ? { doesNotMeet } : {}),
     ...(notShown.length ? { notShown } : {}),
+    ...(unchecked.length ? { unchecked } : {}),
     ...(turnedDownFor.length ? { sameAsTurnedDown: turnedDownFor } : {}),
   };
 }

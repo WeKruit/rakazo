@@ -74,11 +74,13 @@ export function roundVerdictLine(
     ? ([
         ["部分符合：", at("partial", "medium", "weak")],
         ["资料未写：", at("silent")],
+        ["尚未核查：", at("not_checked")],
         ["不符合：", at("opposite")],
       ] as const)
     : ([
         ["partly: ", at("partial", "medium", "weak")],
         ["not stated: ", at("silent")],
+        ["not checked: ", at("not_checked")],
         ["does not meet: ", at("opposite")],
       ] as const);
   const open = parts.flatMap(([label, items]) =>
@@ -190,11 +192,14 @@ export async function recruitingRoundListText(
   const keys = listOrder(listed, input.groupOf, verdictsOf);
   function groupOf(key: string | undefined) {
     if (key === undefined) return undefined;
-    const order = evidenceOrder(verdictsOf(key));
+    const verdicts = verdictsOf(key);
+    const order = evidenceOrder(verdicts);
     if (order === evidenceRank.missing)
       return input.chinese ? "资料未显示必备条件" : "Profile does not show a must-have";
     if (order === evidenceRank.partial)
       return input.chinese ? "必备条件仅有部分证据" : "Partial evidence for a must-have";
+    if (verdicts?.some((item) => !item.avoid && item.level === "not_checked"))
+      return input.chinese ? "部分条件尚未核查" : "Some requirements have not been checked";
     return input.groupOf?.[key]?.trim();
   }
   const lines = keys.map((key, index) => {

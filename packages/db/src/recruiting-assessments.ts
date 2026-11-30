@@ -1,3 +1,4 @@
+import type { RecruitingCandidateReport } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 
@@ -118,9 +119,46 @@ export async function readRecruitingAssessments(
 /** An assessment as the person's report lines in Results. */
 export function recruitingAssessmentFields(assessment: PersonAssessment | undefined) {
   if (!assessment) return [];
+  // These levels come from the saved judge result. The display summary is also
+  // returned verbatim so clients can quote or export the original assessment.
+  const checks = assessment.criteria?.flatMap((raw) => {
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      !("statement" in raw) ||
+      typeof raw.statement !== "string" ||
+      !("level" in raw) ||
+      typeof raw.level !== "string"
+    )
+      return [];
+    if ("avoid" in raw && raw.avoid && raw.level !== "opposite") return [];
+    const place =
+      "place" in raw && typeof raw.place === "string" ? ` (${raw.place.replaceAll("_", " ")})` : "";
+    return [
+      {
+        label: raw.statement.replace(/\s*\n\s*/g, " ") + place,
+        level: raw.level,
+        evidence: "evidence" in raw && typeof raw.evidence === "string" ? raw.evidence : "",
+      },
+    ];
+  });
+  // Null criteria is the database's explicit unfinished/unchecked state.
+  const retained: Pick<RecruitingCandidateReport["fields"][number], "structuredValue"> =
+    !assessment.criteria
+      ? { structuredValue: { assessmentChecked: false } }
+      : checks?.length
+        ? { structuredValue: { requirementChecks: checks } }
+        : {};
   return [
     ...(assessment.summary
-      ? [{ label: "Requirements assessment", value: assessment.summary, sourceUrls: [] }]
+      ? [
+          {
+            label: "Requirements assessment",
+            value: assessment.summary,
+            sourceUrls: [],
+            ...retained,
+          },
+        ]
       : []),
     ...(assessment.locationTag
       ? [{ label: "Location tag", value: assessment.locationTag, sourceUrls: [] }]

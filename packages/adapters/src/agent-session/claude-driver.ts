@@ -15,12 +15,14 @@ import {
   RECRUITING_DEFAULT_BOTS,
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
+  type RunBudgetLimit,
   redactSecrets,
 } from "@rakazo/core";
 import {
   acquireSessionLease,
   type ConversationSessionKey,
   markSessionInputDelivered,
+  type Prisma,
   pendingSessionInputs,
   recordTypedCardAnswers,
   releaseSessionLease,
@@ -37,12 +39,14 @@ import {
   recordSupervisorInput,
 } from "./claude-peer-inbox.js";
 import { openClaudePeer } from "./claude-peers.js";
+import { settledSpecialistResults } from "./claude-specialist-results.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
   createClaudeToolServer,
   listenClaudeTools,
+  specialistReadAccess,
 } from "./claude-tool-server.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
@@ -83,6 +87,7 @@ type Input = SessionInputRow & {
 };
 type Run = {
   id: string;
+  stopKind?: RunBudgetLimit;
   input?: Input;
   source?: Source;
   answer?: ClaudeCardAnswer;
@@ -125,6 +130,8 @@ function modelEnvironment(peer: Peer) {
     ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
     SSL_CERT_FILE: process.env.SSL_CERT_FILE,
     NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
+    // Request the public idle event after all native background results have drained.
+    CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
   };
@@ -194,10 +201,14 @@ export async function driveClaudeRecruitingSession(
     run = r;
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
-    turnTimeout = setTimeout(
-      () => fail(new Error("The recruiting run reached its time limit.")),
-      RUN_WALL_CLOCK_LIMIT_MS,
-    );
+    turnTimeout = setTimeout(() => {
+      r.stopKind = "time";
+      fail(
+        new Error(
+          `The recruiting run reached its ${RUN_WALL_CLOCK_LIMIT_MS / 60_000}-minute time limit.`,
+        ),
+      );
+    }, RUN_WALL_CLOCK_LIMIT_MS);
     openingRun = projection.openRun(r.id, {
       ...(r.input
         ? runInputOf(r.input)
@@ -220,22 +231,27 @@ export async function driveClaudeRecruitingSession(
   };
   const finish = async (error?: Error, settledReturn?: PeerReturn) => {
     if (!run) return;
-    const id = run.id;
-    // A dead owner with a completed run has no reason to be woken again. Retire the
-    // exact saved return in the transaction that marks that run terminal.
+    const { id, input, stopKind } = run;
+    // A limit is terminal for this input. A replacement worker must not start the expired
+    // request again. Inputs submitted later retain their own delivery records.
     await projection.finishRun(
       id,
       error && new Error(redactSecrets(error.message, secrets)),
-      settledReturn
-        ? (tx) =>
-            tx.sessionValue.deleteMany({
-              where: {
-                ...getKey("peerReturn"),
-                session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
-                value: { equals: settledReturn },
-              },
-            })
-        : undefined,
+      async (tx) => {
+        if (stopKind) {
+          await tx.run.update({ where: { id }, data: { stopKind } });
+          if (input) await recordDelivery(tx, input, id);
+        }
+        if (settledReturn) {
+          await tx.sessionValue.deleteMany({
+            where: {
+              ...getKey("peerReturn"),
+              session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
+              value: { equals: settledReturn },
+            },
+          });
+        }
+      },
     );
     await closeUnusedCardConfirmations(db, key, id);
     await deps.runner.operations?.end(id);
@@ -283,17 +299,20 @@ export async function driveClaudeRecruitingSession(
       });
     });
   };
-  async function mark(input: Input, operationId: string) {
+  async function recordDelivery(tx: Prisma.TransactionClient, input: Input, operationId: string) {
     const projected = input.payload.nativePeer
-      ? await db.sessionInput.findFirst({
+      ? await tx.sessionInput.findFirst({
           where: { id: input.id, sessionId: key.sessionId },
           select: { piEntryId: true },
         })
       : null;
-    await markSessionInputDelivered(db, lease!, input.id, {
+    await markSessionInputDelivered(tx, lease!, input.id, {
       operationId,
       piEntryId: projected?.piEntryId ?? input.payload.nativePeer?.prompt ?? input.id,
     });
+  }
+  async function mark(input: Input, operationId: string) {
+    await recordDelivery(db, input, operationId);
     for (const [uuid, queued] of submitted) if (queued.id === input.id) submitted.delete(uuid);
     const seen = seenWhenConsumed.get(input.id);
     if (seen !== undefined) {
@@ -418,16 +437,11 @@ export async function driveClaudeRecruitingSession(
     let awaitingBackground = false;
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
-      if (
-        event.agent_id ||
-        event.session_id !== endpoint.nativeSessionId ||
-        !owed ||
-        owed.runId !== run?.id ||
-        owed.receipt
-      )
-        return {};
+      if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
+      // A parent can stop between native child notifications, including when the
+      // recruiter addressed this role directly and no peer return is owed.
       awaitingBackground = Boolean(event.background_tasks?.length);
-      if (awaitingBackground) return {};
+      if (awaitingBackground || !owed || owed.runId !== run?.id || owed.receipt) return {};
       if (owed.callId) {
         const receipt = await originalReceipt(owed.callId);
         if (receipt) {
@@ -855,10 +869,15 @@ export async function driveClaudeRecruitingSession(
         const skip = new Set(rows.flatMap((i) => (i.messageId ? [i.messageId] : [])));
         for (const row of rows) {
           if (closing || settling || allSignals.aborted) return;
-          // Independent arrivals have their own trigger, scope and run. Only human input
-          // can steer a live operation; pre-buffering a check-in lets its tool outrun the
-          // prior SDK result projection and issue its card against the closed recruiter run.
-          if (run && row.kind !== "stop" && row.trigger !== "user" && run.id !== row.id) continue;
+          // Only a live recruiter message can steer the current turn. A queued follow-up
+          // and an independent check-in keep their source and run until this turn settles.
+          if (
+            run &&
+            run.id !== row.id &&
+            row.kind !== "stop" &&
+            (row.kind === "followUp" || row.trigger !== "user")
+          )
+            continue;
           // The CLI replays the blocked tool as the first turn on resume. Injecting another
           // message before this result makes the provider see a synthetic missing-tool error.
           if (resumeInput && row.id !== resumeInput.id && row.kind !== "stop") continue;
@@ -919,9 +938,7 @@ export async function driveClaudeRecruitingSession(
                 ...config.toolSet.tools
                   .filter((t) => {
                     const def = config.toolSet.byName.get(config.storedToolName(t.name));
-                    return (
-                      def?.effect === "read" && (bot.tools as readonly string[]).includes(def.name)
-                    );
+                    return specialistReadAccess(bot, def);
                   })
                   .map((t) => "mcp__recruiting__" + t.name),
               ],
@@ -1172,7 +1189,7 @@ export async function driveClaudeRecruitingSession(
       },
     });
     const consume = (async () => {
-      for await (const m of client!) {
+      for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
         if (m.type === "system" && m.subtype === "init") {
           getLogger().info("recruiting.sdk.ready", {
@@ -1255,6 +1272,12 @@ export async function driveClaudeRecruitingSession(
               ? new Error(m.result)
               : undefined
             : new Error([m.subtype, ...m.errors].join(" "));
+        if (m.subtype === "error_max_budget_usd") {
+          run.stopKind = "cost";
+          error = new Error(
+            m.errors.join(" ") || `This run reached its $${RUN_COST_LIMIT_USD} spending limit.`,
+          );
+        }
         for (const [model, usage] of Object.entries(m.modelUsage ?? {})) {
           const last = priorUsage[model];
           // A resumed query restores cumulative counters; a reset starts a fresh accounting period.
@@ -1327,7 +1350,7 @@ export async function driveClaudeRecruitingSession(
           for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
         withheld = [];
         lastAnswer = undefined;
-        if (!held && !error && owed?.runId === id && !owed.receipt && awaitingBackground) {
+        if (!held && !error && awaitingBackground) {
           // Native tasks wake this same live query. Their current result is an idle boundary.
           settling = false;
           continue;

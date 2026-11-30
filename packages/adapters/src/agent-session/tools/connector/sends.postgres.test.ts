@@ -18,6 +18,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { recordContactStop } from "../../../outreach-stops.js";
+import { beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
 import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
 import { createSendConfirmation } from "../confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
@@ -148,6 +149,39 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     progress: () => undefined,
     memo: invocation(operationId),
     services,
+  });
+
+  it("reserves the last Gmail delivery once across simultaneous approvals", async () => {
+    const operation = await run();
+    const base = { spaceId: id, runId: operation.id, kind: "mcp__gmail__send_message" };
+    const message = (status: string) => ({
+      ...base,
+      id: randomUUID(),
+      idempotencyKey: randomUUID(),
+      status,
+      request: { to: ["riley@example.test"] },
+    });
+    const pending = [message("intended"), message("intended")];
+    try {
+      await p.externalEffect.createMany({
+        data: [
+          ...Array.from({ length: 49 }, () => message("completed")),
+          { ...message("completed"), request: { emails: [{ to: ["riley@example.test"] }] } },
+          message("denied"),
+          ...pending,
+        ],
+      });
+      const decisions = await Promise.all(
+        pending.map((row) => beginOwnMailboxDelivery(p, scope, row.id, "intended")),
+      );
+      expect(decisions.sort()).toEqual([false, true]);
+      const rows = await p.externalEffect.findMany({
+        where: { id: { in: pending.map((row) => row.id) } },
+      });
+      expect(rows.map((row) => row.status).sort()).toEqual(["executing", "failed"]);
+    } finally {
+      await p.externalEffect.deleteMany({ where: { runId: operation.id } });
+    }
   });
 
   it("an unknown connector write shows a card and sends nothing", async () => {

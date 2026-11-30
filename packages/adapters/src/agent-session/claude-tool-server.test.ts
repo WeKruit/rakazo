@@ -41,7 +41,18 @@ async function fixture(
           execute,
         },
       ],
-      byName: new Map([["send_mail", { name: "send_mail", effect: "send" }]]),
+      byName: new Map([
+        ["send_mail", { name: "send_mail", effect: "send" }],
+        [
+          "recruiting_scheduling",
+          {
+            name: "recruiting_scheduling",
+            family: "recruiting",
+            effect: "send",
+            readOperations: ["read"],
+          },
+        ],
+      ]),
     },
     storedToolName: (name: string) => name,
     checkTool: async () => undefined,
@@ -76,13 +87,14 @@ async function fixture(
   const [host, worker] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
   await Promise.all([endpoint.server.instance.connect(host), client.connect(worker)]);
-  const before = async (toolId: string) => {
+  const before = async (toolId: string, input?: Partial<PreToolUseHookInput>) => {
     const event = {
       hook_event_name: "PreToolUse",
       session_id: "native-session",
       tool_name: "mcp__recruiting__send_mail",
       tool_use_id: toolId,
       tool_input: { body: "draft" },
+      ...input,
     } as PreToolUseHookInput;
     const out = (await endpoint.before(event, toolId, {
       signal: run.signal,
@@ -109,6 +121,23 @@ async function fixture(
 }
 
 describe("product tools on the Claude SDK", () => {
+  it("rejects a native Scheduling specialist's booking before any tool dispatch", async () => {
+    const f = await fixture();
+    try {
+      const answer = await f.before("toolu_unauthorized_booking", {
+        agent_id: "scheduler-instance",
+        agent_type: "scheduling",
+        tool_name: "mcp__recruiting__recruiting_scheduling",
+        tool_input: { operation: "book" },
+      });
+      expect(answer).toMatchObject({ permissionDecision: "deny" });
+      expect(f.run.started).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("returns only the original withdrawn tool's permission decision, and cannot execute it", async () => {
     const withdrawn = {
       id: "toolu_original",

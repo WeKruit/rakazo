@@ -58,6 +58,7 @@ assert.ok(
     "published",
     "adjacent",
     "steer",
+    "queued-stop",
     "double",
   ].includes(mode),
   "choose a supported scenario",
@@ -72,6 +73,7 @@ let crashPending = false,
 let roleReturnSent = false;
 let steeringTurnStarted = false;
 const steerText = "Include the changed interview time of 16:30.";
+let queuedDecisions = 0;
 const nextQuestion = "Which ten names were confirmed?";
 const namesAnswer = "Ari, Bo, Cam, Dee, Eli, Fay, Gus, Hal, Ian, Joy.";
 const decision = "Decision " + randomUUID();
@@ -133,7 +135,15 @@ const server = createServer(async (req, res) => {
     await new Promise((resolve) => req.socket.once("close", resolve));
     return;
   }
-  if (mode === "steer") {
+  if (mode === "queued-stop") {
+    if (!flat.some((b) => b.type === "text" && b.text === nextQuestion)) {
+      steeringTurnStarted = true;
+      await new Promise((resolve) => res.once("close", resolve));
+      return;
+    }
+    queuedDecisions++;
+    block = textBlock(namesAnswer);
+  } else if (mode === "steer") {
     if (!calls.some((c) => c.id === "toolu_steer")) {
       steeringTurnStarted = true;
       await until(
@@ -345,7 +355,44 @@ try {
     addressing: "coordinator",
     text: "Open a new Platform Product role, and have its lead confirm this exact request.",
   });
-  if (mode === "steer") {
+  if (mode === "queued-stop") {
+    await until("the original model request is in flight", () => steeringTurnStarted);
+    await rpc("threads/send", {
+      groupId: global.id,
+      addressing: "coordinator",
+      queueMode: "follow_up",
+      text: nextQuestion,
+    });
+    await rpc("threads/stop", { groupId: global.id, scope: "turn" });
+    const turns = await until("stopped turn and later human turn acknowledged", async () => {
+      const inputs = await app.prisma.sessionInput.findMany({
+        where: { session: { threadId }, trigger: "user", deliveredAt: { not: null } },
+        orderBy: { seq: "asc" },
+      });
+      return inputs.length === 2 && inputs;
+    });
+    const [stopped, next] = await Promise.all(
+      turns.map((input) => app.prisma.run.findUniqueOrThrow({ where: { id: input.operationId } })),
+    );
+    assert.equal(stopped.status, "cancelled");
+    assert.equal(next.status, "completed");
+    assert.notEqual(stopped.id, next.id);
+    assert.equal(stopped.sourceMessageId, turns[0].messageId);
+    assert.equal(next.sourceMessageId, turns[1].messageId);
+    assert.equal(queuedDecisions, 1, "exactly one model request handles the queued action");
+    const visible = await rpc("threads/get", { groupId: global.id });
+    const answers = visible.messages.filter(
+      (m) => m.role === "bot" && m.blocks.some((b) => b.text === namesAnswer),
+    );
+    assert.deepEqual(
+      answers.map((m) => m.runId),
+      [next.id],
+    );
+    console.log(
+      "PASS QUEUED TURN AFTER STOP",
+      JSON.stringify({ first: stopped.id, next: next.id }),
+    );
+  } else if (mode === "steer") {
     await until("the first prompt is processing", () => steeringTurnStarted);
     await rpc("threads/send", { groupId: global.id, addressing: "coordinator", text: steerText });
     const messages = await until("two human inputs consumed", async () => {

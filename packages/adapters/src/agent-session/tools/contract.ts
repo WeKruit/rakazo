@@ -94,6 +94,8 @@ interface ToolDefinitionBase<TArgs> {
   description: string;
   parameters: TSchema;
   family: ToolFamily;
+  /** Operations that only read product records on an otherwise mixed tool. */
+  readOperations?: readonly string[];
   /** Repairs a model's slip before the schema check (moved from session-tools.ts per tool). */
   prepareArguments?(raw: unknown): TArgs;
   executionMode?: "sequential" | "parallel";

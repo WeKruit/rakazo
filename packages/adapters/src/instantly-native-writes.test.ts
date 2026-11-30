@@ -174,6 +174,18 @@ describe("native reply_to_email", () => {
     expect(rest).not.toHaveBeenCalledWith("POST", "/emails/reply", expect.anything());
   });
 
+  it.each([
+    { subject: "{{jobTitle}}", body: { text: "Thanks, Ada" } },
+    { body: { text: "Hi {{firstName}}" } },
+    { body: { text: "Thanks", html: "<p>{{missing}}</p>" } },
+  ])("explains an unresolved reply field before checking the sender", async (fields) => {
+    const read = vi.fn();
+    await expect(
+      describeReplyToEmail(read, { reply_to_uuid: ORIGINAL.id, ...fields }),
+    ).rejects.toThrow("Fill it with the known recipient details");
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("describes the reply card without naming the vendor", async () => {
     const display = await describeReplyToEmail(async () => ORIGINAL, {
       reply_to_uuid: ORIGINAL.id,

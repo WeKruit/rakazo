@@ -1,7 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { earlierConfirmedSends, projectRecruitingInboxMessages } from "@rakazo/db";
+import { earlierConfirmedSends, Prisma, projectRecruitingInboxMessages } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
@@ -147,14 +147,46 @@ export async function ownMailboxDailyLimitRefusal(
     where: {
       spaceId: context.spaceId,
       run: { userId: context.userId },
-      createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
+      updatedAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
       OR: GMAIL_SEND_TOOLS.map((tool) => ({ kind: { endsWith: `__${tool}` } })),
-      NOT: { status: { in: ["intended", "discarded", "failed"] } },
+      // A batch approval contains emails[] but never delivers a message itself.
+      request: { path: ["emails"], equals: Prisma.DbNull },
+      status: { in: ["executing", "completed", "uncertain"] },
     },
   });
   return sent >= OWN_MAILBOX_DAILY_SENDS
     ? `This account already sent ${OWN_MAILBOX_DAILY_SENDS} emails from the recruiter's own mailbox in the last 24 hours, the daily limit that protects it from being flagged as spam; the rest can go out after 24 hours.`
     : undefined;
+}
+
+/** Claim one recipient's delivery slot across this recruiter's roles and workers. */
+export async function beginOwnMailboxDelivery(
+  prisma: PrismaClient,
+  owner: Pick<AdapterContext, "spaceId" | "userId">,
+  effectId: string,
+  from: "approved" | "intended",
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const key = JSON.stringify(["gmail-daily", owner.spaceId, owner.userId]);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    const where = {
+      id: effectId,
+      spaceId: owner.spaceId,
+      run: { userId: owner.userId },
+      status: from,
+    };
+    if (!(await tx.externalEffect.findFirst({ where, select: { id: true } }))) return false;
+    const refusal = await ownMailboxDailyLimitRefusal(tx, owner);
+    if (refusal) {
+      await tx.externalEffect.updateMany({
+        where,
+        data: { status: "failed", result: { error: refusal } },
+      });
+      return false;
+    }
+    const claim = await tx.externalEffect.updateMany({ where, data: { status: "executing" } });
+    return claim.count === 1;
+  });
 }
 
 /**
