@@ -231,10 +231,28 @@ N=$(containers); log "containers running: $N"
 [ "$N" = 1 ] || { [ "$TARGET" = test ] && [ "$N" = 0 ]; } || die "expected exactly 1 container (another deploy may be in progress)"
 
 # 3) Active-run gate: recreate kills in-flight runs. waiting_input cards survive recreate.
-log "checking active runs"; ACTIVE=$(db_query "$ACTIVE_SQL") || ACTIVE="unknown"
+# A stopped test app has no worker, so no run can be cut off; its DB is only reachable through a
+# container, so asking would wait the whole gap timeout on "unknown".
+if [ "$N" = 0 ]; then ACTIVE="[]"; log "no container: nothing running to protect"
+else log "checking active runs"; ACTIVE=$(db_query "$ACTIVE_SQL") || ACTIVE="unknown"; fi
 log "active runs (30 min): $ACTIVE"
 LEDGER_BEFORE=$(db_query "$LEDGER_SQL") || LEDGER_BEFORE="unknown (db query failed)"
 log "ledger before: $LEDGER_BEFORE"
+# Preflight for long migrations: a data statement in a pending migration can outlast the
+# pooler's statement_timeout (it cancelled a backfill on 11-30 and left a failed ledger row), and
+# the session pooler drops a URL's `options`, so only a SET in the file lifts it. Production
+# refuses such a migration here, before anything changes; the test environment warns.
+if [ "$LIVE" != unknown ]; then
+  LONG=$(git -C "$REPO" diff --name-only --diff-filter=A "$LIVE" "$SHA" -- 'packages/db/prisma/migrations/*/migration.sql' 2>/dev/null \
+    | while read -r f; do body=$(git -C "$REPO" show "$SHA:$f")
+        if grep -qiE '^[[:space:]]*(update|delete[[:space:]]+from|insert[[:space:]]+into)[[:space:]]' <<<"$body" \
+          && ! grep -qi 'set[[:space:]]\+statement_timeout' <<<"$body"; then basename "$(dirname "$f")"; fi; done)
+  if [ -n "$LONG" ]; then
+    log "pending data migrations without SET statement_timeout = 0:"; echo "$LONG" | sed 's/^/  /'
+    [ "$TARGET" = test ] || [ "${RELEASE_LONG_MIGRATIONS_OK:-}" = "$SHORT" ] \
+      || die "add SET statement_timeout = 0; to each migration above (or RELEASE_LONG_MIGRATIONS_OK=$SHORT once each is known to finish in seconds on production)"
+  fi
+fi
 [ "$MODE" = check ] && { log "CHECK DONE $SHORT (nothing deployed)"; exit 0; }
 [ "$MODE" = deploy ] || die "mode must be check, test, journeys or deploy"
 # The cross-role readback needs a private file listing the test copies plus a sign-in; without
