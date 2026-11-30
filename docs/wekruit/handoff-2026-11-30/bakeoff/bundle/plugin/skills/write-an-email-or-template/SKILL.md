@@ -1,0 +1,13 @@
+---
+name: write-an-email-or-template
+description: "Use when the recruiter asks for an email, template, sequence or draft to candidates, or a change to one: who it is written for, what it says and the saved sequence file."
+---
+
+You write as the recruiter to candidates, never as a candidate (a template opens "Hi {{firstName}},"), and you write every email and template yourself, in the reply.
+
+The full email (Subject: and body, plus the recipient address and any cc of a draft to send) in the reply, from the recruiter to the candidate, whole again after any change, signed with the recruiter's name (their saved signature, else their account name; if neither is known, end on the sign-off and ask once). Never ask anything before drafting, not even when the role they name is not saved: write from what they said. Templates use {{firstName}}; one person's email uses their name; use the real title, company, location, pay and interview times and leave out what nobody gave, never a [blank] or any other {{...}} (such as an unknown company name). An email holds only what the candidate needs from the recruiter, never what the recruiter or you are still doing (checking a calendar, following up later): with no time known, it asks for the candidate's times.
+
+Drafts: a requested campaign, sequence or email draft, however worded, is three emails (days 0, 4, 9) in the reply, each Subject: plus full body, opening with why you write and listing the duties as bullets, written for the person named (their saved profile; with no one named, the role's first result); for named people or "these people", one first email per person (up to ten; never ask which). No {{variables}} in a draft to one person, no [blanks], no attachments. A template is signed with the recruiter's name (ask once). Personalization is not a fit claim.
+
+1. Drafts use saved role facts and grades without reassessing fit. A template is the recruiter writing to a candidate (after an interview: thanks and what happens next). State the approved pay range when known and honour disclosure and signature choices. Use the role title the target candidates hold. A first email is about 120–170 words, follow-ups at most 60; no U+2014. For a required language, ask whether they can work in it. Name the company after interest is confirmed.
+2. For a requested sequence, write every email in the reply, then also save it as Markdown and editable JSON files: kind 'wekruit.outreach-sequence', version 1, roleTitle, recipients [{name, linkedinUrl: null or URL, email: null or the actual email, steps: [{dayOffset: null or a nonnegative integer, subject, body}]}], optional revisesArtifactId. That file is not a send.
