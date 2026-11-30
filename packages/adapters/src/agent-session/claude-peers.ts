@@ -1,5 +1,5 @@
 import { createHash, randomUUID, type UUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,9 +7,9 @@ import { recruitingBotKey } from "@rakazo/core";
 import {
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
+  type PrismaClient,
   recruitingGlobalGroupId,
   roleSourceNonce,
-  type PrismaClient,
 } from "@rakazo/db";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
@@ -161,6 +161,17 @@ export async function openClaudePeer(scope: PeerScope) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
+  async function verifiedPeer(pid: number | undefined) {
+    const host = pid && (await registered(pid));
+    const target = host && (await endpointFor(host.title));
+    return target && typeof host.nativeSessionId === "string"
+      ? {
+          title: target.address,
+          threadId: target.threadId,
+          nativeSessionId: String(host.nativeSessionId),
+        }
+      : undefined;
+  }
   async function online(target: Endpoint) {
     for (const file of await readdir(registry)) {
       const pid = Number(file);
@@ -238,11 +249,8 @@ export async function openClaudePeer(scope: PeerScope) {
       const info = await readFile(path, "utf8").catch(() => undefined);
       if (info && JSON.parse(info).owner === owner) await rm(path, { force: true });
     },
-    async verifiedOrigin(pid: number | undefined) {
-      if (!pid) return undefined;
-      const from = (await registered(pid))?.title;
-      return from && (await endpointFor(from)) ? String(from) : undefined;
-    },
+    verifiedPeer,
+    verifiedOrigin: async (pid: number | undefined) => (await verifiedPeer(pid))?.title,
     async sourceFor(to: string, message: string, source?: RecruiterSource) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");

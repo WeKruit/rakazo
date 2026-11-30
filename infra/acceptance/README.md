@@ -50,6 +50,12 @@ Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recru
 Runs and recovery: `follow-up.mjs`, `failure-recovery.test.mjs`, `workloop-browser.mjs`,
 `workloop-task-controls.mjs`, `notification-policy.mjs`.
 
+Exercise native role transport and card recovery against an empty, migrated loopback
+`product_role_*` database with `node --import tsx infra/acceptance/product-role-return.mjs <scenario>`.
+Choose `duplicate`, `refuse`, `crash`, `uncertain`, `receiver`, `published`, `edit`, `withdraw` or `stop` and use a fresh database
+for each run. The real HTTP API, Graphile worker and pinned SDK run with a local Messages provider.
+The cases test protocol delivery, process replacement and card identity at zero model cost.
+
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `archive-test-copies.mjs`.
 

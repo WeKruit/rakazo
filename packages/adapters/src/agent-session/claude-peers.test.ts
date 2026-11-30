@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { once } from "node:events";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { recruitingGlobalGroupId, type PrismaClient } from "@rakazo/db";
+import { type Prisma, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
+import { recordSupervisorInput } from "./claude-peer-inbox.js";
 import { openClaudePeer } from "./claude-peers.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -156,4 +157,52 @@ it("restores the same identity and attaches the precise words from the sender's 
   await expect(
     lead.sourceFor("role-pl", "Review the request.", { messageId: "other-message" }),
   ).rejects.toThrow("original");
+});
+
+it("binds a supervisor receipt to its verified source, exact body and receiving session", async () => {
+  const sessionInput = { findFirst: vi.fn().mockResolvedValue(null) };
+  const tx = { $queryRaw: vi.fn(), sessionInput } as unknown as Prisma.TransactionClient;
+  const verify = vi.fn().mockResolvedValue(undefined);
+  const authentic = {
+    uuid: "sdk-prompt",
+    origin: {
+      kind: "peer",
+      name: "role-A",
+      verifiedPeerPid: 19,
+      verifiedLocal: true,
+      msg_id: "sdk-message",
+      body: "role result",
+    },
+  };
+  await expect(
+    recordSupervisorInput(
+      tx,
+      "session-A",
+      { ...authentic, origin: { ...authentic.origin, kind: "human" } },
+      verify,
+    ),
+  ).resolves.toBeUndefined();
+  expect(sessionInput.findFirst).not.toHaveBeenCalled();
+  await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
+    "does not belong",
+  );
+  expect(verify).toHaveBeenCalledWith(19);
+  expect(sessionInput.findFirst).toHaveBeenCalledWith({
+    where: {
+      sessionId: "session-A",
+      payload: { path: ["nativePeer", "id"], equals: "sdk-message" },
+    },
+  });
+  sessionInput.findFirst.mockResolvedValueOnce({
+    payload: { nativePeer: { sender: "role-B" }, text: "role result" },
+  });
+  await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
+    "conflicts",
+  );
+  sessionInput.findFirst.mockResolvedValueOnce({
+    payload: { nativePeer: { sender: "role-A" }, text: "another result" },
+  });
+  await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
+    "conflicts",
+  );
 });

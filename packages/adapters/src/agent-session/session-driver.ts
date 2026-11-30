@@ -46,11 +46,20 @@ import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
 
 /** A stopped run whose operation no lane is running ends here, as Stop asked. */
-async function endStaleRun(deps: Pick<SessionDriverDeps, "prisma" | "projection">, runId: string) {
+export async function endStoppedSessionRun(
+  deps: Pick<SessionDriverDeps, "prisma" | "projection">,
+  { threadId, botId }: { threadId: string; botId: string },
+  runId: string,
+) {
   const committed = await deps.prisma.$transaction(async (tx) => {
     const now = new Date();
     const [run] = await tx.run.updateManyAndReturn({
-      where: { id: runId, status: { in: ["queued", "leased", "running", "waiting_input"] } },
+      where: {
+        id: runId,
+        threadId,
+        botId,
+        status: { in: ["queued", "leased", "running", "waiting_input"] },
+      },
       data: { status: "cancelled", completedAt: now },
       select: { id: true, spaceId: true, threadId: true, botId: true },
     });
@@ -369,7 +378,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           config = undefined;
           return buildConfig();
         },
-        endStaleRun: (runId) => endStaleRun(deps, runId),
+        endStaleRun: (runId) => endStoppedSessionRun(deps, key, runId),
         // A run its previous owner left unfinished: its projection and tools are set up again
         // from the run row, so the continued turn can call tools and its reply is posted.
         async resumeRun(runId) {

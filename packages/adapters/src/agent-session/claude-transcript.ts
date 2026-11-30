@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import type { PrismaClient, SessionLease } from "@rakazo/db";
+import type { Prisma, PrismaClient, SessionLease } from "@rakazo/db";
 import { reserveSessionSeqs } from "@rakazo/db";
 
 /** The SDK's own JSONL entries in the product's account-scoped, fenced conversation store. */
@@ -9,6 +9,7 @@ export function claudeTranscript(
   lease: SessionLease,
   nativeId: string,
   resumeThrough?: string,
+  receive?: (tx: Prisma.TransactionClient, entry: SessionStoreEntry) => Promise<unknown>,
 ): SessionStore {
   const keyFor = (key: Pick<SessionKey, "sessionId" | "subpath">) => {
     if (key.sessionId !== nativeId) throw new Error("The SDK requested a different conversation.");
@@ -25,6 +26,10 @@ export function claudeTranscript(
           lease.fence,
           entries.length,
         );
+        if (!subpath && receive)
+          for (const entry of entries) {
+            if (entry.type === "user" || entry.type === "attachment") await receive(tx, entry);
+          }
         await tx.sessionEntry.createMany({
           skipDuplicates: true,
           data: entries.map((entry, i) => ({
