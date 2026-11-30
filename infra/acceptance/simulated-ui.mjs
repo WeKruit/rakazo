@@ -96,6 +96,24 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     } catch {}
   }, locale);
   const page = await context.newPage();
+  // Retain only the exact public receipt for a recruiting action made in this browser.
+  const actionReceipts = [];
+  page.on("request", (request) => {
+    const route = new URL(request.url()).pathname;
+    if (!["/rpc/threads/send", "/rpc/threads/answer"].includes(route)) return;
+    const input = request.postDataJSON()?.json;
+    if (!input?.groupId) return;
+    actionReceipts.push({ at: Date.now(), receipt: (async () => {
+      const response = await request.response();
+      if (!response?.ok()) return null;
+      const result = (await response.json()).json;
+      if (route.endsWith("/send") && Number.isInteger(result?.seq))
+        return { groupId: input.groupId, seq: result.seq };
+      if (route.endsWith("/answer") && result?.ok && input.messageId)
+        return { groupId: input.groupId, cardId: input.messageId };
+      return null;
+    })().catch(() => null) });
+  });
   let shots = 0;
   // How long the last page took to show, for the judge (slow or stuck pages are a UX failure).
   let loadMs = null;
@@ -184,6 +202,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   return {
     page,
     open,
+    async actionsSince(since) {
+      const receipts = actionReceipts.filter((a) => a.at >= since).map((a) => a.receipt);
+      return (await Promise.all(receipts)).filter(Boolean);
+    },
     /** Opens a chat (by group id) unless it is already the one on screen. */
     async openChat(groupId) {
       if (!page.url().includes(`/app/g/${encodeURIComponent(groupId)}`))

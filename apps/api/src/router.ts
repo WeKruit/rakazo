@@ -379,6 +379,7 @@ import {
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
 } from "./thread-message-pages.js";
+import { withReplySources } from "./thread-reply-sources.js";
 import {
   cancelThreadBackgroundTask,
   listThreadBackgroundTasks,
@@ -2686,14 +2687,17 @@ export function createRouter(deps: RouterDeps) {
           input.includePeerReceipts,
           input.mailReplyFor,
         );
+        const messages = await projectRecruitingApprovalFiles(
+          deps.prisma,
+          context.actor,
+          target.threadId,
+          page.messages,
+        );
         return {
           ...page,
-          messages: await projectRecruitingApprovalFiles(
-            deps.prisma,
-            context.actor,
-            target.threadId,
-            page.messages,
-          ),
+          messages: input.includeReplySources
+            ? await withReplySources(deps.prisma, context.actor, target.threadId, messages)
+            : messages,
         };
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {

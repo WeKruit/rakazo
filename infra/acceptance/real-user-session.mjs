@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serverFailure } from "./journey-gate.mjs";
-import { AGENT_BRIEF, botText, roleLinkOf } from "./real-user-checks.mjs";
+import { AGENT_BRIEF, botText, replyTimes, roleLinkOf } from "./real-user-checks.mjs";
 
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
@@ -278,6 +278,52 @@ export async function messagesOf(rpc, groupId) {
   if (state?.connected.has(groupId)) state.cache.set(groupId, { version, messages });
   return messages;
 }
+
+/** Only a persisted input or a particular answered card can identify the product's response. */
+export async function actionReplyTimes(rpc, since, action) {
+  const sources = new Set();
+  const replies = [];
+  const groups = new Set(action.map((ref) => ref.groupId));
+  async function during(groupId) {
+    const messages = [];
+    let before;
+    do {
+      const page = await rpc("threads/messages", { groupId, includeReplySources: true, before });
+      messages.push(...page.messages);
+      if (!page.messages.length || page.messages.some((m) => Date.parse(m.createdAt) < since)) break;
+      before = page.olderCursor;
+    } while (Number.isInteger(before));
+    return messages;
+  }
+  for (const groupId of groups) {
+    const messages = await during(groupId);
+    replies.push(...messages);
+    for (const ref of action.filter((item) => item.groupId === groupId)) {
+      if (ref.cardId) sources.add(ref.cardId);
+      if (Number.isInteger(ref.seq)) {
+        const userMessage = messages.find((m) => m.seq === ref.seq && m.role === "user" && !handoff(m) && !m.internal);
+        if (userMessage) ref.messageId = userMessage.id;
+      }
+      if (ref.messageId) sources.add(ref.messageId);
+    }
+  }
+  // A linked role may appear before the sidebar's cached group list refreshes. A handoff to an
+  // existing role may have no new card. Both still require the original recruiter's message ID.
+  if ([...groups].some((id) => id.startsWith("recruiting-global-")) && sources.size) {
+    const targets = new Set((await activeGroupsOf(rpc)).map((group) => group.id));
+    for (const m of replies) {
+      if (!m.internal && m.requestMessageIds?.some((id) => sources.has(id))) {
+        const target = roleLinkOf(m)?.groupId;
+        if (target) targets.add(target);
+      }
+    }
+    for (const groupId of targets) {
+      if (groups.has(groupId)) continue;
+      replies.push(...await during(groupId));
+    }
+  }
+  return replyTimes(replies.filter((m) => m.requestMessageIds?.some((id) => sources.has(id))), since);
+}
 // The chat list's flag, as the sidebar shows it: the server's one read of what is running for the
 // conversation (teammates' turns and provider jobs included). Branch play 11-29,
 // long-search-finishes: a view that left a teammate's run out read a role's search as idle, and
@@ -396,10 +442,12 @@ function cardControls(message, newestConnect, chinese) {
   }
   return controls.join(" ");
 }
-export async function transcripts(rpc, since, chinese = false) {
+export async function transcripts(rpc, since, chinese = false, includeReplySources = false) {
   const chats = [];
   for (const group of await activeGroupsOf(rpc)) {
-    const all = await messagesOf(rpc, group.id);
+    const all = includeReplySources
+      ? (await rpc("threads/messages", { groupId: group.id, includeReplySources: true })).messages
+      : await messagesOf(rpc, group.id);
     const newestConnect = new Set();
     const services = new Set();
     for (const message of [...all].reverse()) {
@@ -415,6 +463,10 @@ export async function transcripts(rpc, since, chinese = false) {
           !message.internal && !handoff(message) && Date.parse(message.createdAt) >= since,
       )
       .map((message) => ({
+        id: message.id,
+        ...(includeReplySources && message.role === "bot"
+          ? { requestMessageIds: message.requestMessageIds ?? [] }
+          : {}),
         // A user-role row written by an agent is a handoff, not the recruiter.
         role: message.role === "user" ? "user" : "bot",
         text: (message.blocks ?? []).some((block) => block.approvalEffectId)
@@ -569,7 +621,7 @@ export async function send(rpc, groupId, text, file, uiLocale) {
         ).id,
       ]
     : undefined;
-  await rpc("threads/send", {
+  return rpc("threads/send", {
     groupId,
     addressing: "coordinator",
     text,

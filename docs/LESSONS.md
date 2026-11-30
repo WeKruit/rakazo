@@ -254,3 +254,8 @@ that repeats into the existing line instead of adding another.
 - 11-30: A role can retain the recruiter’s chosen email and the condition for preparing its approval card before anyone is eligible. Verify the role memory write, and use the current account’s connection state before reporting a disconnected mailbox.
 
 - 11-30: Include an actionable role card in first-response timing and record the first written reply independently. Keep the customer action, role copy, native receipt and delivered draft on the same clock.
+
+- 11-30: A verified connection state belongs in a reply when it blocks the requested action now or the recruiter asks for it. After incorporating the recruiter’s revision, return the result and ask only for an unresolved fact that would change it.
+- Changing recruiting runtimes must preserve the existing operator-authorized thinking setting on the first turn and subsequent turns. Verify the actual model and effort on the outgoing request.
+
+- Count a recruiting reply only when the admitted message or answered card leads to its visible output. In an active run, a queued steer can arrive before the earlier assistant finishes. Check the native frame ancestry and exercise overlapping roles and paginated chat history.

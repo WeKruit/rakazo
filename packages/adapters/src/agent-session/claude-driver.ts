@@ -4,7 +4,12 @@ import { createHash, randomUUID, type UUID } from "node:crypto";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ModelUsage, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import {
+  type EffortLevel,
+  type ModelUsage,
+  query,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import {
   RECRUITING_DEFAULT_BOTS,
   RUN_COST_LIMIT_USD,
@@ -40,7 +45,11 @@ import {
   type SessionHostOutcome,
   type SessionInputRow,
 } from "./session-host.js";
-import { loadSessionConfig, RECRUITING_CLAUDE_MODEL } from "./session-load.js";
+import {
+  loadSessionConfig,
+  RECRUITING_CLAUDE_MODEL,
+  recruitingClaudeEffort,
+} from "./session-load.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -110,6 +119,7 @@ export async function driveClaudeRecruitingSession(
   let turnTimeout: ReturnType<typeof setTimeout> | undefined;
   let unsub: (() => void) | undefined;
   let client: ReturnType<typeof query> | undefined;
+  let effort: EffortLevel | undefined;
   let peer: Peer | undefined;
   let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let skillsDir: string | undefined;
@@ -138,7 +148,7 @@ export async function driveClaudeRecruitingSession(
     fatal ??= error instanceof Error ? error : new Error(String(error));
     close();
   }
-  const start = async (r: Run) => {
+  const start = async (r: Run, configureEffort = true) => {
     run = r;
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
@@ -153,6 +163,17 @@ export async function driveClaudeRecruitingSession(
       model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
     });
     await openingRun;
+    if (configureEffort) {
+      const next = await recruitingClaudeEffort(
+        { ...deps.load, prisma: db },
+        key,
+        r.input?.trigger ?? "bot_message",
+      );
+      if (next !== effort) {
+        if (client) await client.applyFlagSettings({ effortLevel: next ?? null });
+        effort = next;
+      }
+    }
     return r;
   };
   const finish = async (error?: Error) => {
@@ -669,6 +690,7 @@ export async function driveClaudeRecruitingSession(
         env: modelEnvironment(peer),
         title: peer.title,
         model: RECRUITING_CLAUDE_MODEL,
+        ...(effort ? { effort } : {}),
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
 
         persistSession: true,
@@ -1006,7 +1028,7 @@ export async function driveClaudeRecruitingSession(
         const first = (await pendingSessionInputs(db, key.sessionId))[0] as unknown as
           | Input
           | undefined;
-        if (first) await start({ id: first.id, input: first });
+        if (first) await start({ id: first.id, input: first }, false);
       }
       await finish(failure);
       throw failure;

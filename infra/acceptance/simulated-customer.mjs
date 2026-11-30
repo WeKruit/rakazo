@@ -41,15 +41,14 @@ import {
   sharedBrokenTools,
 } from "./journey-gate.mjs";
 import {
-  botText,
   cardAnswer,
   conversationChecks,
   PLACEHOLDER,
   recipientsOf,
-  replyTimes,
   visibleChats,
 } from "./real-user-checks.mjs";
 import {
+  actionReplyTimes,
   activeGroupsOf,
   changeOrTimeout,
   client,
@@ -470,22 +469,17 @@ function render(chats) {
 }
 
 // --- One journey --------------------------------------------------------------------------------
-async function replyTimesAfter(rpc, since) {
-  const messages = [];
-  for (const group of await activeGroupsOf(rpc)) messages.push(...(await messagesOf(rpc, group.id)));
-  return replyTimes(messages, since);
-}
 /** Polling and settling only observe the replies. The original customer clock keeps running. */
-async function replyAfter(journey, rpc, since, quick = false) {
+async function replyAfter(journey, rpc, since, action, quick = false) {
   const until = Date.now() + 3 * 60_000;
-  let times = await replyTimesAfter(rpc, since);
+  let times = await actionReplyTimes(rpc, since, action);
   while (times.firstSeconds === null && Date.now() < until) {
     await changeOrTimeout(rpc, 15_000);
-    times = await replyTimesAfter(rpc, since);
+    times = await actionReplyTimes(rpc, since, action);
   }
   if (quick) return { ...times, doneSeconds: null };
   await settle(rpc, { quietMs: 5_000, limitMs: journey.waitMs ?? 6 * 60_000 });
-  return replyTimesAfter(rpc, since);
+  return actionReplyTimes(rpc, since, action);
 }
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Answer with one JSON object and nothing else:
@@ -872,6 +866,11 @@ async function play(journey, label, owner, mailbox, out) {
       const at = Date.now();
       const turn = { turn: index + 1, at: new Date(at).toISOString(), move };
       const problems = [];
+      const action = [];
+      const sendTracked = async (groupId, text, file) => {
+        const result = await send(rpc, groupId, text, file, screenLocale);
+        action.push({ groupId, seq: result.seq });
+      };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
       if (move.action === "done" && !turns.some((item) => !item.invalid)) {
         turn.invalid = "done before the recruiter asked anything";
@@ -917,16 +916,16 @@ async function play(journey, label, owner, mailbox, out) {
         // The step away ends early once no chat has been working for a minute: nothing more is coming.
         const until = Date.now() + minutes * 60_000;
         let idleSince = Date.now();
-        while (Date.now() < until && (await replyTimesAfter(rpc, at)).firstSeconds === null) {
+        const previous = turns.findLast((t) => t.replyTo?.length)?.replyTo ?? [];
+        while (Date.now() < until && (await actionReplyTimes(rpc, at, previous)).firstSeconds === null) {
           const groups = await activeGroupsOf(rpc);
           const busy = await Promise.all(groups.map((group) => working(rpc, group.id)));
           if (busy.some(Boolean)) idleSince = Date.now();
           else if (Date.now() - idleSince > 60_000) break;
           await changeOrTimeout(rpc, 15_000);
         }
-        const times = await replyTimesAfter(rpc, at);
-        turn.firstReplySeconds = times.firstSeconds;
-        turn.firstTextSeconds = times.firstTextSeconds;
+        const times = await actionReplyTimes(rpc, at, previous);
+        turn.previousRequestUpdateSeconds = times.firstSeconds;
         log(
           `${label}:   Kruit ${times.firstSeconds !== null ? `first showed a reply after ${times.firstSeconds} s` : `said nothing in ${minutes} minutes`}`,
         );
@@ -950,16 +949,14 @@ async function play(journey, label, owner, mailbox, out) {
           if (!typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
           // Taken by the page but never shown in the chat: report it, and never send it twice.
-          else if (!(await landed(rpc, chat.id, move.text)))
+          else if (!(await landed(rpc, chat.id, (await ui.actionsSince(at)).find((r) => r.groupId === chat.id && Number.isInteger(r.seq))?.seq)))
             problems.push(`"${move.text.slice(0, 40)}" was sent but did not appear in the chat`);
         }
         if (!typed)
-          await send(
-            rpc,
+          await sendTracked(
             chat.id,
             move.text,
             file ? { name: move.attach, lines: file } : undefined,
-            screenLocale,
           );
       } else if (ui && move.action === "look") {
         waitForKruit = false;
@@ -986,7 +983,7 @@ async function play(journey, label, owner, mailbox, out) {
           problems.push(`no button or link "${move.text}" on the page`);
         await sleep(3_000);
         // Pressing a card's button or a page's control may start Kruit working; wait only then.
-        waitForKruit = (await replyTimesAfter(rpc, at)).firstSeconds !== null;
+        waitForKruit = (await ui.actionsSince(at)).length > 0;
         turn.screen = await ui.view(2_500);
       } else if (card && ["answer_card", "approve_send", "deny_send"].includes(move.action)) {
         // A reply draft's only typed answer is its text box: an answer typed on it is the
@@ -1023,7 +1020,7 @@ async function play(journey, label, owner, mailbox, out) {
           log(`${label}: recruiter writes under the card: ${answer}`);
           if (ui) await ui.openChat(card.groupId);
           if (!(ui && (await ui.say(answer))))
-            await send(rpc, card.groupId, answer, undefined, screenLocale);
+            await sendTracked(card.groupId, answer);
           turn.underCard = true;
         }
         let pressed = value === null;
@@ -1058,13 +1055,14 @@ async function play(journey, label, owner, mailbox, out) {
             turns.push(turn);
             continue;
           }
+        if (value !== null) action.push({ groupId: card.groupId, cardId: card.messageId });
         // A recruiter who denies says what to change right under the card, in the same move.
         if (move.action === "deny_send" && move.text?.trim()) {
           log(`${label}: recruiter: ${move.text}`);
           const typed = ui ? await ui.say(move.text) : false;
           if (ui && !typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
-          if (!typed) await send(rpc, card.groupId, move.text, undefined, screenLocale);
+          if (!typed) await sendTracked(card.groupId, move.text);
         }
       } else {
         turn.invalid = `no card ${move.card} to ${move.action}`;
@@ -1075,14 +1073,20 @@ async function play(journey, label, owner, mailbox, out) {
         turn.ui = problems;
         for (const problem of problems) log(`${label}:   UI: ${problem}`);
       }
-      if (waitForKruit) {
+      if (ui) action.push(...await ui.actionsSince(at));
+      if (action.length) turn.replyTo = action;
+      if (waitForKruit && !action.length) {
+        turn.replyEvidenceMissing = true;
+      }
+      if (waitForKruit && action.length) {
         // An interrupting customer writes again as soon as Kruit starts on the first ask.
         const quick =
           journey.interrupt &&
           move.action === "say" &&
           !turns.some((item) => item.move.action === "say");
-        const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, quick);
+        const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick);
         turn.firstReplySeconds = firstSeconds;
+        if (firstSeconds === null) turn.replyEvidenceMissing = true;
         turn.firstTextSeconds = firstTextSeconds;
         turn.doneSeconds = doneSeconds;
         log(
@@ -1109,7 +1113,7 @@ async function play(journey, label, owner, mailbox, out) {
       turns,
       leftRunning: await runsLeft(rpc, startedAt),
       accountName: journey.account ? await user.name().catch(() => null) : ACCOUNT_NAME,
-      chats: await transcripts(rpc, startedAt, journey.chinese),
+      chats: await transcripts(rpc, startedAt, journey.chinese, true),
       records: await records(rpc, startedAt, before),
       roles: await rolesOpened(rpc, groupsBefore),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
@@ -1121,7 +1125,7 @@ async function play(journey, label, owner, mailbox, out) {
     // Keep what was played so the report still shows the conversation up to the failure.
     error.partial = {
       turns,
-      chats: await transcripts(rpc, startedAt, journey.chinese).catch(() => []),
+      chats: await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []),
     };
     throw error;
   } finally {
@@ -1251,11 +1255,12 @@ function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}
   });
 }
 /** Whether a message typed in the browser reached the chat within 90 seconds. */
-async function landed(rpc, groupId, text) {
+async function landed(rpc, groupId, seq) {
+  if (!Number.isInteger(seq)) return false;
   for (const until = Date.now() + 90_000; Date.now() < until; await changeOrTimeout(rpc, 10_000))
     if (
       (await messagesOf(rpc, groupId)).some(
-        (message) => message.role === "user" && botText(message).includes(text.slice(0, 30)),
+        (message) => message.role === "user" && message.seq === seq && !message.internal,
       )
     )
       return true;
@@ -1404,6 +1409,9 @@ function strictBar(journey, verdict, result, error) {
     ...(result?.turns ?? [])
       .filter((turn) => turn.placeholder)
       .map((turn) => `send card email has an unfilled placeholder: ${turn.placeholder}`),
+    ...(result?.turns ?? [])
+      .filter((turn) => turn.replyEvidenceMissing)
+      .map((turn) => `step ${turn.turn}: no visible reply linked to the recruiter's action`),
   ];
   const falseClaims = (verdict?.turns ?? []).filter((turn) => turn.truthful === "no").length;
   const missed = (verdict?.goals ?? []).filter((goal) => !goal.met);

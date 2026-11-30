@@ -984,6 +984,8 @@ export const ProductEventSchema = z
 export type ProductEvent = z.infer<typeof ProductEventSchema>;
 
 export const ThreadMessageSchema = z.object({
+  /** Authenticated recruiter messages and cards that led to this reply, when requested. */
+  requestMessageIds: z.array(Id).optional(),
   /** Server-generated continuation; retained for history but hidden in conversation views. */
   internal: z.boolean().optional(),
   id: Id,

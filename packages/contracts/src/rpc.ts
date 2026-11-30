@@ -574,6 +574,7 @@ export const appContract = {
           mailReplyFor: MailReplyMessageFilterSchema.optional(),
           includePeerRuns: z.boolean().optional(),
           includePeerReceipts: z.boolean().optional(),
+          includeReplySources: z.boolean().optional(),
           around: z
             .object({
               messageId: Id.optional(),

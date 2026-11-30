@@ -1,3 +1,4 @@
+import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
@@ -116,6 +117,79 @@ const SESSION_TRIGGER = "user";
  * models and guardrails a person's turn on the old run path gets for that bot.
  */
 export const RECRUITING_CLAUDE_MODEL = "claude-sonnet-5-5";
+
+type EffortDeps = Pick<SessionLoadDeps, "prisma" | "isAccountOperator">;
+
+async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
+  const [chat, agent] = await Promise.all([
+    deps.prisma.thread.findUnique({
+      where: { id: key.threadId },
+      select: { effortMode: true },
+    }),
+    deps.prisma.bot.findUnique({
+      where: { id: key.botId },
+      select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    }),
+  ]);
+  const mayChoose =
+    Boolean(chat?.effortMode) &&
+    (await (deps.isAccountOperator
+      ? deps.isAccountOperator(key.userId)
+      : seesOperatorSpend(deps.prisma, key.userId)
+    ).catch(() => false));
+  const botChosen = Boolean(agent?.modelProvider && agent.modelId) || Boolean(agent?.thinkingLevel);
+  return { mode: resolveEffortMode(chat?.effortMode, mayChoose, botChosen), agent };
+}
+
+/** Only user turns use the chat picker. Balanced keeps the selected Sonnet model's own level. */
+export async function recruitingClaudeEffort(
+  deps: EffortDeps,
+  key: SessionKey,
+  trigger: string,
+): Promise<EffortLevel | undefined> {
+  if (trigger !== "user") return undefined;
+  const { mode, agent } = await readThreadEffort(deps, key);
+  if (mode !== "balanced") return mode === "deep" ? "high" : "low";
+  let level =
+    agent?.modelProvider === "anthropic" && agent.modelId === RECRUITING_CLAUDE_MODEL
+      ? agent.thinkingLevel
+      : null;
+  if (!level) {
+    const preference = await deps.prisma.spaceModelPreference
+      .findFirst({
+        where: {
+          userId: key.userId,
+          spaceId: key.spaceId,
+          modelId: RECRUITING_CLAUDE_MODEL,
+          credential: { provider: "anthropic" },
+        },
+        orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
+        select: { thinkingLevel: true },
+      })
+      .catch((error: unknown) => {
+        getLogger().warn("recruiting.sdk.effort_preference_unavailable", {
+          error,
+          threadId: key.threadId,
+        });
+        return null;
+      });
+    level = preference?.thinkingLevel ?? null;
+  }
+  switch (level) {
+    // The existing Pi Sonnet catalog clamps unsupported lower levels to its minimum, low.
+    case "off":
+    case "minimal":
+      return "low";
+    case "low":
+    case "medium":
+    case "high":
+    case "xhigh":
+    case "max":
+      return level;
+    default:
+      return undefined;
+  }
+}
 
 export interface ClaudeRecruitingConfig {
   systemPrompt: string;
@@ -458,27 +532,7 @@ export async function loadSessionConfig(
       // The chat's effort mode applies to the recruiter's own turns (turn-model.ts); only an
       // operator account may pick one, and a level set in the bot's own settings is kept.
       if (trigger === "user") {
-        const [chat, agent] = await Promise.all([
-          deps.prisma.thread.findUnique({
-            where: { id: key.threadId },
-            select: { effortMode: true },
-          }),
-          deps.prisma.bot.findUnique({
-            where: { id: key.botId },
-            select: { modelProvider: true, modelId: true, thinkingLevel: true },
-          }),
-        ]);
-        const botChosen =
-          Boolean(agent?.modelProvider && agent.modelId) || Boolean(agent?.thinkingLevel);
-        const mode = resolveEffortMode(
-          chat?.effortMode,
-          Boolean(chat?.effortMode) &&
-            (await (deps.isAccountOperator
-              ? deps.isAccountOperator(key.userId)
-              : seesOperatorSpend(deps.prisma, key.userId)
-            ).catch(() => false)),
-          botChosen,
-        );
+        const { mode } = await readThreadEffort(deps, key);
         thinkingLevel = (effortThinkingLevel(mode, thinkingLevel) ?? null) as ThinkingLevel | null;
       }
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
