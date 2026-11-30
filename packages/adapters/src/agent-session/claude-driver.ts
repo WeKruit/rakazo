@@ -48,7 +48,9 @@ import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
 import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
 import {
+  cancelUnavailableApproval,
   endStoppedSessionRun,
+  NO_LONGER_AVAILABLE,
   runApprovedCall,
   runInputOf,
   type SessionDriverDeps,
@@ -316,6 +318,19 @@ export async function driveClaudeRecruitingSession(
     }
   }
   try {
+    const connectorAssignments = async () =>
+      JSON.stringify(
+        await db.botMcpServer.findMany({
+          where: { spaceId: key.spaceId, userId: key.userId, botId: key.botId },
+          orderBy: { serverId: "asc" },
+          select: {
+            serverId: true,
+            updatedAt: true,
+            server: { select: { revision: true, enabled: true } },
+          },
+        }),
+      );
+    const loadedAssignments = await connectorAssignments();
     const config = await loadSessionConfig(
       {
         ...deps.load,
@@ -362,6 +377,7 @@ export async function driveClaudeRecruitingSession(
       effectId?: string;
       runId?: string;
       cursor?: string;
+      name?: string;
     } | null;
     const roleAgent = endpoint.recruiting && endpoint.title !== "kruit";
     let owed = roleAgent ? ((await getValue("peerReturn")) as PeerReturn | null) : null;
@@ -451,10 +467,12 @@ export async function driveClaudeRecruitingSession(
         words: input.payload.text,
       };
     };
+    let withdrawn: { id: string; name: string; reason: string } | undefined;
     const humanForCard = (i: Input) =>
       i.kind === "cardAnswer"
-        ? i.payload.toolCallId === deferred?.id ||
-          Boolean(i.payload.effectId && i.payload.effectId === deferred?.effectId)
+        ? (i.payload.toolCallId === deferred?.id ||
+            (!i.payload.toolCallId && Boolean(i.payload.effectId))) &&
+          i.payload.effectId === deferred?.effectId
         : i.kind === "message" &&
           i.trigger === "user" &&
           !!i.messageId &&
@@ -489,6 +507,50 @@ export async function driveClaudeRecruitingSession(
         answer.effectId === deferred.effectId
       )
         answer.toolCallId = deferred.id;
+      const original =
+        deferred.name ??
+        (await db.sessionEntry
+          .findFirst({
+            where: {
+              sessionId: key.sessionId,
+              type: "claude",
+              customType: "",
+              body: { path: ["attachment", "toolUseID"], equals: deferred.id },
+            },
+            orderBy: { seq: "desc" },
+            select: { body: true },
+          })
+          .then(
+            (row) =>
+              (row?.body as { attachment?: { toolName?: string } } | undefined)?.attachment
+                ?.toolName,
+          ));
+      const prefix = "mcp__recruiting__";
+      if (
+        original?.startsWith(prefix) &&
+        !config.toolSet.tools.some((t) => prefix + t.name === original)
+      ) {
+        let reason = NO_LONGER_AVAILABLE;
+        if (answer.effectId && answer.approved) {
+          const where = {
+            id: answer.effectId,
+            spaceId: key.spaceId,
+            run: { threadId: key.threadId, botId: key.botId, userId: key.userId },
+          };
+          const changed = await cancelUnavailableApproval(db, where);
+          if (!changed.count) {
+            const saved = await db.externalEffect.findFirst({
+              where,
+              select: { status: true, result: true },
+            });
+            if (!saved)
+              throw new Error("The original approval is unavailable in this conversation.");
+            if (saved.status !== "cancelled")
+              reason = `The original action is recorded as ${saved.status}. This connection is no longer available.`;
+          }
+        }
+        withdrawn = { id: deferred.id, name: original.slice(prefix.length), reason };
+      }
       if (first.kind === "cardAnswer" && answer.effectId && answer.approved) {
         const row = await db.externalEffect.findFirst({
           where: {
@@ -528,7 +590,7 @@ export async function driveClaudeRecruitingSession(
       if (owed && owed.runId === deferred.runId && !owed.receipt) {
         await saveReturn({ ...owed, runId: first.id });
       }
-      if (answer.typed && deferred.effectId && first.messageId)
+      if (!withdrawn && answer.typed && deferred.effectId && first.messageId)
         await offerCardConfirmation(db, key, {
           runId: first.id,
           messageId: first.messageId,
@@ -635,10 +697,23 @@ export async function driveClaudeRecruitingSession(
       effective,
       endpoint,
       () => run?.source,
+      withdrawn,
     );
     toolEndpoint = await listenClaudeTools(tools.server);
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
+      if (
+        !resumeInput &&
+        !parked &&
+        i.kind === "message" &&
+        i.trigger === "user" &&
+        (await connectorAssignments()) !== loadedAssignments
+      ) {
+        // Keep this input pending. The existing session owner reopens its native query
+        // against current grants before admitting the new request.
+        if (!run) close();
+        return;
+      }
       if (i.payload.nativePeer) {
         if (!interruptedInbox.has(i.id) || run || parked) return;
         const receipt = await publishedPeerAnswer(db, key, i.id);
@@ -1295,6 +1370,7 @@ export async function driveClaudeRecruitingSession(
           const cursor = (checkpoint?.body as { uuid?: string } | undefined)?.uuid;
           await setValue("deferred", {
             id: held.id,
+            name: held.name,
             effectId: card.approvalEffectId,
             runId: id,
             cursor,

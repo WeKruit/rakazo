@@ -592,18 +592,21 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     readOnly: false,
     route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail-server" },
   };
-  const gmailSent = (call: ConnectorCall): ConnectorEvent[] => [
-    {
-      type: "result",
-      data: {
-        structuredContent: {
-          sent: true,
-          to: (call.args.to as string[])[0],
-          messageId: `m-${(call.args.to as string[])[0]}`,
-        },
-      },
-    },
-  ];
+  const gmailSent = (call: ConnectorCall): ConnectorEvent[] =>
+    call.tool === "native_gmail_sender"
+      ? [{ type: "result", data: { mailbox: "recruiter@example.test" } }]
+      : [
+          {
+            type: "result",
+            data: {
+              structuredContent: {
+                sent: true,
+                to: (call.args.to as string[])[0],
+                messageId: `m-${(call.args.to as string[])[0]}`,
+              },
+            },
+          },
+        ];
   const email = (to: string) => ({ to: [to], subject: "Backend role", body: `Hello ${to}` });
 
   it("a Gmail list shows one card for every person, then sends once to each", async () => {
@@ -629,6 +632,9 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(cards).toHaveLength(1);
     expect(JSON.stringify(cards[0]!.blocks)).toContain(ada);
     expect(JSON.stringify(cards[0]!.blocks)).toContain(bo);
+    expect(JSON.stringify(cards[0]!.blocks)).toContain("From: recruiter@example.test");
+    expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
+    execute.mockClear();
     const batch = await p.externalEffect.findFirstOrThrow({
       where: { idempotencyKey: effectKey(pressed.invocationId) },
     });
@@ -664,6 +670,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const second = "snapshot-b@example.test";
     const thread = "abcdef01";
     const headers = (to: string) => ({
+      mailbox: "recruiter@example.test",
       subject: "Re: Backend role",
       inReplyTo: `<${to}>`,
       references: [`<${to}>`],
@@ -691,6 +698,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
     const batch = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
     const expected = {
+      mailbox: "recruiter@example.test",
       emails: args.emails.map((entry) => ({ ...entry, subject: "Re: Backend role" })),
       notSent: [],
       replyHeaders: { [first]: headers(first), [second]: headers(second) },
@@ -750,7 +758,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     );
     const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
     const batch = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
-    const request = { ...args, notSent: [] };
+    const request = { ...args, mailbox: "recruiter@example.test", notSent: [] };
     expect(batch.request).toEqual(request);
     expect(batch.result).toMatchObject({ gmailSend: true });
     await recordContactStop(p, { ...scope, runId: current.id }, stopped, null);
@@ -763,6 +771,8 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       answer: "allow",
     });
     const approved = { id: batch.id, kind: batch.kind, request };
+    expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
+    execute.mockClear();
     const first = await dispatchApproved(set, approved, call(services, current.id));
     await dispatchApproved(set, approved, call(services, current.id));
     expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([[eligible]]);
@@ -819,7 +829,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         context,
       ),
     ).rejects.toThrow("no card was shown");
-    expect(execute).not.toHaveBeenCalled();
+    expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
   });
 
   it("a provider answer that arrives after another caller stored unknown is kept", async () => {

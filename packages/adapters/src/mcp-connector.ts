@@ -1,4 +1,3 @@
-import { gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { SdkHttpError } from "@modelcontextprotocol/client";
 import type {
   AdapterContext,
@@ -35,8 +34,8 @@ import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-ke
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   bindRecruitingSchedulingOperation,
-  googleEventMatches,
   getRecruitingWorkspaceCrmTarget,
+  googleEventMatches,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
   recruitingGlobalGroupId,
@@ -46,10 +45,8 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
-import { receivingMailboxes } from "./receiving-mailboxes.js";
-import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
-import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
+import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { readBoundedText } from "./connector-http.js";
 import {
   providerRefusesConnection,
@@ -60,14 +57,20 @@ import {
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
 import {
-  GMAIL_THREAD_SIGNALS,
   GMAIL_MAILBOX_PROFILE,
+  GMAIL_THREAD_SIGNALS,
   GmailAnswerError,
   gmailRawMessage,
   gmailReplyHeaders,
   gmailSignalHeaders,
 } from "./gmail-message.js";
-import { GMAIL_REPLY_HEADERS, savedGmailReplyHeaders } from "./gmail-reply-approval.js";
+import {
+  GMAIL_REPLY_HEADERS,
+  GMAIL_SENDER,
+  savedGmailReplyHeaders,
+} from "./gmail-reply-approval.js";
+import { gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
+import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import {
   InstantlyRestError,
   instantlyRest,
@@ -106,6 +109,7 @@ import {
   withoutProviderText,
 } from "./platform-tool-text.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
+import { receivingMailboxes } from "./receiving-mailboxes.js";
 import {
   lookedUpContacts,
   prepareAgentRun,
@@ -1271,6 +1275,7 @@ export class McpConnector implements ConnectorProvider {
       if (
         (call.route.toolName === GMAIL_SEND ||
           call.route.toolName === GMAIL_REPLY_HEADERS ||
+          call.route.toolName === GMAIL_SENDER ||
           call.route.toolName === GMAIL_THREAD_SIGNALS ||
           call.route.toolName === GMAIL_MAILBOX_PROFILE) &&
         (await this.prisma.mcpServer.count({
@@ -1344,11 +1349,14 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       calledServer = assignment.server;
-      const gmailRole =
+      const mailRole =
         assignment.server.endpoint === GMAIL_MCP &&
         ["search_threads", "get_thread", "get_message"].includes(call.route.toolName)
           ? await gmailRoleScope(this.prisma, context, assignment.server.id)
           : null;
+      const gmailRole = mailRole
+        ? { ...mailRole, mailbox: await this.connectedGmailMailbox(assignment.server, context) }
+        : null;
       if (gmailRole && call.route.toolName !== "search_threads") {
         const thread = call.route.toolName === "get_thread";
         await requireGmailMailId(
@@ -1636,6 +1644,7 @@ export class McpConnector implements ConnectorProvider {
         }
       }
       if (gmailRole && !result.isError) {
+        await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
         const body = mcpObject(result);
         if (call.route.toolName === "search_threads") {
           const ids = Array.isArray(body?.threads)
@@ -2181,12 +2190,29 @@ export class McpConnector implements ConnectorProvider {
     }
   }
 
-  /** The reply headers this send's card showed, saved on its own effect while it was made. */
-  private async shownReplyHeaders(
-    call: ConnectorCall,
-    context: AdapterContext,
-    replyThreadId: string,
-  ) {
+  private async connectedGmailMailbox(server: McpServer, context: AdapterContext) {
+    const token = (await (await this.oauth?.providerFor(server, context))?.tokens())?.access_token;
+    if (!token) throw new Error("Gmail is not connected.");
+    const fetch = createSafeRemoteFetch(
+      this.options.network?.fetch,
+      this.options.network?.resolveHostname,
+    );
+    try {
+      const res = await fetch(new URL("https://gmail.googleapis.com/gmail/v1/users/me/profile"), {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(REMOTE_READ_MS)]),
+      });
+      const { text } = await readBoundedText(res, 1_000_000);
+      if (!res.ok)
+        throw new Error(`Gmail could not verify the connected mailbox (HTTP ${res.status}).`);
+      return z.email().parse(JSON.parse(text).emailAddress).toLowerCase();
+    } finally {
+      await fetch.close().catch(() => undefined);
+    }
+  }
+
+  /** The sender and thread evidence this card showed, saved on its own effect while it was made. */
+  private async shownGmailApproval(call: ConnectorCall, context: AdapterContext) {
     const effect = await this.prisma.externalEffect.findUnique({
       where: {
         idempotencyKey: call.executionId,
@@ -2195,7 +2221,7 @@ export class McpConnector implements ConnectorProvider {
       },
     });
     return effect?.spaceId === context.spaceId && effect.status === "executing"
-      ? savedGmailReplyHeaders(effect.result, replyThreadId)
+      ? effect.result
       : undefined;
   }
 
@@ -2219,13 +2245,6 @@ export class McpConnector implements ConnectorProvider {
       );
       if (server.endpoint !== GMAIL_MCP || server.transport !== "streamable_http")
         throw new IsolationError();
-      if (input.replyThreadId)
-        await requireGmailMailId(
-          this.prisma,
-          await gmailRoleScope(this.prisma, context, server.id),
-          "providerThreadId",
-          input.replyThreadId,
-        );
       if (!(await ownMailboxSendingAllowed(this.prisma, context)))
         throw new Error(
           "This account sends through its outreach mailbox, not the recruiter's own email.",
@@ -2247,6 +2266,14 @@ export class McpConnector implements ConnectorProvider {
         if (!response.ok) throw new GmailAnswerError(response.status, text);
         return JSON.parse(text) as Record<string, unknown>;
       };
+      const mailbox = z
+        .email()
+        .parse((await gmail("profile")).emailAddress)
+        .toLowerCase();
+      if (call.route!.toolName === GMAIL_SENDER) {
+        yield { type: "result", data: { mailbox } };
+        return;
+      }
       const readReply = async (threadId: string) =>
         gmailReplyHeaders(
           await gmail(
@@ -2254,9 +2281,36 @@ export class McpConnector implements ConnectorProvider {
           ),
           threadId,
         );
-      if (call.route!.toolName === GMAIL_REPLY_HEADERS) {
+      const preparing = call.route!.toolName === GMAIL_REPLY_HEADERS;
+      const shown = preparing ? undefined : await this.shownGmailApproval(call, context);
+      const reply = input.replyThreadId
+        ? savedGmailReplyHeaders(shown, input.replyThreadId)
+        : undefined;
+      if (!preparing) {
+        if (input.replyThreadId && !reply?.threadFingerprint)
+          throw new Error(
+            "This card has no verified Gmail sender and thread. Read the conversation and prepare a new approval.",
+          );
+        const approvedMailbox = input.replyThreadId
+          ? reply?.mailbox
+          : z.object({ gmailMailbox: z.email() }).safeParse(shown).data?.gmailMailbox;
+        if (!approvedMailbox || approvedMailbox !== mailbox)
+          throw new Error(
+            "The connected Gmail mailbox differs from the reviewed sender. Check the address and prepare a new approval.",
+          );
+      }
+      if (input.replyThreadId) {
+        const role = await gmailRoleScope(this.prisma, context, server.id);
+        await requireGmailMailId(
+          this.prisma,
+          role && { ...role, mailbox },
+          "providerThreadId",
+          input.replyThreadId,
+        );
+      }
+      if (preparing) {
         if (!input.replyThreadId) throw new Error("A reply needs replyThreadId.");
-        yield { type: "result", data: await readReply(input.replyThreadId) };
+        yield { type: "result", data: { ...(await readReply(input.replyThreadId)), mailbox } };
         return;
       }
       // An earlier email to them with an unknown outcome is settled from the Sent folder first.
@@ -2275,14 +2329,7 @@ export class McpConnector implements ConnectorProvider {
         yield { type: "error", message: settled };
         return;
       }
-      const reply = input.replyThreadId
-        ? await this.shownReplyHeaders(call, context, input.replyThreadId)
-        : undefined;
-      if (input.replyThreadId) {
-        if (!reply?.threadFingerprint)
-          throw new Error(
-            "This approval has no record of the reviewed Gmail thread. Read the latest conversation and prepare a new approval.",
-          );
+      if (reply && input.replyThreadId) {
         // Gmail's unsynchronized mailbox is authoritative. Compare immediately before the POST.
         const latest = await readReply(input.replyThreadId);
         if (
@@ -2300,14 +2347,17 @@ export class McpConnector implements ConnectorProvider {
       const sent = await gmail("messages/send", {
         method: "POST",
         body: JSON.stringify({
-          raw: gmailRawMessage({ to: input.to[0]!, subject, body: input.body, reply }),
+          raw: gmailRawMessage({
+            from: mailbox,
+            to: input.to[0]!,
+            subject,
+            body: input.body,
+            reply,
+          }),
           ...(input.replyThreadId ? { threadId: input.replyThreadId } : {}),
         }),
       });
       const sentAt = new Date().toISOString();
-      const mailbox = await gmail("profile")
-        .then((profile) => (typeof profile.emailAddress === "string" ? profile.emailAddress : null))
-        .catch(() => null);
       // The send's record, keyed by the mailbox's own message and thread ids.
       if (typeof sent.id === "string")
         await recordOwnMailboxSend(this.prisma, context, {
@@ -2327,7 +2377,7 @@ export class McpConnector implements ConnectorProvider {
           structuredContent: {
             sent: true,
             to: input.to[0],
-            ...(mailbox ? { from: mailbox } : {}),
+            from: mailbox,
             subject,
             sentAt,
             messageId: sent.id,
@@ -2377,13 +2427,16 @@ export class McpConnector implements ConnectorProvider {
         call.route!,
         "get_thread",
       );
-      if (!profile)
-        await requireGmailMailId(
-          this.prisma,
-          await gmailRoleScope(this.prisma, context, server.id),
-          "providerThreadId",
-          threadId,
-        );
+      if (!profile) {
+        const role = await gmailRoleScope(this.prisma, context, server.id);
+        if (role)
+          await requireGmailMailId(
+            this.prisma,
+            { ...role, mailbox: await this.connectedGmailMailbox(server, context) },
+            "providerThreadId",
+            threadId,
+          );
+      }
       const token = (await (await this.oauth?.providerFor(server, context))?.tokens())
         ?.access_token;
       if (!token) throw new Error(`${server.name} is not connected.`);

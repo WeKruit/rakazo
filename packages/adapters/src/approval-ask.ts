@@ -18,6 +18,7 @@ type CrmApprovalOperation =
 /** A send card's structured body: the campaign it sends, the reply, or the sending address. */
 export type SendCardDisplay = {
   calendar?: Record<string, unknown>;
+  gmailMailbox?: string;
   instantlyActivation?: InstantlyActivationDisplay;
   instantlyReply?: InstantlyReplyDisplay;
   instantlySender?: { email: string; displayName: string; select: boolean };
@@ -33,6 +34,7 @@ export function buildApprovalAskBlock(
     oneTimeOnly?: boolean;
     /** An email send: confirmed on its card each time. */
     emailSend?: boolean;
+    gmailMailbox?: string;
     crmOperation?: CrmApprovalOperation;
     crmImportTarget?: RecruitingCrmTarget;
     instantlyActivation?: InstantlyActivationDisplay;
@@ -106,6 +108,7 @@ export function buildApprovalAskBlock(
             crmOperation,
             considerationOperation,
             options?.crmImportTarget,
+            options?.gmailMailbox,
           );
   const safeDetail = detail ? redactSecrets(detail, secrets) : undefined;
   const outboundAction = outboundTitle(toolName);
@@ -360,10 +363,11 @@ function formatApprovalDetail(
   crmOperation?: CrmApprovalOperation,
   considerationOperation?: "hold" | "pass" | "resume",
   crmImportTarget?: RecruitingCrmTarget,
+  gmailMailbox?: string,
 ): string | undefined {
   const booking = formatCalendarEvent(toolName, args);
   if (booking) return booking;
-  const mail = formatGmailSend(toolName, args);
+  const mail = formatGmailSend(toolName, args, gmailMailbox);
   if (mail) return mail;
   if (toolName === "allow_computer_site") return String(args.reason ?? "") || undefined;
   if (toolName === "recruiting_crm_target") {
@@ -452,7 +456,7 @@ function formatApprovalDetail(
 }
 
 /** A send from the recruiter's own Gmail, written out as the email itself: who, subject, body. */
-function formatGmailSend(toolName: string, args: Record<string, unknown>) {
+function formatGmailSend(toolName: string, args: Record<string, unknown>, mailbox?: string) {
   const operation = toolName.split("__").at(-1);
   if (!toolName.toLowerCase().includes("gmail") || !operation) return undefined;
   if (!["send_message", "reply", "forward"].includes(operation)) return undefined;
@@ -465,6 +469,7 @@ function formatGmailSend(toolName: string, args: Record<string, unknown>) {
         ? htmlToPlainText(args.htmlBody)
         : "";
   return [
+    ...(mailbox ? [`From: ${mailbox}`] : []),
     ...(operation === "send_message" || list(args.to) ? [`To: ${list(args.to) || "unknown"}`] : []),
     ...(list(args.cc) ? [`Cc: ${list(args.cc)}`] : []),
     ...(list(args.bcc) ? [`Bcc: ${list(args.bcc)}`] : []),

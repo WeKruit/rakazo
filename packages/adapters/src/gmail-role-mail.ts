@@ -2,7 +2,13 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { IsolationError, type PrismaClient } from "@rakazo/db";
 
 type HeaderKey = "providerThreadId" | "providerMessageId";
-type MailScope = { spaceId: string; userId: string; roleId: string; sourceId: string };
+type MailScope = {
+  spaceId: string;
+  userId: string;
+  roleId: string;
+  sourceId: string;
+  mailbox?: string;
+};
 
 export async function gmailRoleScope(
   prisma: PrismaClient,
@@ -25,7 +31,7 @@ export async function gmailRoleScope(
  * Mixed-role provider threads can only be opened message by message in the role's history. */
 export async function readableGmailIds(
   prisma: PrismaClient,
-  { spaceId, userId, roleId, sourceId }: MailScope,
+  { spaceId, userId, roleId, sourceId, mailbox }: MailScope,
   key: HeaderKey,
   ids: string[],
 ) {
@@ -42,7 +48,12 @@ export async function readableGmailIds(
   });
   const claims = new Map<string, Map<string, Set<string>>>();
   for (const row of rows) {
-    const mail = row.email as { providerThreadId?: string; providerMessageId?: string };
+    const mail = row.email as {
+      eaccount?: string | null;
+      providerThreadId?: string;
+      providerMessageId?: string;
+    };
+    if (mailbox && mail.eaccount?.toLowerCase() !== mailbox.toLowerCase()) continue;
     const id = mail[key],
       messageId = mail.providerMessageId;
     if (!id || !messageId) continue;

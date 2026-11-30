@@ -21,6 +21,7 @@ export class GmailAnswerError extends Error {
 
 /** What a reply in a thread carries from its parent message. */
 export type GmailReplyHeaders = {
+  mailbox?: string;
   subject: string;
   inReplyTo?: string;
   references: string[];
@@ -94,12 +95,14 @@ export function gmailReplyHeaders(
 }
 
 export function gmailRawMessage(input: {
+  from: string;
   to: string;
   subject: string;
   body: string;
   reply?: Omit<GmailReplyHeaders, "subject">;
 }): string {
   const headers = [
+    `From: ${input.from}`,
     `To: ${input.to}`,
     `Subject: ${mimeHeader(input.subject)}`,
     ...(input.reply?.inReplyTo ? [`In-Reply-To: ${input.reply.inReplyTo}`] : []),

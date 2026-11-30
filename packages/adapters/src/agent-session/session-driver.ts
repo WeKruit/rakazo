@@ -3,7 +3,7 @@ import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } from "@rakazo/core";
-import type { PrismaClient, SessionLease } from "@rakazo/db";
+import type { Prisma, PrismaClient, SessionLease } from "@rakazo/db";
 import {
   accountSpend,
   acquireSessionLease,
@@ -132,6 +132,16 @@ function approvedArgs(request: unknown): Record<string, JsonValue> {
 /** A pressed card whose action has no send tool here (facts only). */
 export const NO_LONGER_AVAILABLE = "This action is no longer available. Nothing ran.";
 
+export function cancelUnavailableApproval(
+  db: Pick<PrismaClient, "externalEffect">,
+  where: Prisma.ExternalEffectWhereInput,
+) {
+  return db.externalEffect.updateMany({
+    where: { ...where, status: { in: ["intended", "approved"] } },
+    data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
+  });
+}
+
 /**
  * A card pressed while the lane waits at its call: the approved request runs through its own
  * tool's `dispatch`, after the session's `before_tool` checks once more (what was true when the
@@ -176,10 +186,7 @@ export async function runApprovedCall(
   const own = toolSet.byName.get(effect.kind);
   const held = own !== undefined && own.effect !== "send" && heldByOwnerRule(stored.result);
   if (!sends && own?.effect !== "send" && !held) {
-    await deps.prisma.externalEffect.updateMany({
-      where: { id: effect.id, spaceId: scope.spaceId, status: { in: ["intended", "approved"] } },
-      data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
-    });
+    await cancelUnavailableApproval(deps.prisma, { id: effect.id, spaceId: scope.spaceId });
     return failed(NO_LONGER_AVAILABLE);
   }
   const args = approvedArgs(effect.request);

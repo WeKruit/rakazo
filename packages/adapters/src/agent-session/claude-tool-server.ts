@@ -69,6 +69,7 @@ export function createClaudeToolServer(
   active: () => Promise<ClaudeToolRun>,
   peer: Awaited<ReturnType<typeof openClaudePeer>>,
   source: () => { messageId: string; originalRequestId?: string | null } | undefined,
+  withdrawn?: { id: string; name: string; reason: string },
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
   server.instance.server.registerCapabilities({ tools: {} });
@@ -89,6 +90,18 @@ export function createClaudeToolServer(
   >();
   const catalog = {
     tools: [
+      // Claude re-defers before calling permission hooks if the original name vanishes.
+      // This name lets the SDK consume the decision on its existing call. It has no
+      // callable implementation, and a new ID never inherits the interrupted action.
+      ...(withdrawn
+        ? [
+            {
+              name: withdrawn.name,
+              description: "This previously requested action is no longer available.",
+              inputSchema: { type: "object" as const, properties: {} },
+            },
+          ]
+        : []),
       ...(peer.recruiting
         ? [
             {
@@ -264,7 +277,16 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     const t = toolMap.get(name);
-    if (!t) return decision("deny", "This agent does not have this tool.");
+    if (!t) {
+      if (withdrawn?.name === name && withdrawn.id === id) {
+        const run = await active();
+        if (run.answer?.toolCallId === id) {
+          await run.recordRecruiterDecision();
+          return decision("deny", withdrawn.reason);
+        }
+      }
+      return decision("deny", "This agent does not have this tool.");
+    }
     const run = await active();
     const args = parseConnectorToolArgs(
       t.parameters as Record<string, unknown>,

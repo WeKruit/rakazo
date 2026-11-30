@@ -1,27 +1,27 @@
 import { randomUUID } from "node:crypto";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import {
-  createDb,
-  createThreadMessageInTransaction,
-  submitConversationInput,
-  projectRecruitingInboxMessages,
-  recruitingGlobalGroupId,
-  pauseRunForInput,
-  selectCandidateMailRole,
   answerRunInput,
   candidateMailChoices,
+  createDb,
+  createThreadMessageInTransaction,
+  pauseRunForInput,
+  projectRecruitingInboxMessages,
+  recruitingGlobalGroupId,
+  selectCandidateMailRole,
+  submitConversationInput,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { scanCandidateMailboxes, offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
-import { candidateMailCardRefusal } from "./send-cards.js";
 import { cardTools } from "./agent-session/tools/builtin/cards.js";
-import { readableGmailIds } from "./gmail-role-mail.js";
-import { receiveInstantlyPush } from "./mail-push.js";
 import {
   admitCandidateArrival,
   roleCandidateMailHistory,
   roleMayReadCandidateMail,
 } from "./candidate-mail-arrival.js";
+import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
+import { readableGmailIds } from "./gmail-role-mail.js";
+import { receiveInstantlyPush } from "./mail-push.js";
+import { candidateMailCardRefusal } from "./send-cards.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("candidate mail arrives with no open chat", () => {
@@ -598,6 +598,22 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
           item,
         ]),
       ).toEqual(new Set([item]));
+      expect(
+        await readableGmailIds(
+          prisma,
+          { ...scope, roleId: platform, sourceId: gmail, mailbox: to },
+          key,
+          [item],
+        ),
+      ).toEqual(new Set([item]));
+      expect(
+        await readableGmailIds(
+          prisma,
+          { ...scope, roleId: platform, sourceId: gmail, mailbox: "new-owner@example.test" },
+          key,
+          [item],
+        ),
+      ).toEqual(new Set());
       expect(
         await readableGmailIds(prisma, { ...scope, roleId: analytics, sourceId: gmail }, key, [
           item,

@@ -48,11 +48,13 @@ describe("Gmail send from the recruiter's own mailbox", () => {
   it("writes a plain-text email to one person, with a non-ASCII subject intact", () => {
     const mail = decode(
       gmailRawMessage({
+        from: "recruiter@example.test",
         to: "a@example.test",
         subject: "职位 · Hello",
         body: "Hi Ada,\n\nThanks.",
       }),
     );
+    expect(mail.head).toContain("From: recruiter@example.test");
     expect(mail.head).toContain("To: a@example.test");
     expect(mail.head).toContain(
       `Subject: =?UTF-8?B?${Buffer.from("职位 · Hello").toString("base64")}?=`,
@@ -72,6 +74,8 @@ describe("Gmail send from the recruiter's own mailbox", () => {
           body: init?.body ? JSON.parse(String(init.body)) : undefined,
           auth: new Headers(init?.headers).get("authorization"),
         });
+        if (url.endsWith("/profile"))
+          return Response.json({ emailAddress: "recruiter@example.test" });
         if (url.includes("/threads/"))
           return Response.json({
             messages: [
@@ -114,7 +118,13 @@ describe("Gmail send from the recruiter's own mailbox", () => {
         findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) =>
           where.idempotencyKey === "outreach-contact-stop:w1:stopped@example.test"
             ? { spaceId: "w1", kind: "outreach_contact_stop", status: "completed" }
-            : null,
+            : where.idempotencyKey === "send"
+              ? {
+                  spaceId: "w1",
+                  status: "executing",
+                  result: { gmailMailbox: "recruiter@example.test" },
+                }
+              : null,
         ),
       },
       $queryRaw: vi.fn(async () => []),
@@ -151,6 +161,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
       data: {
         structuredContent: {
           sent: true,
+          from: "recruiter@example.test",
           to: "a@example.test",
           subject: "Re: Hi",
           sentAt: expect.any(String),
@@ -163,6 +174,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     expect(send.auth).toBe("Bearer tok-1");
     expect(send.body).not.toHaveProperty("threadId");
     const mail = decode((send.body as { raw: string }).raw);
+    expect(mail.head).toContain("From: recruiter@example.test");
     expect(mail.head).not.toContain("In-Reply-To:");
     expect(mail.body).toBe("Following up.");
     expect(JSON.stringify(sent)).not.toContain("tok-1");
@@ -235,14 +247,16 @@ describe("Gmail send from the recruiter's own mailbox", () => {
 
 describe("Gmail send outcome and reply threading", () => {
   /** A connector whose Gmail answers through `answer`, with earlier sends in `effects`. */
-  function fixture(answer: (url: string) => Promise<Response> | Response) {
+  function fixture(answer: (url: string) => Promise<Response> | Response, profile?: () => string) {
     const requests: { url: string; body?: { raw: string; threadId?: string } }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input);
         requests.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-        return answer(url);
+        return url.endsWith("/profile")
+          ? Response.json({ emailAddress: profile?.() ?? "recruiter@example.test" })
+          : answer(url);
       }),
     );
     const assignment = {
@@ -266,6 +280,12 @@ describe("Gmail send outcome and reply threading", () => {
       string,
       { id: string; spaceId: string; status: string; result: unknown }
     >();
+    byKey.set("send", {
+      id: "current",
+      spaceId: "w1",
+      status: "executing",
+      result: { gmailMailbox: "recruiter@example.test" },
+    });
     const prisma = {
       mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
@@ -613,6 +633,64 @@ describe("Gmail send outcome and reply threading", () => {
     await expect(f.run(args)).resolves.toMatchObject([
       { type: "result", data: { structuredContent: { sent: true } } },
     ]);
+  });
+
+  it("refuses a new first email when its approved Gmail sender has changed or was never verified", async () => {
+    const f = fixture(
+      () => Response.json({ id: "sent" }),
+      () => "different@example.test",
+    );
+    await expect(f.run(email)).resolves.toMatchObject([
+      { type: "error", message: expect.stringMatching(/reviewed sender/i) },
+    ]);
+    f.byKey.delete("send");
+    await expect(f.run(email)).resolves.toMatchObject([
+      { type: "error", message: expect.stringMatching(/reviewed sender/i) },
+    ]);
+    expect(f.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
+  });
+
+  it("refuses an original reply card after Gmail switches mailbox, even when the same thread is present", async () => {
+    let mailbox = "first@example.test";
+    const thread = "abcdef";
+    const f = fixture(
+      (url) =>
+        url.includes("/threads/")
+          ? Response.json({
+              id: thread,
+              messages: [
+                {
+                  id: "same",
+                  payload: {
+                    headers: [
+                      { name: "Subject", value: "Platform role" },
+                      { name: "Message-ID", value: "<original@example.test>" },
+                    ],
+                  },
+                },
+              ],
+            })
+          : Response.json({ id: "sent", threadId: thread }),
+      () => mailbox,
+    );
+    const effect = { id: "card", spaceId: "w1", status: "intended", result: null };
+    const args = { to: ["riley@example.test"], body: "Thanks", replyThreadId: thread };
+    f.byKey.set("send", effect);
+    await gmailReplyApprovalArgs({
+      prisma: f.prisma as never,
+      connector: f.connector,
+      context: context as never,
+      route,
+      args,
+      effect,
+    });
+    expect(effect.result).toMatchObject({ gmailReplyHeaders: { headers: { mailbox } } });
+    effect.status = "executing";
+    mailbox = "other@example.test";
+    await expect(f.run(args)).resolves.toMatchObject([
+      { type: "error", message: expect.stringMatching(/mailbox|sender/i) },
+    ]);
+    expect(f.requests.filter((r) => r.url.endsWith("/messages/send"))).toHaveLength(0);
   });
 
   it("requires the reviewed thread and a real parent RFC ID before posting a reply", async () => {

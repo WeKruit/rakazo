@@ -1,15 +1,20 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
-import { GOOGLE_CALENDAR_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
+import {
+  GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
+  PLACEHOLDER_NOTE,
+  unfilledPlaceholder,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  candidateMailSinceApproval,
   campaignSendCardHash,
+  candidateMailSinceApproval,
   earlierConfirmedSends,
 } from "@rakazo/db";
 import type { SendCardDisplay } from "./approval-ask.js";
 import { describeSend, sendCard } from "./campaign-send-card.js";
 import { repeatedSendRefusal } from "./campaign-send-record.js";
-import { gmailReplyCard, isGmailReplySend } from "./gmail-reply-approval.js";
+import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
@@ -81,7 +86,19 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
   if (isGmailReplySend(route, args)) {
     // The thread's subject, In-Reply-To and References, saved so the send uses what was shown.
     const card = await gmailReplyCard({ ...input, route });
-    return { request: card.args, evidence: card.result };
+    return {
+      request: card.args,
+      evidence: card.result,
+      display: { gmailMailbox: card.result.gmailReplyHeaders.headers.mailbox },
+    };
+  }
+  if (input.endpoint === GMAIL_MCP_ENDPOINT && route.toolName === "send_message") {
+    const gmailMailbox = await gmailSenderForCard({ ...input, route });
+    return {
+      request: args,
+      display: { gmailMailbox },
+      evidence: { gmailMailbox, gmailSend: true },
+    };
   }
   return undefined;
 }
