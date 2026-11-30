@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import type {
   AgentHarness as AgentHarnessInstance,
   AgentLane,
@@ -937,7 +938,10 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   // The configuration's hooks, replaced with it.
   let uninstall = own.config.config.install?.(harness, lane) ?? (() => undefined);
   disposers.push(() => uninstall());
-  disposers.push(deps.subscribe(schedule));
+  // The realtime listener calls back from its own async context; bound here, a notified input
+  // runs inside this drive's context (the account's database identity), as the first one does
+  // (Node docs: AsyncResource.bind for callbacks queued outside the caller).
+  disposers.push(deps.subscribe(AsyncResource.bind(schedule)));
 
   // The heartbeat waits on nothing but the lease write (BullMQ's lock extender and Temporal's
   // heartbeat run apart from the work): a slow delivery pass must not let the lease lapse mid-run.
