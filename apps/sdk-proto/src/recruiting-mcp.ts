@@ -218,7 +218,7 @@ function recruitingTools(
       ),
       tool(
         "recruiting_scheduling",
-        "Book an interview on the recruiter's connected Google Calendar; this is the only way to book. operation prepare: the candidate {name, email, timeZone}, the interviewer {name, email, timeZone}, the agreed start (ISO with offset), lengthInMinutes and a title; returns a planId. operation read: this conversation's plans. operation book with planId: books the plan's exact time and people after the recruiter confirms on a card.",
+        "Book an interview on the recruiter's connected Google Calendar; this is the only way to book. operation prepare: the candidate {name, email, timeZone}, the interviewer {name, email, timeZone}, the agreed start (ISO with offset), lengthInMinutes, a title and the invitation's description; a changed plan is a new prepare; returns a planId. operation read: this conversation's plans. operation book with planId: books the plan's exact time and people after the recruiter confirms on a card.",
         {
           operation: z.enum(["prepare", "read", "book"]),
           planId: z.string().optional(),
@@ -227,6 +227,7 @@ function recruitingTools(
           start: z.string().optional(),
           lengthInMinutes: z.number().int().optional(),
           title: z.string().optional(),
+          description: z.string().optional().describe("The invitation's text, as the attendees will read it"),
           approvedInWords: z.string().optional().describe("When the recruiter answered the booking card in words that approve it: their words, exactly"),
         },
         async (args) => {
@@ -237,7 +238,7 @@ function recruitingTools(
             if (!args.candidate || !args.interviewer || !args.start || !args.lengthInMinutes) return text({ error: "prepare needs candidate, interviewer, start and lengthInMinutes" }, true);
             const planId = randomUUID().slice(0, 8);
             const end = new Date(new Date(args.start).getTime() + args.lengthInMinutes * 60000).toISOString();
-            plans.set(planId, { planId, status: "prepared", title: args.title ?? `Interview: ${args.candidate.name}`, candidate: args.candidate, interviewer: args.interviewer, start: args.start, end, lengthInMinutes: args.lengthInMinutes });
+            plans.set(planId, { planId, status: "prepared", title: args.title ?? `Interview: ${args.candidate.name}`, description: args.description, candidate: args.candidate, interviewer: args.interviewer, start: args.start, end, lengthInMinutes: args.lengthInMinutes });
             return text(plans.get(planId));
           }
           const plan = args.planId ? plans.get(args.planId) : undefined;
@@ -246,6 +247,7 @@ function recruitingTools(
           if (mail.blip()) return text({ error: "fetch failed: connect ETIMEDOUT (the calendar did not answer)" }, true);
           const created = await mail.calendar("create_event", {
             summary: plan.title,
+            description: plan.description,
             startTime: plan.start,
             endTime: plan.end,
             timeZone: plan.interviewer.timeZone,
@@ -359,7 +361,7 @@ function recruitingTools(
 }
 
 const lookupsByRole = new Map<string, Map<string, string>>();
-type Plan = { planId: string; status: string; title: string; candidate: { name: string; email: string; timeZone: string }; interviewer: { name: string; email?: string; timeZone: string }; start: string; end: string; lengthInMinutes: number };
+type Plan = { planId: string; status: string; title: string; description?: string; candidate: { name: string; email: string; timeZone: string }; interviewer: { name: string; email?: string; timeZone: string }; start: string; end: string; lengthInMinutes: number };
 const plansByRole = new Map<string, Map<string, Plan>>();
 /** A prepared plan, for the host's booking card (the exact time and people being approved). */
 export const planFor = (roleId: string, planId: string) => plansByRole.get(roleId)?.get(planId);
