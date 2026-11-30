@@ -77,8 +77,20 @@ describePostgres("run projection (PostgreSQL)", () => {
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, botId: bot.id } });
     const key = { spaceId, userId, threadId: thread.id, botId: bot.id };
+    const events = createThreadEvents(prisma);
+    const transient: Record<string, unknown>[] = [];
     const projection = createRunProjection(
-      { prisma, events: createThreadEvents(prisma), jobs: { enqueue: async () => {} } },
+      {
+        prisma,
+        events: {
+          ...events,
+          publishTransient: (input) => {
+            if (input.type === "thread.progress") transient.push(input.payload ?? {});
+            return events.publishTransient(input);
+          },
+        },
+        jobs: { enqueue: async () => {} },
+      },
       key,
     );
     const faux = fauxProvider({ tokensPerSecond: 8, tokenSize: { min: 1, max: 2 } });
@@ -135,8 +147,33 @@ describePostgres("run projection (PostgreSQL)", () => {
       await projected;
       expect(errors).toEqual([]);
     };
-    return { thread, lane, run, userMessage, settle, harness, starts, on: listeners, projection };
+    return {
+      thread,
+      lane,
+      run,
+      userMessage,
+      settle,
+      harness,
+      starts,
+      on: listeners,
+      projection,
+      transient,
+    };
   }
+
+  it("streams the whole reply so far in each progress frame, so a reconnect loses nothing", async () => {
+    const reply = "Searching the first ten people now, then I will list them for you.";
+    const t = await setup([fauxAssistantMessage(reply)]);
+    const { driven } = await t.run("op-progress", "find ten");
+    await driven;
+    await t.settle();
+    expect(t.transient.length).toBeGreaterThan(1);
+    // Every frame is the text from the start, never a piece a late viewer could not place.
+    for (const frame of t.transient) {
+      expect(frame).not.toHaveProperty("delta");
+      expect(reply.startsWith(String(frame.text))).toBe(true);
+    }
+  });
 
   it("one run row per Pi operation", async () => {
     let echoes = 0;

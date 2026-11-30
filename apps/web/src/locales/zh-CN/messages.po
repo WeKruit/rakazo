@@ -1552,6 +1552,10 @@ msgstr "无法关闭"
 msgid "Could not dismiss this server"
 msgstr "无法关闭这个服务器"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Could not go back to the previous requirements."
+msgstr "没能回到上一版要求。"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not install connector"
 msgstr "无法安装连接器"
@@ -2641,6 +2645,10 @@ msgstr "Git 事件"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Give feedback"
 msgstr "提供反馈"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Go back to the previous requirements"
+msgstr "回到上一版要求"
 
 #: src/components/LiveWork.tsx
 msgid "Going over candidate records"
@@ -4213,6 +4221,10 @@ msgstr "待批准"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Pending usage"
 msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
+msgstr "已找到的人档位不变。想按新要求重新核对，跟 Kruit 说一声。"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx

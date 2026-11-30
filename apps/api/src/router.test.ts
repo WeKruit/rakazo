@@ -5611,26 +5611,25 @@ describe("spaces.subscribe", () => {
 
   function sidebarStream() {
     vi.useFakeTimers();
-    let queued = 0;
-    let waiting: ((result: IteratorResult<undefined>) => void) | undefined;
+    type Hint = { type: string; botId?: string; roleId?: string | null } | undefined;
+    const queued: Hint[] = [];
+    let waiting: ((result: IteratorResult<Hint>) => void) | undefined;
     const follow = {
       next: vi.fn(() => {
-        if (queued > 0) {
-          queued -= 1;
-          return Promise.resolve({ done: false as const, value: undefined });
-        }
-        return new Promise<IteratorResult<undefined>>((resolve) => {
+        if (queued.length > 0)
+          return Promise.resolve({ done: false as const, value: queued.shift() });
+        return new Promise<IteratorResult<Hint>>((resolve) => {
           waiting = resolve;
         });
       }),
       return: vi.fn(async () => ({ done: true as const, value: undefined })),
     };
-    const wake = () => {
+    const wake = (hint?: Hint) => {
       if (!waiting) {
-        queued += 1;
+        queued.push(hint);
         return;
       }
-      waiting({ done: false, value: undefined });
+      waiting({ done: false, value: hint });
       waiting = undefined;
     };
     const bots = [
@@ -5670,6 +5669,7 @@ describe("spaces.subscribe", () => {
         ),
       },
       run: { findMany: vi.fn(async () => []) },
+      chatGroup: { findMany: vi.fn(async () => []) },
     };
     const deps = {
       prisma: withLatestThreadRows(prisma),
@@ -5714,6 +5714,19 @@ describe("spaces.subscribe", () => {
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     const frame = (await next).value as { botId?: string };
     expect(frame.botId).toBeUndefined();
+  });
+
+  it("passes on a recruiting data change from the tables' trigger without re-reading the roster", async () => {
+    const { client, wake, deps } = sidebarStream();
+    const stream = await client.spaces.subscribe({});
+    wake();
+    await stream.next();
+    const reads = vi.mocked(deps.prisma.bot.findMany).mock.calls.length;
+    wake({ type: "recruiting.changed", roleId: "role-1" });
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { recruiting: { roleId: "role-1" } },
+    });
+    expect(vi.mocked(deps.prisma.bot.findMany).mock.calls.length).toBe(reads);
   });
 
   it("heartbeats while idle and closes the follower on return", async () => {

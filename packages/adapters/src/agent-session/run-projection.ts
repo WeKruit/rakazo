@@ -644,10 +644,18 @@ interface LiveRun {
   toolStartedAt: Map<string, number>;
   progress: ReturnType<typeof createStreamingRedactor>;
   pendingProgress: string;
+  /** Everything streamed since the last reply, so a frame can carry all of it. */
+  progressText: string;
   streamed: boolean;
 }
 
 const PROGRESS_FLUSH_MS = 250;
+/**
+ * A progress frame carries the whole text streamed so far while it fits one realtime frame, so
+ * a viewer who reconnects mid-reply sees all of it on the next frame (AI SDK resumable streams
+ * replay the active stream the same way). A longer text goes on as deltas.
+ */
+const PROGRESS_FULL_TEXT_MAX_BYTES = 3_500;
 
 /**
  * Pi harness events for one (thread, agent) lane, written as the rows the web app already
@@ -678,14 +686,16 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   const flushProgress = async (run: LiveRun, force = false) => {
     if (!run.pendingProgress || isBackgroundRunTrigger(run.trigger)) return;
     if (!force && Date.now() - lastProgressAt < PROGRESS_FLUSH_MS) return;
+    const text = run.progressText + run.pendingProgress;
+    const whole =
+      !run.streamed || Buffer.byteLength(JSON.stringify(text)) <= PROGRESS_FULL_TEXT_MAX_BYTES;
     await deps.events.publishTransient({
       ...target(run),
       type: "thread.progress",
-      payload: run.streamed
-        ? { delta: run.pendingProgress, streaming: true }
-        : { text: run.pendingProgress, streaming: true },
+      payload: whole ? { text, streaming: true } : { delta: run.pendingProgress, streaming: true },
     });
     run.streamed = true;
+    run.progressText = text;
     run.pendingProgress = "";
     lastProgressAt = Date.now();
   };
@@ -702,6 +712,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       toolStartedAt: new Map(),
       progress: createStreamingRedactor(secrets),
       pendingProgress: "",
+      progressText: "",
       streamed: false,
     };
     runs.set(runId, run);
@@ -845,6 +856,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     // The durable reply replaces the streamed preview.
     run.progress = createStreamingRedactor(secrets);
     run.pendingProgress = "";
+    run.progressText = "";
     run.streamed = false;
     const blocks = redactBlocks(appendTextSegment(run.steps, text), secrets);
     run.steps = [];

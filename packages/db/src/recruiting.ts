@@ -72,6 +72,7 @@ import {
   RecruitingShortlistToolResultSchema,
   RecruitingSourceRefSchema,
   RecruitingStoredGradesRequestSchema,
+  RestorePreviousRecruitingCriteriaInput,
   ReviseRecruitingRoleInput,
   recruitingCandidateRanking,
   SetRecruitingCandidateShortlistInput,
@@ -1162,6 +1163,13 @@ async function carryOntoCurrent(
   );
 }
 
+/**
+ * What a requirement change does to the people a role already has (P3: a change does not stale a
+ * grade; a re-check reads the profile again only when the recruiter asks). Facts only.
+ */
+export const REQUIREMENT_CHANGE_PEOPLE_FACT =
+  "People already found for this role keep their grades; none is re-checked against the new requirements unless the recruiter asks.";
+
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
   prisma: PrismaClient,
@@ -1301,6 +1309,7 @@ export async function editRecruitingCriteria(
               .map((filter) => `Remove search filter (${filter.mode}): ${filter.statement}`),
           ]
         : []),
+      REQUIREMENT_CHANGE_PEOPLE_FACT,
     ].join("\n");
     const message = await createThreadMessageInTransaction(tx, {
       threadId: thread.id,
@@ -1356,6 +1365,76 @@ export async function editRecruitingCriteria(
               ),
             }
           : revision.brief,
+      },
+      role,
+      thread,
+    );
+  });
+}
+
+/**
+ * Human-only return to the previous requirements version: a new revision with that version's
+ * requirements, brief and questions (the title stays), recorded as the recruiter's message, as an
+ * edit is. Reverting is a new commit, never a rewrite of history (git revert).
+ */
+export async function restorePreviousRecruitingCriteria(
+  prisma: PrismaClient,
+  actor: Actor,
+  raw: unknown,
+): Promise<RoleSnapshot> {
+  const input = RestorePreviousRecruitingCriteriaInput.parse(raw);
+  const loaded = await getRecruitingWorkspace(prisma, actor, { threadId: input.threadId });
+  if (loaded?.role.id !== input.roleId) throw new IsolationError();
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT "id" FROM "threads" WHERE "id" = ${input.threadId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} FOR UPDATE`,
+    );
+    const thread = await requireThread(tx, actor, input.threadId);
+    if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
+    const role = await requireRole(tx, actor, input.roleId, true, thread);
+    if (role.revision !== input.expectedRevision)
+      throw staleRoleRevision(role.revision, input.expectedRevision);
+    const row =
+      role.revision > 1
+        ? await tx.recruitingRoleRevision.findFirst({
+            where: { roleId: role.id, revision: role.revision - 1 },
+          })
+        : null;
+    if (!row)
+      throw new RecruitingPlaybookValidationError("This role has no earlier requirements version.");
+    const previous = RecruitingRoleRevisionSchema.parse({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    });
+    const text = [
+      `Restore the recruiting requirements of ${role.title} to requirements version ${previous.revision} (requirements version ${role.revision} → ${role.revision + 1}).`,
+      REQUIREMENT_CHANGE_PEOPLE_FACT,
+    ].join("\n");
+    const message = await createThreadMessageInTransaction(tx, {
+      threadId: thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text }],
+    });
+    const source: RecruitingSourceRef = {
+      id: randomUUID(),
+      kind: "recruiter_verified",
+      anchor: { kind: "message", messageId: message.id, locator: "blocks[0].text" },
+      readState: "read",
+      readAt: new Date().toISOString(),
+      quote: text,
+    };
+    return reviseRoleInTransaction(
+      tx,
+      actor,
+      {
+        roleId: role.id,
+        expectedRevision: role.revision,
+        title: role.title,
+        brief: previous.brief,
+        sourceRefs: [...previous.sourceRefs, source],
+        criteria: previous.criteria,
+        preferences: previous.preferences,
+        definitionQuestions: previous.definitionQuestions,
       },
       role,
       thread,
@@ -1527,6 +1606,8 @@ export type RecruitingRoleToolResult = {
   workspace: RoleSnapshot | null;
   source: RecruitingSourceRef | null;
   changed: boolean;
+  /** Set when an existing role's requirements were revised: what that does to its people. */
+  alreadyFound?: typeof REQUIREMENT_CHANGE_PEOPLE_FACT;
 };
 
 async function lockLiveRecruitingRun(tx: Tx, actor: Actor, runId: string, requireRunning = true) {
@@ -2539,6 +2620,9 @@ export async function executeRecruitingRoleMutation(
         source: humanSource,
         changed:
           input.operation !== "bind" || current?.role.id !== (workspace?.role.id ?? undefined),
+        ...(definitionInput?.operation === "revise"
+          ? { alreadyFound: REQUIREMENT_CHANGE_PEOPLE_FACT }
+          : {}),
       };
     }
     const receipt: RoleSaveReceipt = {

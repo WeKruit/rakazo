@@ -294,6 +294,16 @@ export const EditRecruitingCriteriaInput = z
   });
 export type EditRecruitingCriteriaInput = z.infer<typeof EditRecruitingCriteriaInput>;
 
+/** Return a role to its previous requirements version, as a new version (the page's undo). */
+export const RestorePreviousRecruitingCriteriaInput = z.strictObject({
+  threadId: RecruitingId,
+  roleId: RecruitingId,
+  expectedRevision: Revision,
+});
+export type RestorePreviousRecruitingCriteriaInput = z.infer<
+  typeof RestorePreviousRecruitingCriteriaInput
+>;
+
 const RoleDefinition = {
   brief: RecruitingBriefDraftSchema.nullable().optional(),
   sourceRefs: z.array(RecruitingSourceRefSchema).readonly(),
