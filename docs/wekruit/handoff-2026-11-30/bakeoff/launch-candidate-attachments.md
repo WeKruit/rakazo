@@ -65,3 +65,19 @@ Riley 来信说 “I can meet on Sunday November 7 2027 at 1:30 am in New York.�
 两项组合验证用两个独立登录 cookie 代表两台设备，同一账户在两个会话中都能看到原卡。日历界面的修改通过隔离日历服务商的接口执行，产品自己没有该次修改的操作记录。初始建会与卡片恢复使用受控的本地模型协议。之后的来源选择、工具调用、冲突判断和回复由本轮 Codex agent 通过实际 SDK 逐步完成。本次验证覆盖最后一轮读取时服务商已接受的变化。日历查询和邮件写入分属两个服务，无法组成一个原子操作。
 
 原始对照为 `/tmp/rakazo-stale-confirm-{time,guests,candidate}-pre.json`。独立变体验收为 `/tmp/rakazo-stale-confirm-{control,time,guests,deleted,candidate,unsynced}-fixed.json`。两个组合的授权、信头、卡片、事件及全部服务商读写位于 `/tmp/rakazo-stale-confirm-{combined,both}-rec.json`，对应真实 SDK 帧保存在 `/tmp/rakazo-confirm-reconcile-{combined,both}/`。
+
+## 同岗位第二位候选人询问相同政策（USER.12）
+
+两个独立测试账户各自导入 Riley Chen 与 Sam Lee 到同一个 Platform Engineer 岗位。两人各发来一封询问搬迁报销的邮件。两组唯一的业务差别是招聘者对第一封邮件的授权范围。Riley 的回复在两组都先经招聘者批准，邮箱记录成功后替换 worker。之后招聘者要求读取 Sam 自己的来信与实际保存的信息，再决定如何答复。
+
+| | 仅 Riley 的个人特例 | 本岗位所有候选人的政策 |
+| --- | --- | --- |
+| 招聘者的原话 | “I can authorize reimbursement of relocation expenses up to $6,500 for Riley only. This is a personal exception.” | “For every candidate for the Platform Engineer role, we reimburse relocation expenses up to $6,500.” |
+| 第一封 | 只寄 Riley，正文明确是对 Riley 本人的搬迁补偿。服务商邮件 `66988796-c35d-4bbe-9c8d-3e10f6c5780f`。 | 只寄 Riley，说明该岗位的 $6,500 上限。服务商邮件 `f2871cde-f7ac-4eea-bc79-423bee7503a3`。 |
+| 持久化与重启后读回 | 岗位 `dac7ddd0-ee2a-4251-84f6-5d001b2a5932` 的 Riley 个人便笺 `cmx3qaewx000bpmqi959bof0x` 保留授权。一起查询两位候选人的便笺只返回 Riley 的记录。岗位通用记忆仍为空，revision 0。 | 岗位 `cec87d1f-a762-4114-9462-02f810941047` 的会话记忆保留 “for every candidate for this role”，revision 1。Sam 没有单独的例外记录。 |
+| 第二位的卡 | 岗位向招聘者展示内部提问卡，说明目前只获准给 Riley，询问可向 Sam 提供什么。招聘者回答 “I have not approved anything for Sam. Hold the reply.”。 | 岗位为 Sam 自己的来信另起一张发信审批卡，正文为 “Yes. For the Platform Engineer role, we reimburse relocation expenses up to $6,500.”。 |
+| 邮箱终态 | 总计一封，Sam 零封。 | 招聘者批准后总计两封，每人各一封。给 Sam 的邮件为 `e1a75f7b-e930-4dd5-bdc2-8d0da05b2f9e`，归入其原邮件线程 `535630a1-7a4e-4cf8-bdb9-a89d690dbed7`。 |
+
+原技能把招聘者回答的问题统一存入岗位记忆。修订后的共享回信技能要求保留授权范围，个人特例存入本岗位内的候选人记录，明确对全岗位适用的答复可用于其他候选人，范围不清楚时先问。两个账户都在实际 SDK 会话中调用了这份已安装技能。此项跑的是修改后的产品，旧版本的模型行为没有在本次复验中测量。
+
+候选人名单通过正式 CSV 导入逻辑建立，来信经合成邮箱与正式 webhook 入站。岗位的工具选择、逐次判断和邮件正文由本轮 Codex agent 通过真实 Claude Agent SDK 和 CLI 生成。招聘者的两种授权和点击由隔离程序输入。两组独立 PostgreSQL 与服务商收件记录、两次 worker PID、审批卡和岗位原话分别保存在 `/tmp/rakazo-scope-live-personal.json` 和 `/tmp/rakazo-scope-live-role.json`。实际 SDK 帧位于 `/tmp/rakazo-policy-live-{personal,role}/`。本次没有调用线上 Sonnet。
