@@ -123,13 +123,6 @@ describe("before_tool guards", () => {
     const sending = createBeforeToolGuards({ ...input, toolEffect: () => "send" });
     expect(await sending.checkTool(call("crm__update_record", {}))).toBeUndefined();
     expect(sending.heldByRule("crm__update_record-call")).toBe(false);
-    // Auto review on (`plan === "judge"`): the checker reviews outside sends only, so a
-    // consequential write or delete_bot that is not a send runs.
-    const reviewed = createBeforeToolGuards(
-      guardsInput({ autoReview: async () => true, readOnly: () => false }),
-    );
-    expect(await reviewed.checkTool(call("crm__update_record", {}))).toBeUndefined();
-    expect(await reviewed.checkTool(call("delete_bot", {}))).toBeUndefined();
     expect(
       await createBeforeToolGuards(guardsInput({ readOnly: () => false })).checkTool(
         call("crm__update_record", {}),

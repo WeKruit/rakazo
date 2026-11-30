@@ -247,10 +247,6 @@ msgstr ""
 msgid "Add a client and put {0} under it."
 msgstr ""
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Add a model in Settings to use this."
-msgstr "Чтобы использовать это, добавьте модель в настройках."
-
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Add a name and prompt."
 msgstr ""
@@ -1766,10 +1762,6 @@ msgstr "Не удалось отменить соединение"
 msgid "Could not save"
 msgstr "Не удалось сохранить"
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Could not save Auto Review"
-msgstr "Не удалось сохранить автообзор."
-
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Не удалось сохранить группу"
@@ -2578,10 +2570,6 @@ msgstr "Завершение подключения MCP…"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Fit rationale"
 msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr "Пометить неожиданные действия"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Follow-up email"

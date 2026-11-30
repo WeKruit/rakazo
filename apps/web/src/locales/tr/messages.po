@@ -247,10 +247,6 @@ msgstr ""
 msgid "Add a client and put {0} under it."
 msgstr ""
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Add a model in Settings to use this."
-msgstr ""
-
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Add a name and prompt."
 msgstr ""
@@ -1766,10 +1762,6 @@ msgstr "Bağlantı iptal edilemedi"
 msgid "Could not save"
 msgstr "Kaydedilemedi"
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Could not save Auto Review"
-msgstr ""
-
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Grup kaydedilemedi"
@@ -2577,10 +2569,6 @@ msgstr "MCP bağlantısı tamamlanıyor…"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Fit rationale"
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx

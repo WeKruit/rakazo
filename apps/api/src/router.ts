@@ -66,7 +66,6 @@ import {
   currentWorkEstimate,
   defaultCatalogModelId,
   deletePushToken,
-  deploymentAutoReviewDefault,
   destroyBot,
   displayBotWorkspacePath,
   EGRESS_ALL_SITES,
@@ -84,7 +83,6 @@ import {
   hasActiveComputerControl,
   hasPlatformMcpCredential,
   hostCredentialSource,
-  isAutoReviewCheckerConfigured,
   isCatalogModelChoice,
   isComputerScreenUnavailable,
   isDeploymentModelChoice,
@@ -116,7 +114,6 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
-  resolveAutoReviewChecker,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
@@ -6341,28 +6338,6 @@ export function createRouter(deps: RouterDeps) {
         return { ok: true as const };
       }),
     },
-    autoReview: {
-      get: authed.autoReview.get.handler(async ({ context }) => {
-        return loadAutoReviewSettings(deps, context.actor);
-      }),
-      set: authed.autoReview.set.handler(async ({ context, input }) => {
-        await deps.prisma.actionAutoReviewPreference.upsert({
-          where: {
-            spaceId_userId: {
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-            },
-          },
-          create: {
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            enabled: input.enabled,
-          },
-          update: { enabled: input.enabled },
-        });
-        return loadAutoReviewSettings(deps, context.actor);
-      }),
-    },
     artifacts: {
       list: authed.artifacts.list.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
@@ -6930,32 +6905,6 @@ function partitionBySpace<T extends { spaceId: string }>(rows: T[]): Map<string,
     partitioned.set(row.spaceId, spaceRows);
   }
   return partitioned;
-}
-
-async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor) {
-  const environmentAvailable = isAutoReviewCheckerConfigured({ env: process.env });
-  const checker = environmentAvailable ? null : resolveAutoReviewChecker(process.env);
-  const requiredUserProvider = checker?.provider === "scripted" ? null : checker?.provider;
-  const [preference, credential] = await Promise.all([
-    deps.prisma.actionAutoReviewPreference.findUnique({
-      where: {
-        spaceId_userId: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-        },
-      },
-      select: { enabled: true },
-    }),
-    requiredUserProvider
-      ? deps.prisma.userModelCredential.findFirst({
-          where: { userId: actor.userId, provider: requiredUserProvider },
-          select: { id: true },
-        })
-      : Promise.resolve(null),
-  ]);
-  const enabled = preference?.enabled ?? deploymentAutoReviewDefault(process.env);
-  const checkerAvailable = environmentAvailable || Boolean(credential);
-  return { enabled, checkerAvailable };
 }
 
 function hostCredentials(active: boolean, provider: string) {

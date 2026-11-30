@@ -247,10 +247,6 @@ msgstr "将{name}加入候选名单"
 msgid "Add a client and put {0} under it."
 msgstr "添加客户，并把 {0} 归到这个客户下。"
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Add a model in Settings to use this."
-msgstr "请在设置中添加模型后再使用。"
-
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Add a name and prompt."
 msgstr "请输入名称和指令。"
@@ -1766,10 +1762,6 @@ msgstr "无法撤销连接"
 msgid "Could not save"
 msgstr "无法保存"
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Could not save Auto Review"
-msgstr "无法保存自动审核"
-
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "无法保存群组"
@@ -2578,10 +2570,6 @@ msgstr "正在完成 MCP 连接…"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Fit rationale"
 msgstr "匹配理由"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr "标记异常操作"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Follow-up email"

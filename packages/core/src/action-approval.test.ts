@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   type ActionApprovalRule,
-  applyJudgeDecision,
   blockedToolEffect,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
@@ -15,7 +14,6 @@ import {
   internalMcpWriteEndpoint,
   isApprovalAskBlock,
   isSecretAskBlock,
-  planActionGate,
   resolveActionApproval,
   resolveActionApprovalDetail,
   toolReadsExternalText,
@@ -729,93 +727,6 @@ describe("resolveActionApproval", () => {
         rules: [],
       }),
     ).toMatchObject({ decision: "allow", source: "default" });
-  });
-});
-
-describe("planActionGate", () => {
-  const consequential = true;
-
-  it("lets require_approval win without judging", () => {
-    expect(
-      planActionGate({
-        resolved: {
-          decision: "ask",
-          source: "require_approval",
-          matchingRules: [],
-        },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("ask");
-  });
-
-  it("lets always_allow skip the judge", () => {
-    expect(
-      planActionGate({
-        resolved: {
-          decision: "allow",
-          source: "always_allow",
-          matchingRules: [],
-        },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("allow");
-  });
-
-  it("judges consequential default actions when auto review is ready", () => {
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("judge");
-  });
-
-  it("stays YOLO when auto review is off or checker missing", () => {
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential,
-        autoReviewEnabled: false,
-        checkerConfigured: true,
-      }),
-    ).toBe("allow");
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: false,
-      }),
-    ).toBe("allow");
-  });
-
-  it("does not judge non-consequential tools", () => {
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential: false,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("allow");
-  });
-});
-
-describe("applyJudgeDecision", () => {
-  it("maps pass and ask", () => {
-    expect(applyJudgeDecision({ decision: "pass", consequential: true })).toBe("allow");
-    expect(applyJudgeDecision({ decision: "ask", consequential: true })).toBe("ask");
-  });
-
-  it("fails closed on consequential checker errors and open on exempt", () => {
-    expect(applyJudgeDecision({ decision: "error", consequential: true })).toBe("ask");
-    expect(applyJudgeDecision({ decision: "error", consequential: false })).toBe("allow");
   });
 });
 

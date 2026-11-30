@@ -210,7 +210,7 @@ export function toolRequiresApproval(
   return false;
 }
 
-/** These actions require a one-time human decision, without auto-review or permanent allowance. */
+/** These actions require a one-time human decision, without a permanent allowance. */
 export function toolRequiresExplicitApproval(
   toolName: string,
   route?: { connectorId: string; toolName: string },
@@ -517,42 +517,6 @@ export function resolveActionApproval(input: {
   rules: ActionApprovalRule[];
 }): "ask" | "allow" {
   return resolveActionApprovalDetail(input).decision;
-}
-
-export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
-
-/**
- * Pure combiner for Auto Review after rule resolution.
- * Rules win: require_approval asks, always_allow runs. Only the default path may call a judge.
- * The judge only escalates to ask; it never silent-denies.
- */
-export function planActionGate(input: {
-  resolved: ActionApprovalResolved;
-  consequential: boolean;
-  autoReviewEnabled: boolean;
-  checkerConfigured: boolean;
-}): "ask" | "allow" | "judge" {
-  if (input.resolved.decision === "ask") return "ask";
-  if (input.resolved.source === "always_allow") return "allow";
-  if (
-    input.consequential &&
-    input.autoReviewEnabled &&
-    input.checkerConfigured &&
-    input.resolved.source === "default"
-  ) {
-    return "judge";
-  }
-  return "allow";
-}
-
-/** Map a judge outcome onto ask/allow. Errors fail closed on consequential tools. */
-export function applyJudgeDecision(input: {
-  decision: AutoReviewJudgeDecision;
-  consequential: boolean;
-}): "ask" | "allow" {
-  if (input.decision === "pass") return "allow";
-  if (input.decision === "ask") return "ask";
-  return input.consequential ? "ask" : "allow";
 }
 
 export function isSecretAskBlock(block: {

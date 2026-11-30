@@ -273,8 +273,6 @@ export async function recruitingChatFixture(
     switch (procedure) {
       case "approvalRules/list":
         return reply([]);
-      case "autoReview/get":
-        return reply({ enabled: false });
       case "bootstrap":
         return reply(bootstrap);
       case "me":

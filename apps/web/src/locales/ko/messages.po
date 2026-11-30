@@ -247,10 +247,6 @@ msgstr ""
 msgid "Add a client and put {0} under it."
 msgstr ""
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Add a model in Settings to use this."
-msgstr "이 기능을 사용하려면 설정에서 모델을 추가하세요."
-
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Add a name and prompt."
 msgstr ""
@@ -1766,10 +1762,6 @@ msgstr "연결을 해제하지 못했습니다."
 msgid "Could not save"
 msgstr "저장하지 못했습니다."
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Could not save Auto Review"
-msgstr "자동 검토를 저장할 수 없습니다"
-
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "그룹을 저장하지 못했습니다."
@@ -2578,10 +2570,6 @@ msgstr "MCP 연결을 마무리하는 중…"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Fit rationale"
 msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr "예상하지 못한 작업 표시"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Follow-up email"
