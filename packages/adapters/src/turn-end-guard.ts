@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { readRecruitingAssessments } from "@rakazo/db";
+import { PEOPLE_MATCH_TIERS } from "./recruiting-research.js";
 import { inGroupOrder } from "./recruiting-round-check.js";
 
 type RoundPrisma = Pick<PrismaClient, "recruitingAssessment"> & {
@@ -109,21 +110,35 @@ function listOrder(
   return [...ordered.filter((key) => !last.has(key)), ...last];
 }
 
-/** A round's keys in the order it is recorded and listed, so a number names one person in both. */
+/**
+ * A round's keys in the order it is recorded and listed, so a number names one person in both:
+ * by the search's grade (P2; a person without one after the graded), then as `listOrder` puts
+ * them. Nobody is dropped: a lower grade only lists later.
+ */
 export async function roundOrder(
-  prisma: Pick<PrismaClient, "recruitingAssessment">,
+  prisma: Pick<PrismaClient, "recruitingAssessment" | "recruitingCandidate">,
   input: {
     roleId: string;
     candidateKeys: readonly string[];
     groupOf?: Readonly<Record<string, string>>;
   },
 ): Promise<string[]> {
-  const assessments = await readRecruitingAssessments(prisma, input.roleId, input.candidateKeys);
-  return listOrder(
-    input.candidateKeys,
-    input.groupOf,
-    (key) => assessments.get(key)?.criteria as Verdicts,
-  );
+  const [assessments, graded] = await Promise.all([
+    readRecruitingAssessments(prisma, input.roleId, input.candidateKeys),
+    prisma.recruitingCandidate.findMany({
+      where: { roleId: input.roleId, candidateKey: { in: [...input.candidateKeys] } },
+      select: { candidateKey: true, grade: true },
+    }),
+  ]);
+  const gradeOf = new Map(graded.map((row) => [row.candidateKey, row.grade]));
+  const place = (key: string) => {
+    const at = (PEOPLE_MATCH_TIERS as readonly (string | null | undefined)[]).indexOf(
+      gradeOf.get(key),
+    );
+    return at < 0 ? PEOPLE_MATCH_TIERS.length : at;
+  };
+  const byGrade = [...input.candidateKeys].sort((a, b) => place(a) - place(b));
+  return listOrder(byGrade, input.groupOf, (key) => assessments.get(key)?.criteria as Verdicts);
 }
 
 /**

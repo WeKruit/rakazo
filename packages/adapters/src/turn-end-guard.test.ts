@@ -186,6 +186,7 @@ describe("recruitingRoundListText", () => {
           ["a", "b", "c", "d"].map((key) => ({ candidateKey: key, name: key.toUpperCase() })),
         ),
       },
+      recruitingCandidate: { findMany: vi.fn(async () => []) },
     } as never;
     const input = {
       threadId: "thread-1",
@@ -203,6 +204,45 @@ describe("recruitingRoundListText", () => {
     expect(await recruitingRoundListText(prisma, { ...input, chinese: true })).toContain(
       "资料未显示必备条件\n3. **A**",
     );
+  });
+
+  it("records a round in the search's grade order, people missing a must-have last", async () => {
+    const prisma = {
+      recruitingAssessment: {
+        findMany: vi.fn(async () => [
+          {
+            candidateKey: "strong-but-missing",
+            requirementsRevision: 1,
+            summary: "",
+            locationTag: null,
+            criteria: [{ id: "go", statement: "Go", level: "silent" }],
+          },
+        ]),
+      },
+      recruitingCandidate: {
+        findMany: vi.fn(async () => [
+          { candidateKey: "partial", grade: "Partial" },
+          { candidateKey: "strong", grade: "Strong" },
+          { candidateKey: "uncertain", grade: "Uncertain" },
+          { candidateKey: "strong-but-missing", grade: "Strong" },
+          { candidateKey: "promising", grade: "Promising" },
+        ]),
+      },
+    } as never;
+    // Lower grades stay in the round; only the order changes (P2: the grade is the search's).
+    expect(
+      await roundOrder(prisma, {
+        roleId: "role-1",
+        candidateKeys: [
+          "partial",
+          "ungraded",
+          "uncertain",
+          "strong-but-missing",
+          "promising",
+          "strong",
+        ],
+      }),
+    ).toEqual(["strong", "promising", "uncertain", "partial", "ungraded", "strong-but-missing"]);
   });
 
   it("writes its own words in Chinese for a recruiter writing Chinese", async () => {
