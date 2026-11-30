@@ -653,6 +653,12 @@ function mcpAssignmentDto(row: {
 export interface RouterDeps {
   cloudAgent?: CloudAgentConnection | null;
   prisma: PrismaClient;
+  /**
+   * The privileged client, only for the deployment owner's actions on other accounts (creating an
+   * account, assigning or removing its sending mailbox), each after the owner check. Row-level
+   * security keeps those accounts' rows from the owner's own restricted client.
+   */
+  deploymentOwnerPrisma?: PrismaClient;
   /** Narrow system capability for membership-checked creation across source/target Spaces. */
   createSpaceForMember?: (
     input: Parameters<typeof createSpaceForMember>[1],
@@ -1466,7 +1472,7 @@ export function createRouter(deps: RouterDeps) {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
         try {
           return await createOwnerVouchedAccount(
-            deps.prisma,
+            deps.deploymentOwnerPrisma ?? deps.prisma,
             { signupsEnabled: deps.env.signupsEnabled, signupAllowlist: deps.env.signupAllowlist },
             input,
           );
@@ -1480,18 +1486,19 @@ export function createRouter(deps: RouterDeps) {
       assignSendingMailbox: authed.deployment.assignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+          const db = deps.deploymentOwnerPrisma ?? deps.prisma;
           const mailbox = input.mailbox.toLowerCase();
-          const user = await deps.prisma.user.findFirst({
+          const user = await db.user.findFirst({
             where: { email: { equals: input.accountEmail, mode: "insensitive" } },
             select: { id: true },
           });
           if (!user) throw new ORPCError("NOT_FOUND", { message: "No account uses that email." });
           // A mailbox already recorded as another account's sender stays with that account.
-          const claim = await deps.prisma.externalEffect.findUnique({
+          const claim = await db.externalEffect.findUnique({
             where: { idempotencyKey: `instantly-sender-mailbox:${mailbox}` },
             select: { run: { select: { userId: true } } },
           });
-          const assigned = await deps.prisma.sendingMailboxAssignment.findUnique({
+          const assigned = await db.sendingMailboxAssignment.findUnique({
             where: { email: mailbox },
             select: { userId: true },
           });
@@ -1499,7 +1506,7 @@ export function createRouter(deps: RouterDeps) {
             throw new ORPCError("CONFLICT", {
               message: "That mailbox belongs to another account.",
             });
-          await deps.prisma.sendingMailboxAssignment.upsert({
+          await db.sendingMailboxAssignment.upsert({
             where: { email: mailbox },
             create: {
               email: mailbox,
@@ -1510,28 +1517,29 @@ export function createRouter(deps: RouterDeps) {
             update: { displayName: input.displayName },
           });
           // Roles whose imported history used only this account's mailboxes get that campaign.
-          const linkedRoles = await bindImportedCampaigns(deps.prisma, user.id);
+          const linkedRoles = await bindImportedCampaigns(db, user.id);
           return { userId: user.id, mailbox, linkedRoles };
         },
       ),
       unassignSendingMailbox: authed.deployment.unassignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+          const db = deps.deploymentOwnerPrisma ?? deps.prisma;
           const mailbox = input.mailbox.toLowerCase();
-          const user = await deps.prisma.user.findFirst({
+          const user = await db.user.findFirst({
             where: { email: { equals: input.accountEmail, mode: "insensitive" } },
             select: { id: true },
           });
           if (!user) throw new ORPCError("NOT_FOUND", { message: "No account uses that email." });
           // Once the account sends from it, the mailbox is its sender and stays with it.
           if (
-            await deps.prisma.externalEffect.findUnique({
+            await db.externalEffect.findUnique({
               where: { idempotencyKey: `instantly-sender-mailbox:${mailbox}` },
               select: { id: true },
             })
           )
             throw new ORPCError("CONFLICT", { message: "That mailbox is already in use." });
-          const removed = await deps.prisma.sendingMailboxAssignment.deleteMany({
+          const removed = await db.sendingMailboxAssignment.deleteMany({
             where: { email: mailbox, userId: user.id },
           });
           if (!removed.count)
