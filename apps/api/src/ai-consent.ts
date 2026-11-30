@@ -14,7 +14,7 @@ import {
   findModelCredential,
 } from "@rakazo/db";
 import type { RouterDeps } from "./router.js";
-import { resolveThreadTarget } from "./thread-target.js";
+import { isRecruitingThreadTarget, resolveThreadTarget } from "./thread-target.js";
 
 export async function aiConsentStatus(
   deps: RouterDeps,
@@ -92,6 +92,13 @@ export async function aiConsentStatus(
     if (recipient)
       recipients.set(recipient.key, { ...recipient, allowed: allowed.has(recipient.key) });
   };
+  if (
+    modelsEnabled &&
+    deps.env.recruitingModelConfigured &&
+    (!target || (await isRecruitingThreadTarget(deps.prisma, actor, target)))
+  ) {
+    add(aiRecipient({ use: "model", provider: "anthropic", modelId: "claude-sonnet-5-5" }));
+  }
   if (modelsEnabled) {
     const deployment = deps.env.deploymentModelConfigured
       ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }

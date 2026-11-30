@@ -32,6 +32,7 @@ import {
   isActive,
   projectMessages,
   resolveGroupTargetBotIds,
+  recruitingBotKey,
   runFailureError,
   screenIsChinese,
   takesPersonMessages,
@@ -87,6 +88,27 @@ export type ThreadTarget =
       members: GroupMember[];
       memberBotIds: string[];
     };
+
+/** Match the scoped session driver chosen by the API/worker for this authorized conversation. */
+export async function isRecruitingThreadTarget(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: ThreadTarget,
+) {
+  if (target.kind === "bot" && recruitingBotKey(target.bot)) return true;
+  if (target.kind === "group" && target.groupId.startsWith("recruiting-global-")) return true;
+  const thread = await prisma.thread.findFirst({
+    where: { id: target.threadId, spaceId: actor.spaceId },
+    select: { activeRecruitingRoleId: true },
+  });
+  if (thread?.activeRecruitingRoleId) return true;
+  if (target.kind !== "group") return false;
+  const bots = await prisma.bot.findMany({
+    where: { id: { in: target.memberBotIds }, spaceId: actor.spaceId, userId: actor.userId },
+    select: { name: true, spawnKey: true },
+  });
+  return bots.length > 0 && bots.every((bot) => Boolean(recruitingBotKey(bot)));
+}
 
 // threads.get returns only the newest window; older history pages via threads.messages.
 export const THREAD_SNAPSHOT_PAGE_SIZE = 30;

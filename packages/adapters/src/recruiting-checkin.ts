@@ -13,7 +13,9 @@ import {
   listRecruitingCandidates,
   projectRecruitingInboxMessages,
   submitConversationWakeOnce,
+  recruitingGlobalGroupId,
 } from "@rakazo/db";
+import { scanCandidateMailboxes } from "./candidate-mail-scan.js";
 import { getLogger } from "@rakazo/logging";
 import type { CandidateRecord } from "./candidate-record.js";
 import { candidateRecordLine, readCandidateRecords } from "./candidate-record.js";
@@ -338,6 +340,17 @@ export async function startRecruitingCheckin(
   });
   if (!thread) return skipped("no conversation");
   const role = thread.activeRecruitingRole;
+  if (!role && thread.groupId === recruitingGlobalGroupId(thread)) {
+    const members = await conversationBots(deps.prisma, thread);
+    if (members)
+      await scanCandidateMailboxes(
+        { prisma: deps.prisma, connector: deps.connector, events: deps.events },
+        { userId: thread.userId, spaceId: thread.spaceId, email: "", isDeploymentOwner: false },
+        thread.id,
+        members.ids,
+        now,
+      );
+  }
   if (role && (role.archivedAt || role.userId !== thread.userId)) return skipped("no role");
   // Outside a role, the conversation's own one-off campaigns are where its candidates answer;
   // an email sent from the recruiter's own Gmail is answered in its Gmail thread.
@@ -497,22 +510,47 @@ export async function startRecruitingCheckin(
         return "unread" as const;
       })
     : undefined;
-  const prompt = recruitingCheckinPrompt(
-    left.map((reply) =>
-      reply.name ? reply : { ...reply, name: named.get(reply.email?.toLowerCase() ?? "") ?? null },
-    ),
-    { setAside: automatic.length, notListed: people.length - left.length, unread },
-    records,
-  );
-  const batch = createHash("sha256")
-    .update(
-      [...left.map((reply) => reply.id), ...unread.map((source) => `unread:${source}`)].join("\n"),
-    )
-    .digest("hex")
-    .slice(0, 24);
-  const clientNonce = `${RECRUITING_CHECKIN_NONCE_PREFIX}${thread.id}:${batch}`;
-  // Once per batch of replies (its wake key), serialized on the thread row.
   const sessionId = await deps.prisma.$transaction(async (tx) => {
+    await tx.thread.updateMany({
+      where: { id: thread.id, spaceId: thread.spaceId },
+      data: { nextEventSeq: { increment: 0 } },
+    });
+    const existing = left.length
+      ? await tx.sessionInput.findMany({
+          where: {
+            session: { threadId: thread.id },
+            trigger: "recruiting_checkin",
+            OR: left.map((r) => ({
+              payload: { path: ["checkinReplyIds"], array_contains: [r.id] },
+            })),
+          },
+          select: { payload: true },
+        })
+      : [];
+    const already = reportedReplyIds(
+      existing.map((i) => (i.payload as { checkinReplyIds?: string[] } | null)?.checkinReplyIds),
+    );
+    const unreported = left.filter((r) => !already.has(r.id));
+    if (!unreported.length && !(unread.length && unreadChanged)) return null;
+    const prompt = recruitingCheckinPrompt(
+      unreported.map((reply) =>
+        reply.name
+          ? reply
+          : { ...reply, name: named.get(reply.email?.toLowerCase() ?? "") ?? null },
+      ),
+      { setAside: automatic.length, notListed: people.length - left.length, unread },
+      records,
+    );
+    const batch = createHash("sha256")
+      .update(
+        [
+          ...unreported.map((reply) => reply.id),
+          ...unread.map((source) => `unread:${source}`),
+        ].join("\n"),
+      )
+      .digest("hex")
+      .slice(0, 24);
+    const clientNonce = `${RECRUITING_CHECKIN_NONCE_PREFIX}${thread.id}:${batch}`;
     const submitted = await submitConversationWakeOnce(
       tx,
       { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId: bots.speaker },
@@ -523,7 +561,7 @@ export async function startRecruitingCheckin(
           text: prompt,
           internal: true,
           wakeKey: clientNonce,
-          checkinReplyIds: left.map((reply) => reply.id),
+          checkinReplyIds: unreported.map((reply) => reply.id),
           ...(unread.length ? { checkinUnread: unread } : {}),
         },
       },

@@ -1241,8 +1241,10 @@ describe("local native Instantly thread history", () => {
       f.state.callResult = { content: [], structuredContent: reply };
       // The reply's campaign is the account's own, not the role's.
       Object.assign(f.prisma, {
+        run:{findFirst:vi.fn(async()=>({thread:{activeRecruitingRoleId:"my-role"}}))},
         $queryRaw: vi.fn(async () => []),
         recruitingRoleCampaign: {
+          findFirst:vi.fn(async()=>null),
           findMany: vi.fn(async () => [{ campaignId: anchor.campaign_id }]),
         },
         recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
@@ -1269,6 +1271,7 @@ describe("local native Instantly thread history", () => {
         const events = await f.collect(
           { id: anchor.id },
           { ...route, toolName: "native_instantly_get_email" },
+          {...f.context,runId:"run-1"} as typeof f.context,
         );
         expect(events.at(-1)).toMatchObject({ type: emailed ? "result" : "error" });
         const asked = f.rest.mock.calls
@@ -6299,6 +6302,7 @@ describe("MCP discovery tool-list cache", () => {
   });
 
   it("lists a server reached with the deployment's key once for every account", async () => {
+    vi.stubEnv("EXA_API_KEY", "fixture-people-search");
     const f = fixture();
     try {
       f.setAssignment({ server: { ...SERVER, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT } });
@@ -6313,6 +6317,7 @@ describe("MCP discovery tool-list cache", () => {
       expect(f.state.lists).toBe(3);
     } finally {
       await f.connector.close();
+      vi.unstubAllEnvs();
     }
   });
 

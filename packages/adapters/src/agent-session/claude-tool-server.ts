@@ -1,0 +1,346 @@
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import type { HookCallback, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  ListToolsResultSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { PrismaClient } from "@rakazo/db";
+import { reserveSessionSeqs } from "@rakazo/db";
+import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
+import { toolResultError } from "./tool-result-error.js";
+import type { ClaudeRecruitingConfig } from "./session-load.js";
+import type { ApprovedCallOutcome } from "./session-host.js";
+import type { openClaudePeer } from "./claude-peers.js";
+import type { ToolScope } from "./tools/contract.js";
+import { CARD_TOOL_NAMES } from "./session-tools.js";
+
+const PREFIX = "mcp__recruiting__";
+const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
+
+export interface ClaudeCardAnswer {
+  typed?: boolean;
+  toolCallId?: string;
+  effectId?: string;
+  approved?: boolean;
+  text?: string;
+  result?: Record<string, unknown>;
+}
+
+export interface ClaudeToolRun {
+  id: string;
+  signal: AbortSignal;
+  answer?: ClaudeCardAnswer;
+  runApproved(effectId: string): Promise<ApprovedCallOutcome>;
+  showRole(role: { groupId: string; title: string }): Promise<unknown>;
+  started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
+  ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
+}
+
+function converted(output: AgentToolResult<unknown>): CallToolResult {
+  const content = output.content.map((block) =>
+    block.type === "image"
+      ? { type: "image" as const, data: block.data, mimeType: block.mimeType }
+      : { type: "text" as const, text: block.text },
+  );
+  return { content, ...(toolResultError(output) === undefined ? {} : { isError: true }) };
+}
+
+export function createClaudeToolServer(
+  config: ClaudeRecruitingConfig,
+  db: PrismaClient,
+  fence: number,
+  active: () => Promise<ClaudeToolRun>,
+  peer: Awaited<ReturnType<typeof openClaudePeer>>,
+  source: () => { messageId: string; originalRequestId?: string | null } | undefined,
+) {
+  const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
+  server.instance.server.registerCapabilities({ tools: {} });
+  const toolMap = new Map(
+    config.toolSet.tools
+      .filter((t) => !PEER_TOOLS.has(config.storedToolName(t.name)))
+      .map((t) => [t.name, t]),
+  );
+  const permitted = new Map<
+    string,
+    {
+      name: string;
+      args: Record<string, unknown>;
+      run: ClaudeToolRun;
+      approvedEffectId?: string;
+      result?: CallToolResult;
+    }
+  >();
+  const catalog = {
+    tools: [
+      ...(peer.title === "kruit"
+        ? [
+            {
+              _meta: { "anthropic/alwaysLoad": true },
+              name: "new_role",
+              description:
+                "Create a new recruiting role for the recruiter and return its native address. Use when the recruiter asks for a new role.",
+              inputSchema: {
+                type: "object" as const,
+                properties: { title: { type: "string" } },
+                required: ["title"],
+              },
+            },
+          ]
+        : []),
+      ...[...toolMap.values()].map((t) => ({
+        _meta: { "anthropic/alwaysLoad": config.toolSet.activeTools.includes(t.name) },
+        name: t.name,
+        description: t.description,
+        inputSchema: { ...t.parameters, type: "object" as const } as Tool["inputSchema"],
+      })),
+    ],
+  };
+  ListToolsResultSchema.parse(catalog);
+  server.instance.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
+
+  async function invoke(
+    name: string,
+    toolId: string,
+    args: Record<string, unknown>,
+    run: ClaudeToolRun,
+  ) {
+    const t = toolMap.get(name)!;
+    const scope: ToolScope = await config.toolContext();
+    const context = { ...BACKGROUND_CONTEXT, abortSignal: run.signal };
+    const invocationId = JSON.stringify([scope.sessionId, toolId]);
+    const memoKey = (key: string) => ({ sessionId: scope.sessionId, namespace: invocationId, key });
+    const result = await t.execute(
+      toolId,
+      t.prepareArguments ? t.prepareArguments(args) : args,
+      () => {},
+      scope,
+      {
+        invocationId,
+        operationId: run.id,
+        turnId: run.id,
+        async getMemo(key) {
+          return (
+            await db.sessionValue.findUnique({ where: { sessionId_namespace_key: memoKey(key) } })
+          )?.value as JsonValue | undefined;
+        },
+        async setMemo(key, value) {
+          await db.$transaction(async (tx) => {
+            const { firstSeq: seq } = await reserveSessionSeqs(tx, scope.sessionId, fence, 1);
+            if (value === undefined)
+              return void (await tx.sessionValue.deleteMany({ where: memoKey(key) }));
+            const json = JSON.parse(JSON.stringify(value));
+            await tx.sessionValue.upsert({
+              where: { sessionId_namespace_key: memoKey(key) },
+              create: { ...memoKey(key), value: json, seq },
+              update: { value: json, seq },
+            });
+          });
+        },
+      },
+      context,
+    );
+    const isError = toolResultError(result) !== undefined;
+    const patch = await config.afterTool(
+      {
+        lane: "main",
+        runId: run.id,
+        toolName: name,
+        toolCallId: toolId,
+        args: args as Record<string, JsonValue>,
+        content: result.content,
+        details: result.details as JsonValue | undefined,
+        isError,
+      },
+      context,
+    );
+    if (patch?.content) result.content = patch.content;
+    await run.ended(name, toolId, result, isError);
+    return result;
+  }
+
+  const before: HookCallback = async (event) => {
+    if (event.hook_event_name !== "PreToolUse" || !event.tool_name.startsWith(PREFIX)) return {};
+    const { tool_name, tool_use_id: id, tool_input } = event as PreToolUseHookInput;
+    const name = tool_name.slice(PREFIX.length);
+    const decision = (
+      permissionDecision: "allow" | "deny" | "defer",
+      permissionDecisionReason?: string,
+    ) => ({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        permissionDecision,
+        permissionDecisionReason,
+      },
+    });
+    if (name === "new_role" && peer.title === "kruit") {
+      if (!source()) return decision("deny", "A new role needs the original recruiter request.");
+      permitted.set(id, { name, args: tool_input as Record<string, unknown>, run: await active() });
+      return decision("allow");
+    }
+    const t = toolMap.get(name);
+    if (!t) return decision("deny", "This agent does not have this tool.");
+    const run = await active();
+    const args = parseConnectorToolArgs(
+      t.parameters as Record<string, unknown>,
+      tool_input as Record<string, unknown>,
+    );
+    await run.started(name, id, args);
+    const guard = await config.checkTool({
+      runId: run.id,
+      toolCallId: id,
+      toolName: name,
+      args: args as Record<string, JsonValue>,
+    });
+    if (guard) return decision("deny", guard.reason);
+    const item: {
+      name: string;
+      args: Record<string, unknown>;
+      run: ClaudeToolRun;
+      approvedEffectId?: string;
+      result?: CallToolResult;
+    } = { name, args, run };
+    const answer = run.answer;
+    if (answer?.toolCallId === id) {
+      if (answer.effectId && !answer.approved)
+        return decision("deny", answer.text || "The recruiter declined this draft.");
+      if (answer.effectId) {
+        item.approvedEffectId = answer.effectId;
+      } else {
+        item.result = {
+          content: [
+            { type: "text", text: JSON.stringify({ answer: answer.text, ...answer.result }) },
+          ],
+        };
+      }
+    } else {
+      const def = config.toolSet.byName.get(config.storedToolName(name));
+      const asks =
+        CARD_TOOL_NAMES.has(config.storedToolName(name)) ||
+        config.storedToolName(name) === "request_connection";
+      if (
+        asks ||
+        (def?.effect === "send" && def.confirms?.(args) !== false) ||
+        config.requiresApproval(id)
+      ) {
+        const result = await invoke(name, id, args, run);
+        if (result.terminate || (asks && !toolResultError(result))) return decision("defer");
+        item.result = converted(result);
+      }
+    }
+    permitted.set(id, item);
+    return decision("allow");
+  };
+
+  server.instance.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    // Claude Code stamps the original assistant tool_use ID onto MCP protocol metadata.
+    const id = request.params._meta?.["claudecode/toolUseId"];
+    const item = typeof id === "string" ? permitted.get(id) : undefined;
+    if (!item || typeof id !== "string" || item.name !== request.params.name)
+      throw new Error("The SDK tool request has no matching permitted call.");
+    permitted.delete(id);
+    if (item.name === "new_role") {
+      const req = source();
+      if (!req || typeof item.args.title !== "string")
+        throw new Error("A role needs its title and original request.");
+      const role = await peer.openRole(item.args.title, req, item.run.showRole);
+      return { content: [{ type: "text", text: JSON.stringify(role) }] };
+    }
+    if (item.approvedEffectId) {
+      const approved = await item.run.runApproved(item.approvedEffectId);
+      const output = { content: approved.content, details: { approval: "approved" } };
+      await item.run.ended(item.name, id, output, approved.isError);
+      return { content: approved.content, isError: approved.isError };
+    }
+    if (item.result) return item.result;
+    return converted(await invoke(item.name, id, item.args, item.run));
+  });
+  return {
+    server,
+    before,
+    async resumePermission(
+      toolName: string,
+      args: Record<string, unknown>,
+      id: string,
+      sessionId: string,
+      signal: AbortSignal,
+    ) {
+      const name = toolName.startsWith(PREFIX) && toolName.slice(PREFIX.length);
+      if (!name) return;
+      if (permitted.get(id)?.name === name)
+        return { behavior: "allow" as const, updatedInput: args };
+      if ((await active()).answer?.toolCallId !== id) return;
+      // On automatic CLI resume, the SDK can re-enter canUseTool before its persistent PreToolUse hooks.
+      const decision = await before(
+        {
+          hook_event_name: "PreToolUse",
+          session_id: sessionId,
+          cwd: "",
+          transcript_path: "",
+          tool_name: toolName,
+          tool_use_id: id,
+          tool_input: args,
+        },
+        id,
+        { signal },
+      );
+      if (
+        "hookSpecificOutput" in decision &&
+        decision.hookSpecificOutput?.hookEventName === "PreToolUse"
+      ) {
+        const out = decision.hookSpecificOutput;
+        if (out.permissionDecision === "allow")
+          return { behavior: "allow" as const, updatedInput: args };
+        return {
+          behavior: "deny" as const,
+          message: out.permissionDecisionReason ?? "The recruiter has not approved this action.",
+        };
+      }
+    },
+  };
+}
+
+// The CLI waits for an always-loaded HTTP server before replaying a tool left on a human approval.
+export async function listenClaudeTools(server: ReturnType<typeof createSdkMcpServer>) {
+  const bearer = "Bearer " + randomUUID();
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: randomUUID,
+    enableJsonResponse: true,
+  });
+  await server.instance.connect(transport);
+  const http = createServer(async (req, res) => {
+    if (req.url !== "/mcp" || req.headers.authorization !== bearer) {
+      res.writeHead(403).end();
+      return;
+    }
+    try {
+      await transport.handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  return {
+    config: {
+      type: "http" as const,
+      url: "http://127.0.0.1:" + (http.address() as AddressInfo).port + "/mcp",
+      headers: { Authorization: bearer },
+      alwaysLoad: true,
+    },
+    async close() {
+      await server.instance.close();
+      http.closeAllConnections();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    },
+  };
+}

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
+import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient, SessionLease } from "@rakazo/db";
 import {
   acquireSessionLease,
@@ -19,6 +19,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
+import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
@@ -74,6 +75,7 @@ export interface SessionDriverDeps {
   prisma: PrismaClient;
   realtime: Pick<RealtimeFanout, "subscribe">;
   workerId: string;
+  dataDir?: string;
   /** Loads a (thread, bot) session's prompt, tools and models. */
   load: Omit<SessionLoadDeps, "toolHost" | "runner" | "registerSecrets" | "trigger" | "prisma">;
   projection: Omit<RunProjectionDeps, "prisma" | "secrets" | "storedToolName">;
@@ -85,7 +87,7 @@ export interface SessionDriverDeps {
   secrets?: readonly string[];
 }
 
-function runInputOf(input: SessionInputRow | undefined): RunInput {
+export function runInputOf(input: SessionInputRow | undefined): RunInput {
   if (!input) return { trigger: "user" };
   const payload = input.payload as {
     text?: unknown;
@@ -217,6 +219,24 @@ export function createSessionDriver(deps: SessionDriverDeps) {
       threadId: row.threadId,
       botId: row.botId,
     };
+    if (!deps.load.runtime.describe().capabilities.scripted) {
+      const [thread, bot] = await Promise.all([
+        deps.prisma.thread.findUnique({
+          where: { id: row.threadId },
+          select: { groupId: true, activeRecruitingRoleId: true },
+        }),
+        deps.prisma.bot.findUnique({
+          where: { id: row.botId },
+          select: { name: true, spawnKey: true },
+        }),
+      ]);
+      if (
+        thread?.activeRecruitingRoleId ||
+        thread?.groupId?.startsWith("recruiting-global-") ||
+        (bot && recruitingBotKey(bot))
+      )
+        return driveClaudeRecruitingSession(deps, { ...key, sessionId }, signal);
+    }
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
     let config: SessionConfig | undefined;
@@ -512,6 +532,7 @@ export function bindSessionRunner(deps: {
     prisma,
     realtime: deps.realtime,
     workerId: deps.workerId,
+    dataDir: sessionLoadDeps.dataDir,
     load,
     projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
     runner,

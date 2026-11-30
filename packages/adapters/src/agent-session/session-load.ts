@@ -1,5 +1,5 @@
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
 import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
@@ -9,7 +9,7 @@ import {
   decryptAgentEnvironment,
   formatAgentEnvironmentInstruction,
 } from "../agent-environment.js";
-import { forcedSkillInvocation } from "../agent-skills.js";
+import { forcedSkillInvocation, skillsForAgent } from "../agent-skills.js";
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
@@ -105,10 +105,31 @@ const SESSION_TRIGGER = "user";
  * A (thread, bot) session's configuration from the database alone: the system prompt, tools,
  * models and guardrails a person's turn on the old run path gets for that bot.
  */
+export const RECRUITING_CLAUDE_MODEL = "claude-sonnet-5-5";
+
+export interface ClaudeRecruitingConfig {
+  systemPrompt: string;
+  toolSet: NonNullable<SessionConfig["toolSet"]>;
+  toolContext(): Promise<ToolScope>;
+  checkTool: NonNullable<SessionConfig["checkTool"]>;
+  afterTool: ReturnType<typeof createBeforeToolGuards>["afterTool"];
+  runFacts: ReturnType<typeof withForcedSkill>;
+  storedToolName(name: string): string;
+  skills: readonly SkillRecord[];
+  requiresApproval(toolCallId: string): boolean;
+}
+
+export function loadSessionConfig(deps: SessionLoadDeps, key: SessionKey): Promise<SessionConfig>;
+export function loadSessionConfig(
+  deps: SessionLoadDeps,
+  key: SessionKey,
+  runtime: "claude",
+): Promise<ClaudeRecruitingConfig>;
 export async function loadSessionConfig(
   deps: SessionLoadDeps,
   key: SessionKey,
-): Promise<SessionConfig> {
+  runtime?: "claude",
+): Promise<SessionConfig | ClaudeRecruitingConfig> {
   const scope = { spaceId: key.spaceId, userId: key.userId };
   const botScope = { ...scope, botId: key.botId };
   const [
@@ -175,7 +196,12 @@ export async function loadSessionConfig(
         connectedProviders: connectedComposio.map((row) => row.provider),
       })
     : [];
-  const model = { model: await resolveBotModel(deps, botScope) };
+  const model: { model: AgentRunRequest["model"] } = {
+    model:
+      runtime === "claude"
+        ? { id: RECRUITING_CLAUDE_MODEL, provider: "anthropic", acceptsImages: true }
+        : await resolveBotModel(deps, botScope),
+  };
   const computerKind = bot.computer.kind;
   const graphical = computerKind !== "desktop" && deps.sandbox.describe().capabilities.graphical;
   const acceptsImages =
@@ -278,18 +304,12 @@ export async function loadSessionConfig(
     recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
     accountName: owner?.name,
   });
-  const models = createAccountModels({ ...model, tools });
-  if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
   // The guards are made once the tool set exists; a held call reads them when it runs.
   let guards: ReturnType<typeof createBeforeToolGuards> | undefined;
   const runnerTools = await loadRunnerTools(deps.runner, key, hideVendors, tools, (toolCallId) =>
     guards ? guards.heldByRule(toolCallId) : false,
   );
-  if (key.sessionId)
-    deps.runner.operations?.session(key.sessionId, {
-      tools,
-      contextWindow: models.model.contextWindow,
-    });
+
   const { exposed } = runnerTools;
   const toolGateInput = {
     prisma: deps.prisma,
@@ -336,6 +356,74 @@ export async function loadSessionConfig(
         .then((rules) => rules as ActionApprovalRule[]),
   });
   guards = created;
+  const toolContext = async () => ({
+    ...runnerTools.scope,
+    roleId:
+      (
+        await deps.prisma.thread.findUnique({
+          where: { id: key.threadId },
+          select: { activeRecruitingRoleId: true },
+        })
+      )?.activeRecruitingRoleId ?? null,
+  });
+  // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
+  // read when each run starts (the screen language is the one their client sent with it).
+  const runFacts = withForcedSkill(
+    agentSkills,
+    runFactsFor(
+      {
+        prisma: deps.prisma,
+        memory: deps.memory,
+        roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
+      },
+      { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
+    ),
+    // A recruiting agent's role, added once per session and again for a new revision.
+    hideVendors ? roleContextFor(deps.prisma, { ...botScope, threadId: key.threadId }) : undefined,
+  );
+  const afterTool = (
+    event: Parameters<typeof created.afterTool>[0],
+    context: Parameters<typeof created.afterTool>[1],
+  ) => {
+    // A sender read that says no mailbox is assigned tells support once per account
+    // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
+    if (
+      !event.isError &&
+      isSenderRead(storedToolName(event.toolName), event.args) &&
+      needsSenderNotice({ details: event.details, content: event.content })
+    )
+      void notifyMissingSender(deps, {
+        id: event.runId,
+        userId: key.userId,
+        spaceId: key.spaceId,
+      });
+    return created.afterTool(event, context);
+  };
+  if (runtime === "claude") {
+    if (key.sessionId)
+      deps.runner.operations?.session(key.sessionId, {
+        tools,
+        contextWindow: model.model.contextWindow,
+      });
+    return {
+      systemPrompt,
+      toolContext,
+      toolSet: runnerTools.set,
+      checkTool: created.checkTool,
+      afterTool,
+      runFacts,
+      storedToolName,
+      skills: skillsForAgent(agentSkills, assembled.agentScope),
+      requiresApproval: (id) => created.hasHeldRule(id),
+    };
+  }
+  const models = createAccountModels({ ...model, tools });
+  if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
+  if (key.sessionId)
+    deps.runner.operations?.session(key.sessionId, {
+      tools,
+      contextWindow: models.model.contextWindow,
+    });
   return buildSessionConfig({
     ...models,
     storedToolName,
@@ -380,33 +468,8 @@ export async function loadSessionConfig(
     },
     toolSet: runnerTools.set,
     // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
-    toolContext: async () => ({
-      ...runnerTools.scope,
-      roleId:
-        (
-          await deps.prisma.thread.findUnique({
-            where: { id: key.threadId },
-            select: { activeRecruitingRoleId: true },
-          })
-        )?.activeRecruitingRoleId ?? null,
-    }),
-    // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
-    // read when each run starts (the screen language is the one their client sent with it).
-    runFacts: withForcedSkill(
-      agentSkills,
-      runFactsFor(
-        {
-          prisma: deps.prisma,
-          memory: deps.memory,
-          roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
-        },
-        { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
-      ),
-      // A recruiting agent's role, added once per session and again for a new revision.
-      hideVendors
-        ? roleContextFor(deps.prisma, { ...botScope, threadId: key.threadId })
-        : undefined,
-    ),
+    toolContext,
+    runFacts,
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
     tools: [],
@@ -414,24 +477,7 @@ export async function loadSessionConfig(
       .filter((tool) => (tool as ConnectorTool).deferred === true)
       .map((tool) => withExposedName(tool, exposed, runnerTools.groups)),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
-    afterTool: (
-      event: Parameters<typeof created.afterTool>[0],
-      context: Parameters<typeof created.afterTool>[1],
-    ) => {
-      // A sender read that says no mailbox is assigned tells support once per account
-      // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
-      if (
-        !event.isError &&
-        isSenderRead(storedToolName(event.toolName), event.args) &&
-        needsSenderNotice({ details: event.details, content: event.content })
-      )
-        void notifyMissingSender(deps, {
-          id: event.runId,
-          userId: key.userId,
-          spaceId: key.spaceId,
-        });
-      return created.afterTool(event, context);
-    },
+    afterTool,
     guardrails: {
       checkTool: created.checkTool,
       cardTools: CARD_TOOL_NAMES,

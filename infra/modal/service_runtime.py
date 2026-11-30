@@ -7,6 +7,7 @@ import signal
 import socket
 import subprocess
 import threading
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -95,8 +96,16 @@ class ServiceRuntime:
             # Prisma loads dotenv independently. Verify isolation before reading migration status.
             reject_staging_dotenv(self.root)
             check_staging_database(env, self.root)
+        if self.release_profile == "production":
+            # Model admission in the API and the worker must describe the same hosted recruiter.
+            env.update(PI_DEFAULT_PROVIDER="anthropic", PI_DEFAULT_MODEL="claude-sonnet-5-5")
         env["WEB_STATIC_DIR"] = "/app/apps/web/dist"
         env.update(extra_env or {})
+        # These siblings share one local socket namespace for the lifetime of this container.
+        # Only the account's SDK transcripts live on the durable /data volume.
+        runtime_parent = "/run" if os.access("/run", os.W_OK) else None
+        self.peer_runtime = tempfile.TemporaryDirectory(prefix="kruit-", dir=runtime_parent)
+        env["XDG_RUNTIME_DIR"] = self.peer_runtime.name
         self.commit_volume = commit_volume
         # Migrations run once in the release step (infra/modal/migrate.py) before this container
         # starts, like Heroku's release phase and Fly.io's release_command. Boot only reads status.
@@ -168,5 +177,6 @@ class ServiceRuntime:
                     os.killpg(process.pid, signal.SIGKILL)
         for process in self.processes:
             process.wait()
+        self.peer_runtime.cleanup()
         if self.commit_volume:
             self.commit_volume()

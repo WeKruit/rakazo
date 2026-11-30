@@ -1,3 +1,4 @@
+import { candidateMailChoices } from "@rakazo/db";
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
 import { inputPausedToolResult } from "../../../approval-effect.js";
@@ -47,18 +48,31 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
         const requestedSchema =
           "requestedSchema" in parsed.data ? parsed.data.requestedSchema : undefined;
         const env = await services.operation(call);
+        const mail =
+          "candidateMailInboxId" in parsed.data
+            ? await candidateMailChoices(
+                services.deps.prisma,
+                env.run,
+                parsed.data.candidateMailInboxId,
+              )
+            : undefined;
         const shown = await showAskCard(services, env, {
           toolCallId: call.toolCallId,
           text: question,
-          ...(requestedSchema
-            ? { requestedSchema }
-            : {
-                actions: (options ?? []).map((label, index) => ({
-                  id: `choice-${index + 1}`,
-                  label,
-                })),
-                ...("multiple" in parsed.data && parsed.data.multiple ? { multiple: true } : {}),
-              }),
+          ...(mail && "candidateMailInboxId" in parsed.data
+            ? {
+                candidateMailInboxId: parsed.data.candidateMailInboxId,
+                actions: mail.roles.map((role) => ({ id: role.id, label: role.title })),
+              }
+            : requestedSchema
+              ? { requestedSchema }
+              : {
+                  actions: (options ?? []).map((label, index) => ({
+                    id: `choice-${index + 1}`,
+                    label,
+                  })),
+                  ...("multiple" in parsed.data && parsed.data.multiple ? { multiple: true } : {}),
+                }),
         });
         if (!shown) throw new Error("The card was not shown: this run is no longer live.");
         return {
@@ -81,6 +95,9 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             question: shortQuestion(String(raw.question ?? "What should I use?")),
             // A missing or invalid options value stays as it is, so the schema can reject it.
             ...(options === undefined ? {} : { options }),
+            ...(raw.candidateMailInboxId === undefined
+              ? {}
+              : { candidateMailInboxId: raw.candidateMailInboxId }),
             ...(raw.multiple === undefined ? {} : { multiple: raw.multiple }),
             ...(raw.requestedSchema === undefined ? {} : { requestedSchema: raw.requestedSchema }),
           };

@@ -702,7 +702,7 @@ async function calendarShows(tx: Tx, actor: Actor, plan: RecruitingSchedulingPla
     where: {
       spaceId: actor.spaceId,
       status: "completed",
-      createdAt: { gte: after },
+      createdAt: { gt: after },
       OR: [{ kind: { endsWith: "get_event" } }, { kind: { endsWith: "list_events" } }],
       run: {
         spaceId: actor.spaceId,

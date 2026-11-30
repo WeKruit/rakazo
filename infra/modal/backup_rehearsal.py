@@ -1,0 +1,126 @@
+"""Verify the application's encrypted pre-migration backup against disposable PostgreSQL."""
+
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+
+import modal
+
+ROOT = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/app")
+DB = ROOT / "packages/db"
+app = modal.App("wekruit-recruiting-backup-rehearsal")
+config = modal.Secret.from_name("wekruit-recruiting-config", environment_name="main")
+volume = modal.Volume.from_name("wekruit-recruiting-files", environment_name="main")
+image = (
+    modal.Image.from_registry("node:24.22.0-bookworm-slim", add_python="3.11")
+    .apt_install("ca-certificates", "curl", "gnupg", "postgresql-common")
+    .run_commands(
+        "install -d /usr/share/postgresql-common/pgdg && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc",
+        "echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list",
+        "apt-get update -qq && apt-get install -y -qq postgresql-17 postgresql-contrib && rm -rf /var/lib/apt/lists/*",
+    )
+    .pip_install("psycopg2-binary")
+    .workdir("/rehearse")
+    .run_commands("npm install --no-audit --no-fund prisma@7.10.0 dotenv@17.2.3")
+    .add_local_file(DB / "prisma.config.ts", "/rehearse/prisma.config.ts", copy=True)
+    .add_local_dir(DB / "prisma", "/rehearse/prisma", copy=True)
+)
+
+SENTINELS = ("user", "threads", "messages", "runs", "bots", "artifacts", "recruiting_roles",
+             "conversation_sessions", "recruiting_candidates", "recruiting_candidate_occurrences",
+             "recruiting_replies", "recruiting_inbox_messages")
+PG_BIN = "/usr/lib/postgresql/17/bin"
+GPG = ["gpg", "--batch", "--yes", "--no-symkey-cache", "--pinentry-mode", "loopback", "--passphrase-fd", "0"]
+
+
+def checked(args, env, stdin=None):
+    result = subprocess.run(args, input=stdin, cwd="/rehearse", env=env, capture_output=True)
+    if result.returncode:
+        # Client error details can contain live values. Report only the exact operation that failed.
+        raise RuntimeError(f"Backup rehearsal failed at {Path(args[0]).name} (exit {result.returncode})")
+    return result.stdout
+
+
+def row_counts(connection, tables):
+    from psycopg2 import sql
+
+    with connection.cursor() as cursor:
+        result = {}
+        for table in tables:
+            cursor.execute(sql.SQL("SELECT count(*) FROM public.{}").format(sql.Identifier(table)))
+            result[table] = cursor.fetchone()[0]
+        return result
+
+
+@app.function(image=image, secrets=[config], volumes={"/vault": volume}, region="us-west",
+              timeout=3600, memory=6144)
+def verify():
+    import psycopg2
+    from psycopg2 import sql
+    from psycopg2.extensions import parse_dsn
+
+    os.umask(0o077)
+    clean = {k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ}
+    dsn = os.environ["REALTIME_DATABASE_URL"]
+    live = parse_dsn(dsn)
+    pg_env = {**clean, "PGDATABASE": live["dbname"], "PGAPPNAME": "rakazo-pre-migration",
+              "PGOPTIONS": "-c default_transaction_read_only=on -c lock_timeout=3000"}
+    pg_env.update({"PG" + k.upper(): live[k] for k in ("user", "host", "port", "sslmode", "password") if k in live})
+    backup_dir = Path("/vault/.release-snapshots")
+    backup_dir.mkdir(mode=0o700, exist_ok=True)
+    name = f"cutover-{secrets.token_hex(12)}.pgdump.gpg"
+    encrypted = backup_dir / name
+    passphrase = (os.environ["ENCRYPTION_KEY"] + "\n").encode()
+    dump = Path(tempfile.mkdtemp()) / "recruiting.pgdump"
+    with psycopg2.connect(dsn, application_name="rakazo-pre-migration",
+                          options="-c default_transaction_read_only=on -c statement_timeout=90000") as source:
+        source.set_session(readonly=True, isolation_level="REPEATABLE READ")
+        with source.cursor() as cursor:
+            cursor.execute("SELECT pg_export_snapshot()")
+            snapshot = cursor.fetchone()[0]
+            cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename=ANY(%s)", (list(SENTINELS),))
+            tables = [r[0] for r in cursor.fetchall()]
+            cursor.execute("SELECT rolname FROM pg_roles WHERE rolname <> 'postgres' AND rolname NOT LIKE 'pg_%'")
+            roles = [r[0] for r in cursor.fetchall()]
+            cursor.execute("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='graphile_worker')")
+            queue = cursor.fetchone()[0]
+        before = row_counts(source, tables)
+        checked([f"{PG_BIN}/pg_dump", "--format=custom", "--lock-wait-timeout=3s",
+                 "--schema=public", *(["--schema=graphile_worker"] if queue else []),
+                 f"--snapshot={snapshot}", f"--file={dump}"], pg_env)
+    checked([*GPG, "--symmetric", "--cipher-algo", "AES256", "-o", str(encrypted), str(dump)], clean, passphrase)
+    volume.commit()
+    dump.unlink()
+    checked([*GPG, "-o", str(dump), "--decrypt", str(encrypted)], clean, passphrase)
+    password = secrets.token_urlsafe(20)
+    checked(["pg_createcluster", "17", "rehearsal", "--port=55432", "--start"], clean)
+    checked(["runuser", "-u", "postgres", "--", "psql", "-p", "55432", "-v", "ON_ERROR_STOP=1", "-q"],
+            clean, f"ALTER USER postgres PASSWORD '{password}'; CREATE DATABASE rehearsal;".encode())
+    local_dsn = f"postgresql://postgres:{password}@127.0.0.1:55432/rehearsal"
+    with psycopg2.connect(local_dsn) as local:
+        with local.cursor() as cursor:
+            for role in roles:
+                cursor.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
+            cursor.execute("DROP SCHEMA public CASCADE")
+    checked([f"{PG_BIN}/pg_restore", "--exit-on-error", f"--dbname={local_dsn}", str(dump)], clean)
+    with psycopg2.connect(local_dsn) as local:
+        if row_counts(local, tables) != before:
+            raise RuntimeError("Restored product counts differ from the original read-only snapshot")
+    local_env = {**clean, "DATABASE_URL": local_dsn}
+    migrations = checked(["node_modules/.bin/prisma", "migrate", "deploy"], local_env)
+    checked(["node_modules/.bin/prisma", "migrate", "status"], local_env)
+    # Only legacy run-context artifacts are retired by this release.
+    stable = [t for t in tables if t != "artifacts"]
+    with psycopg2.connect(local_dsn) as local:
+        if row_counts(local, stable) != {k: before[k] for k in stable}:
+            raise RuntimeError("A durable business record count changed during the rehearsal")
+    return {"snapshot": name, "restoredTables": sorted(tables), "jobQueueIncluded": queue,
+            "appliedInCopy": migrations.count(b"Applying migration")}
+
+
+@app.local_entrypoint()
+def main():
+    print(json.dumps(verify.remote()))

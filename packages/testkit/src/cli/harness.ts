@@ -37,8 +37,8 @@ if (
 if (integration && sandboxProvider !== "fake") {
   throw new Error("Integration tests only support the fake sandbox");
 }
-if (agentRuntime !== "pi" && agentRuntime !== "scripted") {
-  throw new Error('Runtime must be "pi" or "scripted"');
+if (!["claude", "pi", "scripted"].includes(agentRuntime)) {
+  throw new Error('Runtime must be "claude", "pi" or "scripted"');
 }
 if (sandboxProvider === "e2b" && !process.env.E2B_API_KEY) {
   throw new Error("E2B_API_KEY is required when --sandbox=e2b");
@@ -96,12 +96,21 @@ async function main() {
     // A served backend plays send journeys on the emulated outreach mail service, which takes any key.
     if (serveMode) process.env.INSTANTLY_API_KEY = "emulated-outreach-mail";
 
-    execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
-    execSync("pnpm --filter @rakazo/db exec prisma migrate deploy", {
-      stdio: "inherit",
-      env: process.env,
-      cwd: path.resolve("packages/db"),
-    });
+    if (serveMode && process.env.BRANCH_IMAGE_PREBUILT === "1") {
+      const cwd = path.resolve("packages/db");
+      execFileSync(path.join(cwd, "node_modules/.bin/prisma"), ["migrate", "deploy"], {
+        stdio: "inherit",
+        env: process.env,
+        cwd,
+      });
+    } else {
+      execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
+      execSync("pnpm --filter @rakazo/db exec prisma migrate deploy", {
+        stdio: "inherit",
+        env: process.env,
+        cwd: path.resolve("packages/db"),
+      });
+    }
 
     if (integration) {
       const suites = [

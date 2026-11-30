@@ -62,7 +62,7 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
     }),
     defineBuiltin(tool("artifact_read"), "read", async (args, call) => {
       const { deps } = services;
-      const { run, secrets } = await services.operation(call);
+      const { run, secrets, thread } = await services.operation(call);
       if (!deps.artifacts) throw new Error("Artifact storage is unavailable.");
       return orThrow(
         redactConnectorPayload(
@@ -70,6 +70,35 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             { prisma: deps.prisma, artifacts: deps.artifacts },
             { spaceId: run.spaceId, userId: run.userId },
             args,
+            thread.activeRecruitingRoleId
+              ? async (file, artifactId) => {
+                  if (file.groupId && file.groupId === thread.groupId) return true;
+                  if (
+                    file.runId &&
+                    (await deps.prisma.run.count({
+                      where: {
+                        id: file.runId,
+                        threadId: run.threadId,
+                        spaceId: run.spaceId,
+                        userId: run.userId,
+                      },
+                    }))
+                  )
+                    return true;
+                  return Boolean(
+                    await deps.prisma.message.findFirst({
+                      where: {
+                        threadId: run.threadId,
+                        role: "user",
+                        botId: null,
+                        externalTranscriptFor: null,
+                        blocks: { array_contains: [{ artifactId }] },
+                      },
+                      select: { id: true },
+                    }),
+                  );
+                }
+              : undefined,
           ),
           secrets.values,
         ),

@@ -22,6 +22,8 @@
 #                                   # capped searches, a restart mid-search). The one paid test run: once a
 #                                   # day after a batch deploy; it reports and does not gate.
 #   RELEASE_SKIP_TEST_ENV=<short> ... deploy  # production without a test-environment pass (emergency)
+#   RELEASE_SCHEMA_CUTOVER=<short> ... deploy  # quiesce the old app before incompatible schema
+#                                   # changes. The same mode must pass on test before production.
 #   RELEASE_TEST_DATABASE_URL=postgresql://…@localhost/scratch  # also run the real-Postgres journeys
 #                                   # (pnpm test:integration) after the unit tests; local scratch DB only
 #
@@ -130,7 +132,7 @@ case "$MODE" in check|deploy|journeys) mkdir -p "$WORK"; exec > >(tee -a "$WORK/
 # everything). RELEASE_FULL_TESTS=1 always runs the whole suite. One test run at a time; a second
 # caller for the same commit waits and reuses the result.
 TREE="$WORK/testtree"
-code_same() { git -C "$REPO" diff --quiet "$1" "$2" -- . ':(exclude)docs'; }
+code_same() { git -C "$REPO" diff --quiet "$1" "$2" -- . ':(exclude)docs' && git -C "$REPO" diff --quiet "$1" "$2" -- docs/deploy; }
 module_only() { ! git -C "$REPO" diff --name-only "$1" "$2" -- . ':(exclude)docs' | grep -qvE '\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$'; }
 run_tests() {
   local TESTED="$WORK/tested/$SHA" LOG="$WORK/test-$SHORT.log" prev base="" scope
@@ -171,8 +173,9 @@ run_tests() {
 }
 # Production stays on builds that already ran on the test environment (same code outside docs/).
 passed_on_test() {
-  local prev; [ -f "$PASSED/$SHA" ] && return 0
-  for prev in $(ls -t "$PASSED" 2>/dev/null | head -80); do
+  local prev receipts="${1:-$PASSED}"; [ -f "$receipts/$SHA" ] && return 0
+  for prev in $(ls -t "$receipts" 2>/dev/null | head -80); do
+    [ -f "$receipts/$prev" ] || continue
     git -C "$REPO" cat-file -e "$prev^{commit}" 2>/dev/null || git -C "$REPO" fetch -q origin "$prev" 2>/dev/null || continue
     code_same "$prev" "$SHA" && return 0
   done
@@ -295,6 +298,43 @@ PROBE=$!; trap 'kill $PROBE 2>/dev/null || true' EXIT
 # Release phase: migrations run once here, before the new container starts; boot only checks
 # status. It refuses while a failed migration is present (resolve it first; never automatic).
 # --detach keeps it running if this client disconnects mid-migration.
+# Old workers still refer to the tables removed by an incompatible migration. Use the same
+# application stop used by sync-test-data.sh, before touching those tables. A failed cutover
+# cannot roll the old binary onto the new schema. The encrypted pre-release copy stays available.
+SCHEMA_CUTOVER=0
+if [ -n "${RELEASE_SCHEMA_CUTOVER:-}" ]; then
+  [ "$RELEASE_SCHEMA_CUTOVER" = "$SHORT" ] || die "schema cutover must name the candidate revision"
+  if [ "$TARGET" = prod ]; then
+    passed_on_test "$PASSED/schema" || die "this schema cutover has not passed on the test environment"
+    previous="$WORK/releases/$LIVE"
+    if [ ! -f "$previous/.wekruit-source-revision" ]; then
+      mkdir -p "$previous"
+      git -C "$REPO" archive --format=tar "$LIVE" | tar -x -C "$previous"
+      echo "$LIVE" > "$previous/.wekruit-source-revision"
+    fi
+  fi
+  if [ ! -f "$WORK/prebuilt/$SHA" ]; then
+    prebuild_image "$DIR" || die "candidate image must build before stopping the writer"
+  fi
+  SCHEMA_CUTOVER=1
+  if [ "$TARGET" = prod ]; then
+    [ "$(db_query "$ACTIVE_SQL")" = "[]" ] || die "new work arrived before the schema cutover"
+  fi
+  log "quiescing the old $TARGET writer for the schema cutover"
+  modal app stop -y "$MODAL_APP_NAME" || die "could not stop the old writer"
+  for _ in $(seq 1 60); do [ "$(containers)" = 0 ] && break; sleep 2; done
+  [ "$(containers)" = 0 ] || die "the old writer still has a container"
+  if [ "$TARGET" = prod ]; then
+    log "verifying an encrypted backup taken after the old writer stopped"
+    if ! (cd "$DIR" && modal run -q infra/modal/backup_rehearsal.py); then
+      log "backup verification failed before migration; restoring the previous service"
+      (cd "$previous" && modal deploy --strategy recreate infra/modal/app.py) || die "could not restore the previous service"
+      for _ in $(seq 1 60); do [ "$(live_revision)" = "$LIVE" ] && break; sleep 3; done
+      [ "$(live_revision)" = "$LIVE" ] || die "the previous service failed its readiness check"
+      die "backup verification failed; previous service restored on the original schema"
+    fi
+  fi
+fi
 log "migrating for $SHORT"
 (cd "$DIR" && modal run --detach -q infra/modal/migrate.py) || die "release migration step failed or refused for $SHORT; nothing deployed"
 log "deploying $SHORT (recreate)"
@@ -304,6 +344,7 @@ log "deploying $SHORT (recreate)"
 #    Otherwise redeploy the previous build automatically (its release folder is kept here).
 rollback() {
   [ "$TARGET" = test ] && die "$1 (test environment; not rolled back)"
+  [ "$SCHEMA_CUTOVER" = 0 ] || die "$1; schema was migrated. Restore compatibility before redeploying the previous binary."
   local prev="$WORK/releases/$LIVE"
   [ "$LIVE" != unknown ] && [ -d "$prev" ] || die "$1; NO AUTO-ROLLBACK (no local build of previous ${LIVE:0:8})"
   log "ROLLING BACK to ${LIVE:0:8}: $1"
@@ -399,5 +440,9 @@ LEDGER_AFTER=$(db_query "$LEDGER_SQL") || LEDGER_AFTER="unknown (db query failed
 kill $PROBE 2>/dev/null || true
 DOWN=$(awk '$2!="200"{n++} END{print n*2+0}' "$WORK/health-$SHORT.log")
 log "ledger after: $LEDGER_AFTER"
-[ "$TARGET" = test ] && { mkdir -p "$PASSED"; touch "$PASSED/$SHA"; }
+if [ "$TARGET" = test ]; then
+  mkdir -p "$PASSED"
+  touch "$PASSED/$SHA"
+  if [ "$SCHEMA_CUTOVER" = 1 ]; then mkdir -p "$PASSED/schema"; touch "$PASSED/schema/$SHA"; fi
+fi
 echo "RELEASE OK ($TARGET) $SHORT live=$SHA previous=$LIVE health_non200≈${DOWN}s"

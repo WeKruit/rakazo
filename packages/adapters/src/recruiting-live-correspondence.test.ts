@@ -54,7 +54,9 @@ const roleCampaign = (key: string, campaign: string, state: Record<string, unkno
 function fixture() {
   const assignment = vi.fn(async () => ({ botId: "main", allowAllTools: true, allowedTools: [] }));
   const prisma = {
+    recruitingRole: { findFirst: vi.fn(async () => null) },
     recruitingRoleCampaign: {
+      findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => [
         roleCampaign("instantly-role-campaign:instantly:role", campaignId, {
           leads: { person: { email: "candidate@example.test" } },

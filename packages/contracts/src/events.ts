@@ -341,6 +341,12 @@ const askQuestion = {
 export const AskUserInputSchema = z.union([
   z.strictObject({
     ...askQuestion,
+    candidateMailInboxId: Id.describe(
+      "When an incoming email needs its role chosen, use the exact inbox ID from that notification. The card shows its eligible roles.",
+    ),
+  }),
+  z.strictObject({
+    ...askQuestion,
     options: z
       .array(z.string().trim().min(1).max(80))
       .min(2)
@@ -469,6 +475,7 @@ export const AskBlockSchema = z
     toolCallId: Id.optional(),
     approvalEffectId: Id.optional(),
     mailReply: MailReplySchema.optional(),
+    candidateMailInboxId: Id.optional(),
     approvalEvidenceHash: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -947,7 +954,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 21;
+export const EVENT_FORMAT_VERSION = 22;
 
 export const ProductEventSchema = z
   .object({

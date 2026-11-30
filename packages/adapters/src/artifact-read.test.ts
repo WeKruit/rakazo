@@ -44,6 +44,21 @@ function fixture(text = "\uFEFF中文😀\r\nend 🧑‍💻") {
   return { deps, row, get, findFirst };
 }
 describe("native saved artifact reading", () => {
+  it("enforces the role's file grant before opening storage", async () => {
+    const f = fixture("only the chosen role can read this source");
+    const access = vi.fn(async () => false);
+    const read = vi.spyOn(f.deps.artifacts, "get");
+    expect(await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id }, access)).toEqual({
+      error: "Artifact is unavailable.",
+    });
+    expect(read).not.toHaveBeenCalled();
+    access.mockResolvedValueOnce(true);
+    expect(
+      await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id }, access),
+    ).toMatchObject({ text: "only the chosen role can read this source" });
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["another space", { spaceId: "other-space", userId: "owner" }],
     ["the same space", { spaceId: "space", userId: "other-user" }],

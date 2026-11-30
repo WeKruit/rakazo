@@ -653,8 +653,9 @@ export async function roleRepliesCampaignMailbox(
   const owned = { spaceId: owner.spaceId, userId: owner.userId, mcpServerId: input.serverId };
   const campaign = await prisma.recruitingRoleCampaign.findFirst({
     where: { ...owned, campaignId: input.campaignId },
-    select: { eaccount: true },
+    select: { eaccount: true, roleId: true },
   });
+  if (campaign?.roleId && campaign.roleId !== input.roleId) return null;
   // A role-less one-off campaign from before role campaigns had their own table keeps its receipt.
   const direct = campaign
     ? null

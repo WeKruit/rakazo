@@ -4,6 +4,7 @@ import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHECKIN_ACTIVE_WITHIN_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { gmailSendersInThreads } from "./recruiting-checkin-mail.js";
 
@@ -68,7 +69,16 @@ export async function receiveInstantlyPush(
   payload: unknown,
 ): Promise<number> {
   const event = payload as { event_type?: unknown; campaign_id?: unknown } | null;
-  if (event?.event_type !== REPLY_EVENT || typeof event.campaign_id !== "string") return 0;
+  if (event?.event_type !== REPLY_EVENT) return 0;
+  if (typeof event.campaign_id !== "string") {
+    const mailbox = (event as { email_account?: unknown }).email_account;
+    if (typeof mailbox !== "string") return 0;
+    const owners = await deps.prisma.recruitingSendingMailbox.findMany({
+      where: { email: { equals: mailbox, mode: "insensitive" } },
+      select: { spaceId: true, userId: true },
+    });
+    return owners.length ? offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners) : 0;
+  }
   // The workspace is shared between deployments: a campaign this one did not set up is not its own.
   const threads = await checkinThreadsForCampaign(deps.prisma, event.campaign_id);
   for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
@@ -355,6 +365,8 @@ export async function receiveGmailPush(
       getLogger().warn("mail_push.gmail.history_unread", { reason: String(error) });
     }
   }
+  // A new subject has no earlier Gmail thread to match. The account's mailbox check verifies its actual sender.
+  const accountOffers = await offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners);
   if (changed.size === owners.length) {
     const conversations = await gmailSendersInThreads(
       deps.prisma,
@@ -365,7 +377,7 @@ export async function receiveGmailPush(
     for (const threadId of conversations)
       await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
     getLogger().info("mail_push.gmail", { conversations: conversations.length, incremental: true });
-    return conversations.length;
+    return conversations.length + accountOffers;
   }
   const offered = await sweepRecruitingCheckins({
     prisma: deps.prisma,
@@ -375,5 +387,5 @@ export async function receiveGmailPush(
     owners: owners.map(({ spaceId, userId }) => ({ spaceId, userId })),
   });
   getLogger().info("mail_push.gmail", { conversations: offered, incremental: false });
-  return offered;
+  return offered + accountOffers;
 }

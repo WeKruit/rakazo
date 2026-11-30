@@ -26,6 +26,7 @@ import {
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import type { PageReader } from "./keyless-http-web.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
@@ -244,6 +245,22 @@ export async function executeRecruitingCandidatesTool(
         select: { id: true, title: true },
       }),
     });
+    if (input.operation === "mail_history") {
+      if (!roleId)
+        throw new IsolationError(
+          "Read candidate correspondence in the selected role's conversation",
+        );
+      const result = await roleCandidateMailHistory(
+        deps.prisma,
+        trusted.actor,
+        roleId,
+        input.email,
+        input.cursor,
+      );
+      itemCount = result.messages.length;
+      succeeded = true;
+      return result;
+    }
     if (input.operation === "resolve") {
       // A role conversation resolves in its own role; elsewhere a named role narrows it.
       const resolveRoleId = roleId ?? input.roleId;

@@ -4,7 +4,7 @@ A Modal Sandbox runs the testkit harness in --serve mode on this checkout: a fre
 emulated email and connectors, the real model. It receives only the model setting from the test
 environment's Secret, can reach only the model host, and stops itself after --minutes.
 
-  pnpm sim:branch [--minutes 60] [--search] [--web] [--env RAKAZO_NAME=value ...] [-- <simulated-customer args>]
+  pnpm sim:branch [--runtime claude|pi] [--minutes 60] [--search] [--web] [--env RAKAZO_NAME=value ...] [-- <simulated-customer args>]
 
 --search also passes staging's people-search key and lets the backend reach only that service, for
 the paid plays (feedback rounds, long searches). --web builds and serves this branch's web pages
@@ -66,7 +66,9 @@ PLAYS = ",".join([
 def inside():
     """In the sandbox: start the harness with the model setting and the caller's RAKAZO_* only."""
     search = os.environ.get("BRANCH_SEARCH") == "1"
+    runtime = os.environ["BRANCH_AGENT_RUNTIME"]
     keep = {"PATH", "HOME", "LANG", "NODE_VERSION", "SIGNUP_ALLOWLIST", *MODEL_ENV,
+            *(("ANTHROPIC_API_KEY",) if runtime == "claude" else ()),
             *(SEARCH_ENV if search else ())}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("RAKAZO_")}
     env.update(INTEGRATION_DATABASE_URL=DATABASE_URL, API_PORT=str(PORT), HARNESS_HOST="0.0.0.0",
@@ -83,8 +85,22 @@ def inside():
         env["HARNESS_WEB_ORIGIN"] = Path(WEB_ORIGIN_FILE).read_text().strip()
     # --sandbox desktop: the agent's shell commands run in this Sandbox instead of the fake one.
     sandbox = os.environ.get("RAKAZO_SIM_SANDBOX", "fake")
+    if runtime == "claude":
+        import pwd
+        user = pwd.getpwnam("node")
+        reports = Path("/app/test-report")
+        reports.mkdir(exist_ok=True)
+        os.chown(reports, user.pw_uid, user.pw_gid)
+        env.update(HOME=user.pw_dir, PI_DEFAULT_PROVIDER="anthropic", PI_DEFAULT_MODEL="claude-sonnet-5-5",
+                   BRANCH_IMAGE_PREBUILT="1", NODE_ENV="test")
+        budget = float(env["RAKAZO_LAUNCH_MODEL_BUDGET_USD"])
+        if not 0 < budget <= 5:
+            raise ValueError("A bounded normal-product test budget is required")
+        os.execvpe("runuser", ["runuser", "-u", "node", "--", "node", "--import", "tsx",
+                             "infra/acceptance/fixtures/claude-budget-proxy.mjs", "--serve",
+                             "--runtime=claude", f"--sandbox={sandbox}"], env)
     os.execvpe("pnpm", ["pnpm", "exec", "tsx", "packages/testkit/src/cli/harness.ts", "--serve",
-                        "--runtime=pi", f"--sandbox={sandbox}"], env)
+                        f"--runtime={runtime}", f"--sandbox={sandbox}"], env)
 
 
 def postgres_image():
@@ -182,6 +198,52 @@ def language_hosts(settings):
     return [host] if host else []
 
 
+def verify_restart_cards(output, limit):
+    """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
+    import modal
+    app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
+    secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        secrets_for_play.append(modal.Secret.from_dict({"ANTHROPIC_API_KEY": os.environ["ANTHROPIC_API_KEY"]}))
+    sandbox = modal.Sandbox.create("sleep", "840", app=app, image=image(False), secrets=secrets_for_play,
+                                   outbound_domain_allowlist=["api.anthropic.com", "api.openai.com"],
+                                   timeout=900, cpu=2.0, memory=4096)
+    try:
+        task = sandbox.exec("python3", "/app/infra/modal/branch_backend.py", "--inside-restart-cards", str(limit))
+        status = task.wait()
+        data = sandbox.exec("cat", "/tmp/product-card-result.json").stdout.read()
+        if not data:
+            # Diagnostic types/locations identify setup failures without printing any config.
+            notes = [line for line in task.stderr.read().splitlines()
+                     if line.startswith(("Error:", "TypeError:", "ModuleNotFoundError:"))]
+            raise RuntimeError("Product fixture setup failed: " + " ".join(notes)[-250:])
+        report = json.loads(data)
+        Path(output).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        print("normal API restart gate:", report.get("failure", {}).get("message", "completed"),
+              "sandbox", sandbox.object_id, flush=True)
+        return status
+    finally:
+        sandbox.terminate()
+
+
+def inside_restart_cards(limit):
+    import pwd
+    user = pwd.getpwnam("node")
+    env = {k: os.environ[k] for k in ("PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")}
+    database = DATABASE_URL.rsplit("/", 1)[0] + "/product_role_launch"
+    env.update(DATABASE_URL=database, REALTIME_DATABASE_URL=database, NODE_ENV="test", LANG="C.UTF-8",
+               HOME=user.pw_dir, LOG_LEVEL="error", DATA_DIR="/tmp/product-launch-files",
+               LAUNCH_MODEL_BUDGET_USD=str(limit), LAUNCH_REPORT="/tmp/product-card-result.json", XDG_RUNTIME_DIR="/run/product-launch-sdk")
+    subprocess.run(["service", "postgresql", "start"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["runuser", "-u", "postgres", "--", "createdb", "-O", "rakazo", "product_role_launch"], check=True)
+    subprocess.run(["node_modules/.bin/prisma", "migrate", "deploy"], env=env, cwd="/app/packages/db", check=True,
+                   stdout=subprocess.DEVNULL)
+    os.mkdir(env["XDG_RUNTIME_DIR"], 0o700)
+    os.chown(env["XDG_RUNTIME_DIR"], user.pw_uid, user.pw_gid)
+    cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", "infra/acceptance/product-card-restart.mjs"]
+    return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
+
+
 def main(argv):
     import modal
     split = argv.index("--") if "--" in argv else len(argv)
@@ -194,6 +256,12 @@ def main(argv):
     if any(not name.startswith("RAKAZO_") for name in extra):
         sys.exit("--env takes RAKAZO_* settings only")
     search, web = "--search" in own, "--web" in own
+    runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
+    if runtime not in ("claude", "pi"):
+        sys.exit("--runtime requires claude or pi")
+    # Keep any supplied test credential in this one sandbox. A configured test
+    # secret can supply the same field without copying it to the local caller.
+    claude_key = os.environ.get("ANTHROPIC_API_KEY") if runtime == "claude" else None
     owner, password = "branch-owner@example.com", f"Branch-{secrets.token_urlsafe(18)}"
     batch, batch_password = "branch-batch@example.com", f"Branch-{secrets.token_urlsafe(18)}"
 
@@ -203,10 +271,13 @@ def main(argv):
         "bash", "-c", "service postgresql start >/dev/null && exec python3 /app/infra/modal/branch_backend.py --inside",
         app=app, image=image(web),
         secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT),
+                 *([modal.Secret.from_dict({"ANTHROPIC_API_KEY": claude_key})] if claude_key else []),
                  *([modal.Secret.from_name(JUDGE_SECRET, environment_name=ENVIRONMENT)] if search else []),
                  modal.Secret.from_dict({**extra, "SIGNUP_ALLOWLIST": "@example.com",
+                                         "BRANCH_AGENT_RUNTIME": runtime,
                                          "BRANCH_SEARCH": "1" if search else "0", "BRANCH_WEB": "1" if web else "0"})],
-        outbound_domain_allowlist=MODEL_HOSTS + (SEARCH_HOSTS + language_hosts(extra) if search else []),
+        outbound_domain_allowlist=MODEL_HOSTS + (["api.anthropic.com"] if runtime == "claude" else [])
+        + (SEARCH_HOSTS + language_hosts(extra) if search else []),
         encrypted_ports=[PORT, *([WEB_PORT] if web else [])],
         timeout=minutes * 60, cpu=2.0, memory=4096,
     )
@@ -269,6 +340,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--restart-cards"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.75))
+    if sys.argv[1:2] == ["--inside-restart-cards"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2])))
     if sys.argv[1:] == ["--inside"]:
         inside()
     if sys.argv[1:2] == ["--model-call"]:

@@ -1,3 +1,4 @@
+import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import type { JobPublisher, JobWorkerHost } from "@rakazo/adapter-kit";
 import {
   ComposioConnector,
@@ -116,7 +117,7 @@ logger.info("boot.phase", {
   "boot.elapsed_ms": Math.round(performance.now()),
 });
 
-async function main() {
+export async function startWorker(remoteConnectors?: RemoteConnectorDependencies) {
   if (staging) {
     const stop = await startStagingWorker(staging);
     process.once("SIGTERM", () => void stop());
@@ -217,7 +218,7 @@ async function main() {
           signupAllowlist: process.env.SIGNUP_ALLOWLIST,
         })
       : undefined;
-  const mcpOAuth = new McpOAuthBroker(prisma, secrets, {}, allowPrivateEndpoint);
+  const mcpOAuth = new McpOAuthBroker(prisma, secrets, remoteConnectors, allowPrivateEndpoint);
   const mcp = new McpConnector(
     prisma,
     secrets,
@@ -230,6 +231,7 @@ async function main() {
         .map((v) => v.trim())
         .filter(Boolean),
       events,
+      network: remoteConnectors,
       allowPrivateEndpoint,
       firstParty:
         trustedMcpEndpoint && firstPartyOidc && firstPartyAuth
@@ -546,11 +548,12 @@ async function main() {
     .catch((error) => logger.error("recruiting crew backfill", error));
 }
 
-main().catch(async (error) => {
-  if (staging) logger.error("restricted staging worker startup failed");
-  else logger.error("worker startup failed", error);
-  await logger.flush({ timeoutMs: 2_000 });
-  // jobHost.start retries 53300 without bound above, so a saturated Postgres at
-  // that step does not reach here. Other startup failures still exit.
-  process.exit(1);
-});
+if (import.meta.main)
+  startWorker().catch(async (error) => {
+    if (staging) logger.error("restricted staging worker startup failed");
+    else logger.error("worker startup failed", error);
+    await logger.flush({ timeoutMs: 2_000 });
+    // jobHost.start retries 53300 without bound above, so a saturated Postgres at
+    // that step does not reach here. Other startup failures still exit.
+    process.exit(1);
+  });

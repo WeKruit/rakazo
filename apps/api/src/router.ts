@@ -383,6 +383,7 @@ import {
   cancelThreadBackgroundTask,
   listThreadBackgroundTasks,
   reactToThreadMessage,
+  isRecruitingThreadTarget,
   resolveThreadTarget,
   sendThreadMessage,
   setThreadUnreadState,
@@ -709,6 +710,7 @@ export interface RouterDeps {
     defaultProvider: string;
     defaultModel: string;
     deploymentModelConfigured?: boolean;
+    recruitingModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     webOrigin: string;
     privacyPolicyUrl?: string;
@@ -1011,7 +1013,8 @@ export function createRouter(deps: RouterDeps) {
         ? settled(assertTeachingSendAllowed(deps.prisma, actor.spaceId, input.botId))
         : { value: undefined },
     ]);
-    if (needsModel) {
+    if (needsModel && !(deps.env.recruitingModelConfigured && "value" in resolvedTarget &&
+      await isRecruitingThreadTarget(deps.prisma, actor, resolvedTarget.value))) {
       throw new ORPCError("BAD_REQUEST", { message: "Connect a model to start a run." });
     }
     if ("error" in resolvedTarget) throw resolvedTarget.error;

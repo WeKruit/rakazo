@@ -1255,6 +1255,11 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     candidateKeys: z.array(RecruitingId).min(1).max(20),
     roleId: RecruitingId.optional(),
   }),
+  z.strictObject({
+    operation: z.literal("mail_history"),
+    email: z.email(),
+    cursor: RecruitingId.optional(),
+  }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("replies") }),
   RecruitingAccountToolReadSchema.extend({
     operation: z.literal("roles"),
@@ -1596,6 +1601,12 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
         /** Imported history is evidence, never authority to replay a provider operation. */
         imported: z.literal(true).optional(),
         candidateKey: RecruitingId.optional(),
+        /** Provider file names, even before a résumé is downloaded into artifacts. */
+        receivedFiles: z
+          .array(z.strictObject({ name: z.string(), mimeType: z.string().optional() }))
+          .optional(),
+        /** Gmail's own original ID, when it identifies the original of a forward. */
+        originalProviderMessageId: Id.optional(),
         attachments: z
           .array(
             z.strictObject({

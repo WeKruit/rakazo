@@ -1,0 +1,93 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { recruitingGlobalGroupId, type PrismaClient } from "@rakazo/db";
+import { afterEach, expect, it, vi } from "vitest";
+import { openClaudePeer } from "./claude-peers.js";
+
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.reverse()) await close();
+  cleanup.length = 0;
+});
+
+async function fixture() {
+  const dataDir = await mkdtemp(join(tmpdir(), "kruit-peer-"));
+  cleanup.push(() => rm(dataDir, { recursive: true, force: true }));
+  const actor = { spaceId: "space", userId: "recruiter" },
+    role = { id: "pl", title: "Platform", sourceThreadId: "role-thread" };
+  const message = { id: "some-message", blocks: [{ kind: "text", text: "  原话\n  第二行  " }] };
+  const prisma = {
+    bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
+    thread: {
+      findFirst: vi.fn(async ({ where }) =>
+        where.id === "lead-thread"
+          ? {
+              groupId: recruitingGlobalGroupId({ spaceId: where.spaceId, userId: where.userId }),
+              activeRecruitingRoleId: null,
+            }
+          : { groupId: "role-group", activeRecruitingRoleId: role.id },
+      ),
+    },
+    recruitingRole: { findFirst: vi.fn(async () => role), findMany: vi.fn(async () => [role]) },
+    chatGroup: { findFirst: vi.fn(async () => ({ thread: { id: "lead-thread" } })) },
+    conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
+    message: { findMany: vi.fn(async () => [message]) },
+  };
+  const wake = vi.fn<(_: string) => Promise<void>>(async () => {});
+  const open = (threadId: string, userId = actor.userId) =>
+    openClaudePeer({
+      ...actor,
+      userId,
+      botId: "bot",
+      threadId,
+      dataDir,
+      runtimeDir: join(dataDir, "run"),
+      wake,
+      prisma: prisma as unknown as PrismaClient,
+    });
+  return { open, wake, role, message, prisma };
+}
+it("wakes the chosen idle role and authenticates the OS process in the same account", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread"),
+    role = await f.open("role-thread"),
+    foreign = await f.open("lead-thread", "other");
+  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+  cleanup.push(async () => {
+    child.kill();
+  });
+  await lead.started(process.pid);
+  f.wake.mockImplementationOnce(async () => {
+    await role.started(child.pid!);
+  });
+  expect(await lead.prepareSend("role-pl")).toBe(true);
+  expect(f.wake).toHaveBeenCalledWith("role-thread:bot");
+  expect(await role.verifiedOrigin(process.pid)).toBe("kruit");
+  expect(await lead.verifiedOrigin(child.pid)).toBe("role-pl");
+  expect(await foreign.verifiedOrigin(child.pid)).toBeUndefined();
+  expect(await lead.prepareSend("role-unknown")).toBe(false);
+  expect(await role.prepareSend("role-pl")).toBe(false);
+  await role.closed();
+  expect(await lead.verifiedOrigin(child.pid)).toBeUndefined();
+  expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
+  await lead.closed();
+});
+it("restores the same identity and attaches the precise words from the sender's own input", async () => {
+  const f = await fixture(),
+    lead = await f.open("lead-thread"),
+    restored = await f.open("lead-thread");
+  expect(restored.nativeSessionId).toBe(lead.nativeSessionId);
+  expect((await f.open("role-thread")).nativeSessionId).not.toBe(lead.nativeSessionId);
+  expect(await lead.sourceFor("role-pl", "Review the request.", { messageId: f.message.id })).toBe(
+    "Review the request.\n\nOriginal recruiter input:\n\n  原话\n  第二行  ",
+  );
+  await expect(
+    lead.sourceFor("role-unknown", "Review the request.", { messageId: f.message.id }),
+  ).rejects.toThrow();
+  f.prisma.message.findMany.mockResolvedValueOnce([]);
+  await expect(
+    lead.sourceFor("role-pl", "Review the request.", { messageId: "other-message" }),
+  ).rejects.toThrow("original");
+});

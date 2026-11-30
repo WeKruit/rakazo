@@ -174,7 +174,7 @@ describe("Gmail reply push", () => {
     );
     expect(threads).not.toHaveBeenCalled();
     expect(await receiveGmailPush({ prisma, jobs }, mailboxes, notice("Me@agency.test"))).toBe(1);
-    expect(threads.mock.calls[0]![0].where.AND).toEqual([
+    expect(threads.mock.calls.at(-1)![0].where.AND).toEqual([
       { OR: [{ spaceId: "sp", userId: "u1" }] },
     ]);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "thread-1" }]);
@@ -233,7 +233,14 @@ describe("Gmail reply push", () => {
       "/gmail/v1/users/me/history?startHistoryId=100&historyTypes=messageAdded",
     ]);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "conv-2" }]);
-    expect(sweep).not.toHaveBeenCalled();
+    expect(sweep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          groupId: { startsWith: "recruiting-global-" },
+          OR: [{ spaceId: "sp", userId: "u1" }],
+        }),
+      }),
+    );
     // The next notice reads from where this one ended.
     expect(owner.historyId).toBe("120");
   });

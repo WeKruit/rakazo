@@ -1,3 +1,4 @@
+import { gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { SdkHttpError } from "@modelcontextprotocol/client";
 import type {
   AdapterContext,
@@ -44,6 +45,7 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
+import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { readBoundedText } from "./connector-http.js";
 import {
@@ -56,6 +58,7 @@ import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
 import {
   GMAIL_THREAD_SIGNALS,
+  GMAIL_MAILBOX_PROFILE,
   GmailAnswerError,
   gmailRawMessage,
   gmailReplyHeaders,
@@ -1262,7 +1265,8 @@ export class McpConnector implements ConnectorProvider {
       if (
         (call.route.toolName === GMAIL_SEND ||
           call.route.toolName === GMAIL_REPLY_HEADERS ||
-          call.route.toolName === GMAIL_THREAD_SIGNALS) &&
+          call.route.toolName === GMAIL_THREAD_SIGNALS ||
+          call.route.toolName === GMAIL_MAILBOX_PROFILE) &&
         (await this.prisma.mcpServer.count({
           where: {
             id: call.route.resourceId,
@@ -1273,7 +1277,8 @@ export class McpConnector implements ConnectorProvider {
           },
         }))
       ) {
-        yield* call.route.toolName === GMAIL_THREAD_SIGNALS
+        yield* call.route.toolName === GMAIL_THREAD_SIGNALS ||
+        call.route.toolName === GMAIL_MAILBOX_PROFILE
           ? this.readGmailThreadSignals(call, context)
           : this.sendGmail(call, context);
         return;
@@ -1333,6 +1338,21 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       calledServer = assignment.server;
+      const gmailRole =
+        assignment.server.endpoint === GMAIL_MCP &&
+        ["search_threads", "get_thread", "get_message"].includes(call.route.toolName)
+          ? await gmailRoleScope(this.prisma, context, assignment.server.id)
+          : null;
+      if (gmailRole && call.route.toolName !== "search_threads") {
+        const thread = call.route.toolName === "get_thread";
+        await requireGmailMailId(
+          this.prisma,
+          gmailRole,
+          thread ? "providerThreadId" : "providerMessageId",
+          thread ? call.args.threadId : call.args.messageId,
+        );
+      }
+
       const peopleSearch =
         assignment.server.transport === "streamable_http" &&
         assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
@@ -1583,6 +1603,62 @@ export class McpConnector implements ConnectorProvider {
             "Email does not belong to the requested role campaign and mailbox",
           );
       }
+      if (emailScope?.roleId && !result.isError) {
+        const body = mcpObject(result);
+        if (call.route.toolName === "get_email") {
+          const email = readInstantlyEmail(body);
+          if (
+            !email ||
+            !(await this.roleMayReadEmail(context, assignment.server.id, emailScope.roleId, email))
+          )
+            throw new IsolationError("The recruiter must select this email's role first");
+        } else if (body && Array.isArray(body.items)) {
+          const allowed = await Promise.all(
+            body.items.map((raw) => {
+              const email = readInstantlyEmail(raw);
+              return (
+                email &&
+                this.roleMayReadEmail(context, assignment.server.id, emailScope.roleId, email)
+              );
+            }),
+          );
+          const filtered = { ...body, items: body.items.filter((_, i) => allowed[i]) };
+          result = {
+            structuredContent: filtered,
+            content: [{ type: "text", text: JSON.stringify(filtered) }],
+          };
+        }
+      }
+      if (gmailRole && !result.isError) {
+        const body = mcpObject(result);
+        if (call.route.toolName === "search_threads") {
+          const ids = Array.isArray(body?.threads)
+            ? body.threads.map((t) => t?.id).filter((id): id is string => typeof id === "string")
+            : [];
+          const allowed = await readableGmailIds(this.prisma, gmailRole, "providerThreadId", ids);
+          // A Gmail search result can quote any message in a thread. Return only scoped thread IDs.
+          const filtered = {
+            threads: ids.filter((id) => allowed.has(id)).map((id) => ({ id })),
+            ...(typeof body?.nextPageToken === "string"
+              ? { nextPageToken: body.nextPageToken }
+              : {}),
+          };
+          result = {
+            content: [{ type: "text", text: JSON.stringify(filtered) }],
+            structuredContent: filtered,
+          };
+        } else {
+          const thread = call.route.toolName === "get_thread";
+          if (body?.id !== (thread ? call.args.threadId : call.args.messageId))
+            throw new IsolationError();
+          await requireGmailMailId(
+            this.prisma,
+            gmailRole,
+            thread ? "providerThreadId" : "providerMessageId",
+            body?.id,
+          );
+        }
+      }
       if (result.isError && providerRefusesConnection(mcpErrorText(result))) {
         getLogger().warn("mcp.call.refused", {
           server: assignment.server.slug,
@@ -1760,10 +1836,12 @@ export class McpConnector implements ConnectorProvider {
     let wrote = false;
     try {
       const credential = await this.authorizeInstantlyRest(call, context, redactions);
+      const accountMailboxRead =
+        call.route!.toolName === "native_instantly_get_email" && !!context.accountWideConversation;
       const emailScope = ["native_instantly_get_email", "native_instantly_reply_to_email"].includes(
         call.route!.toolName,
       )
-        ? await this.instantlyCampaignScope(context, credential.server.id)
+        ? await this.instantlyCampaignScope(context, credential.server.id, accountMailboxRead, true)
         : null;
       if (emailScope && call.route!.toolName === "native_instantly_reply_to_email") {
         if (typeof call.args.reply_to_uuid !== "string" || !UUID.test(call.args.reply_to_uuid))
@@ -1775,9 +1853,9 @@ export class McpConnector implements ConnectorProvider {
         )("GET", `/emails/${call.args.reply_to_uuid}`);
         const email = readInstantlyEmail(original);
         if (
-          !email?.campaign_id ||
+          !email ||
           !(
-            emailScope.campaignIds.includes(email.campaign_id) ||
+            (email.campaign_id && emailScope.campaignIds.includes(email.campaign_id)) ||
             (await this.roleCandidateReply(
               instantlyRest(safeFetch, credential.key, context.signal),
               context,
@@ -1786,6 +1864,7 @@ export class McpConnector implements ConnectorProvider {
               email,
             ))
           ) ||
+          !(await this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, email)) ||
           email.id !== call.args.reply_to_uuid ||
           (call.args.eaccount !== undefined &&
             !sameInstantlyAddresses(email.eaccount, String(call.args.eaccount)))
@@ -1802,7 +1881,13 @@ export class McpConnector implements ConnectorProvider {
       const assertScope = async () => {
         await context.reauthorize?.();
         if (scopedEmailOperation)
-          await this.assertInstantlyScope(context, credential.server.id, emailScope);
+          await this.assertInstantlyScope(
+            context,
+            credential.server.id,
+            emailScope,
+            accountMailboxRead,
+            true,
+          );
         const current = await this.authorizeInstantlyRest(call, context, redactions);
         if (current.secretId !== credential.secretId || current.digest !== credential.digest)
           throw new IsolationError();
@@ -1850,9 +1935,13 @@ export class McpConnector implements ConnectorProvider {
       if (emailScope && call.route!.toolName === "native_instantly_get_email") {
         const email = readInstantlyEmail(result);
         if (
-          !email?.campaign_id ||
+          !email ||
           !(
-            emailScope.campaignIds.includes(email.campaign_id) ||
+            (email.campaign_id && emailScope.campaignIds.includes(email.campaign_id)) ||
+            (!email.campaign_id &&
+              emailScope.mailboxes?.some((address) =>
+                sameInstantlyAddresses(address, email.eaccount),
+              )) ||
             (await this.roleCandidateReply(
               rest,
               context,
@@ -1861,6 +1950,7 @@ export class McpConnector implements ConnectorProvider {
               email,
             ))
           ) ||
+          !(await this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, email)) ||
           email.id !== call.args.id
         )
           throw new IsolationError("Email does not belong to the current role campaign");
@@ -1992,6 +2082,13 @@ export class McpConnector implements ConnectorProvider {
       );
       if (server.endpoint !== GMAIL_MCP || server.transport !== "streamable_http")
         throw new IsolationError();
+      if (input.replyThreadId)
+        await requireGmailMailId(
+          this.prisma,
+          await gmailRoleScope(this.prisma, context, server.id),
+          "providerThreadId",
+          input.replyThreadId,
+        );
       if (!(await ownMailboxSendingAllowed(this.prisma, context)))
         throw new Error(
           "This account sends through its outreach mailbox, not the recruiter's own email.",
@@ -2118,29 +2215,49 @@ export class McpConnector implements ConnectorProvider {
       this.options.network?.resolveHostname,
     );
     try {
-      const { threadId } = z.object({ threadId: z.string().min(1) }).parse(call.args);
+      const profile = call.route?.toolName === GMAIL_MAILBOX_PROFILE;
+      if (profile && (!context.mailboxCheckinThreadId || context.runId)) throw new IsolationError();
+      const threadId = profile ? "" : z.string().min(1).parse(call.args.threadId);
       const { server } = await requireMcpToolAssignment(
         this.prisma,
         context,
         call.route!,
         "get_thread",
       );
+      if (!profile)
+        await requireGmailMailId(
+          this.prisma,
+          await gmailRoleScope(this.prisma, context, server.id),
+          "providerThreadId",
+          threadId,
+        );
       const token = (await (await this.oauth?.providerFor(server, context))?.tokens())
         ?.access_token;
       if (!token) throw new Error(`${server.name} is not connected.`);
       redactions.push(token);
       const url = new URL(
-        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`,
+        profile
+          ? "https://gmail.googleapis.com/gmail/v1/users/me/profile"
+          : `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`,
       );
-      url.searchParams.set("format", "metadata");
-      for (const name of AUTOMATIC_REPLY_HEADERS) url.searchParams.append("metadataHeaders", name);
+      if (!profile) {
+        url.searchParams.set("format", "metadata");
+        for (const name of AUTOMATIC_REPLY_HEADERS)
+          url.searchParams.append("metadataHeaders", name);
+      }
       const response = await safeFetch(url, {
         headers: { authorization: `Bearer ${token}` },
         signal: AbortSignal.any([context.signal, AbortSignal.timeout(REMOTE_READ_MS)]),
       });
       const { text } = await readBoundedText(response, 1_000_000);
       if (!response.ok) throw new GmailAnswerError(response.status, text);
-      yield { type: "result", data: gmailSignalHeaders(JSON.parse(text)) };
+      const body = JSON.parse(text);
+      yield {
+        type: "result",
+        data: profile
+          ? { emailAddress: z.email().parse(body.emailAddress) }
+          : gmailSignalHeaders(body),
+      };
     } catch (error) {
       yield {
         type: "error",
@@ -2305,25 +2422,46 @@ export class McpConnector implements ConnectorProvider {
     context: AdapterContext,
     serverId: string,
     accountMailboxRead = false,
-  ): Promise<{ campaignIds: string[]; workspaceKey: string; mailboxes?: string[] } | null> {
+    exactMail = false,
+  ): Promise<{
+    campaignIds: string[];
+    workspaceKey: string;
+    roleId?: string;
+    mailboxes?: string[];
+  } | null> {
     if (accountMailboxRead) {
-      if (!context.runId || !context.botId) throw new IsolationError();
-      const run = await this.prisma.run.findFirst({
-        where: {
-          id: context.runId,
-          userId: context.userId,
-          spaceId: context.spaceId,
-          botId: context.botId,
-          thread: {
-            userId: context.userId,
-            spaceId: context.spaceId,
-            groupId: recruitingGlobalGroupId(context),
-            activeRecruitingRoleId: null,
-          },
-        },
-        select: { id: true },
-      });
-      if (!run) throw new IsolationError();
+      if (!context.botId) throw new IsolationError();
+      const thread = {
+        userId: context.userId,
+        spaceId: context.spaceId,
+        groupId: recruitingGlobalGroupId(context),
+        activeRecruitingRoleId: null,
+      };
+      const authorized =
+        context.mailboxCheckinThreadId && !context.runId
+          ? await this.prisma.thread.findFirst({
+              where: {
+                ...thread,
+                id: context.mailboxCheckinThreadId,
+                group: {
+                  archivedAt: null,
+                  members: { some: { botId: context.botId, bot: { archivedAt: null } } },
+                },
+              },
+              select: { id: true },
+            })
+          : context.runId &&
+            (await this.prisma.run.findFirst({
+              where: {
+                id: context.runId,
+                userId: context.userId,
+                spaceId: context.spaceId,
+                botId: context.botId,
+                thread,
+              },
+              select: { id: true },
+            }));
+      if (!authorized) throw new IsolationError();
       const { campaigns, mailboxes } = await ownedInstantly(
         this.prisma,
         context.spaceId,
@@ -2341,7 +2479,10 @@ export class McpConnector implements ConnectorProvider {
       };
     }
     const scope = await this.roleCampaignScope(context, serverId);
-    if (scope) return scope;
+    if (scope) {
+      if (!scope.campaignIds.length && !exactMail) throw new NoOutreachCampaignError("role");
+      return scope;
+    }
     const server = await this.prisma.mcpServer.findFirst({
       where: { id: serverId, userId: context.userId, spaceId: context.spaceId },
       select: { secretId: true, transport: true, endpoint: true },
@@ -2362,6 +2503,29 @@ export class McpConnector implements ConnectorProvider {
    * person's reply under their newest campaign) still belongs to the role when the person who
    * wrote it is someone one of the role's campaigns emailed. Never another account's mail.
    */
+  private async roleMayReadEmail(
+    context: AdapterContext,
+    serverId: string,
+    roleId: string | undefined,
+    email: InstantlyEmail,
+  ) {
+    if (!roleId || email.ue_type !== 2) return true;
+    return roleMayReadCandidateMail(
+      this.prisma,
+      { spaceId: context.spaceId, userId: context.userId, email: "", isDeploymentOwner: false },
+      roleId,
+      {
+        sourceId: serverId,
+        providerMessageId: email.id,
+        providerThreadId: email.thread_id ?? null,
+        eaccount: email.eaccount,
+        campaignId: email.campaign_id ?? null,
+        direction: "received",
+        sender: email.from_address_email ?? null,
+      },
+    );
+  }
+
   private async roleCandidateReply(
     rest: ReturnType<typeof instantlyRest>,
     context: AdapterContext,
@@ -2369,8 +2533,56 @@ export class McpConnector implements ConnectorProvider {
     roleCampaignIds: readonly string[],
     email: InstantlyEmail,
   ): Promise<boolean> {
+    if (email.ue_type !== 2 || !context.runId || !context.botId) return false;
+    const owner = { spaceId: context.spaceId, userId: context.userId };
+    const run = await this.prisma.run.findFirst({
+      where: { ...owner, id: context.runId, botId: context.botId },
+      select: { thread: { select: { activeRecruitingRoleId: true } } },
+    });
+    const roleId = run?.thread?.activeRecruitingRoleId;
+    if (!roleId) return false;
+    const granted = await this.prisma.recruitingInboxMessage.findFirst({
+      where: {
+        ...owner,
+        roleId,
+        sourceId: serverId,
+        sourceKind: "observed",
+        direction: "received",
+        role: { archivedAt: null },
+        AND: [
+          { email: { path: ["providerMessageId"], equals: email.id } },
+          { email: { path: ["providerThreadId"], equals: email.thread_id ?? "" } },
+          { email: { path: ["eaccount"], equals: email.eaccount } },
+        ],
+      },
+      select: { id: true },
+    });
+    if (
+      granted &&
+      (await this.prisma.sessionInput.findFirst({
+        where: {
+          session: { ...owner, thread: { activeRecruitingRoleId: roleId } },
+          payload: { path: ["wakeKey"], equals: "inbound-mail:" + granted.id },
+        },
+        select: { id: true },
+      }))
+    )
+      return true;
+    if (!email.campaign_id) return false;
+    if (
+      await this.prisma.recruitingRoleCampaign.findFirst({
+        where: {
+          ...owner,
+          mcpServerId: serverId,
+          campaignId: email.campaign_id,
+          AND: [{ roleId: { not: null } }, { roleId: { not: roleId } }],
+        },
+        select: { id: true },
+      })
+    )
+      return false;
     const lead = email.lead?.trim().toLowerCase();
-    if (email.ue_type !== 2 || !lead || !email.campaign_id) return false;
+    if (!lead) return false;
     const owned = await ownedInstantly(this.prisma, context.spaceId, serverId, context.userId);
     if (!owned.campaigns.includes(email.campaign_id)) return false;
     for (const campaignId of roleCampaignIds.slice(0, 10)) {
@@ -2390,7 +2602,7 @@ export class McpConnector implements ConnectorProvider {
   private async roleCampaignScope(
     context: AdapterContext,
     serverId: string,
-  ): Promise<{ campaignIds: string[]; workspaceKey: string } | null> {
+  ): Promise<{ campaignIds: string[]; workspaceKey: string; roleId?: string } | null> {
     if (!context.runId) return null;
     const run = await this.prisma.run.findFirst({
       where: {
@@ -2444,6 +2656,7 @@ export class McpConnector implements ConnectorProvider {
       )
         throw new IsolationError("Current CRM role campaign mapping is unavailable or incomplete");
       return {
+        ...(run.thread.activeRecruitingRoleId ? { roleId: run.thread.activeRecruitingRoleId } : {}),
         campaignIds: page.data.campaigns.map((campaign) => campaign.id).sort(),
         workspaceKey: JSON.stringify([run.threadId, target]),
       };
@@ -2455,10 +2668,9 @@ export class McpConnector implements ConnectorProvider {
         serverId,
         run.thread.activeRecruitingRoleId,
       );
-      // A role that has not emailed anyone yet has no mail to read: an answer, not a refusal.
-      if (!campaignIds.length) throw new NoOutreachCampaignError("role");
       return {
         campaignIds,
+        roleId: run.thread.activeRecruitingRoleId,
         workspaceKey: JSON.stringify([run.threadId, run.thread.activeRecruitingRoleId, serverId]),
       };
     }
@@ -2474,8 +2686,14 @@ export class McpConnector implements ConnectorProvider {
     serverId: string,
     expected: Awaited<ReturnType<McpConnector["instantlyCampaignScope"]>>,
     accountMailboxRead = false,
+    exactMail = false,
   ) {
-    const current = await this.instantlyCampaignScope(context, serverId, accountMailboxRead);
+    const current = await this.instantlyCampaignScope(
+      context,
+      serverId,
+      accountMailboxRead,
+      exactMail,
+    );
     if (JSON.stringify(current) !== JSON.stringify(expected))
       throw new IsolationError("The current role or campaign mapping changed during the operation");
   }
@@ -2572,6 +2790,7 @@ export class McpConnector implements ConnectorProvider {
           context,
           credential.server.id,
           accountMailboxRead,
+          isHistory,
         );
       } catch (error) {
         // An account that has never sent has no mail to read; that is an answer, not a failure.
@@ -2595,6 +2814,7 @@ export class McpConnector implements ConnectorProvider {
           credential.server.id,
           emailScope,
           accountMailboxRead,
+          isHistory,
         );
         const current = await authorize();
         if (current.secretId !== credential.secretId || current.digest !== credential.digest)
@@ -2636,8 +2856,20 @@ export class McpConnector implements ConnectorProvider {
           !sameInstantlyAddresses(anchor.eaccount, anchor.eaccount))
       )
         throw new Error("The current native email anchor is invalid");
+      const assignedAnchor =
+        anchor &&
+        !anchor.campaign_id &&
+        emailScope &&
+        !input.campaign_id &&
+        (await this.roleCandidateReply(
+          instantlyRest(safeFetch, credential.key, context.signal),
+          context,
+          credential.server.id,
+          emailScope.campaignIds,
+          anchor,
+        ));
       const campaignId =
-        emailScope && (!emailScope.mailboxes || input.campaign_id)
+        emailScope && !assignedAnchor && (!emailScope.mailboxes || input.campaign_id)
           ? scopedInstantlyCampaign(
               { campaign_id: input.campaign_id ?? anchor?.campaign_id },
               emailScope.campaignIds,
@@ -2768,6 +3000,22 @@ export class McpConnector implements ConnectorProvider {
         )
       )
         throw new Error("Email page does not match the requested scope");
+      if (emailScope?.roleId) {
+        if (
+          anchor &&
+          !(await this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, anchor))
+        )
+          throw new IsolationError("The recruiter must select this email's role first");
+        const allowed = await Promise.all(
+          page.items.map((email) =>
+            this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, email),
+          ),
+        );
+        page.items = page.items.filter((_, i) => allowed[i]);
+        (rawPage as { items: unknown[] }).items = (rawPage as { items: unknown[] }).items.filter(
+          (_, i) => allowed[i],
+        );
+      }
       reason = "";
       if (contactInput && page.items.length === 0 && !emailScope?.mailboxes) {
         // An empty page is the symptom of contact/mailbox arguments passed the wrong way round.

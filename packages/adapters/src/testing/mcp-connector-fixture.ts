@@ -163,6 +163,8 @@ export function createInstantlyMailboxFixture(endpoint = "https://mcp.instantly.
     afterRest: () => {},
   };
   const prisma = {
+    recruitingInboxMessage: { findFirst: vi.fn(async () => null) },
+    recruitingRole: { findFirst: vi.fn(async () => null) },
     // The conversation's recent human messages and handed-over briefs.
     message: { findMany: vi.fn(async (_args?: unknown) => [] as unknown[]) },
     botMcpServer: {

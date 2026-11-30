@@ -16,6 +16,7 @@ import type { PoolClient } from "pg";
 import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
+import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 import { reconcileStuckWork } from "./stuck-work.js";
@@ -237,7 +238,7 @@ export function createJobReconciler(
       if (now.getTime() - checkinsOfferedAt >= RECRUITING_CHECKIN_INTERVAL_MS) {
         checkinsOfferedAt = now.getTime();
         try {
-          await sweepRecruitingCheckins({ prisma: deps.prisma, jobs: deps.jobs, now, batchSize });
+          await Promise.all([sweepRecruitingCheckins({ prisma: deps.prisma, jobs: deps.jobs, now, batchSize }), offerAccountMailboxCheckins(deps.prisma,deps.jobs)]);
         } catch (error) {
           getLogger().error("reply check-in sweep", error);
         }

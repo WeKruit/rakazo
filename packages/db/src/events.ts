@@ -1,3 +1,4 @@
+import { selectCandidateMailRole } from "./candidate-mail-choice.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
 import type {
@@ -733,7 +734,11 @@ async function commitAnswerRunInput(
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(answerText, pendingAsk.actions) : undefined;
   if (secretAsk && !runSecretWriter) return null;
-  if (secretAsk && pendingAsk.credential && run.userId !== input.answeredByUserId) return null;
+  if (
+    (pendingAsk.candidateMailInboxId || (secretAsk && pendingAsk.credential)) &&
+    run.userId !== input.answeredByUserId
+  )
+    return null;
   const loginAsk = secretAsk && pendingAsk.credential?.auth.type === "login";
   // A username belongs only to a login card, which cannot be saved without one.
   if (loginAsk !== Boolean(input.username?.trim())) return null;
@@ -1100,6 +1105,21 @@ async function commitAnswerRunInput(
     payload: { messageId: message.id, role: "bot", blocks },
   });
   if (ordinaryAsk) {
+    // Only a recruiter-selected eligible role on this particular email card grants the role access.
+    const recipientSessionId =
+      pendingAsk.candidateMailInboxId && selectedChoice?.id
+        ? await selectCandidateMailRole(
+            tx,
+            {
+              spaceId: input.spaceId,
+              userId: run.userId,
+              botId: run.botId,
+              threadId: input.threadId,
+            },
+            pendingAsk.candidateMailInboxId,
+            selectedChoice.id,
+          )
+        : undefined;
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
@@ -1113,7 +1133,12 @@ async function commitAnswerRunInput(
         answeredByUserId: input.answeredByUserId,
       },
     });
-    return { threadId: proof.threadId, seq: proof.seq, sessionId: cardInput.sessionId };
+    return {
+      threadId: proof.threadId,
+      seq: proof.seq,
+      sessionId: cardInput.sessionId,
+      recipientSessionId,
+    };
   }
   if (approvalAsk) {
     const proof = await appendEventInTransaction(tx, {
@@ -1151,6 +1176,7 @@ export type CardAnswerResult =
 
 /** The answered card's event. */
 export type AnsweredCard = {
+  recipientSessionId?: string;
   threadId: string;
   seq: number;
   /** The session the answer was submitted to. */
@@ -1182,7 +1208,11 @@ export async function answerRunInput(
 
   if (!committed) return false;
   await notifyAnsweredCard(realtime, committed);
-  if (committed.sessionId) await wakeSessions({ realtime, jobs }, [committed.sessionId]);
+  if (committed.sessionId)
+    await wakeSessions({ realtime, jobs }, [
+      committed.sessionId,
+      ...(committed.recipientSessionId ? [committed.recipientSessionId] : []),
+    ]);
   return true;
 }
 

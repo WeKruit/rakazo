@@ -94,6 +94,7 @@ export function gmailRawMessage(input: {
  * for the reply check-in; never offered as a tool. Gmail's threads.get with format=metadata
  * returns only the named headers of each message.
  */
+export const GMAIL_MAILBOX_PROFILE = "native_gmail_mailbox_profile";
 export const GMAIL_THREAD_SIGNALS = "native_gmail_thread_signals";
 
 /** A Gmail API thread read with format=metadata, as each message's headers by lower-case name. */

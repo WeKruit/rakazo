@@ -1,0 +1,497 @@
+import { randomUUID } from "node:crypto";
+import type { RecruitingCorrespondence } from "@rakazo/contracts";
+import {
+  createDb,
+  projectRecruitingInboxMessages,
+  recruitingGlobalGroupId,
+  pauseRunForInput,
+  answerRunInput,
+  candidateMailChoices,
+} from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { scanCandidateMailboxes, offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
+import { cardTools } from "./agent-session/tools/builtin/cards.js";
+import { readableGmailIds } from "./gmail-role-mail.js";
+import { receiveInstantlyPush } from "./mail-push.js";
+import {
+  admitCandidateArrival,
+  roleCandidateMailHistory,
+  roleMayReadCandidateMail,
+} from "./candidate-mail-arrival.js";
+
+const url = process.env.INBOX_TEST_DATABASE_URL;
+(url ? describe.sequential : describe.skip)("candidate mail arrives with no open chat", () => {
+  const { prisma, pool } = createDb(url!);
+  const id = randomUUID();
+  const actor = { userId: id, spaceId: id, email: id + "@example.test", isDeploymentOwner: false };
+  const scope = { userId: id, spaceId: id };
+  const sender = id + "@sender.example.test";
+  const contact = "riley@example.test";
+  const source = randomUUID();
+  const bot = randomUUID();
+  const main = randomUUID();
+  const global = recruitingGlobalGroupId(actor);
+  const platform = randomUUID(),
+    analytics = randomUUID();
+  const notify = vi.fn(async (_ids: string[]) => undefined);
+  const deps = { prisma, events: { wakeSessions: notify } };
+  const email = (
+    address: string,
+    subject: string,
+    direction: "sent" | "received",
+  ): RecruitingCorrespondence["emails"][number] => {
+    const uuid = randomUUID();
+    return {
+      id: source + ":" + uuid,
+      sourceId: source,
+      sourceName: "Test mailbox",
+      providerMessageId: uuid,
+      providerThreadId: randomUUID(),
+      eaccount: sender,
+      campaignId: null,
+      direction,
+      savedRead: null,
+      sender: direction === "sent" ? sender : address,
+      recipients: [direction === "sent" ? address : sender],
+      subject,
+      body: "First line\n" + "Full contents. ".repeat(60) + "\nLast line.",
+      snippet: false,
+      date: new Date().toISOString(),
+      url: null,
+    };
+  };
+  const ingest = (row: ReturnType<typeof email>) =>
+    admitCandidateArrival(deps, actor, main, source, row);
+  beforeAll(async () => {
+    if (new URL(url!).hostname !== "127.0.0.1") throw Error("Use local Postgres only");
+    await prisma.user.create({ data: { id, name: "Test", email: actor.email } });
+    await prisma.organization.create({
+      data: { id, slug: id, name: "Test", createdAt: new Date() },
+    });
+    await prisma.space.create({ data: { id, organizationId: id, name: "Test" } });
+    await prisma.bot.create({
+      data: {
+        ...scope,
+        id: bot,
+        name: "Kruit",
+        color: "blue",
+        spawnKey: "recruiting:" + id + ":main",
+      },
+    });
+    await prisma.chatGroup.create({ data: { ...scope, id: global, name: "Kruit" } });
+    await prisma.chatGroupMember.create({ data: { groupId: global, botId: bot } });
+    await prisma.thread.create({ data: { ...scope, id: main, groupId: global } });
+    await prisma.mcpServer.create({
+      data: {
+        ...scope,
+        id: source,
+        name: "mail",
+        slug: "mail",
+        transport: "streamable_http",
+        endpoint: "https://mcp.instantly.ai/mcp",
+      },
+    });
+    await prisma.botMcpServer.create({
+      data: { ...scope, botId: bot, serverId: source, allowAllTools: true },
+    });
+    await prisma.recruitingSendingMailbox.create({
+      data: {
+        ...scope,
+        id: randomUUID(),
+        mcpServerId: source,
+        email: sender,
+        domain: "example.test",
+        displayName: "Test",
+        createdAt: new Date(),
+      },
+    });
+    for (const roleId of [platform, analytics]) {
+      const group = await prisma.chatGroup.create({ data: { ...scope, name: roleId } });
+      await prisma.chatGroupMember.create({ data: { groupId: group.id, botId: bot } });
+      await prisma.thread.create({ data: { ...scope, id: roleId, groupId: group.id } });
+      await prisma.$transaction(async (tx) => {
+        await tx.recruitingRole.create({
+          data: {
+            ...scope,
+            id: roleId,
+            title: roleId,
+            sourceThreadId: roleId,
+            currentRevisionId: roleId,
+            revision: 1,
+          },
+        });
+        await tx.recruitingRoleRevision.create({
+          data: {
+            id: roleId,
+            roleId,
+            revision: 1,
+            sourceRefs: [],
+            criteria: [],
+            preferences: [],
+            definitionQuestions: [],
+          },
+        });
+        await tx.thread.update({ where: { id: roleId }, data: { activeRecruitingRoleId: roleId } });
+      });
+    }
+  });
+  afterAll(async () => {
+    await prisma.organization.deleteMany({ where: { id } });
+    await prisma.user.deleteMany({ where: { id } });
+    await prisma.$disconnect();
+    await pool.end();
+  });
+  it("delivers a new subject in full to the one role and replays the same notification once across workers", async () => {
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [email(contact, "First outreach", "sent")],
+      observedAt: new Date(),
+    });
+    const inbound = email(contact, "A different subject", "received");
+    await Promise.all([ingest(inbound), ingest(inbound)]);
+    const inputs = await prisma.sessionInput.findMany({
+      where: { session: { threadId: platform } },
+    });
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]!.payload).toMatchObject({
+      checkinReplyIds: [inbound.providerMessageId],
+      text: expect.stringContaining(inbound.body),
+    });
+    await ingest(inbound);
+    expect(await prisma.sessionInput.count({ where: { session: { threadId: platform } } })).toBe(1);
+  });
+  it("keeps a forwarded message in Kruit when the same address belongs to two roles", async () => {
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: analytics,
+      emails: [email(contact, "Other role", "sent")],
+      observedAt: new Date(),
+    });
+    const inbound = email(contact, "Fwd: checking in", "received");
+    await ingest(inbound);
+    const inputs = await prisma.sessionInput.findMany({ where: { session: { threadId: main } } });
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]!.payload).toMatchObject({
+      text: expect.stringContaining(inbound.body),
+      checkinReplyIds: [inbound.providerMessageId],
+    });
+    expect(
+      await prisma.recruitingInboxMessage.count({
+        where: {
+          ...scope,
+          sourceId: source,
+          roleId: { not: null },
+          email: { path: ["providerMessageId"], equals: inbound.providerMessageId },
+        },
+      }),
+    ).toBe(0);
+    const { candidateMailChoice } = inputs[0]!.payload as unknown as {
+      candidateMailChoice: { inboxId: string };
+    };
+    const key = { ...scope, botId: bot, threadId: main };
+    const { roles } = await candidateMailChoices(prisma, key, candidateMailChoice.inboxId);
+    expect(new Set(roles.map((r) => r.id))).toEqual(new Set([platform, analytics]));
+    const run = await prisma.run.create({
+      data: { ...key, status: "running", trigger: "recruiting_checkin" },
+    });
+    const askTool = cardTools({
+      deps: {
+        prisma,
+        events: {
+          pauseRunForInput: (input: Parameters<typeof pauseRunForInput>[1]) =>
+            pauseRunForInput(prisma, input),
+        },
+      },
+      operation: async () => ({
+        run,
+        bot: { id: bot, name: "Kruit" },
+        thread: { id: main, groupId: global },
+        secrets: { values: [] },
+        computer: { flush: async () => undefined },
+      }),
+    } as never).find((t) => t.name === "ask_user")!;
+    if (!askTool.run) throw Error("Missing ask_user");
+    const args = { question: "Which role?", candidateMailInboxId: candidateMailChoice.inboxId };
+    const prepared = askTool.prepareArguments?.(args) ?? args;
+    expect(prepared).toEqual(args);
+    await askTool.run(prepared, { toolCallId: "candidate-email-choice" } as never);
+    const ask = await prisma.message.findFirstOrThrow({ where: { runId: run.id, role: "bot" } });
+    expect(ask.blocks).toMatchObject([
+      {
+        kind: "ask",
+        candidateMailInboxId: candidateMailChoice.inboxId,
+        actions: roles.map((r) => ({ id: r.id, label: r.title })),
+      },
+    ]);
+    expect(
+      await answerRunInput(prisma, {
+        spaceId: id,
+        threadId: main,
+        messageId: ask.id,
+        runId: run.id,
+        answeredByUserId: randomUUID(),
+        answer: platform,
+      }),
+    ).toBe(false);
+    expect(
+      await answerRunInput(prisma, {
+        spaceId: id,
+        threadId: main,
+        messageId: ask.id,
+        runId: run.id,
+        answeredByUserId: id,
+        answer: platform,
+      }),
+    ).toBe(true);
+    const assigned = await prisma.recruitingInboxMessage.findMany({
+      where: {
+        ...scope,
+        sourceId: source,
+        roleId: { not: null },
+        email: { path: ["providerMessageId"], equals: inbound.providerMessageId },
+      },
+    });
+    expect(assigned.map((r) => r.roleId)).toEqual([platform]);
+    const roleInput = await prisma.sessionInput.findMany({
+      where: {
+        session: { threadId: platform },
+        payload: { path: ["checkinReplyIds"], array_contains: [inbound.providerMessageId] },
+      },
+    });
+    expect(roleInput).toHaveLength(1);
+    expect(roleInput[0]!.payload).toMatchObject({ text: expect.stringContaining(inbound.body) });
+    expect(await prisma.sessionInput.count({ where: { session: { threadId: analytics } } })).toBe(
+      0,
+    );
+    const history = await roleCandidateMailHistory(prisma, actor, platform, contact);
+    expect(history.messages.map((m) => m.subject).sort()).toEqual(
+      ["First outreach", "A different subject", "Fwd: checking in"].sort(),
+    );
+    expect(
+      history.messages.find((m) => m.providerMessageId === inbound.providerMessageId)?.body,
+    ).toEqual(inbound.body);
+    const otherHistory = await roleCandidateMailHistory(prisma, actor, analytics, contact);
+    expect(otherHistory.messages.map((m) => m.subject)).toEqual(["Other role"]);
+
+    await ingest(inbound);
+    expect(
+      await prisma.sessionInput.count({
+        where: {
+          session: { threadId: platform },
+          payload: { path: ["checkinReplyIds"], array_contains: [inbound.providerMessageId] },
+        },
+      }),
+    ).toBe(1);
+  });
+  it("withholds an incorrectly campaign-labelled new thread in both roles until the recruiter identifies it", async () => {
+    const campaignId = randomUUID();
+    await prisma.recruitingRoleCampaign.create({
+      data: {
+        ...scope,
+        id: randomUUID(),
+        roleId: analytics,
+        mcpServerId: source,
+        link: "test:" + campaignId,
+        campaignId,
+        eaccount: sender,
+      },
+    });
+    const inbound = { ...email(contact, "Another role", "received"), campaignId };
+    expect(await roleMayReadCandidateMail(prisma, actor, analytics, inbound)).toBe(false);
+    expect(await roleMayReadCandidateMail(prisma, actor, platform, inbound)).toBe(false);
+    await ingest(inbound);
+    const pending = await prisma.sessionInput.findFirstOrThrow({
+      where: {
+        session: { threadId: main },
+        payload: { path: ["checkinReplyIds"], array_contains: [inbound.providerMessageId] },
+      },
+    });
+    expect(pending.payload).toMatchObject({
+      candidateMailChoice: {
+        roles: expect.arrayContaining([
+          { id: platform, title: platform },
+          { id: analytics, title: analytics },
+        ]),
+      },
+    });
+    expect(
+      await prisma.recruitingInboxMessage.count({
+        where: {
+          ...scope,
+          roleId: { not: null },
+          email: { path: ["providerMessageId"], equals: inbound.providerMessageId },
+        },
+      }),
+    ).toBe(0);
+  });
+  it("queues isolated work from a campaign-free provider notice and resumes the saved page after a worker abort", async () => {
+    const queued: string[] = [];
+    const jobs = {
+      enqueue: async (j: { payload: unknown }) => {
+        queued.push((j.payload as { threadId: string }).threadId);
+      },
+    };
+    expect(await offerAccountMailboxCheckins(prisma, jobs, [scope])).toBe(1);
+    expect(
+      await receiveInstantlyPush(
+        { prisma, jobs },
+        { event_type: "reply_received", email_account: sender },
+      ),
+    ).toBe(1);
+    expect(queued).toEqual([main, main]);
+    const date = new Date();
+    const inbound = email(contact, "Outside a campaign", "received");
+    const row = {
+      id: inbound.providerMessageId,
+      thread_id: inbound.providerThreadId,
+      timestamp_created: date.toISOString(),
+      timestamp_email: date.toISOString(),
+      subject: inbound.subject,
+      body: { text: inbound.body },
+      from_address_email: contact,
+      to_address_email_list: sender,
+      eaccount: sender,
+      campaign_id: null,
+      organization_id: id,
+      message_id: "<test@example.test>",
+      ue_type: 2,
+    };
+    const calls: unknown[] = [];
+    let stop = true;
+    const connector = {
+      async *execute(call: { args: Record<string, unknown> }) {
+        calls.push(call.args.starting_after);
+        if (call.args.starting_after && stop) throw Error("worker interrupted");
+        yield {
+          type: "result",
+          data: {
+            structuredContent: {
+              page: call.args.starting_after
+                ? { items: [] }
+                : { items: [row], next_starting_after: "page2" },
+            },
+          },
+        };
+      },
+    } as never;
+    const scan = () =>
+      scanCandidateMailboxes({ ...deps, connector }, actor, main, [bot], date.getTime());
+    await expect(scan()).rejects.toThrow("worker interrupted");
+    stop = false;
+    await scan();
+    expect(calls).toEqual([undefined, "page2", "page2"]);
+    const arrivals = await prisma.sessionInput.findMany({
+      where: {
+        session: { threadId: main },
+        payload: { path: ["checkinReplyIds"], array_contains: [inbound.providerMessageId] },
+      },
+    });
+    expect(arrivals).toHaveLength(1);
+  });
+  it("reads a fresh Gmail thread through the connected account, ignores unrelated mail, and persists the full forward", async () => {
+    const gmail = randomUUID();
+    const to = "recruiter@example.test";
+    const candidate = "casey@example.test";
+    const now = new Date();
+    await prisma.mcpServer.create({
+      data: {
+        ...scope,
+        id: gmail,
+        name: "Gmail",
+        slug: "gmail",
+        transport: "streamable_http",
+        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      },
+    });
+    await prisma.botMcpServer.create({
+      data: { ...scope, botId: bot, serverId: gmail, allowAllTools: true },
+    });
+    const previous = {
+      ...email(candidate, "Earlier Gmail conversation", "sent"),
+      sourceId: gmail,
+      eaccount: to,
+    };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [previous],
+      observedAt: now,
+    });
+    const body =
+      "Forwarding from my other thread.\n" +
+      "First message content. ".repeat(50) +
+      "\nMy final question is about sponsorship.";
+    const incoming = {
+      id: "gmail-message-" + id,
+      sender: candidate,
+      toRecipients: [to],
+      subject: "Fwd: role",
+      plaintextBody: body,
+      attachments: [{ filename: "Resume.pdf", mimeType: "application/pdf" }],
+      date: now.toISOString(),
+      labelIds: ["INBOX"],
+    };
+    const connector = {
+      async *execute(call: { tool: string; args: Record<string, unknown> }) {
+        if (call.tool === "native_instantly_list_mailbox_emails") {
+          yield { type: "result", data: { structuredContent: { page: { items: [] } } } };
+          return;
+        }
+        if (call.tool === "search_threads") {
+          yield {
+            type: "result",
+            data: { structuredContent: { threads: [{ id: "new-thread" }] } },
+          };
+          return;
+        }
+        if (call.tool === "get_thread") {
+          yield {
+            type: "result",
+            data: { structuredContent: { id: "new-thread", messages: [incoming] } },
+          };
+          return;
+        }
+        throw Error("Unexpected read");
+      },
+    } as never;
+    await scanCandidateMailboxes({ ...deps, connector }, actor, main, [bot], now.getTime());
+    const wake = await prisma.sessionInput.findMany({
+      where: {
+        session: { threadId: platform },
+        payload: { path: ["checkinReplyIds"], array_contains: [incoming.id] },
+      },
+    });
+    expect(wake).toHaveLength(1);
+    expect(wake[0]!.payload).toMatchObject({ text: expect.stringContaining(body) });
+    expect(wake[0]!.payload).toMatchObject({ text: expect.stringContaining("Resume.pdf") });
+    for (const key of ["providerThreadId", "providerMessageId"] as const) {
+      const item = key === "providerThreadId" ? "new-thread" : incoming.id;
+      expect(
+        await readableGmailIds(prisma, { ...scope, roleId: platform, sourceId: gmail }, key, [
+          item,
+        ]),
+      ).toEqual(new Set([item]));
+      expect(
+        await readableGmailIds(prisma, { ...scope, roleId: analytics, sourceId: gmail }, key, [
+          item,
+        ]),
+      ).toEqual(new Set());
+    }
+
+    expect(
+      await prisma.recruitingInboxMessage.findFirst({
+        where: { ...scope, sourceId: gmail, roleId: platform, direction: "received" },
+      }),
+    ).toMatchObject({
+      email: { providerThreadId: "new-thread", providerMessageId: incoming.id, body },
+    });
+  });
+  it("does not wake any role on foreign mail or an unrelated mailbox contact", async () => {
+    const counts = () => prisma.sessionInput.count({ where: { session: { spaceId: id } } });
+    const before = await counts();
+    await ingest(email("unknown@example.test", "Private", "received"));
+    await ingest({
+      ...email(contact, "Wrong mailbox", "received"),
+      eaccount: "another@example.test",
+    });
+    expect(await counts()).toBe(before);
+  });
+});

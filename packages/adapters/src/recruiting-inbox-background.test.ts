@@ -115,7 +115,7 @@ beforeEach(() => {
   vi.mocked(db.requireMembership).mockResolvedValue(actor as never);
   vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(
     async (_p, _actor, _input, authorize) => {
-      await authorize?.();
+      await authorize?.({} as never);
     },
   );
 });
@@ -525,7 +525,7 @@ it("wakes only the current role and that owner's existing global workspace after
   let committed = false;
   vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(
     async (_prisma, _actor, _input, authorize) => {
-      await authorize?.();
+      await authorize?.({} as never);
       committed = true;
     },
   );
@@ -752,7 +752,7 @@ it("rolls back a live projection when its mailbox binding changes before commit"
   let committed = false;
   vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(
     async (_prisma, _actor, _input, authorize) => {
-      await authorize?.();
+      await authorize?.({} as never);
       committed = true;
     },
   );

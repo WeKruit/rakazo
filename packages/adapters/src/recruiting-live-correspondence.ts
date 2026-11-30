@@ -20,6 +20,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
+import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { saveEmailAttachments } from "./email-attachments.js";
 import { readInstantlyEmail } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
@@ -79,14 +80,23 @@ export function instantlyInboxRow(
     campaignId,
     eaccount: email.eaccount,
     savedRead: null,
-    direction: email.ue_type === 2 ? "received" : email.ue_type === 1 ? "sent" : null,
+    direction:
+      email.ue_type === 2 ? "received" : email.ue_type === 1 || email.ue_type === 3 ? "sent" : null,
+    ...(email.attachment_json?.files.length
+      ? {
+          receivedFiles: email.attachment_json.files
+            .filter((f) => !f.error)
+            .map((f) => ({ name: f.filename, mimeType: f.type })),
+        }
+      : {}),
     sender: email.from_address_email ?? null,
     recipients: [email.to_address_email_list],
     subject: email.subject,
     body: text,
     snippet:
       !!email.body_fallback_reason ||
-      !(email.body.text || email.body.html) ||
+      (!(email.body.text || email.body.html) &&
+        (!!email.content_preview || !email.attachment_json?.files.length)) ||
       (!full && text.length > 50000),
     date: email.timestamp_email,
     url: null,
@@ -181,6 +191,7 @@ export async function refreshRecruitingCorrespondence(
     campaignId: string,
   ) => {
     const row = instantlyInboxRow(source, email, campaignId, !!scope.message);
+    if (!(await roleMayReadCandidateMail(deps.prisma, actor, scope.roleId, row))) return null;
     const attachments = await inboxAttachments(source, email);
     if (attachments.length) row.attachments = attachments;
     return row;
@@ -517,6 +528,7 @@ export async function refreshRecruitingCorrespondence(
                 continue;
               }
               const row = await mailRow(source, email, campaignId);
+              if (!row) continue;
               emails.set(row.id, row);
               observed.push(row);
             }
@@ -554,6 +566,19 @@ export async function refreshRecruitingCorrespondence(
           );
           output.partial ||= others.length > OTHER_CAMPAIGNS;
           for (const campaignId of others.slice(0, OTHER_CAMPAIGNS)) {
+            if (
+              await deps.prisma.recruitingRoleCampaign.findFirst({
+                where: {
+                  spaceId: actor.spaceId,
+                  userId: actor.userId,
+                  mcpServerId: source.id,
+                  campaignId,
+                  AND: [{ roleId: { not: null } }, { roleId: { not: scope.roleId } }],
+                },
+                select: { id: true },
+              })
+            )
+              continue;
             const read: { value?: { observedAt: string; botId: string; operationId: string } } = {};
             const body = record(
               await execute(
@@ -574,6 +599,7 @@ export async function refreshRecruitingCorrespondence(
               if (email?.campaign_id !== campaignId || email.ue_type !== 2 || !from) continue;
               if (!emailed.has(from)) continue;
               const row = await mailRow(source, email, campaignId);
+              if (!row) continue;
               emails.set(row.id, row);
               found.push(row);
             }

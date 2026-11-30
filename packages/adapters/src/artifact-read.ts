@@ -11,12 +11,15 @@ import { IsolationError } from "@rakazo/db";
 export async function readActorArtifact(
   deps: { prisma: Pick<PrismaClient, "artifact">; artifacts: ArtifactStore },
   actor: Pick<Actor, "spaceId" | "userId">,
-  input: { artifactId: string },
+  input: {
+    artifactId: string;
+    authorize?: (row: { groupId: string | null; runId: string | null }) => Promise<boolean>;
+  },
 ) {
   const row = await deps.prisma.artifact.findFirst({
     where: { id: input.artifactId, spaceId: actor.spaceId, userId: actor.userId },
   });
-  if (!row) throw new IsolationError();
+  if (!row || (input.authorize && !(await input.authorize(row)))) throw new IsolationError();
   const bytes = await deps.artifacts.get(row.storageKey, {
     operationId: `artifact-get:${row.id}`,
     traceId: `artifact-get:${row.id}`,
@@ -35,13 +38,20 @@ export async function artifactReadFromTool(
   deps: { prisma: Pick<PrismaClient, "artifact">; artifacts: ArtifactStore },
   actor: Pick<Actor, "spaceId" | "userId">,
   raw: unknown,
+  authorize?: (
+    row: { groupId: string | null; runId: string | null },
+    artifactId: string,
+  ) => Promise<boolean>,
 ) {
   const parsed = ArtifactReadInputSchema.safeParse(raw);
   if (!parsed.success) return { error: "Invalid artifact_read arguments." };
   const { artifactId, jsonPath, offset, limit, csv } = parsed.data;
   let saved: Awaited<ReturnType<typeof readActorArtifact>>;
   try {
-    saved = await readActorArtifact(deps, actor, { artifactId });
+    saved = await readActorArtifact(deps, actor, {
+      artifactId,
+      ...(authorize ? { authorize: (row) => authorize(row, artifactId) } : {}),
+    });
   } catch (error) {
     if (error instanceof IsolationError) return { error: "Artifact is unavailable." };
     // Storage errors may contain paths, credentials or provider internals.

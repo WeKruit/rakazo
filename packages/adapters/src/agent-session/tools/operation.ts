@@ -176,6 +176,7 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       thread: {
         id: thread.id,
         groupId: thread.groupId,
+        activeRecruitingRoleId: thread.activeRecruitingRoleId,
         nextMessageSeq: thread.nextMessageSeq,
         historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
         historyCompactionGeneration: thread.historyCompactionGeneration,

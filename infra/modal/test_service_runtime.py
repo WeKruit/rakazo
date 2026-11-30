@@ -57,6 +57,17 @@ class ServiceRuntimeTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["env"]["DATABASE_URL"], "postgres://synthetic@localhost/session")
         self.assertEqual(spawn.call_count, 2)
 
+    def test_api_and_worker_share_a_private_container_local_sdk_runtime(self):
+        _, spawn, _, error = self.boot(0)
+        self.assertIsNone(error)
+        paths = [call.kwargs["env"]["XDG_RUNTIME_DIR"] for call in spawn.call_args_list]
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(paths[0], paths[1])
+        for call in spawn.call_args_list:
+            self.assertEqual(call.kwargs["env"]["PI_DEFAULT_PROVIDER"], "anthropic")
+            self.assertEqual(call.kwargs["env"]["PI_DEFAULT_MODEL"], "claude-sonnet-5-5")
+        self.assertFalse(paths[0].startswith("/data/"))
+
     def test_pending_or_failed_migrations_fail_boot_before_any_child_starts(self):
         run, spawn, printed, error = self.boot(1)
         self.assertRegex(str(error), "pending or failed")
@@ -112,6 +123,7 @@ class ServiceRuntimeTests(unittest.TestCase):
         events=[]
         process=SimpleNamespace(pid=123, poll=lambda:0, wait=lambda **kwargs:events.append("reaped"))
         runtime=self.runtime();runtime.stopping=Mock();runtime.processes=[process]
+        runtime.peer_runtime=Mock()
         runtime.commit_volume=lambda:events.append("committed")
         runtime.stop()
         self.assertEqual(events[-1], "committed")

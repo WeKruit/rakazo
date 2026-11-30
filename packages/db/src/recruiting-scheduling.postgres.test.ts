@@ -1075,7 +1075,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const booked = calendarEvent(plan, randomUUID());
     await prisma.externalEffect.update({
       where: { id: booking.id },
-      data: { status: "completed", result: { structuredContent: booked } },
+      data: {
+        status: "completed",
+        result: { structuredContent: booked },
+        createdAt: new Date(Date.now() - 2000),
+        updatedAt: new Date(Date.now() - 1000),
+      },
     });
     const read = await effect(calendarId, "get_event", { eventId: booked.id }, booked);
     const reply = await effect(mailId, "native_instantly_reply_to_email", {
@@ -1176,7 +1181,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
   );
   it("settles an uncertain booking from a later read of its calendar", async () => {
     const f = await staleBookingFixture();
-    await prisma.externalEffect.update({
+    const uncertain = await prisma.externalEffect.update({
       where: { id: f.booking.id },
       data: { status: "uncertain", result: { uncertain: true } },
     });
@@ -1187,7 +1192,11 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
           planId: f.plan.id,
         })
       ).bookingStatus;
-    // The fixture's get_event read predates the uncertain outcome, so it settles nothing.
+    // A preceding read at the same persisted millisecond cannot establish the booking's outcome.
+    await prisma.externalEffect.update({
+      where: { id: f.read.id },
+      data: { createdAt: uncertain.updatedAt },
+    });
     expect(await status()).toBe("uncertain");
     await expect(f.bind()).rejects.toThrow();
     await effect(
