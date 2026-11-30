@@ -1284,7 +1284,6 @@ export async function pauseRunForInput(
     });
     if (paused.count !== 1) return null;
 
-
     const message = input.existingApprovalEffectId
       ? null
       : await createThreadMessageInTransaction(tx, {
@@ -1344,7 +1343,6 @@ export async function pauseRunForTakeover(
       },
     });
     if (paused.count !== 1) return null;
-
 
     const now = new Date();
     // Serialize with concurrent computer/takeover grants that mutate the same row.
@@ -1621,8 +1619,6 @@ async function finalizeRunOnce(
       },
     });
     if (terminal.count !== 1) return null;
-
-
 
     const events: AppendEventInput[] = [];
     if (input.outcome === "completed") {

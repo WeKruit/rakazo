@@ -208,7 +208,7 @@ describePostgres("run projection (PostgreSQL)", () => {
     const runs = await prisma.run.findMany({
       where: { threadId: t.thread.id },
       orderBy: { createdAt: "asc" },
-      select: { id: true, status: true, trigger: true, sourceMessageId: true, taskId: true },
+      select: { id: true, status: true, trigger: true, sourceMessageId: true },
     });
     expect(runs).toEqual([
       expect.objectContaining({

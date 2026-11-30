@@ -1,4 +1,4 @@
--- Reverts 20261130060000_runs_absorb_tasks: one task per run again, with the run's prompt.
+-- Reverts 20261130080000_runs_absorb_tasks: one task per run again, with the run's prompt.
 -- Attempt rows were write-only and are not rebuilt.
 CREATE TABLE "tasks" (
   "id" TEXT NOT NULL, "spaceId" TEXT NOT NULL, "botId" TEXT NOT NULL, "threadId" TEXT NOT NULL,

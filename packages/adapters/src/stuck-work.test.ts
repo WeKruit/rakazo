@@ -28,7 +28,6 @@ function candidate(status: "queued" | "waiting_takeover", hours: number) {
     threadId: "thread-1",
     botId: "bot-1",
     userId: "user-1",
-    taskId: "task-1",
     bot: { name: "Ada", notifyOnFinish: true },
     thread: { groupId: null as string | null },
   };
@@ -563,7 +562,6 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
         spaceId: run.spaceId,
         threadId: run.threadId,
         botId: run.botId,
-        taskId: run.taskId,
       })),
       findFirst: vi.fn(async () => null),
       create: vi.fn(async () => ({ id: "run-next" })),

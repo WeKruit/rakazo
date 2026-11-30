@@ -26,7 +26,6 @@ type StuckCandidate = {
   threadId: string;
   botId: string;
   userId: string;
-  taskId: string;
   sourceMessageId: string | null;
   bot: { name: string; notifyOnFinish: boolean };
   thread: { groupId: string | null };
@@ -81,7 +80,6 @@ export async function reconcileStuckWork(deps: {
       threadId: true,
       botId: true,
       userId: true,
-      taskId: true,
       sourceMessageId: true,
       bot: { select: { name: true, notifyOnFinish: true } },
       thread: { select: { groupId: true } },
@@ -131,7 +129,7 @@ function readyStuckRun(
   if (!run.status || !isStuckWorkStatus(run.status)) return null;
   if (!(run.updatedAt instanceof Date)) return null;
   if (stuckWorkAgeMs(run.updatedAt, now) < STUCK_WORK_NOTIFY_AFTER_MS) return null;
-  if (!run.spaceId || !run.threadId || !run.botId || !run.userId || !run.taskId) return null;
+  if (!run.spaceId || !run.threadId || !run.botId || !run.userId) return null;
   if (!run.bot || !run.thread) return null;
   return {
     id: run.id,
@@ -141,7 +139,6 @@ function readyStuckRun(
     threadId: run.threadId,
     botId: run.botId,
     userId: run.userId,
-    taskId: run.taskId,
     sourceMessageId: run.sourceMessageId ?? null,
     bot: run.bot,
     thread: run.thread,

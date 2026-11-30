@@ -2137,10 +2137,7 @@ describe("clearThread", () => {
           .mockResolvedValue({ nextEventSeq: 1 }),
       },
       run: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: "group-run-1" },
-          { id: "group-run-2" },
-        ]),
+        findMany: vi.fn().mockResolvedValue([{ id: "group-run-1" }, { id: "group-run-2" }]),
         updateMany: vi.fn(),
       },
       computerExecutionLease: { updateMany: vi.fn() },

@@ -57,15 +57,7 @@ postgres("work metrics (PostgreSQL)", () => {
     await run("r-bot2", "th-g", "bot_message", "completed", null, 290, 10);
     await run("r-routine", "th-a", "routine", "completed", null, 200, 10);
     await run("r-routine-f", "th-a", "routine", "failed", "Tool failed 3 times", 190, 0);
-    await run(
-      "r-limited",
-      "th-a",
-      "routine",
-      "cancelled",
-      AUTOMATION_RATE_LIMITED_ERROR,
-      180,
-      0,
-    );
+    await run("r-limited", "th-a", "routine", "cancelled", AUTOMATION_RATE_LIMITED_ERROR, 180, 0);
     await run("r-old", "th-a", "user", "completed", null, 60 * 24 * 40, 10);
     await pool.query(`
       INSERT INTO threads VALUES ('th-a', NULL), ('th-g', NULL), ('th-x', 'ext-1');

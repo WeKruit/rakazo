@@ -1030,9 +1030,9 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     // A row saved before these columns gets them once from its save's result, which then held
     // the whole row.
     const saved = new Map(
-      (
-        await prisma.recruitingCandidateOccurrence.findMany({ where: { pageId: saving.id } })
-      ).map((row) => [row.rowIndex, row]),
+      (await prisma.recruitingCandidateOccurrence.findMany({ where: { pageId: saving.id } })).map(
+        (row) => [row.rowIndex, row],
+      ),
     );
     await prisma.externalEffect.update({
       where: { id: saving.id },
@@ -1719,11 +1719,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         await tx.$queryRaw(
           PrismaSql.sql`SELECT "id" FROM "threads" WHERE "id" = ${f.thread.id} FOR UPDATE`,
         );
-        await recruiting.cancelRunsInTransaction(
-          tx,
-          [{ id: f.run.id }],
-          new Date(),
-        );
+        await recruiting.cancelRunsInTransaction(tx, [{ id: f.run.id }], new Date());
         locked();
         await gate;
       });
