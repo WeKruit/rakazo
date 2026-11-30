@@ -25,3 +25,17 @@ Two signed-in users shared the isolated provider. The first owned two sending ma
 | Hold only Platform in the first account | Attempts to send from Platform remained held through either owned mailbox. Analytics in the same account sent one approved email from its second sender, and the independent account sent one from its own mailbox. |
 
 The isolated API, worker, Claude SDK and database used a local protocol model. The provider outboxes and stop records are in `/tmp/rakazo-candidate-multi-verify-mail-one.json` and `/tmp/rakazo-candidate-multi-verify-hold.json`. Neither run asked to lift an account-wide stop.
+
+## An unsynchronized reply in the recruiter's Gmail
+
+Riley and Alex each offered Tuesday in a separate Gmail conversation. The recruiter saw a two-person approval for “Thank you. Tuesday at 10 works.” Riley then wrote “Tuesday no longer works. Wednesday instead?” directly to the isolated Gmail provider. That message was absent from Kruit's inbox at the time of the click.
+
+| Observable action | Before the change | After the change |
+| --- | --- | --- |
+| Click the original batch | Both people received the Tuesday email. Gmail attached Riley’s unchanged Tuesday text to the *new* Wednesday message. | Alex received one Tuesday email. The thread check stopped Riley’s original reply before any send request for Riley. |
+| Review Riley’s change | The original approval showed “Reply in the earlier thread.” | The role read Riley's latest Gmail thread. Its new one-person approval showed Riley, the actual reply subject, the parent RFC Message-ID and the revised Wednesday text. |
+| Restart the worker and click the revised card twice | — | Gmail received one message for Riley. Its MIME body was “Thanks for the update. I will check Wednesday instead.” and its `In-Reply-To` was `<update@synthetic.test>`. |
+
+The ordinary product API, Claude SDK, worker and PostgreSQL ran against a local model protocol and an isolated OAuth/Gmail service. A separate single-reply connector test reproduced an old card sending to the former RFC parent and verified the corrected refusal. New non-draft Gmail message IDs invalidate a card even if their RFC Message-ID is reused. Drafts and changes to read labels leave the original message set intact. The final Gmail thread read and the send are separate provider requests, so mail arriving between those requests remains a provider race. [Gmail thread retrieval](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/get) · [Gmail sending](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send)
+
+Raw approvals, provider requests, complete outbound MIME and persisted effects are in `/tmp/rakazo-gmail-freshness-before.json` and `/tmp/rakazo-gmail-freshness-after.json`.

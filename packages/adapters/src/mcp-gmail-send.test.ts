@@ -145,7 +145,6 @@ describe("Gmail send from the recruiter's own mailbox", () => {
       to: ["a@example.test"],
       subject: "Re: Hi",
       body: "Following up.",
-      replyThreadId: "18c2f0a1b2",
     });
     expect(sent).toEqual({
       type: "result",
@@ -162,9 +161,9 @@ describe("Gmail send from the recruiter's own mailbox", () => {
     });
     const send = requests.find((request) => request.url.endsWith("/messages/send"))!;
     expect(send.auth).toBe("Bearer tok-1");
-    expect(send.body).toMatchObject({ threadId: "18c2f0a1b2" });
+    expect(send.body).not.toHaveProperty("threadId");
     const mail = decode((send.body as { raw: string }).raw);
-    expect(mail.head).toContain("In-Reply-To: <m1@mail.test>");
+    expect(mail.head).not.toContain("In-Reply-To:");
     expect(mail.body).toBe("Following up.");
     expect(JSON.stringify(sent)).not.toContain("tok-1");
 
@@ -442,14 +441,17 @@ describe("Gmail send outcome and reply threading", () => {
     const f = fixture((url) =>
       url.includes("/threads/")
         ? Response.json({
+            id: "18c2f0a1b2",
             messages: [
               {
+                id: "m1",
                 labelIds: ["SENT"],
                 payload: {
                   headers: [header("Subject", "Data role"), header("Message-ID", "<m1@x.test>")],
                 },
               },
               {
+                id: "m2",
                 labelIds: ["INBOX"],
                 payload: {
                   headers: [
@@ -461,6 +463,7 @@ describe("Gmail send outcome and reply threading", () => {
                 },
               },
               {
+                id: "d1",
                 labelIds: ["DRAFT"],
                 payload: { headers: [header("Message-ID", "<draft@x.test>")] },
               },
@@ -468,12 +471,24 @@ describe("Gmail send outcome and reply threading", () => {
           })
         : Response.json({ id: "sent-2", threadId: "18c2f0a1b2" }),
     );
-    const [sent] = await f.run({
+    const args = {
       to: ["a@example.test"],
-      subject: "Something the model wrote",
-      body: "Thanks!",
+      body: " Thanks!\n",
       replyThreadId: "18c2f0a1b2",
+      subject: "Something the model wrote",
+    };
+    const effect = { id: "thread-card", spaceId: "w1", status: "intended", result: null };
+    f.byKey.set("send", effect);
+    await gmailReplyApprovalArgs({
+      prisma: f.prisma as never,
+      connector: f.connector,
+      context: context as never,
+      route,
+      args,
+      effect,
     });
+    effect.status = "executing";
+    const [sent] = await f.run(args);
     const mail = decode(f.requests.find((r) => r.url.endsWith("/messages/send"))!.body!.raw);
     expect(mail.head).toContain("Subject: Re: Data role");
     expect(mail.head).toContain("In-Reply-To: <m2@x.test>");
@@ -481,6 +496,7 @@ describe("Gmail send outcome and reply threading", () => {
       "References: <m0@x.test> <m1@x.test> <m2@x.test>",
     );
     expect(mail.head).not.toContain("Something the model wrote");
+    expect(mail.body).toBe(" Thanks!\n");
     expect(sent).toMatchObject({
       type: "result",
       data: { structuredContent: { subject: "Re: Data role" } },
@@ -488,18 +504,19 @@ describe("Gmail send outcome and reply threading", () => {
   });
 
   // P17: the recruiter confirms the exact content, so a reply's card shows the subject that goes
-  // out, and the approved send uses the headers the card showed even if the thread moved on.
-  it("shows a reply's subject on its card and sends with exactly the headers it showed", async () => {
+  // out. A new provider message must be read and approved before replying.
+  it("refuses an approved reply when Gmail received a new message and sends only the revised card", async () => {
     const header = (name: string, value: string) => ({ name, value });
     let messages = [
       {
+        id: "m1",
         labelIds: ["SENT"],
         payload: { headers: [header("Subject", "Data role"), header("Message-ID", "<m1@x.test>")] },
       },
     ];
     const f = fixture((url) =>
       url.includes("/threads/")
-        ? Response.json({ messages })
+        ? Response.json({ id: url.includes("abcdef") ? "abcdef" : "18c2f0a1b2", messages })
         : Response.json({ id: "sent-3", threadId: "18c2f0a1b2" }),
     );
     const effect = { id: "effect-1", spaceId: "w1", status: "intended", result: null as unknown };
@@ -524,18 +541,123 @@ describe("Gmail send outcome and reply threading", () => {
     messages = [
       ...messages,
       {
+        id: "m9",
         labelIds: ["INBOX"],
         payload: { headers: [header("Subject", "Other"), header("Message-ID", "<m9@x.test>")] },
       },
     ];
     effect.status = "executing";
     const reads = f.requests.length;
-    await f.run(args);
-    expect(f.requests.slice(reads).some((r) => r.url.includes("/threads/"))).toBe(false);
+    expect(await f.run(args)).toMatchObject([
+      { type: "error", message: expect.stringMatching(/thread changed/i) },
+    ]);
+    expect(f.requests.slice(reads).some((r) => r.url.includes("/threads/"))).toBe(true);
+    expect(f.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
+    const next = { id: "effect-2", spaceId: "w1", status: "intended", result: null };
+    f.byKey.set("send", next);
+    const revised = { ...args, body: "Wednesday works." };
+    const nextShown = await gmailReplyApprovalArgs({
+      prisma: f.prisma as never,
+      connector: f.connector,
+      context: context as never,
+      route,
+      args: revised,
+      effect: next,
+    });
+    expect(nextShown.subject).toBe("Re: Other");
+    next.status = "executing";
+    await f.run(nextShown);
     const mail = decode(f.requests.find((r) => r.url.endsWith("/messages/send"))!.body!.raw);
-    expect(mail.head).toContain("Subject: Re: Data role");
-    expect(mail.head).toContain("In-Reply-To: <m1@x.test>");
-    expect(mail.head).not.toContain("m9@x.test");
+    expect(mail.head).toContain("In-Reply-To: <m9@x.test>");
+    expect(mail.body).toBe("Wednesday works.");
+  });
+  it("distinguishes provider messages with the same RFC ID and ignores unsent drafts and read labels", async () => {
+    const first = {
+      id: "google1",
+      labelIds: ["INBOX", "UNREAD"],
+      payload: {
+        headers: [
+          { name: "Message-ID", value: "<shared@example.test>" },
+          { name: "Subject", value: "Interview" },
+        ],
+      },
+    };
+    let messages = [first];
+    const f = fixture((url) =>
+      url.includes("/threads/")
+        ? Response.json({ id: url.includes("abcdef") ? "abcdef" : "18c2f0a1b2", messages })
+        : Response.json({ id: "sent", threadId: "abcdef" }),
+    );
+    const effect = { id: "card", spaceId: "w1", status: "intended", result: null };
+    const args = { to: ["a@example.test"], body: "Understood", replyThreadId: "abcdef" };
+    f.byKey.set("send", effect);
+    await gmailReplyApprovalArgs({
+      prisma: f.prisma as never,
+      connector: f.connector,
+      context: context as never,
+      route,
+      args,
+      effect,
+    });
+    effect.status = "executing";
+    // A retransmission can carry the same RFC identifier but is a distinct Gmail message.
+    messages = [first, { ...first, id: "google2" }];
+    await expect(f.run(args)).resolves.toMatchObject([
+      { type: "error", message: expect.stringMatching(/thread changed/i) },
+    ]);
+    expect(f.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
+    messages = [
+      { ...first, labelIds: ["INBOX"] },
+      { ...first, id: "draft", labelIds: ["DRAFT"] },
+    ];
+    await expect(f.run(args)).resolves.toMatchObject([
+      { type: "result", data: { structuredContent: { sent: true } } },
+    ]);
+  });
+
+  it("requires the reviewed thread and a real parent RFC ID before posting a reply", async () => {
+    const f = fixture(() =>
+      Response.json({
+        id: "abcdef",
+        messages: [
+          { id: "google1", payload: { headers: [{ name: "Subject", value: "Interview" }] } },
+        ],
+      }),
+    );
+    const args = { to: ["a@example.test"], body: "Thanks", replyThreadId: "abcdef" };
+    const old = {
+      id: "old",
+      spaceId: "w1",
+      status: "executing",
+      result: {
+        gmailReplyHeaders: {
+          replyThreadId: "abcdef",
+          headers: {
+            subject: "Re: Interview",
+            inReplyTo: "<old@example.test>",
+            references: ["<old@example.test>"],
+          },
+        },
+      },
+    };
+    f.byKey.set("send", old);
+    await expect(f.run(args)).resolves.toMatchObject([
+      { type: "error", message: expect.stringMatching(/new approval/) },
+    ]);
+    const effect = { id: "new", spaceId: "w1", status: "intended", result: null };
+    f.byKey.set("send", effect);
+    await expect(
+      gmailReplyApprovalArgs({
+        prisma: f.prisma as never,
+        connector: f.connector,
+        context: context as never,
+        route,
+        args,
+        effect,
+      }),
+    ).rejects.toThrow(/no RFC Message-ID/);
+    expect(effect.result).toBeNull();
+    expect(f.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
   });
 });
 

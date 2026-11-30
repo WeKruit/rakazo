@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * The raw RFC 2822 message a Gmail send posts, and the reply headers it takes from its thread.
  *
@@ -22,6 +24,7 @@ export type GmailReplyHeaders = {
   subject: string;
   inReplyTo?: string;
   references: string[];
+  threadFingerprint?: string;
 };
 
 /** RFC 2047 header text, so a non-ASCII subject arrives intact. */
@@ -39,31 +42,54 @@ const messageIds = (value: string | undefined) => value?.match(/<[^<>\s]+>/g) ??
  * The reply headers from a thread read with format=metadata: the parent is the thread's last
  * message that is not a draft.
  */
-export function gmailReplyHeaders(thread: Record<string, unknown>): GmailReplyHeaders {
+export function gmailReplyHeaders(
+  thread: Record<string, unknown>,
+  expectedThreadId: string,
+): GmailReplyHeaders {
+  if (thread.id !== expectedThreadId) throw new Error("Gmail did not return the reviewed thread.");
   const messages = (Array.isArray(thread.messages) ? thread.messages : []) as {
+    threadId?: unknown;
+    id?: unknown;
     labelIds?: unknown;
     payload?: { headers?: unknown };
   }[];
-  const parent = messages.findLast(
+  const visible = messages.filter(
     (message) => !(Array.isArray(message.labelIds) && message.labelIds.includes("DRAFT")),
   );
+  const parent = visible.at(-1);
+  if (
+    !parent ||
+    visible.some(
+      (message) =>
+        typeof message.id !== "string" ||
+        !message.id ||
+        (message.threadId !== undefined && message.threadId !== expectedThreadId),
+    )
+  )
+    throw new Error(
+      "Gmail did not return the messages in the reply thread. Read the conversation before preparing a reply.",
+    );
   const headers = Array.isArray(parent?.payload?.headers) ? parent.payload.headers : [];
   const header = (name: string) =>
     (headers as { name?: unknown; value?: unknown }[]).find(
       (entry) => typeof entry.name === "string" && entry.name.toLowerCase() === name,
     )?.value as string | undefined;
   const [id] = messageIds(header("message-id"));
+  if (!id?.includes("@"))
+    throw new Error(
+      "The parent Gmail message has no RFC Message-ID. Read the conversation before preparing a reply.",
+    );
   const earlier = messageIds(header("references"));
   const repliedTo = messageIds(header("in-reply-to"));
   const subject = (header("subject") ?? "").trim();
   return {
     // RFC 2822 3.6.5: one "Re: " before the parent's subject, never a second one.
     subject: subject.slice(0, 3).toLowerCase() === "re:" ? subject : `Re: ${subject}`.trim(),
-    ...(id ? { inReplyTo: id } : {}),
-    references: [
-      ...(earlier.length ? earlier : repliedTo.length === 1 ? repliedTo : []),
-      ...(id ? [id] : []),
-    ],
+    inReplyTo: id,
+    threadFingerprint: createHash("sha256")
+      .update(JSON.stringify(visible.map((message) => message.id)))
+      .digest("hex"),
+    references: [...(earlier.length ? earlier : repliedTo.length === 1 ? repliedTo : []), id],
   };
 }
 

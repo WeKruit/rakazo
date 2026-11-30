@@ -7,8 +7,8 @@ import type { GmailReplyHeaders } from "./gmail-message.js";
 /**
  * A Gmail reply's card shows the subject that goes out (P17: the recruiter confirms the exact
  * content). The thread's headers are read when the card is made and saved on the send's effect,
- * the way a calendar change saves the booking it showed; the approved send uses those saved
- * headers, so what goes out is what the card showed.
+ * the way a calendar change saves the booking it showed; the approved send compares those saved
+ * headers with the current thread before posting.
  */
 
 /** The Gmail connector's internal read of a reply's thread headers; never offered as a tool. */
@@ -18,6 +18,7 @@ const ReplyHeaders = z.object({
   subject: z.string(),
   inReplyTo: z.string().optional(),
   references: z.array(z.string()),
+  threadFingerprint: z.string().optional(),
 });
 const SavedReplyHeaders = z.object({ replyThreadId: z.string(), headers: ReplyHeaders });
 

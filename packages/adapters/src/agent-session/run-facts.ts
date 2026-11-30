@@ -172,7 +172,10 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
   if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
-  if (facts.roles?.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
+  if (facts.roles !== undefined) {
+    if (facts.roles.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
+    else lines.push("No open role conversations were found in this scope.");
+  }
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
@@ -385,7 +388,7 @@ export async function loadRunFacts(
     ...(memory ? { memory } : {}),
     ...(spend !== undefined ? { spend } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
-    ...(roles?.length ? { roles } : {}),
+    ...(roles !== undefined ? { roles } : {}),
     ...(connections ? { connections } : {}),
     unread,
   };

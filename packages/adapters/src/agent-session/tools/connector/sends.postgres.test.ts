@@ -659,6 +659,77 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     );
   });
 
+  it("keeps each person's Gmail thread snapshot with their approved body across a resumed batch", async () => {
+    const first = "snapshot-a@example.test";
+    const second = "snapshot-b@example.test";
+    const thread = "abcdef01";
+    const headers = (to: string) => ({
+      subject: "Re: Backend role",
+      inReplyTo: `<${to}>`,
+      references: [`<${to}>`],
+      threadFingerprint: to === first ? "a".repeat(64) : "b".repeat(64),
+    });
+    const endpoints = new Map([["gmail-server", GMAIL_MCP_ENDPOINT]]);
+    const { set } = harness(
+      (call) => {
+        expect(call.tool).toBe("native_gmail_reply_headers");
+        return [{ type: "result", data: headers((call.args.to as string[])[0]!) }];
+      },
+      gmail,
+      endpoints,
+    );
+    const current = await run();
+    const args = { emails: [first, second].map((to) => ({ ...email(to), replyThreadId: thread })) };
+    await set.tools[0]!.execute(
+      "call",
+      args,
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
+    const batch = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    const expected = {
+      emails: args.emails.map((entry) => ({ ...entry, subject: "Re: Backend role" })),
+      notSent: [],
+      replyHeaders: { [first]: headers(first), [second]: headers(second) },
+    };
+    expect(batch.request).toEqual(expected);
+    for (const recipient of [first, second])
+      expect(JSON.stringify(card.blocks)).toContain(`In reply to: <${recipient}>`);
+    await answerRunInput(p, {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: current.id,
+      messageId: card.id,
+      answeredByUserId: scope.userId,
+      answer: "allow",
+    });
+    const resumed = harness(gmailSent, gmail, endpoints);
+    resumed.execute.mockImplementation(async function* (command) {
+      const to = (command.args.to as string[])[0]!;
+      const child = await p.externalEffect.findUniqueOrThrow({
+        where: { idempotencyKey: command.executionId },
+      });
+      expect(child.request).toEqual({
+        ...email(to),
+        replyThreadId: thread,
+        subject: "Re: Backend role",
+      });
+      expect(child.result).toEqual({
+        gmailReplyHeaders: { replyThreadId: thread, headers: headers(to) },
+      });
+      yield* gmailSent(command);
+    });
+    await dispatchApproved(
+      resumed.set,
+      { id: batch.id, kind: batch.kind, request: expected },
+      call(resumed.services, current.id),
+    );
+    expect(resumed.execute).toHaveBeenCalledTimes(2);
+  });
+
   it("a stop after a Gmail batch card preserves the other person's approved send across a repeated press", async () => {
     const { set, execute, services } = harness(
       gmailSent,

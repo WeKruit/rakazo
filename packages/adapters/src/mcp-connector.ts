@@ -519,8 +519,8 @@ const GmailSendFields = z.strictObject({
     .describe("A new email's subject. A reply (replyThreadId) carries its thread's subject."),
   body: z
     .string()
-    .trim()
     .min(1)
+    .refine((body) => body.trim().length > 0, "The email needs a body.")
     .max(50_000)
     .describe("Plain-text body.")
     .refine((body) => !unfilledPlaceholder(body), PLACEHOLDER_NOTE),
@@ -1916,7 +1916,9 @@ export class McpConnector implements ConnectorProvider {
                 campaignId,
               );
               if ("refused" in outcome)
-                throw new Error(`The email service refused reply notifications (HTTP ${outcome.refused}).`);
+                throw new Error(
+                  `The email service refused reply notifications (HTTP ${outcome.refused}).`,
+                );
             }
           : undefined;
       const result = await runInstantlyWrite(
@@ -2097,9 +2099,12 @@ export class McpConnector implements ConnectorProvider {
     context: AdapterContext,
     replyThreadId: string,
   ) {
-    if (call.route!.toolName !== GMAIL_SEND) return undefined;
     const effect = await this.prisma.externalEffect.findUnique({
-      where: { idempotencyKey: call.executionId },
+      where: {
+        idempotencyKey: call.executionId,
+        spaceId: context.spaceId,
+        run: { userId: context.userId, botId: context.botId },
+      },
     });
     return effect?.spaceId === context.spaceId && effect.status === "executing"
       ? savedGmailReplyHeaders(effect.result, replyThreadId)
@@ -2154,20 +2159,16 @@ export class McpConnector implements ConnectorProvider {
         if (!response.ok) throw new GmailAnswerError(response.status, text);
         return JSON.parse(text) as Record<string, unknown>;
       };
-      // A reply carries its thread's subject and message ids, never ones the model wrote: the
-      // ones its card showed, saved on its effect, or else read from the thread now.
-      const reply = input.replyThreadId
-        ? ((await this.shownReplyHeaders(call, context, input.replyThreadId)) ??
-          gmailReplyHeaders(
-            await gmail(
-              `threads/${input.replyThreadId}?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=In-Reply-To&metadataHeaders=References`,
-            ),
-          ))
-        : undefined;
-      // Making the card reads the headers only; it never sends.
+      const readReply = async (threadId: string) =>
+        gmailReplyHeaders(
+          await gmail(
+            `threads/${threadId}?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=In-Reply-To&metadataHeaders=References`,
+          ),
+          threadId,
+        );
       if (call.route!.toolName === GMAIL_REPLY_HEADERS) {
-        if (!reply) throw new Error("A reply needs replyThreadId.");
-        yield { type: "result", data: reply };
+        if (!input.replyThreadId) throw new Error("A reply needs replyThreadId.");
+        yield { type: "result", data: await readReply(input.replyThreadId) };
         return;
       }
       // An earlier email to them with an unknown outcome is settled from the Sent folder first.
@@ -2185,6 +2186,26 @@ export class McpConnector implements ConnectorProvider {
       if (settled) {
         yield { type: "error", message: settled };
         return;
+      }
+      const reply = input.replyThreadId
+        ? await this.shownReplyHeaders(call, context, input.replyThreadId)
+        : undefined;
+      if (input.replyThreadId) {
+        if (!reply?.threadFingerprint)
+          throw new Error(
+            "This approval has no record of the reviewed Gmail thread. Read the latest conversation and prepare a new approval.",
+          );
+        // Gmail's unsynchronized mailbox is authoritative. Compare immediately before the POST.
+        const latest = await readReply(input.replyThreadId);
+        if (
+          latest.threadFingerprint !== reply.threadFingerprint ||
+          latest.inReplyTo !== reply.inReplyTo ||
+          latest.subject !== reply.subject ||
+          JSON.stringify(latest.references) !== JSON.stringify(reply.references)
+        )
+          throw new Error(
+            "The Gmail thread changed after the reply was shown. Read the latest conversation and prepare a new approval.",
+          );
       }
       const subject = reply?.subject ?? input.subject!;
       posted = true;

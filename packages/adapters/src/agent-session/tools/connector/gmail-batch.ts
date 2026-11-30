@@ -1,6 +1,9 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { Prisma } from "@rakazo/db";
+import type { GmailReplyHeaders } from "../../../gmail-message.js";
+import { gmailReplyCard } from "../../../gmail-reply-approval.js";
 import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../../../own-mailbox-sends.js";
 import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
@@ -34,6 +37,7 @@ interface NotSent {
 interface Batch {
   emails: Email[];
   notSent: NotSent[];
+  replyHeaders?: Record<string, GmailReplyHeaders>;
 }
 
 const object = (value: unknown) =>
@@ -51,6 +55,7 @@ function batchOf(request: JsonValue): Batch | undefined {
   if (!Array.isArray(value?.emails)) return undefined;
   return {
     emails: value.emails as Email[],
+    ...(value.replyHeaders ? { replyHeaders: value.replyHeaders as Batch["replyHeaders"] } : {}),
     notSent: Array.isArray(value.notSent) ? (value.notSent as unknown as NotSent[]) : [],
   };
 }
@@ -142,6 +147,10 @@ export function gmailBatchDefinition(
                 typeof email.subject === "string"
                   ? `Subject: ${email.subject}`
                   : "Reply in the earlier thread",
+                ...(typeof email.replyThreadId === "string" &&
+                batch.replyHeaders?.[email.to[0]]?.inReplyTo
+                  ? [`In reply to: ${batch.replyHeaders[email.to[0]]!.inReplyTo}`]
+                  : []),
                 "",
                 String(email.body ?? ""),
               ].join("\n"),
@@ -195,6 +204,7 @@ export function gmailBatchDefinition(
             effect.idempotencyKey,
             email,
             effect.createdAt,
+            typeof email.replyThreadId === "string" ? batch.replyHeaders?.[email.to[0]] : undefined,
             sendOne,
           ),
         );
@@ -222,6 +232,7 @@ export function gmailBatchDefinition(
     const emails: Email[] = [];
     const notSent: NotSent[] = [];
     const listed = new Set<string>();
+    const replyHeaders: Record<string, GmailReplyHeaders> = {};
     const limit = await ownMailboxDailyLimitRefusal(deps.prisma, await context(call));
     for (const email of Array.isArray(args.emails) ? args.emails : []) {
       const fields = object(email);
@@ -234,9 +245,26 @@ export function gmailBatchDefinition(
       listed.add(to);
       const refusal = limit ?? (await refusalFor(fields, to, call));
       if (refusal) notSent.push({ to, reason: refusal });
-      else emails.push({ ...fields, to: [to] });
+      else if (typeof fields.replyThreadId === "string") {
+        try {
+          const card = await gmailReplyCard({
+            connector: deps.connector,
+            context: await context(call),
+            route: tool.route!,
+            args: fields,
+            executionId: call.invocationId,
+          });
+          replyHeaders[to] = card.result.gmailReplyHeaders.headers;
+          emails.push({ ...card.args, to: [to] });
+        } catch (error) {
+          notSent.push({
+            to,
+            reason: error instanceof Error ? error.message : "The Gmail thread could not be read.",
+          });
+        }
+      } else emails.push({ ...fields, to: [to] });
     }
-    return { emails, notSent };
+    return { emails, notSent, ...(Object.keys(replyHeaders).length ? { replyHeaders } : {}) };
   }
 
   async function refusalFor(email: Record<string, unknown>, to: string, call: ToolCall) {
@@ -255,6 +283,7 @@ export function gmailBatchDefinition(
     batchKey: string,
     email: Email,
     createdAt: Date,
+    headers: GmailReplyHeaders | undefined,
     sendOne: SendOne,
   ): Promise<Record<string, unknown>> {
     const to = email.to[0];
@@ -278,6 +307,13 @@ export function gmailBatchDefinition(
       request: email as unknown as JsonValue,
     });
     try {
+      if (headers && typeof email.replyThreadId === "string") {
+        // The per-person effect carries the evidence from the original human-approved list.
+        await deps.prisma.externalEffect.updateMany({
+          where: { id: claimed.effectId, status: "intended", result: { equals: Prisma.DbNull } },
+          data: { result: { gmailReplyHeaders: { replyThreadId: email.replyThreadId, headers } } },
+        });
+      }
       const outcome = await sendOne(call, email, claimed.effectId, key, createdAt);
       return outcome.status === "unknown"
         ? {

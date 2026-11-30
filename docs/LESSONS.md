@@ -283,3 +283,7 @@ that repeats into the existing line instead of adding another.
 - An approved Gmail reply bypassed the latest inbound mail and contact stop checks because its recipient lived in the saved request. Use the recipient the approved card identified and the same account lock as incoming mail before dispatching.
 - Timing a steered request against the wrong SDK message hid its first public answer. Follow the authenticated queued human input in its own session and keep peer and background replies attributed to their own source.
 - A confirmation email asked the recruiter to approve it twice when the worker read the booked event after showing the first card. Read back the event before offering its confirmation email.
+
+- An empty role query disappeared from the context of a new recruiter’s first turn. Preserve a verified empty directory separately from a failed read so the agent can ask to open the role without looking up the same fact twice.
+
+- 11-30: A Gmail reply batch attached old Tuesday text to a candidate’s new Wednesday email before inbox sync. Bind each person’s card to its actual Gmail message set and RFC parent. Read that conversation from Gmail immediately before sending and require a fresh approval when it changed.
