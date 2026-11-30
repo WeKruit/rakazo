@@ -214,7 +214,6 @@ function newRun(
     id: runId,
     botId: event.botId,
     threadId: event.threadId,
-    taskId: previous?.taskId ?? runId,
     status,
     trigger,
     routineId: previous?.routineId ?? null,

@@ -149,7 +149,6 @@ export async function recruitingChatFixture(
       id: "run-fixture",
       botId: bot.id,
       threadId: bot.threadId,
-      taskId: "task-fixture",
       status: options.failed ? "failed" : options.running ? "running" : "waiting_input",
       trigger: "user",
       routineId: null,

@@ -72,23 +72,12 @@ describePostgres("native recruiting context adoption (PostgreSQL)", () => {
         blocks: [{ kind: "text", text: "Seven years" }],
       },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "Synthetic adoption",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
         sourceMessageId: message.id,
@@ -259,23 +248,12 @@ describePostgres("native recruiting context adoption (PostgreSQL)", () => {
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, botId: sourceBot.id } });
     await bindRecruitingRole(prisma, actor, { threadId: thread.id, roleId: revised.role.id });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId: sourceBot.id,
-        threadId: thread.id,
-        prompt: "Synthetic handoff",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId: sourceBot.id,
         threadId: thread.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
       },

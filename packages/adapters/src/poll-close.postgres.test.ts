@@ -111,11 +111,10 @@ describePostgres("poll votes and close (PostgreSQL)", () => {
     expect(pollOf(stored.blocks as MessageBlock[], f.poll.pollId)?.status).toBe("closed");
     const runs = await prisma.run.findMany({
       where: { threadId: f.thread.id, trigger: "poll" },
-      include: { task: true },
     });
     expect(runs).toHaveLength(1);
     expect(runs[0]!.botId).toBe(f.main.id);
-    expect(runs[0]!.task.prompt).toContain("- Tech lead: 2 (Poll tester, Sourcer)");
+    expect(runs[0]!.prompt).toContain("- Tech lead: 2 (Poll tester, Sourcer)");
     const late = await votePoll(prisma, {
       threadId: f.thread.id,
       pollId: f.poll.pollId,

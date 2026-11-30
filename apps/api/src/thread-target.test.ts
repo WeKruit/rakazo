@@ -601,7 +601,7 @@ describe("sendThreadMessage", () => {
         },
       );
 
-      expect(result).toMatchObject({ runId: null, taskId: null });
+      expect(result).toMatchObject({ runId: null });
       expect(sessions.inputs.map((input) => input.sessionId)).toEqual(
         expected.map((id) => `thread-1:${id}`),
       );
@@ -769,7 +769,7 @@ describe("sendThreadMessage", () => {
       },
     );
 
-    expect(result).toMatchObject({ runId: null, taskId: null });
+    expect(result).toMatchObject({ runId: null });
     expect(tx.message.findFirst).toHaveBeenCalledWith({
       where: { id: "parent", threadId: "thread-1" },
       select: { id: true, blocks: true, role: true, botId: true },
@@ -911,7 +911,7 @@ describe("sendThreadMessage", () => {
       );
 
       // The send still lands as a plain reply — the fabricated excerpt is dropped.
-      expect(result).toMatchObject({ runId: null, taskId: null });
+      expect(result).toMatchObject({ runId: null });
       expect(tx.message.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           replyToMessageId: "parent",
@@ -986,7 +986,7 @@ describe("sendThreadMessage", () => {
     );
 
     // The send lands with an unavailable marker and no dangling target.
-    expect(result).toMatchObject({ runId: null, taskId: null });
+    expect(result).toMatchObject({ runId: null });
     expect(tx.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         replyToMessageId: undefined,
@@ -1063,7 +1063,7 @@ describe("sendThreadMessage", () => {
       },
     );
 
-    expect(result).toMatchObject({ runId: null, taskId: null });
+    expect(result).toMatchObject({ runId: null });
     expect(tx.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ replyQuote: "42% growth" }),
     });
@@ -1168,7 +1168,7 @@ describe("sendThreadMessage", () => {
         },
       );
 
-      expect(result).toMatchObject({ runId: null, taskId: null });
+      expect(result).toMatchObject({ runId: null });
       expect(tx.message.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ replyQuote: expectedQuote }),
       });
@@ -1282,7 +1282,7 @@ describe("sendThreadMessage", () => {
           }),
         }),
       });
-      expect(result).toMatchObject({ runId: null, taskId: null });
+      expect(result).toMatchObject({ runId: null });
       expect(tx.message.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ replyQuote: expectedQuote }),
       });
@@ -1443,7 +1443,7 @@ describe("sendThreadMessage", () => {
       },
     );
 
-    expect(result).toMatchObject({ runId: null, taskId: null });
+    expect(result).toMatchObject({ runId: null });
     expect(tx.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ replyToMessageId: "parent" }),
     });
@@ -1570,7 +1570,7 @@ describe("sendThreadMessage", () => {
     expect(wakeSessions).not.toHaveBeenCalled();
     const [result] = await Promise.all([sending, vi.advanceTimersByTimeAsync(6_000)]);
 
-    expect(result).toMatchObject({ runId: null, taskId: null });
+    expect(result).toMatchObject({ runId: null });
     expect(prisma.$transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
       timeout: 15_000,
       maxWait: 5_000,
@@ -2424,7 +2424,7 @@ describe("send path round trips", () => {
       { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
       { text: "hello", clientNonce: "nonce-1" },
     );
-    expect(result).toEqual({ runId: null, taskId: null, seq: expect.any(Number) });
+    expect(result).toEqual({ runId: null, seq: expect.any(Number) });
     // No run lookup, task or run: the session takes the message, steering a live turn.
     expect(calls).toEqual([
       "message.findUnique",

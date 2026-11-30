@@ -1393,10 +1393,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
         takeoverContinuePlan(run);
       // The session owner drives this operation; its lease and lane are the only ownership.
       let computerLease: ComputerExecutionLease | null = null;
-      const attempt = await deps.prisma.attempt.create({ data: { runId, status: "running" } });
-
-      // A run that already had startedAt before this attempt is resuming after a restart.
-      const attemptStartedAt = (attempt.startedAt ?? new Date()).toISOString();
+      const attemptStartedAt = new Date().toISOString();
       const runTiming: RunTiming = {
         activeSince: attemptStartedAt,
         resumedAt: run.startedAt ? attemptStartedAt : null,
@@ -1502,7 +1499,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
             channelId,
             residentHistory,
           ),
-          deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
+          Promise.resolve({ prompt: run.prompt ?? "" }),
           deps.prisma.connection.findMany({
             where: { userId: run.userId, spaceId: run.spaceId },
             select: {
@@ -2012,8 +2009,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             threadId: thread.id,
             botId: bot.id,
             runId,
-            taskId: run.taskId,
-            attemptId: attempt.id,
             outcome: "failed",
             error: message,
           });
@@ -2563,7 +2558,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                 threadId: run.threadId,
                 botId: run.botId,
                 runId,
-                attemptId: attempt.id,
                 blocks: [block],
               });
               if (!paused) throw new Error("Could not pause this run for a connection; try again.");
@@ -3920,7 +3914,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
               );
               const key = toolEffectIdempotencyKey(
                 runId,
-                `reply-preflight:${attempt.id}:${executionId}`,
+                `reply-preflight:${runId}:${attemptStartedAt}:${executionId}`,
                 { request },
                 index,
               );
@@ -5126,7 +5120,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   threadId: thread.id,
                   botId: bot.id,
                   runId,
-                  attemptId: attempt.id,
                   blocks: [],
                   existingApprovalEffectId: applied.effect.id,
                 });
@@ -5975,7 +5968,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               threadId: run.threadId,
               botId: run.botId,
               runId,
-              attemptId: attempt.id,
               blocks: [approvalBlock],
             });
             // pauseRunForInput returning false after a successful renew means the run row no
@@ -8011,7 +8003,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               threadId: run.threadId,
               botId: run.botId,
               runId,
-              attemptId: attempt.id,
               blocks: [
                 {
                   kind: "ask",
@@ -9365,7 +9356,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             threadId: run.threadId,
             botId: run.botId,
             runId,
-            attemptId: attempt.id,
             blocks: [
               {
                 kind: "ask",
@@ -9465,12 +9455,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
               : undefined,
           );
         }
-        await deps.prisma.attempt
-          .update({
-            where: { id: attempt.id },
-            data: { status: "setup_failed", finishedAt: new Date() },
-          })
-          .catch(() => undefined);
         throw setupError;
       } finally {
         detachShutdown?.();
@@ -9483,12 +9467,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           }
           await releaseComputerExecutionLease(deps.prisma, computerLease).catch(() => undefined);
         }
-        await deps.prisma.attempt
-          .updateMany({
-            where: { id: attempt.id, status: "running" },
-            data: { status: "interrupted", finishedAt: new Date() },
-          })
-          .catch(() => undefined);
       }
     },
   };

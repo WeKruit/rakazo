@@ -70,23 +70,12 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       },
       data: { status: keepRuns ? "completed" : "cancelled" },
     });
-    const task = await prisma.task.create({
-      data: {
-        userId,
-        spaceId,
-        threadId,
-        botId,
-        prompt: "Reply with the reviewed text",
-        status: "waiting_input",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         userId,
         spaceId,
         threadId,
         botId,
-        taskId: task.id,
         status: "waiting_input",
         trigger: "user",
       },
@@ -231,18 +220,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
             )
           : undefined;
       try {
-        const foreignTask = foreign
-          ? await prisma.task.create({
-              data: {
-                userId: foreign.userId,
-                spaceId: foreign.spaceId,
-                threadId: foreign.threadId,
-                botId: foreign.botId,
-                prompt: "Foreign scheduling plan",
-                status: "completed",
-              },
-            })
-          : undefined;
         const foreignRun = foreign
           ? await prisma.run.create({
               data: {
@@ -250,7 +227,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
                 spaceId: foreign.spaceId,
                 threadId: foreign.threadId,
                 botId: foreign.botId,
-                taskId: foreignTask!.id,
                 trigger: "user",
                 status: "completed",
               },

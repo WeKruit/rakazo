@@ -224,8 +224,6 @@ describePostgres("run projection (PostgreSQL)", () => {
         sourceMessageId: second.input.id,
       }),
     ]);
-    const tasks = await prisma.task.findMany({ where: { threadId: t.thread.id } });
-    expect(tasks.map((task) => task.status)).toEqual(["completed", "completed"]);
     const events = await prisma.event.findMany({
       where: { threadId: t.thread.id },
       orderBy: { seq: "asc" },
@@ -341,8 +339,6 @@ describePostgres("run projection (PostgreSQL)", () => {
     const run = await prisma.run.findUniqueOrThrow({ where: { id: "op-abort-1" } });
     expect(run.status).toBe("cancelled");
     expect(run.completedAt).not.toBeNull();
-    const task = await prisma.task.findUniqueOrThrow({ where: { id: run.taskId } });
-    expect(task.status).toBe("cancelled");
     // The model never reads a stopped answer (pi-ai drops it), so the person's transcript does
     // not keep it as a reply either (appendix 3 row 5).
     const replies = await prisma.message.findMany({

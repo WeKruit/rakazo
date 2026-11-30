@@ -45,7 +45,6 @@ export async function showAskCard(
     threadId: run.threadId,
     botId: run.botId,
     runId: run.id,
-    attemptId: run.attemptId,
     blocks: [
       {
         kind: "ask",

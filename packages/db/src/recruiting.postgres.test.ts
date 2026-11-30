@@ -163,23 +163,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ...roleInput(source(message.id)),
       sourceThreadId: thread.id,
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        threadId: thread.id,
-        prompt: "Read supplied material",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: thread.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
         sourceMessageId: message.id,
@@ -358,16 +347,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       role: "user",
       blocks: [{ kind: "text", text: words }],
     });
-    const mainTask = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId: globalThread.id, prompt: words, status: "done" },
-    });
     const mainRun = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: globalThread.id,
-        taskId: mainTask.id,
         sourceMessageId: asked.id,
         trigger: "user",
         status: "completed",
@@ -419,16 +404,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         },
       ],
     });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId: roleThread.id, prompt: request, status: "running" },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: roleThread.id,
-        taskId: task.id,
         sourceMessageId: delivery.id,
         trigger: "bot_message",
         status: "running",
@@ -464,16 +445,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     // One live run per agent and conversation: the role's run steps aside while the later saves.
     await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
-    const laterTask = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId: roleThread.id, prompt: "x", status: "running" },
-    });
     const laterRun = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: roleThread.id,
-        taskId: laterTask.id,
         sourceMessageId: later.id,
         trigger: "user",
         status: "running",
@@ -812,9 +789,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
 
   async function pauseFixture() {
     const f = await roleRunFixture();
-    const attempt = await prisma.attempt.create({
-      data: { runId: f.run.id, status: "running" },
-    });
     const actions = ["Employment history", "Personal code"].map((label, index) => ({
       id: `choice-${index + 1}`,
       label,
@@ -824,13 +798,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       threadId: f.thread.id,
       botId,
       runId: f.run.id,
-      attemptId: attempt.id,
       blocks: [
         { kind: "ask", text: "Which evidence should be verified?", actions, status: "pending" },
       ],
       offeredActions: actions,
     };
-    return { ...f, attempt, pause };
+    return { ...f, pause };
   }
   it("returns new-role supplied facts before background photo work and eventually projects Contacts", async () => {
     await prisma.member.create({
@@ -868,22 +841,11 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ...roleInput(ref),
       sourceThreadId: thread.id,
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        threadId: thread.id,
-        prompt: "Find engineers",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
-        taskId: task.id,
         threadId: thread.id,
         sourceMessageId: message.id,
         status: "running",
@@ -1342,9 +1304,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         },
       })
     ).id;
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Synthetic", status: "running" },
-    });
     runId = (
       await prisma.run.create({
         data: {
@@ -1352,7 +1311,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           userId,
           botId,
           threadId,
-          taskId: task.id,
           status: "running",
           trigger: "user",
         },
@@ -1365,7 +1323,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           userId: otherUserId,
           botId: otherBot.id,
           threadId: otherThreadId,
-          taskId: task.id,
           status: "running",
           trigger: "user",
         },
@@ -1741,7 +1698,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     await recruiting.pauseRunForInput(prisma, f.pause);
     expect(await recruiting.waitingCardBlocks(prisma, f.thread.id)).toHaveLength(1);
     await prisma.$transaction((tx) =>
-      recruiting.cancelRunsInTransaction(tx, [{ id: f.run.id, taskId: f.run.taskId }], new Date()),
+      recruiting.cancelRunsInTransaction(tx, [{ id: f.run.id }], new Date()),
     );
     expect(await recruiting.waitingCardBlocks(prisma, f.thread.id)).toEqual([]);
   });
@@ -1762,7 +1719,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         );
         await recruiting.cancelRunsInTransaction(
           tx,
-          [{ id: f.run.id, taskId: f.run.taskId }],
+          [{ id: f.run.id }],
           new Date(),
         );
         locked();
@@ -1815,23 +1772,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const externalThread = await prisma.thread.create({
       data: { spaceId, userId, externalConversationId: conversation.id },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        threadId: externalThread.id,
-        prompt: "External material",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: externalThread.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
       },
@@ -1916,16 +1862,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const first = await makeMessage();
     // One live run per agent and conversation: earlier tests' runs here have ended.
     await endLiveRuns(threadId);
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Native role", status: "running" },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId,
-        taskId: task.id,
         sourceMessageId: first.id,
         trigger: "user",
         status: "running",
@@ -2067,16 +2009,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       role: "user",
       blocks: [{ kind: "text", text }],
     });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId: thread.id, prompt: "Clarify", status: "running" },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: thread.id,
-        taskId: task.id,
         sourceMessageId: original.id,
         trigger: "user",
         status: "waiting_input",
@@ -2098,7 +2036,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       runId: run.id,
       blocks,
     });
-    return { thread, original, task, run, card };
+    return { thread, original, run, card };
   }
 
   async function answerNativeAsk(f: Awaited<ReturnType<typeof nativeAsk>>, answer: string) {
@@ -2459,16 +2397,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const current = await recruiting.createRecruitingRole(prisma, actor, roleInput());
     // One live run per agent and conversation: earlier tests' runs here have ended.
     await endLiveRuns(threadId);
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Feedback", status: "running" },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId,
-        taskId: task.id,
         sourceMessageId: messageId,
         status: "running",
         trigger: "user",
@@ -2514,16 +2448,12 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const current = await recruiting.createRecruitingRole(prisma, actor, roleInput());
     // One live run per agent and conversation: earlier tests' runs here have ended.
     await endLiveRuns(threadId);
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Adoption", status: "running" },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId,
-        taskId: task.id,
         sourceMessageId: messageId,
         trigger: "user",
         status: "running",
@@ -2656,7 +2586,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
           userId,
           botId,
           threadId: f.thread.id,
-          taskId: f.run.taskId,
           status: "completed",
           trigger: "user",
         },

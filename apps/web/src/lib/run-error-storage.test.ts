@@ -30,7 +30,6 @@ function failedSnapshot(id: string): ThreadSnapshot {
       id,
       botId: "bot-1",
       threadId: "thread-1",
-      taskId: "task-1",
       status: "failed",
       trigger: "user",
       routineId: null,

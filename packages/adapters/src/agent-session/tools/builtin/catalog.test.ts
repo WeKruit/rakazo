@@ -52,7 +52,6 @@ function operation(overrides: Partial<BuiltinOperation> = {}): BuiltinOperation 
       threadId: "thread",
       trigger: "user",
       sourceMessageId: "message-1",
-      attemptId: "attempt-1",
     },
     bot: { id: "bot", name: "Kruit", spaceId: "space" },
     thread: {
@@ -207,7 +206,6 @@ describe("ask_user", () => {
     expect(pauseRunForInput).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: "run-1",
-        attemptId: "attempt-1",
         blocks: [
           expect.objectContaining({
             kind: "ask",
@@ -266,7 +264,6 @@ describe("request_takeover", () => {
     expect(pauseRunForTakeover).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: "run-1",
-        attemptId: "attempt-1",
         computerId: "computer",
         reason: expect.not.stringContaining("sk-secret"),
       }),

@@ -203,7 +203,7 @@ async function replayExistingSend(
       select: { sessionId: true },
     });
     await deps.events.wakeSessions(inputs.map((row) => row.sessionId));
-    return { taskId: null, runId: null, seq: message.seq };
+    return { runId: null, seq: message.seq };
   }
   const runs = orderedReceiptRuns.length
     ? orderedReceiptRuns
@@ -230,11 +230,10 @@ function sendEventRunIds(payload: Prisma.JsonValue | undefined): string[] {
   return Array.isArray(runIds) ? runIds.filter((id): id is string => typeof id === "string") : [];
 }
 
-function sendResult(message: { seq: number }, runs: Array<{ id: string; taskId: string }>) {
+function sendResult(message: { seq: number }, runs: Array<{ id: string }>) {
   const first = runs[0];
   if (!first) throw new IsolationError("Send did not create a run");
   return {
-    taskId: first.taskId,
     runId: first.id,
     seq: message.seq,
     runIds: runs.map((run) => run.id),
@@ -662,7 +661,6 @@ function mapRun(run: {
   id: string;
   botId: string;
   threadId: string;
-  taskId: string;
   status: string;
   trigger: string;
   routineId: string | null;
@@ -678,7 +676,6 @@ function mapRun(run: {
     id: run.id,
     botId: run.botId,
     threadId: run.threadId,
-    taskId: run.taskId,
     status: run.status as never,
     trigger: run.trigger as never,
     routineId: run.routineId ?? null,
@@ -1015,7 +1012,7 @@ export async function sendThreadMessage(
     });
     for (const run of live) await releaseTakeover(run.id);
   }
-  return { taskId: null, runId: null, seq: committed.message.seq };
+  return { runId: null, seq: committed.message.seq };
 }
 
 /** Edit, remove, or send now a message the working reply has not read yet. */

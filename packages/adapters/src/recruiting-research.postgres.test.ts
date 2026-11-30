@@ -43,23 +43,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         const message = await prisma.message.create({
           data: { threadId: thread.id, seq: 0, role: "user", blocks: [] },
         });
-        const task = await prisma.task.create({
-          data: {
-            spaceId: `${id}-space`,
-            userId,
-            botId: bot.id,
-            threadId: thread.id,
-            prompt: "Synthetic",
-            status: "running",
-          },
-        });
         return prisma.run.create({
           data: {
             spaceId: `${id}-space`,
             userId,
             botId: bot.id,
             threadId: thread.id,
-            taskId: task.id,
             status: "running",
             trigger: "user",
             sourceMessageId: message.id,

@@ -65,23 +65,12 @@ describePostgres("calendar approval evidence transactions (PostgreSQL)", () => {
       where: { threadId, status: { in: ["queued", "waiting_input"] } },
       data: { status: "cancelled" },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        threadId,
-        prompt: "Synthetic calendar approval",
-        status: "waiting_input",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId,
-        taskId: task.id,
         status: "waiting_input",
         trigger: "user",
       },
@@ -188,7 +177,7 @@ describePostgres("calendar approval evidence transactions (PostgreSQL)", () => {
       expect(
         await prisma.event.count({ where: { runId: f.run.id, type: "thread.message.updated" } }),
       ).toBe(1);
-      expect(await prisma.run.count({ where: { taskId: f.run.taskId } })).toBe(1);
+      expect(await prisma.run.count({ where: { threadId: f.run.threadId } })).toBe(1);
     },
   );
 

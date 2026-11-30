@@ -28,10 +28,7 @@ describePostgres("conversationWork (PostgreSQL)", () => {
     at: { botId: string; threadId: string },
     fields: { status: string; trigger: string; sourceMessageId?: string },
   ) => {
-    const task = await prisma.task.create({
-      data: { spaceId, userId, ...at, prompt: "Synthetic work", status: "running" },
-    });
-    return prisma.run.create({ data: { spaceId, userId, ...at, taskId: task.id, ...fields } });
+    return prisma.run.create({ data: { spaceId, userId, ...at, ...fields } });
   };
   const userMessage = async (threadId: string, blocks: unknown[]) =>
     createThreadMessage(prisma, { threadId, role: "user", blocks: blocks as never });

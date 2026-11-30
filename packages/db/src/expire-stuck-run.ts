@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type { StuckWorkStatus } from "@rakazo/core";
-import { ACTIVE_RUN_STATUSES, stuckWorkExpiredNonce, stuckWorkStatusMessage } from "@rakazo/core";
+import { stuckWorkExpiredNonce, stuckWorkStatusMessage } from "@rakazo/core";
 import type { Prisma } from "./client.js";
 import { closeRunAsksInTransaction } from "./closed-asks.js";
 import { expireComputerExecutionLeases } from "./computers.js";
@@ -53,33 +53,10 @@ export async function expireStuckRun(
   });
   if (cancelled.count !== 1) return null;
 
-  await tx.attempt.updateMany({
-    where: {
-      runId: input.runId,
-      status: { in: ["running", "waiting_input", "waiting_takeover"] },
-    },
-    data: { status: "cancelled", finishedAt: input.now },
-  });
-
   const run = await tx.run.findUniqueOrThrow({
     where: { id: input.runId },
-    select: { spaceId: true, threadId: true, botId: true, taskId: true },
+    select: { spaceId: true, threadId: true, botId: true },
   });
-  const sibling = await tx.run.findFirst({
-    where: {
-      taskId: run.taskId,
-      id: { not: input.runId },
-      status: { in: [...ACTIVE_RUN_STATUSES] },
-    },
-    select: { id: true },
-  });
-  if (!sibling) {
-    await tx.task.updateMany({
-      where: { id: run.taskId },
-      data: { status: "cancelled" },
-    });
-  }
-
   // A closed card already says the wait ended; only a wait without one gets a status line.
   const closedCards = await closeRunAsksInTransaction(tx, {
     spaceId: run.spaceId,

@@ -206,14 +206,14 @@ describeIntegration("reusable credential lifecycle", () => {
     expect(await handles.prisma.botSecret.count({ where: { botId: owner.bot.id } })).toBe(0);
     expect(fetch).toHaveBeenCalledTimes(calls);
 
-    const [messages, events, effects, tasks] = await Promise.all([
+    const [messages, events, effects, runs] = await Promise.all([
       handles.prisma.message.findMany({ where: { threadId: owner.thread.id } }),
       handles.prisma.event.findMany({ where: { threadId: owner.thread.id } }),
       handles.prisma.externalEffect.findMany({ where: { spaceId: owner.me.spaceId } }),
-      handles.prisma.task.findMany({ where: { botId: owner.bot.id } }),
+      handles.prisma.run.findMany({ where: { botId: owner.bot.id } }),
     ]);
     expect(
-      JSON.stringify({ requests: model.requests, messages, events, effects, tasks }),
+      JSON.stringify({ requests: model.requests, messages, events, effects, runs }),
     ).not.toContain(key);
   }, 120_000);
 

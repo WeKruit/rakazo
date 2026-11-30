@@ -77,17 +77,6 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       await p.space.create({ data: { id, name: id, organizationId: id } });
       await p.bot.create({ data: { id, spaceId: id, userId: id, name: id, color: "purple" } });
       await p.thread.create({ data: { id, spaceId: id, userId: id, botId: id } });
-      await p.task.create({
-        data: {
-          id,
-          spaceId: id,
-          botId: id,
-          threadId: id,
-          userId: id,
-          prompt: "isolated sender proof",
-          status: "running",
-        },
-      });
       await p.mcpServer.create({
         data: {
           id,
@@ -110,7 +99,6 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
             userId: id,
             botId: id,
             threadId: id,
-            taskId: id,
             // One live run per agent and conversation; an approval does not need its run live.
             status: "completed",
             trigger: "user",
@@ -238,7 +226,6 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           userId: `${id}-foreign`,
           botId: id,
           threadId: id,
-          taskId: id,
           status: "completed",
           trigger: "user",
         },

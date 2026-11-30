@@ -454,12 +454,12 @@ export function useShellMessages({
         );
         accepted = true;
         if (echoed) turnTimer.accepted(clientNonce, sent.runId);
-        const { runId, taskId } = sent;
-        if (!groupTarget && botTarget && activeBotId.current === botTarget && runId && taskId) {
+        const { runId } = sent;
+        if (!groupTarget && botTarget && activeBotId.current === botTarget && runId) {
           updateSnapshot((current) =>
             applyThreadSendReceipt(
               current,
-              { botId: botTarget, runId, taskId },
+              { botId: botTarget, runId },
               terminalRunReceipts.current,
             ),
           );

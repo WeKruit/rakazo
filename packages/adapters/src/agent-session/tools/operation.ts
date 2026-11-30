@@ -73,7 +73,7 @@ export interface RunOperations {
   contextWindow(sessionId: string): number | undefined;
   /** A person's message delivered into the running operation (a steer). */
   steered(operationId: string, messageId: string): Promise<void>;
-  /** The operation ended: export the workspace, release the computer, close the attempt. */
+  /** The operation ended: export the workspace, release the computer. */
   end(operationId: string): Promise<void>;
 }
 
@@ -117,13 +117,6 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       where: { id: runId, ...account, threadId: scope.threadId, botId: scope.botId },
     });
     if (!run) throw new Error("This call's run is not in this conversation.");
-    const attempt = await deps.prisma.attempt.create({ data: { runId, status: "running" } });
-    cleanups.push(() =>
-      deps.prisma.attempt.updateMany({
-        where: { id: attempt.id, status: "running" },
-        data: { status: "interrupted", finishedAt: new Date() },
-      }),
-    );
     const [bot, thread, source, agentSecretRows, commandEnvironment, context] = await Promise.all([
       deps.prisma.bot.findFirstOrThrow({
         where: { id: run.botId, ...account },
@@ -177,7 +170,6 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
         threadId: run.threadId,
         trigger: run.trigger,
         sourceMessageId: run.sourceMessageId,
-        attemptId: attempt.id,
       },
       bot: { id: bot.id, name: bot.name, spaceId: bot.spaceId },
       thread: {
