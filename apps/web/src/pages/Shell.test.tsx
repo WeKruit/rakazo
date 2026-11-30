@@ -698,7 +698,7 @@ async function renderFeedbackShell(
     nextCursor: null,
     total: 0,
   });
-  shellApi.recruiting.listResearch.mockResolvedValue({ tasks: [], actions: [], observations: [] });
+  shellApi.recruiting.listResearch.mockResolvedValue({ observations: [] });
   shellApi.recruiting.listQuestions.mockResolvedValue({ questions: [] });
   let props: ComponentProps<typeof RecruitingPanelModule.RecruitingPanel> | undefined;
   const OriginalPanel = RecruitingPanelModule.RecruitingPanel;

@@ -35,6 +35,7 @@ import {
   pauseRoutineAfterRepeatedFailures,
   skipRoutineWithoutNewActivity,
 } from "./routine-precondition.js";
+import { waitForSendingMailbox } from "./sending-mailbox-wait.js";
 import { expireTaughtSkillTeaching } from "./teaching-session.js";
 
 /**
@@ -169,6 +170,17 @@ export function createBackgroundJobHandlers(deps: {
     "recruiting_agent_run.wait": async (payload) => {
       await waitForRecruitingAgentRun(
         { prisma: deps.prisma, jobs: deps.jobs, events: deps.events },
+        payload,
+      );
+    },
+    "sending_mailbox.wait": async (payload) => {
+      await waitForSendingMailbox(
+        {
+          prisma: deps.prisma,
+          jobs: deps.jobs,
+          events: deps.events,
+          ...(deps.connector ? { connector: deps.connector } : {}),
+        },
         payload,
       );
     },

@@ -295,9 +295,9 @@ describe("lingui catalogs", () => {
       "Cards",
       "Table",
       "Candidate",
-      "Raw search results",
-      "No saved result rows",
-      "Could not load search results",
+      "Saved results",
+      "Imported list",
+      "No saved research",
     ])
       expect(
         entries.some(([, entry]) => entry.message === message),

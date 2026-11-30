@@ -293,14 +293,18 @@ describe("Android mobile platform contract", () => {
     expect(thread).toContain("onRetry={() => void deliver(attempt, true)}");
   });
 
-  it("offers Voice settings when speaking has no configured provider", () => {
+  it("offers Voice settings to the deployment owner when speaking has no configured provider", () => {
     const thread = readFileSync(resolve(mobileRoot, "app/thread.tsx"), "utf8");
     const speaking = thread.slice(
       thread.indexOf("void speakQueue(items)"),
       thread.indexOf("async function startVoiceCall()"),
     );
-    expect(speaking).toMatch(
-      /if \(!spoken\)\s*Alert\.alert\(t\("Could not speak"\), t\("Add a voice provider in Voice settings\."\), \[\s*\{ text: t\("Cancel"\), style: "cancel" \},\s*\{ text: t\("Open Voice"\), onPress: \(\) => router\.push\("\/voice"\) \},\s*\]\)/,
+    expect(speaking).toContain(
+      'deploymentOwner ? t("Add a voice provider in Voice settings.") : t("Try again."),',
+    );
+    expect(speaking).toContain('[{ text: t("Cancel"), style: "cancel" }, ...openVoiceSettings()],');
+    expect(thread).toContain(
+      'deploymentOwner ? [{ text: t("Open Voice"), onPress: () => router.push("/voice") }] : [];',
     );
     expect(speaking).toContain(
       'Alert.alert(t("Could not speak"), errorText(err, t("Try again.")))',

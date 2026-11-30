@@ -489,6 +489,9 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const { t, locale } = useI18n();
   const navigation = useNavigation();
   const router = useRouter();
+  /** Voice settings are a deployment-owner page (recruiters use the platform voice). */
+  const openVoiceSettings = () =>
+    deploymentOwner ? [{ text: t("Open Voice"), onPress: () => router.push("/voice") }] : [];
   const { width: windowWidth } = useWindowDimensions();
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = iosAtLeast(26) ? nativeHeaderHeight : 0;
@@ -1679,7 +1682,8 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     if (snapRef.current?.run?.status !== "failed") return;
     if (
       snapRef.current?.run?.error &&
-      runRecoveryAction(snapRef.current.run.error) === "model_connection"
+      runRecoveryAction(snapRef.current.run.error) === "model_connection" &&
+      deploymentOwner
     ) {
       router.push("/(settings)/models");
       return;
@@ -1876,16 +1880,17 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
       void speakQueue(items)
         .then((spoken) => {
           if (!spoken)
-            Alert.alert(t("Could not speak"), t("Add a voice provider in Voice settings."), [
-              { text: t("Cancel"), style: "cancel" },
-              { text: t("Open Voice"), onPress: () => router.push("/voice") },
-            ]);
+            Alert.alert(
+              t("Could not speak"),
+              deploymentOwner ? t("Add a voice provider in Voice settings.") : t("Try again."),
+              [{ text: t("Cancel"), style: "cancel" }, ...openVoiceSettings()],
+            );
         })
         .catch((err: unknown) =>
           Alert.alert(t("Could not speak"), errorText(err, t("Try again."))),
         );
     },
-    [botId, displayName, mentionBots, snap?.members, visibleMessages],
+    [botId, deploymentOwner, displayName, mentionBots, snap?.members, visibleMessages],
   );
 
   /** A bot the caller was put through to answers ("Max here. Hi Riley."); a fresh call opens with hello. */
@@ -1917,18 +1922,19 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         loadCallCallerName(() => rpc<MobileMe>("me")),
       ]);
       if (activeBotId.current !== targetBotId) return;
-      if (plan.kind === "settings") {
+      if (plan.kind === "settings" && deploymentOwner) {
         router.push("/voice");
         return;
       }
-      if (plan.kind === "dictation") {
+      if (plan.kind === "settings" || plan.kind === "dictation") {
         Alert.alert(
           t("Calls need transcription"),
-          t("Allow speech recognition in Settings, or connect ElevenLabs, OpenAI, or Fish Audio."),
-          [
-            { text: t("Not now"), style: "cancel" },
-            { text: t("Open Voice"), onPress: () => router.push("/voice") },
-          ],
+          deploymentOwner
+            ? t(
+                "Allow speech recognition in Settings, or connect ElevenLabs, OpenAI, or Fish Audio.",
+              )
+            : t("Try again."),
+          [{ text: t("Not now"), style: "cancel" }, ...openVoiceSettings()],
         );
         return;
       }
@@ -1953,7 +1959,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           .catch(() => undefined);
       }
     } catch {
-      if (activeBotId.current === targetBotId) router.push("/voice");
+      if (activeBotId.current === targetBotId && deploymentOwner) router.push("/voice");
     } finally {
       voiceCallStarting.current = false;
     }

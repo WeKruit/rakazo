@@ -108,7 +108,7 @@ describe("native saved artifact reading", () => {
     expect(result.error).toContain("recruiting_candidates");
     expect(f.get).not.toHaveBeenCalled();
   });
-  it("binds actor and family while matching authoritative adoption and formal request hashes", async () => {
+  it("binds actor and family while matching the authoritative adoption hash", async () => {
     const f = fixture();
     f.row.rootArtifactId = "context-family";
     await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id });
@@ -124,9 +124,6 @@ describe("native saved artifact reading", () => {
       "event.type = 'recruiting.context.adopted'",
       "event.payload->'contextArtifact'->>'artifactId' = internal.id",
       "event.payload->'contextArtifact'->>'sha256' = internal.hash",
-      'FROM "recruiting_research_actions" action',
-      '(action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)',
-      '(action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)',
     ])
       expect(sql).toContain(predicate);
     // Candidate/source results and receipts contain no automatic contextText copy.

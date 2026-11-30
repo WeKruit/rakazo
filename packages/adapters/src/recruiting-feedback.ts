@@ -34,7 +34,7 @@ async function latestRoundPeople(prisma: PrismaClient, roleId: string): Promise<
   return Promise.resolve()
     .then(async () => {
       const round = await prisma.recruitingCalibrationRound.findFirst({
-        where: { roleId, status: "shown" },
+        where: { roleId },
         orderBy: { round: "desc" },
         select: { candidateKeys: true },
       });

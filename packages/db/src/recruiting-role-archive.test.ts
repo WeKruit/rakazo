@@ -12,7 +12,7 @@ const actor = {
 };
 const intent = { basis: "direct" as const, quote: "Archive the duplicate role" };
 
-function fake(counts = { candidates: 0, tasks: 0 }) {
+function fake(counts = { candidates: 0 }) {
   const role = {
     id: "role",
     spaceId: "space",
@@ -79,7 +79,6 @@ function fake(counts = { candidates: 0, tasks: 0 }) {
     },
     recruitingRoleRevision: { findFirst: async () => ({ ...revision }) },
     recruitingCandidate: { count: async () => counts.candidates },
-    recruitingResearchTask: { count: async () => counts.tasks },
   };
   const prisma = {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
@@ -135,8 +134,8 @@ describe("recruiting role archive", () => {
 
   // Archiving is a reversible internal action (P17): a role with people archives and restores
   // with them, with no extra flag for the agent to ask the recruiter about.
-  it("archives and restores a role that has people and research", async () => {
-    const busy = fake({ candidates: 3, tasks: 1 });
+  it("archives and restores a role that has people", async () => {
+    const busy = fake({ candidates: 3 });
     const input = { operation: "archive" as const, roleId: "role", expectedRevision: 2 };
     await setRecruitingRoleArchived(busy.prisma, actor, input);
     expect(busy.role.archivedAt).toBeInstanceOf(Date);

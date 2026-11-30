@@ -23,10 +23,6 @@ const RecruitingLegacyResults = lazyPanel(() =>
   ),
 );
 
-const ResearchResults = lazyPanel(() =>
-  withFeatureMessages(() => import("./SourceDocuments")).then((m) => m.ResearchResults),
-);
-
 import { TabLoading } from "../recruiting/shared";
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
 export function RecruitingEvidenceTab({
@@ -47,7 +43,6 @@ export function RecruitingEvidenceTab({
     refreshSignal,
     onDiscussCandidate,
     onImportFile,
-    showDiagnostics,
     presentation,
     view,
     shortlistFilterId,
@@ -96,20 +91,6 @@ export function RecruitingEvidenceTab({
     <TabsContent value="evidence" className="space-y-4">
       {workspace ? (
         <>
-          {showDiagnostics
-            ? snapshot?.research.tasks.flatMap((task) =>
-                snapshot?.research.actions
-                  .filter((action) => action.taskId === task.id && action.outputArtifacts.length)
-                  .map((action) => (
-                    <ResearchResults
-                      key={`${task.roleId}:${action.id}`}
-                      task={task}
-                      action={action}
-                      isCurrent={action.roleRevisionId === workspace?.revision.id}
-                    />
-                  )),
-              )
-            : null}
           {view === "shortlist" ? (
             <div className="flex justify-end">
               <Button size="sm" variant="outline" onClick={() => setInsights(true)}>
@@ -216,15 +197,12 @@ export function RecruitingEvidenceTab({
               value={
                 candidateFilters.sourceEffectId
                   ? `source:${candidateFilters.sourceEffectId}`
-                  : candidateFilters.actionId
-                    ? `action:${candidateFilters.actionId}`
-                    : "all"
+                  : "all"
               }
               onChange={(event) => {
                 const value = event.target.value;
                 setCandidateFilters((current) => ({
                   ...current,
-                  actionId: value.startsWith("action:") ? value.slice(7) : undefined,
                   sourceEffectId: value.startsWith("source:") ? value.slice(7) : undefined,
                 }));
               }}
@@ -232,17 +210,6 @@ export function RecruitingEvidenceTab({
               <NativeSelectOption value="all">
                 <Trans>All rounds</Trans>
               </NativeSelectOption>
-              {snapshot?.research.actions.map((action, index) => (
-                <NativeSelectOption key={`action:${action.id}`} value={`action:${action.id}`}>
-                  {showDiagnostics ? (
-                    <>
-                      {action.kind} · {action.id}
-                    </>
-                  ) : (
-                    <Trans>Search update {index + 1}</Trans>
-                  )}
-                </NativeSelectOption>
-              ))}
               {snapshot?.research.observations.map((observation) => (
                 <NativeSelectOption
                   key={`source:${observation.effectId}`}
@@ -323,7 +290,6 @@ export function RecruitingEvidenceTab({
                   (!candidateFilters.rankingGroup ||
                     candidateFilters.rankingGroup === "unscored") &&
                   !candidateFilters.shortlisted &&
-                  !candidateFilters.actionId &&
                   !candidateFilters.sourceEffectId,
                 query: candidateFilters.query,
                 selectedKey: selection?.candidateKey,

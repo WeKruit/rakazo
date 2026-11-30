@@ -323,6 +323,46 @@ describe("native human criterion editing", () => {
       );
     },
   );
+  // R5 (E30): an edit says what happens to the people already found; the page can go back.
+  it("records that the people already found keep their grades", async () => {
+    const f = criteriaFixture();
+    await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
+    const text = (f.humanMessages.get("human-confirmation")!.blocks as { text: string }[])[0]!.text;
+    expect(text.split("\n").at(-1)).toBe(recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT);
+  });
+  it("goes back to the previous requirements as a new version, recorded as the recruiter's", async () => {
+    const f = criteriaFixture();
+    await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
+    const restored = await recruiting.restorePreviousRecruitingCriteria(f.prisma, actor, {
+      threadId: "thread",
+      roleId: "role",
+      expectedRevision: 2,
+    });
+    expect(restored.role.revision).toBe(3);
+    const [first, , third] = f.revisions;
+    expect(third!.criteria).toEqual(first!.criteria);
+    // The saved row's retired confirmation field is not carried (the schema drops it).
+    const { confirmation: _retired, ...firstBrief } = first!.brief;
+    expect(third!.brief).toEqual(firstBrief);
+    const text = (f.humanMessages.get("human-confirmation-2")!.blocks as { text: string }[])[0]!
+      .text;
+    expect(text).toContain("to requirements version 1 (requirements version 2 → 3)");
+    expect(text).toContain(recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT);
+    expect((third!.sourceRefs as { quote?: string }[]).at(-1)?.quote).toBe(text);
+  });
+  it("refuses to go back from the first version or from a stale one", async () => {
+    const f = criteriaFixture();
+    const at = (expectedRevision: number) =>
+      recruiting.restorePreviousRecruitingCriteria(f.prisma, actor, {
+        threadId: "thread",
+        roleId: "role",
+        expectedRevision,
+      });
+    await expect(at(1)).rejects.toBeInstanceOf(RecruitingPlaybookValidationError);
+    await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
+    await expect(at(1)).rejects.toBeInstanceOf(recruiting.RecruitingConflictError);
+    expect(f.revisions).toHaveLength(2);
+  });
   it("allows a filter-only human revision when qualification has no criteria", async () => {
     const f = fixture();
     const saved = await recruiting.editRecruitingCriteria(f.prisma, actor, {
@@ -816,7 +856,6 @@ describe("native human criterion editing", () => {
 });
 it("saves a fact the agent attributes to the recruiter as given, and refuses another person's file", async () => {
   const f = materialFixture();
-  Object.assign(f.tx, { recruitingResearchAction: { findFirst: vi.fn(async () => null) } });
   const original = f.revisions[0]!;
   const artifact = f.artifacts[0]!;
   const { confirmation: _confirmation, ...brief } = original.brief;
@@ -865,7 +904,6 @@ it("saves a fact the agent attributes to the recruiter as given, and refuses ano
 
 it("renames the role's chat group only while it still carries the previous title", async () => {
   const f = materialFixture();
-  Object.assign(f.tx, { recruitingResearchAction: { findFirst: vi.fn(async () => null) } });
   f.thread.botId = null;
   f.thread.groupId = "group";
   const original = f.revisions[0]!;
@@ -998,8 +1036,6 @@ describe("original file source validation (mocked DB and storage)", () => {
   function pdfFixture() {
     const f = materialFixture();
     const artifact = f.artifacts[1]!;
-    const provider = vi.fn(async () => null as { id: string } | null);
-    Object.assign(f.tx, { recruitingResearchAction: { findFirst: provider } });
     const source = {
       id: "pdf-evidence",
       kind: "original_material" as const,
@@ -1022,7 +1058,7 @@ describe("original file source validation (mocked DB and storage)", () => {
       definitionQuestions: [],
       brief: { fields: [], searchFilters: [], rules: [], questions: [] },
     });
-    return { ...f, artifact, source, input, provider };
+    return { ...f, artifact, source, input };
   }
 
   it("saves a quote that is not the file's own wording, and still refuses another file's fingerprint", async () => {
@@ -1125,21 +1161,19 @@ describe("original file source validation (mocked DB and storage)", () => {
   });
 
   // The session holds every read; a citation is where a fact came from, not a proof to check.
-  it.each(["bytes", "provider-label", "provider-origin", "unreceipted"])(
+  it.each(["bytes", "provider-label", "unreceipted"])(
     "saves a citation of the person's own file with %s, without reading the file again",
     async (boundary) => {
       const f = pdfFixture();
       let source = f.source;
       if (boundary === "bytes") f.bytes.set("pdf", new TextEncoder().encode("changed"));
       if (boundary === "provider-label") source = { ...source, kind: "provider_report" as never };
-      if (boundary === "provider-origin") f.provider.mockResolvedValue({ id: "provider" });
       if (boundary === "unreceipted") f.artifact.runId = "run";
       const saved = await recruiting.reviseRecruitingRole(f.prisma, actor, {
         ...f.input,
         sourceRefs: [source],
       });
       expect(saved.revision.sourceRefs).toEqual([source]);
-      expect(f.provider).not.toHaveBeenCalled();
       expect(f.tx.event.findFirst).not.toHaveBeenCalled();
     },
   );

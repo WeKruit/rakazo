@@ -1372,10 +1372,6 @@ msgstr "已联系"
 msgid "Contacts"
 msgstr "联系人"
 
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Context"
-msgstr "背景"
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Context limit"
@@ -1552,6 +1548,10 @@ msgstr "无法关闭"
 msgid "Could not dismiss this server"
 msgstr "无法关闭这个服务器"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Could not go back to the previous requirements."
+msgstr "没能回到上一版要求。"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not install connector"
 msgstr "无法安装连接器"
@@ -1654,10 +1654,6 @@ msgstr "无法加载已保存的空闲时间。请在岗位对话中查看日历
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Could not load saved results. Try refreshing."
 msgstr "无法加载已保存的结果，请刷新重试。"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Could not load search results"
-msgstr "无法加载搜索结果"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not load skill"
@@ -1940,10 +1936,6 @@ msgstr "Cron"
 #: src/pages/RoutineSchedule.tsx
 msgid "Cron expression"
 msgstr "Cron 表达式"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Current"
-msgstr "当前"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Current company"
@@ -2641,6 +2633,10 @@ msgstr "Git 事件"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Give feedback"
 msgstr "提供反馈"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Go back to the previous requirements"
+msgstr "回到上一版要求"
 
 #: src/components/LiveWork.tsx
 msgid "Going over candidate records"
@@ -3480,10 +3476,6 @@ msgstr "新密码"
 msgid "New role"
 msgstr "新岗位"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "New search"
-msgstr "新搜索"
-
 #: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
@@ -3768,10 +3760,6 @@ msgstr "暂无已保存的问题"
 msgid "No saved research"
 msgstr "暂无已保存的调研"
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "No saved result rows"
-msgstr "暂无已保存的结果行"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No saved results"
 msgstr "暂无已保存的结果"
@@ -3835,10 +3823,6 @@ msgstr "暂无"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Not a fit"
 msgstr "不合适"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Not accepted"
-msgstr "未接受"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Not available to this assistant"
@@ -4115,14 +4099,6 @@ msgstr "发件箱"
 msgid "Outcome unknown"
 msgstr "结果未知"
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Outdated"
-msgstr "已过期"
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Output"
-msgstr "输出"
-
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach"
@@ -4214,6 +4190,10 @@ msgstr "待批准"
 msgid "Pending usage"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
+msgstr "已找到的人档位不变。想按新要求重新核对，跟 Kruit 说一声。"
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
@@ -4299,10 +4279,6 @@ msgstr "准备草稿"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
 msgstr "根据已保存的证据，为这个岗位中选中的候选人准备个性化的第一封邮件和跟进邮件。缺少的联系方式保持未知。草稿保存在这里。不要发送任何邮件，也不要把任何人加入邮件活动。"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Prepared"
-msgstr "已准备"
 
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
@@ -4413,14 +4389,6 @@ msgstr "提供方"
 msgid "Queued"
 msgstr "排队中"
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Raw search results"
-msgstr "原始搜索结果"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Raw value"
-msgstr "原始值"
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read original conversation"
 msgstr "查看原对话"
@@ -4466,10 +4434,6 @@ msgstr "推理强度"
 #: src/components/LiveWork.tsx
 msgid "Recalling your preferences"
 msgstr "回顾你的偏好"
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Receipt"
-msgstr "回执"
 
 #: src/pages/ActivityList.tsx
 msgid "Recent"
@@ -4659,10 +4623,6 @@ msgstr "替换 API 密钥"
 msgid "Replace key"
 msgstr "替换密钥"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Replaced"
-msgstr "已替换"
-
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Replied"
@@ -4683,10 +4643,6 @@ msgstr "回复结果未知"
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Reply outcomes"
 msgstr "回复结果"
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Request"
-msgstr "请求"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested guests"
@@ -4922,7 +4878,6 @@ msgstr "机器人"
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/recruiting/SourceDocuments.tsx
 msgid "Role"
 msgstr "岗位"
 
@@ -5276,11 +5231,6 @@ msgstr "向右滚动导航"
 msgid "Search"
 msgstr "搜索"
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Search {0}"
-msgstr "搜索{0}"
-
 #: src/pages/ActivityList.tsx
 msgid "Search activity"
 msgstr "搜索动态"
@@ -5312,10 +5262,6 @@ msgstr "搜索联系人"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
 msgstr "搜索标准"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Search follow-up"
-msgstr "搜索跟进"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint"
@@ -5353,11 +5299,6 @@ msgstr "搜索邮件序列"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Search sequences…"
 msgstr "搜索邮件序列…"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Search update {0}"
-msgstr "搜索更新 {0}"
 
 #. placeholder {0}: filters.query.trim()
 #: src/pages/ActivityList.tsx
@@ -5835,14 +5776,6 @@ msgstr "未设置主题"
 #: src/pages/Onboarding.tsx
 msgid "Submit"
 msgstr "提交"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Submitted"
-msgstr "已提交"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Submitting"
-msgstr "提交中"
 
 #: src/pages/Paywall.tsx
 msgid "Subscribe"

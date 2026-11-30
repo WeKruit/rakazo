@@ -9,6 +9,7 @@ import type { MobileMe } from "../lib/api";
 import { rpc } from "../lib/api";
 import type { CallPhase } from "../lib/call-session";
 import { endCall, toggleMute, toggleTranscript, useCallSession } from "../lib/call-session";
+import { useDeploymentOwner } from "../lib/deployment-owner";
 import { useI18n } from "../lib/i18n";
 import { useMobileTokens } from "../lib/native";
 import { BotAvatar } from "./bot-avatar";
@@ -37,6 +38,7 @@ export function CallCard() {
   const tokens = useMobileTokens();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const deploymentOwner = useDeploymentOwner();
   const [initial, setInitial] = useState(cachedInitial ?? "");
   const onCall = Boolean(call);
 
@@ -84,14 +86,16 @@ export function CallCard() {
         </View>
       </View>
       <View style={styles.actions}>
-        <RoundButton
-          label={t("Settings")}
-          ios="gearshape"
-          android="settings-outline"
-          color={tokens.foreground}
-          border={tokens.border}
-          onPress={() => router.push("/voice")}
-        />
+        {deploymentOwner ? (
+          <RoundButton
+            label={t("Settings")}
+            ios="gearshape"
+            android="settings-outline"
+            color={tokens.foreground}
+            border={tokens.border}
+            onPress={() => router.push("/voice")}
+          />
+        ) : null}
         <RoundButton
           label={t("Transcript")}
           ios="captions.bubble"

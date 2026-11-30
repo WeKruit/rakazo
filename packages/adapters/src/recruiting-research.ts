@@ -5,15 +5,15 @@ import type {
   RecruitingCandidateSource,
   RecruitingResearchObservation,
 } from "@rakazo/contracts";
+import { RecruitingResearchReadArtifactSchema } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   projectRecruitingCandidateReport,
-  readRecruitingResearchReadArtifact,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
-import { IsolationError, listRecruitingResearch, listRunToolResults, Prisma } from "@rakazo/db";
+import { IsolationError, listRunToolResults, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import type { ContactSource, FoundEmail } from "./contact-lookup.js";
@@ -783,7 +783,6 @@ function nonblank(value: unknown): value is string {
 export function createRecruitingCandidateReportReader(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
-  roleId: string,
   options: {
     artifacts?: Map<string, Awaited<ReturnType<typeof readActorArtifact>>>;
     fromTool?: true;
@@ -791,7 +790,6 @@ export function createRecruitingCandidateReportReader(
 ) {
   const artifacts =
     options.artifacts ?? new Map<string, Awaited<ReturnType<typeof readActorArtifact>>>();
-  let research: ReturnType<typeof listRecruitingResearch> | undefined;
   // ponytail: share verified page decoding only within this actor/role read, never across requests.
   const pages = new Map<
     string,
@@ -812,8 +810,6 @@ export function createRecruitingCandidateReportReader(
       const pageKey = JSON.stringify([
         artifactId,
         sha256,
-        source.taskId,
-        source.actionId,
         source.roleRevisionId,
         source.effectId,
         source.requestCursor,
@@ -823,10 +819,7 @@ export function createRecruitingCandidateReportReader(
       if (!page) {
         let observation: Pick<RecruitingResearchObservation, "rows" | "outputId" | "deliveryState">;
         let requestCursor: unknown;
-        const snapshot =
-          source.taskId === null && source.actionId === null
-            ? JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(saved.bytes))
-            : undefined;
+        const snapshot = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(saved.bytes));
         if (
           snapshot?.version === 1 &&
           (snapshot.kind === "people_search" ||
@@ -842,7 +835,23 @@ export function createRecruitingCandidateReportReader(
             rows: snapshot.rows.map((item: { row?: unknown }) => item?.row),
           };
           requestCursor = null;
-        } else if (snapshot) {
+        } else if (snapshot?.version === 1 && snapshot.operation === "rows") {
+          // A provider rows read saved before research tasks were retired keeps its request and
+          // result in the artifact itself.
+          if (!source.providerTaskId) throw new IsolationError();
+          const read = RecruitingResearchReadArtifactSchema.parse(snapshot);
+          if (
+            read.effectId !== source.effectId ||
+            read.request.task_id !== source.providerTaskId ||
+            read.observation.providerTaskId !== source.providerTaskId
+          )
+            throw new IsolationError();
+          observation = classifyRecruitingResearchResult(read.providerResult, {
+            providerTaskId: source.providerTaskId,
+          });
+          if (!isDeepStrictEqual(read.observation, observation)) throw new IsolationError();
+          requestCursor = read.request.cursor ?? null;
+        } else {
           const direct = boundDirectApprovalDetails(snapshot?.request, "__rakazoCatalogTool");
           const catalog = catalogApprovalDetails(snapshot?.request, "__rakazoCatalogTool");
           const route = direct?.route ?? catalog?.route;
@@ -869,30 +878,6 @@ export function createRecruitingCandidateReportReader(
             providerTaskId: args.task_id,
           });
           requestCursor = "cursor" in args ? args.cursor : null;
-        } else {
-          research ??= listRecruitingResearch(deps.prisma, actor, { roleId });
-          const context = await research;
-          const task = context.tasks.find((task) => task.id === source.taskId);
-          const action = context.actions.find((action) => action.id === source.actionId);
-          if (
-            !task ||
-            !action ||
-            task.roleId !== roleId ||
-            action.roleRevisionId !== source.roleRevisionId
-          )
-            throw new IsolationError();
-          const snapshot = await readRecruitingResearchReadArtifact(saved.bytes, {
-            task,
-            action,
-            artifact: source.artifactRef,
-          });
-          if (snapshot.operation !== "rows" || snapshot.effectId !== source.effectId)
-            throw new IsolationError();
-          observation = classifyRecruitingResearchResult(snapshot.providerResult, {
-            providerTaskId: task.providerTaskId ?? undefined,
-          });
-          if (!isDeepStrictEqual(snapshot.observation, observation)) throw new IsolationError();
-          requestCursor = snapshot.request.cursor ?? null;
         }
         page = { observation, requestCursor };
         pages.set(pageKey, page);

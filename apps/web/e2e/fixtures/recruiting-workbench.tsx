@@ -111,8 +111,6 @@ const candidates: RecruitingCandidate[] = people.map((person, i) => ({
     effectId: "effect-demo",
     rowIndex: i,
     artifactRef: { artifactId: "result-demo", sha256: "a".repeat(64) },
-    taskId: "task-demo",
-    actionId: "action-demo",
     requestCursor: null,
     outputId: null,
     observedAt: checkedAt,
@@ -310,7 +308,7 @@ const rpc: Record<string, (input: Record<string, unknown>) => unknown> = {
       },
     };
   },
-  "recruiting/listResearch": () => ({ observations: [], tasks: [], actions: [] }),
+  "recruiting/listResearch": () => ({ observations: [] }),
   "recruiting/listFeedback": () => [],
   "recruiting/listCandidateSources": (input) => ({
     roleId: role.id,
