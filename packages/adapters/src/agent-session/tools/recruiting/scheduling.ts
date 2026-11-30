@@ -73,6 +73,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     name,
     ...recruitingToolText(name),
     family: "recruiting",
+    readOperations: ["read"],
     effect: "send",
     confirms: (args) => args.operation === "book" || args.operation === "confirm",
     async run(args, call) {

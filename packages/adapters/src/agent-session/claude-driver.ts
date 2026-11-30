@@ -39,12 +39,14 @@ import {
   recordSupervisorInput,
 } from "./claude-peer-inbox.js";
 import { openClaudePeer } from "./claude-peers.js";
+import { settledSpecialistResults } from "./claude-specialist-results.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
   createClaudeToolServer,
   listenClaudeTools,
+  specialistReadAccess,
 } from "./claude-tool-server.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
@@ -128,6 +130,8 @@ function modelEnvironment(peer: Peer) {
     ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
     SSL_CERT_FILE: process.env.SSL_CERT_FILE,
     NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
+    // Request the public idle event after all native background results have drained.
+    CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
   };
@@ -433,16 +437,11 @@ export async function driveClaudeRecruitingSession(
     let awaitingBackground = false;
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
-      if (
-        event.agent_id ||
-        event.session_id !== endpoint.nativeSessionId ||
-        !owed ||
-        owed.runId !== run?.id ||
-        owed.receipt
-      )
-        return {};
+      if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
+      // A parent can stop between native child notifications, including when the
+      // recruiter addressed this role directly and no peer return is owed.
       awaitingBackground = Boolean(event.background_tasks?.length);
-      if (awaitingBackground) return {};
+      if (awaitingBackground || !owed || owed.runId !== run?.id || owed.receipt) return {};
       if (owed.callId) {
         const receipt = await originalReceipt(owed.callId);
         if (receipt) {
@@ -939,9 +938,7 @@ export async function driveClaudeRecruitingSession(
                 ...config.toolSet.tools
                   .filter((t) => {
                     const def = config.toolSet.byName.get(config.storedToolName(t.name));
-                    return (
-                      def?.effect === "read" && (bot.tools as readonly string[]).includes(def.name)
-                    );
+                    return specialistReadAccess(bot, def);
                   })
                   .map((t) => "mcp__recruiting__" + t.name),
               ],
@@ -1192,7 +1189,7 @@ export async function driveClaudeRecruitingSession(
       },
     });
     const consume = (async () => {
-      for await (const m of client!) {
+      for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
         if (m.type === "system" && m.subtype === "init") {
           getLogger().info("recruiting.sdk.ready", {
@@ -1353,7 +1350,7 @@ export async function driveClaudeRecruitingSession(
           for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
         withheld = [];
         lastAnswer = undefined;
-        if (!held && !error && owed?.runId === id && !owed.receipt && awaitingBackground) {
+        if (!held && !error && awaitingBackground) {
           // Native tasks wake this same live query. Their current result is an idle boundary.
           settling = false;
           continue;

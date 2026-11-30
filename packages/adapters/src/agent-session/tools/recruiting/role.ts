@@ -79,6 +79,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
     name,
     ...recruitingToolText(name),
     family: "recruiting",
+    readOperations: ["read"],
     effect: "internal",
     // session-tools.ts's repair: harmless slips are fixed before the schema check.
     prepareArguments: (raw) =>

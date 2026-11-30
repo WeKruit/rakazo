@@ -23,7 +23,25 @@ import type { ApprovedCallOutcome } from "./session-host.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
 import { toolResultError } from "./tool-result-error.js";
-import type { ToolScope } from "./tools/contract.js";
+import type { ToolDefinition, ToolScope } from "./tools/contract.js";
+
+/** Native discovery and the permission hook must agree on which assigned tools a specialist can read. */
+export function specialistReadAccess(
+  bot: (typeof RECRUITING_DEFAULT_BOTS)[number],
+  definition: ToolDefinition | undefined,
+): boolean | readonly string[] {
+  if (!definition || bot.key === "main") return false;
+  if (definition.family === "connector") {
+    if (definition.effect !== "read") return false;
+    if (bot.key === "sourcer") return definition.exposedGroup === "people_search";
+    return (
+      bot.key === "outreach" &&
+      (definition.exposedGroup === "mail" || definition.exposedGroup === "contacts")
+    );
+  }
+  if (!(bot.tools as readonly string[]).includes(definition.name)) return false;
+  return definition.effect === "read" || definition.readOperations || false;
+}
 
 const PREFIX = "mcp__recruiting__";
 const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
@@ -251,10 +269,11 @@ export function createClaudeToolServer(
         (bot) => bot.key !== "main" && bot.key === event.agent_type,
       );
       const definition = config.toolSet.byName.get(config.storedToolName(name));
+      const access = specialist && specialistReadAccess(specialist, definition);
+      const operation = (tool_input as { operation?: unknown } | null)?.operation;
       if (
-        !specialist ||
-        definition?.effect !== "read" ||
-        !(specialist.tools as readonly string[]).includes(definition.name)
+        access !== true &&
+        !(access && typeof operation === "string" && access.includes(operation))
       ) {
         return decision("deny", "This specialist can only read its assigned recruiting tools.");
       }
