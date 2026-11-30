@@ -94,3 +94,6 @@ The full shared fixtures landed at about 15:20. Every leg restarted from scratch
 - Staging needs no approval.
 - Expectations come first, then loop until green. Report each result as it lands, and fix every failure at its root cause. Never report "environment can't" as a result; fix the fixture. Frontend is out of scope for the bake-off.
 - Shared folder: never write at the root; use the topic folders listed in /mnt/project-files/README.md.
+
+## Where to run next (user's direction, 11-30 17:25)
+Run the bake-off on Modal, not inside the Claude cloud container. The keys are already in Modal secrets, there are no container restarts or memory limits, and the legs can run in parallel. Wrap apps/sdk-proto play.ts in a Modal function that uses the existing secrets plus a Postgres (or the staging DB copy), with one container per journey. The container run hit worker restarts, OOM at 8 parallel, and missing env keys.
