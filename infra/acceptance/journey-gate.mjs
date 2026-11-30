@@ -99,3 +99,36 @@ export function sharedBrokenTools(byJourney, min = 2) {
     .filter(([, names]) => new Set(names).size >= min)
     .map(([tool, names]) => ({ tool, journeys: [...new Set(names)].sort() }));
 }
+
+export const ENVIRONMENT_FAULT = "environment fault (not counted)";
+
+/**
+ * Plays whose result counts: a play in batch b counts only when the check that closed batch b-1
+ * (batch -1: the check before the gate started) and the one that closed batch b both passed, and
+ * no check during batch b failed. Any other play is an environment fault, not a failure (a backup
+ * left the database pool on an empty search_path one night and its 500s read as journey fails).
+ * `checks`: [{ batch, ok, closes }], `closes` for the check taken once a batch ended.
+ */
+export function countedPlays(rows, checks) {
+  const closed = (batch) =>
+    checks.some((check) => check.batch === batch && check.closes);
+  return rows.map((row) => {
+    const around = checks.filter(
+      (c) => c.batch === row.batch || (c.batch === row.batch - 1 && c.closes),
+    );
+    if (
+      closed(row.batch - 1) &&
+      closed(row.batch) &&
+      around.every((check) => check.ok)
+    )
+      return row;
+    return {
+      ...row,
+      pass: false,
+      infra: true,
+      notRun: true,
+      environmentFault: true,
+      failures: [ENVIRONMENT_FAULT, ...(row.failures ?? [])],
+    };
+  });
+}

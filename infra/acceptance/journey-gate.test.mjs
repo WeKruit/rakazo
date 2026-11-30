@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   brokenTools,
+  countedPlays,
   graduated,
   playNotRun,
   readHistory,
@@ -99,4 +100,41 @@ test("the gate stops on one tool broken in two journeys, not on one journey's fa
   assert.deepEqual(sharedBrokenTools(one), []);
   const two = new Map([...one, ["c", new Set(["Delegate work"])]]);
   assert.deepEqual(sharedBrokenTools(two), [{ tool: "Delegate work", journeys: ["a", "c"] }]);
+});
+
+test("a play counts only when the environment check before and after its batch passed", () => {
+  const rows = [
+    play("canary", true, { batch: 0 }),
+    play("a", false, { batch: 1 }),
+    play("b", true, { batch: 1 }),
+    play("c", false, { batch: 2 }),
+  ];
+  // Batch 1 ran on a healthy environment; a check during batch 2 found it broken mid-run.
+  const checks = [
+    { batch: -1, closes: true, ok: true },
+    { batch: 0, closes: true, ok: true },
+    { batch: 1, closes: true, ok: true },
+    { batch: 2, ok: false },
+  ];
+  const counted = countedPlays(rows, checks);
+  assert.deepEqual(
+    counted.map((row) => [row.scenario, Boolean(row.environmentFault)]),
+    [
+      ["canary", false],
+      ["a", false],
+      ["b", false],
+      ["c", true],
+    ],
+  );
+  const fault = counted[3];
+  assert.equal(fault.pass, false);
+  assert.equal(fault.infra, true);
+  assert.equal(fault.failures[0], "environment fault (not counted)");
+  // The fault is not a product failure: graduation and blocking ignore it.
+  assert.deepEqual([...graduated([counted, counted])].sort(), ["b", "canary"]);
+  // A batch with no closing check (the run stopped before it) does not count either.
+  assert.equal(countedPlays([play("d", true, { batch: 3 })], checks)[0].environmentFault, true);
+  // A healthy check during a batch does not close it.
+  const open = [{ batch: -1, closes: true, ok: true }, { batch: 0, ok: true }];
+  assert.equal(countedPlays([play("e", true, { batch: 0 })], open)[0].environmentFault, true);
 });
