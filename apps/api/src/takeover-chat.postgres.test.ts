@@ -64,23 +64,12 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       data: { spaceId: id, userId: id, name: "Fixture", color: "test", computerId: computer.id },
     });
     const thread = await prisma.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: id,
-        userId: id,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "Enter the provided code on the fixture page.",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: id,
         userId: id,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
         status: "waiting_takeover",
         trigger: "user",
       },
@@ -129,9 +118,6 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         },
       });
     } else {
-      const attempt = await prisma.attempt.create({
-        data: { runId: run.id, status: "running" },
-      });
       await prisma.run.update({
         where: { id: run.id },
         data: {
@@ -143,7 +129,6 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         threadId: thread.id,
         botId: bot.id,
         runId: run.id,
-        attemptId: attempt.id,
         reason: "Enter the fixture code",
         computerId: computer.id,
       });

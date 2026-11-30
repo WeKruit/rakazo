@@ -67,7 +67,6 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
-          taskId: true,
           spaceId: true,
           userId: true,
           status: true,
@@ -77,7 +76,7 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
           modelId: true,
           thinkingLevel: true,
           modelPinned: true,
-          task: { select: { prompt: true } },
+          prompt: true,
           sourceMessage: { select: { id: true, seq: true } },
         },
       });
@@ -116,7 +115,7 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
               kind: "message",
               trigger: run.trigger ?? "user",
               messageId: run.sourceMessage.id,
-              payload: { text: run.task.prompt, ...fact },
+              payload: { text: run.prompt ?? "", ...fact },
             });
         } else if (run.status === "queued") {
           // Never started and has no message of its own (a routine, a search follow-up).
@@ -124,7 +123,7 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
             seq: Number.MAX_SAFE_INTEGER,
             kind: "message",
             trigger: run.trigger ?? "routine",
-            payload: { text: run.task.prompt, ...fact },
+            payload: { text: run.prompt ?? "", ...fact },
           });
         }
       }

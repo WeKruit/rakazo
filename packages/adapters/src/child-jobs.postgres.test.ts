@@ -68,22 +68,11 @@ async function run(
   sourceMessageId: string,
   thread = bot,
 ) {
-  const task = await p.task.create({
-    data: {
-      spaceId: id,
-      botId: `${id}-${bot}`,
-      threadId: `${id}-${thread}`,
-      userId: id,
-      prompt: "job",
-      status: "running",
-    },
-  });
   return p.run.create({
     data: {
       spaceId: id,
       botId: `${id}-${bot}`,
       threadId: `${id}-${thread}`,
-      taskId: task.id,
       userId: id,
       status,
       trigger: "bot_message",

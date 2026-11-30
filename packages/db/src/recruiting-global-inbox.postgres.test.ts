@@ -350,17 +350,6 @@ suite("stored global Inbox projection", () => {
     }
   });
   it("backfills bounded import receipts and applies the latest exact correction across pages", async () => {
-    await prisma.task.create({
-      data: {
-        id: roleId,
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        threadId: roleId,
-        botId: roleId,
-        prompt: "Synthetic",
-        status: "completed",
-      },
-    });
     await prisma.run.create({
       data: {
         id: roleId,
@@ -368,7 +357,6 @@ suite("stored global Inbox projection", () => {
         spaceId: actor.spaceId,
         threadId: roleId,
         botId: roleId,
-        taskId: roleId,
         status: "completed",
         trigger: "tool_background",
         initialRecruitingRoleRevisionId: roleId,

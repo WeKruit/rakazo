@@ -518,7 +518,6 @@ async function renderFeedbackShell(
       id: "run-main",
       botId: bot.id,
       threadId: "thread-1",
-      taskId: "task-main",
       status: "waiting_input",
       trigger: options.runTrigger ?? "user",
       routineId: null,
@@ -5573,7 +5572,7 @@ it.each(["mounted", "unmounted", "late-receipt"] as const)(
       isDeploymentOwner: false,
       openFeedback: false,
     });
-    const receipt = { runId: "unmounted-echo", taskId: "unmounted-task" };
+    const receipt = { runId: "unmounted-echo" };
     let accept!: (value: typeof receipt) => void;
     if (mode === "late-receipt") {
       shellApi.send.mockReturnValue(
@@ -5618,7 +5617,7 @@ it("shows a sent message at once and finishes the turn from events without re-re
   });
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   type(composer, "Find three robotics leads");
-  let accept!: (value: { runId: string; taskId: string; seq: number }) => void;
+  let accept!: (value: { runId: string; seq: number }) => void;
   shellApi.send.mockReturnValue(
     new Promise((resolve) => {
       accept = resolve;
@@ -5634,7 +5633,7 @@ it("shows a sent message at once and finishes the turn from events without re-re
   expect(container!.textContent).toContain("Find three robotics leads");
   expect(container!.textContent).toContain("Thinking…");
   await act(async () => {
-    accept({ runId: "run-echo", taskId: "task-echo", seq: 50 });
+    accept({ runId: "run-echo", seq: 50 });
   });
   const stream = streams.at(-1)!;
   const event = (seq: number, type: string, payload: Record<string, unknown> = {}) => ({
@@ -5722,7 +5721,7 @@ it.each(["busy", "background", "card", "reconnect"] as const)(
       { timeout: 900, interval: 10 },
     );
     expect(Date.now() - sentAt).toBeLessThan(1000);
-    await act(async () => accept({ runId: "run-received", taskId: "task-received", seq: 2 }));
+    await act(async () => accept({ runId: "run-received", seq: 2 }));
     expect(container!.textContent).toContain("Only use the saved profiles");
     expect(container!.textContent).toContain("Thinking…");
   },
@@ -5762,7 +5761,7 @@ it("sends a message during a working reply right away and shows it in the transc
       }
     });
   await emit(event(100, "run.started", { trigger: "user" }));
-  shellApi.send.mockResolvedValue({ runId: "run-steer", taskId: "task-steer", seq: 101 });
+  shellApi.send.mockResolvedValue({ runId: "run-steer", seq: 101 });
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   type(composer, "Only senior people please");
   await view.click("Send");
@@ -6085,7 +6084,7 @@ it("retries a failed reply without sending or clearing the recruiter's new draft
   pickAttachment();
   const draft = "Keep this unsent note for my next message.";
   type(container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!, draft);
-  shellApi.send.mockResolvedValue({ runId: "retry-run", taskId: "retry-task", seq: 51 });
+  shellApi.send.mockResolvedValue({ runId: "retry-run", seq: 51 });
   const failure = {
     id: "retry-failure",
     type: "run.failed",

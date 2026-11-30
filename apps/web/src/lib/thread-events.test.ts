@@ -30,13 +30,11 @@ describe("thread event reduction", () => {
     const next = applyThreadSendReceipt(initial, {
       botId: "bot-1",
       runId: "run-receipt",
-      taskId: "task-receipt",
       createdAt: "2026-09-03T21:29:52.000Z",
     });
 
     expect(next?.run).toMatchObject({
       id: "run-receipt",
-      taskId: "task-receipt",
       status: "queued",
     });
     expect(next?.activeRuns).toEqual([next?.run]);
@@ -47,7 +45,7 @@ describe("thread event reduction", () => {
     const active = threadRun("run-active");
     const direct: ThreadSnapshot = { ...snapshot([]), run: active, activeRuns: [active] };
     const group: ThreadSnapshot = { ...snapshot([]), groupId: "group-1" };
-    const receipt = { botId: "bot-1", runId: "run-new", taskId: "task-new" };
+    const receipt = { botId: "bot-1", runId: "run-new" };
     const completed = { ...threadRun(receipt.runId), status: "completed" as const };
 
     expect(applyThreadSendReceipt(direct, receipt)).toBe(direct);
@@ -436,7 +434,6 @@ describe("thread event reduction", () => {
       id: "run-1",
       botId: "bot-1",
       threadId: "thread-1",
-      taskId: "task-1",
       status: "running",
       trigger: "user",
       routineId: null,
@@ -986,7 +983,6 @@ describe("thread event reduction", () => {
         id: "run-1",
         botId: "bot-1",
         threadId: "thread-1",
-        taskId: "task-1",
         status: "running",
         trigger: "user",
         routineId: null,
@@ -1397,7 +1393,6 @@ describe("thread event reduction", () => {
       id: "run-a",
       botId: "bot-a",
       threadId: "thread-1",
-      taskId: "task-a",
       status: "running" as const,
       trigger: "user" as const,
       routineId: null,
@@ -1513,7 +1508,6 @@ describe("thread event reduction", () => {
       id: "run-newer",
       botId: "bot-a",
       threadId: "thread-1",
-      taskId: "task-a",
       status: "running" as const,
       trigger: "user" as const,
       routineId: null,
@@ -1525,7 +1519,7 @@ describe("thread event reduction", () => {
       createdAt: "2026-08-16T00:00:00.000Z",
       updatedAt: "2026-08-16T00:00:00.000Z",
     };
-    const waitingRun = { ...newerRun, id: "run-waiting", botId: "bot-b", taskId: "task-b" };
+    const waitingRun = { ...newerRun, id: "run-waiting", botId: "bot-b" };
     const initial: ThreadSnapshot = {
       ...snapshot([]),
       run: newerRun,
@@ -1831,7 +1825,6 @@ function threadRun(id: string, botId = "bot-1"): NonNullable<ThreadSnapshot["run
     id,
     botId,
     threadId: "thread-1",
-    taskId: `task-${id}`,
     status: "running",
     trigger: "user",
     routineId: null,

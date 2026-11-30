@@ -47,22 +47,11 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
       where: { threadId: `${id}-${bot}`, status: { in: ["running", "waiting_input"] } },
       data: { status: "completed", completedAt: new Date() },
     });
-    const task = await p.task.create({
-      data: {
-        spaceId: id,
-        botId: `${id}-${bot}`,
-        threadId: `${id}-${bot}`,
-        userId: id,
-        prompt: "send",
-        status: "running",
-      },
-    });
     return p.run.create({
       data: {
         spaceId: id,
         botId: `${id}-${bot}`,
         threadId: `${id}-${bot}`,
-        taskId: task.id,
         userId: id,
         status,
         trigger: "user",

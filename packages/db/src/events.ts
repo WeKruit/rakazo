@@ -139,8 +139,6 @@ interface FinalizeRunBase {
   threadId: string;
   botId: string;
   runId: string;
-  taskId: string;
-  attemptId: string;
 }
 
 export type RunStopKind = "loop_guard" | "cost" | "time";
@@ -166,7 +164,6 @@ export interface PauseRunForInput {
   threadId: string;
   botId: string;
   runId: string;
-  attemptId: string;
   blocks: MessageBlock[];
   /** Server-owned replay binding; reuse its pending native card without rewriting it. */
   existingApprovalEffectId?: string;
@@ -216,7 +213,6 @@ export interface PauseRunForTakeover {
   threadId: string;
   botId: string;
   runId: string;
-  attemptId: string;
   reason: string;
   /** Computer that should expose the pending takeover to the UI via controlRunId. */
   computerId: string;
@@ -277,7 +273,6 @@ export interface SendUserMessageInput {
 export interface SendUserMessageResult {
   messageId: string;
   seq: number;
-  taskId: string | null;
   runId: string | null;
   /** An event routine's durable receipt already existed; do not enqueue it again. */
   replayed?: true;
@@ -352,7 +347,7 @@ export async function clearThread(
         ...(input.groupId ? {} : { botId: input.botId }),
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
       },
-      select: { id: true, taskId: true },
+      select: { id: true },
     });
     const now = new Date();
     const runIds = activeRuns.map((run) => run.id);
@@ -461,7 +456,6 @@ export async function sendUserMessage(
     return {
       messageId: message.id,
       seq: message.seq,
-      taskId: created?.taskId ?? null,
       runId: run?.id ?? null,
       ...(input.routineEvent ? { replayed: true as const } : {}),
     };
@@ -633,7 +627,6 @@ export async function sendUserMessage(
   return {
     messageId: committed.message.id,
     seq: committed.message.seq,
-    taskId: null,
     runId: null,
   };
 }
@@ -684,7 +677,6 @@ async function commitAnswerRunInput(
       userId: true,
       checkpoint: true,
       trigger: true,
-      task: { select: { prompt: true } },
     },
   });
   if (!run) return null;
@@ -1292,16 +1284,6 @@ export async function pauseRunForInput(
     });
     if (paused.count !== 1) return null;
 
-    const attempt = await tx.attempt.updateMany({
-      where: {
-        id: input.attemptId,
-        runId: input.runId,
-        status: "running",
-      },
-      data: { status: "waiting_input", finishedAt: waitAt },
-    });
-    if (attempt.count !== 1) throw new Error("Active run attempt was not available to pause");
-
     const message = input.existingApprovalEffectId
       ? null
       : await createThreadMessageInTransaction(tx, {
@@ -1361,16 +1343,6 @@ export async function pauseRunForTakeover(
       },
     });
     if (paused.count !== 1) return null;
-
-    const attempt = await tx.attempt.updateMany({
-      where: {
-        id: input.attemptId,
-        runId: input.runId,
-        status: "running",
-      },
-      data: { status: "waiting_takeover", finishedAt: new Date() },
-    });
-    if (attempt.count !== 1) throw new Error("Active run attempt was not available to pause");
 
     const now = new Date();
     // Serialize with concurrent computer/takeover grants that mutate the same row.
@@ -1637,7 +1609,6 @@ async function finalizeRunOnce(
         spaceId: input.spaceId,
         threadId: input.threadId,
         botId: input.botId,
-        taskId: input.taskId,
         status: "running",
       },
       data: {
@@ -1648,31 +1619,6 @@ async function finalizeRunOnce(
       },
     });
     if (terminal.count !== 1) return null;
-
-    const attempt = await tx.attempt.updateMany({
-      where: {
-        id: input.attemptId,
-        runId: input.runId,
-        status: "running",
-      },
-      data: {
-        status: input.outcome,
-        error: input.outcome === "failed" ? input.error : null,
-        finishedAt: now,
-      },
-    });
-    if (attempt.count !== 1) throw new Error("Active run attempt was not available to finalize");
-
-    const task = await tx.task.updateMany({
-      where: {
-        id: input.taskId,
-        spaceId: input.spaceId,
-        threadId: input.threadId,
-        botId: input.botId,
-      },
-      data: { status: input.outcome },
-    });
-    if (task.count !== 1) throw new Error("Run task was not available to finalize");
 
     const events: AppendEventInput[] = [];
     if (input.outcome === "completed") {

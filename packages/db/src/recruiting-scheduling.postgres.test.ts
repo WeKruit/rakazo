@@ -60,23 +60,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
   }
   /** A run of the agent: live by default, or another (ended) run beside the live one. */
   async function run(status: "running" | "completed" = "running") {
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId: identity.botId,
-        threadId: identity.threadId,
-        prompt: "Synthetic scheduling",
-        status: "running",
-      },
-    });
     return prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId: identity.botId,
         threadId: identity.threadId,
-        taskId: task.id,
         status,
         trigger: "user",
         sourceMessageId: input?.originalEmail.savedRead?.messageId,
@@ -821,23 +810,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await prisma.recruitingCrmRoleContact.create({
       data: { roleId: projected.id, contactId: contact.id, syncedAt: new Date() },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId: identity.botId,
-        threadId: opened.threadId,
-        prompt: "Read selected legacy correspondence",
-        status: "running",
-      },
-    });
     const execution = await prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId: identity.botId,
         threadId: opened.threadId,
-        taskId: task.id,
         status: "running",
         trigger: "user",
         initialRecruitingRoleRevisionId: role.currentRevisionId,
@@ -1251,23 +1229,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const thread = await prisma.thread.create({
       data: { spaceId: actor.spaceId, userId: actor.userId, botId: bot.id },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        threadId: thread.id,
-        botId: bot.id,
-        prompt: "Separate calendar change",
-        status: "running",
-      },
-    });
     const other = await prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         threadId: thread.id,
         botId: bot.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
       },

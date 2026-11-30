@@ -53,24 +53,12 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         },
       });
     });
-    await prisma.task.create({
-      data: {
-        id: `${id}-task`,
-        spaceId,
-        botId: `${id}-bot`,
-        threadId: thread,
-        userId: owner,
-        prompt: "p",
-        status: "completed",
-      },
-    });
     await prisma.run.create({
       data: {
         id: `${id}-run`,
         spaceId,
         botId: `${id}-bot`,
         threadId: thread,
-        taskId: `${id}-task`,
         userId: owner,
         status: "completed",
         trigger: "user",

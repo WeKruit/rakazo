@@ -251,7 +251,6 @@ model Space {
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
-  tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
   scratchpadItems             ScratchpadItem[]
@@ -479,7 +478,6 @@ model Bot {
   taughtSkills      TaughtSkill[]
   memoryDocuments   MemoryDocument[]
   artifacts         Artifact[]
-  tasks             Task[]
   runs              Run[]
   mcpServers        BotMcpServer[]
   groupMembers      ChatGroupMember[]
@@ -588,7 +586,6 @@ model Thread {
   effortMode                  String?
   messages                    Message[]
   events                      Event[]
-  tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
   recruitingInboxMessages     RecruitingInboxMessage[]
@@ -823,25 +820,6 @@ model Event {
   @@map("events")
 }
 
-model Task {
-  id        String   @id @default(cuid())
-  spaceId   String
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId     String
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
-  threadId  String
-  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  userId    String
-  prompt    String
-  status    String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  runs      Run[]
-
-  @@index([spaceId, botId])
-  @@map("tasks")
-}
-
 model Run {
   recruitingRoleCampaigns RecruitingRoleCampaign[]
   initialRecruitingRoleRevisionId String?
@@ -853,8 +831,8 @@ model Run {
   bot                  Bot              @relation(fields: [botId], references: [id], onDelete: Cascade)
   threadId             String
   thread               Thread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  taskId               String
-  task                 Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// What the run was asked, for a run with no message of its own (a routine).
+  prompt               String?
   userId               String
   status               String
   trigger              String
@@ -879,7 +857,6 @@ model Run {
   stopKind             String?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
-  attempts             Attempt[]
   effects              ExternalEffect[]
   usageRecords         UsageRecord[]
   externalMessage      ExternalMessage?
@@ -894,19 +871,6 @@ model Run {
   @@index([routineId])
   @@index([spaceId, userId, createdAt])
   @@map("runs")
-}
-
-model Attempt {
-  id         String    @id @default(cuid())
-  runId      String
-  run        Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
-  status     String
-  error      String?
-  startedAt  DateTime  @default(now())
-  finishedAt DateTime?
-
-  @@index([runId])
-  @@map("attempts")
 }
 
 // Deliberately independent of chat/user cascades: the worker must still be able

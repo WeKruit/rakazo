@@ -255,16 +255,12 @@ suite("first-batch RLS with a real restricted role", () => {
         await db.$executeRaw`INSERT INTO recruiting_inbox_cursors (user_id, space_id, thread_key) VALUES (${id}, ${spaceId}, 'synthetic')`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,role_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${id},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,thread_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${`${id}-conversation`},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
-        await db.task.create({
-          data: { id, ...owner, botId: id, threadId: id, prompt: "Synthetic", status: "completed" },
-        });
         await db.run.create({
           data: {
             id,
             ...owner,
             botId: id,
             threadId: id,
-            taskId: id,
             status: "completed",
             trigger: "user",
           },
@@ -1022,8 +1018,7 @@ suite("first-batch RLS with a real restricted role", () => {
     const own = actors[0]!.userId;
     const foreign = actors[1]!.userId;
     const mutations: Array<() => Promise<unknown>> = [
-      () => restricted.prisma.task.update({ where: { id: own }, data: { threadId: foreign } }),
-      () => restricted.prisma.run.update({ where: { id: own }, data: { taskId: foreign } }),
+      () => restricted.prisma.run.update({ where: { id: own }, data: { threadId: foreign } }),
       () =>
         restricted.prisma.recruitingRole.update({
           where: { id: own },

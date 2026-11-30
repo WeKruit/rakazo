@@ -46,7 +46,6 @@ export interface OperationRun {
   trigger: string;
   sourceMessageId: string | null;
   /** The attempt row an ask card pauses (`pauseRunForInput`). */
-  attemptId: string;
 }
 
 export interface OperationBot {

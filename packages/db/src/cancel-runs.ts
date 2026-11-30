@@ -82,8 +82,8 @@ export async function submitStopInputsInTransaction(
 
 /** The caller selects authorized runs and owns the surrounding transaction and cleanup. */
 export async function cancelRunsInTransaction(
-  tx: Pick<Prisma.TransactionClient, "run" | "attempt" | "task">,
-  runs: ReadonlyArray<{ id: string; taskId: string }>,
+  tx: Pick<Prisma.TransactionClient, "run">,
+  runs: ReadonlyArray<{ id: string }>,
   cancelledAt: Date,
 ): Promise<void> {
   if (runs.length === 0) return;
@@ -91,14 +91,6 @@ export async function cancelRunsInTransaction(
   await tx.run.updateMany({
     where: { id: { in: runIds } },
     data: { status: "cancelled", completedAt: cancelledAt },
-  });
-  await tx.attempt.updateMany({
-    where: { runId: { in: runIds }, status: "running" },
-    data: { status: "cancelled", finishedAt: cancelledAt },
-  });
-  await tx.task.updateMany({
-    where: { id: { in: runs.map((run) => run.taskId) } },
-    data: { status: "cancelled" },
   });
 }
 

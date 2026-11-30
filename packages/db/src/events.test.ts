@@ -138,7 +138,6 @@ function ordinaryAnswerFixture(
           Object.assign(rows.find((row) => row.id === where.id)!, data),
       ),
     },
-    task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }) },
     event: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
@@ -1251,7 +1250,6 @@ describe("pauseRunForInput", () => {
         },
       ],
     };
-    const attempt = { status: "running" };
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: run.threadId }]),
       externalEffect: { findFirst: vi.fn(async () => effect), updateMany: vi.fn() },
@@ -1273,12 +1271,6 @@ describe("pauseRunForInput", () => {
         }),
         findUnique: vi.fn(async () => run),
       },
-      attempt: {
-        updateMany: vi.fn(async ({ data }) => {
-          Object.assign(attempt, data);
-          return { count: 1 };
-        }),
-      },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 9, nextMessageSeq: 4 })) },
       event: {
         create: vi.fn(async ({ data }) => ({ ...event(data.seq), ...data })),
@@ -1292,18 +1284,16 @@ describe("pauseRunForInput", () => {
       threadId: run.threadId,
       botId: run.botId,
       runId: run.id,
-      attemptId: "attempt-1",
       blocks: [] as MessageBlock[],
       existingApprovalEffectId: effect.id,
     };
-    return { prisma, tx, run, effect, card, attempt, input };
+    return { prisma, tx, run, effect, card, input };
   }
-  it("reuses an original pending approval card and durably pauses its run and attempt", async () => {
+  it("reuses an original pending approval card and durably pauses its run", async () => {
     const f = pendingApprovalFixture();
     const original = structuredClone({ card: f.card, effect: f.effect });
     await expect(pauseRunForInput(f.prisma, f.input)).resolves.toBe(true);
     expect(f.run.status).toBe("waiting_input");
-    expect(f.attempt.status).toBe("waiting_input");
     expect(f.run.checkpoint).toBe("original-checkpoint");
     expect({ card: f.card, effect: f.effect }).toEqual(original);
     expect(f.tx.message.create).not.toHaveBeenCalled();
@@ -1339,7 +1329,6 @@ describe("pauseRunForInput", () => {
       f.card.blocks[0]!.actions = [{ id: "continue", label: "Continue" }];
     await expect(pauseRunForInput(f.prisma, f.input)).resolves.toBe(false);
     expect(f.run.status).toBe("running");
-    expect(f.attempt.status).toBe("running");
     expect(f.tx.message.create).not.toHaveBeenCalled();
     expect(f.tx.message.update).not.toHaveBeenCalled();
     expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
@@ -1358,7 +1347,6 @@ describe("pauseRunForInput", () => {
           threadId: "thread-1",
         }),
       },
-      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       thread: {
         update: vi
           .fn()
@@ -1390,7 +1378,6 @@ describe("pauseRunForInput", () => {
           threadId: "thread-1",
           botId: "bot-1",
           runId: "run-1",
-          attemptId: "attempt-1",
           blocks: [{ kind: "ask", text: "Which city?" }],
         },
         fanout,
@@ -1438,7 +1425,6 @@ describe("pauseRunForInput", () => {
           threadId: "thread-1",
         }),
       },
-      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       thread: {
         update: vi
           .fn()
@@ -1468,7 +1454,6 @@ describe("pauseRunForInput", () => {
           threadId: "thread-1",
           botId: "bot-1",
           runId: "run-1",
-          attemptId: "attempt-1",
           blocks: [
             {
               kind: "ask",
@@ -1508,7 +1493,7 @@ describe("pauseRunForInput", () => {
 });
 
 describe("pauseRunForTakeover", () => {
-  it("stores the paused run, attempt, computer takeover mark, and event in one transaction", async () => {
+  it("stores the paused run, computer takeover mark, and event in one transaction", async () => {
     const fanout = new TestFanout();
     const publish = vi.spyOn(fanout, "publish");
     const tx = {
@@ -1517,7 +1502,6 @@ describe("pauseRunForTakeover", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
       },
-      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       computer: {
         findFirst: vi.fn().mockResolvedValue({
           controlHolder: "none",
@@ -1548,7 +1532,6 @@ describe("pauseRunForTakeover", () => {
           threadId: "thread-1",
           botId: "bot-1",
           runId: "run-1",
-          attemptId: "attempt-1",
           reason: "Sign in",
           computerId: "computer-1",
         },
@@ -1564,9 +1547,6 @@ describe("pauseRunForTakeover", () => {
           checkpoint: null,
         },
       }),
-    );
-    expect(tx.attempt.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "waiting_takeover" }) }),
     );
     expect(tx.computer.updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", spaceId: "workspace-1" },
@@ -1602,7 +1582,6 @@ describe("pauseRunForTakeover", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
       },
-      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       computer: {
         findFirst: vi.fn().mockResolvedValue({
           controlHolder: "user",
@@ -1631,7 +1610,6 @@ describe("pauseRunForTakeover", () => {
         threadId: "thread-1",
         botId: "bot-1",
         runId: "run-1",
-        attemptId: "attempt-1",
         reason: "Sign in",
         computerId: "computer-1",
       }),
@@ -1658,7 +1636,6 @@ describe("pauseRunForTakeover", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
       },
-      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       computer: {
         findFirst: vi.fn().mockResolvedValue({
           controlHolder: "user",
@@ -1687,7 +1664,6 @@ describe("pauseRunForTakeover", () => {
         threadId: "thread-1",
         botId: "bot-1",
         runId: "run-1",
-        attemptId: "attempt-1",
         reason: "Sign in",
         computerId: "computer-1",
       }),
@@ -1747,7 +1723,6 @@ describe("sendUserMessage", () => {
       },
       conversationSession: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
       sessionInput: { findFirst: vi.fn().mockResolvedValue(null) },
-      task: { create: vi.fn() },
       run: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
       steeringMessage: { create: vi.fn() },
       event: { create: vi.fn().mockResolvedValue(event(8)) },
@@ -2021,12 +1996,11 @@ describe("sendUserMessage", () => {
       id: "message-1",
       seq: 4,
       threadId: "old-crew",
-      sourceRuns: [{ id: "run-1", taskId: "task-1" }],
+      sourceRuns: [{ id: "run-1" }],
     });
     await expect(sendUserMessage(prisma as unknown as PrismaClient, input)).resolves.toEqual({
       messageId: "message-1",
       seq: 4,
-      taskId: "task-1",
       runId: "run-1",
       replayed: true,
     });
@@ -2057,7 +2031,6 @@ describe("sendUserMessage", () => {
     await expect(sendUserMessage(prisma as unknown as PrismaClient, input)).resolves.toEqual({
       messageId: "message-1",
       seq: 4,
-      taskId: null,
       runId: null,
       replayed: true,
     });
@@ -2077,7 +2050,7 @@ describe("sendUserMessage", () => {
     tx.message.findFirst.mockResolvedValue({
       id: "old-message",
       seq: 2,
-      sourceRuns: [{ id: "old-run", taskId: "old-task" }],
+      sourceRuns: [{ id: "old-run" }],
     });
     await expect(sendUserMessage(prisma as unknown as PrismaClient, input)).resolves.toMatchObject({
       messageId: "old-message",
@@ -2101,11 +2074,9 @@ describe("clearThread", () => {
           .mockResolvedValue({ nextEventSeq: 1 }),
       },
       run: {
-        findMany: vi.fn().mockResolvedValue([{ id: "run-1", taskId: "task-1" }]),
+        findMany: vi.fn().mockResolvedValue([{ id: "run-1" }]),
         updateMany: vi.fn(),
       },
-      attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn() },
       computerExecutionLease: { updateMany: vi.fn() },
       computer: { updateMany: vi.fn() },
       message: { deleteMany: vi.fn() },
@@ -2166,14 +2137,9 @@ describe("clearThread", () => {
           .mockResolvedValue({ nextEventSeq: 1 }),
       },
       run: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: "group-run-1", taskId: "task-1" },
-          { id: "group-run-2", taskId: "task-2" },
-        ]),
+        findMany: vi.fn().mockResolvedValue([{ id: "group-run-1" }, { id: "group-run-2" }]),
         updateMany: vi.fn(),
       },
-      attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn() },
       computerExecutionLease: { updateMany: vi.fn() },
       computer: { updateMany: vi.fn() },
       message: { deleteMany: vi.fn() },

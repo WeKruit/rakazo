@@ -29,7 +29,7 @@ export async function stopRunsInTransaction(
   const cancelled = await tx.run.updateManyAndReturn({
     where: { ...where, id: { in: stops.unowned } },
     data: { status: "cancelled", completedAt: now, error: input.error },
-    select: { id: true, threadId: true, botId: true, taskId: true },
+    select: { id: true, threadId: true, botId: true },
   });
   await cancelRunsInTransaction(tx, cancelled, now);
   // The fresh seq keeps max(seq) above every deleted progress row, so a client whose cursor
