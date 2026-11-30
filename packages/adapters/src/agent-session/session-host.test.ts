@@ -316,15 +316,17 @@ function track(host: HostHandle): HostHandle {
 
 describe("session host", () => {
   // Branch play 11-29, candidate-conversation: without the date, "Tuesday" became 11-30 (a Monday).
-  it("gives each input the date and the next seven days beside the person's words", () => {
-    const message = inputMessage(
-      { id: "i", seq: 1, kind: "message", payload: { text: "Tuesday 2:30" }, trigger: "user" },
-      new Date("2026-11-29T13:00:00Z"),
-    );
-    expect(message.content).toEqual([
-      { type: "text", text: "Tuesday 2:30" },
-      { type: "text", text: expect.stringContaining("Tuesday 2026-12-01") },
-    ]);
+  // Gate 5e7c736: the date written beside a lone "？" was read as the person's question; the date
+  // is a run fact now (run-facts.test.ts).
+  it("gives the model only the person's words as their message", () => {
+    const message = inputMessage({
+      id: "i",
+      seq: 1,
+      kind: "message",
+      payload: { text: "Tuesday 2:30" },
+      trigger: "user",
+    });
+    expect(message.content).toEqual([{ type: "text", text: "Tuesday 2:30" }]);
   });
   it("places each run's facts after its prompt, where the model reads them", async () => {
     const { faux, models, model } = fauxModels();

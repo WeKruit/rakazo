@@ -35,6 +35,9 @@ interface Rows {
   /** When the person's previous message in this conversation was written. */
   previousPersonMessageAt?: string;
   roles?: RoleActivity[];
+  /** The account's MCP server rows and sending mailboxes. */
+  servers?: { endpoint: string; secretId: string | null }[];
+  mailboxes?: number;
 }
 
 function fakeDeps(
@@ -65,7 +68,23 @@ function fakeDeps(
       findFirst: async () =>
         rows.previousStopKind === undefined ? null : { stopKind: rows.previousStopKind },
     },
-    user: { findUnique: async () => ({ email: "r@agency.test", emailVerified: true }) },
+    user: {
+      findUnique: async () => ({
+        email: "r@agency.test",
+        emailVerified: true,
+        _count: { sendingMailboxAssignments: 0 },
+      }),
+    },
+    mcpServer: { findMany: async () => rows.servers ?? [] },
+    recruitingSendingMailbox: {
+      findMany: async () =>
+        Array.from({ length: rows.mailboxes ?? 0 }, (_, index) => ({
+          id: `mb${index}`,
+          email: `sender${index}@outreach.test`,
+          displayName: "Sender",
+        })),
+    },
+    deploymentSettings: { findUnique: async () => ({ senderSelfSetup: false }) },
     $queryRaw: async () => (rows.spend ? [rows.spend] : []),
   } as unknown as RunFactsDeps["prisma"];
   return {
@@ -314,6 +333,58 @@ describe("run facts", () => {
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
+  // Gate 5e7c736, lone-question-mark: the date written into the person's own message was read
+  // as their question, and a lone "？" got the dates back. The date is a run fact.
+  it("states the date and the week ahead as a run fact", () => {
+    const text = runFactsText(
+      { kinds: [], waitingCards: [], unread: [] },
+      new Date("2026-11-29T13:00:00Z"),
+    );
+    expect(text).toMatch(/^<run_facts>\nCurrent date and time: Sunday, 2026-11-29T13:00:00Z/);
+    expect(text).toContain("Tuesday 2026-12-01");
+  });
+
+  // Gate 5e7c736, first-words-en: the main chat had no connection fact and no read for one, and
+  // said "nothing to set up", then "no sender", then "no Gmail needed".
+  it("states the recruiter's Gmail, calendar and how their emails go out, from the records", async () => {
+    const none = fakeDeps({ inputs: [person("a")] });
+    const facts = await loadRunFacts(none, scope, prompt("a"), new AbortController().signal);
+    expect(facts.connections).toEqual({ gmail: false, calendar: false, sendsFrom: "own_gmail" });
+    const text = runFactsText(facts);
+    expect(text).toContain(
+      "The recruiter's Gmail: not connected (the Inbox page shows a Connect Gmail button).",
+    );
+    expect(text).toContain(
+      "Google Calendar: not connected (the Interview page shows a Connect calendar button).",
+    );
+    expect(text).toContain("Emails to candidates go out from the recruiter's own Gmail.");
+    const connected = fakeDeps({
+      inputs: [person("a")],
+      mailboxes: 1,
+      servers: [
+        { endpoint: "https://calendarmcp.googleapis.com/mcp/v1", secretId: "s1" },
+        { endpoint: "https://gmailmcp.googleapis.com/mcp/v1", secretId: null },
+      ],
+    });
+    const after = await loadRunFacts(connected, scope, prompt("a"), new AbortController().signal);
+    expect(after.connections).toEqual({
+      gmail: false,
+      calendar: true,
+      sendsFrom: "outreach_mailbox",
+    });
+    expect(runFactsText(after)).toContain("Google Calendar: connected.");
+    expect(runFactsText({ ...after, screen: "zh" })).toContain(
+      "收件箱 page shows a 连接 Gmail button",
+    );
+    const other = await loadRunFacts(
+      none,
+      { ...scope, recruiting: false },
+      prompt("a"),
+      new AbortController().signal,
+    );
+    expect(other.connections).toBeUndefined();
+  });
+
   it("says the facts could not be read when even the run's inputs cannot be", async () => {
     const deps = fakeDeps({});
     deps.prisma.sessionInput.findMany = (async () => {
@@ -321,5 +392,6 @@ describe("run facts", () => {
     }) as never;
     const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
     expect(JSON.stringify(message)).toContain("could not be read");
+    expect(JSON.stringify(message)).toContain("Current date and time:");
   });
 });
