@@ -226,7 +226,6 @@ export async function loadSessionConfig(
     cloudAgentEnabled: cloudAgentsEnabled(deps.cloudAgent, key.spaceId),
     messagingChannelRun: false,
     voiceCall: false,
-    hasMessagingIdentity,
     discovered,
     loadOwnerToolRules,
     connectedPlugins,

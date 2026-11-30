@@ -199,11 +199,6 @@ import {
   waitingCardBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import {
-  connectAgent,
-  messageConnectedAgent,
-  respondAgentConnection,
-} from "./agent-connections.js";
 import { decryptAgentEnvironment, redactShellStreams } from "./agent-environment.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "./agent-session/legacy-history.js";
 import { submitRoutineInput } from "./agent-session/routine-input.js";
@@ -2152,14 +2147,13 @@ export function createRunExecutor(deps: ExecutorDeps) {
         );
         const acceptsImages = deps.runtime.describe().capabilities.scripted || modelSeesImages;
         // Independent reads for the prompt run together rather than one after another.
-        const [groupContext, hasMessagingIdentity, sourceClientNonce] = await Promise.all([
+        const [groupContext, sourceClientNonce] = await Promise.all([
           thread.groupId
             ? loadGroupContext(deps.prisma, thread.groupId, {
                 id: bot.id,
                 name: bot.name,
               })
             : undefined,
-          deps.messaging ? deps.messaging.hasIdentity(bot.id) : false,
           // Calls carry no schema flag: the sending client encodes them in the clientNonce.
           (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
             ? deps.prisma.message
@@ -2252,7 +2246,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
           cloudAgentEnabled: cloudAgentsEnabled(cloudAgent, run.spaceId),
           messagingChannelRun,
           voiceCall,
-          hasMessagingIdentity,
           discovered,
           loadOwnerToolRules,
           connectedPlugins,
@@ -8463,40 +8456,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
             if (voted.complete)
               await deps.jobs.enqueue(pollCloseJob({ messageId: voted.messageId, pollId }));
             return finish({ ok: true, result: pollResultLines(voted.block) });
-          }
-          if (name === "connect_agent") {
-            const result = await connectAgent(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              { address: args.address ? String(args.address) : undefined },
-            );
-            if (!result.ok) return finish({ error: result.error });
-            return finish(result);
-          }
-          if (name === "respond_agent_connection") {
-            const result = await respondAgentConnection(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              { accept: Boolean(args.accept) },
-            );
-            if (!result.ok) return finish({ error: result.error });
-            return finish(result);
-          }
-          if (name === "message_agent") {
-            const result = await messageConnectedAgent(
-              deps,
-              { ...run, sourceMessageId: run.sourceMessageId },
-              { id: bot.id, name: bot.name },
-              {
-                address: args.address ? String(args.address) : undefined,
-                message: redactSecrets(String(args.message ?? ""), runSecrets),
-                deliveryKey: effectKey,
-              },
-            );
-            if (!result.ok) return finish({ error: result.error });
-            return finish(result);
           }
           if (name === "archive_bot" || name === "delete_bot") {
             const archived = await archiveSpawnedBot(

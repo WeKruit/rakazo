@@ -25,8 +25,6 @@ function messagingDeps(
     identities?: Array<Record<string, unknown>>;
     membership?: Record<string, unknown> | null;
     memberships?: Array<Record<string, unknown>>;
-    connection?: Record<string, unknown> | null;
-    connections?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -46,15 +44,6 @@ function messagingDeps(
           },
         }
       : overrides.membership;
-  const connection =
-    overrides.connection === undefined
-      ? {
-          id: "ac-1",
-          requesterBotId: "bot-9",
-          targetBotId: "bot-1",
-          status: "pending",
-        }
-      : overrides.connection;
   // One user can hold several memberships in the same channel (one per linked
   // chat app), so the mock resolves them by id the way the handlers do.
   const membershipPool = (overrides.memberships ?? (membership ? [membership] : [])).map(
@@ -70,7 +59,6 @@ function messagingDeps(
     return where?.id ? (pool.find((row) => row.id === where.id) ?? null) : (pool[0] ?? null);
   };
   const defaultChannel = { id: "ch-1", provider: "sendblue", name: "Family", members: [] };
-  const connectionState = connection ? { ...connection } : null;
   const prisma = {
     messagingIdentity: {
       findFirst: vi.fn(async () => resolvedIdentity),
@@ -126,61 +114,6 @@ function messagingDeps(
       findUniqueOrThrow: vi.fn(async ({ where }: { where?: MembershipWhere } = {}) =>
         findMembership(where),
       ),
-    },
-    agentConnection: {
-      findMany: vi.fn(async () => overrides.connections ?? (connection ? [connection] : [])),
-      findFirst: vi.fn(
-        async ({
-          where,
-        }: {
-          where?: {
-            id?: string;
-            targetBotId?: string | { in: string[] };
-            status?: string;
-            OR?: Array<Record<string, string | { in: string[] }>>;
-          };
-        }) => {
-          // Handlers scope by every linked identity, so bot filters arrive
-          // as { in: [...] } lists.
-          const matches = (filter: string | { in: string[] } | undefined, value: string) =>
-            filter === undefined ||
-            (typeof filter === "string" ? filter === value : filter.in.includes(value));
-          if (!connection) return null;
-          if (where?.id && connection.id !== where.id) return null;
-          if (!matches(where?.targetBotId, connection.targetBotId)) return null;
-          if (where?.status && connection.status !== where.status) return null;
-          if (where?.OR) {
-            const involved = where.OR.some(
-              (cond) =>
-                matches(cond.requesterBotId, connection.requesterBotId) &&
-                matches(cond.targetBotId, connection.targetBotId) &&
-                (cond.requesterBotId !== undefined || cond.targetBotId !== undefined),
-            );
-            if (!involved) return null;
-          }
-          return connection;
-        },
-      ),
-      update: vi.fn(async ({ data }: { data: unknown }) => ({
-        ...connection,
-        ...(data as object),
-      })),
-      updateMany: vi.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id?: string; status?: string };
-          data: Record<string, unknown>;
-        }) => {
-          if (!connectionState) return { count: 0 };
-          if (where.id && connectionState.id !== where.id) return { count: 0 };
-          if (where.status && connectionState.status !== where.status) return { count: 0 };
-          Object.assign(connectionState, data);
-          return { count: 1 };
-        },
-      ),
-      findUniqueOrThrow: vi.fn(async () => connectionState),
     },
     bot: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
