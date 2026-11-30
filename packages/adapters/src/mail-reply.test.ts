@@ -154,6 +154,44 @@ describe("mail reply provenance", () => {
       }),
     );
   });
+  it("rejects a sent email before opening a card and identifies received messages in the same role and thread", async () => {
+    const native = {
+      connectorId: "mcp",
+      resourceId: "source",
+      toolName: "native_instantly_reply_to_email",
+    };
+    const outgoing = {
+      id: "outgoing",
+      eaccount: "team@example.test",
+      from_address_email: "TEAM@example.test",
+      to_address_email_list: "candidate@example.test",
+      thread_id: "conversation",
+      ue_type: 3,
+    };
+    const findMany = vi.fn(async () => [
+      { email: { id: "source:incoming", sender: "candidate@example.test", date: "2026-11-30" } },
+    ]);
+    await expect(
+      mailReplyFromKnownAnchor(
+        { recruitingInboxMessage: { findMany } } as never,
+        native,
+        { reply_to_uuid: outgoing.id },
+        outgoing,
+        "role",
+      ),
+    ).rejects.toThrow(/outgoing.*received.*incoming/is);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          roleId: "role",
+          sourceId: "source",
+          direction: "received",
+          threadKey: JSON.stringify(["source", null, outgoing.eaccount, "conversation"]),
+        },
+      }),
+    );
+  });
+
   it("retains actual native mailbox/recipient/body/Cc and derives only the exact Inbox identity", () => {
     const draft = mailReplyFromAnchor(
       { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_reply_to_email" },

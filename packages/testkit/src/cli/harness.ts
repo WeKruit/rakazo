@@ -20,6 +20,7 @@ const grepArg = process.argv.find((arg) => arg.startsWith("--grep="));
 const runtimeArg = process.argv.find((arg) => arg.startsWith("--runtime="));
 const sandboxProvider = sandboxArg?.slice("--sandbox=".length) ?? "fake";
 const e2eSpec = specArg?.slice("--spec=".length);
+const crmGate = e2e && e2eSpec === "recruiting-global-journey-crm";
 const e2eGrep = grepArg?.slice("--grep=".length);
 const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "pi";
 
@@ -37,8 +38,8 @@ if (
 if (integration && sandboxProvider !== "fake") {
   throw new Error("Integration tests only support the fake sandbox");
 }
-if (agentRuntime !== "pi" && agentRuntime !== "scripted") {
-  throw new Error('Runtime must be "pi" or "scripted"');
+if (!["claude", "pi", "scripted"].includes(agentRuntime)) {
+  throw new Error('Runtime must be "claude", "pi" or "scripted"');
 }
 if (sandboxProvider === "e2b" && !process.env.E2B_API_KEY) {
   throw new Error("E2B_API_KEY is required when --sandbox=e2b");
@@ -54,10 +55,9 @@ async function main() {
   const mode = integration ? "integration" : serveMode ? "serve" : "e2e";
   const reportDir = path.resolve("test-report", mode);
   await mkdir(reportDir, { recursive: true });
-  const container =
-    (integration || serveMode) && process.env.INTEGRATION_DATABASE_URL
-      ? localDatabase(process.env.INTEGRATION_DATABASE_URL)
-      : await new PostgreSqlContainer("postgres:16-alpine").start();
+  const container = process.env.INTEGRATION_DATABASE_URL
+    ? localDatabase(process.env.INTEGRATION_DATABASE_URL)
+    : await new PostgreSqlContainer("postgres:16-alpine").start();
   try {
     const databaseUrl = container.getConnectionUri();
     const apiPort = Number(process.env.API_PORT ?? 3110);
@@ -69,7 +69,7 @@ async function main() {
     process.env.DATABASE_URL = databaseUrl;
     process.env.REALTIME_DATABASE_URL = databaseUrl;
     process.env.VERIFY_DATABASE = "1";
-    process.env.WAKEUP_DRIVER = "memory";
+    process.env.WAKEUP_DRIVER = crmGate ? "graphile" : "memory";
     process.env.SANDBOX_PROVIDER = sandboxProvider;
     process.env.AGENT_RUNTIME = agentRuntime;
     if (!integration) process.env.TICKET_BOARD_ENABLED = "true";
@@ -96,12 +96,21 @@ async function main() {
     // A served backend plays send journeys on the emulated outreach mail service, which takes any key.
     if (serveMode) process.env.INSTANTLY_API_KEY = "emulated-outreach-mail";
 
-    execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
-    execSync("pnpm --filter @rakazo/db exec prisma migrate deploy", {
-      stdio: "inherit",
-      env: process.env,
-      cwd: path.resolve("packages/db"),
-    });
+    if ((serveMode || crmGate) && process.env.BRANCH_IMAGE_PREBUILT === "1") {
+      const cwd = path.resolve("packages/db");
+      execFileSync(path.join(cwd, "node_modules/.bin/prisma"), ["migrate", "deploy"], {
+        stdio: "inherit",
+        env: process.env,
+        cwd,
+      });
+    } else {
+      execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
+      execSync("pnpm --filter @rakazo/db exec prisma migrate deploy", {
+        stdio: "inherit",
+        env: process.env,
+        cwd: path.resolve("packages/db"),
+      });
+    }
 
     if (integration) {
       const suites = [
@@ -197,10 +206,18 @@ async function main() {
       : undefined;
     if (journey) {
       process.env.RECRUITING_JOURNEY_FIXTURE = "1";
-      process.env.PI_DEFAULT_PROVIDER = "openai";
-      process.env.PI_DEFAULT_MODEL = "gpt-6-luna";
-      process.env.OPENAI_API_KEY = "offline-fixture-model-key";
+      process.env.INSTANTLY_API_KEY = "offline-fixture-key";
+      process.env.PI_DEFAULT_PROVIDER = "anthropic";
+      process.env.PI_DEFAULT_MODEL = "claude-sonnet-5-5";
+      process.env.ANTHROPIC_API_KEY = "offline-fixture-model-key";
+      process.env.ANTHROPIC_BASE_URL = process.env.API_URL;
     }
+    const { JourneyCrm, configureJourneyIdentity, journeyProviderTransport, journeyCrmHost } =
+      await import("../journey-crm.js");
+    const crm = crmGate ? new JourneyCrm((email) => journey?.campaignFor(email)) : undefined;
+    if (crm) process.env.SIGNUP_ALLOWLIST = crm.email;
+    const restoreIdentity = crm ? configureJourneyIdentity(process.env.API_URL!) : undefined;
+    const emulatedProvider = journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch;
     const pipedream = new PipedreamConnector(
       {
         clientId: "fake-client-id",
@@ -218,11 +235,9 @@ async function main() {
       composio: new ComposioEmulator(),
       pipedream,
       email,
-      ...(journey ? { runtime: journey } : {}),
-      remoteConnectors: liveConnectors(
-        journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch,
-        thirdParties.resolveHostname,
-      ),
+      remoteConnectors: crm
+        ? journeyProviderTransport(process.env.API_URL!)
+        : liveConnectors(emulatedProvider, thirdParties.resolveHostname),
       integrationsCatalogUrl: "https://catalog.example.test/",
     });
     journey?.bind(handles.prisma);
@@ -253,6 +268,62 @@ async function main() {
     const requestWaiters = new Set<() => void>();
     const server = serve({
       fetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (crm && path.startsWith("/__e2e/issuer/")) return crm.identity(request, path);
+        if (crm && path.startsWith("/__e2e/providers/")) {
+          const [, , , host, ...segments] = path.split("/");
+          if (host === journeyCrmHost) return crm.mcp(request);
+          if (
+            !host ||
+            ![
+              "api.instantly.ai",
+              "mcp.instantly.ai",
+              "mcp.exa.ai",
+              "mcp.fullenrich.com",
+              "calendarmcp.googleapis.com",
+            ].includes(host)
+          )
+            return new Response(null, { status: 404 });
+          return emulatedProvider(
+            `https://${host}/${segments.join("/")}${new URL(request.url).search}`,
+            {
+              method: request.method,
+              headers: request.headers,
+              body:
+                request.method === "GET" || request.method === "HEAD"
+                  ? undefined
+                  : await request.text(),
+            },
+          );
+        }
+        if (journey && path === "/v1/messages/count_tokens")
+          return Response.json({ input_tokens: 12 });
+        if (journey && new URL(request.url).pathname === "/v1/messages") {
+          const data = await request.json();
+          const { journeyModelResponse } = await import("../journey-model.js");
+          try {
+            return journeyModelResponse(
+              data.model,
+              data.stream,
+              await journey.modelResponse(
+                data.messages,
+                JSON.parse(data.metadata.user_id).session_id,
+              ),
+            );
+          } catch (error) {
+            console.error("Offline recruiting model:", error);
+            return Response.json(
+              {
+                type: "error",
+                error: {
+                  type: "invalid_request_error",
+                  message: "Offline recruiting model failed",
+                },
+              },
+              { status: 400 },
+            );
+          }
+        }
         if (journey && new URL(request.url).pathname === "/__e2e/recruiting-records")
           return Response.json(journey.records);
         if (new URL(request.url).pathname === "/__e2e/emails") {
@@ -311,6 +382,48 @@ async function main() {
     await waitForHealth(`http://127.0.0.1:${apiPort}/health`, 15_000);
 
     try {
+      if (crm && journey) {
+        const worker = spawn(
+          process.execPath,
+          ["--import", "tsx", "packages/testkit/src/cli/journey-worker.ts"],
+          {
+            env: { ...process.env, GRAPHILE_WORKER_CONCURRENCY: "4" },
+            stdio: ["ignore", "inherit", "inherit"],
+          },
+        );
+        try {
+          const { runGlobalCrmGate } = await import(
+            "../../../../infra/acceptance/fixtures/global-recruiting-offline.mjs"
+          );
+          const evidence = await runGlobalCrmGate({
+            api: process.env.API_URL!,
+            origin: webOrigin,
+            owner: crm.email,
+            records: journey.records,
+          });
+          const reads = [...crm.reads].sort();
+          await writeSummary(reportDir, {
+            ok: true,
+            workerPid: worker.pid,
+            source: "offline authorized MCP",
+            reads,
+            evidence,
+          });
+          console.log(
+            "Global recruiting release gate:",
+            evidence.length,
+            "comparisons",
+            JSON.stringify(reads),
+          );
+        } finally {
+          worker.kill("SIGTERM");
+          await new Promise<void>((resolve) =>
+            worker.exitCode !== null ? resolve() : worker.once("exit", () => resolve()),
+          );
+          restoreIdentity?.();
+        }
+        return;
+      }
       if (serveMode) {
         // Pages already built into apps/web/dist, served on the tunnelled origin like staging's.
         const pages = process.env.HARNESS_WEB_ORIGIN

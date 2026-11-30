@@ -144,7 +144,7 @@ describe("builtin and coordination catalogs", () => {
     const loaded = (
       await Promise.all(
         builtinCatalogs(builtinServices(), async () => offered).map((catalog) =>
-          catalog.load(scope),
+          catalog.load(scope, []),
         ),
       )
     ).flat();
@@ -209,6 +209,7 @@ describe("ask_user", () => {
         blocks: [
           expect.objectContaining({
             kind: "ask",
+            toolCallId: "call",
             text: "Which city?",
             actions: [
               { id: "choice-1", label: "Austin" },

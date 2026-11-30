@@ -6,6 +6,8 @@ import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
+import * as candidateArrival from "./candidate-mail-arrival.js";
+import * as calendarApproval from "./google-calendar-approval.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
@@ -40,27 +42,18 @@ import { ComposedSecretStore } from "./secret-store-factory.js";
 import { infisicalFake } from "./secret-store-fake.js";
 import { EncryptedSecretStore } from "./secrets.js";
 
+import {
+  ASSIGNMENT,
+  threadHistoryAnchor as anchor,
+  createInstantlyMailboxFixture as fixture,
+  logicalHref,
+  mcpFetch,
+  threadHistoryRoute as route,
+  SERVER,
+  TEST_NETWORK,
+} from "./testing/mcp-connector-fixture.js";
+
 afterEach(() => vi.unstubAllGlobals());
-
-const SERVER = {
-  id: "server-1",
-  slug: "demo",
-  transport: "streamable_http",
-  endpoint: "https://mcp.example.test/mcp",
-  secretId: null,
-  args: [],
-  revision: 1,
-};
-
-const ASSIGNMENT = {
-  botId: "bot-1",
-  serverId: "server-1",
-  spaceId: "w1",
-  userId: "u1",
-  allowAllTools: true,
-  allowedTools: [],
-  server: SERVER,
-};
 
 describe("scope refusals", () => {
   // 11-12: "Check the current assigned connection and requested scope" read as a missing
@@ -147,205 +140,7 @@ describe("MCP assignment denial identity", () => {
   });
 });
 
-const TEST_NETWORK = {
-  // Read the global per call so a fetch stubbed after construction still wins.
-  fetch: (input: string | URL | Request, init?: RequestInit) => globalThis.fetch(input, init),
-  resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-};
-
 describe("local native Instantly thread history", () => {
-  const route = {
-    connectorId: "mcp",
-    resourceId: SERVER.id,
-    resourceRevision: 1,
-    toolName: "native_instantly_get_thread_history",
-  };
-  const anchor = {
-    id: "123e4567-e89b-42d3-a456-426614174000",
-    organization_id: "123e4567-e89b-42d3-a456-426614174001",
-    campaign_id: "123e4567-e89b-42d3-a456-426614174002",
-    timestamp_created: "2026-10-22T10:00:00Z",
-    timestamp_email: "2026-10-22T10:00:00Z",
-    message_id: "<original@example.test>",
-    thread_id: "opaque:thread + original",
-    eaccount: "team@example.test",
-    from_address_email: "person@example.test",
-    to_address_email_list: "team@example.test",
-    subject: "Original reply",
-    body: { text: "Full original reply" },
-    ue_type: 2,
-  };
-  function fixture(endpoint = "https://mcp.instantly.ai/mcp") {
-    const context = {
-      userId: "u1",
-      spaceId: "w1",
-      botId: "bot-1",
-      signal: new AbortController().signal,
-    };
-    const server = {
-      ...SERVER,
-      userId: context.userId,
-      spaceId: context.spaceId,
-      enabled: true,
-      endpoint,
-      secretId: "key-1",
-    };
-    const assignment = {
-      ...ASSIGNMENT,
-      server,
-      allowAllTools: false,
-      allowedTools: ["get_email", "list_emails"],
-    };
-    const state = {
-      key: "fixture-private-api-key",
-      material: undefined as Record<string, unknown> | undefined,
-      available: true,
-      failNext: false,
-      initializations: 0,
-      calls: [] as string[],
-      tools: ["get_email", "list_emails"].map((name) => ({
-        name,
-        inputSchema: { type: "object" },
-      })),
-      callResult: { content: [], structuredContent: structuredClone(anchor) },
-      page: { items: [structuredClone(anchor)] } as Record<string, unknown>,
-      status: 200,
-      accounts: [] as string[],
-      mailboxes: [] as string[],
-      campaigns: {} as Record<string, unknown>,
-      afterAnchor: () => {},
-      afterRest: () => {},
-    };
-    const prisma = {
-      // The conversation's recent human messages and handed-over briefs.
-      message: { findMany: vi.fn(async (_args?: unknown) => [] as unknown[]) },
-      botMcpServer: {
-        findMany: vi.fn(async () => (state.available ? [assignment] : [])),
-        findFirst: vi.fn(async ({ where }) =>
-          state.available &&
-          where.userId === context.userId &&
-          where.spaceId === context.spaceId &&
-          where.botId === context.botId &&
-          where.serverId === server.id &&
-          server.enabled !== false
-            ? assignment
-            : null,
-        ),
-      },
-      secret: {
-        findFirst: vi.fn(async ({ where }) =>
-          where.id === server.secretId &&
-          where.userId === context.userId &&
-          where.spaceId === context.spaceId
-            ? { id: server.secretId, ciphertext: "encrypted-record" }
-            : null,
-        ),
-      },
-      mcpServer: {
-        findFirst: vi.fn(async ({ where }) =>
-          where.id === server.id &&
-          where.userId === context.userId &&
-          where.spaceId === context.spaceId &&
-          where.endpoint === server.endpoint &&
-          where.transport === server.transport
-            ? server
-            : null,
-        ),
-      },
-    };
-    const secrets = {
-      load: vi.fn(async () => JSON.stringify(state.material ?? { secret: state.key })),
-    };
-    const native = mcpFetch(state, server.endpoint);
-    const rest = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const request = new Request(input, init);
-      expect(request.method).toBe("GET");
-      expect(new URL(request.url).origin).toBe("https://api.instantly.ai");
-      expect(request.headers.get("authorization")).toBe(`Bearer ${state.key}`);
-      if (new URL(request.url).pathname === "/api/v2/accounts")
-        return Response.json({ items: state.mailboxes.map((email) => ({ email })) });
-      const account = new URL(request.url).pathname.match(/^\/api\/v2\/accounts\/(.+)$/);
-      if (account)
-        return new Response("{}", {
-          status: state.accounts.includes(decodeURIComponent(account[1]!)) ? 200 : 404,
-        });
-      const campaign = new URL(request.url).pathname.match(/^\/api\/v2\/campaigns\/(.+)$/);
-      if (campaign) {
-        const body = state.campaigns[decodeURIComponent(campaign[1]!)];
-        return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 });
-      }
-      if (new URL(request.url).pathname === `/api/v2/emails/${anchor.id}`)
-        return Response.json(state.callResult.structuredContent);
-      expect(new URL(request.url).pathname).toBe("/api/v2/emails");
-      state.afterRest();
-      return new Response(JSON.stringify(state.page), { status: state.status });
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        if (new URL(logicalHref(input, init)).origin === "https://api.instantly.ai")
-          return rest(input, init);
-        const response = await native(input, init);
-        const request = new Request(input, init);
-        if (request.method === "POST") {
-          const rpc = await request.json();
-          if (rpc.method === "tools/call") state.afterAnchor();
-        }
-        return response;
-      }),
-    );
-    const connector = new McpConnector(prisma as never, secrets as never, {
-      network: TEST_NETWORK,
-    });
-    const collect = async (
-      args: Record<string, unknown> = { anchor_id: anchor.id },
-      callRoute = route,
-      actor = context,
-    ) => {
-      const events = [];
-      for await (const event of connector.execute(
-        {
-          tool: "instantly__demo__get_thread_history",
-          route: callRoute,
-          args,
-          executionId: "thread-read",
-        },
-        actor as never,
-      ))
-        events.push(event);
-      return events;
-    };
-    const discover = async (toolName: string, args: Record<string, unknown> = {}) => {
-      const tools = await connector.discoverTools(context as never);
-      const direct = tools.find((tool) => tool.route?.toolName === toolName);
-      if (direct) return direct;
-      const execute = tools.find((tool) => tool.route?.toolName === "__catalog_execute");
-      if (!execute) return undefined;
-      return (
-        await connector.resolveCall(
-          {
-            tool: execute.name,
-            route: execute.route,
-            executionId: "fixture-discovery",
-            args: { id: `${server.id}:${toolName}`, arguments: args },
-          },
-          context as never,
-        )
-      )?.tool;
-    };
-    return {
-      connector,
-      context,
-      state,
-      server,
-      assignment,
-      prisma,
-      secrets,
-      rest,
-      collect,
-      discover,
-    };
-  }
   it("keeps the local mail tools when the remote server cannot list its tools", async () => {
     const f = fixture();
     const inner = globalThis.fetch;
@@ -452,7 +247,7 @@ describe("local native Instantly thread history", () => {
     }));
     f.assignment.allowedTools = ["get_message", "send_message", "reply", "forward"];
     Object.assign(f.prisma, {
-      user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     });
     try {
@@ -1249,6 +1044,15 @@ describe("local native Instantly thread history", () => {
     "completed-cancel",
     "uncertain-reschedule",
     "executing-cancel",
+    "outside-time",
+    "outside-guests",
+    "candidate-declined-in-calendar",
+    "outside-deletion",
+    "wrong-event",
+    "unimported-cancellation",
+    "unrelated-role-letter",
+    "same-thread-without-direction",
+    "another-page",
   ])(
     "revalidates scheduling confirmation after native anchor/account reads: %s",
     async (mutation) => {
@@ -1323,6 +1127,7 @@ describe("local native Instantly thread history", () => {
         bookingEffectId: plan.bookingEffectId,
       };
       const confirmationEffect = {
+        createdAt: new Date("2026-10-23T00:00:00Z"),
         id: "confirmation-1",
         runId: actor.runId,
         spaceId: actor.spaceId,
@@ -1348,8 +1153,50 @@ describe("local native Instantly thread history", () => {
           expect(nativeReads).toBeGreaterThanOrEqual(2);
           if (changed)
             throw new IsolationError("Booking changed while native reply evidence was read");
-          return plan;
+          return { ...plan, verifiedEventId: "calendar-event" };
         });
+      const guests = [plan.candidate.email, plan.interviewer.email];
+      const live = vi
+        .spyOn(calendarApproval, "readCalendarResult")
+        .mockImplementation(async (connector, call, context) => {
+          expect(connector).toBe(f.connector);
+          expect(context).toMatchObject({
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: actor.botId,
+          });
+          expect(call.route).toMatchObject({
+            resourceId: plan.calendar.sourceId,
+            resourceRevision: plan.calendar.sourceRevision,
+          });
+          expect([call.tool, call.args]).toEqual(["get_event", { eventId: "calendar-event" }]);
+          if (mutation === "outside-deletion") throw new Error("Event not found");
+          return {
+            id: mutation === "wrong-event" ? "other" : "calendar-event",
+            status: "confirmed",
+            start: {
+              dateTime: mutation === "outside-time" ? "2026-11-01T07:30:00Z" : plan.calendar.start,
+            },
+            end: { dateTime: plan.calendar.end },
+            attendees: (mutation === "outside-guests"
+              ? [guests[0], "other@example.test"]
+              : guests
+            ).map((email) => ({
+              email,
+              responseStatus:
+                mutation === "candidate-declined-in-calendar" && email === plan.candidate.email
+                  ? "declined"
+                  : "needsAction",
+            })),
+          };
+        });
+      const roles = vi.spyOn(candidateArrival, "matchingCandidateMailRoles").mockResolvedValue([
+        {
+          id: mutation === "unrelated-role-letter" ? "other-role" : plan.roleId,
+          title: "Test role",
+          sourceThreadId: "test-thread",
+        },
+      ]);
       vi.spyOn(
         f.connector as unknown as { instantlyCampaignScope: () => Promise<unknown> },
         "instantlyCampaignScope",
@@ -1360,8 +1207,41 @@ describe("local native Instantly thread history", () => {
         if (request.method === "POST") return Response.json({ id: "sent-confirmation" });
         nativeReads++;
         if (path.includes("/accounts/")) {
-          changed = !["current", "legacy-key"].includes(mutation);
+          changed = ["completed-cancel", "uncertain-reschedule", "executing-cancel"].includes(
+            mutation,
+          );
           return Response.json({ email: anchor.eaccount });
+        }
+        if (path.endsWith("/emails")) {
+          if (
+            mutation === "another-page" &&
+            !new URL(request.url).searchParams.has("starting_after")
+          )
+            return Response.json({
+              items: [{ ...anchor, ue_type: 3 }],
+              next_starting_after: anchor.id,
+            });
+          const arrived = [
+            "unimported-cancellation",
+            "unrelated-role-letter",
+            "same-thread-without-direction",
+          ].includes(mutation);
+          return Response.json({
+            items: arrived
+              ? [
+                  {
+                    ...anchor,
+                    id: "0193a5f0-0000-7000-8000-000000000055",
+                    thread_id:
+                      mutation === "same-thread-without-direction"
+                        ? anchor.thread_id
+                        : "new-subject",
+                    ue_type: mutation === "same-thread-without-direction" ? null : 2,
+                    timestamp_created: "2026-10-23T01:00:00Z",
+                  },
+                ]
+              : [],
+          });
         }
         return Response.json(anchor);
       });
@@ -1395,13 +1275,20 @@ describe("local native Instantly thread history", () => {
             },
           );
         const posts = f.rest.mock.calls.filter((call) => new Request(...call).method === "POST");
-        expect(posts).toHaveLength(
-          ["current", "ordinary", "legacy-key"].includes(mutation) ? 1 : 0,
-        );
+        const shouldSend = [
+          "current",
+          "ordinary",
+          "legacy-key",
+          "unrelated-role-letter",
+          "another-page",
+        ].includes(mutation);
+        expect(posts).toHaveLength(shouldSend ? 1 : 0);
         expect(events[0]).toMatchObject({
-          type: ["current", "ordinary", "legacy-key"].includes(mutation) ? "result" : "error",
+          type: shouldSend ? "result" : "error",
         });
       } finally {
+        roles.mockRestore();
+        live.mockRestore();
         load.mockRestore();
         bind.mockRestore();
         await f.connector.close();
@@ -1448,8 +1335,10 @@ describe("local native Instantly thread history", () => {
       f.state.callResult = { content: [], structuredContent: reply };
       // The reply's campaign is the account's own, not the role's.
       Object.assign(f.prisma, {
+        run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "my-role" } })) },
         $queryRaw: vi.fn(async () => []),
         recruitingRoleCampaign: {
+          findFirst: vi.fn(async () => null),
           findMany: vi.fn(async () => [{ campaignId: anchor.campaign_id }]),
         },
         recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
@@ -1476,6 +1365,7 @@ describe("local native Instantly thread history", () => {
         const events = await f.collect(
           { id: anchor.id },
           { ...route, toolName: "native_instantly_get_email" },
+          { ...f.context, runId: "run-1" } as typeof f.context,
         );
         expect(events.at(-1)).toMatchObject({ type: emailed ? "result" : "error" });
         const asked = f.rest.mock.calls
@@ -1736,79 +1626,6 @@ describe("local native Instantly thread history", () => {
     }
   });
 });
-
-function logicalHref(input: string | URL | Request, init?: RequestInit): string {
-  const url = new URL(
-    typeof input === "string" || input instanceof URL ? String(input) : input.url,
-  );
-  const host = new Headers(input instanceof Request ? input.headers : init?.headers).get("host");
-  if (host) url.host = host;
-  return url.href;
-}
-
-function mcpFetch(
-  state: {
-    failNext: boolean;
-    initializations: number;
-    headers?: Record<string, string>[];
-    tools?: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>;
-    calls?: string[];
-    callError?: Error;
-    callResult?: Record<string, unknown>;
-    /** tools/call never answers until the request is aborted. */
-    hang?: boolean;
-  },
-  expectedUrl = "https://mcp.example.test/mcp",
-) {
-  return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init);
-    state.headers?.push(Object.fromEntries(request.headers.entries()));
-    if (logicalHref(input, init) !== expectedUrl)
-      throw new Error(`Unexpected request: ${logicalHref(input, init)}`);
-    if (request.method !== "POST") return new Response(null, { status: 405 });
-    if (state.failNext) return new Response("boom", { status: 500 });
-    const message = JSON.parse(await request.text()) as {
-      id?: number;
-      method?: string;
-      params?: { name?: string };
-    };
-    if (message.method === "initialize") {
-      state.initializations += 1;
-      return Response.json({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: {
-          protocolVersion: "2025-11-25",
-          capabilities: { tools: {} },
-          serverInfo: { name: "test", version: "1" },
-        },
-      });
-    }
-    if (message.method === "tools/list") {
-      return Response.json({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: {
-          tools: state.tools ?? [{ name: "echo", inputSchema: { type: "object" } }],
-        },
-      });
-    }
-    if (message.method === "tools/call") {
-      if (message.params?.name) state.calls?.push(message.params.name);
-      if (state.callError) throw state.callError;
-      if (state.hang)
-        return new Promise<Response>((_, reject) =>
-          request.signal.addEventListener("abort", () => reject(request.signal.reason)),
-        );
-      return Response.json({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: state.callResult ?? { content: [{ type: "text", text: "ok" }] },
-      });
-    }
-    return new Response(null, { status: 202 });
-  });
-}
 
 it("refuses a direct contact-lookup service call before connecting or loading credentials", async () => {
   const fetch = vi.fn();
@@ -4233,7 +4050,7 @@ describe("local native Instantly campaign and lead tools", () => {
       recruitingRoleCampaign: roles.delegate,
       recruitingSendingMailbox: senders.delegate,
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
-      user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
       mcpServer: {
         findFirst: vi.fn(async () => server),
@@ -4759,8 +4576,8 @@ describe("local native Instantly campaign and lead tools", () => {
       },
       { method: "GET", path: `/api/v2/campaigns/${CAMPAIGN}` },
       { method: "POST", path: `/api/v2/campaigns/${CAMPAIGN}/activate` },
-      // What the mail service says once the send started, before promising a time.
-      { method: "GET", path: `/api/v2/campaigns/${CAMPAIGN}/sending-status` },
+      // Check the post-activation lead receipts from this campaign.
+      { method: "POST", path: "/api/v2/leads/list", body: { campaign: CAMPAIGN, limit: 100 } },
     ]);
   });
 
@@ -5414,6 +5231,7 @@ describe("local native Instantly campaign and lead tools", () => {
     /** The role campaign of the acceptance run: Abe plus 15 people added but never sent to. */
     async function roleWithSixteen() {
       const f = fixture();
+      f.state.addToCampaign = true;
       f.state.activeRoleId = "role-1";
       await f.run("ensure_role_campaign", {});
       f.state.campaignLeads = [{ ...ABE }, ...OTHERS.map((lead) => ({ ...lead }))];
@@ -5523,11 +5341,64 @@ describe("local native Instantly campaign and lead tools", () => {
       const deletes = paths.filter((path) => path.startsWith("DELETE"));
       expect(deletes).toEqual(OTHERS.map((lead) => `DELETE /api/v2/leads/${lead.id}`));
       // Every removal and a re-read showing only Abe come before the one activation.
-      expect(paths.indexOf(`POST /api/v2/campaigns/${CAMPAIGN}/activate`)).toBe(paths.length - 2);
-      expect(paths.at(-3)).toBe("POST /api/v2/leads/list");
+      const activation = paths.indexOf(`POST /api/v2/campaigns/${CAMPAIGN}/activate`);
+      expect(paths[activation - 1]).toBe("POST /api/v2/leads/list");
+      expect(paths[activation + 1]).toBe("POST /api/v2/leads/list");
       expect(f.state.campaignLeads.map((lead) => lead.email)).toEqual(["abe@x.test"]);
       // The role's lead map drops them too, so a later send adds them again from saved emails.
       expect(Object.keys((binding.state as { leads: object }).leads)).toEqual(["key-abe@x.test"]);
+    });
+
+    it("reads actual post-activation receipts only for the approved recipients", async () => {
+      const { f } = await roleWithSixteen();
+      const at = "2026-11-30T15:43:40.471Z";
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const response = await fetch(input, init);
+        if (String(input).endsWith("/activate")) {
+          f.state.campaignLeads[0]!.timestamp_last_contact = at;
+          f.state.campaignLeads.push({
+            id: "unrelated",
+            email: "unrelated@x.test",
+            timestamp_last_contact: at,
+          });
+        }
+        return response;
+      });
+      const result = f.result(
+        await f.run("activate_campaign", { recipients: ["abe@x.test", "p0@x.test"] }),
+      );
+      expect(result).toMatchObject({
+        emailed: ["abe@x.test"],
+        emailedAt: { "abe@x.test": at },
+        delivery: "partially_sent",
+        remainingDelivery: "on_its_way",
+        notEmailedYet: ["p0@x.test"],
+        unconfirmed: [],
+      });
+      expect(sends(f)).toHaveLength(1);
+    });
+
+    it("keeps an accepted activation and reports unknown recipients when its post-write read fails", async () => {
+      const { f } = await roleWithSixteen();
+      const fetch = globalThis.fetch;
+      let activated = false;
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        if (activated && String(input).endsWith("/leads/list"))
+          return Response.json({}, { status: 400 });
+        const response = await fetch(input, init);
+        if (String(input).endsWith("/activate")) activated = true;
+        return response;
+      });
+      const result = f.result(await f.run("activate_campaign", { recipients: ["abe@x.test"] }));
+      expect(result).toMatchObject({
+        activated: true,
+        delivery: "unconfirmed",
+        emailed: [],
+        notEmailedYet: [],
+        unconfirmed: ["abe@x.test"],
+      });
+      expect(sends(f)).toHaveLength(1);
     });
 
     it("never activates when someone unnamed is still in the campaign after the removals", async () => {
@@ -5663,7 +5534,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(out).toMatchObject({
         queued: true,
         recipients: ["abe.new@x.test"],
-        state: expect.stringContaining("Nobody is emailed at this moment"),
+        notEmailedYet: ["abe.new@x.test"],
       });
       expect(f.state.requests.some((r) => r.method === "DELETE")).toBe(false);
       const saved = binding.state as { leads: object; staged: object };
@@ -5809,7 +5680,8 @@ describe("local native Instantly campaign and lead tools", () => {
         // queued answer back; the result names this campaign and says 0 means still queued.
         expect(out).toMatchObject({
           campaignId: CAMPAIGN,
-          state: expect.stringContaining("nobody listed as emailed in this campaign"),
+          emailed: [],
+          notEmailedYet: ["abe@x.test"],
         });
       } finally {
         vi.useRealTimers();
@@ -6579,6 +6451,7 @@ describe("MCP discovery tool-list cache", () => {
   });
 
   it("lists a server reached with the deployment's key once for every account", async () => {
+    vi.stubEnv("EXA_API_KEY", "fixture-people-search");
     const f = fixture();
     try {
       f.setAssignment({ server: { ...SERVER, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT } });
@@ -6593,6 +6466,7 @@ describe("MCP discovery tool-list cache", () => {
       expect(f.state.lists).toBe(3);
     } finally {
       await f.connector.close();
+      vi.unstubAllEnvs();
     }
   });
 
@@ -6790,7 +6664,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({}) },
+      sendingMailboxAssignment: { findMany: vi.fn().mockResolvedValue([]) },
       recruitingSendingMailbox: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });

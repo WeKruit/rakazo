@@ -3,6 +3,7 @@ import type { TSchema } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import type {
   ActionToolDefinition,
+  SendOutcome,
   SendToolDefinition,
   ToolCall,
   ToolDefinition,
@@ -10,7 +11,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
-import { effectKey } from "./effects.js";
+import { effectKey, unknownOutcome } from "./effects.js";
 
 // The one factory from our tool definitions to Pi tools (plan step 5). Pi runs the call: hooks
 // (`before_tool` guardrails, `after_tool` isError, guardrails.ts), abort, replay and the result
@@ -80,6 +81,16 @@ async function recordSettled(
   return result;
 }
 
+/** Carry the receipt classification through the original SDK call as well as a resumed card. */
+function sendResult(name: string, outcome: SendOutcome): ToolOutput {
+  if (outcome.status === "sent") return outcome.result;
+  return {
+    deliveryStatus: outcome.status,
+    ...(outcome.status === "unknown" ? unknownOutcome(name) : {}),
+    providerResult: outcome.result,
+  };
+}
+
 /** The send step inside `execute`: confirmation decides, then the tool dispatches once. */
 async function runSend(
   definition: SendToolDefinition,
@@ -100,7 +111,10 @@ async function runSend(
   });
   if (decision.kind === "card") return { ...decision.result, terminate: true };
   if (decision.kind === "settled") return decision.result;
-  return (await definition.dispatch(decision.request, call, decision.effectId)).result;
+  return sendResult(
+    definition.name,
+    await definition.dispatch(decision.request, call, decision.effectId),
+  );
 }
 
 /** Marks the card of a held call, so only such a card's request runs on its press. */
@@ -181,6 +195,7 @@ export function toHarnessTool(
       signal.throwIfAborted();
       const call: ToolCall = {
         scope,
+        toolCallId,
         invocationId: invocation.invocationId,
         operationId: invocation.operationId,
         signal,
@@ -246,5 +261,7 @@ export async function dispatchApproved(
   if (definition && definition.effect !== "send" && heldByOwnerRule(effect.result))
     return toToolResult(await runApprovedAction(definition, effect.request, call, effect.id));
   if (definition?.effect !== "send") throw new Error(`No send tool ${effect.kind} for this card.`);
-  return toToolResult((await definition.dispatch(effect.request, call, effect.id)).result);
+  return toToolResult(
+    sendResult(definition.name, await definition.dispatch(effect.request, call, effect.id)),
+  );
 }

@@ -4,7 +4,7 @@ A Modal Sandbox runs the testkit harness in --serve mode on this checkout: a fre
 emulated email and connectors, the real model. It receives only the model setting from the test
 environment's Secret, can reach only the model host, and stops itself after --minutes.
 
-  pnpm sim:branch [--minutes 60] [--search] [--web] [--env RAKAZO_NAME=value ...] [-- <simulated-customer args>]
+  pnpm sim:branch [--runtime claude|pi] [--minutes 60] [--search] [--web] [--env RAKAZO_NAME=value ...] [-- <simulated-customer args>]
 
 --search also passes staging's people-search key and lets the backend reach only that service, for
 the paid plays (feedback rounds, long searches). --web builds and serves this branch's web pages
@@ -42,7 +42,7 @@ MODEL_HOSTS = ["api.openai.com"]
 # --search: staging's people-search key and its host, plus the public profile pages the
 # per-requirement check reads (contact lookups and email stay out).
 SEARCH_ENV = ("EXA_API_KEY", "TYPESAFE_API_KEY")
-SEARCH_HOSTS = ["mcp.exa.ai", "www.linkedin.com", "api.typesafe.ai"]
+SEARCH_HOSTS = ["mcp.exa.ai", "api.exa.ai", "www.linkedin.com", "api.typesafe.ai"]
 # --search also takes the judge's key, from its own Secret, so found people are checked as on staging.
 JUDGE_SECRET = "wekruit-jev-test"
 WEB_PORT = 5180
@@ -66,7 +66,9 @@ PLAYS = ",".join([
 def inside():
     """In the sandbox: start the harness with the model setting and the caller's RAKAZO_* only."""
     search = os.environ.get("BRANCH_SEARCH") == "1"
+    runtime = os.environ["BRANCH_AGENT_RUNTIME"]
     keep = {"PATH", "HOME", "LANG", "NODE_VERSION", "SIGNUP_ALLOWLIST", *MODEL_ENV,
+            *(("ANTHROPIC_API_KEY",) if runtime == "claude" else ()),
             *(SEARCH_ENV if search else ())}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("RAKAZO_")}
     env.update(INTEGRATION_DATABASE_URL=DATABASE_URL, API_PORT=str(PORT), HARNESS_HOST="0.0.0.0",
@@ -83,13 +85,30 @@ def inside():
         env["HARNESS_WEB_ORIGIN"] = Path(WEB_ORIGIN_FILE).read_text().strip()
     # --sandbox desktop: the agent's shell commands run in this Sandbox instead of the fake one.
     sandbox = os.environ.get("RAKAZO_SIM_SANDBOX", "fake")
+    if runtime == "claude":
+        import pwd
+        user = pwd.getpwnam("node")
+        reports = Path("/app/test-report")
+        reports.mkdir(exist_ok=True)
+        os.chown(reports, user.pw_uid, user.pw_gid)
+        from tempfile import mkdtemp
+        # Native SDK peer sockets require a trusted parent; Modal's /tmp is world-writable.
+        runtime_dir = mkdtemp(prefix="kruit-", dir="/run")
+        os.chown(runtime_dir, user.pw_uid, user.pw_gid)
+        env.update(HOME=user.pw_dir, PI_DEFAULT_PROVIDER="anthropic", PI_DEFAULT_MODEL="claude-sonnet-5-5",
+                   BRANCH_IMAGE_PREBUILT="1", NODE_ENV="test", XDG_RUNTIME_DIR=runtime_dir)
+        budget = float(env.setdefault("RAKAZO_LAUNCH_MODEL_BUDGET_USD", "2"))
+        if budget <= 0:
+            raise ValueError("The normal-product replay budget must be positive")
+        os.execvpe("runuser", ["runuser", "-u", "node", "--", "node", "--import", "tsx",
+                             "infra/acceptance/fixtures/claude-budget-proxy.mjs", "--serve",
+                             "--runtime=claude", f"--sandbox={sandbox}"], env)
     os.execvpe("pnpm", ["pnpm", "exec", "tsx", "packages/testkit/src/cli/harness.ts", "--serve",
-                        "--runtime=pi", f"--sandbox={sandbox}"], env)
+                        f"--runtime={runtime}", f"--sandbox={sandbox}"], env)
 
 
-def image(web):
+def postgres_image():
     import modal
-    ignore = (ROOT / ".dockerignore").read_text().splitlines()
     return (
         modal.Image.from_registry("node:24.22.0-bookworm-slim", add_python="3.11")
         .apt_install("ca-certificates", "git", "openssl", "curl", "gnupg")
@@ -104,6 +123,14 @@ def image(web):
             " PASSWORD 'rakazo'\\\"\" && su postgres -c 'createdb -O rakazo rakazo' && service postgresql stop",
         )
         .workdir("/app")
+    )
+
+
+def image(web):
+    import modal
+    ignore = (ROOT / ".dockerignore").read_text().splitlines()
+    return (
+        postgres_image()
         .add_local_file(ROOT / "package.json", "/app/package.json", copy=True)
         .add_local_file(ROOT / "pnpm-lock.yaml", "/app/pnpm-lock.yaml", copy=True)
         .add_local_file(ROOT / "pnpm-workspace.yaml", "/app/pnpm-workspace.yaml", copy=True)
@@ -140,7 +167,7 @@ def sign_up(url, origin, email, password, name):
 # Runs inside the Sandbox: one Responses call with the backend's own model setting.
 MODEL_CALL = """
 import json, os, sys, urllib.request
-body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "input": sys.stdin.read()}).encode()
+body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "max_output_tokens": 8192, "reasoning": {"effort": "low"}, "store": False, "input": sys.stdin.read()}).encode()
 request = urllib.request.Request("https://api.openai.com/v1/responses", data=body, headers={
     "authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "content-type": "application/json"})
 reply = json.load(urllib.request.urlopen(request, timeout=600))
@@ -175,6 +202,55 @@ def language_hosts(settings):
     return [host] if host else []
 
 
+def verify_restart_cards(output, limit, scenario="restart-cards"):
+    """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
+    import modal
+    if scenario not in ("restart-cards", "candidate-mail", "candidate-reschedule") or not 0 < limit or (scenario == "candidate-mail" and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
+        raise ValueError("Unknown product test or candidate-mail spending cap")
+    app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
+    secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        secrets_for_play.append(modal.Secret.from_dict({"ANTHROPIC_API_KEY": os.environ["ANTHROPIC_API_KEY"]}))
+    sandbox = modal.Sandbox.create("sleep", "840", app=app, image=image(False), secrets=secrets_for_play,
+                                   outbound_domain_allowlist=["api.anthropic.com", "api.openai.com"],
+                                   timeout=900, cpu=2.0, memory=4096)
+    try:
+        task = sandbox.exec("python3", "/app/infra/modal/branch_backend.py", "--inside-"+scenario, str(limit))
+        status = task.wait()
+        data = sandbox.exec("cat", "/tmp/product-card-result.json").stdout.read()
+        if not data:
+            # Diagnostic types/locations identify setup failures without printing any config.
+            notes = [line for line in task.stderr.read().splitlines()
+                     if line.startswith(("Error:", "TypeError:", "ModuleNotFoundError:"))]
+            raise RuntimeError("Product fixture setup failed: " + " ".join(notes)[-250:])
+        report = json.loads(data)
+        Path(output).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        print("normal API "+scenario+" gate:", report.get("failure", {}).get("message", "completed"),
+              "sandbox", sandbox.object_id, flush=True)
+        return status
+    finally:
+        sandbox.terminate()
+
+
+def inside_restart_cards(limit, scenario="restart-cards"):
+    import pwd
+    user = pwd.getpwnam("node")
+    env = {k: os.environ[k] for k in ("PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")}
+    database = DATABASE_URL.rsplit("/", 1)[0] + "/product_role_launch"
+    env.update(DATABASE_URL=database, REALTIME_DATABASE_URL=database, NODE_ENV="test", LANG="C.UTF-8",
+               HOME=user.pw_dir, LOG_LEVEL="error", DATA_DIR="/tmp/product-launch-files",
+               LAUNCH_MODEL_BUDGET_USD=str(limit), LAUNCH_SCENARIO=scenario, LAUNCH_REPORT="/tmp/product-card-result.json", XDG_RUNTIME_DIR="/run/product-launch-sdk")
+    subprocess.run(["service", "postgresql", "start"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["runuser", "-u", "postgres", "--", "createdb", "-O", "rakazo", "product_role_launch"], check=True)
+    subprocess.run(["node_modules/.bin/prisma", "migrate", "deploy"], env=env, cwd="/app/packages/db", check=True,
+                   stdout=subprocess.DEVNULL)
+    os.mkdir(env["XDG_RUNTIME_DIR"], 0o700)
+    os.chown(env["XDG_RUNTIME_DIR"], user.pw_uid, user.pw_gid)
+    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-reschedule": "infra/acceptance/product-candidate-correspondence.mjs"}[scenario]
+    cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", entry]
+    return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
+
+
 def main(argv):
     import modal
     split = argv.index("--") if "--" in argv else len(argv)
@@ -186,7 +262,27 @@ def main(argv):
     extra = dict(own[i + 1].split("=", 1) for i, a in enumerate(own) if a == "--env")
     if any(not name.startswith("RAKAZO_") for name in extra):
         sys.exit("--env takes RAKAZO_* settings only")
+    if "--judge-saved" in own:
+        source = Path(own[own.index("--judge-saved") + 1]).resolve(strict=True)
+        app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
+        sandbox = modal.Sandbox.create(
+            "sleep", "360", app=app, image=modal.Image.debian_slim(python_version="3.11"),
+            timeout=420, outbound_domain_allowlist=MODEL_HOSTS,
+            secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)])
+        try:
+            env = {**os.environ, "RAKAZO_SIM_MODEL_COMMAND":
+                   f"python3 {Path(__file__).resolve()} --model-call {sandbox.object_id}"}
+            return subprocess.call(["node", str(ROOT / "infra/acceptance/simulated-customer.mjs"),
+                "--judge-saved", str(source), "--out", str(source.parent)], cwd=ROOT, env=env)
+        finally:
+            sandbox.terminate()
     search, web = "--search" in own, "--web" in own
+    runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
+    if runtime not in ("claude", "pi"):
+        sys.exit("--runtime requires claude or pi")
+    # Keep any supplied test credential in this one sandbox. A configured test
+    # secret can supply the same field without copying it to the local caller.
+    claude_key = os.environ.get("ANTHROPIC_API_KEY") if runtime == "claude" else None
     owner, password = "branch-owner@example.com", f"Branch-{secrets.token_urlsafe(18)}"
     batch, batch_password = "branch-batch@example.com", f"Branch-{secrets.token_urlsafe(18)}"
 
@@ -196,10 +292,13 @@ def main(argv):
         "bash", "-c", "service postgresql start >/dev/null && exec python3 /app/infra/modal/branch_backend.py --inside",
         app=app, image=image(web),
         secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT),
+                 *([modal.Secret.from_dict({"ANTHROPIC_API_KEY": claude_key})] if claude_key else []),
                  *([modal.Secret.from_name(JUDGE_SECRET, environment_name=ENVIRONMENT)] if search else []),
                  modal.Secret.from_dict({**extra, "SIGNUP_ALLOWLIST": "@example.com",
+                                         "BRANCH_AGENT_RUNTIME": runtime,
                                          "BRANCH_SEARCH": "1" if search else "0", "BRANCH_WEB": "1" if web else "0"})],
-        outbound_domain_allowlist=MODEL_HOSTS + (SEARCH_HOSTS + language_hosts(extra) if search else []),
+        outbound_domain_allowlist=MODEL_HOSTS + (["api.anthropic.com"] if runtime == "claude" else [])
+        + (SEARCH_HOSTS + language_hosts(extra) if search else []),
         encrypted_ports=[PORT, *([WEB_PORT] if web else [])],
         timeout=minutes * 60, cpu=2.0, memory=4096,
     )
@@ -208,7 +307,9 @@ def main(argv):
         if web:
             origin = sandbox.tunnels()[WEB_PORT].url
             sandbox.exec("bash", "-c", f"echo {origin} > {WEB_ORIGIN_FILE}").wait()
-        log_path = Path(tempfile.gettempdir()) / "rakazo-branch-backend.log"
+        report_dir = Path(plays[plays.index("--out") + 1]).resolve() if "--out" in plays else Path(tempfile.gettempdir())
+        report_dir.mkdir(parents=True, exist_ok=True)
+        log_path = report_dir / "rakazo-branch-backend.log"
         log = open(log_path, "w")
         for line in sandbox.stdout:
             log.write(line)
@@ -262,6 +363,18 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--candidate-reschedule"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]), "candidate-reschedule"))
+    if sys.argv[1:2] == ["--inside-candidate-reschedule"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "candidate-reschedule"))
+    if sys.argv[1:2] == ["--candidate-mail"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.10, "candidate-mail"))
+    if sys.argv[1:2] == ["--inside-candidate-mail"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "candidate-mail"))
+    if sys.argv[1:2] == ["--restart-cards"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.75))
+    if sys.argv[1:2] == ["--inside-restart-cards"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2])))
     if sys.argv[1:] == ["--inside"]:
         inside()
     if sys.argv[1:2] == ["--model-call"]:

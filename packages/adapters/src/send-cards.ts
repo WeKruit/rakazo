@@ -1,12 +1,26 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
-import { PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
+import {
+  GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
+  PLACEHOLDER_NOTE,
+  unfilledPlaceholder,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { campaignSendCardHash, earlierConfirmedSends } from "@rakazo/db";
+import {
+  campaignSendCardHash,
+  candidateMailSinceApproval,
+  earlierConfirmedSends,
+} from "@rakazo/db";
 import type { SendCardDisplay } from "./approval-ask.js";
 import { describeSend, sendCard } from "./campaign-send-card.js";
 import { repeatedSendRefusal } from "./campaign-send-record.js";
-import { gmailReplyCard, isGmailReplySend } from "./gmail-reply-approval.js";
+import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
+import {
+  GOOGLE_CALENDAR_EVENT_WRITES,
+  googleCalendarApprovalFacts,
+} from "./google-calendar-approval.js";
 import { senderApprovalDisplay } from "./instantly-senders.js";
+import { requireMcpToolAssignment } from "./mcp-connector.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
 /**
@@ -25,6 +39,7 @@ export interface SendCardInput {
   connector: ConnectorProvider;
   context: AdapterContext;
   route: ConnectorRoute | undefined;
+  endpoint?: string;
   args: Record<string, unknown>;
   threadId: string;
   roleId: string | null;
@@ -43,6 +58,25 @@ export interface PreparedSendCard {
 export async function prepareSendCard(input: SendCardInput): Promise<PreparedSendCard | undefined> {
   const { route, args } = input;
   if (route?.connectorId !== "mcp") return undefined;
+  if (
+    input.endpoint === GOOGLE_CALENDAR_ENDPOINT &&
+    GOOGLE_CALENDAR_EVENT_WRITES.includes(route.toolName)
+  ) {
+    const calendar = await googleCalendarApprovalFacts({
+      connector: input.connector,
+      context: input.context,
+      route,
+      args,
+      authorize: async (read) => {
+        await requireMcpToolAssignment(input.prisma, input.context, read, read.toolName);
+      },
+    });
+    if (route.toolName !== "create_event" && !calendar.originalEvent)
+      throw new Error(
+        "The original calendar event could not be read. Open the linked event before changing it.",
+      );
+    return { request: args, display: { calendar } };
+  }
   if (route.toolName === ACTIVATE && route.resourceId)
     return activationCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === SENDER) {
@@ -52,7 +86,19 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
   if (isGmailReplySend(route, args)) {
     // The thread's subject, In-Reply-To and References, saved so the send uses what was shown.
     const card = await gmailReplyCard({ ...input, route });
-    return { request: card.args, evidence: card.result };
+    return {
+      request: card.args,
+      evidence: card.result,
+      display: { gmailMailbox: card.result.gmailReplyHeaders.headers.mailbox },
+    };
+  }
+  if (input.endpoint === GMAIL_MCP_ENDPOINT && route.toolName === "send_message") {
+    const gmailMailbox = await gmailSenderForCard({ ...input, route });
+    return {
+      request: args,
+      display: { gmailMailbox },
+      evidence: { gmailMailbox, gmailSend: true },
+    };
   }
   return undefined;
 }
@@ -151,4 +197,25 @@ export async function activationCardChanged(
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined
     : "Nothing was sent: the emails or people changed after this card was shown, so it no longer shows what would go out.";
+}
+
+/** Check the exact recipients the recruiter saw against the account's accepted inbound mail.
+ * The first durable wake records arrival even for a delayed or cross-subject message. The
+ * dispatch learns only whether the recipient wrote again, never another role's mail content.
+ */
+export async function candidateMailCardRefusal(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string; roleId: string | null },
+  emails: string[],
+  createdAt: Date,
+): Promise<string | undefined> {
+  if (!emails.length) return undefined;
+  const stops = await outreachStops(prisma, scope, scope.roleId, emails);
+  if (stops.size) return outreachStopRefusal(stops, true);
+  const state = await candidateMailSinceApproval(prisma, scope, emails, createdAt);
+  if (state === "wait")
+    return "Nothing was sent. A recipient has a new message awaiting review. Request a fresh approval once it has been reviewed.";
+  if (state === "renew")
+    return "Nothing was sent. A recipient sent another message after this card was prepared. Review their latest correspondence and request a new approval for any reply or outreach.";
+  return undefined;
 }

@@ -18,6 +18,7 @@ import {
   schedulingPlanHash,
   schedulingPlanReview,
 } from "../../../recruiting-scheduling.js";
+import { takeOpenQuestions } from "../../../reply-open-questions.js";
 import type { SendToolDefinition, ToolCall } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
@@ -61,10 +62,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     return calendar;
   };
 
-  const planOf = (turn: RecruitingTurn, planId: string) =>
+  const planOf = (turn: RecruitingTurn, planId: string, forConfirmation = false) =>
     loadVerifiedRecruitingSchedulingPlan(deps.prisma, turn.actor, {
       threadId: turn.thread.id,
       planId,
+      forConfirmation,
     });
 
   return {
@@ -117,7 +119,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         if (input.operation !== "book" && input.operation !== "confirm")
           throw new Error(`Operation ${input.operation} is not a booking.`);
         const operation: Operation = input.operation;
-        const plan = await planOf(turn, input.planId!);
+        const plan = await planOf(turn, input.planId!, operation === "confirm");
         // A booking or confirmation this plan already has is its outcome; it is never sent twice.
         const linkedId = operation === "book" ? plan.bookingEffectId : plan.confirmationEffectId;
         if (linkedId) {
@@ -137,7 +139,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
               settled: {
                 plan,
                 operation,
-                status: linked.status,
+                status: ["completed", "uncertain"].includes(linked.status)
+                  ? operation === "book"
+                    ? plan.bookingStatus
+                    : plan.confirmationStatus
+                  : linked.status,
                 effectId: linked.id,
                 automaticRetry: false,
               } as unknown as JsonValue,
@@ -149,7 +155,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           (!original || !plan.mailSourceId || !plan.mailSourceRevision)
         )
           throw new IsolationError(
-            "This candidate never wrote, so there is no email to confirm in: the calendar's invitation already told them.",
+            "This candidate has no original email thread for a confirmation reply.",
           );
         const route =
           operation === "book"
@@ -173,6 +179,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 reply_to_uuid: original!.providerMessageId,
                 subject: input.subject,
                 body: input.body,
+                open_questions: input.open_questions ?? [],
               };
         assertSchedulingCall(plan, operation, route, providerArgs);
         const assigned = await requireMcpToolAssignment(
@@ -188,12 +195,18 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         const resolved = await resolveSend(deps, turn.context, route, providerArgs, {
           exactArgs: true,
         });
+        const { args: sendArgs, open } = takeOpenQuestions(resolved.args);
         return boundSend(
-          resolved,
+          { ...resolved, args: sendArgs },
           {
             title: operation === "book" ? "Interview" : "Interview confirmation",
             recipients: [plan.candidate.email].filter((email): email is string => Boolean(email)),
-            content: schedulingPlanReview(plan, operation),
+            content: [
+              schedulingPlanReview(plan, operation),
+              ...(input.operation === "confirm"
+                ? [input.subject, input.body.text ?? input.body.html ?? "", ...open]
+                : []),
+            ].join("\n\n"),
             sendAt: plan.calendar.start,
           },
           (request) =>
@@ -220,6 +233,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       const effect = await storedEffect(deps, call, effectId);
       let operation: Operation;
       let target: ReturnType<typeof boundTarget>;
+      let schedulingCandidate: string | undefined;
       try {
         // The time booked is the time on the card: the plan, its hash and this request are the
         // ones the card showed, or nothing is sent (R4 E20).
@@ -235,6 +249,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         )
           throw new IsolationError();
         operation = evidence.operation;
+        if (operation === "confirm") schedulingCandidate = plan.candidate.email;
         target = boundTarget(request, effect.kind);
         assertSchedulingCall(plan, operation, target.route, target.args);
         await bindRecruitingSchedulingOperation(deps.prisma, turn.actor, {
@@ -248,7 +263,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       }
       return send(
         call,
-        { tool: target.tool, args: target.args },
+        {
+          tool: target.tool,
+          args: target.args,
+          ...(schedulingCandidate ? { schedulingCandidate } : {}),
+        },
         effectId,
         operation === "confirm" ? { schedulingConfirmationEffectId: effectId } : {},
       );

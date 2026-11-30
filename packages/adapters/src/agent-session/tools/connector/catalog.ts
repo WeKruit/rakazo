@@ -10,17 +10,25 @@ import {
   boundDirectApprovalRequest,
   connectorToolRequiresApproval,
   exposedConnectorToolName,
+  GOOGLE_CALENDAR_ENDPOINT,
+  GOOGLE_CALENDAR_READ_TOOLS,
   internalMcpWriteEndpoint,
   platformToolGroup,
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { approvedMailRecipients, candidateMailDispatchLock } from "@rakazo/db";
+import { oneAtATime } from "../../../one-at-a-time.js";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
-import { activationCardChanged, prepareSendCard } from "../../../send-cards.js";
+import {
+  activationCardChanged,
+  candidateMailCardRefusal,
+  prepareSendCard,
+} from "../../../send-cards.js";
 import type { ReplySteps } from "../connector-reply.js";
 import type {
   ActionToolDefinition,
@@ -135,6 +143,13 @@ export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | nul
     return "read";
   const official = officialEndpoint(endpoint);
   const operation = route?.toolName ?? tool.name;
+  if (
+    route?.connectorId === "mcp" &&
+    official === GOOGLE_CALENDAR_ENDPOINT &&
+    GOOGLE_CALENDAR_READ_TOOLS.includes(operation) &&
+    tool.readOnly !== false
+  )
+    return "read";
   if (route?.connectorId === "mcp" && official) {
     const internal = internalMcpWriteEndpoint(route.toolName);
     // Choosing a sending address is confirmed on its card (toolRequiresExplicitApproval).
@@ -289,6 +304,7 @@ function sendDefinition(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTool,
   exposedName: string,
+  endpoint?: string,
 ): SendToolDefinition {
   // Choosing a sending address is confirmed on its card; setting one up or reading it is an
   // internal write (toolRequiresExplicitApproval: only `confirm` and `select`).
@@ -309,11 +325,14 @@ function sendDefinition(
       if (reply) return reply;
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
-      const prepared = await prepareSendCard(
-        await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
-      );
+      const prepared = await prepareSendCard({
+        ...(await cardInput(deps, tool, args, call, effectKey(call.invocationId))),
+        endpoint: officialEndpoint(endpoint),
+      });
       return {
-        request: (prepared?.request ?? args) as JsonValue,
+        request: prepared?.display?.calendar
+          ? storedRequest(tool, prepared.request)
+          : ((prepared?.request ?? args) as JsonValue),
         card: { title: "", recipients: [], content: "" },
         ...(prepared?.display ? { display: prepared.display } : {}),
         ...(prepared?.evidence ? { evidence: prepared.evidence as JsonValue } : {}),
@@ -323,21 +342,6 @@ function sendDefinition(
       const args = storedArgs(request);
       // The recruiter confirmed the exact emails and people the card showed (P17); a send
       // already taken reads its stored outcome below instead.
-      const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
-        where: { id: effectId },
-        select: { status: true, result: true },
-      });
-      const changed =
-        effect.status === "approved"
-          ? await activationCardChanged(
-              await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
-              effect.result,
-            )
-          : undefined;
-      if (changed) {
-        await deps.effects.complete(effectId, "failed", { error: changed });
-        throw new Error(changed);
-      }
       const sender =
         tool.route?.toolName === "native_instantly_ensure_sender" &&
         (args.operation === "confirm" || args.operation === "select")
@@ -380,7 +384,12 @@ async function cardInput(
  */
 export type ConnectorSend = (
   call: ToolCall,
-  target: { tool: ConnectorTarget; args: Record<string, unknown> },
+  target: {
+    tool: ConnectorTarget;
+    args: Record<string, unknown>;
+    ownGmail?: boolean;
+    schedulingCandidate?: string;
+  },
   effectId: string,
   extra?: Partial<AdapterContext>,
   /** `begun`: a domain service already moved the effect to `executing` in its own transaction. */
@@ -388,16 +397,28 @@ export type ConnectorSend = (
 ) => Promise<SendOutcome>;
 
 export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
-  return async (call, { tool, args }, effectId, extra = {}, options = {}) => {
+  return async (
+    call,
+    { tool, args, ownGmail, schedulingCandidate },
+    effectId,
+    extra = {},
+    options = {},
+  ) => {
     const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
       where: { id: effectId },
-      select: { idempotencyKey: true, spaceId: true, status: true },
+      select: { idempotencyKey: true, spaceId: true, status: true, result: true, createdAt: true },
     });
     if (effect.spaceId !== call.scope.spaceId)
       throw new Error("This send does not belong to this space.");
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
-    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra);
+    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
+      result: effect.result,
+      createdAt: effect.createdAt,
+      recipients: schedulingCandidate
+        ? [schedulingCandidate]
+        : approvedMailRecipients(ownGmail ? { gmailSend: true } : effect.result, args),
+    });
   };
 }
 
@@ -415,6 +436,7 @@ async function dispatchOnce(
   key: string,
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
+  approval?: { result: unknown; createdAt: Date; recipients: string[] },
 ): Promise<SendOutcome> {
   if (from !== "begun" && !(await deps.effects.begin(effectId, from))) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
@@ -424,11 +446,36 @@ async function dispatchOnce(
     if ("result" in stored) return { status: "sent", result: stored.result };
     throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
   }
+  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
+    if (approval) {
+      try {
+        const refusal =
+          (await candidateMailCardRefusal(
+            deps.prisma,
+            call.scope,
+            approval.recipients,
+            approval.createdAt,
+          )) ??
+          (tool.route?.toolName === "native_instantly_activate_campaign"
+            ? await activationCardChanged(
+                await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
+                approval.result,
+              )
+            : undefined);
+        if (refusal) return { result: { error: refusal } };
+      } catch (cause) {
+        // All checks precede external dispatch. A read failure cannot have sent the email.
+        return { result: { error: failure(deps, cause).message } };
+      }
+    }
+    return execute(deps, tool, args, call, key, extra);
+  };
   let executed: { result: unknown } | { unknown: unknown };
   try {
-    executed = await execute(deps, tool, args, call, key, extra);
+    executed = approval?.recipients.length
+      ? await oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
+      : await dispatch();
   } catch (error) {
-    // The provider call started: whatever it did is not known.
     executed = { unknown: { error } };
   }
   if ("unknown" in executed) {
@@ -486,12 +533,27 @@ export function connectorDefinitions(
           deps,
           tool,
           exposed,
-          (call, args, effectId, key) =>
-            dispatchOnce(deps, tool, args, call, effectId, key, "intended"),
-          (call, args, effectId) => createConnectorSend(deps)(call, { tool, args }, effectId),
+          (call, args, effectId, key, createdAt) =>
+            dispatchOnce(
+              deps,
+              tool,
+              args,
+              call,
+              effectId,
+              key,
+              "intended",
+              {},
+              {
+                result: null,
+                createdAt,
+                recipients: approvedMailRecipients({ gmailSend: true }, args),
+              },
+            ),
+          (call, args, effectId) =>
+            createConnectorSend(deps)(call, { tool, args, ownGmail: true }, effectId),
         ),
       );
-    if (effect === "send") return named(sendDefinition(deps, tool, exposed));
+    if (effect === "send") return named(sendDefinition(deps, tool, exposed, endpoint));
     if (effect === "internal") return named(internalDefinition(deps, tool, exposed));
     return named(readDefinition(deps, tool, exposed, endpoint));
   });
@@ -500,8 +562,8 @@ export function connectorDefinitions(
 export function connectorCatalog(deps: ConnectorCatalogDeps): ToolCatalog {
   return {
     family: "connector",
-    async load(scope) {
-      const tools = await deps.connector.discoverTools(await deps.context(scope));
+    async load(scope, tools) {
+      // Assignment and definitions share one account-scoped discovery. Each actual call still reads its own live context.
       const resourceIds = [
         ...new Set(
           tools.flatMap((tool) =>

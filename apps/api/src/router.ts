@@ -194,6 +194,7 @@ import {
   authorizeRecruitingCrmRoleReference,
   authorizeRecruitingFeedbackMessage,
   BotSectionNameConflictError,
+  CandidateMailReviewPending,
   CannotDeleteDefaultSpaceError,
   CannotDeleteLastSpaceError,
   CannotDeleteSpaceAsNonOwnerError,
@@ -379,10 +380,12 @@ import {
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
 } from "./thread-message-pages.js";
+import { withReplySources } from "./thread-reply-sources.js";
 import {
   cancelThreadBackgroundTask,
   listThreadBackgroundTasks,
   reactToThreadMessage,
+  isRecruitingThreadTarget,
   resolveThreadTarget,
   sendThreadMessage,
   setThreadUnreadState,
@@ -649,7 +652,18 @@ function mcpAssignmentDto(row: {
   };
 }
 
+/** Authentication owns the profile table; callers can only act on their authenticated identity. */
+export function createOwnProfile(prisma: Pick<PrismaClient, "user">) {
+  const select = { name: true, avatarStyle: true } as const;
+  return {
+    read: (actor: Actor) => prisma.user.findUniqueOrThrow({ where: { id: actor.userId }, select }),
+    setAvatar: (actor: Actor, avatarStyle: string) =>
+      prisma.user.update({ where: { id: actor.userId }, data: { avatarStyle }, select }),
+  };
+}
+
 export interface RouterDeps {
+  ownProfile?: ReturnType<typeof createOwnProfile>;
   cloudAgent?: CloudAgentConnection | null;
   prisma: PrismaClient;
   /**
@@ -709,6 +723,7 @@ export interface RouterDeps {
     defaultProvider: string;
     defaultModel: string;
     deploymentModelConfigured?: boolean;
+    recruitingModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     webOrigin: string;
     privacyPolicyUrl?: string;
@@ -802,6 +817,7 @@ export function createRouter(deps: RouterDeps) {
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
     stillAuthorized?: () => Promise<boolean>;
   }>();
+  const ownProfile = deps.ownProfile ?? createOwnProfile(deps.prisma);
   const repos = createRepos(deps.prisma);
   const onboardingDeps = { prisma: deps.prisma, events: deps.events, connectors: deps.connectors };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
@@ -1011,7 +1027,14 @@ export function createRouter(deps: RouterDeps) {
         ? settled(assertTeachingSendAllowed(deps.prisma, actor.spaceId, input.botId))
         : { value: undefined },
     ]);
-    if (needsModel) {
+    if (
+      needsModel &&
+      !(
+        deps.env.recruitingModelConfigured &&
+        "value" in resolvedTarget &&
+        (await isRecruitingThreadTarget(deps.prisma, actor, resolvedTarget.value))
+      )
+    ) {
       throw new ORPCError("BAD_REQUEST", { message: "Connect a model to start a run." });
     }
     if ("error" in resolvedTarget) throw resolvedTarget.error;
@@ -1081,7 +1104,9 @@ export function createRouter(deps: RouterDeps) {
       }),
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
-    me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    me: authed.me.handler(
+      async ({ context }): Promise<Me> => meDto(deps, context.actor, ownProfile),
+    ),
     billing: {
       status: authed.billing.status.handler(async ({ context }) =>
         requireBilling(deps).status(context.actor),
@@ -1095,11 +1120,8 @@ export function createRouter(deps: RouterDeps) {
     },
     preferences: {
       update: authed.preferences.update.handler(async ({ context, input }): Promise<Me> => {
-        await deps.prisma.user.update({
-          where: { id: context.actor.userId },
-          data: { avatarStyle: input.avatarStyle },
-        });
-        return meDto(deps, context.actor);
+        await ownProfile.setAvatar(context.actor, input.avatarStyle);
+        return meDto(deps, context.actor, ownProfile);
       }),
     },
     spaces: {
@@ -1371,7 +1393,7 @@ export function createRouter(deps: RouterDeps) {
       if (!input.offset) void prewarmTeamComputer(deps, actor).catch(() => undefined);
       const [me, navigation, archivedBots, archivedGroups, groupThread, active] = await Promise.all(
         [
-          meDto(deps, actor),
+          meDto(deps, actor, ownProfile),
           spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0),
           input.activeOnly
             ? []
@@ -1446,7 +1468,7 @@ export function createRouter(deps: RouterDeps) {
     deployment: {
       get: authed.deployment.get.handler(async ({ context }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
-        return deploymentDto(deps.prisma, deps.env.sandboxProvider);
+        return deploymentDto(deps.deploymentOwnerPrisma ?? deps.prisma, deps.env.sandboxProvider);
       }),
       update: authed.deployment.update.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -1456,8 +1478,9 @@ export function createRouter(deps: RouterDeps) {
               "This Mac mode is only available when SANDBOX_PROVIDER=docker on a personal local app.",
           });
         }
-        await deps.prisma.deploymentSettings.upsert({
+        await (deps.deploymentOwnerPrisma ?? deps.prisma).deploymentSettings.upsert({
           where: { id: "default" },
+          select: { id: true },
           create: {
             id: "default",
             ownerUserId: context.actor.userId,
@@ -1485,7 +1508,7 @@ export function createRouter(deps: RouterDeps) {
             ...(input.computerHost === undefined ? {} : { computerHost: input.computerHost }),
           },
         });
-        return deploymentDto(deps.prisma, deps.env.sandboxProvider);
+        return deploymentDto(deps.deploymentOwnerPrisma ?? deps.prisma, deps.env.sandboxProvider);
       }),
       createAccount: authed.deployment.createAccount.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -2126,7 +2149,7 @@ export function createRouter(deps: RouterDeps) {
           const provider =
             input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
           const modelId = input.modelId !== undefined ? input.modelId : existing.modelId;
-          const me = await meDto(deps, context.actor);
+          const me = await meDto(deps, context.actor, ownProfile);
           const effectiveProvider = provider ?? me.defaultProvider;
           const effectiveModelId = modelId ?? me.defaultModel;
           if (effectiveProvider && effectiveModelId) {
@@ -2665,14 +2688,17 @@ export function createRouter(deps: RouterDeps) {
           input.includePeerReceipts,
           input.mailReplyFor,
         );
+        const messages = await projectRecruitingApprovalFiles(
+          deps.prisma,
+          context.actor,
+          target.threadId,
+          page.messages,
+        );
         return {
           ...page,
-          messages: await projectRecruitingApprovalFiles(
-            deps.prisma,
-            context.actor,
-            target.threadId,
-            page.messages,
-          ),
+          messages: input.includeReplySources
+            ? await withReplySources(deps.prisma, context.actor, target.threadId, messages)
+            : messages,
         };
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
@@ -2776,10 +2802,7 @@ export function createRouter(deps: RouterDeps) {
       }),
       votePoll: authed.threads.votePoll.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const user = await deps.prisma.user.findUnique({
-          where: { id: context.actor.userId },
-          select: { name: true },
-        });
+        const user = await ownProfile.read(context.actor);
         const voted = await votePoll(deps.prisma, {
           threadId: target.threadId,
           pollId: input.pollId,
@@ -3087,6 +3110,10 @@ export function createRouter(deps: RouterDeps) {
           answer: input.answer,
           clientNonce: input.clientNonce,
           username: input.username,
+        }).catch((error: unknown) => {
+          if (error instanceof CandidateMailReviewPending)
+            throw new ORPCError("CONFLICT", { message: error.message });
+          throw error;
         });
         if (!answered) {
           // The card's paused call can no longer take the press (its run ended or moved on, or
@@ -3106,6 +3133,7 @@ export function createRouter(deps: RouterDeps) {
             throw new ORPCError("CONFLICT", {
               message: "This prompt is no longer awaiting an answer",
             });
+          if (closed.alreadyApplied) return { ok: true as const };
           const groupId = target.kind === "group" ? target.groupId : null;
           await sendAsActor(context.actor, {
             ...(groupId
@@ -4411,10 +4439,11 @@ export function createRouter(deps: RouterDeps) {
             nextRunAt,
           },
         });
-        if (bot.thread) {
+        const signalThreadId = row.threadId ?? bot.thread?.id;
+        if (signalThreadId) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
-            threadId: bot.thread.id,
+            threadId: signalThreadId,
             botId: bot.id,
             type: "routine.created",
             payload: { name: row.name },
@@ -6913,15 +6942,16 @@ function hostCredentials(active: boolean, provider: string) {
     : { hostCredentialProvider: null, hostCredentialSource: null };
 }
 
-async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
-  const [user, setup] = await Promise.all([
-    deps.prisma.user.findUniqueOrThrow({ where: { id: actor.userId } }),
-    modelSetup(deps, actor),
-  ]);
+async function meDto(
+  deps: RouterDeps,
+  actor: Actor,
+  ownProfile: ReturnType<typeof createOwnProfile>,
+): Promise<Me> {
+  const [user, setup] = await Promise.all([ownProfile.read(actor), modelSetup(deps, actor)]);
   return {
     ticketBoardEnabled: deps.env.ticketBoardEnabled === true,
     userId: actor.userId,
-    email: user.email,
+    email: actor.email,
     name: user.name,
     spaceId: actor.spaceId,
     isDeploymentOwner: actor.isDeploymentOwner,
@@ -6961,7 +6991,10 @@ async function sendNeedsModel(deps: RouterDeps, actor: Actor): Promise<boolean> 
 async function modelSetup(deps: RouterDeps, actor: Actor) {
   const [credential, settings] = await Promise.all([
     findDefaultModelCredential(deps.prisma, actor),
-    deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
+    deps.prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { defaultModelProvider: true, defaultModelId: true, computerHost: true },
+    }),
   ]);
   const hasDeployment = Boolean(deps.env.deploymentModelConfigured);
   return {
@@ -7281,7 +7314,25 @@ async function computerScreenContext(
 }
 
 async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
-  const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
+  const [settings, configured] = await Promise.all([
+    prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: {
+        sendingMailboxLimit: true,
+        senderSelfSetup: true,
+        supportEmail: true,
+        ownerUserId: true,
+        signupsEnabled: true,
+        signupAllowlist: true,
+        defaultModelProvider: true,
+        defaultModelId: true,
+        computerHost: true,
+      },
+    }),
+    prisma.deploymentSettings.count({
+      where: { id: "default", deploymentModelCredentialCipher: { not: "" } },
+    }),
+  ]);
   return {
     sendingMailboxLimit: settings?.sendingMailboxLimit ?? 2,
     senderSelfSetup: settings?.senderSelfSetup ?? false,
@@ -7291,7 +7342,7 @@ async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
     signupAllowlist: settings?.signupAllowlist
       ? settings.signupAllowlist.split(",").filter(Boolean)
       : [],
-    hasDeploymentModelCredential: Boolean(settings?.deploymentModelCredentialCipher),
+    hasDeploymentModelCredential: configured > 0,
     defaultProvider: settings?.defaultModelProvider ?? null,
     defaultModel: settings?.defaultModelId ?? null,
     computerHost: computerHostFor(settings?.computerHost, sandboxProvider),

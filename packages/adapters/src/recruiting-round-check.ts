@@ -1,5 +1,5 @@
 import type { RecruitingCriterion, RecruitingCriterionExpression } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { readRecruitingResultsMarks, roleShownCount } from "@rakazo/db";
 
 /**
@@ -102,7 +102,7 @@ export async function withoutShownBefore(
  * those they turned down. No second count rides beside it.
  */
 export async function requestCounts(
-  prisma: PrismaClient,
+  prisma: Parameters<typeof roleShownCount>[0],
   role: { roleId: string; userId: string; spaceId: string },
 ) {
   return { counted: await roleShownCount(prisma, role) };
@@ -117,7 +117,7 @@ export async function requestCounts(
  * shown for 100; fosp s178: a turn-down naming no number started ten more nobody asked for.
  */
 export async function requestTarget(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   role: { roleId: string; userId: string; spaceId: string },
   counted: number,
 ): Promise<number | undefined> {

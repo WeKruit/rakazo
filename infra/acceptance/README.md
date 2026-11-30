@@ -34,11 +34,27 @@ Conversations and judging: `simulated-customer.mjs` (the one LLM-driven customer
 people in `request-completion.mjs`, rule checks in `real-user-checks.mjs`), `real-user-session.mjs`
 (shared client), `replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
 
+For a staging release review, set `RAKAZO_SIM_REVIEW_STAGE=1` and, if needed,
+`RAKAZO_SIM_REVIEW_MODAL_BIN` to the authenticated Modal CLI. The observer is disabled by
+default. After the play it checks the throwaway recruiter's Gmail connection through their
+authenticated API. For the newly opened role associated with their final action, a read-only
+transaction in `test/wekruit-recruiting-test` verifies their live session and reads that role's
+`MEMORY.md` and effect counts. The same recruiter's `artifacts/get` verifies the exact bytes
+and version of any referenced text file. Only independent reviewers receive these observations.
+A missing session, unavailable read, or ambiguous role is recorded as unobserved. Existing
+shared and customer accounts are excluded.
+
 Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recruiting.mjs`,
 `global-recruiting-chat.mjs`, `tool-timing.mjs`, `slow-tool.mjs`.
 
 Runs and recovery: `follow-up.mjs`, `failure-recovery.test.mjs`, `workloop-browser.mjs`,
 `workloop-task-controls.mjs`, `notification-policy.mjs`.
+
+Exercise native role transport and card recovery against an empty, migrated loopback
+`product_role_*` database with `node --import tsx infra/acceptance/product-role-return.mjs <scenario>`.
+Choose `duplicate`, `refuse`, `crash`, `uncertain`, `receiver`, `published`, `edit`, `withdraw` or `stop` and use a fresh database
+for each run. The real HTTP API, Graphile worker and pinned SDK run with a local Messages provider.
+The cases test protocol delivery, process replacement and card identity at zero model cost.
 
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `archive-test-copies.mjs`.
@@ -46,3 +62,6 @@ Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the simulated
 customer; `playtest/` is folded into it, not extended. The scripted `real-user.mjs` scenarios were
 folded into journeys on 2026-11-29.
+
+
+Run `python infra/modal/branch_backend.py --candidate-mail /tmp/candidate-mail.json 1.10` from the repository in the authorized Modal test environment. The optional final number caps the Sonnet test gateway in USD (maximum 3). `product-candidate-correspondence.mjs` provisions an isolated PostgreSQL database and synthetic mailbox, wakes the production recruiter through its webhook, waits for the public approval card, and compares the provider receipt with the approved email and its timestamp, and follows the candidate’s next contact-bearing message into the same role. The JSON report contains the complete synthetic correspondence and an independent model review.

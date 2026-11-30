@@ -36,6 +36,7 @@ describe("session tool catalog", () => {
       ],
       scope,
       ["recruiting_role", "memory"],
+      [],
     );
     expect(tools.map((tool) => [tool.name, tool.family])).toEqual([
       ["recruiting_role", "recruiting"],
@@ -45,15 +46,18 @@ describe("session tool catalog", () => {
 
   it("refuses an assigned tool no catalog defines", async () => {
     await expect(
-      loadAssignedTools([catalog("builtin", "memory")], scope, ["memory", "web_search"]),
+      loadAssignedTools([catalog("builtin", "memory")], scope, ["memory", "web_search"], []),
     ).rejects.toThrow("No definition for assigned tools: web_search");
   });
 
   it("refuses a name two catalogs both define", async () => {
     await expect(
-      loadAssignedTools([catalog("builtin", "memory"), catalog("coordination", "memory")], scope, [
-        "memory",
-      ]),
+      loadAssignedTools(
+        [catalog("builtin", "memory"), catalog("coordination", "memory")],
+        scope,
+        ["memory"],
+        [],
+      ),
     ).rejects.toThrow("Tool memory is defined by two catalogs");
   });
 });

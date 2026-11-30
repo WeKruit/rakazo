@@ -1,10 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHECKIN_ACTIVE_WITHIN_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
+import { oneAtATime } from "./one-at-a-time.js";
 import { gmailSendersInThreads } from "./recruiting-checkin-mail.js";
 
 /**
@@ -68,7 +70,33 @@ export async function receiveInstantlyPush(
   payload: unknown,
 ): Promise<number> {
   const event = payload as { event_type?: unknown; campaign_id?: unknown } | null;
-  if (event?.event_type !== REPLY_EVENT || typeof event.campaign_id !== "string") return 0;
+  if (event?.event_type !== REPLY_EVENT) return 0;
+  if (typeof event.campaign_id !== "string") {
+    const mailbox = (event as { email_account?: unknown }).email_account;
+    if (typeof mailbox !== "string") return 0;
+    const owners = await deps.prisma.recruitingSendingMailbox.findMany({
+      where: { email: { equals: mailbox, mode: "insensitive" } },
+      select: { spaceId: true, userId: true },
+    });
+    const assigned = await deps.prisma.sendingMailboxAssignment.findUnique({
+      where: { email: mailbox.trim().toLowerCase() },
+      select: { userId: true },
+    });
+    if (assigned)
+      owners.push(
+        ...(await deps.prisma.mcpServer.findMany({
+          where: {
+            userId: assigned.userId,
+            slug: "instantly",
+            secretId: null,
+            endpoint: INSTANTLY_MCP_ENDPOINT,
+            enabled: true,
+          },
+          select: { spaceId: true, userId: true },
+        })),
+      );
+    return owners.length ? offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners) : 0;
+  }
   // The workspace is shared between deployments: a campaign this one did not set up is not its own.
   const threads = await checkinThreadsForCampaign(deps.prisma, event.campaign_id);
   for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
@@ -114,6 +142,7 @@ export async function syncInstantlyReplyWebhooks(input: {
   apiKey: string;
   apiUrl: string;
   campaignIds: readonly string[];
+  retainUnlisted?: boolean;
   signal?: AbortSignal;
 }): Promise<{ added: number; removed: number } | { refused: number }> {
   const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
@@ -144,6 +173,8 @@ export async function syncInstantlyReplyWebhooks(input: {
   const kept = new Set<string>();
   let removed = 0;
   for (const hook of ours) {
+    if (input.retainUnlisted && (typeof hook.campaign !== "string" || !wanted.has(hook.campaign)))
+      continue;
     const keep =
       typeof hook.campaign === "string" &&
       wanted.has(hook.campaign) &&
@@ -179,6 +210,22 @@ export async function syncInstantlyReplyWebhooks(input: {
     added++;
   }
   return { added, removed };
+}
+
+/** The API sweep and an independent sending worker must see each other's subscriptions. */
+export function reconcileInstantlyReplyWebhooks(
+  prisma: PrismaClient,
+  input: Omit<Parameters<typeof syncInstantlyReplyWebhooks>[0], "campaignIds" | "retainUnlisted">,
+  campaignId?: string,
+) {
+  const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
+  return oneAtATime(prisma, ["instantly-reply-webhooks", target], async () =>
+    syncInstantlyReplyWebhooks({
+      ...input,
+      campaignIds: campaignId ? [campaignId] : await recentInstantlyCampaigns(prisma, new Date()),
+      retainUnlisted: Boolean(campaignId),
+    }),
+  );
 }
 
 export const GMAIL_PUSH_PATH = "/api/v1/mail-push/gmail";
@@ -355,6 +402,8 @@ export async function receiveGmailPush(
       getLogger().warn("mail_push.gmail.history_unread", { reason: String(error) });
     }
   }
+  // A new subject has no earlier Gmail thread to match. The account's mailbox check verifies its actual sender.
+  const accountOffers = await offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners);
   if (changed.size === owners.length) {
     const conversations = await gmailSendersInThreads(
       deps.prisma,
@@ -365,7 +414,7 @@ export async function receiveGmailPush(
     for (const threadId of conversations)
       await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
     getLogger().info("mail_push.gmail", { conversations: conversations.length, incremental: true });
-    return conversations.length;
+    return conversations.length + accountOffers;
   }
   const offered = await sweepRecruitingCheckins({
     prisma: deps.prisma,
@@ -375,5 +424,5 @@ export async function receiveGmailPush(
     owners: owners.map(({ spaceId, userId }) => ({ spaceId, userId })),
   });
   getLogger().info("mail_push.gmail", { conversations: offered, incremental: false });
-  return offered;
+  return offered + accountOffers;
 }

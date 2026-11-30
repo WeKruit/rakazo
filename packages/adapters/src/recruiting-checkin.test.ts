@@ -82,6 +82,7 @@ function fixture(options: {
   }));
   const taskCreate = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ id: "task" }));
   const tx = {
+    sessionInput: { findMany: vi.fn(async () => []) },
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
     run: { findFirst: vi.fn(async () => null), create: runCreate },
     task: { create: taskCreate },

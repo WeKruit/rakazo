@@ -135,6 +135,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
           spaceId: call.scope.spaceId,
           threadId: call.scope.threadId,
           effectId: "",
+          requestRunId: call.operationId,
           draft,
           match: "email",
         }),
@@ -143,7 +144,10 @@ export function createReplySteps(deps: ReplyStepsDeps) {
         return {
           settled: {
             sent: false,
-            reason: "this email already has a reply",
+            reason:
+              earlier.status === "discarded"
+                ? "The recruiter discarded this reply. Wait for a new recruiter request before drafting it again."
+                : "this email already has a reply",
             inReplyTo: { emailId: draft.inReplyTo.emailId },
             earlierReply: { status: earlier.status },
           },

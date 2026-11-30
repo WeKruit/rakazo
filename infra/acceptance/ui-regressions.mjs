@@ -67,18 +67,21 @@ async function check(name, body) {
   const failures = [];
   const started = Date.now();
   const page = await context.newPage();
+  let notRun;
   try {
-    await body(page, failures);
+    const outcome = await body(page, failures);
+    if (typeof outcome === "string") notRun = outcome;
   } catch (error) {
     failures.push(`error: ${error.message.split("\n")[0]}`);
   }
-  if (failures.length)
+  if (failures.length || notRun)
     await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: false }).catch(() => {});
   await page.close();
   const seconds = Math.round((Date.now() - started) / 1000);
-  results.push({ name, pass: !failures.length, seconds, failures });
+  const pass = !failures.length && !notRun;
+  results.push({ name, pass, seconds, failures, ...(notRun && { notRun }) });
   console.log(
-    `${failures.length ? "FAIL" : "PASS"} ${name} (${seconds} s)${failures.map((f) => `\n  - ${f}`).join("")}`,
+    `${failures.length ? "FAIL" : notRun ? "NOT RUN" : "PASS"} ${name} (${seconds} s)${notRun ? `\n  - ${notRun}` : ""}${failures.map((f) => `\n  - ${f}`).join("")}`,
   );
 }
 
@@ -642,6 +645,7 @@ try {
 
   await check("reminder", async (page, failures) => {
     if (!fixtureRole) return failures.push(`no ${FIXTURE_MARK}role on this account`);
+    const missing = [];
     // Desktop and phone: the composer reaches the right edge on a phone, where the dock is most
     // likely to land on it.
     for (const [label, viewport] of [
@@ -657,9 +661,11 @@ try {
       const dock = page
         .locator('[role="status"]', { hasText: /need(s)? your attention/i })
         .or(page.getByRole("button", { name: /^Kruit/ }));
+      let measured = false;
       for (const item of await dock.all()) {
         const corner = await item.boundingBox();
         if (!box || !corner) continue;
+        measured = true;
         const overlap =
           corner.x < box.x + box.width &&
           corner.x + corner.width > box.x &&
@@ -667,17 +673,16 @@ try {
           corner.y + corner.height > box.y;
         if (overlap) failures.push(`the corner reminder covers the composer (${label})`);
       }
+      if (!measured) missing.push(label);
     }
+    if (missing.length) return `No visible reminder or dock beside the composer on ${missing.join(", ")}.`;
   });
 
   await check("dock", async (page, failures) => {
-    if (!fixtureRole) return failures.push(`no ${FIXTURE_MARK}role on this account`);
-    await page.goto(`${ORIGIN}/app/g/${fixtureRole.id}`);
-    await openComposer(page);
-    await sleep(3_000);
+    // The account-wide Contacts view exposes the dock even when no other role is waiting.
+    await page.goto(`${ORIGIN}/app?view=contacts&role=all`);
+    await page.getByRole("heading", { name: /Candidates|Contacts/i }).first().waitFor();
     const logo = page.getByRole("button", { name: /^Kruit/ });
-    // Without anything waiting there is no corner entry in a chat; nothing to drag.
-    if (!(await logo.count())) return;
     await page.evaluate(() => localStorage.removeItem("kruit-dock-position"));
     // While another chat waits on the recruiter, a reload can open the dock as the reminder pill;
     // its Minimize turns it back into the logo this check drags.
@@ -688,6 +693,9 @@ try {
         await pill.getByRole("button", { name: "Minimize" }).click();
       await logo.first().waitFor({ timeout: 20_000 });
     };
+    const waiting = page.getByRole("status").filter({ hasText: /needs? your attention/ });
+    if (!(await logo.count()) && !(await waiting.count()))
+      return "No pending reminder or visible dock to drag on this account.";
     await page.reload();
     await showLogo();
     const center = async () => {
@@ -723,6 +731,10 @@ try {
     await page.reload();
     await showLogo();
     const remembered = await center();
+    fs.writeFileSync(
+      path.join(OUT, "dock-positions.json"),
+      JSON.stringify({ first, afterFirst, second, afterSecond, remembered }),
+    );
     if (
       afterSecond &&
       remembered &&

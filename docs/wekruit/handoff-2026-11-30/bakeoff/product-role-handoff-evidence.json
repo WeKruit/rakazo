@@ -1,0 +1,48 @@
+{
+  "runtime": "Pi AgentHarness with separate product Graphile worker",
+  "inference": "loopback scripted model protocol",
+  "source": {
+    "id": "cmx3ciwx2001jlhqibzucpefl",
+    "text": "For Riley Chen, draft a first email using my attached brief. Preserve  two spaces and this line break.\nAsk about their queue migration.",
+    "artifactId": "cmx3ciwwu001ilhqi3s8tt7wn",
+    "filename": "riley-brief.txt"
+  },
+  "roles": [
+    {
+      "id": "118c75f6-e9ff-448f-a1e4-5e49cd32cc1c",
+      "threadId": "cmx3ciwvi0017lhqi2tnmxxqr",
+      "title": "Data Engineer"
+    },
+    {
+      "id": "6f796e67-4ef3-4fdc-9714-55c4387dea17",
+      "threadId": "cmx3ciwwe001flhqit7lb44yf",
+      "title": "Platform Engineer"
+    }
+  ],
+  "choice": {
+    "messageId": "cmx3cix490002lpqiwt6tcm4a",
+    "runId": "01a22ccb-7f81-742e-82bc-eeb262a6c00a",
+    "option": "Platform Engineer",
+    "toolCallId": "ask-0dec5eb0",
+    "answerInputId": "949d99ea-2a6b-4046-b187-becb9d5c21e9"
+  },
+  "child": {
+    "jobId": "59ceef20-f0fa-475e-9d99-de0dbc1b3977",
+    "status": "completed",
+    "requestMessageId": "cmx3cixc5000blpqi878vekie",
+    "deliveredInputId": "f18a2e1b-239b-40cf-a70f-c3592f5eca74",
+    "request": "Earlier, the recruiter wrote, word for word:\n\"For Riley Chen, draft a first email using my attached brief. Preserve  two spaces and this line break.\nAsk about their queue migration.\"\n\nThen the recruiter wrote, word for word:\n\"Platform Engineer\"\n\nFiles the recruiter attached: riley-brief.txt (artifact cmx3ciwwu001ilhqi3s8tt7wn).",
+    "readCallId": "read-0dec5eb0",
+    "fileEntryId": "01a22ccb-819b-742e-82bc-eef058e5723e",
+    "fileRead": "Private synthetic file marker 0dec5eb0. The queue was moved to NATS.",
+    "output": "Read the brief. Receipt 0dec5eb0."
+  },
+  "parentReturn": {
+    "inputId": "821fb8b9-5a2d-4ef5-bbf1-eb2cc79bafd6",
+    "piEntryId": "01a22ccb-8203-742e-82bc-ef03770a4458",
+    "returnedText": "Job 59ceef20-f0fa-475e-9d99-de0dbc1b3977 (Platform Engineer team) ended: completed.\n\nIts last reply in the job:\nRead the brief. Receipt 0dec5eb0.",
+    "reply": "The Platform role confirmed the attached brief."
+  },
+  "wrongRoleJobs": 0,
+  "tools": ["ask-0dec5eb0", "give-0dec5eb0", "read-0dec5eb0"]
+}

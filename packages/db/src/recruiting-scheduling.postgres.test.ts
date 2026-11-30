@@ -331,6 +331,98 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       }),
     ).rejects.toThrow(/candidate's email/);
   });
+  it("uses this candidate's own mail to resolve a repeated time in their stated zone", async () => {
+    const emailId = "fall-choice";
+    await effect(
+      mailId,
+      "get_email",
+      { id: emailId },
+      {
+        id: emailId,
+        thread_id: "original-thread",
+        eaccount: "recruiter@example.test",
+        from_address_email: "candidate@example.test",
+        body: { html: "<p>I can make <b>1:30 AM EST</b> on November 7.</p>" },
+      },
+    );
+    const prepare = {
+      ...booking(),
+      candidate: writer,
+      emailId,
+      startTimeZone: "America/New_York",
+      start: "2027-11-07T01:30:00-05:00",
+    };
+    const clockChoice = {
+      source: "candidate_email" as const,
+      quote: "1:30 AM EST",
+    };
+    await expect(prepareRecruitingSchedulingPlan(prisma, actor, prepare)).rejects.toThrow(
+      "occurs twice",
+    );
+    await expect(
+      prepareRecruitingSchedulingPlan(prisma, actor, {
+        ...prepare,
+        emailId: "original-email",
+        clockChoice,
+      }),
+    ).rejects.toThrow("occurs twice");
+    const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
+      ...prepare,
+      clockChoice,
+    });
+    expect(plan.calendar.start).toBe("2027-11-07T06:30:00.000Z");
+    expect(plan.clockChoice).toEqual({ ...clockChoice, sourceId: emailId });
+    expect(plan.bookingEffectId).toBeNull();
+  });
+  it("binds a free-text occurrence answer to the question about this candidate", async () => {
+    const email = "candidate@example.test";
+    const other = "another@example.test";
+    const question = await prisma.message.create({
+      data: {
+        threadId: identity.threadId,
+        seq: 5000,
+        role: "bot",
+        blocks: [
+          {
+            kind: "ask",
+            text: `Which occurrence for ${email}?`,
+            answer: "拨慢后的那一次。",
+            actions: [
+              { id: "choice-1", label: "First · 2027-11-07T01:30 EDT (UTC-04:00)" },
+              { id: "choice-2", label: "Second · 2027-11-07T01:30 EST (UTC-05:00)" },
+            ],
+          },
+        ],
+      },
+    });
+    const quote = "拨慢后的那一次。";
+    const answer = await prisma.message.create({
+      data: {
+        threadId: identity.threadId,
+        seq: 5001,
+        role: "user",
+        replyToMessageId: question.id,
+        blocks: [{ kind: "text", text: quote }],
+      },
+    });
+    const replyRun = await run("completed");
+    await prisma.run.update({ where: { id: replyRun.id }, data: { sourceMessageId: answer.id } });
+    const prepare = (address: string) =>
+      prepareRecruitingSchedulingPlan(prisma, actor, {
+        ...booking(),
+        runId: replyRun.id,
+        candidate: { ...writer, candidateKey: address, email: address },
+        startTimeZone: "America/New_York",
+        start: "2027-11-07T01:30:00-05:00",
+        clockChoice: { source: "recruiter_message", quote },
+      });
+    await expect(prepare(other)).rejects.toThrow("did not identify this candidate");
+    expect((await prepare(email)).clockChoice).toEqual({
+      source: "recruiter_message",
+      sourceId: answer.id,
+      quote,
+    });
+  });
   // Plan appendix 5 row 20 and E21: the recruiter's "next Thursday at 3pm" reached no card
   // unless a free-time read happened to list that exact slot; it books that date in their zone.
   it("prepares the agreed time without a free-time read that offered it", async () => {
@@ -593,6 +685,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const plan = await createRecruitingSchedulingPlan(prisma, actor, {
       ...confirmationInput,
       interviewer: { ...confirmationInput.interviewer, name: "Confirmation test" },
+      requests: { guests: ["panel@example.test"], notes: "" },
     });
     const booking = await effect(calendarId, "create_event", googleEventArguments(plan));
     await bindRecruitingSchedulingOperation(prisma, actor, {
@@ -601,7 +694,13 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       operation: "book",
       effectId: booking.id,
     });
-    const booked = calendarEvent(plan);
+    const event = calendarEvent(plan);
+    const organizer = { email: "organizer@example.test", organizer: true };
+    const booked = {
+      ...event,
+      organizer,
+      attendees: [...event.attendees, { email: "panel@example.test" }, organizer],
+    };
     await prisma.externalEffect.update({
       where: { id: booking.id },
       data: { status: "completed", result: { structuredContent: booked } },
@@ -626,8 +725,16 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         operation: "confirm",
         effectId,
       });
+    const prepareConfirmationCard = () =>
+      loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+        threadId: confirmationInput.threadId,
+        planId: plan.id,
+        forConfirmation: true,
+      });
+    await expect(prepareConfirmationCard()).rejects.toThrow("get_event");
     await expect(bind(first.id)).rejects.toThrow();
     await effect(calendarId, "get_event", { eventId: booked.id }, booked);
+    expect((await prepareConfirmationCard()).id).toBe(plan.id);
     const wrong = await effect(mailId, "native_instantly_reply_to_email", {
       ...args,
       eaccount: "wrong@example.test",
@@ -653,6 +760,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     for (const [result, expected] of [
       [{ status: "error", message: "Synthetic failure" }, "failed"],
       [{ ...booked, attendees: [] }, "uncertain"],
+      [event, "uncertain"],
+      [{ ...booked, attendeesOmitted: true }, "uncertain"],
+      [
+        { ...booked, attendees: [...booked.attendees, { email: "someone-else@example.test" }] },
+        "uncertain",
+      ],
     ] as const) {
       await prisma.externalEffect.update({
         where: { id: booking.id },
@@ -1075,7 +1188,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const booked = calendarEvent(plan, randomUUID());
     await prisma.externalEffect.update({
       where: { id: booking.id },
-      data: { status: "completed", result: { structuredContent: booked } },
+      data: {
+        status: "completed",
+        result: { structuredContent: booked },
+        createdAt: new Date(Date.now() - 2000),
+        updatedAt: new Date(Date.now() - 1000),
+      },
     });
     const read = await effect(calendarId, "get_event", { eventId: booked.id }, booked);
     const reply = await effect(mailId, "native_instantly_reply_to_email", {
@@ -1176,7 +1294,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
   );
   it("settles an uncertain booking from a later read of its calendar", async () => {
     const f = await staleBookingFixture();
-    await prisma.externalEffect.update({
+    const uncertain = await prisma.externalEffect.update({
       where: { id: f.booking.id },
       data: { status: "uncertain", result: { uncertain: true } },
     });
@@ -1187,7 +1305,11 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
           planId: f.plan.id,
         })
       ).bookingStatus;
-    // The fixture's get_event read predates the uncertain outcome, so it settles nothing.
+    // A preceding read at the same persisted millisecond cannot establish the booking's outcome.
+    await prisma.externalEffect.update({
+      where: { id: f.read.id },
+      data: { createdAt: uncertain.updatedAt },
+    });
     expect(await status()).toBe("uncertain");
     await expect(f.bind()).rejects.toThrow();
     await effect(

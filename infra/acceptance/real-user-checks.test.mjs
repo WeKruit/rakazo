@@ -8,10 +8,54 @@ import {
   mostlyChinese,
   questionsIn,
   recipientsOf,
+  replyTimes,
+  visibleChats,
 } from "./real-user-checks.mjs";
 
 const user = (text) => ({ role: "user", text, card: false });
 const bot = (text, card = false) => ({ role: "bot", text, card });
+
+test("87d11c30 retains the role button, independent first text and end-to-end draft time", () => {
+  const time = (clock) => `2026-11-30T${clock}Z`;
+  const at = (clock) => Date.parse(time(clock));
+  const message = (role, clock, ...blocks) => ({ role, blocks, createdAt: time(clock) });
+  const words = (text) => ({ kind: "text", text });
+  const confirm = at("17:31:56.959");
+  const card = time("17:32:04.553");
+  const mainText = time("17:32:12.871");
+  const draft = time("17:32:20.960");
+  const raw = [
+    message("bot", "17:31:59.000", { kind: "bot_message_sent", text: "Task accepted" }),
+    message("bot", "17:31:59.100", { kind: "tool_result", text: "Success" }),
+    { ...message("bot", "17:31:59.200", words("Private result")), internal: true },
+    message("system", "17:31:59.300", words("Queued")),
+    message("bot", "17:31:59.400", { kind: "role_link", title: "Role", groupId: "" }),
+    message("user", "17:32:04.330", words("Copied request")),
+    message("bot", "17:32:04.553", { kind: "role_link", title: "Role", groupId: "role-sample" }),
+    message("bot", "17:32:12.871", words("Role opened")),
+    message("bot", "17:32:20.960", words("Draft")),
+  ];
+  assert.deepEqual(replyTimes(raw, confirm), {
+    firstSeconds: 7.594, firstTextSeconds: 15.912, doneSeconds: 24.001,
+  });
+  const views = visibleChats([
+    { group: {}, messages: [
+      { ...user("开吧"), at: time("17:31:57.705") },
+      { ...bot(""), roleCard: true, at: card },
+      { ...bot("Role opened"), at: mainText },
+    ] },
+    { group: {}, messages: [
+      { ...user("Write the draft"), at: time("17:32:04.330") },
+      { ...bot("Draft"), at: draft },
+    ] },
+  ]);
+  const slow = views.map(({ messages }) => conversationChecks(messages).filter((s) => s.startsWith("slow first reply")));
+  assert.deepEqual(slow[0], []);
+  assert.equal(slow[1].length, 1);
+  assert.match(slow[1][0], /17 s/);
+  assert.equal(replyTimes(views[0].messages, at("17:31:57.705")).firstSeconds, 6.848);
+  assert.equal(replyTimes(views[1].messages, at("17:31:18.200")).doneSeconds, 62.76);
+});
 
 test("a reply that keeps the saved record over a typed must-have fails", () => {
   const failures = conversationChecks([

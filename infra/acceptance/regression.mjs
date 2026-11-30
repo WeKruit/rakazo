@@ -1480,11 +1480,10 @@ try {
   });
 
   define("canary", async (failures) => {
-    // The gate's first journey alone (simulated-customer.mjs --gate plays its canary first): a role
-    // opened through the hand-off from the main chat, with no tool broken on the way.
+    // This named launch check must pass its own full customer review on the deployed revision.
     const out = path.join(OUT, "canary");
     const code = await run("canary", "simulated-customer.mjs", [
-      "--gate",
+      "--release-canary",
       "--journeys",
       "template-then-send",
       "--samples",
@@ -1492,7 +1491,7 @@ try {
       "--out",
       out,
     ]);
-    if (code !== 0) failures.push(`the canary journey did not open a role; see ${out}/summary.md`);
+    if (code !== 0) failures.push(`the release canary did not pass its structural checks and independent strict review; see ${out}/summary.md`);
   });
 
   define("simulated", async (failures) => {

@@ -192,6 +192,13 @@ export class GoogleCalendarEmulator {
   readonly handles = (hostname: string) =>
     hostname === MCP_HOST || hostname === AUTH_HOST || hostname === TOKEN_HOST;
 
+  /** An interview already on this isolated account's connected calendar at fixture start. */
+  seedEvent(owner: string, event: Row): Row {
+    const calendar = this.calendars.find((entry) => entry.owner === owner);
+    if (!calendar) throw new Error("Fixture calendar was not connected");
+    return this.call(calendar, "create_event", event);
+  }
+
   /** Every calendar's events, newest consent first, for a test to read what was booked. */
   events(): Array<EmulatedCalendarEvent & { calendar: string }> {
     return this.calendars.flatMap((calendar) =>

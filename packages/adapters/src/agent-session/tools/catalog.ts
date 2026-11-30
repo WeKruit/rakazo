@@ -1,3 +1,4 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { ToolCatalog, ToolDefinition, ToolScope } from "./contract.js";
 
 // The tools one session offers: every family's catalog (workstreams A–C), narrowed to the names
@@ -14,8 +15,9 @@ export async function loadAssignedTools(
   catalogs: readonly ToolCatalog[],
   scope: Omit<ToolScope, "roleId">,
   assigned: readonly string[],
+  discovered: readonly ConnectorTool[],
 ): Promise<ToolDefinition[]> {
-  const loaded = await Promise.all(catalogs.map((catalog) => catalog.load(scope)));
+  const loaded = await Promise.all(catalogs.map((catalog) => catalog.load(scope, discovered)));
   const byName = new Map<string, ToolDefinition>();
   for (const definitions of loaded)
     for (const definition of definitions) {

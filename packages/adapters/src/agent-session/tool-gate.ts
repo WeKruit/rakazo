@@ -14,7 +14,7 @@ import { builtinAgentTools } from "../builtin-tools.js";
 import type { RunLimitFact, ToolBlock, ToolCallFacts } from "./guardrails.js";
 import type { RunProjectionDeps } from "./run-projection.js";
 import { publishMessage } from "./run-projection.js";
-import { runToolChecks } from "./tool-checks.js";
+import { runToolChecks, type ToolCheckCall } from "./tool-checks.js";
 
 const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 
@@ -36,6 +36,7 @@ export async function runHasReadExternalText(
 }
 
 export interface ToolGateInput {
+  readAccountSpend?: ToolCheckCall["readAccountSpend"];
   prisma: PrismaClient;
   spaceId: string;
   userId: string;
@@ -93,6 +94,7 @@ export function createToolGate(
     });
     if (unattended && "refusal" in unattended) return { reason: unattended.refusal };
     const refusal = await runToolChecks({
+      readAccountSpend: input.readAccountSpend,
       prisma: input.prisma,
       spaceId: input.spaceId,
       userId: input.userId,

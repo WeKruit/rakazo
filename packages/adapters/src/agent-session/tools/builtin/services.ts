@@ -55,6 +55,7 @@ export interface OperationBot {
 }
 
 export interface OperationThread {
+  activeRecruitingRoleId?: string | null;
   id: string;
   groupId: string | null;
   nextMessageSeq: number;

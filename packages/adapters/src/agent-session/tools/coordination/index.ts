@@ -1,8 +1,8 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { waitForBackgroundWork } from "../../../background-wait.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { delegateWork } from "../../../delegate-work.js";
-import { newestRecruiterMessage } from "../../../global-role-writes.js";
 import { stopConversationWork } from "../../../stop-work.js";
 import {
   clampUserProgressMessage,
@@ -13,7 +13,7 @@ import {
 import { waitWithCountdown } from "../../../work-estimate.js";
 import { publishMessage } from "../../run-projection.js";
 import { defineBuiltin, sourceTool } from "../builtin/define.js";
-import type { BuiltinServices } from "../builtin/services.js";
+import type { BuiltinOperation, BuiltinServices } from "../builtin/services.js";
 import type { ToolDefinition } from "../contract.js";
 
 // Coordination: giving work out, waiting for it, stopping it, and a progress note to the person
@@ -24,6 +24,115 @@ import type { ToolDefinition } from "../contract.js";
 const tool = (name: string) => sourceTool(builtinAgentTools, name);
 const coordination = { family: "coordination" } as const;
 
+type Db = BuiltinServices["deps"]["prisma"];
+type RecruiterRequest = {
+  messageId: string;
+  words: string;
+  originalRequestId?: string | null;
+  handedRequest?: string;
+};
+
+/** The operation's first input, or the steer that Pi actually consumed at a message boundary. */
+async function consumedRequest(
+  db: Db,
+  sessionId: string,
+  { run, steeredMessage }: BuiltinOperation,
+): Promise<RecruiterRequest | undefined> {
+  const select = { kind: true, messageId: true, trigger: true, payload: true } as const;
+  let delivered = await db.sessionInput.findFirst({
+    where: {
+      sessionId,
+      operationId: run.id,
+      deliveredAt: { not: null },
+      ...(steeredMessage ? { messageId: steeredMessage.id } : {}),
+    },
+    orderBy: { seq: "asc" },
+    select,
+  });
+  let messageId = steeredMessage?.id ?? delivered?.messageId ?? run.sourceMessageId;
+  if (!messageId) return;
+  const input = delivered?.payload as { internal?: boolean; wakeKey?: string } | null;
+  // A completed job's wake belongs to the request actually sent to that child. The server
+  // recorded its delivery key on the child's request. A later user message cannot retarget it.
+  if (input?.internal && input.wakeKey?.startsWith("child-job:")) {
+    const job = await db.childJob.findFirst({
+      where: {
+        id: input.wakeKey.slice("child-job:".length),
+        spaceId: run.spaceId,
+        userId: run.userId,
+        parentThreadId: run.threadId,
+        parentBotId: run.botId,
+      },
+      select: { childThreadId: true, childBotId: true, messageIds: true },
+    });
+    if (!job) return;
+    const prefix = "job-request:recruiter-words:";
+    const suffix = `:${job.childBotId}`;
+    const sent = await db.message.findFirst({
+      where: {
+        threadId: job.childThreadId,
+        id: { in: job.messageIds },
+        clientNonce: { startsWith: prefix, endsWith: suffix },
+      },
+      orderBy: { seq: "desc" },
+      select: { clientNonce: true },
+    });
+    const sourceId = sent?.clientNonce?.slice(prefix.length, -suffix.length);
+    if (!sourceId) return;
+    messageId = sourceId;
+    delivered = await db.sessionInput.findFirst({
+      where: { sessionId, messageId, deliveredAt: { not: null } },
+      orderBy: { seq: "asc" },
+      select,
+    });
+    if (!delivered) return;
+  }
+  if (delivered?.kind === "cardAnswer") {
+    const card = delivered.payload as { runId?: string; text?: string } | null;
+    const original = card?.runId
+      ? await db.run.findFirst({
+          where: {
+            id: card.runId,
+            spaceId: run.spaceId,
+            userId: run.userId,
+            threadId: run.threadId,
+            botId: run.botId,
+          },
+          select: { sourceMessageId: true },
+        })
+      : run;
+    return { messageId, words: card?.text ?? "", originalRequestId: original?.sourceMessageId };
+  }
+  if (steeredMessage || (delivered?.trigger ?? run.trigger) === "user")
+    return { messageId, words: steeredMessage?.text ?? "" };
+
+  // A request arriving from another agent already contains the source words, files and selection.
+  // Only a job recorded for this recipient may pass that request on.
+  if (!(delivered?.payload as { internal?: boolean } | null)?.internal) return;
+  const job = await db.childJob.findFirst({
+    where: {
+      spaceId: run.spaceId,
+      userId: run.userId,
+      childThreadId: run.threadId,
+      childBotId: run.botId,
+      messageIds: { has: messageId },
+    },
+    select: { id: true },
+  });
+  if (!job) return;
+  const received = await db.message.findFirst({
+    where: { threadId: run.threadId, id: messageId },
+    select: { blocks: true },
+  });
+  const blocks = (Array.isArray(received?.blocks) ? received.blocks : []) as MessageBlock[];
+  for (const block of blocks) {
+    if (block.kind === "bot_message_received" && block.intent === "request")
+      return { messageId, words: block.recruiterWords ?? "", handedRequest: block.text };
+    if (block.kind === "handoff" && block.reportBack && block.toBotId === run.botId)
+      return { messageId, words: "", handedRequest: block.text };
+  }
+}
+
 export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
   return [
     defineBuiltin(
@@ -32,30 +141,18 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
       async (args, call) => {
         const { deps } = services;
         const env = await services.operation(call);
-        const { run, bot, thread, secrets, recruiterMessage, steeredMessage } = env;
-        // Only the recruiter's own words are handed over: their turn's, or the message they wrote
-        // into a running turn. A turn woken by a returned result hands over the recruiter's newest
-        // message, once per conversation it goes to.
-        const woken =
-          run.trigger === "bot_message" && !steeredMessage
-            ? await newestRecruiterMessage(deps.prisma, thread.id)
-            : undefined;
-        const words =
-          run.trigger === "user"
-            ? (recruiterMessage?.text ?? "")
-            : (steeredMessage?.text ?? woken?.text ?? "");
-        // One delivery per recruiter message and role conversation, whichever turn gives it.
-        const messageId =
-          steeredMessage?.id ??
-          (run.trigger === "user" ? (run.sourceMessageId ?? undefined) : woken?.messageId);
+        const { run, bot, thread, secrets } = env;
+        const request = await consumedRequest(deps.prisma, call.scope.sessionId, env);
+        if (!request)
+          return { error: "Not given: this turn has no recruiter request to hand over." };
         const given = await delegateWork(
           {
             deps,
             run,
             bot: { id: bot.id, name: bot.name },
             groupId: thread.groupId,
-            words,
-            deliveryKey: messageId ? `recruiter-words:${messageId}` : call.invocationId,
+            ...request,
+            deliveryKey: `recruiter-words:${request.messageId}`,
             redact: (text) => redactSecrets(text, secrets.values),
             showRoleCard: (role) =>
               publishMessage(deps, run, "bot", [{ kind: "role_link", ...role }]),

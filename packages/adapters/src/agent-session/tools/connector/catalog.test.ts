@@ -2,9 +2,11 @@ import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/a
 import {
   boundDirectApprovalRequest,
   GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
   INSTANTLY_MCP_ENDPOINT,
 } from "@rakazo/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { loadAssignedTools } from "../catalog.js";
 import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
 import type { AdapterContextDeps } from "../adapter-context.js";
@@ -43,6 +45,30 @@ describe("connectorToolEffect", () => {
       "choosing a sending address",
       tool("native_instantly_ensure_sender"),
       INSTANTLY_MCP_ENDPOINT,
+      "send",
+    ],
+    [
+      "only reads availability on the assigned Google Calendar",
+      tool("suggest_time"),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "read",
+    ],
+    [
+      "a tool called suggest_time on an unknown source",
+      tool("suggest_time"),
+      "https://other.example/mcp",
+      "send",
+    ],
+    [
+      "an explicitly mutating suggestion",
+      tool("suggest_time", { readOnly: false }),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "send",
+    ],
+    [
+      "a calendar move needs approval even when marked read-only",
+      tool("update_event", { readOnly: true }),
+      GOOGLE_CALENDAR_ENDPOINT,
       "send",
     ],
     ["a Gmail send", tool("send_message"), "https://gmailmcp.googleapis.com/mcp/v1", "send"],
@@ -118,20 +144,48 @@ describe("connector discovery through the runner's adapter context", () => {
       effects: {} as never,
       context: adapterContextFor({ prisma }),
     });
-    await catalog.load({
+    const scope = {
       spaceId: "space",
       userId: "user",
       botId: "bot",
       threadId: "thread",
       sessionId: "session",
       hideVendors: true,
-    });
+    };
+    const discovered = await connector.discoverTools(await adapterContextFor({ prisma })(scope));
+    await catalog.load(scope, discovered);
+    expect(seen).toHaveLength(1);
     expect(seen[0]?.connectedConnections?.map((connection) => connection.externalId)).toEqual([
       "gmail",
       "googlecalendar",
       "instantly",
     ]);
     expect(seen[0]).toMatchObject({ spaceId: "space", userId: "user", botId: "bot" });
+  });
+});
+
+describe("session connector definitions", () => {
+  it("uses the discovery for this assignment exactly once, including an empty snapshot", async () => {
+    const connector = { discoverTools: vi.fn(async () => [tool("active_read")]) };
+    const scope = {
+      spaceId: "space",
+      userId: "owner",
+      botId: "bot",
+      threadId: "thread",
+      sessionId: "session",
+      hideVendors: true,
+    };
+    const catalog = connectorCatalog({
+      prisma: { mcpServer: { findMany: async () => [] } } as never,
+      connector: connector as unknown as ConnectorProvider,
+      effects: {} as never,
+      context: async () => ({}) as AdapterContext,
+    });
+    const discovered = await connector.discoverTools();
+    const definitions = await loadAssignedTools([catalog], scope, ["active_read"], discovered);
+    expect(definitions.map((t) => t.name)).toEqual(["active_read"]);
+    expect(await catalog.load(scope, [])).toEqual([]);
+    expect(connector.discoverTools).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -165,14 +219,17 @@ describe("the names the model sees", () => {
       effects: {} as never,
       context: async () => ({}) as AdapterContext,
     });
-    const definitions = await catalog.load({
-      spaceId: "space",
-      userId: "user",
-      botId: "bot",
-      threadId: "thread",
-      sessionId: "session",
-      hideVendors: true,
-    });
+    const definitions = await catalog.load(
+      {
+        spaceId: "space",
+        userId: "user",
+        botId: "bot",
+        threadId: "thread",
+        sessionId: "session",
+        hideVendors: true,
+      },
+      await connector.discoverTools({} as AdapterContext),
+    );
     expect(
       definitions.map(({ name, exposedName, exposedGroup }) => ({
         name,
@@ -276,7 +333,10 @@ describe("a connector read through the runner", () => {
         return { saved: true };
       },
     });
-    const [definition] = await catalog.load(scope);
+    const [definition] = await catalog.load(
+      scope,
+      await world.connector.discoverTools({} as AdapterContext),
+    );
     if (definition?.effect !== "read") throw new Error(`expected a read: ${definition?.effect}`);
     expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
     const [row] = [...world.rows.values()];

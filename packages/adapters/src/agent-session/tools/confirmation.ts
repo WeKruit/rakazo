@@ -33,11 +33,8 @@ export interface SendConfirmationDeps {
 
 /** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
 function cardResult(effectId: string) {
-  const paused = approvalPausedToolResult();
-  return {
-    content: paused.content,
-    details: { ...(paused.details as Record<string, unknown>), card: effectId },
-  };
+  const { content, details } = approvalPausedToolResult(effectId);
+  return { content, details };
 }
 
 export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirmation {
@@ -135,10 +132,11 @@ async function showCard(
   const block = buildApprovalAskBlock(
     effectId,
     toolName,
-    args,
+    { ...args, ...send.display?.calendar },
     secrets,
     send.ownerRule ? {} : { oneTimeOnly: true, emailSend: true, ...send.display },
   );
+  if (call.toolCallId) block.toolCallId = call.toolCallId;
   block.text = send.card.title || block.text;
   // A reply's card shows the original email and the reply, editable before Send.
   if (send.card.mailReply) {

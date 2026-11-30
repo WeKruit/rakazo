@@ -1,12 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import type {
-  AdapterContext,
-  AgentRunRequest,
-  AgentRuntime,
-  AgentRuntimeEvent,
-} from "@rakazo/adapter-kit";
-import { EncryptedSecretStore, LocalArtifactStore, ScriptedAgentRuntime } from "@rakazo/adapters";
+import type { AdapterContext } from "@rakazo/adapter-kit";
+import { EncryptedSecretStore, LocalArtifactStore } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import {
   bindRecruitingSchedulingOperation,
@@ -15,11 +10,12 @@ import {
   googleEventArguments,
   roleCampaignKey,
 } from "@rakazo/db";
+import type { JourneyBlock, JourneyFrame } from "./journey-model.js";
 
 /** Deterministic provider data only. The browser still uses real auth, RPC, persistence and tools. */
-export class RecruitingGlobalJourneyFixture implements AgentRuntime {
+export class RecruitingGlobalJourneyFixture {
   private prisma!: PrismaClient;
-  private readonly fallback = new ScriptedAgentRuntime();
+  private readonly observedAt = new Date().toISOString();
   private readonly campaigns = new Map<
     string,
     {
@@ -38,29 +34,95 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
     private readonly dataDir: string,
     private readonly encryptionKey: string,
   ) {}
+  campaignFor(email: string) {
+    return [...this.campaigns.values()].find((campaign) => campaign.email === email);
+  }
   bind(prisma: PrismaClient) {
     this.prisma = prisma;
   }
-  describe() {
-    return {
-      ...this.fallback.describe(),
-      capabilities: { streaming: true, compaction: false, tools: true, scripted: false },
+  async modelResponse(messages: JourneyFrame[], nativeSessionId: string): Promise<JourneyBlock> {
+    const native = await this.prisma.sessionValue.findFirstOrThrow({
+      where: {
+        namespace: "claude-agent-sdk",
+        key: "nativeSessionId",
+        value: { equals: nativeSessionId },
+      },
+      select: { session: { select: { threadId: true, botId: true } } },
+    });
+    const current = await this.prisma.run.findFirst({
+      where: { ...native.session, status: "running" },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, sourceMessageId: true },
+    });
+    // A cold native peer can request its first token before the worker opens its Run.
+    // The authenticated role-local recruiter source is copied before SendMessage dispatch.
+    const sourceMessageId =
+      current?.sourceMessageId ??
+      (
+        await this.prisma.message.findFirst({
+          where: { threadId: native.session.threadId, role: "user" },
+          orderBy: { seq: "desc" },
+          select: { id: true },
+        })
+      )?.id;
+    if (!sourceMessageId) return { type: "text", text: "Ready for recruiting." };
+    const results = messages.flatMap((frame) =>
+      Array.isArray(frame.content)
+        ? frame.content.filter((block) => block.type === "tool_result")
+        : [],
+    );
+    let requested: JourneyBlock | undefined;
+    const executeTool = async (
+      name: string,
+      input: Record<string, unknown>,
+      executionId: string,
+    ) => {
+      const id = `toolu_${createHash("sha256").update(executionId).digest("hex").slice(0, 24)}`;
+      const result = results.find((block) => block.tool_use_id === id);
+      if (!result) {
+        requested = {
+          type: "tool_use",
+          name: name === "SendMessage" ? name : `mcp__recruiting__${name}`,
+          input,
+          id,
+        };
+        throw new Error("The SDK must execute this tool");
+      }
+      const raw = Array.isArray(result.content)
+        ? result.content.map((b) => b.text ?? "").join("")
+        : result.content;
+      if (result.is_error) throw Error(`Fixture native tool ${name} failed: ${String(raw)}`);
+      return typeof raw === "string" ? JSON.parse(raw) : raw;
     };
-  }
-  abort(runId: string) {
-    return this.fallback.abort(runId);
+    try {
+      return {
+        type: "text",
+        text: await this.answer({
+          runId: current?.id,
+          threadId: native.session.threadId,
+          sourceMessageId,
+          messages,
+          executeTool,
+        }),
+      };
+    } catch (error) {
+      if (requested) return requested;
+      throw error;
+    }
   }
 
-  async *run(
-    request: AgentRunRequest,
-    _context?: Partial<AdapterContext>,
-  ): AsyncIterable<AgentRuntimeEvent> {
-    const currentRun = await this.prisma.run.findUniqueOrThrow({ where: { id: request.runId } });
-    const sourceMessageId = request.sourceMessageId ?? currentRun.sourceMessageId;
-    if (!sourceMessageId) {
-      yield { type: "done", text: "Ready for recruiting." };
-      return;
-    }
+  private async answer(request: {
+    runId?: string;
+    threadId: string;
+    sourceMessageId: string;
+    messages: JourneyFrame[];
+    executeTool: (
+      name: string,
+      input: Record<string, unknown>,
+      executionId: string,
+    ) => Promise<unknown>;
+  }): Promise<string> {
+    const sourceMessageId = request.sourceMessageId;
     const currentMessage = await this.prisma.message.findUniqueOrThrow({
       where: { id: sourceMessageId },
     });
@@ -76,7 +138,16 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
               : [],
           )
           .join("\n")
-      : request.prompt;
+      : "";
+    const recruiterInputArrived = request.messages.some(
+      (frame) =>
+        frame.role === "user" &&
+        (typeof frame.content === "string"
+          ? frame.content.includes(text)
+          : frame.content.some((block) => block.type === "text" && block.text?.includes(text))),
+    );
+    if (!text || !recruiterInputArrived)
+      throw new Error("The original recruiter input did not reach the native model.");
     const question = /what interviews are coming up|who is shortlisted|how many replied/i.exec(
       text,
     )?.[0];
@@ -86,9 +157,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         : question.startsWith("who")
           ? "shortlist"
           : "replies";
-      if (!request.executeTool) throw new Error("Native tool host is missing");
-      const executionId = `${request.runId}:overview`;
-      yield { type: "tool", name: "recruiting_candidates", args: { operation }, executionId };
+      const executionId = `${sourceMessageId}:overview`;
       const output = (await request.executeTool(
         "recruiting_candidates",
         { operation },
@@ -105,13 +174,6 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         }>;
         counts?: { messages: number; people: number };
       };
-      await request.onToolCompleted?.({
-        name: "recruiting_candidates",
-        executionId,
-        durationMs: 0,
-        readOnly: true,
-        result: output,
-      });
       if (!output) throw new Error("The native account tool produced no data");
       const lines = output.items.flatMap((item) => {
         const role = output.roles.find((role) => role.id === item.roleId)?.title;
@@ -127,52 +189,33 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       });
       const answer = `${operation === "replies" ? `${output.counts?.messages ?? 0} replies from ${output.counts?.people ?? 0} people.\n\n` : ""}${lines.join("\n\n")}`;
       this.records.push({ kind: "tool", operation });
-      yield { type: "done", text: answer };
-      return;
+      return answer;
     }
     const title =
       currentMessage.role === "user" ? /Fixture (Engineer|Designer)/.exec(text)?.[0] : undefined;
     if (!title) {
-      yield { type: "done", text: "Ready for recruiting." };
-      return;
+      return "Ready for recruiting.";
     }
-    let thread = await this.prisma.thread.findUniqueOrThrow({ where: { id: request.threadId } });
-    if (!thread.activeRecruitingRoleId) {
-      if (!request.executeTool) throw new Error("Native tool host is missing");
-      const source = await this.prisma.message.findUniqueOrThrow({
-        where: { id: request.sourceMessageId! },
-      });
-      const args = {
-        operation: "create",
-        title,
-        sourceRefs: [
-          {
-            id: "jd",
-            kind: "original_material",
-            anchor: { kind: "message", messageId: source.id, locator: "blocks[0].text" },
-            readState: "read",
-            readAt: source.createdAt.toISOString(),
-            quote: text,
-          },
-        ],
-        criteria: [],
-        preferences: [],
-        definitionQuestions: [],
-        intent: { basis: "direct", quote: text },
-      };
-      const executionId = `${request.runId}:create-role`;
-      yield { type: "tool", name: "recruiting_role", args, executionId };
-      const result = await request.executeTool("recruiting_role", args, executionId);
-      await request.onToolCompleted?.({
-        name: "recruiting_role",
-        executionId,
-        durationMs: 0,
-        readOnly: false,
-        result,
-      });
-      if (result && typeof result === "object" && "error" in result)
-        throw new Error(JSON.stringify(result));
-      thread = await this.prisma.thread.findUniqueOrThrow({ where: { id: request.threadId } });
+    const thread = await this.prisma.thread.findUniqueOrThrow({ where: { id: request.threadId } });
+    if (thread.groupId?.startsWith("recruiting-global-")) {
+      const role = (await request.executeTool(
+        "new_role",
+        { title },
+        `${sourceMessageId}:new-role`,
+      )) as { address: string; ready: boolean };
+      if (!role.ready) throw new Error("The new fixture role was not reachable");
+      const delivered = (await request.executeTool(
+        "SendMessage",
+        {
+          to: role.address,
+          message: "Save the recruiter’s job description in this role.",
+          summary: "Save the role brief",
+        },
+        `${sourceMessageId}:handoff`,
+      )) as { success: boolean; msg_id?: string };
+      if (!delivered.success || !delivered.msg_id)
+        throw new Error("The native role handoff was not delivered.");
+      return `Opened ${title}.`;
     }
     if (!thread.activeRecruitingRoleId) throw new Error("Ordinary chat did not create a role");
     const current = await this.prisma.recruitingRole.findUniqueOrThrow({
@@ -188,7 +231,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
           title,
           intent: { basis: "direct", quote: text },
         },
-        `${request.runId}:title`,
+        `${sourceMessageId}:title`,
       );
       if (result && typeof result === "object" && "error" in result)
         throw new Error(JSON.stringify(result));
@@ -218,21 +261,27 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         },
         intent: { basis: "direct", quote: text },
       },
-      `${request.runId}:brief`,
+      `${sourceMessageId}:brief`,
     );
     if (brief && typeof brief === "object" && "error" in brief)
       throw new Error(JSON.stringify(brief));
-    await this.seed(request, thread.activeRecruitingRoleId, title);
-    yield {
-      type: "done",
-      text: `Saved ${title} records for Morgan ${title.endsWith("Engineer") ? "Reed" : "Lane"}.`,
-    };
+    const runId =
+      request.runId ??
+      (
+        await this.prisma.run.findFirstOrThrow({
+          where: { threadId: thread.id, sourceMessageId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true },
+        })
+      ).id;
+    await this.seed(runId, thread.activeRecruitingRoleId, title);
+    return `Saved ${title} records for Morgan ${title.endsWith("Engineer") ? "Reed" : "Lane"}.`;
   }
 
-  private async seed(request: AgentRunRequest, roleId: string, title: string) {
+  private async seed(runId: string, roleId: string, title: string) {
     const role = await this.prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
     if (await this.prisma.recruitingCandidate.count({ where: { roleId } })) return;
-    const run = await this.prisma.run.findUniqueOrThrow({ where: { id: request.runId } });
+    const run = await this.prisma.run.findUniqueOrThrow({ where: { id: runId } });
     const scope = { spaceId: run.spaceId, userId: run.userId };
     const context: AdapterContext = {
       ...scope,
@@ -247,6 +296,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       ? "morgan.reed@example.test"
       : "morgan.lane@example.test";
     const candidateKey = `linkedin:${title.endsWith("Engineer") ? "morgan-reed" : "morgan-lane"}`;
+    const start = Date.now() + 2 * 24 * 60 * 60 * 1000;
     const campaign = {
       id: randomUUID(),
       name: `${title} sequence`,
@@ -254,8 +304,8 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
       person,
       leadId: randomUUID(),
       bookingUid: `booking-${roleId}`,
-      start: new Date(Date.now() + 172800000).toISOString(),
-      end: new Date(Date.now() + 174600000).toISOString(),
+      start: new Date(start).toISOString(),
+      end: new Date(start + 30 * 60 * 1000).toISOString(),
     };
     this.campaigns.set(campaign.id, campaign);
     const crew = await this.prisma.bot.findMany({ where: { ...scope, archivedAt: null } });
@@ -272,7 +322,9 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
         ["list_events", "get_event", "suggest_time", "create_event"],
       ],
     ] as const) {
-      let server = await this.prisma.mcpServer.findFirst({ where: { ...scope, slug } });
+      let server = await this.prisma.mcpServer.findFirst({
+        where: { ...scope, endpoint, enabled: true, transport: "streamable_http" },
+      });
       if (!server) {
         const secret = await new EncryptedSecretStore(this.encryptionKey).put(
           JSON.stringify({ secret: "offline-fixture-key" }),
@@ -607,11 +659,21 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
           const matched = this.campaigns.get(campaignId!);
           return Response.json({
             items: matched ? [this.email(matched)] : [],
-            next_starting_after: null,
           });
         }
-        if (url.pathname.includes("/accounts"))
-          return Response.json({ items: [{ email: "recruiter@example.test", status: 1 }] });
+        if (url.pathname.includes("/accounts")) {
+          const sender = {
+            email: "recruiter@example.test",
+            first_name: "Morgan",
+            last_name: "Reed",
+            status: 1,
+            setup_pending: false,
+          };
+          if (url.pathname.endsWith("/accounts")) return Response.json({ items: [sender] });
+          return decodeURIComponent(url.pathname.split("/").at(-1)!) === sender.email
+            ? Response.json(sender)
+            : new Response(null, { status: 404 });
+        }
         return Response.json(
           campaign
             ? {
@@ -697,9 +759,7 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
             throw new Error("Unexpected offline mail request");
           this.records.push({ kind: "mail", operation: name });
           const result =
-            name === "list_emails"
-              ? { items: [this.email(campaign)], next_starting_after: null }
-              : this.email(campaign);
+            name === "list_emails" ? { items: [this.email(campaign)] } : this.email(campaign);
           return Response.json({
             jsonrpc: "2.0",
             id: body.id,
@@ -747,8 +807,8 @@ export class RecruitingGlobalJourneyFixture implements AgentRuntime {
   private email(campaign: { id: string; email: string; person: string; leadId: string }) {
     return {
       id: campaign.leadId,
-      timestamp_created: new Date().toISOString(),
-      timestamp_email: new Date().toISOString(),
+      timestamp_created: this.observedAt,
+      timestamp_email: this.observedAt,
       message_id: `<${campaign.leadId}@example.test>`,
       subject: "Interested in the interview",
       from_address_email: campaign.email,

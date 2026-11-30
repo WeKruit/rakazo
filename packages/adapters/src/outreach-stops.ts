@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
 import { IsolationError, listRoleCampaigns, Prisma, saveRoleCampaign } from "@rakazo/db";
+import { z } from "zod";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { lookedUpContactEmails } from "./recruiting-research.js";
 
@@ -146,6 +147,9 @@ export async function roleAddressBook(
     ].filter((key): key is string => Boolean(key));
     return [
       ...new Set([
+        ...(z.email().safeParse(candidate.candidateKey).success
+          ? [address(candidate.candidateKey)]
+          : []),
         ...(byKey.get(candidate.candidateKey) ?? []),
         ...keys.flatMap((key) => (found.get(key) ?? []).map((email) => address(email.address))),
       ]),
@@ -154,13 +158,16 @@ export async function roleAddressBook(
 }
 
 /** Who must not be emailed and why, in place of a card or a send. */
-export function outreachStopRefusal(stops: Map<string, OutreachStop>): string {
+export function outreachStopRefusal(
+  stops: Map<string, OutreachStop>,
+  afterApproval = false,
+): string {
   const why: Record<OutreachStop, string> = {
     do_not_contact: "the recruiter asked that they never be contacted again",
     on_hold: "they are on hold for this role",
     passed: "they were passed on for this role",
   };
-  return `Nothing was sent and no card was shown: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}.`;
+  return `${afterApproval ? "Nothing was sent" : "Nothing was sent and no card was shown"}: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}.`;
 }
 
 type Rest = (
@@ -187,6 +194,7 @@ export async function stopContact(
   context: AdapterContext,
   serverId: string,
   input: { email: string; campaign_id?: string | undefined; allow_again?: boolean | undefined },
+  ownedCampaigns?: ReadonlySet<string>,
 ) {
   const email = address(input.email);
   if (input.allow_again) {
@@ -199,6 +207,8 @@ export async function stopContact(
         : "This person had no stop recorded; nothing changed.",
     };
   }
+  // Block new dispatches even when the provider cannot finish removing its queued leads.
+  await recordContactStop(prisma, context, email, input.campaign_id ?? null);
   const bindings = (
     await listRoleCampaigns(prisma, {
       spaceId: context.spaceId,
@@ -214,8 +224,10 @@ export async function stopContact(
     const binding = result as Binding | null;
     return Boolean(binding && (holds(binding.leads) || holds(binding.staged)));
   });
-  const campaigns = new Set<string>(input.campaign_id ? [input.campaign_id] : []);
-  for (const { result } of holding) {
+  const campaigns = new Set<string>(ownedCampaigns);
+  if (input.campaign_id) campaigns.add(input.campaign_id);
+  // Imported and independently edited campaigns can hold recipients absent from our lead cache.
+  for (const { result } of bindings) {
     const id = (result as Binding).campaignId;
     if (typeof id === "string") campaigns.add(id);
   }
@@ -252,7 +264,6 @@ export async function stopContact(
       ...(binding.staged ? { staged: keep(binding.staged) } : {}),
     });
   }
-  await recordContactStop(prisma, context, email, input.campaign_id ?? stoppedIn[0] ?? null);
   return {
     email,
     stopped: true,

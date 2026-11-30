@@ -18,6 +18,22 @@ export class BotSectionNameConflictError extends Error {
   }
 }
 
+const membershipTables = Prisma.sql`FROM space_members sm
+  JOIN spaces s ON s.id = sm."spaceId" AND s."organizationId" = sm."organizationId"
+  JOIN member m ON m."organizationId" = sm."organizationId" AND m."userId" = sm."userId"`;
+
+/** Recheck an established identity without reading the authentication or deployment tables. */
+export async function assertSpaceMembership(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+) {
+  const [membership] = await prisma.$queryRaw<{ userId: string }[]>(Prisma.sql`
+    SELECT sm."userId" ${membershipTables}
+    WHERE sm."userId" = ${actor.userId} AND sm."spaceId" = ${actor.spaceId}
+  `);
+  if (!membership) throw new IsolationError("No personal space");
+}
+
 export async function requireMembership(
   prisma: Pick<PrismaClient, "$queryRaw">,
   userId: string,
@@ -31,9 +47,7 @@ export async function requireMembership(
       .$queryRaw<Actor[]>(Prisma.sql`
         SELECT sm."userId", sm."spaceId", u.email,
           COALESCE(settings."ownerUserId" = sm."userId", false) AS "isDeploymentOwner"
-        FROM space_members sm
-        JOIN spaces s ON s.id = sm."spaceId" AND s."organizationId" = sm."organizationId"
-        JOIN member m ON m."organizationId" = sm."organizationId" AND m."userId" = sm."userId"
+        ${membershipTables}
         JOIN "user" u ON u.id = m."userId"
         LEFT JOIN deployment_settings settings ON settings.id = ${"default"}
         WHERE sm."userId" = ${userId}

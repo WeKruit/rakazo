@@ -1,0 +1,22 @@
+-- Apply as the recruiting table owner, after first-batch.sql and the dedicated login exist.
+BEGIN;
+GRANT USAGE ON SCHEMA public TO rakazo_actor;
+DO $grants$
+DECLARE
+  protected_table regclass;
+BEGIN
+  FOR protected_table IN
+    SELECT c.oid::regclass FROM pg_catalog.pg_class c
+    WHERE c.relnamespace='public'::regnamespace AND c.relrowsecurity
+      AND EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid=c.oid AND p.polname='rakazo_actor_isolation')
+  LOOP
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO rakazo_actor', protected_table);
+  END LOOP;
+END;
+$grants$;
+GRANT SELECT ON public.space_members, public.spaces, public.member TO rakazo_actor;
+GRANT SELECT (id) ON public.organization TO rakazo_actor;
+GRANT SELECT (id, "ownerUserId", "computerHost", "defaultModelProvider", "defaultModelId",
+              "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
+  ON public.deployment_settings TO rakazo_actor;
+COMMIT;

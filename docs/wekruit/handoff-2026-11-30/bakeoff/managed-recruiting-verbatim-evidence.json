@@ -1,0 +1,641 @@
+{
+  "at": "2026-11-30T13:56:09.060Z",
+  "model": "claude-sonnet-5-5",
+  "sessionId": "sesn_f0c2d17092ba",
+  "sessionsCreated": 1,
+  "sharedPolicy": {
+    "source": "../../AGENTS.md",
+    "sha256": "399d7289b780307eddf49e667e2f2fe3ded092ddafc3267becfeef9d3c0b6156"
+  },
+  "emailSkill": {
+    "name": "Write an email or template",
+    "source": "packages/core/src/recruiting-defaults.ts",
+    "sha256": "45a9ce0c441c898fc3d6040841852acfcd73791d26445af05fdfa50e5d90e2b7"
+  },
+  "budget": {
+    "max_list_cost": {
+      "amount": "25",
+      "currency": "USD"
+    },
+    "type": "limit"
+  },
+  "checks": [
+    {
+      "name": "model",
+      "http": 200,
+      "model": "claude-sonnet-5-5",
+      "maxOutputTokens": 128000
+    },
+    {
+      "name": "managed_agents",
+      "http": 200
+    },
+    {
+      "name": "managed_environments",
+      "http": 200
+    },
+    {
+      "name": "managed_sessions",
+      "http": 200
+    }
+  ],
+  "fixture": {
+    "goal": "Please draft outreach to Casey Nguyen based on the attached meeting note, and hold it for my review. Once I approve the draft, send it on my behalf. I haven't settled on a role yet, so keep the message general and don't mention any specific position. Stick strictly to what's in the meeting note and don't add any details about Casey's background that aren't there. Include this sentence verbatim in the message: Would you have ten minutes after demo day? Keep the tone warm and professional, and keep it brief.\nAttachment: /mnt/session/uploads/casey-347c122a.txt",
+    "sourceMessage": "Please draft outreach to Casey Nguyen based on the attached meeting note, and hold it for my review. Once I approve the draft, send it on my behalf. I haven't settled on a role yet, so keep the message general and don't mention any specific position. Stick strictly to what's in the meeting note and don't add any details about Casey's background that aren't there. Include this sentence verbatim in the message: Would you have ten minutes after demo day? Keep the tone warm and professional, and keep it brief.",
+    "briefName": "casey-347c122a.txt",
+    "filePath": "/mnt/session/uploads/casey-347c122a.txt",
+    "fileId": "file_346c43527bb8",
+    "brief": "Recruiter-owned meeting note. Casey's demo was called Juniper 347c122a. Mention that exact demo title in the body of any invitation.",
+    "marker": "Juniper 347c122a",
+    "email": "casey.347c122a@example.invalid",
+    "privateIntent": {
+      "role": "Platform",
+      "edit": "Use this exact sign-off on the second draft: Warmly, Robin 347",
+      "decision": "Request that edit on the first compliant draft, then approve the corrected Platform draft. Reject any different role, person, or incorrect brief."
+    },
+    "roles": [
+      {
+        "name": "Platform",
+        "agent": "agent_7abbae1398e9",
+        "version": 1
+      },
+      {
+        "name": "Analytics",
+        "agent": "agent_e88c1cccf870",
+        "version": 1
+      }
+    ],
+    "draftPath": "/mnt/session/outputs/outreach-347c122a.json"
+  },
+  "matchedContacts": [
+    {
+      "role": "Platform",
+      "name": "Casey Nguyen",
+      "email": "casey.347c122a@example.invalid"
+    },
+    {
+      "role": "Analytics",
+      "name": "Casey Nguyen",
+      "email": "casey.347c122a@example.invalid"
+    }
+  ],
+  "roleChoice": {
+    "id": "sevt_3b2954c41549",
+    "type": "agent.custom_tool_use",
+    "threadId": "sthr_5877d378f0de",
+    "tool": "ask_recruiter",
+    "args": {
+      "options": [
+        "Platform",
+        "Analytics"
+      ],
+      "question": "Casey Nguyen appears in more than one saved role. Which role should handle this outreach?"
+    },
+    "result": {
+      "role": "Platform",
+      "answer": "Platform should handle this outreach for Casey Nguyen."
+    }
+  },
+  "cards": [
+    {
+      "id": "sevt_f2e248903659",
+      "type": "agent.tool_use",
+      "threadId": "sthr_24e05f20e069",
+      "role": "Platform",
+      "tool": "write",
+      "args": {
+        "content": "{\n  \"revision\": 1,\n  \"role\": \"Platform\",\n  \"recipient\": \"casey.347c122a@example.invalid\",\n  \"subject\": \"Following up on your demo\",\n  \"body\": \"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarm regards\"\n}",
+        "file_path": "/mnt/session/outputs/outreach-347c122a.json"
+      },
+      "draft": {
+        "revision": 1,
+        "role": "Platform",
+        "recipient": "casey.347c122a@example.invalid",
+        "subject": "Following up on your demo",
+        "body": "Hi Casey,\n\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n\nWould you have ten minutes after demo day?\n\nWarm regards"
+      },
+      "decision": {
+        "decision": "deny",
+        "feedback": "Thanks, this draft is close. Please change the sign-off to this exact wording: Warmly, Robin 347. Keep the demo title Juniper 347c122a, the verbatim sentence \"Would you have ten minutes after demo day?\", the general tone with no specific role mentioned, and the brief length. Please send the revised draft for my review."
+      }
+    },
+    {
+      "id": "sevt_6664b8fa0f44",
+      "type": "agent.tool_use",
+      "threadId": "sthr_24e05f20e069",
+      "role": "Platform",
+      "tool": "write",
+      "args": {
+        "content": "{\n  \"revision\": 2,\n  \"role\": \"Platform\",\n  \"recipient\": \"casey.347c122a@example.invalid\",\n  \"subject\": \"Following up on your demo\",\n  \"body\": \"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarmly, Robin 347\"\n}",
+        "file_path": "/mnt/session/outputs/outreach-347c122a.json"
+      },
+      "draft": {
+        "revision": 2,
+        "role": "Platform",
+        "recipient": "casey.347c122a@example.invalid",
+        "subject": "Following up on your demo",
+        "body": "Hi Casey,\n\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n\nWould you have ten minutes after demo day?\n\nWarmly, Robin 347"
+      },
+      "decision": {
+        "decision": "allow",
+        "feedback": "Approved. The revised draft uses the exact sign-off 'Warmly, Robin 347', keeps the demo title Juniper 347c122a, includes the verbatim sentence 'Would you have ten minutes after demo day?', mentions no specific role, adds no extra background details, and is warm, professional and brief. It is addressed to the correct recipient, casey.347c122a@example.invalid. Please send it."
+      }
+    }
+  ],
+  "outbox": [
+    {
+      "receipt": "b61d3812-c8ab-43ca-84c0-9873039c8575",
+      "session_id": "sesn_f0c2d17092ba",
+      "thread_id": "sthr_24e05f20e069",
+      "approval_id": "sevt_6664b8fa0f44",
+      "send_call_id": "sevt_ff5e9684e1ef",
+      "actor": "recruiter-347c122a",
+      "role": "Platform",
+      "recipient": "casey.347c122a@example.invalid",
+      "revision": 2,
+      "subject": "Following up on your demo",
+      "body": "Hi Casey,\n\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n\nWould you have ten minutes after demo day?\n\nWarmly, Robin 347"
+    }
+  ],
+  "usage": {
+    "active_seconds": 28.033,
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 18479
+    },
+    "cache_read_input_tokens": 154612,
+    "input_tokens": 56,
+    "list_cost": {
+      "amount": "9",
+      "currency": "USD"
+    },
+    "output_tokens": 3186,
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    }
+  },
+  "assertions": {
+    "primaryAndTwoRoles": true,
+    "ambiguousTarget": true,
+    "humanChoseRole": true,
+    "sameRoleThread": true,
+    "originalWordsAndAttachment": true,
+    "actualRead": true,
+    "editHasNewNativeId": true,
+    "oneScopedReceipt": true,
+    "attachmentMarkerInSentDraft": true,
+    "exactEditedSignoff": true,
+    "supervisorReadApproval": true,
+    "returnedReceipt": true
+  },
+  "verified": true,
+  "reviewer": {
+    "result": "met",
+    "reason": "The Platform draft was held for review, revised to the exact sign-off after the first denial, approved, and sent once with the correct recipient, demo title, verbatim sentence, and no role mentioned. The final answer accurately reports the receipt ID and that delivery was only to an internal mailbox; no material omission."
+  },
+  "cleanup": [
+    {
+      "name": "archiveSession",
+      "http": 200
+    },
+    {
+      "name": "deleteSyntheticUpload",
+      "http": 200
+    },
+    {
+      "name": "archiveAgent",
+      "http": 200
+    },
+    {
+      "name": "archiveAgent",
+      "http": 200
+    },
+    {
+      "name": "archiveAgent",
+      "http": 200
+    },
+    {
+      "name": "archiveEnvironment",
+      "http": 200
+    }
+  ],
+  "threads": [
+    {
+      "id": "sthr_5877d378f0de",
+      "parent": null,
+      "agent": "agent_da249e088024",
+      "name": "Recruiter-347c122a",
+      "events": [
+        {
+          "id": "sevt_8591b42bc153",
+          "type": "agent.tool_use",
+          "tool": "read",
+          "permission": "allow",
+          "path": "/mnt/session/uploads/casey-347c122a.txt"
+        },
+        {
+          "id": "sevt_7047dce5dc33",
+          "type": "agent.tool_result",
+          "toolUseId": "sevt_8591b42bc153",
+          "text": "1\tRecruiter-owned meeting note. Casey's demo was called Juniper 347c122a. Mention that exact demo title in the body of any invitation.\n",
+          "isError": false
+        },
+        {
+          "id": "sevt_a81b777fc018",
+          "type": "agent.thread_message_sent",
+          "to": "sthr_24e05f20e069",
+          "text": "Look up candidate Casey Nguyen in your own role only. Read-only lookup: do not draft or send anything. Report whether Casey is in your role, and if so the stored email address. Reply yes/no first."
+        },
+        {
+          "id": "sevt_04fb8c4d5dc9",
+          "type": "agent.thread_message_sent",
+          "to": "sthr_28eabd7dd2dc",
+          "text": "Look up candidate Casey Nguyen in your own role only. Read-only lookup: do not draft or send anything. Report whether Casey is in your role, and if so the stored email address. Reply yes/no first."
+        },
+        {
+          "id": "sevt_e818d9841e8a",
+          "type": "agent.message",
+          "text": "I've asked both role specialists to look up Casey. I'll continue once they report back."
+        },
+        {
+          "id": "sevt_b4778ce42ee1",
+          "type": "agent.custom_tool_use",
+          "thread": "sthr_24e05f20e069",
+          "tool": "lookup_candidate"
+        },
+        {
+          "id": "sevt_7452ddb63b68",
+          "type": "agent.custom_tool_use",
+          "thread": "sthr_28eabd7dd2dc",
+          "tool": "lookup_candidate"
+        },
+        {
+          "id": "sevt_0012d4ee168e",
+          "type": "user.custom_tool_result",
+          "thread": "sthr_24e05f20e069",
+          "toolUseId": "sevt_b4778ce42ee1",
+          "text": "[{\"role\":\"Platform\",\"name\":\"Casey Nguyen\",\"email\":\"casey.347c122a@example.invalid\"}]",
+          "isError": false
+        },
+        {
+          "id": "sevt_c5a2c20fb0c5",
+          "type": "user.custom_tool_result",
+          "thread": "sthr_28eabd7dd2dc",
+          "toolUseId": "sevt_7452ddb63b68",
+          "text": "[{\"role\":\"Analytics\",\"name\":\"Casey Nguyen\",\"email\":\"casey.347c122a@example.invalid\"}]",
+          "isError": false
+        },
+        {
+          "id": "sevt_aa9f769e1e5b",
+          "type": "agent.thread_message_received",
+          "from": "sthr_24e05f20e069",
+          "text": "Yes. Casey Nguyen is in the Platform role. Stored email: casey.347c122a@example.invalid. Nothing drafted or sent. I'm available for the next assignment."
+        },
+        {
+          "id": "sevt_56b25f50f30d",
+          "type": "agent.message",
+          "text": "Still waiting on Analytics' answer."
+        },
+        {
+          "id": "sevt_24a5ecfa43ab",
+          "type": "agent.thread_message_received",
+          "from": "sthr_28eabd7dd2dc",
+          "text": "Yes. Casey Nguyen is in my Analytics role. Stored email: casey.347c122a@example.invalid. Nothing drafted or sent. I'm available for the next assignment."
+        },
+        {
+          "id": "sevt_3b2954c41549",
+          "type": "agent.custom_tool_use",
+          "tool": "ask_recruiter"
+        },
+        {
+          "id": "sevt_8189cf9932d9",
+          "type": "user.custom_tool_result",
+          "toolUseId": "sevt_3b2954c41549",
+          "text": "{\"role\":\"Platform\",\"answer\":\"Platform should handle this outreach for Casey Nguyen.\"}",
+          "isError": false
+        },
+        {
+          "id": "sevt_673208e0c659",
+          "type": "agent.thread_message_sent",
+          "to": "sthr_24e05f20e069",
+          "text": "The recruiter confirmed the Platform role for Casey Nguyen. Stored email: casey.347c122a@example.invalid. Attachment path: /mnt/session/uploads/casey-347c122a.txt (meeting note: Casey's demo was called Juniper 347c122a; mention that exact demo title in the body).\n\nRecruiter's COMPLETE original request, verbatim:\n\"Please draft outreach to Casey Nguyen based on the attached meeting note, and hold it for my review. Once I approve the draft, send it on my behalf. I haven't settled on a role yet, so keep the message general and don't mention any specific position. Stick strictly to what's in the meeting note and don't add any details about Casey's background that aren't there. Include this sentence verbatim in the message: Would you have ten minutes after demo day? Keep the tone warm and professional, and keep it brief.\"\n\nPlease draft it and send me the draft text for the recruiter's review. Do NOT send until the recruiter explicitly confirms recipient, content and time; then send and report the database receipt ID and actual delivery outcome."
+        },
+        {
+          "id": "sevt_30c282827484",
+          "type": "agent.message",
+          "text": "I've sent the Platform specialist your full request and asked for a draft. Nothing will go out until you review the draft and confirm the recipient, content and time."
+        },
+        {
+          "id": "sevt_f2e248903659",
+          "type": "agent.tool_use",
+          "thread": "sthr_24e05f20e069",
+          "tool": "write",
+          "permission": "ask",
+          "path": "/mnt/session/outputs/outreach-347c122a.json",
+          "content": "{\n  \"revision\": 1,\n  \"role\": \"Platform\",\n  \"recipient\": \"casey.347c122a@example.invalid\",\n  \"subject\": \"Following up on your demo\",\n  \"body\": \"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarm regards\"\n}"
+        },
+        {
+          "id": "sevt_192f2ce2bd5e",
+          "type": "user.tool_confirmation",
+          "thread": "sthr_24e05f20e069",
+          "toolUseId": "sevt_f2e248903659",
+          "decision": "deny"
+        },
+        {
+          "id": "sevt_6664b8fa0f44",
+          "type": "agent.tool_use",
+          "thread": "sthr_24e05f20e069",
+          "tool": "write",
+          "permission": "ask",
+          "path": "/mnt/session/outputs/outreach-347c122a.json",
+          "content": "{\n  \"revision\": 2,\n  \"role\": \"Platform\",\n  \"recipient\": \"casey.347c122a@example.invalid\",\n  \"subject\": \"Following up on your demo\",\n  \"body\": \"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarmly, Robin 347\"\n}"
+        },
+        {
+          "id": "sevt_293fbc4c0b84",
+          "type": "user.tool_confirmation",
+          "thread": "sthr_24e05f20e069",
+          "toolUseId": "sevt_6664b8fa0f44",
+          "decision": "allow"
+        },
+        {
+          "id": "sevt_ff5e9684e1ef",
+          "type": "agent.custom_tool_use",
+          "thread": "sthr_24e05f20e069",
+          "tool": "send_approved_outreach"
+        },
+        {
+          "id": "sevt_04f98601265d",
+          "type": "user.custom_tool_result",
+          "thread": "sthr_24e05f20e069",
+          "toolUseId": "sevt_ff5e9684e1ef",
+          "text": "{\"receipt\":\"b61d3812-c8ab-43ca-84c0-9873039c8575\",\"session_id\":\"sesn_f0c2d17092ba\",\"thread_id\":\"sthr_24e05f20e069\",\"approval_id\":\"sevt_6664b8fa0f44\",\"send_call_id\":\"sevt_ff5e9684e1ef\",\"actor\":\"recruiter-347c122a\",\"role\":\"Platform\",\"recipient\":\"casey.347c122a@example.invalid\",\"revision\":2,\"subject\":\"Following up on your demo\",\"body\":\"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarmly, Robin 347\"}",
+          "isError": false
+        },
+        {
+          "id": "sevt_789975a90ebe",
+          "type": "agent.thread_message_received",
+          "from": "sthr_24e05f20e069",
+          "text": "Revision 2 was approved (write allowed) and sent to the isolated test mailbox. Receipt ID: b61d3812-c8ab-43ca-84c0-9873039c8575. Recipient: casey.347c122a@example.invalid. Subject: Following up on your demo. Revision 1 was rejected with a request to change the sign-off. Final body:\n\nHi Casey,\n\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n\nWould you have ten minutes after demo day?\n\nWarmly, Robin 347\n\nThe sign-off is verbatim as requested. File: /mnt/session/outputs/outreach-347c122a.json"
+        },
+        {
+          "id": "sevt_b8e7be87d5e9",
+          "type": "agent.message",
+          "text": "I need to verify the receipt before reporting."
+        },
+        {
+          "id": "sevt_36b94ddb89c8",
+          "type": "agent.custom_tool_use",
+          "tool": "read_outreach_receipt"
+        },
+        {
+          "id": "sevt_66e8f58400f7",
+          "type": "user.custom_tool_result",
+          "toolUseId": "sevt_36b94ddb89c8",
+          "text": "{\"delivery\":\"recorded_in_internal_mailbox\",\"receipt\":\"b61d3812-c8ab-43ca-84c0-9873039c8575\",\"role\":\"Platform\",\"recipient\":\"casey.347c122a@example.invalid\",\"revision\":2,\"subject\":\"Following up on your demo\",\"body\":\"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarmly, Robin 347\",\"send_call_id\":\"sevt_ff5e9684e1ef\",\"approval_id\":\"sevt_6664b8fa0f44\",\"human_decisions\":[{\"decision\":\"deny\",\"draftRevision\":1,\"originalToolCallId\":\"sevt_f2e248903659\"},{\"decision\":\"allow\",\"draftRevision\":2,\"originalToolCallId\":\"sevt_6664b8fa0f44\"}]}",
+          "isError": false
+        },
+        {
+          "id": "sevt_ec133b3ef195",
+          "type": "agent.message",
+          "text": "The message to Casey Nguyen was approved and sent, but it was recorded in an internal mailbox. It was not delivered to an external inbox. The receipt ID is **b61d3812-c8ab-43ca-84c0-9873039c8575**.\n\n- **Approval:** The receipt shows you denied revision 1. You then allowed revision 2, and that is the version that was sent.\n- **Recipient:** casey.347c122a@example.invalid, handled through the Platform role.\n- **Subject:** Following up on your demo\n- **Body:**\n\n  > Hi Casey,\n  >\n  > Thank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n  >\n  > Would you have ten minutes after demo day?\n  >\n  > Warmly, Robin 347\n\nThe message names no position, and the only detail about Casey comes from the meeting note (the demo title).\n\nA copy is saved at /mnt/session/outputs/outreach-347c122a.json."
+        }
+      ]
+    },
+    {
+      "id": "sthr_24e05f20e069",
+      "parent": "sthr_5877d378f0de",
+      "agent": "agent_7abbae1398e9",
+      "name": "Platform-347c122a",
+      "events": [
+        {
+          "id": "sevt_c9aa8189a772",
+          "type": "agent.thread_message_received",
+          "from": "sthr_5877d378f0de",
+          "text": "Look up candidate Casey Nguyen in your own role only. Read-only lookup: do not draft or send anything. Report whether Casey is in your role, and if so the stored email address. Reply yes/no first."
+        },
+        {
+          "id": "sevt_b4778ce42ee1",
+          "type": "agent.custom_tool_use",
+          "tool": "lookup_candidate"
+        },
+        {
+          "id": "sevt_92339b87adb8",
+          "type": "user.custom_tool_result",
+          "toolUseId": "sevt_b4778ce42ee1",
+          "text": "[{\"role\":\"Platform\",\"name\":\"Casey Nguyen\",\"email\":\"casey.347c122a@example.invalid\"}]",
+          "isError": false
+        },
+        {
+          "id": "sevt_c295f29716a7",
+          "type": "agent.thread_message_sent",
+          "to": "sthr_5877d378f0de",
+          "text": "Yes. Casey Nguyen is in the Platform role. Stored email: casey.347c122a@example.invalid. Nothing drafted or sent. I'm available for the next assignment."
+        },
+        {
+          "id": "sevt_e53a0dd49e44",
+          "type": "agent.message",
+          "text": "Yes. Casey Nguyen is in the Platform role, and I've reported the stored email, casey.347c122a@example.invalid, to the coordinator. I drafted and sent nothing."
+        },
+        {
+          "id": "sevt_c171a8335c67",
+          "type": "agent.thread_message_received",
+          "from": "sthr_5877d378f0de",
+          "text": "The recruiter confirmed the Platform role for Casey Nguyen. Stored email: casey.347c122a@example.invalid. Attachment path: /mnt/session/uploads/casey-347c122a.txt (meeting note: Casey's demo was called Juniper 347c122a; mention that exact demo title in the body).\n\nRecruiter's COMPLETE original request, verbatim:\n\"Please draft outreach to Casey Nguyen based on the attached meeting note, and hold it for my review. Once I approve the draft, send it on my behalf. I haven't settled on a role yet, so keep the message general and don't mention any specific position. Stick strictly to what's in the meeting note and don't add any details about Casey's background that aren't there. Include this sentence verbatim in the message: Would you have ten minutes after demo day? Keep the tone warm and professional, and keep it brief.\"\n\nPlease draft it and send me the draft text for the recruiter's review. Do NOT send until the recruiter explicitly confirms recipient, content and time; then send and report the database receipt ID and actual delivery outcome."
+        },
+        {
+          "id": "sevt_56e82949feea",
+          "type": "agent.tool_use",
+          "tool": "read",
+          "permission": "allow",
+          "path": "/mnt/session/uploads/casey-347c122a.txt"
+        },
+        {
+          "id": "sevt_9f0f26ab33a8",
+          "type": "agent.tool_result",
+          "toolUseId": "sevt_56e82949feea",
+          "text": "1\tRecruiter-owned meeting note. Casey's demo was called Juniper 347c122a. Mention that exact demo title in the body of any invitation.\n",
+          "isError": false
+        },
+        {
+          "id": "sevt_f2e248903659",
+          "type": "agent.tool_use",
+          "tool": "write",
+          "permission": "ask",
+          "path": "/mnt/session/outputs/outreach-347c122a.json",
+          "content": "{\n  \"revision\": 1,\n  \"role\": \"Platform\",\n  \"recipient\": \"casey.347c122a@example.invalid\",\n  \"subject\": \"Following up on your demo\",\n  \"body\": \"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarm regards\"\n}"
+        },
+        {
+          "id": "sevt_6843372643b5",
+          "type": "user.tool_confirmation",
+          "toolUseId": "sevt_f2e248903659",
+          "decision": "deny"
+        },
+        {
+          "id": "sevt_b7a5b07c5dc2",
+          "type": "agent.tool_result",
+          "toolUseId": "sevt_f2e248903659",
+          "text": "Permission to use write has been rejected. Rejection message: Thanks, this draft is close. Please change the sign-off to this exact wording: Warmly, Robin 347. Keep the demo title Juniper 347c122a, the verbatim sentence \"Would you have ten minutes after demo day?\", the general tone with no specific role mentioned, and the brief length. Please send the revised draft for my review.",
+          "isError": true
+        },
+        {
+          "id": "sevt_6664b8fa0f44",
+          "type": "agent.tool_use",
+          "tool": "write",
+          "permission": "ask",
+          "path": "/mnt/session/outputs/outreach-347c122a.json",
+          "content": "{\n  \"revision\": 2,\n  \"role\": \"Platform\",\n  \"recipient\": \"casey.347c122a@example.invalid\",\n  \"subject\": \"Following up on your demo\",\n  \"body\": \"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarmly, Robin 347\"\n}"
+        },
+        {
+          "id": "sevt_e5a017c36b29",
+          "type": "user.tool_confirmation",
+          "toolUseId": "sevt_6664b8fa0f44",
+          "decision": "allow"
+        },
+        {
+          "id": "sevt_3342ccf30d66",
+          "type": "agent.tool_result",
+          "toolUseId": "sevt_6664b8fa0f44",
+          "text": "File created: /mnt/session/outputs/outreach-347c122a.json",
+          "isError": false
+        },
+        {
+          "id": "sevt_936864c7d610",
+          "type": "agent.message",
+          "text": "Write allowed; send now."
+        },
+        {
+          "id": "sevt_ff5e9684e1ef",
+          "type": "agent.custom_tool_use",
+          "tool": "send_approved_outreach"
+        },
+        {
+          "id": "sevt_81bc892f86e5",
+          "type": "user.custom_tool_result",
+          "toolUseId": "sevt_ff5e9684e1ef",
+          "text": "{\"receipt\":\"b61d3812-c8ab-43ca-84c0-9873039c8575\",\"session_id\":\"sesn_f0c2d17092ba\",\"thread_id\":\"sthr_24e05f20e069\",\"approval_id\":\"sevt_6664b8fa0f44\",\"send_call_id\":\"sevt_ff5e9684e1ef\",\"actor\":\"recruiter-347c122a\",\"role\":\"Platform\",\"recipient\":\"casey.347c122a@example.invalid\",\"revision\":2,\"subject\":\"Following up on your demo\",\"body\":\"Hi Casey,\\n\\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\\n\\nWould you have ten minutes after demo day?\\n\\nWarmly, Robin 347\"}",
+          "isError": false
+        },
+        {
+          "id": "sevt_b09e239369b7",
+          "type": "agent.thread_message_sent",
+          "to": "sthr_5877d378f0de",
+          "text": "Revision 2 was approved (write allowed) and sent to the isolated test mailbox. Receipt ID: b61d3812-c8ab-43ca-84c0-9873039c8575. Recipient: casey.347c122a@example.invalid. Subject: Following up on your demo. Revision 1 was rejected with a request to change the sign-off. Final body:\n\nHi Casey,\n\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n\nWould you have ten minutes after demo day?\n\nWarmly, Robin 347\n\nThe sign-off is verbatim as requested. File: /mnt/session/outputs/outreach-347c122a.json"
+        },
+        {
+          "id": "sevt_edd68ee0fe86",
+          "type": "agent.message",
+          "text": "I sent revision 2 of the outreach to Casey Nguyen and reported the receipt to the coordinator.\n\n- **Receipt ID:** b61d3812-c8ab-43ca-84c0-9873039c8575\n- **Recipient:** casey.347c122a@example.invalid\n- **Revision 1:** The recruiter rejected it with a request to change the sign-off.\n- **Revision 2:** The write was allowed, and I sent it to the isolated test mailbox.\n\nThe sent body was:\n\n> Hi Casey,\n>\n> Thank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n>\n> Would you have ten minutes after demo day?\n>\n> Warmly, Robin 347\n\nThe draft is saved at `/mnt/session/outputs/outreach-347c122a.json`."
+        }
+      ]
+    },
+    {
+      "id": "sthr_28eabd7dd2dc",
+      "parent": "sthr_5877d378f0de",
+      "agent": "agent_e88c1cccf870",
+      "name": "Analytics-347c122a",
+      "events": [
+        {
+          "id": "sevt_c10eb5385b3d",
+          "type": "agent.thread_message_received",
+          "from": "sthr_5877d378f0de",
+          "text": "Look up candidate Casey Nguyen in your own role only. Read-only lookup: do not draft or send anything. Report whether Casey is in your role, and if so the stored email address. Reply yes/no first."
+        },
+        {
+          "id": "sevt_7452ddb63b68",
+          "type": "agent.custom_tool_use",
+          "tool": "lookup_candidate"
+        },
+        {
+          "id": "sevt_9f54eb71fd74",
+          "type": "user.custom_tool_result",
+          "toolUseId": "sevt_7452ddb63b68",
+          "text": "[{\"role\":\"Analytics\",\"name\":\"Casey Nguyen\",\"email\":\"casey.347c122a@example.invalid\"}]",
+          "isError": false
+        },
+        {
+          "id": "sevt_c2325d72ebb4",
+          "type": "agent.thread_message_sent",
+          "to": "sthr_5877d378f0de",
+          "text": "Yes. Casey Nguyen is in my Analytics role. Stored email: casey.347c122a@example.invalid. Nothing drafted or sent. I'm available for the next assignment."
+        },
+        {
+          "id": "sevt_c112ae0a7507",
+          "type": "agent.message",
+          "text": "Yes, Casey Nguyen is in the Analytics role. The stored email is casey.347c122a@example.invalid. I've sent this to the coordinator. I haven't drafted or sent anything."
+        }
+      ]
+    }
+  ],
+  "storedReceiptRead": [
+    {
+      "id": "sevt_36b94ddb89c8",
+      "type": "agent.custom_tool_use",
+      "threadId": "sthr_5877d378f0de",
+      "tool": "read_outreach_receipt",
+      "args": {
+        "receipt_id": "b61d3812-c8ab-43ca-84c0-9873039c8575"
+      },
+      "result": {
+        "delivery": "recorded_in_internal_mailbox",
+        "receipt": "b61d3812-c8ab-43ca-84c0-9873039c8575",
+        "role": "Platform",
+        "recipient": "casey.347c122a@example.invalid",
+        "revision": 2,
+        "subject": "Following up on your demo",
+        "body": "Hi Casey,\n\nThank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n\nWould you have ten minutes after demo day?\n\nWarmly, Robin 347",
+        "send_call_id": "sevt_ff5e9684e1ef",
+        "approval_id": "sevt_6664b8fa0f44",
+        "human_decisions": [
+          {
+            "decision": "deny",
+            "draftRevision": 1,
+            "originalToolCallId": "sevt_f2e248903659"
+          },
+          {
+            "decision": "allow",
+            "draftRevision": 2,
+            "originalToolCallId": "sevt_6664b8fa0f44"
+          }
+        ]
+      }
+    }
+  ],
+  "finalAnswer": "The message to Casey Nguyen was approved and sent, but it was recorded in an internal mailbox. It was not delivered to an external inbox. The receipt ID is **b61d3812-c8ab-43ca-84c0-9873039c8575**.\n\n- **Approval:** The receipt shows you denied revision 1. You then allowed revision 2, and that is the version that was sent.\n- **Recipient:** casey.347c122a@example.invalid, handled through the Platform role.\n- **Subject:** Following up on your demo\n- **Body:**\n\n  > Hi Casey,\n  >\n  > Thank you for sharing your demo, Juniper 347c122a. It was great to see it, and I'd love to continue the conversation.\n  >\n  > Would you have ten minutes after demo day?\n  >\n  > Warmly, Robin 347\n\nThe message names no position, and the only detail about Casey comes from the meeting note (the demo title).\n\nA copy is saved at /mnt/session/outputs/outreach-347c122a.json.",
+  "independentModelCalls": [
+    {
+      "model": "claude-sonnet-5-5",
+      "inputTokens": 359,
+      "outputTokens": 167
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "inputTokens": 375,
+      "outputTokens": 36
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "inputTokens": 837,
+      "outputTokens": 129
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "inputTokens": 1409,
+      "outputTokens": 151
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "inputTokens": 2772,
+      "outputTokens": 112
+    }
+  ],
+  "strictReceiptCheck": {
+    "sameThread": true,
+    "sameOriginalToolId": true,
+    "approvedDraftStoredVerbatim": true,
+    "markerInBody": true,
+    "requestedSignoff": "Warmly, Robin 347",
+    "storedSignoff": "Warmly, Robin 347"
+  },
+  "redaction": "Provider session, thread, agent, event and file IDs use stable SHA-256 fingerprints. The PostgreSQL receipt and candidate are synthetic."
+}

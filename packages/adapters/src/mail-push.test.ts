@@ -73,6 +73,24 @@ describe("Instantly reply push", () => {
     expect(left.items).toMatchObject([{ target_hook_url: "https://other.test/hook" }]);
   });
 
+  it("registers a newly bound campaign without touching other roles, then reconciles all campaigns", async () => {
+    const mail = new InstantlyEmulator([]);
+    const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
+    const sync = (campaignIds: string[], retainUnlisted = false) =>
+      syncInstantlyReplyWebhooks({
+        fetch,
+        apiKey: "key",
+        apiUrl: API_URL,
+        campaignIds,
+        retainUnlisted,
+      });
+    expect(await sync(["previous"])).toEqual({ added: 1, removed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 1, removed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 0, removed: 0 });
+    expect(await sync(["previous", "new"])).toEqual({ added: 0, removed: 0 });
+    expect(await sync(["new"])).toEqual({ added: 0, removed: 1 });
+  });
+
   it("says when the service refuses webhooks instead of reporting them set up", async () => {
     const fetch = async () => new Response("{}", { status: 402 });
     expect(
@@ -174,7 +192,7 @@ describe("Gmail reply push", () => {
     );
     expect(threads).not.toHaveBeenCalled();
     expect(await receiveGmailPush({ prisma, jobs }, mailboxes, notice("Me@agency.test"))).toBe(1);
-    expect(threads.mock.calls[0]![0].where.AND).toEqual([
+    expect(threads.mock.calls.at(-1)![0].where.AND).toEqual([
       { OR: [{ spaceId: "sp", userId: "u1" }] },
     ]);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "thread-1" }]);
@@ -233,7 +251,14 @@ describe("Gmail reply push", () => {
       "/gmail/v1/users/me/history?startHistoryId=100&historyTypes=messageAdded",
     ]);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "conv-2" }]);
-    expect(sweep).not.toHaveBeenCalled();
+    expect(sweep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          groupId: { startsWith: "recruiting-global-" },
+          OR: [{ spaceId: "sp", userId: "u1" }],
+        }),
+      }),
+    );
     // The next notice reads from where this one ended.
     expect(owner.historyId).toBe("120");
   });

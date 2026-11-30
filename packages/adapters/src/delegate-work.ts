@@ -2,14 +2,9 @@ import { RECRUITING_GLOBAL_AGENT_NAME, resolveBotAddress } from "@rakazo/core";
 import { type Prisma, roleReferents } from "@rakazo/db";
 import { currentJob, type GivenJob, giveJob, MAX_JOB_DEPTH } from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
-import { delegatedRequestMessage, newestRecruiterWords } from "./global-role-writes.js";
+import { delegatedRequestMessage } from "./global-role-writes.js";
 import { openRecruitingRoles } from "./open-recruiting-roles.js";
-import {
-  copyRecruiterMessageToRole,
-  earlierRecruiterWords,
-  latestRecruiterFiles,
-  openRoleGroup,
-} from "./role-start.js";
+import { copyRecruiterMessageToRole, openRoleGroup, roleRequestParts } from "./role-start.js";
 
 /**
  * Every agent's one way to give work out: a child job (child-jobs.ts), the way Workloop's `agent`
@@ -44,6 +39,10 @@ export type DelegateWorkContext = {
   groupId: string | null | undefined;
   /** The recruiter's own newest words this turn, which are the request. */
   words: string;
+  messageId?: string | null;
+  originalRequestId?: string | null;
+  /** The existing job's request, verified against its receiving session. */
+  handedRequest?: string;
   /** The recruiter message the words come from, else the tool call's own id. */
   deliveryKey: string;
   redact: (text: string) => string;
@@ -80,15 +79,24 @@ export async function delegateWork(
   const threadId = ctx.groupId ? ctx.run.threadId : target?.thread?.id;
   if (!target || !threadId) return { error: "Not given: no agent here has that name." };
   if (target.id === ctx.run.botId) return { error: "Not given: that is you." };
-  const words = (await newestRecruiterWords(prisma, ctx.run.threadId)).trim();
-  if (!words)
+  const { words, files, earlier } = await roleRequestParts(
+    prisma,
+    ctx.run.threadId,
+    ctx,
+    earlierCount(args),
+  );
+  if (!words && !files.length && !ctx.handedRequest)
     return { error: "Not given: this conversation has no words from the person to hand over." };
   const refs = await referents(prisma, thread?.activeRecruitingRoleId, args);
   const given = await giveJob(ctx.deps, ctx.run, {
     child: { threadId, botId: target.id, name: target.name },
     senderName: ctx.bot.name,
-    message: ctx.redact(delegatedRequestMessage(words, refs.people, round(args))),
-    recruiterWords: ctx.groupId ? undefined : ctx.redact(words),
+    message: ctx.redact(
+      ctx.handedRequest ?? delegatedRequestMessage(words, refs.people, round(args), files, earlier),
+    ),
+    recruiterWords: ctx.groupId
+      ? undefined
+      : ctx.redact([...earlier, words].filter(Boolean).join("\n\n")),
     deliveryKey: ctx.deliveryKey,
   });
   return result(given, {
@@ -101,29 +109,41 @@ export async function delegateWork(
 /** The account-wide conversation: a role's lead, in the role's conversation. */
 async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Given> {
   const newRole = ctx.redact(String(args.new_role ?? "")).trim();
+  const { words, earlier, files } = await roleRequestParts(
+    ctx.deps.prisma,
+    ctx.run.threadId,
+    ctx,
+    earlierCount(args),
+  );
+  if ((!words && !files.length) || (newRole && !ctx.messageId))
+    return { error: "Not given: this turn has no recruiter request to hand over." };
   const target = newRole
     ? await newRoleTarget(ctx, newRole, args)
     : args.role_id
       ? await roleTarget(ctx, String(args.role_id))
       : { error: "Pass the role's role_id, or new_role." };
   if ("error" in target) return target;
-  const words = ctx.words.trim();
-  if (!words && !target.opening)
-    return { error: "Not given: this turn has no recruiter words to hand over." };
   const refs = await referents(ctx.deps.prisma, target.roleId, args);
-  const [files, earlier] = target.opening
-    ? [[], []]
-    : await Promise.all([
-        latestRecruiterFiles(ctx.deps.prisma, ctx.run.threadId),
-        earlierRecruiterWords(ctx.deps.prisma, ctx.run.threadId, earlierCount(args)),
-      ]);
   const given = await giveJob(ctx.deps, ctx.run, {
     child: { threadId: target.threadId, botId: ctx.bot.id, name: `${target.title} team` },
     senderName: RECRUITING_GLOBAL_AGENT_NAME,
     message: ctx.redact(
-      target.opening ?? delegatedRequestMessage(words, refs.people, round(args), files, earlier),
+      [
+        target.opening,
+        delegatedRequestMessage(
+          words,
+          refs.people,
+          round(args),
+          target.opening ? [] : files,
+          earlier,
+        ),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     ),
-    ...(words ? { recruiterWords: ctx.redact(words) } : {}),
+    ...(words || earlier.length
+      ? { recruiterWords: ctx.redact([...earlier, words].filter(Boolean).join("\n\n")) }
+      : {}),
     deliveryKey: ctx.deliveryKey,
   });
   // The role's card is what the recruiter opens while its team works; its ids stay in this
@@ -208,7 +228,7 @@ async function newRoleTarget(
     userId: ctx.run.userId,
     threadId: ctx.run.threadId,
     title,
-    fallback: ctx.deliveryKey,
+    askedMessageId: ctx.messageId!,
     botIds: team.map((row) => row.botId),
   });
   const { roleKey, group, roleId, askedMessageId } = opened;
@@ -222,6 +242,7 @@ async function newRoleTarget(
     title,
     earlierMessages: earlierCount(args),
     askedMessageId,
+    originalRequestId: ctx.originalRequestId,
   });
   if (!opening)
     return { error: "Not opened: the recruiter's latest message has no request to hand over." };

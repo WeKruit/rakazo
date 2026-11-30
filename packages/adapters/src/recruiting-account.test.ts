@@ -107,7 +107,15 @@ function fixture() {
       groupBy: vi.fn(async ({ where }) =>
         where.roleId.in
           .filter((id: string) => id === "a")
-          .map((roleId: string) => ({ roleId, _count: { _all: where.shortlisted ? 3 : 120 } })),
+          .flatMap((roleId: string) =>
+            where.shortlisted
+              ? [{ roleId, grade: null, _count: { _all: 3 } }]
+              : [
+                  { roleId, grade: "Strong", _count: { _all: 7 } },
+                  { roleId, grade: "Promising", _count: { _all: 13 } },
+                  { roleId, grade: null, _count: { _all: 100 } },
+                ],
+          ),
       ),
     },
     message: {
@@ -321,12 +329,19 @@ describe("account recruiting reads", () => {
     expect(view.items).toEqual([
       {
         roleId: "b",
-        status: { savedPeople: 0, shortlisted: 0, lastActivityAt: null, waitingOnYou: null },
+        status: {
+          savedPeople: 0,
+          grades: {},
+          shortlisted: 0,
+          lastActivityAt: null,
+          waitingOnYou: null,
+        },
       },
       {
         roleId: "a",
         status: {
           savedPeople: 120,
+          grades: { Strong: 7, Promising: 13 },
           shortlisted: 3,
           lastActivityAt: "2026-10-30T12:00:00.000Z",
           waitingOnYou: { kind: "question", text: "Approve the first email?" },

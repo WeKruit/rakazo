@@ -72,9 +72,9 @@ function fakeDeps(
       findUnique: async () => ({
         email: "r@agency.test",
         emailVerified: true,
-        _count: { sendingMailboxAssignments: 0 },
       }),
     },
+    sendingMailboxAssignment: { findMany: async () => [] },
     mcpServer: { findMany: async () => rows.servers ?? [] },
     recruitingSendingMailbox: {
       findMany: async () =>
@@ -355,6 +355,24 @@ describe("run facts", () => {
     const first = fakeDeps({ inputs: [person("a")] });
     await loadRunFacts(first, scope, prompt("a"), new AbortController().signal);
     expect(first.roleReads).toEqual([{ threadId: "thread" }]);
+  });
+
+  it("keeps a verified empty role directory distinct from a failed or unrequested read", async () => {
+    const deps = fakeDeps({ inputs: [person("a")] });
+    const read = () => loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    const empty = await read();
+    expect(empty.roles).toEqual([]);
+    expect(runFactsText(empty)).toContain("No open role conversations were found in this scope.");
+    deps.roleActivity = async () => {
+      throw Error("directory offline");
+    };
+    const unavailable = await read();
+    expect(unavailable.roles).toBeUndefined();
+    expect(runFactsText(unavailable)).toContain("Could not be read this run: the roles' activity");
+    expect(runFactsText(unavailable)).not.toContain("No open role conversations");
+    expect(runFactsText({ kinds: [], waitingCards: [], unread: [] })).not.toContain(
+      "No open role conversations",
+    );
   });
 
   // Gate 5e7c736, lone-question-mark: the date written into the person's own message was read

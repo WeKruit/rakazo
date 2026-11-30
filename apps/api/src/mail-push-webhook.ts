@@ -7,8 +7,7 @@ import {
   isInstantlyPush,
   receiveGmailPush,
   receiveInstantlyPush,
-  recentInstantlyCampaigns,
-  syncInstantlyReplyWebhooks,
+  reconcileInstantlyReplyWebhooks,
   watchGmailMailboxes,
 } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
@@ -121,11 +120,10 @@ export function mountMailPush(app: Hono, deps: Deps): void {
     const apiKey = instantlyKey();
     if (!apiKey) return;
     try {
-      const outcome = await syncInstantlyReplyWebhooks({
+      const outcome = await reconcileInstantlyReplyWebhooks(deps.prisma, {
         fetch: (url, init) => fetch(url, init),
         apiKey,
         apiUrl: deps.apiUrl,
-        campaignIds: await recentInstantlyCampaigns(deps.prisma, new Date()),
         signal: AbortSignal.any([deps.signal, AbortSignal.timeout(60_000)]),
       });
       if (!("added" in outcome) || outcome.added || outcome.removed)

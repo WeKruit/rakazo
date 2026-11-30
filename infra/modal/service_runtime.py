@@ -7,6 +7,7 @@ import signal
 import socket
 import subprocess
 import threading
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -36,7 +37,7 @@ def session_environment(env):
     return {**env, "DATABASE_URL": env.get("REALTIME_DATABASE_URL") or env["DATABASE_URL"]}
 
 
-def release_migrate(root, release_profile, environ):
+def release_migrate(root, release_profile, environ, *, activate_actor_policies=False):
     """The release step: apply pending migrations once, before new containers start.
 
     Refuses while a failed migration is present; resolving one is a person's decision.
@@ -48,6 +49,8 @@ def release_migrate(root, release_profile, environ):
         check_staging_database(env, root)
     else:
         env = dict(environ)
+    if activate_actor_policies and not env.get("ACTOR_DATABASE_URL"):
+        raise RuntimeError("Actor policy activation requires the restricted database connection")
     env = session_environment(env)
     ledger = subprocess.run(["node", "--input-type=module", "-e", FAILED_MIGRATIONS], cwd=root / "packages/db",
                             env=env, capture_output=True, text=True, timeout=60)
@@ -59,6 +62,8 @@ def release_migrate(root, release_profile, environ):
     started = time.monotonic()
     # No timeout: a killed `migrate deploy` leaves a committed migration unrecorded (P3009).
     result = subprocess.run([PRISMA, "migrate", "deploy"], cwd=root / "packages/db", env=env)
+    if activate_actor_policies and result.returncode == 0:
+        result = subprocess.run(["../../node_modules/.bin/tsx", "prisma/rls/activate.ts"], cwd=root / "packages/db", env=env)
     return {"failed": [], "exit_code": result.returncode, "migrate_ms": int((time.monotonic() - started) * 1000)}
 
 
@@ -95,8 +100,16 @@ class ServiceRuntime:
             # Prisma loads dotenv independently. Verify isolation before reading migration status.
             reject_staging_dotenv(self.root)
             check_staging_database(env, self.root)
+        if self.release_profile == "production":
+            # Model admission in the API and the worker must describe the same hosted recruiter.
+            env.update(PI_DEFAULT_PROVIDER="anthropic", PI_DEFAULT_MODEL="claude-sonnet-5-5")
         env["WEB_STATIC_DIR"] = "/app/apps/web/dist"
         env.update(extra_env or {})
+        # These siblings share one local socket namespace for the lifetime of this container.
+        # Only the account's SDK transcripts live on the durable /data volume.
+        runtime_parent = "/run" if os.access("/run", os.W_OK) else None
+        self.peer_runtime = tempfile.TemporaryDirectory(prefix="kruit-", dir=runtime_parent)
+        env["XDG_RUNTIME_DIR"] = self.peer_runtime.name
         self.commit_volume = commit_volume
         # Migrations run once in the release step (infra/modal/migrate.py) before this container
         # starts, like Heroku's release phase and Fly.io's release_command. Boot only reads status.
@@ -168,5 +181,6 @@ class ServiceRuntime:
                     os.killpg(process.pid, signal.SIGKILL)
         for process in self.processes:
             process.wait()
+        self.peer_runtime.cleanup()
         if self.commit_volume:
             self.commit_volume()

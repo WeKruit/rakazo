@@ -169,6 +169,13 @@ describe("explicit scheduling plan dispatch", () => {
       schedulingPlanHash({ ...plan, bookingEffectId: "effect", bookingStatus: "completed" }),
     ).toBe(hash);
     expect(schedulingPlanHash({ ...plan, mailSourceId: "different" })).not.toBe(hash);
+    const clockChoice = {
+      source: "candidate_email" as const,
+      sourceId: "email",
+      quote: "1:30 AM EDT",
+    };
+    expect(schedulingPlanHash({ ...plan, clockChoice })).not.toBe(hash);
+    expect(schedulingPlanReview({ ...plan, clockChoice }, "book")).toContain(clockChoice.quote);
     expect(
       schedulingPlanHash({ ...plan, interviewer: { ...plan.interviewer, timeZone: "Asia/Tokyo" } }),
     ).not.toBe(hash);

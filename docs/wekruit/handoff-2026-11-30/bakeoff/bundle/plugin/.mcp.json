@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "recruiting": {
+      "type": "http",
+      "url": "${KRUIT_RECRUITING_URL}",
+      "headers": {
+        "Authorization": "Bearer ${KRUIT_RECRUITING_TOKEN}"
+      }
+    },
+    "people-search": {
+      "type": "http",
+      "url": "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run",
+      "headers": {
+        "Authorization": "Bearer ${EXA_API_KEY}"
+      }
+    }
+  }
+}

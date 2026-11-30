@@ -195,3 +195,111 @@ that repeats into the existing line instead of adding another.
 - 11-30: the long-migration preflight only warned on staging, so #2079's correlated DELETE still timed out there and failed the release step. Rule: **the preflight refuses on both environments, and judges migrations by what this environment's ledger has not finished, not by the git diff from the live build.**
 - 11-30: eighteen Postgres tests on stage still asserted behaviour that earlier PRs had removed (the executor, owner-only builds, actor RLS), and the RLS rollout file still named the `tasks` and `action_auto_review_preferences` tables after their drops. The unit run was green, so nobody noticed. Rule: **a PR that removes or changes behaviour deletes or updates its tests in the same PR, and runs the unit suite plus every Postgres suite on a fresh migrated database before it merges.**
 - 11-30: every pending data migration without `SET statement_timeout = 0` was stopped by the release preflight one at a time, so each release waited on a person. Rule: **every migration file starts with `SET statement_timeout = 0;` (check:standard refuses a new one without it), except a file with CONCURRENTLY or VACUUM, which must stay a single statement: Postgres runs a multi-statement file in one implicit transaction.**
+
+- 11-30: The bake-off collected a provider billing refusal as an assistant answer, and an email lookup was judged on whether an agent trusted the test inbox. Verify inference before a wave, keep provider errors out of behaviour scores, and state what an emulated lookup result means in its tool contract.
+
+- 2026-11-30 — A bulk run can record an MCP tool attempt even when the harness approval hook never executed. Verify the approval callback and mail-service receipt independently. For candidate follow-ups, preserve the original message order and thread ID before waking the role.
+- 2026-11-30 — In the candidate hold journey all four legs received an inbound reply before the recruiter could place the hold. A simulated reply with a timing condition must observe the actual outgoing receipt and the next recruiter message before delivering the inbound email.
+- 2026-11-30 — A timed approval must give the judge the card and recruiter event timestamps. The decision timestamp is an upper bound on when the card appeared when evaluating historical runs.
+- 2026-11-30 — In the reschedule journey the calendar contained the invite, but the candidate simulator saw only their email thread. Deliver the actual test calendar event to that attendee and give the judge the saved role brief when the goal checks the hiring manager.
+- 2026-11-30 — Verify a mid-run correction at the next tool call while its predecessor is still running. For candidate mail, inspect what actually reached the test inbox after approval. A draft alone cannot satisfy a required send. Check the shared sourcing instructions as well as the reply skill when the agent omits a requested contact method.
+- 2026-11-30 — A passing journey through a common host’s role relay establishes the product path it exercised. To select a coordination SDK, follow the SDK’s actual parent and child call IDs, the approval for each tool call, mailbox effects and the supervisor’s returned status. Record the candidate’s actual message before grading a case that assumes they only expressed interest.
+
+- 11-30: A completed SDK turn can cover one or more input UUIDs. Acknowledge the IDs on that result only. A later queued message needs its own terminal evidence. A synthetic-mail reviewer must read the exact mailbox written by its send tool and inspect native call identities directly.
+
+- 11-30: A connector can finish its protocol exchange and return an MCP error. Persist that rejection on the original effect and expose it to the SDK. Exercise approved, failed, queued and unknown dispatches against the database and replay each original operation.
+- 11-30: Verify a resumed role by reading its incoming message on the deployment OS. A successful SDK start on a laptop and a tool acknowledgment on the sending side alone missed a socket directory the SDK rejected in Modal.
+- 11-30: A supervisor reported an approved send as unauthorized because the recruiter acted in a child thread. Join the approval for the actual draft revision to the sender’s receipt, then check what the supervisor told the recruiter.
+- 11-30: The receiving role got all four JD lines retyped as a paragraph, and an email-only review rule misread the recruiter's upload as an outbound email. Compare the role's received source to the original and identify the actual channel and actor before judging the goal.
+- 11-30: The bake-off stored typed card replies in a global set that a later tool could quote. Resolve the human decision on the original SDK callback. Save the actual card and unabridged synthetic mailbox body to compare the approved and delivered versions.
+- 11-30: A reply to a new subject was sent on the older role thread, and a subsequent reply mentioned private information from a second role. Selecting the role grants access to the selected incoming message alongside that role’s history. Check the approved source message ID, delivered thread and final body separately.
+- 11-30: A saved role ID was present in the run-specific tool schema and disappeared when the session loader selected the static catalog by tool name. Verify the actual SDK-visible schema through the normal API and independent worker when testing a role choice.
+- 11-30: A reviewer accepted a policy answer that asked Mia for her résumé and contact for a second time. Compare earlier delivered requests with the actual later reply, including optional requests, and verify the candidate had an opportunity to receive a substantive answer.
+
+- 2026-11-30 — Candidate replies can arrive under a fresh subject or without a campaign. Exercise provider ingress with closed chats, duplicate notices and a worker restart, then check the exact body and role assignment after the recruiter answers the original card.
+- 2026-11-30 — A calendar read sharing the timestamp of an uncertain booking cannot establish which happened first. Check a strictly later read of the same event before recording or announcing a completed booking.
+- 2026-11-30 — Replay a pre-cutover reply card with the structured body and CC emitted by the web renderer. Preserve the provider's real sender identity across restart, and compare the actual recipient, provider thread and once-only delivery.
+
+- 11-30: The approval writer stored the action ID as `card` while the session reader expected `effectId`. Web approval succeeded but left the actual tool unexecuted. Producers and consumers now use one paused-result contract, and release tests compare the destination write with the original tool call.
+
+- 2026-11-30 — Test the first receipt immediately after the operator assigns a mailbox through the public API. The assigned mailbox can receive before the first send creates the sender row. A webhook response alone does not prove that the role was awakened.
+
+- 2026-11-30 — An inbound address identifies the correspondent. In an interest follow-up, check the résumé and the candidate’s explicitly supplied contact details separately. Verify this from both sides of the mailbox, including the next contact-bearing reply.
+- 11-30: The operating system had started a role's Claude process before the SDK had published a listening peer socket. A second session saw "ready", then ListAgents found nobody. On Linux the branch test now uses the same private runtime directory under /run as deployment. A live PID must also match the SDK's own registration and same-account socket.
+- 11-30: A private peer message was displayed in the recipient's chat before that agent produced its own reply, showing an internal request and two nearly identical updates. Keep peer input in the native session transcript and project the agent's actual response to the recruiter.
+- 2026-11-30 — A typed edit on a pending send reached the model as a hook error. Use the original native tool result for the operation and an authenticated user message for the edit. Test a quiet inbox after a worker restart so an unrelated email cannot trigger the missing user turn.
+
+- A cleared conversation must get a new database session ID as well as a new SDK session ID. Exercise the next input while the previous worker is still subscribed and holds its lease.
+- 11-30: Activating an outreach campaign can send before the activation request returns. Read back the approved recipients in that campaign; distinguish a provider send time, a still-pending recipient and an unavailable receipt. Count each saved person's grade in the same role query as the Results total.
+- 11-30: After a real recruiter sent candidate feedback through Kruit, the receiving role had the text but lacked a local human source for the database write. Bind the original recruiter blocks to the role's authenticated SDK delivery; retain native card controls for approvals. In acceptance compare people, timestamps and denominators within the same turn.
+
+- Check the direction of the original Instantly message before displaying a reply card and again at dispatch. A reply to the recruiter’s sent item addresses the recruiter. Give the agent the incoming IDs for the same role, mailbox and thread.
+- 2026-11-30 — An interview move displayed unknown guests and the original time even though the event existed. Build the approval from a read of the exact assigned calendar event, then press the card and check the original provider event ID, guest list, notification setting and time after restart. Availability reads and candidate confirmation emails must exercise their separate read and approval paths.
+- 11-30: An actor role granted CRUD on every public table hid bootstrap, Interview and SDK startup reads of authentication data and whole deployment settings. Exercise a signed-in ordinary recruiter and the deployment owner with the release grants, including a changed approval body and its independent mailbox receipt.
+- 11-30: The first answer to a recruiter asking for new candidate mail came entirely from an index refreshed before the candidate sent their second reply. Read the assigned role mailbox on the first history page, retain its fetch time, and test that the fresh letter appears before any sweep, with the other participant excluded.
+- 11-30: Register a new role campaign for replies when the product binds it and verify the subscription before its first outreach. Test after the startup sweep with separate API and worker processes, two provider-generated replies, and replayed callbacks.
+- 11-30: For two roles sharing a bot, verify both the native routine row and its create/edit events use the saved role thread. A bot's default private conversation is the target only for a routine created without a role.
+- 11-30: Parallel acceptance calls may each fit the remaining model budget after earlier responses settle. Queue requests while only in-flight reservations make them appear unaffordable, keep token prices tied to actual cache settings, and charge an interrupted billable response conservatively.
+
+- 11-30: A role received Kruit’s copy of an earlier recruiter request after the recruiter discarded its email card. Compare the original human timestamp in that account’s Kruit conversation with the discard before opening another card.
+
+- When reviewing a human-approved tool, include the public messages of the run that consumed the exact card answer. Calendar read-back establishes the updated event and its attendees. A notify-all request alone cannot establish per-attendee delivery or acceptance.
+
+- A recruiter asking which messages were sent requests an observation. Kruit should retain the original approval outcome and cannot promise another card after the provider-facing tool refused to create it.
+
+- 11-30: Verify every guest on the reviewed interview plan against the returned event, including panel members. A completed calendar write can return an incomplete guest list. A repeat must surface the verified plan outcome and preserve the original booking.
+
+- 11-30: The global browser fixture still replaced a retired runtime, so it could report results without exercising the new recruiting SDK. Emulate the model at its HTTP protocol, verify that the original recruiter words arrive and the real SDK issues a peer receipt, and run the unchanged global reader on both an authenticated CRM role and a product role.
+
+- 11-30: A role can retain the recruiter’s chosen email and the condition for preparing its approval card before anyone is eligible. Verify the role memory write, and use the current account’s connection state before reporting a disconnected mailbox.
+
+- 11-30: Include an actionable role card in first-response timing and record the first written reply independently. Keep the customer action, role copy, native receipt and delivered draft on the same clock.
+
+- 11-30: A verified connection state belongs in a reply when it blocks the requested action now or the recruiter asks for it. After incorporating the recruiter’s revision, return the result and ask only for an unresolved fact that would change it.
+- Changing recruiting runtimes must preserve the existing operator-authorized thinking setting on the first turn and subsequent turns. Verify the actual model and effort on the outgoing request.
+
+- Count a recruiting reply only when the admitted message or answered card leads to its visible output. In an active run, a queued steer can arrive before the earlier assistant finishes. Check the native frame ancestry and exercise overlapping roles and paginated chat history.
+
+- 11-30: Saving an outreach decision in role memory can leave only a paraphrase of the chosen email. Copy its exact public text into a versioned role artifact from the original message and read that saved version before claiming the draft is preserved.
+
+- 11-30: A role may finish a delegated request while the recruiter sees only the earlier promise in Kruit. Read both conversations after the role finishes and verify the return belongs to the original request. A browser pass also needs evidence that the requested control existed and the interaction took place.
+- 11-30: On a request to use a previously shown email, a successful Markdown memory write established the condition but lost the selected wording. Have the agent distinguish ordinary notes from a selection and bind the latter to an independently verified role file version. Check the actual post-restart approval card against the original bytes and the recipient's mailbox.
+- 11-30: A candidate’s ambiguous email can reach the chosen role while the recruiter’s instructions and upload stay behind in Kruit. Bind the choice to the recruiter’s own message, show what will be shared, and check both roles’ actual mail and file reads after the choice.
+
+- 11-30: A durable role's final text stayed in its own conversation. Require its native send receipt on delegated work and verify the supervisor received that same message. An unrelated wake can race both an active turn and a suspended approval. Keep its original durable input queued, restore human decisions at their original tool checkpoint, and exercise edits, refusal and Stop through the product API.
+
+- 11-30: In an old campaign ownership lookup, filtering by run alone made PostgreSQL scan 100,005 unrelated receipts three times. Limit the legacy lookup to the connection’s original one-off receipt keys and check the owning user and space, including a different user on that same connection.
+
+- 11-30: An imported lead survived an account-wide stop because its address was missing from the local campaign cache. Check the provider’s owned campaigns, persist the explicit stop before cleanup, and serialize inbound admission and approved dispatch. A second role’s open card must survive a role-only decline, await that role’s unfinished review, and refuse a recorded account-wide stop.
+
+- A partially evidenced must-have appeared ahead of a fully evidenced person in the recruiter’s round. Order the saved round and its displayed list from the same per-requirement judge records, and test a partial match returned first.
+
+- 11-30: A numeric offset let a nonexistent spring interview move by an hour and a repeated fall interview silently select its first occurrence. Validate the stated wall time in its IANA zone and bind a repeated time to the candidate’s email or a recruiter’s recorded choice before preparing the invitation.
+
+- A background search outlived its estimate while the role heard only its completion. Check the original deadline on a verified provider read, deliver one overdue observation to the same role, and keep pending human decisions actionable.
+
+
+- A role could publish a draft while its native Skill tool returned Unknown skill. Install assigned skills under one stable plugin name, use the names the SDK advertises and read the actual skill body after a worker restart.
+- An approved Gmail reply bypassed the latest inbound mail and contact stop checks because its recipient lived in the saved request. Use the recipient the approved card identified and the same account lock as incoming mail before dispatching.
+- Timing a steered request against the wrong SDK message hid its first public answer. Follow the authenticated queued human input in its own session and keep peer and background replies attributed to their own source.
+- A confirmation email asked the recruiter to approve it twice when the worker read the booked event after showing the first card. Read back the event before offering its confirmation email.
+
+- An empty role query disappeared from the context of a new recruiter’s first turn. Preserve a verified empty directory separately from a failed read so the agent can ask to open the role without looking up the same fact twice.
+
+- 11-30: A Gmail reply batch attached old Tuesday text to a candidate’s new Wednesday email before inbox sync. Bind each person’s card to its actual Gmail message set and RFC parent. Read that conversation from Gmail immediately before sending and require a fresh approval when it changed.
+
+- 11-30: A recruiter asked what two outreach recipients had said. The reply-card ledger only identified the person who replied. Read the original campaign or Gmail send records for the recipients and the role mailbox for their answers before showing a new draft.
+- A sourcing round was counted and returned as displayed after its public message insert failed. Commit the round, visible message and effect receipt together, and return the original publication reference on retry.
+
+- A second device could approve an interview confirmation after the event changed or the candidate cancelled in a new email. Recheck the authorized event and recipient’s latest correspondence when dispatching the approved message.
+
+- The reply skill directed every recruiter answer into role memory. Preserve the authorized scope when saving a sent answer: a named person’s exception belongs with that person in that role, and an explicitly shared policy belongs with the role.
+- A product role reported zero contacted people after its sole approved recipient received the email. Verify Contacts against the provider receipt, the role-scoped mailbox and an uncontacted person after a worker restart.
+
+- An SDK result omitted a queued peer input when it shared a turn with a human. Correlate the authenticated native journal entry through its ancestry, then verify the next human answer appears under its own run in the public conversation after re-login.
+
+- A paginated campaign read left one previously approved recipient out of the recruiter’s status. Reconcile against the approval, preserve a per-person unknown if the provider page fails and compare a restarted worker’s report with the mailbox.
+
+- A Gmail reply approved under one OAuth mailbox was sent from a replacement mailbox that had the same thread. Bind the sender shown on the card to Gmail’s verified address, include it in the submitted message, and recheck both sender and original thread before sending.
+
+- Revoking a tool while its approval was open could leave the effect marked approved indefinitely. Return the permission decision for that original SDK call, close its effect and verify the recruiter sees the terminal result.

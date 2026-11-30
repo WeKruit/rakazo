@@ -1,7 +1,7 @@
 import type { AskAnswer, MessageBlock } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MailReplySendAnswerSchema, MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import type { ClosedAskAnswer } from "@rakazo/core";
-import { closedAskAnswer, connectCardOpen, isOpenAskBlock } from "@rakazo/core";
+import { closedAskAnswer, connectCardOpen, isApprovalAskBlock, isOpenAskBlock } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 
@@ -44,14 +44,14 @@ export async function closeRunAsksInTransaction(
 /**
  * A message typed while the agent's cards wait answers them (session-host.ts
  * `messageAnswersCards`; Claude Code AskUserQuestion takes typed text as the answer): each waiting
- * card of this agent records the words as its answer, so web, mobile and history read it answered.
+ * question whose tool call took those words records them for web, mobile and history.
  * A send card keeps waiting for its press (send-confirmation.ts); a secret or connect card never
  * takes chat text. Returns the last event's seq, or null when no card changed.
  */
 export async function recordTypedCardAnswers(
   prisma: Pick<PrismaClient, "$transaction">,
   key: { spaceId: string; threadId: string; botId: string },
-  input: { text: string },
+  input: { text: string; toolCallIds: readonly string[] },
 ): Promise<number | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
@@ -72,6 +72,8 @@ export async function recordTypedCardAnswers(
       const blocks: MessageBlock[] = parsed.data.map((block) => {
         if (
           block.kind !== "ask" ||
+          !block.toolCallId ||
+          !input.toolCallIds.includes(block.toolCallId) ||
           !isOpenAskBlock(block) ||
           block.approvalEffectId ||
           block.mailReply ||
@@ -140,7 +142,7 @@ export interface ClosedAskInput {
   answer: AskAnswer;
 }
 
-export type ClosedAskTarget = ClosedAskAnswer & { botId: string };
+export type ClosedAskTarget = ClosedAskAnswer & { botId: string; alreadyApplied?: true };
 
 /**
  * The words of a press the card's paused call could not take, and the agent they go to. Null
@@ -151,7 +153,7 @@ export async function findClosedAskAnswer(
   input: ClosedAskInput,
 ): Promise<ClosedAskTarget | null> {
   const card = await prisma.message.findFirst({
-    where: { id: input.messageId, threadId: input.threadId, role: "bot" },
+    where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
     select: { botId: true, blocks: true },
   });
   const parsed = MessageBlockSchema.array().safeParse(card?.blocks);
@@ -159,6 +161,22 @@ export async function findClosedAskAnswer(
     ? (closedCardAsk(parsed.data) ?? parsed.data.find((block) => block.kind === "ask"))
     : undefined;
   if (!card?.botId || ask?.kind !== "ask") return null;
+  if (isApprovalAskBlock(ask)) {
+    // A delivery decision belongs to its card alone. A repeated press only acknowledges its saved decision.
+    if (ask.status !== "answered") return null;
+    const edit = MailReplySendAnswerSchema.safeParse(input.answer);
+    const same =
+      edit.success && ask.mailReply
+        ? ask.answer === "allow" &&
+          edit.data.body === ask.mailReply.body &&
+          JSON.stringify(edit.data.cc) === JSON.stringify(ask.mailReply.cc)
+        : typeof input.answer === "string" &&
+          input.answer === ask.answer &&
+          (!ask.mailReply || input.answer === "deny");
+    return same
+      ? { botId: card.botId, text: "", recorded: ask.answer!, alreadyApplied: true }
+      : null;
+  }
   const answer = closedAskAnswer(ask, input.answer);
   return answer ? { ...answer, botId: card.botId } : null;
 }

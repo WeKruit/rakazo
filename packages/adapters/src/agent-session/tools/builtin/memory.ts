@@ -1,6 +1,6 @@
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
 import { IsolationError, readHistory, recordUsage, searchHistory, unitVector } from "@rakazo/db";
-import { artifactReadFromTool } from "../../../artifact-read.js";
+import { artifactReadFromTool, readActorArtifact } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { redactConnectorPayload } from "../../../connector-safety.js";
 import { requireMcpToolAssignment } from "../../../mcp-connector.js";
@@ -27,6 +27,25 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             ...(thread.groupId ? { groupId: thread.groupId } : {}),
             runId: run.id,
             threadId: thread.id,
+            ...(thread.activeRecruitingRoleId && thread.groupId
+              ? {
+                  resolveDraftVersion: async (artifactId: string) => {
+                    const { prisma, artifacts } = services.deps;
+                    if (!artifacts) throw new Error("Artifact storage is unavailable.");
+                    const { row, bytes } = await readActorArtifact({ prisma, artifacts }, run, {
+                      artifactId,
+                      authorize: async (file) => file.groupId === thread.groupId,
+                    });
+                    if (
+                      !["text/markdown", "text/plain"].includes(row.mimeType.split(";")[0] ?? "") ||
+                      !bytes.byteLength
+                    )
+                      throw new Error("Select the saved text version of the draft.");
+                    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+                    return { id: row.id, version: row.version, hash: row.hash };
+                  },
+                }
+              : {}),
             // The recruiter's main chat keeps only what holds for every role (account memory).
             ...(thread.groupId?.startsWith("recruiting-global-")
               ? { writable: ["user" as const] }
@@ -62,7 +81,7 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
     }),
     defineBuiltin(tool("artifact_read"), "read", async (args, call) => {
       const { deps } = services;
-      const { run, secrets } = await services.operation(call);
+      const { run, secrets, thread } = await services.operation(call);
       if (!deps.artifacts) throw new Error("Artifact storage is unavailable.");
       return orThrow(
         redactConnectorPayload(
@@ -70,6 +89,35 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             { prisma: deps.prisma, artifacts: deps.artifacts },
             { spaceId: run.spaceId, userId: run.userId },
             args,
+            thread.activeRecruitingRoleId
+              ? async (file, artifactId) => {
+                  if (file.groupId && file.groupId === thread.groupId) return true;
+                  if (
+                    file.runId &&
+                    (await deps.prisma.run.count({
+                      where: {
+                        id: file.runId,
+                        threadId: run.threadId,
+                        spaceId: run.spaceId,
+                        userId: run.userId,
+                      },
+                    }))
+                  )
+                    return true;
+                  return Boolean(
+                    await deps.prisma.message.findFirst({
+                      where: {
+                        threadId: run.threadId,
+                        role: "user",
+                        botId: null,
+                        externalTranscriptFor: null,
+                        blocks: { array_contains: [{ artifactId }] },
+                      },
+                      select: { id: true },
+                    }),
+                  );
+                }
+              : undefined,
           ),
           secrets.values,
         ),

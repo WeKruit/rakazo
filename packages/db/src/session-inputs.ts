@@ -32,6 +32,8 @@ export interface SessionInputPayload {
   takeover?: true;
   /** For a recruiting check-in: the replies it reports. */
   checkinReplyIds?: string[];
+  /** An incoming message that needs the recruiter to identify its role. */
+  candidateMailChoice?: { inboxId: string; roles: { id: string; title: string }[] };
   /** For a recruiting check-in: the reads that did not cover the whole window ("crm", "mailbox"). */
   checkinUnread?: string[];
 }

@@ -18,6 +18,7 @@ import {
   listRecruitingCandidateSources,
   listRecruitingCandidates,
   listRecruitingContacts,
+  projectRecruitingInboxMessages,
   readRecruiterSeen,
   readRecruitingActivity,
   readRecruitingCalibrationRound,
@@ -26,11 +27,13 @@ import {
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import type { PageReader } from "./keyless-http-web.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
 import { recheckPeople } from "./recruiting-criteria-check.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
+import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 import {
   bestLookedUpEmail,
   createRecruitingCandidateReportReader,
@@ -57,7 +60,7 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
  * after saying nothing was new since yesterday.
  */
 const ROLE_STATUS_NOTE =
-  "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down); status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
+  "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down); status.grades is the current whole-role count per saved grade from the same read as savedPeople. People without grades are included in savedPeople. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
 /**
  * Role sequences are all this read covers; a reply to an older one-off email (sent before every
@@ -244,6 +247,65 @@ export async function executeRecruitingCandidatesTool(
         select: { id: true, title: true },
       }),
     });
+    if (input.operation === "mail_history") {
+      if (!roleId)
+        throw new IsolationError(
+          "Read candidate correspondence in the selected role's conversation",
+        );
+      let outreachMailbox:
+        | Pick<
+            Awaited<ReturnType<typeof getRecruitingCorrespondence>>,
+            "checkedAt" | "status" | "partial"
+          >
+        | undefined;
+      if (!input.cursor && deps.connector) {
+        const target = { kind: "bot" as const, botId: trusted.botId, threadId: trusted.threadId };
+        const reauthorize = async () => {
+          await requireRecruitingRun(deps.prisma, trusted, context);
+          return target;
+        };
+        const fresh = await getRecruitingCorrespondence(
+          deps.prisma,
+          trusted.actor,
+          target,
+          "inbox",
+          undefined,
+          undefined,
+          { contactEmail: input.email },
+          {
+            connectors: deps.connector,
+            artifacts: deps.artifacts,
+            signal: context.signal,
+            reauthorize,
+            stillAuthorized: async () => {
+              await reauthorize();
+              return true;
+            },
+          },
+        );
+        if (fresh.emails.length)
+          await projectRecruitingInboxMessages(deps.prisma, trusted.actor, {
+            roleId,
+            emails: fresh.emails,
+            observedAt: new Date(fresh.checkedAt ?? Date.now()),
+          });
+        outreachMailbox = {
+          checkedAt: fresh.checkedAt,
+          status: fresh.status,
+          partial: fresh.partial,
+        };
+      }
+      const result = await roleCandidateMailHistory(
+        deps.prisma,
+        trusted.actor,
+        roleId,
+        input.email,
+        input.cursor,
+      );
+      itemCount = result.messages.length;
+      succeeded = true;
+      return { ...result, ...(outreachMailbox ? { outreachMailbox } : {}) };
+    }
     if (input.operation === "resolve") {
       // A role conversation resolves in its own role; elsewhere a named role narrows it.
       const resolveRoleId = roleId ?? input.roleId;
@@ -332,6 +394,8 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       return {
         operation: input.operation,
+        activitySource:
+          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. Read mail_history for a current mailbox check on a named person.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({

@@ -9,9 +9,15 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
+import {
+  answerRunInput,
+  createDb,
+  createThreadMessageInTransaction,
+  type PrismaClient,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
+import { recordContactStop } from "../../../outreach-stops.js";
 import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
 import { createSendConfirmation } from "../confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
@@ -168,10 +174,31 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       expect.objectContaining({
         kind: "ask",
         status: "pending",
+        toolCallId: "call",
         approvalEffectId: effect.id,
         approvalEvidenceHash: sendRequestHash(REQUEST),
       }),
     ]);
+    const decline = {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: current.id,
+      messageId: card.id,
+      answeredByUserId: scope.userId,
+      answer: "deny",
+    };
+    expect(await answerRunInput(p, decline)).toBe(true);
+    expect(await answerRunInput(p, decline)).toBe(false);
+    const responses = await p.sessionInput.findMany({
+      where: { session: { threadId: scope.threadId }, kind: "cardAnswer" },
+    });
+    expect(responses).toHaveLength(1);
+    expect(responses[0]?.payload).toMatchObject({
+      toolCallId: "call",
+      effectId: effect.id,
+      approved: false,
+    });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("the same invocation id sends once", async () => {
@@ -246,6 +273,35 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(fresh.id).not.toBe(card.id);
   });
 
+  it("keeps an MCP tool rejection in the SDK response and the Postgres effect, including on replay", async () => {
+    const { set, execute, services } = harness(() => [
+      {
+        type: "result",
+        data: {
+          isError: true,
+          content: [{ type: "text", text: "Provider refused the recipient." }],
+        },
+      },
+    ]);
+    const current = await run();
+    const pressed = invocation(current.id);
+    await set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context);
+    const effect = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(pressed.invocationId) },
+    });
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
+    await expect(dispatchApproved(set, approved, call(services, current.id))).rejects.toThrow(
+      "refused the recipient",
+    );
+    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject({
+      status: "failed",
+      result: { isError: true },
+    });
+    await expect(dispatchApproved(set, approved, call(services, current.id))).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("a send whose outcome is unknown is not sent again", async () => {
     const { set, execute, services } = harness(() => [
       {
@@ -263,7 +319,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
     const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
     const first = await dispatchApproved(set, approved, call(services, current.id));
-    expect(first.details).toMatchObject({ uncertain: true });
+    expect(first.details).toMatchObject({ uncertain: true, deliveryStatus: "unknown" });
     expect(await p.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
       status: "uncertain",
     });
@@ -423,7 +479,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       status: "failed",
     });
   });
-  it("a Gmail reply's card shows its thread's subject and saves the headers the send uses", async () => {
+  it("a Gmail reply's card preserves its approved thread and rechecks an opt-out before dispatch", async () => {
     const gmail: ConnectorTool = {
       name: "mcp__gmail__send_message",
       description: "Sends one email.",
@@ -435,7 +491,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       inReplyTo: "<m1@mail.test>",
       references: ["<m1@mail.test>"],
     };
-    const { set } = harness(
+    const { set, execute, services } = harness(
       (connectorCall) =>
         connectorCall.tool === "native_gmail_reply_headers"
           ? [{ type: "result", data: headers }]
@@ -443,16 +499,22 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       gmail,
     );
     const current = await run();
+    const draft = {
+      to: ["gmail-stop@example.test"],
+      body: "Tuesday works.",
+      replyThreadId: "18c2f0a1b2",
+    };
     await set.tools[0]!.execute(
       "call",
-      { to: ["ada@example.test"], body: "Tuesday works.", replyThreadId: "18c2f0a1b2" },
+      draft,
       () => undefined,
       scope,
       invocation(current.id),
       context,
     );
     const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
-    expect(effect.request).toMatchObject({ subject: "Re: Backend role" });
+    const approved = { ...draft, subject: headers.subject };
+    expect(effect.request).toEqual(approved);
     expect(effect.result).toEqual({
       gmailReplyHeaders: { replyThreadId: "18c2f0a1b2", headers },
     });
@@ -460,6 +522,27 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       where: { threadId: scope.threadId, runId: current.id, role: "bot" },
     });
     expect(JSON.stringify(card.blocks)).toContain("Re: Backend role");
+    await recordContactStop(p, { ...scope, runId: current.id }, "gmail-stop@example.test", null);
+    await answerRunInput(p, {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: current.id,
+      messageId: card.id,
+      answeredByUserId: scope.userId,
+      answer: "allow",
+    });
+    await expect(
+      dispatchApproved(
+        set,
+        {
+          id: effect.id,
+          kind: effect.kind,
+          request: approved,
+        },
+        call(services, current.id),
+      ),
+    ).rejects.toThrow(/never be contacted again/);
+    expect(execute.mock.calls.map(([command]) => command.tool)).not.toContain(gmail.name);
   });
   it("a write its domain service already took is sent once, under that effect", async () => {
     const { execute, services } = harness(() => [{ type: "result", data: { imported: 1 } }]);
@@ -509,18 +592,21 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     readOnly: false,
     route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail-server" },
   };
-  const gmailSent = (call: ConnectorCall): ConnectorEvent[] => [
-    {
-      type: "result",
-      data: {
-        structuredContent: {
-          sent: true,
-          to: (call.args.to as string[])[0],
-          messageId: `m-${(call.args.to as string[])[0]}`,
-        },
-      },
-    },
-  ];
+  const gmailSent = (call: ConnectorCall): ConnectorEvent[] =>
+    call.tool === "native_gmail_sender"
+      ? [{ type: "result", data: { mailbox: "recruiter@example.test" } }]
+      : [
+          {
+            type: "result",
+            data: {
+              structuredContent: {
+                sent: true,
+                to: (call.args.to as string[])[0],
+                messageId: `m-${(call.args.to as string[])[0]}`,
+              },
+            },
+          },
+        ];
   const email = (to: string) => ({ to: [to], subject: "Backend role", body: `Hello ${to}` });
 
   it("a Gmail list shows one card for every person, then sends once to each", async () => {
@@ -546,6 +632,9 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(cards).toHaveLength(1);
     expect(JSON.stringify(cards[0]!.blocks)).toContain(ada);
     expect(JSON.stringify(cards[0]!.blocks)).toContain(bo);
+    expect(JSON.stringify(cards[0]!.blocks)).toContain("From: recruiter@example.test");
+    expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
+    execute.mockClear();
     const batch = await p.externalEffect.findFirstOrThrow({
       where: { idempotencyKey: effectKey(pressed.invocationId) },
     });
@@ -574,6 +663,125 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(people.map((row) => row.idempotencyKey)).toEqual(
       execute.mock.calls.map(([sent]) => sent.executionId),
     );
+  });
+
+  it("keeps each person's Gmail thread snapshot with their approved body across a resumed batch", async () => {
+    const first = "snapshot-a@example.test";
+    const second = "snapshot-b@example.test";
+    const thread = "abcdef01";
+    const headers = (to: string) => ({
+      mailbox: "recruiter@example.test",
+      subject: "Re: Backend role",
+      inReplyTo: `<${to}>`,
+      references: [`<${to}>`],
+      threadFingerprint: to === first ? "a".repeat(64) : "b".repeat(64),
+    });
+    const endpoints = new Map([["gmail-server", GMAIL_MCP_ENDPOINT]]);
+    const { set } = harness(
+      (call) => {
+        expect(call.tool).toBe("native_gmail_reply_headers");
+        return [{ type: "result", data: headers((call.args.to as string[])[0]!) }];
+      },
+      gmail,
+      endpoints,
+    );
+    const current = await run();
+    const args = { emails: [first, second].map((to) => ({ ...email(to), replyThreadId: thread })) };
+    await set.tools[0]!.execute(
+      "call",
+      args,
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
+    const batch = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    const expected = {
+      mailbox: "recruiter@example.test",
+      emails: args.emails.map((entry) => ({ ...entry, subject: "Re: Backend role" })),
+      notSent: [],
+      replyHeaders: { [first]: headers(first), [second]: headers(second) },
+    };
+    expect(batch.request).toEqual(expected);
+    for (const recipient of [first, second])
+      expect(JSON.stringify(card.blocks)).toContain(`In reply to: <${recipient}>`);
+    await answerRunInput(p, {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: current.id,
+      messageId: card.id,
+      answeredByUserId: scope.userId,
+      answer: "allow",
+    });
+    const resumed = harness(gmailSent, gmail, endpoints);
+    resumed.execute.mockImplementation(async function* (command) {
+      const to = (command.args.to as string[])[0]!;
+      const child = await p.externalEffect.findUniqueOrThrow({
+        where: { idempotencyKey: command.executionId },
+      });
+      expect(child.request).toEqual({
+        ...email(to),
+        replyThreadId: thread,
+        subject: "Re: Backend role",
+      });
+      expect(child.result).toEqual({
+        gmailReplyHeaders: { replyThreadId: thread, headers: headers(to) },
+      });
+      yield* gmailSent(command);
+    });
+    await dispatchApproved(
+      resumed.set,
+      { id: batch.id, kind: batch.kind, request: expected },
+      call(resumed.services, current.id),
+    );
+    expect(resumed.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("a stop after a Gmail batch card preserves the other person's approved send across a repeated press", async () => {
+    const { set, execute, services } = harness(
+      gmailSent,
+      gmail,
+      new Map([["gmail-server", GMAIL_MCP_ENDPOINT]]),
+    );
+    const stopped = `stopped-${randomUUID()}@example.test`;
+    const eligible = `eligible-${randomUUID()}@example.test`;
+    const current = await run();
+    const args = { emails: [email(stopped), email(eligible)] };
+    await set.tools[0]!.execute(
+      "call",
+      args,
+      () => undefined,
+      scope,
+      invocation(current.id),
+      context,
+    );
+    const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
+    const batch = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    const request = { ...args, mailbox: "recruiter@example.test", notSent: [] };
+    expect(batch.request).toEqual(request);
+    expect(batch.result).toMatchObject({ gmailSend: true });
+    await recordContactStop(p, { ...scope, runId: current.id }, stopped, null);
+    await answerRunInput(p, {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: current.id,
+      messageId: card.id,
+      answeredByUserId: scope.userId,
+      answer: "allow",
+    });
+    const approved = { id: batch.id, kind: batch.kind, request };
+    expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
+    execute.mockClear();
+    const first = await dispatchApproved(set, approved, call(services, current.id));
+    await dispatchApproved(set, approved, call(services, current.id));
+    expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([[eligible]]);
+    expect(first.details).toMatchObject({
+      emails: [
+        { to: stopped, status: expect.stringMatching(/^(not_sent|failed)$/) },
+        { to: eligible, status: "sent" },
+      ],
+    });
   });
 
   it("a person this mailbox already emailed is left off the card", async () => {
@@ -621,7 +829,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         context,
       ),
     ).rejects.toThrow("no card was shown");
-    expect(execute).not.toHaveBeenCalled();
+    expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
   });
 
   it("a provider answer that arrives after another caller stored unknown is kept", async () => {

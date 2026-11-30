@@ -9,6 +9,9 @@ import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 // `cardAnswerPrompt`; Claude Code AskUserQuestion).
 
 export interface AskCard {
+  candidateMailInboxId?: string;
+  replyToMessageId?: string;
+  toolCallId?: string;
   text: string;
   detail?: string;
   actions?: { id: string; label: string }[];
@@ -45,9 +48,12 @@ export async function showAskCard(
     threadId: run.threadId,
     botId: run.botId,
     runId: run.id,
+    ...(card.replyToMessageId ? { replyToMessageId: card.replyToMessageId } : {}),
     blocks: [
       {
         kind: "ask",
+        ...(card.candidateMailInboxId ? { candidateMailInboxId: card.candidateMailInboxId } : {}),
+        ...(card.toolCallId ? { toolCallId: card.toolCallId } : {}),
         text: safeText,
         detail: safeDetail,
         status: "pending",

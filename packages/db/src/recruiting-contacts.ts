@@ -12,6 +12,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
+import { productMailSql } from "./recruiting-product-mail.js";
 
 /**
  * Everyone in the account's open roles and its synced CRM, one row per person.
@@ -127,7 +128,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
       UNION
       SELECT o."candidateKey" FROM recruiting_candidate_occurrences o
       WHERE o."roleId" IN (SELECT id FROM roles)
-        AND concat_ws(' ',o.name,o.title,o.company,o.location) ILIKE ${pattern}
+        AND concat_ws(' ',o.name,o.title,o.company,o.location,o.email) ILIKE ${pattern}
       UNION
       SELECT sp."personKey" FROM recruiting_saved_profiles sp
       WHERE sp."ownerUserId"=${user} AND sp."spaceId"=${space} AND sp.profile->>'email' ILIKE ${pattern})`,
@@ -165,18 +166,28 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     -- every occurrence/source for each identity and the final predicate remains authoritative.
     occ AS (
       SELECT DISTINCT ON (o."roleId", o."candidateKey")
-        o."roleId", o."candidateKey", o.name, o.title, o.company, o.location, o."linkedinUrl",
+        o."roleId", o."candidateKey", o.name, o.title, o.company, o.location, o."linkedinUrl", o.email,
         min(p."observedAt") OVER (PARTITION BY o."roleId", o."candidateKey") AS first_seen
       FROM recruiting_candidate_occurrences o
       JOIN recruiting_candidate_pages p ON p."effectId" = o."pageId"
       WHERE o."roleId" IN (SELECT id FROM roles) ${only(Prisma.sql`o."candidateKey"`)}
       ORDER BY o."roleId", o."candidateKey", (o.name IS NULL), p."observedAt" DESC, o."rowIndex"
     ),
+    ${
+      activity
+        ? Prisma.sql`${productMailSql(actor, options.roleIds, keys)}
+    product_mail AS (
+      SELECT role, person, max(at) FILTER (WHERE direction = 'sent') AS contacted,
+        max(at) FILTER (WHERE direction = 'received') AS replied
+      FROM product_mail_events GROUP BY role, person
+    ),`
+        : Prisma.empty
+    }
     product AS (
       SELECT
         c."candidateKey" AS person_key,
         occ.name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
-        NULL::text AS email,
+        NULLIF(btrim(occ.email), '') AS email,
         CASE
           WHEN c.shortlisted THEN 'shortlisted'
           WHEN c.consideration->>'operation' = 'pass' THEN 'passed'
@@ -190,16 +201,17 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
         'sourced:' || c."candidateKey" AS note_key,
         c.shortlisted,
         occ.first_seen AS added_at,
-        NULL::timestamp AS last_contacted,
-        NULL::timestamp AS last_replied,
+        ${activity ? Prisma.sql`pm.contacted AS last_contacted, pm.replied AS last_replied,` : Prisma.sql`NULL::timestamp AS last_contacted, NULL::timestamp AS last_replied,`}
         NULL::text AS skills
       FROM recruiting_candidates c
       JOIN roles r ON r.id = c."roleId"
+      ${activity ? Prisma.sql`LEFT JOIN product_mail pm ON pm.role = c."roleId" AND pm.person = c."candidateKey"` : Prisma.empty}
       LEFT JOIN occ ON occ."roleId" = c."roleId" AND occ."candidateKey" = c."candidateKey"
       WHERE true ${only(Prisma.sql`c."candidateKey"`)}
     ),
     crm_links AS (
-      SELECT rc."contactId" AS contact_id,
+      SELECT rc."contactId" AS contact_id, cr."crmRoleId" AS crm_role_id,
+        cr."mcpServerId" AS server_id, cr."organizationId" AS organization_id,
         COALESCE(ar.id, 'crm:' || cr.id) AS role_id,
         COALESCE(ar.title, cr."roleLabel") AS role_title,
         ar.group_id
@@ -216,20 +228,39 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
 ${
   activity
     ? Prisma.sql`    crm_leads AS (
-      SELECT l."crmCandidateId" AS candidate_id,
+      SELECT l."crmCandidateId" AS candidate_id, l."mcpServerId" AS server_id, l."organizationId" AS organization_id,
         max(l."lastContactAt") AS contacted, max(l."lastReplyAt") AS replied
       FROM recruiting_crm_leads l
       WHERE l."userId" = ${user} AND l."spaceId" = ${space} AND l."archivedAt" IS NULL
         AND l."crmCandidateId" IS NOT NULL ${crmCandidates}
-      GROUP BY 1
+        ${
+          options.roleIds?.length
+            ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM recruiting_crm_campaigns campaign JOIN crm_links link
+            ON link.crm_role_id = campaign."crmRoleId" AND link.server_id = campaign."mcpServerId"
+            AND link.organization_id = campaign."organizationId"
+          WHERE campaign."spaceId" = ${space} AND campaign."userId" = ${user}
+            AND campaign."mcpServerId" = l."mcpServerId" AND campaign."organizationId" = l."organizationId"
+            AND campaign."crmCampaignId" = l."crmCampaignId" AND link.role_id IN (${Prisma.join(options.roleIds)}))`
+            : Prisma.empty
+        }
+      GROUP BY 1, 2, 3
     ),
     crm_mail AS (
-      SELECT m."crmCandidateId" AS candidate_id,
+      SELECT m."crmCandidateId" AS candidate_id, m."mcpServerId" AS server_id, m."organizationId" AS organization_id,
         max(m."sentAt") FILTER (WHERE m.direction = 'sent') AS contacted,
         max(m."sentAt") FILTER (WHERE m.direction = 'received') AS replied
       FROM recruiting_crm_messages m
       WHERE m."userId" = ${user} AND m."spaceId" = ${space} ${crmCandidates}
-      GROUP BY 1
+        ${
+          options.roleIds?.length
+            ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM crm_links link WHERE link.crm_role_id = m."crmRoleId"
+            AND link.server_id = m."mcpServerId" AND link.organization_id = m."organizationId"
+            AND link.role_id IN (${Prisma.join(options.roleIds)}))`
+            : Prisma.empty
+        }
+      GROUP BY 1, 2, 3
     ),
 `
     : Prisma.empty
@@ -248,7 +279,7 @@ ${
         ${
           activity
             ? Prisma.sql`GREATEST(ld.contacted, ml.contacted) AS last_contacted,
-        GREATEST(cc."lastReplyAt", ld.replied, ml.replied) AS last_replied,`
+        GREATEST(${options.roleIds?.length ? Prisma.sql`NULL::timestamp` : Prisma.sql`cc."lastReplyAt"`}, ld.replied, ml.replied) AS last_replied,`
             : Prisma.sql`NULL::timestamp AS last_contacted, NULL::timestamp AS last_replied,`
         }
         ${skills ? Prisma.sql`(cc.profile->'skills')::text` : Prisma.sql`NULL::text`} AS skills
@@ -256,8 +287,8 @@ ${
       LEFT JOIN crm_links cl ON cl.contact_id = cc.id
       ${
         activity
-          ? Prisma.sql`LEFT JOIN crm_leads ld ON ld.candidate_id = cc."crmCandidateId"
-      LEFT JOIN crm_mail ml ON ml.candidate_id = cc."crmCandidateId"`
+          ? Prisma.sql`LEFT JOIN crm_leads ld ON ld.candidate_id = cc."crmCandidateId" AND ld.server_id = cc."mcpServerId" AND ld.organization_id = cc."organizationId"
+      LEFT JOIN crm_mail ml ON ml.candidate_id = cc."crmCandidateId" AND ml.server_id = cc."mcpServerId" AND ml.organization_id = cc."organizationId"`
           : Prisma.empty
       }
       WHERE ${crmOwner}
@@ -462,6 +493,7 @@ export async function listRecruitingContacts(
     ? await prisma.$queryRaw<Row[]>(Prisma.sql`
         WITH ${peopleSql(actor, {
           keys: order,
+          roleIds: filters.roleIds,
           activity: true,
           detail: true,
           display: true,

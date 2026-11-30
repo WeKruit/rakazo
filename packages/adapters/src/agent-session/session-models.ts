@@ -275,6 +275,7 @@ export async function resolveBotModel(
     findDefaultModelCredential(deps.prisma, scope),
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
+      select: { defaultModelProvider: true, defaultModelId: true },
     }),
   ]);
   const selected = selectConfiguredModel({

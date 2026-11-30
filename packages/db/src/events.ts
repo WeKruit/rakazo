@@ -1,3 +1,5 @@
+import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "./candidate-mail-approval.js";
+import { selectCandidateMailRole } from "./candidate-mail-choice.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
 import type {
@@ -165,6 +167,8 @@ export interface PauseRunForInput {
   botId: string;
   runId: string;
   blocks: MessageBlock[];
+  /** Recruiter request whose material a candidate-mail role choice will share. */
+  replyToMessageId?: string;
   /** Server-owned replay binding; reuse its pending native card without rewriting it. */
   existingApprovalEffectId?: string;
   /**
@@ -733,7 +737,11 @@ async function commitAnswerRunInput(
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(answerText, pendingAsk.actions) : undefined;
   if (secretAsk && !runSecretWriter) return null;
-  if (secretAsk && pendingAsk.credential && run.userId !== input.answeredByUserId) return null;
+  if (
+    (pendingAsk.candidateMailInboxId || (secretAsk && pendingAsk.credential)) &&
+    run.userId !== input.answeredByUserId
+  )
+    return null;
   const loginAsk = secretAsk && pendingAsk.credential?.auth.type === "login";
   // A username belongs only to a login card, which cannot be saved without one.
   if (loginAsk !== Boolean(input.username?.trim())) return null;
@@ -743,6 +751,7 @@ async function commitAnswerRunInput(
   if (login && !login.success) return null;
   let approvalEffect: {
     id: string;
+    createdAt: Date;
     kind: string;
     request: Prisma.JsonValue;
     result?: Prisma.JsonValue;
@@ -774,6 +783,22 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    if (answerText === "allow" || answerText === "always") {
+      const recipients = approvedMailRecipients(approvalEffect.result, approvalEffect.request);
+      if (recipients.length) {
+        const thread = await tx.thread.findUniqueOrThrow({
+          where: { id: input.threadId },
+          select: { activeRecruitingRoleId: true },
+        });
+        const arrival = await candidateMailSinceApproval(
+          tx,
+          { spaceId: input.spaceId, userId: run.userId, roleId: thread.activeRecruitingRoleId },
+          recipients,
+          approvalEffect.createdAt,
+        );
+        if (arrival === "wait") throw new CandidateMailReviewPending();
+      }
+    }
     const approvedRoute = (
       boundDirectApprovalDetails(approvalEffect.request, "__rakazoCatalogTool") ??
       catalogApprovalDetails(approvalEffect.request, "__rakazoCatalogTool")
@@ -1056,6 +1081,7 @@ async function commitAnswerRunInput(
       ...(answerMessageId ? { messageId: answerMessageId } : {}),
       payload: {
         ...cardResult,
+        ...(pendingAsk.toolCallId ? { toolCallId: pendingAsk.toolCallId } : {}),
         runId: input.runId,
         // The recruiter's own words for the card, used when the conversation moved on past it.
         text: secretAsk
@@ -1099,6 +1125,22 @@ async function commitAnswerRunInput(
     payload: { messageId: message.id, role: "bot", blocks },
   });
   if (ordinaryAsk) {
+    // Only a recruiter-selected eligible role on this particular email card grants the role access.
+    const recipientSessionId =
+      pendingAsk.candidateMailInboxId && selectedChoice?.id
+        ? await selectCandidateMailRole(
+            tx,
+            {
+              spaceId: input.spaceId,
+              userId: run.userId,
+              botId: run.botId,
+              threadId: input.threadId,
+            },
+            pendingAsk.candidateMailInboxId,
+            selectedChoice.id,
+            message.replyToMessageId,
+          )
+        : undefined;
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
@@ -1112,7 +1154,12 @@ async function commitAnswerRunInput(
         answeredByUserId: input.answeredByUserId,
       },
     });
-    return { threadId: proof.threadId, seq: proof.seq, sessionId: cardInput.sessionId };
+    return {
+      threadId: proof.threadId,
+      seq: proof.seq,
+      sessionId: cardInput.sessionId,
+      recipientSessionId,
+    };
   }
   if (approvalAsk) {
     const proof = await appendEventInTransaction(tx, {
@@ -1150,6 +1197,7 @@ export type CardAnswerResult =
 
 /** The answered card's event. */
 export type AnsweredCard = {
+  recipientSessionId?: string;
   threadId: string;
   seq: number;
   /** The session the answer was submitted to. */
@@ -1181,7 +1229,11 @@ export async function answerRunInput(
 
   if (!committed) return false;
   await notifyAnsweredCard(realtime, committed);
-  if (committed.sessionId) await wakeSessions({ realtime, jobs }, [committed.sessionId]);
+  if (committed.sessionId)
+    await wakeSessions({ realtime, jobs }, [
+      committed.sessionId,
+      ...(committed.recipientSessionId ? [committed.recipientSessionId] : []),
+    ]);
   return true;
 }
 
@@ -1290,6 +1342,7 @@ export async function pauseRunForInput(
           threadId: input.threadId,
           role: "bot",
           blocks: input.blocks,
+          ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
           botId: input.botId,
           runId: input.runId,
         });

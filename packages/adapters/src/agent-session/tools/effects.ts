@@ -1,6 +1,7 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { resolveDuplicateEffectGate } from "../../approval-effect.js";
+import { toolResultError } from "../tool-result-error.js";
 import type { EffectLedger, ToolScope } from "./contract.js";
 
 // The effect ledger over `external_effects` (plan step 5, workstream C): one row per idempotency
@@ -142,11 +143,11 @@ export function storedOutcome(
   return { result: gate.result as JsonValue };
 }
 
-/** The fact a stored `{ error }` result states, which a Pi tool throws instead of returning. */
+/** The SDK and the effect ledger use the same error carried by an MCP or business tool. */
 export function failureText(result: unknown): string | undefined {
-  if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
-  const error = (result as { error?: unknown }).error;
-  return typeof error === "string" ? error : undefined;
+  const error = toolResultError(result);
+  if (error === undefined) return undefined;
+  return typeof error === "string" ? error : JSON.stringify(error);
 }
 
 /** A send that started and never reported back: a fact, and it is never sent again (#1946). */

@@ -135,7 +135,7 @@ import {
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
 import { startRecruitingCrmAutoSync } from "./recruiting-crm-autosync.js";
 import { mountApiRequestBodyLimits } from "./request-body-limit.js";
-import { createRouter } from "./router.js";
+import { createOwnProfile, createRouter } from "./router.js";
 import { mountScreenTarget } from "./screen-proxy.js";
 import { isDeferredReservationLost, TeamChatBridge } from "./team-chat-bridge.js";
 import {
@@ -350,6 +350,7 @@ export async function createApp(
     secrets,
     {
       deferSequenceObservation,
+      apiUrl: env.apiUrl,
       jobs,
       stdioEnabled: env.mcpStdioEnabled,
       allowedCommands: env.mcpStdioAllowedCommands,
@@ -657,6 +658,7 @@ export async function createApp(
     cloudAgent,
     codexCatalog,
     prisma: actorPrisma,
+    ownProfile: createOwnProfile(prisma),
     createSpaceForMember: (input) => createSpaceForMember(prisma, input),
     deploymentOwnerPrisma: prisma,
     events: actorEvents,
@@ -689,6 +691,7 @@ export async function createApp(
       defaultProvider: env.defaultProvider,
       defaultModel: env.defaultModel,
       deploymentModelConfigured: env.deploymentModelConfigured,
+      recruitingModelConfigured: env.recruitingModelConfigured,
       deploymentModelHostCredentials: env.deploymentModelHostCredentials,
       webOrigin: env.webOrigin,
       privacyPolicyUrl: env.privacyPolicyUrl,

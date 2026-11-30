@@ -172,7 +172,10 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
   if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
-  if (facts.roles?.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
+  if (facts.roles !== undefined) {
+    if (facts.roles.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
+    else lines.push("No open role conversations were found in this scope.");
+  }
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
@@ -189,6 +192,7 @@ export function runFactsMessage(facts: RunFacts, now = new Date()): AgentMessage
 }
 
 export interface RunFactsDeps {
+  readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
     PrismaClient,
     | "sessionInput"
@@ -199,6 +203,7 @@ export interface RunFactsDeps {
     | "$queryRaw"
     | "mcpServer"
     | "recruitingSendingMailbox"
+    | "sendingMailboxAssignment"
     | "deploymentSettings"
   >;
   memory: Pick<MemoryStore, "read">;
@@ -316,7 +321,14 @@ export async function loadRunFacts(
         )
       : Promise.resolve([]),
     scope.recruiting
-      ? attempt("the account's spending", () => accountSpend(deps.prisma, scope.userId), undefined)
+      ? attempt(
+          "the account's spending",
+          () =>
+            deps.readAccountSpend
+              ? deps.readAccountSpend(scope.userId)
+              : accountSpend(deps.prisma, scope.userId),
+          undefined,
+        )
       : Promise.resolve(undefined),
     scope.recruiting
       ? attempt(
@@ -376,7 +388,7 @@ export async function loadRunFacts(
     ...(memory ? { memory } : {}),
     ...(spend !== undefined ? { spend } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
-    ...(roles?.length ? { roles } : {}),
+    ...(roles !== undefined ? { roles } : {}),
     ...(connections ? { connections } : {}),
     unread,
   };

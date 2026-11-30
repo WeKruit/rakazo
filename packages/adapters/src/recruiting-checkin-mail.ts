@@ -41,7 +41,7 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
-async function readTool(
+export async function readTool(
   deps: { prisma: PrismaClient; connector: Pick<ConnectorProvider, "execute"> },
   conversation: Conversation,
   memberBotIds: readonly string[],
@@ -77,7 +77,10 @@ async function readTool(
     { ...context, botId: assignment.botId },
   )) {
     if (event.type === "error") throw new Error("mail read failed");
-    if (event.type === "result") result = event.data;
+    if (event.type === "result") {
+      if (record(event.data)?.isError === true) throw Error("The mail provider refused this read");
+      result = event.data;
+    }
   }
   const structured = record(record(result)?.structuredContent);
   // The connector's own reads (not a remote MCP tool) answer with the object itself.

@@ -12,6 +12,7 @@ import {
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  candidateMailDispatchLock,
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
@@ -26,9 +27,10 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
-import { confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
+import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import type { FoundEmail } from "./contact-lookup.js";
+import { receivedInstantlyAnchor } from "./instantly-reply.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -244,7 +246,7 @@ const EmailIdInput = z.strictObject({
 });
 const ReplyToEmailInput = z.strictObject({
   reply_to_uuid: Uuid.describe(
-    "Provider id of the email being answered (from list_mailbox_emails, search_contact_emails or get_thread_history).",
+    "Provider id of the email received from the candidate. Read get_thread_history for the incoming message to answer. The provider sends to its original sender.",
   ),
   eaccount: Email.optional().describe(
     "Your connected mailbox that sends the reply; omit to use the mailbox that holds the original email.",
@@ -327,7 +329,7 @@ export const nativeInstantlyWrites = [
     "get_campaign",
     CampaignIdInput,
     true,
-    "Reads one campaign's name, status (0 draft, 1 active, 2 paused, 3 completed), stop_on_reply, send hours, the sending mailbox and the recipients (its leads).",
+    "Reads one campaign's name, status (0 draft, 1 active, 2 paused, 3 completed), stop_on_reply, send hours, the sending mailbox and the first-email status of each recipient. unconfirmed lists approved recipients whose delivery the provider cannot verify. A new send requires its own approval.",
   ),
   tool(
     "update_lead_interest",
@@ -1136,6 +1138,7 @@ export type OwnedInstantly = {
   mailboxes: ReadonlySet<string>;
   /** Reads the campaigns again: a call running beside this one may have bound a new one since. */
   campaignsNow?: () => Promise<Iterable<string>>;
+  enableReplyPush?: (campaignId: string) => Promise<void>;
 };
 
 const mailboxKey = (email: string) => email.trim().toLowerCase();
@@ -1159,8 +1162,8 @@ export async function ownedInstantly(
     where: owned,
     select: { email: true },
   });
-  // Role-less one-off campaigns from before role campaigns had their own table. Run ownership is
-  // the indexed boundary; OFFSET 0 keeps each receipt lookup on (runId, status).
+  // Role-less one-offs kept their original, connection-prefixed receipt keys. Limit the
+  // legacy lookup to those keys and retain the owning run check for shared connections.
   const receipts = await prisma.$queryRaw<{ result: unknown }[]>`
     SELECT e.result
     FROM runs r
@@ -1170,6 +1173,7 @@ export async function ownedInstantly(
       WHERE e."runId" = r.id AND e."spaceId" = ${spaceId}
         AND e.status = 'completed'
         AND e.kind = 'instantly_role_campaign'
+        AND starts_with(e."idempotencyKey", ${`instantly-direct-campaign:${serverId}:`})
         AND e.request->>'serverId' = ${serverId}
       OFFSET 0
     ) e
@@ -1616,7 +1620,7 @@ const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): 
 
 /**
  * What the activate_campaign approval card shows: live name, status, the people this call would
- * email (up to 100 leads read) and sending mailbox, read through the read-only native tools. Reads
+ * email and sending mailbox, read through the read-only native tools. Reads
  * that fail leave fields null; a send to named people that cannot be read or made exact is refused.
  */
 export async function describeCampaignActivation(
@@ -1640,9 +1644,9 @@ export async function describeCampaignActivation(
   );
   const [campaign, leads] = await Promise.all([
     read("native_instantly_get_campaign", { campaign_id: campaignId }).catch(() => undefined),
-    read("native_instantly_list_leads", { campaign_id: campaignId, limit: 100 }).catch(
-      () => undefined,
-    ),
+    readCampaignPeople((paging) =>
+      read("native_instantly_list_leads", { campaign_id: campaignId, ...paging }),
+    ).catch(() => undefined),
   ]);
   // get_campaign names the sending mailbox sendingMailbox; the raw provider read calls it email_list.
   const emails = Array.isArray(campaign?.sendingMailbox)
@@ -1650,15 +1654,15 @@ export async function describeCampaignActivation(
     : Array.isArray(campaign?.email_list)
       ? campaign.email_list
       : [];
-  const items = Array.isArray(leads?.items) ? (leads.items as Record<string, unknown>[]) : null;
   const templated = isTemplated(campaign);
-  const people = (items ?? []).flatMap(asPerson);
+  const people = leads?.people ?? [];
   const plan =
-    campaign && items
+    campaign && leads
       ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow)
-      : wanted
-        ? { refusal: "This campaign could not be read, so nothing was sent." }
-        : { send: "activate" as const, recipients: people, remove: [] };
+      : {
+          refusal:
+            "This campaign's complete recipient list could not be read, so nothing was sent.",
+        };
   // The card shows what each person actually gets: an email with variables is shown filled in
   // for each recipient from the lead data the send uses (audit 11-26: raw {{firstName}}).
   const roleEmail = !campaign
@@ -1731,7 +1735,7 @@ export async function describeCampaignActivation(
         : null,
     mailbox: typeof emails[0] === "string" ? emails[0] : fallbackMailbox,
     recipients,
-    recipientCount: items ? recipients.length : null,
+    recipientCount: leads ? recipients.length : null,
     stopOnReply: typeof campaign?.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
     schedule: sendTime(campaign, binding, sendNow),
     ...shownEmail,
@@ -1778,7 +1782,7 @@ export async function describeReplyToEmail(
       )
     : [];
   return {
-    to: text(original?.from_address_email),
+    to: original && receivedInstantlyAnchor(original) ? text(original.from_address_email) : null,
     ...(cc.length ? { cc } : {}),
     from: text(wanted?.eaccount) ?? text(original?.eaccount),
     subject:
@@ -1901,6 +1905,10 @@ async function replyToEmail(
   ready?: (email: string, original: Record<string, unknown>) => Promise<unknown>,
 ) {
   const original = await readEmail(rest, input.reply_to_uuid);
+  if (!receivedInstantlyAnchor(original))
+    throw new Error(
+      "Select the provider ID of an email received from the candidate. No reply was sent.",
+    );
   const eaccount =
     input.eaccount ?? (typeof original.eaccount === "string" ? original.eaccount : "");
   if (!eaccount) throw new Error("The original email names no mailbox; pass eaccount");
@@ -2741,22 +2749,63 @@ async function addShortlistLeads(
   };
 }
 
-/** Every lead of a campaign, paged; a send never acts on a partial list. */
-async function allLeads(rest: InstantlyRest, campaignId: string) {
-  const people: Person[] = [];
-  let after: unknown;
-  for (let page = 0; page < 10; page++) {
-    const listed = await rest("POST", "/leads/list", {
-      campaign: campaignId,
-      limit: 100,
-      ...(typeof after === "string" ? { starting_after: after } : {}),
-    });
-    const items = Array.isArray(listed.items) ? (listed.items as Record<string, unknown>[]) : [];
-    people.push(...items.flatMap(asPerson));
-    after = listed.next_starting_after;
-    if (items.length < 100 || typeof after !== "string" || !after) return people;
+/** Follow the provider's cursor even on short pages. Only reporting can use partial data. */
+async function readCampaignPeople(
+  read: (paging: {
+    limit: number;
+    starting_after?: string;
+  }) => Promise<Record<string, unknown> | undefined>,
+  allowPartial = false,
+) {
+  const people = new Map<string, Person>();
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  try {
+    do {
+      const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
+      if (!Array.isArray(page?.items)) throw new Error("The campaign lead page could not be read.");
+      for (const row of page.items)
+        for (const person of asPerson(row)) {
+          const key = person.email.trim().toLowerCase();
+          if (!people.get(key)?.contacted || person.contacted) people.set(key, person);
+        }
+      const next = page.next_starting_after;
+      if (next == null || next === "") return { people: [...people.values()], complete: true };
+      if (typeof next !== "string" || cursors.has(next))
+        throw new Error("The mail service returned an invalid campaign lead cursor.");
+      if (!allowPartial && people.size >= 1_000)
+        throw new Error("This campaign has more than 1,000 people; nothing was sent.");
+      cursors.add(next);
+      after = next;
+    } while (after);
+  } catch (error) {
+    if (!allowPartial || error instanceof IsolationError) throw error;
   }
-  throw new Error("This campaign has more than 1,000 people; nothing was sent");
+  return { people: [...people.values()], complete: false };
+}
+
+function campaignPeople(rest: InstantlyRest, campaignId: string, allowPartial = false) {
+  return readCampaignPeople(
+    (paging) => rest("POST", "/leads/list", { campaign: campaignId, ...paging }),
+    allowPartial,
+  );
+}
+
+/** A write needs the whole campaign before deciding whom it affects. */
+async function allLeads(rest: InstantlyRest, campaignId: string) {
+  return (await campaignPeople(rest, campaignId)).people;
+}
+
+function deliveryReceipt(people: Person[], expected: Iterable<string>) {
+  const observed = new Set(people.map((p) => p.email.trim().toLowerCase()));
+  return {
+    emailed: people.filter((p) => p.contacted).map((p) => p.email),
+    emailedAt: Object.fromEntries(
+      people.flatMap((p) => (p.contactedAt ? [[p.email, p.contactedAt]] : [])),
+    ),
+    notEmailedYet: people.filter((p) => !p.contacted).map((p) => p.email),
+    unconfirmed: [...expected].filter((email) => !observed.has(email.trim().toLowerCase())),
+  };
 }
 
 /** The active role's binding when it is bound to this campaign. */
@@ -2858,7 +2907,7 @@ async function sendCampaign(
     await activeRoleId(prisma, context),
     plan.recipients.map((person) => person.email),
   );
-  if (stops.size) throw new Error(outreachStopRefusal(stops));
+  if (stops.size) throw new Error(outreachStopRefusal(stops, true));
   if (input.resend !== true) {
     const elsewhere = await sendingElsewhere(prisma, (id) => rest("GET", `/campaigns/${id}`), {
       spaceId: context.spaceId,
@@ -2921,43 +2970,56 @@ async function sendCampaign(
       sendingToday: campaign.sendingToday,
     };
   }
-  // Inside sending hours a confirmed send is queued, not sent: say until when. What the mail
-  // service says is read after the send started: before it, a draft reports only that it is a
-  // draft, which hid a mailbox that cannot send (audit 11-26). Any hold it reports is the state.
-  const paced = async (count: number) => {
+  const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
+  const delivery = async (recipients: string[]) => {
+    // Activation/enrollment can send immediately. Read exactly the approved people after the
+    // write; an unavailable receipt cannot undo the write or safely authorize another send.
+    const { people: leads } = await campaignPeople(rest, campaignId, true);
+    const matches = leads.filter((lead) =>
+      recipients.some((email) => sameAddress(email, lead.email)),
+    );
+    const waiting = matches.filter((person) => !person.contacted);
+    const receipt = deliveryReceipt(matches, recipients);
+    const { notEmailedYet: pending, unconfirmed: missing } = receipt;
+    const deliveryState = (remaining: string) =>
+      receipt.emailed.length
+        ? { delivery: "partially_sent", remainingDelivery: remaining }
+        : { delivery: remaining };
+    if (!pending.length)
+      return {
+        ...receipt,
+        ...(missing.length || !matches.length
+          ? deliveryState("unconfirmed")
+          : { delivery: "sent" }),
+      };
+    const later = nextSendWindow(campaign);
+    if (later && !later.now)
+      return {
+        ...receipt,
+        ...deliveryState("scheduled"),
+        firstEmailAt: later.at,
+        state: `The recipients in notEmailedYet are waiting for the sending hours the recruiter chose (${describeSchedule(campaign)}); their first email goes out ${later.local}.`,
+      };
     const held = await sendingHeld(rest, campaignId);
-    const mailbox = (Array.isArray(campaign.email_list) ? campaign.email_list : []).join(", ");
+    const mailbox = sendingMailbox.join(", ");
     return held
       ? {
-          delivery: "held" as const,
+          ...receipt,
+          ...deliveryState("held"),
           mailServiceSays: held,
-          state: `Nobody is emailed and nobody will be yet: the mail service says "${held.message}" for this campaign${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
+          state: `The mail service is holding the recipients in notEmailedYet: "${held.message}"${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
         }
       : {
-          delivery: "on_its_way" as const,
-          state: `Nobody is emailed at this moment: these people are ${queuePace(campaign, count)}. Until that time, nobody listed as emailed in this campaign means still on its way, not failed.`,
+          ...receipt,
+          ...deliveryState("on_its_way"),
+          state: `The recipients in notEmailedYet are ${queuePace(campaign, pending.length, firstQueued(waiting))}.`,
         };
   };
+  const recipients = plan.recipients.map((person) => person.email);
   if (plan.send === "now") {
     if (resume) await rest("POST", `/campaigns/${campaignId}/activate`);
-    return {
-      sendingNow: true,
-      campaignId,
-      recipients: plan.recipients.map((person) => person.email),
-      ...(await paced(plan.recipients.length)),
-    };
+    return { sendingNow: true, campaignId, recipients, ...(await delivery(recipients)) };
   }
-  const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
-  // Hours the recruiter asked for: the people wait for them, and the result says until when.
-  const later = nextSendWindow(campaign);
-  const when =
-    later && !later.now
-      ? {
-          delivery: "scheduled" as const,
-          firstEmailAt: later.at,
-          state: `Outside the sending hours the recruiter chose (${describeSchedule(campaign)}): these people are waiting and their first email goes out ${later.local}. Not a failure.`,
-        }
-      : {};
   const save = async (binding: RoleBinding) => {
     if (bound) await saveBinding(prisma, bound.row.id, binding);
   };
@@ -2995,12 +3057,13 @@ async function sendCampaign(
     } else
       for (const created of (report.created_leads ?? []) as { index: number }[])
         if (plan.recipients[created.index]) sent.push(plan.recipients[created.index]!.email);
+    const receipt = await delivery(sent);
     return {
-      queued: sent.length > 0,
+      queued: receipt.notEmailedYet.length > 0,
       campaignId,
       sendingMailbox,
       recipients: sent,
-      ...(later && !later.now ? when : await paced(sent.length)),
+      ...receipt,
       notCreatedByProvider: plan.recipients
         .filter((person) => !sent.includes(person.email))
         .map((person) => person.email),
@@ -3041,37 +3104,31 @@ async function sendCampaign(
     activated: true,
     campaignId,
     sendingMailbox: Array.isArray(activated.email_list) ? activated.email_list : sendingMailbox,
-    recipients: plan.recipients.map((person) => person.email),
-    ...(later && !later.now ? when : await paced(plan.recipients.length)),
+    recipients,
+    ...(await delivery(recipients)),
   };
 }
 
-/**
- * Who a campaign sends to (up to 100 leads), split into those it has emailed and those still
- * queued, with when the queued people's first email goes out.
- */
 /** A paused campaign emails nobody until it is activated again. */
 const PAUSED_STATE =
   "Paused: nobody still waiting is emailed while it stays paused; anyone not emailed yet did not get it.";
-async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknown>) {
+async function leadDelivery(
+  rest: InstantlyRest,
+  campaign: Record<string, unknown>,
+  approved: Iterable<string>,
+) {
   const mailbox = Array.isArray(campaign.email_list) ? campaign.email_list.join(", ") : "";
-  const leads = await rest("POST", "/leads/list", { campaign: String(campaign.id), limit: 100 });
-  const people = (
-    Array.isArray(leads.items) ? (leads.items as Record<string, unknown>[]) : []
-  ).flatMap(asPerson);
+  const { people, complete } = await campaignPeople(rest, String(campaign.id), true);
+  const receipt = deliveryReceipt(people, approved);
   const waiting = people.filter((person) => !person.contacted);
-  const queued = waiting.map((person) => person.email);
+  const queued = receipt.notEmailedYet;
   const window = campaign.status === ACTIVE && queued.length ? nextSendWindow(campaign) : null;
   const status = window?.now ? await sendingHeld(rest, String(campaign.id)) : null;
   const held = status ? { ...status, ...(mailbox ? { mailbox } : {}) } : null;
   return {
-    recipients: people.map((person) => person.email),
-    emailed: people.filter((person) => person.contacted).map((person) => person.email),
-    // When each one went out, so "is it sent and when" is answered from the mail service.
-    emailedAt: Object.fromEntries(
-      people.flatMap((person) => (person.contactedAt ? [[person.email, person.contactedAt]] : [])),
-    ),
-    notEmailedYet: queued,
+    recipients: [...people.map((p) => p.email), ...receipt.unconfirmed],
+    ...receipt,
+    deliveryReadComplete: complete,
     ...(isTemplated(campaign) ? { firstEmails: ownFirstEmails(people) } : {}),
     ...(window ? { firstEmailGoesOut: window.now ? "now" : window.local } : {}),
     ...(held ? { mailServiceSays: held } : {}),
@@ -3085,7 +3142,7 @@ async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknow
           }
         : window
           ? {
-              state: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${people.some((person) => person.contacted) ? "" : " None of them has been emailed yet."}`,
+              state: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${receipt.emailed.length || receipt.unconfirmed.length || !complete ? "" : " None of them has been emailed yet."}`,
             }
           : campaign.status === PAUSED && queued.length
             ? { state: PAUSED_STATE }
@@ -3788,7 +3845,8 @@ export async function runInstantlyWrite(
       const mailbox = typeof senders[0] === "string" ? senders[0] : binding?.binding.eaccount;
       const senderState =
         owned && mailbox ? await sendingMailboxState(accountRest, mailbox) : undefined;
-      const delivery = await leadDelivery(rest, campaign);
+      const approved = owned ? await confirmedRecipients(prisma, context, String(campaign.id)) : [];
+      const delivery = await leadDelivery(rest, campaign, approved);
       return {
         id: campaign.id,
         observedAt,
@@ -3818,6 +3876,21 @@ export async function runInstantlyWrite(
       // while the card waited went out 0.25 s later in place of the one the card showed).
       const input = ActivateCampaignInput.parse(args);
       const lock = roleLock(context, serverId, (await activeRoleId(prisma, context)) ?? "");
+      if (owned?.enableReplyPush) {
+        // Subscription registration takes its own cross-process lock. Complete it before reserving a send lock.
+        const campaignId =
+          input.campaign_id ??
+          (
+            await oneAtATime(prisma, lock, () =>
+              ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }),
+            )
+          ).campaignId;
+        if (!campaignId) throw new Error("Choose a campaign for this role before sending.");
+        // Verify ownership with the same scoped read used by the actual send before registering any callback.
+        await rest("GET", `/campaigns/${campaignId}`);
+        await owned.enableReplyPush(campaignId);
+        input.campaign_id = campaignId;
+      }
       // Sends of different roles one at a time too, so each sees what the other already sent.
       return oneAtATime(prisma, [lock, ["instantly-send", context.spaceId, serverId]], () =>
         activateCampaign(prisma, rest, context, serverId, input, Boolean(owned)),
@@ -3825,8 +3898,13 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_pause_campaign": {
       const input = PauseCampaignInput.parse(args);
-      if (input.email)
-        return stopContact(prisma, rest, context, serverId, { ...input, email: input.email });
+      const { email } = input;
+      if (email)
+        return oneAtATime(
+          prisma,
+          [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
+          () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
+        );
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
         state: PAUSED_STATE,

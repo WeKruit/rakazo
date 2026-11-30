@@ -2324,6 +2324,8 @@ model RecruitingInboxIndexProgress {
   userId String @map("user_id")
   spaceId String @map("space_id")
   nativeCursor Json? @map("native_cursor")
+  /// Per provider mailbox, the last durably consumed page or complete time window.
+  mailboxCursors Json? @map("mailbox_cursors")
   importsComplete Boolean @default(false) @map("imports_complete")
   crmComplete Boolean @default(false) @map("crm_complete")
   checkedAt DateTime @default(now()) @map("checked_at")

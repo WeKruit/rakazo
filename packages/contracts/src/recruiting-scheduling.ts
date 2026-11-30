@@ -16,6 +16,10 @@ export const SchedulingTimeZoneSchema = z
       return false;
     }
   }, "An explicit IANA timezone is required");
+const ClockChoice = z.strictObject({
+  source: z.enum(["candidate_email", "recruiter_message"]),
+  quote: z.string().trim().min(1).max(500),
+});
 const Participant = z.strictObject({
   name: z.string().trim().min(1).max(200),
   email: z.email(),
@@ -64,6 +68,7 @@ export const RecruitingSchedulingPlanInputSchema = z.strictObject({
 });
 export type RecruitingSchedulingPlanInput = z.infer<typeof RecruitingSchedulingPlanInputSchema>;
 export const RecruitingSchedulingPlanSchema = RecruitingSchedulingPlanInputSchema.extend({
+  clockChoice: ClockChoice.extend({ sourceId: Id }).optional(),
   id: Id,
   createdAt: IsoDate,
   roleTitle: z.string().min(1),
@@ -83,6 +88,9 @@ export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSc
  * Google Calendar. A person the recruiter named only by address is booked by that address.
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
+  clockChoice: ClockChoice.optional().describe(
+    "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
+  ),
   emailId: Id.max(1600)
     .optional()
     .describe(
@@ -102,10 +110,13 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
     timeZone: SchedulingTimeZoneSchema,
   }),
   interviewer: Participant,
+  startTimeZone: SchedulingTimeZoneSchema.optional().describe(
+    "The IANA zone of the actual local time agreed by the person. Defaults to the interviewer’s zone.",
+  ),
   start: z.iso
     .datetime({ offset: true })
     .describe(
-      "The interview's start as an ISO date-time in the interviewer's local time with their UTC offset (3pm in New York in winter ends in T15:00:00-05:00).",
+      "The interview's start as an ISO date-time using the agreed local time and its UTC offset (3pm in New York in winter ends in T15:00:00-05:00).",
     ),
   lengthInMinutes: z.number().int().positive(),
   guests: z
@@ -131,6 +142,13 @@ export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operati
   z.strictObject({
     operation: z.literal("confirm"),
     planId: Id,
+    open_questions: z
+      .array(z.string().trim().min(1).max(500))
+      .max(20)
+      .optional()
+      .describe(
+        "Any questions in the candidate’s mail that the recruiter has not answered. List their exact words for the approval card.",
+      ),
     subject: z
       .string()
       .trim()

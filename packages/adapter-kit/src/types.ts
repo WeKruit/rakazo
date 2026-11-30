@@ -18,6 +18,8 @@ export interface AdapterContext {
   homeLifecycleClaim?: { computerId: string; providerRef: string | null; updatedAt: Date };
   /** Trusted: the run is in the account-wide conversation above the role teams. */
   accountWideConversation?: boolean;
+  /** The reconciler reads the verified account conversation before a candidate has woken an agent. */
+  mailboxCheckinThreadId?: string;
   /** Trusted in-process scheduling confirmation binding; never a provider argument. */
   schedulingConfirmationEffectId?: string;
   /** Trusted native approval for creating/selecting a sending identity; never an RPC/tool argument. */

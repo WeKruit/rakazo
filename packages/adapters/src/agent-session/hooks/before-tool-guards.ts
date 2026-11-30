@@ -105,6 +105,7 @@ export interface BeforeToolGuards {
    * its own `execute` (Claude Code PreToolUse "ask"; OpenAI Agents SDK `needsApproval`).
    */
   heldByRule(toolCallId: string): boolean;
+  hasHeldRule(toolCallId: string): boolean;
 }
 
 interface RunState {
@@ -173,6 +174,7 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
   return {
     checkTool,
     readExternalText,
+    hasHeldRule: (toolCallId) => state?.held.has(toolCallId) === true,
     heldByRule: (toolCallId) => state?.held.delete(toolCallId) === true,
     beforeTool: async (event) => {
       const block = await checkTool({

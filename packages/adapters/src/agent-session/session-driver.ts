@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
-import type { PrismaClient, SessionLease } from "@rakazo/db";
+import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } from "@rakazo/core";
+import type { Prisma, PrismaClient, SessionLease } from "@rakazo/db";
 import {
+  accountSpend,
   acquireSessionLease,
   appendEventInTransaction,
   cancelRunsInTransaction,
@@ -13,12 +14,14 @@ import {
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
+  seesOperatorSpend,
   sessionTopic,
   withDatabaseActor,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
+import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
@@ -43,11 +46,20 @@ import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
 
 /** A stopped run whose operation no lane is running ends here, as Stop asked. */
-async function endStaleRun(deps: Pick<SessionDriverDeps, "prisma" | "projection">, runId: string) {
+export async function endStoppedSessionRun(
+  deps: Pick<SessionDriverDeps, "prisma" | "projection">,
+  { threadId, botId }: { threadId: string; botId: string },
+  runId: string,
+) {
   const committed = await deps.prisma.$transaction(async (tx) => {
     const now = new Date();
     const [run] = await tx.run.updateManyAndReturn({
-      where: { id: runId, status: { in: ["queued", "leased", "running", "waiting_input"] } },
+      where: {
+        id: runId,
+        threadId,
+        botId,
+        status: { in: ["queued", "leased", "running", "waiting_input"] },
+      },
       data: { status: "cancelled", completedAt: now },
       select: { id: true, spaceId: true, threadId: true, botId: true },
     });
@@ -74,6 +86,7 @@ export interface SessionDriverDeps {
   prisma: PrismaClient;
   realtime: Pick<RealtimeFanout, "subscribe">;
   workerId: string;
+  dataDir?: string;
   /** Loads a (thread, bot) session's prompt, tools and models. */
   load: Omit<SessionLoadDeps, "toolHost" | "runner" | "registerSecrets" | "trigger" | "prisma">;
   projection: Omit<RunProjectionDeps, "prisma" | "secrets" | "storedToolName">;
@@ -85,7 +98,7 @@ export interface SessionDriverDeps {
   secrets?: readonly string[];
 }
 
-function runInputOf(input: SessionInputRow | undefined): RunInput {
+export function runInputOf(input: SessionInputRow | undefined): RunInput {
   if (!input) return { trigger: "user" };
   const payload = input.payload as {
     text?: unknown;
@@ -118,6 +131,16 @@ function approvedArgs(request: unknown): Record<string, JsonValue> {
 
 /** A pressed card whose action has no send tool here (facts only). */
 export const NO_LONGER_AVAILABLE = "This action is no longer available. Nothing ran.";
+
+export function cancelUnavailableApproval(
+  db: Pick<PrismaClient, "externalEffect">,
+  where: Prisma.ExternalEffectWhereInput,
+) {
+  return db.externalEffect.updateMany({
+    where: { ...where, status: { in: ["intended", "approved"] } },
+    data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
+  });
+}
 
 /**
  * A card pressed while the lane waits at its call: the approved request runs through its own
@@ -163,10 +186,7 @@ export async function runApprovedCall(
   const own = toolSet.byName.get(effect.kind);
   const held = own !== undefined && own.effect !== "send" && heldByOwnerRule(stored.result);
   if (!sends && own?.effect !== "send" && !held) {
-    await deps.prisma.externalEffect.updateMany({
-      where: { id: effect.id, spaceId: scope.spaceId, status: { in: ["intended", "approved"] } },
-      data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },
-    });
+    await cancelUnavailableApproval(deps.prisma, { id: effect.id, spaceId: scope.spaceId });
     return failed(NO_LONGER_AVAILABLE);
   }
   const args = approvedArgs(effect.request);
@@ -217,6 +237,24 @@ export function createSessionDriver(deps: SessionDriverDeps) {
       threadId: row.threadId,
       botId: row.botId,
     };
+    if (!deps.load.runtime.describe().capabilities.scripted) {
+      const [thread, bot] = await Promise.all([
+        deps.prisma.thread.findUnique({
+          where: { id: row.threadId },
+          select: { groupId: true, activeRecruitingRoleId: true },
+        }),
+        deps.prisma.bot.findUnique({
+          where: { id: row.botId },
+          select: { name: true, spawnKey: true },
+        }),
+      ]);
+      if (
+        thread?.activeRecruitingRoleId ||
+        thread?.groupId?.startsWith("recruiting-global-") ||
+        (bot && recruitingBotKey(bot))
+      )
+        return driveClaudeRecruitingSession(deps, { ...key, sessionId }, signal);
+    }
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
     let config: SessionConfig | undefined;
@@ -347,7 +385,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           config = undefined;
           return buildConfig();
         },
-        endStaleRun: (runId) => endStaleRun(deps, runId),
+        endStaleRun: (runId) => endStoppedSessionRun(deps, key, runId),
         // A run its previous owner left unfinished: its projection and tools are set up again
         // from the run row, so the continued turn can call tools and its reply is posted.
         async resumeRun(runId) {
@@ -512,7 +550,19 @@ export function bindSessionRunner(deps: {
     prisma,
     realtime: deps.realtime,
     workerId: deps.workerId,
-    load,
+    dataDir: sessionLoadDeps.dataDir,
+    load: {
+      ...load,
+      isAccountOperator: (userId) =>
+        seesOperatorSpend(deps.executor.sessionLoadDeps.prisma, userId),
+      readAccountSpend: (userId, now) =>
+        accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now),
+      readAccountName: (userId) =>
+        deps.executor.sessionLoadDeps.prisma.user.findUnique({
+          where: { id: userId },
+          select: { name: true },
+        }),
+    },
     projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
     runner,
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),

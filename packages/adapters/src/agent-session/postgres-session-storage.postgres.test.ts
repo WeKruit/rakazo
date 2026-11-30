@@ -15,6 +15,7 @@ import {
   SESSION_LEASE_TTL_MS,
   SessionFenceLost,
 } from "@rakazo/db";
+import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 
@@ -149,30 +150,25 @@ async function withStatementLog<T>(
   statements: string[],
   run: () => Promise<T>,
 ): Promise<T> {
-  const record = (query: unknown) =>
-    statements.push(typeof query === "string" ? query : String((query as { text?: unknown }).text));
-  const query = pool.query.bind(pool);
-  const connect = pool.connect.bind(pool);
-  const target = pool as unknown as Record<string, unknown>;
-  target.query = (...args: unknown[]) => {
-    record(args[0]);
-    return (query as unknown as (...a: unknown[]) => unknown)(...args);
+  const originals = new Map<PoolClient, PoolClient["query"]>();
+  const observe = (client: PoolClient) => {
+    if (originals.has(client)) return;
+    const query = client.query;
+    originals.set(client, query);
+    client.query = function (this: PoolClient, ...args: unknown[]) {
+      const statement = args[0];
+      statements.push(
+        typeof statement === "string" ? statement : String((statement as { text: string }).text),
+      );
+      return Reflect.apply(query, this, args);
+    } as PoolClient["query"];
   };
-  target.connect = async (...args: unknown[]) => {
-    const client = await (
-      connect as unknown as (...a: unknown[]) => Promise<Record<string, unknown>>
-    )(...args);
-    const clientQuery = (client.query as (...a: unknown[]) => unknown).bind(client);
-    client.query = (...queryArgs: unknown[]) => {
-      record(queryArgs[0]);
-      return clientQuery(...queryArgs);
-    };
-    return client;
-  };
+  // pg emits acquire for both promise and callback checkout, including pool.query().
+  pool.on("acquire", observe);
   try {
     return await run();
   } finally {
-    target.query = query;
-    target.connect = connect;
+    pool.off("acquire", observe);
+    for (const [client, query] of originals) client.query = query;
   }
 }

@@ -7,17 +7,20 @@ import type { GmailReplyHeaders } from "./gmail-message.js";
 /**
  * A Gmail reply's card shows the subject that goes out (P17: the recruiter confirms the exact
  * content). The thread's headers are read when the card is made and saved on the send's effect,
- * the way a calendar change saves the booking it showed; the approved send uses those saved
- * headers, so what goes out is what the card showed.
+ * the way a calendar change saves the booking it showed; the approved send compares those saved
+ * headers with the current thread before posting.
  */
 
 /** The Gmail connector's internal read of a reply's thread headers; never offered as a tool. */
 export const GMAIL_REPLY_HEADERS = "native_gmail_reply_headers";
+export const GMAIL_SENDER = "native_gmail_sender";
 
 const ReplyHeaders = z.object({
+  mailbox: z.email().optional(),
   subject: z.string(),
   inReplyTo: z.string().optional(),
   references: z.array(z.string()),
+  threadFingerprint: z.string().optional(),
 });
 const SavedReplyHeaders = z.object({ replyThreadId: z.string(), headers: ReplyHeaders });
 
@@ -45,17 +48,35 @@ export const isGmailReplySend = (
   route.toolName === "send_message" &&
   typeof args.replyThreadId === "string";
 
-/**
- * A Gmail reply's card: the call's own arguments with the subject its thread gives, and the
- * thread's headers as the effect's saved result, read once from the thread.
- */
-export async function gmailReplyCard(input: {
+type GmailCardInput = {
   connector: ConnectorProvider;
   context: AdapterContext;
   route: ConnectorRoute;
   args: Record<string, unknown>;
   executionId: string;
-}): Promise<{
+};
+
+export async function gmailSenderForCard(input: GmailCardInput): Promise<string> {
+  for await (const event of input.connector.execute(
+    {
+      tool: GMAIL_SENDER,
+      route: { ...input.route, toolName: GMAIL_SENDER },
+      args: input.args,
+      executionId: `${input.executionId}:sender`,
+    },
+    input.context,
+  )) {
+    if (event.type === "error") throw new Error(event.message);
+    if (event.type === "result") return z.object({ mailbox: z.email() }).parse(event.data).mailbox;
+  }
+  throw new Error("Gmail could not verify the sending address for this approval.");
+}
+
+/**
+ * A Gmail reply's card: the call's own arguments with the subject its thread gives, and the
+ * thread's headers as the effect's saved result, read once from the thread.
+ */
+export async function gmailReplyCard(input: GmailCardInput): Promise<{
   args: Record<string, unknown>;
   result: { gmailReplyHeaders: { replyThreadId: string; headers: GmailReplyHeaders } };
 }> {

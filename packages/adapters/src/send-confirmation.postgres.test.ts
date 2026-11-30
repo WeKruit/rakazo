@@ -215,7 +215,11 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
     expect(await adopt(current.id, effect.id, yes.id)).toEqual({ refused: "no_card" });
   });
 
-  it("refuses a repeat whose arguments differ from the card's", async () => {
+  it.each([
+    { ...REQUEST, to: "someone@example.test" },
+    { ...REQUEST, subject: "Edited subject" },
+    { ...REQUEST, body: "Edited reply from a newer draft." },
+  ])("requires fresh approval when the reviewed email changes", async (changed) => {
     const { effect } = await card();
     const yes = await typed();
     const current = await run("running");
@@ -224,9 +228,9 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
       effectIds: [effect.id],
       messageId: yes.id,
     });
-    expect(
-      await adopt(current.id, effect.id, yes.id, { ...REQUEST, to: "someone@example.test" }),
-    ).toEqual({ refused: "arguments_differ" });
+    expect(await adopt(current.id, effect.id, yes.id, changed)).toEqual({
+      refused: "arguments_differ",
+    });
   });
 
   it("refuses a card whose saved hash is not its request's", async () => {

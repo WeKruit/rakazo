@@ -201,7 +201,13 @@ function fixture(
         { ...assignment, serverId: server.id, server: { ...server, slug: "crm" }, bot: {} },
       ]),
     },
-    run: { findFirst: vi.fn(async () => ({ threadId: "current-thread" })) },
+    run: {
+      findFirst: vi.fn(async () => ({
+        threadId: "current-thread",
+        thread: { groupId: "role-group", activeRecruitingRoleId: "current-role" },
+      })),
+    },
+    recruitingRole: { findFirst: vi.fn(async () => null) },
   };
   const connector = new McpConnector(prisma as never, {} as never, options);
   const callTool = vi.fn(async (name: string, _args?: Record<string, unknown>) =>

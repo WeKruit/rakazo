@@ -1,0 +1,197 @@
+import type { AdapterContext } from "@rakazo/adapter-kit";
+import { recruitingGlobalGroupId } from "@rakazo/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { assembleRunTools } from "./agent-session/session-tools.js";
+import { rememberResolvedContactEmails } from "./recruiting-tools.js";
+import {
+  threadHistoryAnchor as anchor,
+  createInstantlyMailboxFixture,
+  logicalHref,
+  type threadHistoryRoute as route,
+} from "./testing/mcp-connector-fixture.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("account conversation mailbox permissions", () => {
+  it.each([
+    "new mailbox",
+    "two campaigns",
+    "contact lookup",
+    "foreign mailbox",
+    "no confirmed mailbox",
+    "foreign row",
+    "foreign campaign",
+    "foreign campaign requested with personal key",
+    "role conversation",
+    "revoked mailbox",
+  ])(
+    "reads unassigned mail only in the recruiter's own account conversation: %s",
+    async (scenario) => {
+      const f = createInstantlyMailboxFixture();
+      vi.stubEnv(
+        "INSTANTLY_API_KEY",
+        scenario === "foreign campaign requested with personal key" ? "" : f.state.key,
+      );
+      const ctx = { ...f.context, runId: "global-run", accountWideConversation: true };
+      const whereOwner = { userId: ctx.userId, spaceId: ctx.spaceId, mcpServerId: f.server.id };
+      const campaigns =
+        scenario === "new mailbox" ? [] : [anchor.campaign_id, anchor.organization_id];
+      let owned = scenario !== "no confirmed mailbox";
+      const mailbox = vi.fn(async ({ where }) => {
+        expect(where).toEqual(whereOwner);
+        return owned ? [{ email: anchor.eaccount }] : [];
+      });
+      const run = vi.fn(async ({ where }) => {
+        expect(where).toMatchObject({
+          id: ctx.runId,
+          userId: ctx.userId,
+          spaceId: ctx.spaceId,
+          botId: ctx.botId,
+          thread: {
+            groupId: recruitingGlobalGroupId(ctx),
+            activeRecruitingRoleId: null,
+          },
+        });
+        return scenario === "role conversation" ? null : { id: ctx.runId };
+      });
+      Object.assign(f.prisma, {
+        run: { findFirst: run },
+        recruitingSendingMailbox: { findMany: mailbox },
+        recruitingRoleCampaign: {
+          findMany: vi.fn(async ({ where }) => {
+            expect(where).toEqual(whereOwner);
+            return campaigns.map((campaignId) => ({ campaignId }));
+          }),
+        },
+        $queryRaw: vi.fn(async () => []),
+      });
+      // Start with the actual scoped connector discovery and the account chat's tool assembly.
+      const groupId = recruitingGlobalGroupId(ctx);
+      const discovered = await f.connector.discoverTools(ctx as AdapterContext);
+      const sample = discovered.find(
+        (entry) => entry.route?.toolName === "native_instantly_list_mailbox_emails",
+      )!;
+      const assembled = await assembleRunTools({
+        prisma: {
+          ...f.prisma,
+          deploymentSettings: { findUnique: async () => null },
+          mcpServer: {
+            findMany: async ({ where }: { where: object }) => {
+              expect(where).toMatchObject({ spaceId: ctx.spaceId, userId: ctx.userId });
+              return [
+                { ...f.server, name: "Mail" },
+                {
+                  ...f.server,
+                  name: "CRM",
+                  id: "other",
+                  endpoint: "https://mcp.example.test/mcp",
+                  slug: "recruiting-crm",
+                },
+              ];
+            },
+          },
+          actionApprovalRule: { findMany: async () => [] },
+        } as never,
+        run: { ...ctx, trigger: "user" },
+        bot: { spawnKey: "recruiting:u1:main", disabledBuiltinTools: [] },
+        thread: { groupId, activeRecruitingRoleId: null },
+        discovered: [
+          ...discovered,
+          { ...sample, name: "forged_mailbox", route: { ...sample.route!, resourceId: "other" } },
+        ],
+        email: false,
+        historyRetrievalEnabled: true,
+        graphical: false,
+        acceptsImages: false,
+        pageBrowser: false,
+        heldForTakeover: false,
+        cloudAgentEnabled: false,
+        messagingChannelRun: false,
+        voiceCall: false,
+        loadOwnerToolRules: async () => [],
+        connectedPlugins: [],
+      });
+      expect(
+        [...assembled.connectorTools.values()].map((tool) => tool.route?.toolName).sort(),
+      ).toEqual(["native_instantly_list_mailbox_emails", "native_instantly_search_contact_emails"]);
+      const foreign = "other-owner@example.test";
+      const mail = {
+        ...anchor,
+        thread_id: "new-thread",
+        campaign_id: null,
+        subject: "New subject",
+      };
+      f.state.page = {
+        items: [
+          {
+            ...mail,
+            eaccount: scenario === "foreign row" ? foreign : mail.eaccount,
+            campaign_id:
+              scenario === "foreign campaign" ? "b52e16df-a0bb-4ef6-824a-a2eff7cfd008" : null,
+          },
+        ],
+      };
+      if (scenario === "revoked mailbox")
+        f.state.afterRest = () => {
+          owned = false;
+        };
+      const contact = scenario === "contact lookup";
+      if (contact)
+        rememberResolvedContactEmails(ctx.runId, [
+          { name: "Person", email: mail.from_address_email } as never,
+        ]);
+      const args =
+        scenario === "foreign mailbox"
+          ? { eaccount: foreign }
+          : scenario === "foreign campaign requested with personal key"
+            ? { campaign_id: "b52e16df-a0bb-4ef6-824a-a2eff7cfd008" }
+            : contact
+              ? { email: mail.from_address_email }
+              : {};
+      try {
+        const selected = [...assembled.connectorTools.values()].find(
+          (entry) =>
+            entry.route?.toolName ===
+            (contact
+              ? "native_instantly_search_contact_emails"
+              : "native_instantly_list_mailbox_emails"),
+        )!;
+        expect(assembled.tools).toContain(selected);
+        const events = await f.collect(args, selected.route as typeof route, ctx);
+        if (["new mailbox", "two campaigns", "contact lookup"].includes(scenario)) {
+          expect(events).toMatchObject([
+            {
+              type: "result",
+              data: {
+                structuredContent: {
+                  page: { items: [mail] },
+                  query: { eaccount: mail.eaccount },
+                },
+              },
+            },
+          ]);
+          const query = new URL(logicalHref(...f.rest.mock.calls[0]!)).searchParams;
+          expect(query.has("campaign_id")).toBe(false);
+          if (contact) expect(query.get("lead")).toBe(mail.from_address_email);
+        } else {
+          expect(events).toMatchObject([{ type: "error" }]);
+          expect(JSON.stringify(events)).not.toContain(mail.body.text);
+        }
+        expect(f.rest).toHaveBeenCalledTimes(
+          [
+            "foreign mailbox",
+            "no confirmed mailbox",
+            "role conversation",
+            "foreign campaign requested with personal key",
+          ].includes(scenario)
+            ? 0
+            : 1,
+        );
+        expect(f.rest.mock.calls.every((call) => new Request(...call).method === "GET")).toBe(true);
+      } finally {
+        vi.unstubAllEnvs();
+        await f.connector.close();
+      }
+    },
+  );
+});

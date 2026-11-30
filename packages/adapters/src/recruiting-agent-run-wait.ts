@@ -7,7 +7,9 @@ import { getLogger } from "@rakazo/logging";
 import { callPeopleSearchRun, peopleSearchRunEnded } from "./people-search-runs.js";
 import { mcpObject } from "./recruiting-research.js";
 import {
+  countdownReportDue,
   finishWorkEstimate,
+  readWorkEstimate,
   runningSearchEstimates,
   workEstimateCancelled,
 } from "./work-estimate.js";
@@ -138,29 +140,76 @@ export async function waitForRecruitingAgentRun(
   });
   const body = mcpObject(read);
   const status = typeof body?.status === "string" ? body.status : undefined;
-  if (!status || !peopleSearchRunEnded(status)) {
-    // Still working, or the read failed: read it again shortly.
-    if (!status && read !== undefined)
+  if (!status || body?.id !== payload.agentRunId) {
+    if (read !== undefined)
       getLogger().warn("recruiting.agent_run_wait.read_refused", { ...payload });
     await again();
     return;
   }
-  // One notice per run: the session's wake key dedupes it across retries and workers.
-  const wakeKey = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:ended`;
+  const ended = peopleSearchRunEnded(status);
+  const key = {
+    spaceId: thread.spaceId,
+    userId: thread.userId,
+    threadId: thread.id,
+    botId: payload.botId,
+  };
+  let overdue: { id: string; due: number; deadline: string } | undefined;
+  if (!ended) {
+    await again();
+    // Only a fresh observation of this exact run can justify a progress notice.
+    if (!STILL_RUNNING.has(status)) return;
+    const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
+    if (!estimate?.estimateMs || estimate.reported) return;
+    const due = countdownReportDue(estimate, now);
+    if (!due) return;
+    overdue = {
+      id: estimate.id,
+      due,
+      deadline: new Date(Date.parse(estimate.startedAt) + estimate.estimateMs).toISOString(),
+    };
+  }
+  const prefix = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:`;
+  const wakeKey = prefix + (ended ? "ended" : "overdue");
+  const text = overdue
+    ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
+    : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    const submitted = await submitConversationWakeOnce(
-      tx,
-      { spaceId: thread.spaceId, userId: thread.userId, threadId: thread.id, botId: payload.botId },
-      {
-        kind: "followUp",
-        trigger: "recruiting_research" satisfies RunTrigger,
-        payload: {
-          text: recruitingAgentRunEndedPrompt(payload.agentRunId, status),
-          internal: true,
-          wakeKey,
-        },
-      },
-    );
+    if (overdue) {
+      // Serialize the observation with a concurrent completion or card transition.
+      await tx.thread.updateMany({
+        where: { id: thread.id, spaceId: thread.spaceId },
+        data: { nextEventSeq: { increment: 0 } },
+      });
+      if (
+        await tx.sessionInput.findFirst({
+          where: {
+            session: { threadId: thread.id, botId: payload.botId },
+            payload: { path: ["wakeKey"], equals: `${prefix}ended` },
+          },
+          select: { id: true },
+        })
+      )
+        return null;
+      // A parked approval keeps its place. The next poll can report if the search is
+      // still running after the decision; a completed search gets only its final notice.
+      if (
+        await tx.run.findFirst({
+          where: { threadId: thread.id, botId: payload.botId, status: "waiting_input" },
+          select: { id: true },
+        })
+      )
+        return null;
+      const updated = await tx.externalEffect.updateMany({
+        where: { id: overdue.id, status: "running" },
+        data: { result: { reported: overdue.due } },
+      });
+      if (!updated.count) return null;
+    }
+    const submitted = await submitConversationWakeOnce(tx, key, {
+      kind: "followUp",
+      trigger: "recruiting_research" satisfies RunTrigger,
+      payload: { text, internal: true, wakeKey },
+    });
     return submitted?.sessionId ?? null;
   });
   if (!sessionId) return skipped("already woken");

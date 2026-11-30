@@ -230,6 +230,22 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           trigger: "user",
         },
       });
+      for (const [campaign, runId] of [
+        ["prior-one-off", contexts[0]!.runId!],
+        ["another-owner", `${id}-noise-run`],
+      ] as const) {
+        await p.externalEffect.create({
+          data: {
+            spaceId: id,
+            runId,
+            kind: "instantly_role_campaign",
+            idempotencyKey: `instantly-direct-campaign:${id}:${campaign}`,
+            status: "completed",
+            request: { serverId: id },
+            result: { campaignId: campaign },
+          },
+        });
+      }
       await p.$executeRaw`
         INSERT INTO external_effects (id, "spaceId", "runId", kind, "idempotencyKey", status, request, result, "updatedAt")
         SELECT ${id} || '-noise-' || n, ${id}, ${`${id}-noise-run`}, 'instantly_role_campaign',
@@ -255,6 +271,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           CROSS JOIN LATERAL (
             SELECT e.kind,e.result FROM external_effects e WHERE e."runId"=r.id AND e."spaceId"=$1
               AND e.status='completed' AND e.kind='instantly_role_campaign'
+              AND starts_with(e."idempotencyKey", 'instantly-direct-campaign:' || $1 || ':')
               AND e.request->>'serverId'=$1 OFFSET 0
           ) e WHERE r."spaceId"=$1 AND r."userId"=$1
         `,
@@ -276,7 +293,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         expect(plan["Execution Time"]).toBeLessThan(5_000);
       }
       const started = performance.now();
-      expect((await ownedInstantly(p, id, id, id)).campaigns).toContain("campaign-proof");
+      const { campaigns } = await ownedInstantly(p, id, id, id);
+      expect(campaigns).toEqual(expect.arrayContaining(["campaign-proof", "prior-one-off"]));
+      expect(campaigns).not.toContain("another-owner");
       expect(performance.now() - started).toBeLessThan(5_000);
       const original = {
         eaccount: legacyEmail,

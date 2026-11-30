@@ -37,6 +37,10 @@ import { isToolPauseResult } from "../approval-effect.js";
 import { sanitizeConnectorError } from "../connector-safety.js";
 import { estimateCatalogTokenCostUsd } from "../pi-models.js";
 import { normalizePiUsage, PI_PRICING_VERSION } from "../pi-usage.js";
+import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
+
+export { toolResultError } from "./tool-result-error.js";
+
 import { TAKEOVER_RESUME_CHECKPOINTS } from "../takeover-resume.js";
 
 /**
@@ -67,6 +71,7 @@ export interface RunProjectionKey {
 
 /** The input that started a run: its trigger and the message it answers. */
 export interface RunInput {
+  model?: { provider: string; id: string };
   trigger: string;
   sourceMessageId?: string | null;
   prompt?: string;
@@ -122,36 +127,6 @@ function isAuditableToolResult(value: unknown): value is {
   );
 }
 
-function isFailedToolResult(value: unknown): value is { error: unknown } {
-  if (!value || typeof value !== "object" || !("error" in value)) return false;
-  const error = (value as { error?: unknown }).error;
-  return error !== undefined && error !== null;
-}
-
-/**
- * Tools can return an `error` or MCP `isError: true` instead of throwing. Pi keeps that result
- * in `details`; the guardrails' `after_tool` hook reads it here to mark the result an error, and
- * the audit reads the failure's own message.
- */
-export function toolResultError(result: unknown): unknown {
-  const payload = (result as { details?: unknown } | null)?.details ?? result;
-  if (isFailedToolResult(payload)) {
-    const message = (payload.error as { message?: unknown })?.message;
-    return typeof message === "string" ? message : payload.error;
-  }
-  if (!payload || typeof payload !== "object") return undefined;
-  if ((payload as { isError?: unknown }).isError !== true) return undefined;
-  const content = (payload as { content?: unknown }).content;
-  const text = Array.isArray(content)
-    ? content
-        .map((part) => (part as { text?: unknown } | null)?.text)
-        .filter((value): value is string => typeof value === "string")
-        .join("\n")
-        .trim()
-    : "";
-  return text || "tool reported an error result";
-}
-
 export function toolCompletionFromResult(
   base: Pick<AgentToolCompletion, "name" | "executionId" | "durationMs">,
   result: unknown,
@@ -191,6 +166,9 @@ export function toolCompletionAuditPayload(
     durationMs,
     outcome: completion.paused ? "paused" : error === undefined ? "succeeded" : "error",
   };
+  const delivery = (completion.result as { details?: { deliveryStatus?: unknown } } | null)?.details
+    ?.deliveryStatus;
+  if (delivery === "unknown" || delivery === "queued") payload.deliveryStatus = delivery;
   if (error !== undefined) {
     payload.error = sanitizeConnectorError(error, secrets);
   }
@@ -844,6 +822,9 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             userId: key.userId,
             status: "running",
             trigger: input.trigger,
+            ...(input.model
+              ? { modelProvider: input.model.provider, modelId: input.model.id }
+              : {}),
             sourceMessageId: sourceMessageId ?? undefined,
             ...(input.prompt ? { prompt: input.prompt } : {}),
             ...(input.routineId ? { routineId: input.routineId } : {}),
@@ -900,9 +881,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
    * never reads it again (pi-ai transform-messages drops it), and a retry's answer would follow it
    * (Claude Code and the OpenAI Agents SDK keep only completed output).
    */
-  const postReply = async (run: LiveRun, message: AssistantMessage, entryId?: string) => {
-    if (message.stopReason === "error" || message.stopReason === "aborted") return;
-    const text = assistantText(message);
+  const postText = async (run: LiveRun, text: string, entryId?: string) => {
     if (!text) return;
     // The durable reply replaces the streamed preview.
     run.progress = createStreamingRedactor(secrets);
@@ -919,6 +898,11 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
         entryId,
       });
     else await publishMessage(deps, messageRun(run), "bot", blocks);
+  };
+
+  const postReply = (run: LiveRun, message: AssistantMessage, entryId?: string) => {
+    if (message.stopReason === "error" || message.stopReason === "aborted") return;
+    return postText(run, assistantText(message), entryId);
   };
 
   const startTool = async (run: LiveRun, event: Extract<AgentRuntimeEvent, { type: "tool" }>) => {
@@ -939,7 +923,10 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
 
   const endTool = async (
     run: LiveRun,
-    event: Extract<HarnessEvent, { type: "tool_end" }>,
+    event: Pick<
+      Extract<HarnessEvent, { type: "tool_end" }>,
+      "toolCallId" | "toolName" | "isError"
+    > & { result: unknown },
   ): Promise<void> => {
     const startedAt = run.toolStartedAt.get(event.toolCallId) ?? Date.now();
     run.toolStartedAt.delete(event.toolCallId);
@@ -958,7 +945,10 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     });
   };
 
-  const endRun = async (event: Extract<HarnessEvent, { type: "run_end" }>) => {
+  const endRun = async (
+    event: { runId: string; status: string; error?: { message: string } },
+    settle?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ) => {
     const run = runs.get(event.runId);
     runs.delete(event.runId);
     if (current?.id === event.runId) current = undefined;
@@ -968,7 +958,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
         : event.status === "failed"
           ? "failed"
           : "cancelled";
-    const error = event.status === "failed" ? event.error.message : null;
+    const error = event.status === "failed" ? (event.error?.message ?? "Run failed") : null;
     const leftover = run ? redactBlocks(run.steps, secrets) : [];
     const committed = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
@@ -1012,6 +1002,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             where: { id: event.runId },
             data: { status, error, completedAt: now },
           });
+          await settle?.(tx);
           events.push({
             spaceId: key.spaceId,
             threadId: key.threadId,
@@ -1065,6 +1056,35 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   };
 
   return {
+    async postText(runId: string, text: string, sdkMessageId: string) {
+      const run = runs.get(runId);
+      if (run) await postText(run, text, sdkMessageId);
+    },
+    async startTool(runId: string, name: string, id: string, args: Record<string, unknown>) {
+      const run = runs.get(runId);
+      if (run)
+        await startTool(run, { type: "tool", name: storedName(name), executionId: id, args });
+    },
+    async endTool(
+      runId: string,
+      toolName: string,
+      toolCallId: string,
+      result: unknown,
+      isError: boolean,
+    ) {
+      const run = runs.get(runId);
+      if (run) await endTool(run, { toolName, toolCallId, result, isError });
+    },
+    finishRun(
+      runId: string,
+      error?: Error,
+      settle?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    ) {
+      return endRun(
+        error ? { runId, status: "failed", error } : { runId, status: "completed" },
+        settle,
+      );
+    },
     /** Writes a run's row before its operation starts; the run's own start then finds it. */
     openRun: (runId: string, input: RunInput) => startRun(runId, Date.now(), input),
     /** Ends a run opened with `openRun` that no operation followed (a quiet routine check). */

@@ -78,6 +78,36 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     expect(second).toEqual({ id: first.id, created: false });
   });
 
+  it("keeps a cleared session's live worker out of the replacement session", async () => {
+    const key = { spaceId, userId, threadId, botId: "bot-clear" };
+    const before = await ensureConversationSession(prisma, key);
+    const stale = (await acquireSessionLease(prisma, before.id, "old-worker"))!;
+    await prisma.conversationSession.delete({ where: { id: before.id } });
+    const replacements = await Promise.all([
+      ensureConversationSession(prisma, key),
+      ensureConversationSession(prisma, key),
+    ]);
+    const after = replacements[0];
+    expect(replacements.map((session) => session.id)).toEqual([after.id, after.id]);
+    expect(replacements.filter((session) => session.created)).toHaveLength(1);
+    expect(after.id).not.toBe(before.id);
+    const current = (await acquireSessionLease(prisma, after.id, "new-worker"))!;
+    expect(current.fence).toBe(stale.fence);
+    const { inputId } = await submitSessionInput(prisma, {
+      sessionId: after.id,
+      kind: "message",
+      trigger: "user",
+      payload: { text: "new conversation" },
+    });
+    await expect(pendingSessionInputs(prisma, stale.sessionId)).resolves.toEqual([]);
+    await expect(renewSessionLease(prisma, stale)).resolves.toBe(false);
+    await expect(
+      reserveSessionSeqs(prisma, stale.sessionId, stale.fence, 1),
+    ).rejects.toBeInstanceOf(SessionFenceLost);
+    await expect(markSessionInputDelivered(prisma, stale, inputId, {})).resolves.toBe(false);
+    await expect(markSessionInputDelivered(prisma, current, inputId, {})).resolves.toBe(true);
+  });
+
   it("second acquire while live returns null", async () => {
     const { id } = await freshSession();
     const lease = await acquireSessionLease(prisma, id, "worker-a");

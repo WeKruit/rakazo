@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { startTestModelBudget } from "./claude-budget-proxy.mjs";
+
+const localFetch = globalThis.fetch;
+const body = {
+  model: "claude-sonnet-5-5",
+  messages: [{ role: "user", content: "test" }],
+  max_tokens: 300,
+};
+const measured = () =>
+  Response.json({ model: body.model, usage: { input_tokens: 500, output_tokens: 0 } });
+async function until(read) {
+  for (let n = 0; n < 500; n++) {
+    if (read()) return;
+    await delay(5);
+  }
+  assert.fail("Expected proxy state was never reached");
+}
+async function proxy(t, limit, upstream) {
+  let sent = 0,
+    counted = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(new URL(url).hostname, "api.anthropic.com");
+    if (new URL(url).pathname.endsWith("/count_tokens")) {
+      counted++;
+      return Response.json({ input_tokens: 1000 });
+    }
+    return upstream(++sent, init);
+  });
+  const handle = await startTestModelBudget("local-test-only", limit);
+  t.after(() => handle.close());
+  return {
+    ledger: handle.ledger,
+    counts: () => ({ sent, counted }),
+    post: (extra = {}, signal) =>
+      localFetch(`${handle.endpoint}/v1/messages`, {
+        method: "POST",
+        body: JSON.stringify({ ...body, ...extra }),
+        signal,
+      }),
+  };
+}
+test("parallel requests wait for real settlement and recheck reservations atomically", async (t) => {
+  const first = Promise.withResolvers(),
+    second = Promise.withResolvers();
+  const f = await proxy(t, 0.007, (n) =>
+    n === 1 ? first.promise : n === 2 ? second.promise : measured(),
+  );
+  const a = f.post();
+  await until(() => f.counts().sent === 1);
+  const b = f.post();
+  const c = f.post();
+  await until(() => f.ledger.waiting === 2);
+  assert.equal(f.counts().sent, 1);
+  first.resolve(measured());
+  await until(() => f.counts().sent === 2);
+  assert.equal(f.ledger.waiting, 1);
+  assert.equal(f.ledger.reservedUsd, 0.005);
+  second.resolve(measured());
+  for (const res of await Promise.all([a, b, c])) assert.equal(res.status, 200);
+  assert.equal(f.ledger.estimatedUsd, 0.003);
+  assert.equal(f.ledger.denied, 0);
+  assert.equal(f.ledger.reservedUsd, 0);
+});
+test("genuine over-budget and unknown usage never reach the provider again", async (t) => {
+  const first = Promise.withResolvers();
+  const f = await proxy(t, 0.007, () => first.promise);
+  assert.equal((await f.post({ max_tokens: 1000 })).status, 402);
+  const a = f.post();
+  await until(() => f.counts().sent === 1);
+  const b = f.post();
+  await until(() => f.ledger.waiting === 1);
+  first.resolve(Response.json({ model: body.model, usage: { input_tokens: 1 } }));
+  assert.equal((await a).status, 200);
+  assert.equal((await b).status, 402);
+  assert.equal(f.ledger.estimatedUsd, 0.005);
+  assert.equal(f.ledger.denied, 2);
+  assert.equal(f.counts().sent, 1);
+});
+test("reservation uses the highest applicable input price at each cache-control location", async (t) => {
+  const f = await proxy(t, 0.1, () => Response.json({ model: body.model }));
+  for (const [patch, usd] of [
+    [
+      {
+        tools: [
+          { name: "tool", input_schema: { properties: { cache_control: { type: "string" } } } },
+        ],
+      },
+      0.002,
+    ],
+    [{ cache_control: { type: "ephemeral" } }, 0.0025],
+    [
+      { system: [{ type: "text", text: "abc", cache_control: { type: "ephemeral", ttl: "5m" } }] },
+      0.0025,
+    ],
+    [{ tools: [{ name: "tool", cache_control: { type: "ephemeral", ttl: "1h" } }] }, 0.004],
+    [
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "abc", cache_control: { type: "ephemeral", ttl: "1h" } },
+            ],
+          },
+        ],
+      },
+      0.004,
+    ],
+    [{ cache_control: { type: "ephemeral", ttl: "unknown" } }, 0.004],
+    [{ tools: [{ type: "web_search_20250305" }] }, 0.0025],
+    [{ tools: [{ type: "unrecognized_provider_tool" }] }, 0.004],
+    [
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                content: [
+                  { type: "text", text: "ok", cache_control: { type: "ephemeral", ttl: "1h" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      0.004,
+    ],
+  ]) {
+    const before = f.ledger.estimatedUsd;
+    assert.equal((await f.post({ ...patch, max_tokens: 0 })).status, 200);
+    assert(Math.abs(f.ledger.estimatedUsd - before - usd) < 1e-10);
+  }
+});
+test("canceled queued requests release their place and an interrupted billable stream keeps its reserve", async (t) => {
+  const started = Promise.withResolvers();
+  const f = await proxy(t, 0.007, async (_n, { signal }) => {
+    const stream = new ReadableStream({
+      start(c) {
+        started.resolve(c);
+        signal.addEventListener("abort", () => c.error(Error("aborted")), { once: true });
+      },
+    });
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+  });
+  const active = new AbortController(),
+    queued = new AbortController();
+  const a = f.post({}, active.signal).catch(() => null);
+  await started.promise;
+  const b = f.post({}, queued.signal);
+  await until(() => f.ledger.waiting === 1);
+  queued.abort();
+  await assert.rejects(b);
+  await until(() => f.ledger.waiting === 0);
+  active.abort();
+  await a;
+  await until(() => f.ledger.reservedUsd === 0);
+  assert.equal(f.ledger.estimatedUsd, 0.005);
+  assert.equal(f.counts().sent, 1);
+  assert.equal(f.ledger.denied, 0);
+});
+test("a final SSE receipt settles actual usage and broken or ambiguous responses retain their reservation", async (t) => {
+  const frames = [
+    {
+      type: "message_start",
+      message: {
+        model: body.model,
+        usage: {
+          input_tokens: 100,
+          cache_creation_input_tokens: 400,
+          cache_read_input_tokens: 200,
+          cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 100 },
+        },
+      },
+    },
+    { type: "message_delta", usage: { output_tokens: 20 } },
+    { type: "message_stop" },
+  ];
+  const sse = (events) =>
+    new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  const f = await proxy(
+    t,
+    0.08,
+    (n) =>
+      [
+        sse(frames),
+        sse(frames.slice(0, -1)),
+        sse([...frames.slice(0, -1), { type: "error" }, frames.at(-1)]),
+        new Response("slow down", { status: 429 }),
+        new Response("unknown", { status: 503 }),
+        Response.json({ usage: { input_tokens: -2, output_tokens: 0 } }),
+      ][n - 1],
+  );
+  const options = { cache_control: { type: "ephemeral", ttl: "1h" } },
+    paid = 0.00157;
+  const charges = [paid, 0.007, 0.007, 0, 0.007, 0.007];
+  const statuses = [200, 200, 200, 429, 503, 200];
+  for (const [i, charge] of charges.entries()) {
+    const before = f.ledger.estimatedUsd;
+    const res = await f.post(options);
+    await res.text();
+    assert.equal(res.status, statuses[i]);
+    assert(Math.abs(f.ledger.estimatedUsd - before - charge) < 1e-10);
+    assert.equal(f.ledger.reservedUsd, 0);
+  }
+});

@@ -1,4 +1,10 @@
-import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
+import type { CallToolResult } from "@modelcontextprotocol/client";
+import type {
+  AdapterContext,
+  ConnectorCall,
+  ConnectorProvider,
+  ConnectorRoute,
+} from "@rakazo/adapter-kit";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 
@@ -8,6 +14,60 @@ export const GOOGLE_CALENDAR_EVENT_WRITES = ["create_event", "update_event", "de
 type Row = Record<string, unknown>;
 const record = (value: unknown): Row | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : undefined;
+
+/** Keep the source event intact for booking verification. The SDK receives the provider's
+ * attendee roles and RSVPs alongside the notification scope of this particular call.
+ * Calendar returns an Event resource, which has no per-recipient dispatch or delivery records.
+ */
+export function googleCalendarToolResult(
+  toolName: string,
+  args: Row,
+  result: CallToolResult,
+): CallToolResult {
+  const read = toolName === "get_event";
+  if (result.isError || (!read && !GOOGLE_CALENDAR_EVENT_WRITES.includes(toolName))) return result;
+  const body = mcpObject(result);
+  const event =
+    typeof body?.id === "string" && (toolName === "create_event" || body.id === args.eventId)
+      ? body
+      : null;
+  const attendees = Array.isArray(event?.attendees) ? event.attendees.map(record) : null;
+  const organizer =
+    record(event?.organizer) ?? attendees?.find((person) => person?.organizer === true);
+  const organizerEmail =
+    typeof organizer?.email === "string" ? organizer.email.toLowerCase() : null;
+  const receipt = {
+    event: event && {
+      id: event.id,
+      status: event.status ?? null,
+      start: event.start ?? null,
+      end: event.end ?? null,
+      organizer: organizer ?? null,
+      reportedGuests:
+        attendees?.filter(
+          (person) =>
+            person &&
+            person.organizer !== true &&
+            !(
+              organizerEmail &&
+              typeof person.email === "string" &&
+              person.email.toLowerCase() === organizerEmail
+            ),
+        ) ?? null,
+      ...(event.attendeesOmitted === true ? { attendeesOmitted: true } : {}),
+    },
+    ...(read ? {} : { requestedNotificationLevel: args.notificationLevel ?? "provider_default" }),
+    notificationDispatchEvidence: "not_provided",
+    notificationDeliveryEvidence: "not_provided",
+  };
+  return {
+    ...result,
+    content: [
+      { type: "text", text: `Calendar evidence\n${JSON.stringify(receipt)}` },
+      ...result.content,
+    ],
+  };
+}
 
 /** One read on the same calendar source as the write, through the tools the bot holds. */
 async function readSameCalendar(
@@ -57,8 +117,17 @@ async function readSameCalendar(
   )
     throw new Error("Calendar read unavailable");
   assertConnectorToolArgs(resolved.tool.inputSchema, args);
+  return readCalendarResult(input.connector, resolved.call, input.context);
+}
+
+/** Execute one known calendar route through its normal assignment check and read its provider result. */
+export async function readCalendarResult(
+  connector: ConnectorProvider,
+  call: ConnectorCall,
+  context: AdapterContext,
+): Promise<Row> {
   const results: unknown[] = [];
-  for await (const event of input.connector.execute(resolved.call, input.context)) {
+  for await (const event of connector.execute(call, context)) {
     if (event.type === "error") throw new Error("Calendar read failed");
     if (event.type === "result") results.push(event.data);
   }

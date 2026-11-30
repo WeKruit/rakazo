@@ -286,6 +286,16 @@ export function loadRunHistoryMessages(
     : readRunHistory(prisma, run, limit, channelId);
 }
 
+/** Stable identity of the recruiter's message when Kruit forwards it to a role. */
+export const roleSourceNonce = (deliveryKey: string) => "start-role:" + deliveryKey;
+export const nativeRecruiterDeliveryKey = (messageId: string) => "sdk-source:" + messageId;
+const nativeRecruiterNoncePrefix = roleSourceNonce(nativeRecruiterDeliveryKey(""));
+export function originalRecruiterMessageId(nonce: string | null) {
+  return nonce?.startsWith(nativeRecruiterNoncePrefix)
+    ? nonce.slice(nativeRecruiterNoncePrefix.length)
+    : undefined;
+}
+
 export interface CreateThreadMessageInput {
   threadId: string;
   role: "user" | "bot" | "system";

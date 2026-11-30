@@ -4,6 +4,7 @@ import type {
   JsonValue,
 } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { MailReply } from "@rakazo/contracts";
 import type { SendCardDisplay } from "../../approval-ask.js";
 
@@ -49,6 +50,8 @@ export type ToolFamily = "builtin" | "recruiting" | "connector" | "coordination"
 /** One call as a tool's `run` sees it. Built by the factory from Pi's invocation. */
 export interface ToolCall {
   scope: ToolScope;
+  /** The original tool-use id in the model transcript, distinct from an effect invocation. */
+  toolCallId?: string;
   /**
    * Pi's invocation id: unique in the session and unchanged when a safe call is replayed, so it
    * is the idempotency key of every effect the call records (`ExternalEffect.idempotencyKey`).
@@ -250,5 +253,8 @@ export interface SendConfirmation {
  */
 export interface ToolCatalog {
   family: ToolFamily;
-  load(scope: Omit<ToolScope, "roleId">): Promise<ToolDefinition[]>;
+  load(
+    scope: Omit<ToolScope, "roleId">,
+    discovered: readonly ConnectorTool[],
+  ): Promise<ToolDefinition[]>;
 }

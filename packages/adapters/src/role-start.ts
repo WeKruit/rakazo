@@ -7,13 +7,11 @@ import {
   createThreadMessageInTransaction,
   lockSpaceForContentCreation,
   openRecruitingRoleInTransaction,
+  roleSourceNonce,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
-
-/** The message a new role's conversation opens with: a copy of the recruiter's words elsewhere. */
-const ROLE_START_NONCE = "start-role:";
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {
@@ -38,11 +36,12 @@ async function recruiterMessages(
   threadId: string,
   count: number,
   /** The newest message to count from; messages written after it are left out. */
-  upToId?: string,
+  upToId: string,
 ): Promise<{ id: string; blocks: MessageBlock[] }[]> {
   const recent = await prisma.message.findMany({
     where: { threadId, role: "user", botId: null },
     orderBy: { seq: "desc" },
+    cursor: { id: upToId },
     take: 10 + count,
     select: {
       id: true,
@@ -57,53 +56,52 @@ async function recruiterMessages(
     const blocks = message.externalTranscriptFor ? undefined : recruiterBlocks(message);
     return blocks ? [{ id: message.id, blocks }] : [];
   });
-  const from = upToId ? own.findIndex((message) => message.id === upToId) : 0;
-  return own.slice(Math.max(0, from)).slice(0, count);
+  const from = own.findIndex((message) => message.id === upToId);
+  return from < 0 ? [] : own.slice(from, from + count);
 }
 
-/** The recruiter's latest own message in a conversation. */
-async function latestRecruiterMessage(
+/** Exact human input, plus the original request when this input answers a card. */
+async function requestMessages(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-): Promise<{ id: string; blocks: MessageBlock[] } | undefined> {
-  return (await recruiterMessages(prisma, threadId, 1))[0];
+  request: { messageId?: string | null; originalRequestId?: string | null },
+  earlierCount: number,
+) {
+  if (!request.messageId) return [];
+  const messages = await recruiterMessages(prisma, threadId, earlierCount + 1, request.messageId);
+  if (!messages.length) return [];
+  if (request.originalRequestId && !messages.some(({ id }) => id === request.originalRequestId)) {
+    messages.push(...(await recruiterMessages(prisma, threadId, 1, request.originalRequestId)));
+  }
+  return messages;
 }
 
-/**
- * The text of the recruiter's own messages before their latest one, oldest first, as written: the
- * earlier part of a request given to a role, counted the way new_role counts them.
- */
-export async function earlierRecruiterWords(
+/** The human messages and attachments that belong to one delivered request. */
+export async function roleRequestParts(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  count: number,
-): Promise<string[]> {
-  if (count < 1) return [];
-  return (await recruiterMessages(prisma, threadId, 1 + count))
-    .slice(1)
-    .reverse()
-    .map((message) =>
-      message.blocks
-        .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-        .join("\n")
-        .trim(),
-    )
-    .filter(Boolean);
-}
-
-/**
- * The files of the recruiter's latest own message, by saved id: a child job receives only what its
- * request holds (Claude Code subagents: "include any file paths ... directly in that prompt").
- */
-export async function latestRecruiterFiles(
-  prisma: Pick<PrismaClient, "message">,
-  threadId: string,
-): Promise<string[]> {
-  return ((await latestRecruiterMessage(prisma, threadId))?.blocks ?? []).flatMap((block) =>
-    block.kind === "file" || block.kind === "image"
-      ? [`${block.name} (artifact ${block.artifactId})`]
-      : [],
+  request: { words: string; messageId?: string | null; originalRequestId?: string | null },
+  earlierCount: number,
+) {
+  const [latest, ...previous] = await requestMessages(prisma, threadId, request, earlierCount);
+  const text = (message: { blocks: MessageBlock[] }) =>
+    message.blocks
+      .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+      .join("\n")
+      .trim();
+  const earlier = previous.reverse();
+  const files = [...earlier, ...(latest ? [latest] : [])].flatMap((message) =>
+    message.blocks.flatMap((block) =>
+      block.kind === "file" || block.kind === "image"
+        ? [`${block.name} (artifact ${block.artifactId})`]
+        : [],
+    ),
   );
+  return {
+    words: latest ? text(latest) : request.words,
+    earlier: earlier.map(text).filter(Boolean),
+    files,
+  };
 }
 
 /** The id of the role conversation opened under a key. */
@@ -114,11 +112,11 @@ export function roleGroupId(key: string): string {
 /**
  * The key a new role is opened under: one recruiter message and title open one role, so a retry of
  * the call gets the same role, and roles asked for in parallel from one message each get their own.
- * Without a recruiter message the call's own key is used. Staging 11-14: a follow-up turn opened a
+ * Staging 11-14: a follow-up turn opened a
  * second role from the same message and both teams emailed the same people.
  */
-function roleStartKey(asked: { id: string } | null, title: string, fallback: string): string {
-  return asked ? `${asked.id}:${title.trim().toLowerCase()}` : fallback;
+function roleStartKey(messageId: string, title: string): string {
+  return `${messageId}:${title.trim().toLowerCase()}`;
 }
 
 /**
@@ -127,10 +125,7 @@ function roleStartKey(asked: { id: string } | null, title: string, fallback: str
  * parallel calls for Java, Android and Data Engineer each found no role yet, all took the
  * message's first-role key, and only "Java" was opened while Kruit said all three were.
  *
- * The recruiter's latest message is read once here, and the key and the words the role starts
- * from use that one reading. Staging 11-26: a second message arrived
- * between the check and the key, so a role already open from the JD was opened again under the
- * new message and started with only 「对了，远程也可以」, no JD.
+ * The same delivered human message identifies both the role and its opening material.
  */
 export async function openRoleGroup(
   prisma: Pick<PrismaClient, "$transaction">,
@@ -139,15 +134,17 @@ export async function openRoleGroup(
     userId: string;
     threadId: string;
     title: string;
-    fallback: string;
+    askedMessageId: string;
     botIds: string[];
   },
 ) {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockSpaceForContentCreation(tx, input);
-      const asked = (await latestRecruiterMessage(tx, input.threadId)) ?? null;
-      const roleKey = roleStartKey(asked, input.title, input.fallback);
+      const [asked] = await recruiterMessages(tx, input.threadId, 1, input.askedMessageId);
+      if (!asked)
+        throw new Error("The request that opened this role is no longer in this conversation.");
+      const roleKey = roleStartKey(asked.id, input.title);
       const actor = {
         spaceId: input.spaceId,
         userId: input.userId,
@@ -168,11 +165,11 @@ export async function openRoleGroup(
               await openRecruitingRoleInTransaction(tx, actor, {
                 threadId: group.thread.id,
                 title: name,
-                messageId: asked?.id,
+                messageId: asked.id,
               })
             ).role.id
           : undefined);
-      return { roleKey, group, roleId, askedMessageId: asked?.id };
+      return { roleKey, group, roleId, askedMessageId: asked.id };
     }),
   );
 }
@@ -184,7 +181,7 @@ export async function openRoleGroup(
  * request to send, or undefined when the source is not a message the recruiter wrote.
  */
 export async function copyRecruiterMessageToRole(
-  deps: Pick<ExecutorDeps, "prisma" | "events">,
+  deps: { prisma: ExecutorDeps["prisma"]; events: Pick<ExecutorDeps["events"], "notify"> },
   run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
   role: {
     threadId: string;
@@ -199,19 +196,17 @@ export async function copyRecruiterMessageToRole(
      */
     earlierMessages?: number;
     /** The recruiter message the role was opened from; later messages are not copied. */
-    askedMessageId?: string;
+    askedMessageId: string;
+    originalRequestId?: string | null;
   },
 ): Promise<string | undefined> {
-  if (!run.sourceMessageId) return undefined;
-  // The recruiter's latest message here, back to the message the run acts for: a run that took a
-  // card answer (「要我为这个职位新建吗？」 → allow) still acts for the request the card was asked on,
-  // and the role starts from both (branch play 11-28, long-search-finishes: it got only "allow").
-  const own = await recruiterMessages(deps.prisma, run.threadId, 20, role.askedMessageId);
-  const source = own.findIndex((message) => message.id === run.sourceMessageId);
-  const blocks = own
-    .slice(0, Math.max(source + 1, 1 + (role.earlierMessages ?? 0)))
-    .reverse()
-    .flatMap((message) => message.blocks);
+  const own = await requestMessages(
+    deps.prisma,
+    run.threadId,
+    { messageId: role.askedMessageId, originalRequestId: role.originalRequestId },
+    role.earlierMessages ?? 0,
+  );
+  const blocks = own.reverse().flatMap((message) => message.blocks);
   if (!blocks.length) return undefined;
   // A JD sent only as a file still starts the role; its team reads the file.
   const text = blocks
@@ -220,7 +215,7 @@ export async function copyRecruiterMessageToRole(
     )
     .join("\n")
     .trim();
-  if (!text) return undefined;
+  if (!text && !blocks.some((block) => block.kind === "image")) return undefined;
   // Staging 11-16: 「没有就直接帮我建这三个」 opened three roles with the same words, so the
   // Java team asked what the other two are called and Data Engineer asked what 「三个」 means;
   // 「Java、Android、data engineer 三个」 names them all, and Java still set up all three.
@@ -236,7 +231,7 @@ export async function copyRecruiterMessageToRole(
     `New role${title ? `: ${title}` : ""}. The recruiter's message above, copied from the main conversation, is the request${title ? "; any other roles it mentions have their own conversations" : ""}.`,
     ...(files.length ? [`Files the recruiter attached: ${files.join(", ")}.`] : []),
   ].join("\n\n");
-  const clientNonce = `${ROLE_START_NONCE}${role.deliveryKey}`;
+  const clientNonce = roleSourceNonce(role.deliveryKey);
   const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${role.threadId} FOR UPDATE`;

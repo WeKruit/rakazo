@@ -174,13 +174,48 @@ export function countChecks(messages) {
 // What the recruiter reads in a bot message. A connect card's title is app chrome the web
 // translates ("连接 Gmail"); its stored text is the English fallback, so the agent's reason counts.
 // The chat shows agent-to-agent messages only as a "Messaged …" marker, never their brief.
-const HIDDEN = new Set(["handoff", "bot_message_sent", "bot_message_received"]);
+const HIDDEN = new Set(["handoff", "bot_message_sent", "bot_message_received", "steps", "tool_result"]);
 export const botText = (message) =>
   (message.blocks ?? [])
     .filter((block) => !HIDDEN.has(block.kind))
     .map((block) => block.connection?.reason ?? block.text ?? block.question ?? "")
     .filter(Boolean)
     .join("\n");
+
+// A role link is a button with a destination and a label. Its label is UI, not agent text.
+export const roleLinkOf = (message) =>
+  message.blocks?.find(
+    (block) => block.kind === "role_link" && block.groupId?.trim() && block.title?.trim(),
+  );
+
+export function visibleChats(chats) {
+  return chats
+    .map(({ group, messages }) => ({
+      group,
+      messages: messages.filter((message) => message.text.trim() || message.roleCard),
+    }))
+    .filter(({ messages }) => messages.some((message) => message.role === "user"));
+}
+
+/** Timings from the customer action, using timestamps of replies actually shown in the chat. */
+export function replyTimes(messages, since) {
+  let first = Infinity;
+  let text = Infinity;
+  let last = -Infinity;
+  for (const message of messages) {
+    if (message.role !== "bot" || message.internal) continue;
+    const at = Date.parse(message.createdAt ?? message.at);
+    if (!(at >= since)) continue;
+    const words = (message.blocks ? botText(message) : message.text)?.trim();
+    const roleCard = message.blocks ? roleLinkOf(message) : message.roleCard;
+    if (!words && !roleCard) continue;
+    first = Math.min(first, at);
+    if (words) text = Math.min(text, at);
+    last = Math.max(last, at);
+  }
+  const seconds = (at) => (Number.isFinite(at) ? (at - since) / 1000 : null);
+  return { firstSeconds: seconds(first), firstTextSeconds: seconds(text), doneSeconds: seconds(last) };
+}
 
 // A recruiter asking for a recap or a one-line summary of what changed.
 const RECAP =
@@ -320,7 +355,10 @@ export function conversationChecks(messages, { recruiter } = {}) {
     if (message.role !== "user") continue;
     const next = messages.findIndex((item, at) => at > index && item.role === "user");
     const turn = messages.slice(index + 1, next === -1 ? undefined : next);
-    const first = turn.find((item) => item.text.trim() || item.roleCard);
+    const first = turn.find((item) =>
+      (item.text.trim() || item.roleCard) &&
+      (item.requestMessageIds === undefined || item.requestMessageIds.includes(message.id)),
+    );
     const waited = first && message.at ? Date.parse(first.at) - Date.parse(message.at) : 0;
     if (waited > FIRST_REPLY_MS)
       failures.push(

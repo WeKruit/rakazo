@@ -1,15 +1,21 @@
+import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
 import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
-import { parseComputerMode, readRoleActivity, seesOperatorSpend } from "@rakazo/db";
+import {
+  type accountSpend,
+  parseComputerMode,
+  readRoleActivity,
+  seesOperatorSpend,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   decryptAgentEnvironment,
   formatAgentEnvironmentInstruction,
 } from "../agent-environment.js";
-import { forcedSkillInvocation } from "../agent-skills.js";
+import { forcedSkillInvocation, skillsForAgent } from "../agent-skills.js";
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
@@ -50,6 +56,7 @@ import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
 import type { ToolFactoryOptions } from "./tools/factory.js";
 import { buildToolSet } from "./tools/factory.js";
 import type { RunOperations } from "./tools/operation.js";
+import { parametersFor } from "./tools/parameters.js";
 
 export type SessionLoadDeps = ModelDeps &
   Pick<
@@ -67,6 +74,11 @@ export type SessionLoadDeps = ModelDeps &
     | "contextStrategy"
     | "listConnectedPluginSlugs"
   > & {
+    /** Only the account's cap and measured spend leave the worker's billing service. */
+    readAccountSpend?: (userId: string, now?: Date) => ReturnType<typeof accountSpend>;
+    isAccountOperator?: (userId: string) => Promise<boolean>;
+    /** The session owner's public signing name from the authenticated account store. */
+    readAccountName?: (userId: string) => Promise<{ name: string } | null>;
     /** The runner's tools (plan step 5): each family's catalog, run by its own definition. */
     runner: SessionRunnerTools;
     /** Receives secret values that must never reach a projected row. */
@@ -104,10 +116,104 @@ const SESSION_TRIGGER = "user";
  * A (thread, bot) session's configuration from the database alone: the system prompt, tools,
  * models and guardrails a person's turn on the old run path gets for that bot.
  */
+export const RECRUITING_CLAUDE_MODEL = "claude-sonnet-5-5";
+
+type EffortDeps = Pick<SessionLoadDeps, "prisma" | "isAccountOperator">;
+
+async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
+  const [chat, agent] = await Promise.all([
+    deps.prisma.thread.findUnique({
+      where: { id: key.threadId },
+      select: { effortMode: true },
+    }),
+    deps.prisma.bot.findUnique({
+      where: { id: key.botId },
+      select: { modelProvider: true, modelId: true, thinkingLevel: true },
+    }),
+  ]);
+  const mayChoose =
+    Boolean(chat?.effortMode) &&
+    (await (deps.isAccountOperator
+      ? deps.isAccountOperator(key.userId)
+      : seesOperatorSpend(deps.prisma, key.userId)
+    ).catch(() => false));
+  const botChosen = Boolean(agent?.modelProvider && agent.modelId) || Boolean(agent?.thinkingLevel);
+  return { mode: resolveEffortMode(chat?.effortMode, mayChoose, botChosen), agent };
+}
+
+/** Only user turns use the chat picker. Balanced keeps the selected Sonnet model's own level. */
+export async function recruitingClaudeEffort(
+  deps: EffortDeps,
+  key: SessionKey,
+  trigger: string,
+): Promise<EffortLevel | undefined> {
+  if (trigger !== "user") return undefined;
+  const { mode, agent } = await readThreadEffort(deps, key);
+  if (mode !== "balanced") return mode === "deep" ? "high" : "low";
+  let level =
+    agent?.modelProvider === "anthropic" && agent.modelId === RECRUITING_CLAUDE_MODEL
+      ? agent.thinkingLevel
+      : null;
+  if (!level) {
+    const preference = await deps.prisma.spaceModelPreference
+      .findFirst({
+        where: {
+          userId: key.userId,
+          spaceId: key.spaceId,
+          modelId: RECRUITING_CLAUDE_MODEL,
+          credential: { provider: "anthropic" },
+        },
+        orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
+        select: { thinkingLevel: true },
+      })
+      .catch((error: unknown) => {
+        getLogger().warn("recruiting.sdk.effort_preference_unavailable", {
+          error,
+          threadId: key.threadId,
+        });
+        return null;
+      });
+    level = preference?.thinkingLevel ?? null;
+  }
+  switch (level) {
+    // The existing Pi Sonnet catalog clamps unsupported lower levels to its minimum, low.
+    case "off":
+    case "minimal":
+      return "low";
+    case "low":
+    case "medium":
+    case "high":
+    case "xhigh":
+    case "max":
+      return level;
+    default:
+      return undefined;
+  }
+}
+
+export interface ClaudeRecruitingConfig {
+  systemPrompt: string;
+  toolSet: NonNullable<SessionConfig["toolSet"]>;
+  toolContext(): Promise<ToolScope>;
+  checkTool: NonNullable<SessionConfig["checkTool"]>;
+  afterTool: ReturnType<typeof createBeforeToolGuards>["afterTool"];
+  runFacts: ReturnType<typeof withForcedSkill>;
+  storedToolName(name: string): string;
+  skills: readonly SkillRecord[];
+  requiresApproval(toolCallId: string): boolean;
+}
+
+export function loadSessionConfig(deps: SessionLoadDeps, key: SessionKey): Promise<SessionConfig>;
+export function loadSessionConfig(
+  deps: SessionLoadDeps,
+  key: SessionKey,
+  runtime: "claude",
+): Promise<ClaudeRecruitingConfig>;
 export async function loadSessionConfig(
   deps: SessionLoadDeps,
   key: SessionKey,
-): Promise<SessionConfig> {
+  runtime?: "claude",
+): Promise<SessionConfig | ClaudeRecruitingConfig> {
   const scope = { spaceId: key.spaceId, userId: key.userId };
   const botScope = { ...scope, botId: key.botId };
   const [
@@ -141,7 +247,9 @@ export async function loadSessionConfig(
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
     }),
     loadBotCommandEnvironment(deps.prisma, deps.secretStore, botScope),
-    deps.prisma.user.findUnique({ where: { id: key.userId }, select: { name: true } }),
+    deps.readAccountName
+      ? deps.readAccountName(key.userId)
+      : deps.prisma.user.findUnique({ where: { id: key.userId }, select: { name: true } }),
   ]);
   if (!bot.computer) throw new Error("Bot has no computer");
   const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
@@ -174,7 +282,12 @@ export async function loadSessionConfig(
         connectedProviders: connectedComposio.map((row) => row.provider),
       })
     : [];
-  const model = { model: await resolveBotModel(deps, botScope) };
+  const model: { model: AgentRunRequest["model"] } = {
+    model:
+      runtime === "claude"
+        ? { id: RECRUITING_CLAUDE_MODEL, provider: "anthropic", acceptsImages: true }
+        : await resolveBotModel(deps, botScope),
+  };
   const computerKind = bot.computer.kind;
   const graphical = computerKind !== "desktop" && deps.sandbox.describe().capabilities.graphical;
   const acceptsImages =
@@ -266,31 +379,34 @@ export async function loadSessionConfig(
     }),
     botDirectory,
     pluginLine: pluginLineFor(connectedPlugins),
-    agentSkillsLine: agentSkillsLineFor({
-      skills: agentSkills,
-      agentScope: assembled.agentScope,
-      toolNames: tools.map((tool) => tool.name),
-      secretNames: agentSecretRows.map((row) => row.name),
-    }),
+    agentSkillsLine:
+      runtime === "claude"
+        ? undefined
+        : agentSkillsLineFor({
+            skills: agentSkills,
+            agentScope: assembled.agentScope,
+            toolNames: tools.map((tool) => tool.name),
+            secretNames: agentSecretRows.map((row) => row.name),
+          }),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
     recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
     accountName: owner?.name,
   });
-  const models = createAccountModels({ ...model, tools });
-  if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
   // The guards are made once the tool set exists; a held call reads them when it runs.
   let guards: ReturnType<typeof createBeforeToolGuards> | undefined;
-  const runnerTools = await loadRunnerTools(deps.runner, key, hideVendors, tools, (toolCallId) =>
-    guards ? guards.heldByRule(toolCallId) : false,
+  const runnerTools = await loadRunnerTools(
+    deps.runner,
+    key,
+    hideVendors,
+    tools,
+    discovered,
+    (toolCallId) => (guards ? guards.heldByRule(toolCallId) : false),
   );
-  if (key.sessionId)
-    deps.runner.operations?.session(key.sessionId, {
-      tools,
-      contextWindow: models.model.contextWindow,
-    });
+
   const { exposed } = runnerTools;
   const toolGateInput = {
+    readAccountSpend: deps.readAccountSpend,
     prisma: deps.prisma,
     spaceId: key.spaceId,
     userId: key.userId,
@@ -335,6 +451,75 @@ export async function loadSessionConfig(
         .then((rules) => rules as ActionApprovalRule[]),
   });
   guards = created;
+  const toolContext = async () => ({
+    ...runnerTools.scope,
+    roleId:
+      (
+        await deps.prisma.thread.findUnique({
+          where: { id: key.threadId },
+          select: { activeRecruitingRoleId: true },
+        })
+      )?.activeRecruitingRoleId ?? null,
+  });
+  // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
+  // read when each run starts (the screen language is the one their client sent with it).
+  const runFacts = withForcedSkill(
+    agentSkills,
+    runFactsFor(
+      {
+        readAccountSpend: deps.readAccountSpend,
+        prisma: deps.prisma,
+        memory: deps.memory,
+        roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
+      },
+      { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
+    ),
+    // A recruiting agent's role, added once per session and again for a new revision.
+    hideVendors ? roleContextFor(deps.prisma, { ...botScope, threadId: key.threadId }) : undefined,
+  );
+  const afterTool = (
+    event: Parameters<typeof created.afterTool>[0],
+    context: Parameters<typeof created.afterTool>[1],
+  ) => {
+    // A sender read that says no mailbox is assigned tells support once per account
+    // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
+    if (
+      !event.isError &&
+      isSenderRead(storedToolName(event.toolName), event.args) &&
+      needsSenderNotice({ details: event.details, content: event.content })
+    )
+      void notifyMissingSender(deps, {
+        id: event.runId,
+        userId: key.userId,
+        spaceId: key.spaceId,
+      });
+    return created.afterTool(event, context);
+  };
+  if (runtime === "claude") {
+    if (key.sessionId)
+      deps.runner.operations?.session(key.sessionId, {
+        tools,
+        contextWindow: model.model.contextWindow,
+      });
+    return {
+      systemPrompt,
+      toolContext,
+      toolSet: runnerTools.set,
+      checkTool: created.checkTool,
+      afterTool,
+      runFacts,
+      storedToolName,
+      skills: skillsForAgent(agentSkills, assembled.agentScope),
+      requiresApproval: (id) => created.hasHeldRule(id),
+    };
+  }
+  const models = createAccountModels({ ...model, tools });
+  if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
+  if (key.sessionId)
+    deps.runner.operations?.session(key.sessionId, {
+      tools,
+      contextWindow: models.model.contextWindow,
+    });
   return buildSessionConfig({
     ...models,
     storedToolName,
@@ -355,57 +540,15 @@ export async function loadSessionConfig(
       // The chat's effort mode applies to the recruiter's own turns (turn-model.ts); only an
       // operator account may pick one, and a level set in the bot's own settings is kept.
       if (trigger === "user") {
-        const [chat, agent] = await Promise.all([
-          deps.prisma.thread.findUnique({
-            where: { id: key.threadId },
-            select: { effortMode: true },
-          }),
-          deps.prisma.bot.findUnique({
-            where: { id: key.botId },
-            select: { modelProvider: true, modelId: true, thinkingLevel: true },
-          }),
-        ]);
-        const botChosen =
-          Boolean(agent?.modelProvider && agent.modelId) || Boolean(agent?.thinkingLevel);
-        const mode = resolveEffortMode(
-          chat?.effortMode,
-          Boolean(chat?.effortMode) &&
-            (await seesOperatorSpend(deps.prisma, key.userId).catch(() => false)),
-          botChosen,
-        );
+        const { mode } = await readThreadEffort(deps, key);
         thinkingLevel = (effortThinkingLevel(mode, thinkingLevel) ?? null) as ThinkingLevel | null;
       }
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
     toolSet: runnerTools.set,
     // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
-    toolContext: async () => ({
-      ...runnerTools.scope,
-      roleId:
-        (
-          await deps.prisma.thread.findUnique({
-            where: { id: key.threadId },
-            select: { activeRecruitingRoleId: true },
-          })
-        )?.activeRecruitingRoleId ?? null,
-    }),
-    // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
-    // read when each run starts (the screen language is the one their client sent with it).
-    runFacts: withForcedSkill(
-      agentSkills,
-      runFactsFor(
-        {
-          prisma: deps.prisma,
-          memory: deps.memory,
-          roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
-        },
-        { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
-      ),
-      // A recruiting agent's role, added once per session and again for a new revision.
-      hideVendors
-        ? roleContextFor(deps.prisma, { ...botScope, threadId: key.threadId })
-        : undefined,
-    ),
+    toolContext,
+    runFacts,
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
     tools: [],
@@ -413,24 +556,7 @@ export async function loadSessionConfig(
       .filter((tool) => (tool as ConnectorTool).deferred === true)
       .map((tool) => withExposedName(tool, exposed, runnerTools.groups)),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
-    afterTool: (
-      event: Parameters<typeof created.afterTool>[0],
-      context: Parameters<typeof created.afterTool>[1],
-    ) => {
-      // A sender read that says no mailbox is assigned tells support once per account
-      // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
-      if (
-        !event.isError &&
-        isSenderRead(storedToolName(event.toolName), event.args) &&
-        needsSenderNotice({ details: event.details, content: event.content })
-      )
-        void notifyMissingSender(deps, {
-          id: event.runId,
-          userId: key.userId,
-          spaceId: key.spaceId,
-        });
-      return created.afterTool(event, context);
-    },
+    afterTool,
     guardrails: {
       checkTool: created.checkTool,
       cardTools: CARD_TOOL_NAMES,
@@ -445,6 +571,7 @@ async function loadRunnerTools(
   key: SessionKey,
   hideVendors: boolean,
   assigned: readonly ConnectorTool[],
+  discovered: readonly ConnectorTool[],
   heldByRule: (toolCallId: string) => boolean,
 ) {
   if (!key.sessionId) throw new Error("The runner's tools need the session id");
@@ -460,8 +587,16 @@ async function loadRunnerTools(
     runner.catalogs,
     scope,
     assigned.map((tool) => tool.name),
+    discovered,
   );
-  const set = buildToolSet(definitions, {
+  // Pi receives the same saved-role or teammate choices used to assemble this conversation.
+  const delegate = assigned.find((tool) => tool.name === "delegate_work");
+  const scoped = definitions.map((definition) =>
+    delegate && definition.name === delegate.name
+      ? { ...definition, parameters: parametersFor(delegate) }
+      : definition,
+  );
+  const set = buildToolSet(scoped, {
     services: runner.services,
     heldByRule,
     ...(runner.bound ? { bound: runner.bound } : {}),

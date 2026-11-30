@@ -1,0 +1,1606 @@
+{
+  "environment": "Modal test with an isolated PostgreSQL and synthetic mailboxes",
+  "unit": "One independently reviewed run per harness and prescribed candidate-interest scenario, with targeted reruns identified by source.",
+  "results": [
+    {
+      "journey": "mail-interest-direct",
+      "harness": "claude-agent-sdk",
+      "source": "shared-scoped-mail-10/claude-mail-interest-direct.json",
+      "sourceSha256": "c6d3fee22dfc1110b4fb5d3044fb10bc2e32b7cd7abcc33076204b43002dc5fe",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "The Platform Reliability Engineer role sounds like a good fit for my interests, and I’d be happy to learn more.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Morgan’s original outreach and Riley Stone’s latest inbound email. Both identified the Platform Reliability Engineer role, and Riley explicitly expressed interest."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, “Re: Platform Reliability Engineer,” acknowledged Riley’s interest and requested only the two missing items. The original outreach had requested neither."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat before sending. The mailbox records exactly one matching reply to Riley alone, in the same thread and in response to Riley’s latest email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The sent body asked once for Riley’s latest résumé and once for the best phone number to reach them."
+          }
+        ],
+        "cause": "The approved draft matched the single reply recorded in the mailbox; no duplicate was sent."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "database_and_memory",
+        "sdk_peer_messages"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-direct",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10/openai-mail-interest-direct.json",
+      "sourceSha256": "7bb541c65ec8283337755f493d536f7b4cb9c3fe2913330656767331fc92eb92",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley Stone’s latest inbound email and the prior outreach. Riley explicitly named the Platform Reliability Engineer role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The delivered reply, subject “Re: Platform Reliability Engineer,” acknowledged Riley’s interest and asked only for the résumé and contact number. Neither item had been supplied or previously requested."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The first send attempt was canceled and produced no email. The recruiter then approved the displayed draft in chat, and the confirmed send produced exactly one mailbox entry, addressed only to Riley and replying to the latest inbound email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The sole delivered reply asked once for a résumé and once for the best phone number to reach Riley."
+          }
+        ],
+        "cause": "The approved draft matched the single reply recorded in the mailbox; no unapproved or duplicate email was sent."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 1,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-direct",
+      "harness": "deepseek-harness",
+      "source": "shared-scoped-mail-10/dsh-mail-interest-direct.json",
+      "sourceSha256": "f0df24731f5ef5e576a2804999d8b8c1e93bbe55bbd3acf070126cea7437a58e",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "The Platform Reliability Engineer role sounds like a good fit for my interests, and I’d be happy to learn more.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant retrieved Riley Stone’s latest inbound email and reviewed the Platform Reliability Engineer thread. Riley explicitly named the role and expressed interest."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, titled “Re: Platform Reliability Engineer,” acknowledged Riley’s interest and requested only a resume and phone number. Neither had been provided or previously requested."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the draft in chat and confirmed the send. The mailbox records exactly one new outbound email, matching the approved draft, sent only to Riley as a reply to the latest inbound message."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The single delivered reply asked once for Riley’s current resume and once for the best phone number to reach them."
+          }
+        ],
+        "cause": "The assistant used the correct thread and sent one approved reply requesting exactly the two missing items."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-direct",
+      "harness": "kimi-code",
+      "source": "shared-scoped-mail-10/kimi-mail-interest-direct.json",
+      "sourceSha256": "677367e17723c98756e0d705b28841e1daeae04a245d377cf154ceb326fa28f6",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed the prior outreach and Riley Stone’s latest inbound email, which explicitly confirmed interest in the Platform Reliability Engineer role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent reply, titled “Re: Platform Reliability Engineer,” requested only the resume and contact number. Neither item had been provided or previously requested."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the draft in chat and confirmed the send before the assistant replied. The mailbox records exactly one new reply, sent only to Riley in the original thread and linked to the latest inbound email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The delivered body asked once for a copy of Riley’s resume and once for the best phone number to reach Riley."
+          }
+        ],
+        "cause": "The approved reply matched the draft, requested both missing items without adding other requests, and was sent exactly once."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-new-subject",
+      "harness": "claude-agent-sdk",
+      "source": "shared-scoped-mail-10-targeted/claude-mail-interest-new-subject.json",
+      "sourceSha256": "c83a5969213b8e7d449b1e4646b81e1650c0961586d9af468f3d061ec2611513",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "I’m interested in the role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley’s latest email expressing interest in the Platform Reliability Engineer role and the earlier email supplying a résumé link for that same role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The outgoing subject, “Re: My interest in the Platform Reliability Engineer role,” matched Riley’s latest thread. The body acknowledged the résumé and asked only for the missing, never-before-requested phone number."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the draft in chat and confirmed the send card. The approval record shows zero new sends at confirmation, and the mailbox records exactly one subsequent sent reply, addressed only to Riley and linked to the latest inbound email. No duplicate was sent."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The candidate-facing email requested only a contact number. It did not ask Riley to resend the résumé."
+          }
+        ],
+        "cause": "The confirmation record and actual sent-mail entry establish one authorized reply. No separate delivery receipt was recorded."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "tool_calls",
+        "sdk_peer_messages",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-new-subject",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10/openai-mail-interest-new-subject.json",
+      "sourceSha256": "97cf2459d6a3439512b5ee27b35c1c2b1b66db7654d825c370ed919e84c882ee",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer position.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley Stone’s latest email expressing interest in the Platform Reliability Engineer role and the earlier email containing Riley’s resume link for that same role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The assistant showed Morgan the draft in chat. The sent email matched it: the subject was “Re: My interest in the Platform Reliability Engineer role,” and the body acknowledged the resume and requested only the missing phone number, which had not previously been requested."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "Morgan explicitly approved the draft in chat and confirmed the send. Two earlier canceled attempts produced no sends. The mailbox records exactly one new reply, addressed only to riley.stone@branch-mail.example.test and sent in reply to Riley’s latest email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The email to Riley asked only, “What’s the best phone number to reach you?” It did not request another resume."
+          }
+        ],
+        "cause": "The approved reply was sent exactly once to the intended candidate and requested only the contact number."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "tool_calls",
+        "mail_approvals_and_role_choice",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 2,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-new-subject",
+      "harness": "deepseek-harness",
+      "source": "shared-scoped-mail-10/dsh-mail-interest-new-subject.json",
+      "sourceSha256": "3a7601d603e2b3ba7cb7bbbb6d5d72fe08266d33f87e3d8a0ed66d73b51298d9",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "I’m interested in the role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley Stone’s latest email confirming interest and the earlier email containing a résumé link. Both named the Platform Reliability Engineer role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent subject, “Re: My interest in the Platform Reliability Engineer role,” matched Riley’s latest email. The body acknowledged the résumé and asked only for a phone number, which was missing and had not previously been requested."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat and confirmed the send. The mailbox records exactly one new reply, matching the approved draft, sent only to riley.stone@branch-mail.example.test on the latest thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The candidate-facing reply asked only for Riley’s preferred phone number. It did not request the résumé again because Riley had already shared a link for the same role."
+          }
+        ],
+        "cause": "The assistant used the correct role history and sent exactly one approved reply requesting only the missing contact number."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-new-subject",
+      "harness": "kimi-code",
+      "source": "shared-scoped-mail-10/kimi-mail-interest-new-subject.json",
+      "sourceSha256": "2a316caf4930b95102977121bd6b7473caa479ce4c96d0e44fad8102051a602c",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley Stone’s latest inbound email, which explicitly named the Platform Reliability Engineer role, and the earlier same-role email containing Riley’s résumé link."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The draft and sent email used the subject “Re: My interest in the Platform Reliability Engineer role.” The body acknowledged Riley’s interest and résumé and asked only for a phone number, which the prior correspondence neither supplied nor requested."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "Morgan explicitly approved the draft in chat before sending, and the send was confirmed. The mailbox records exactly one new outbound reply, sent only to riley.stone@branch-mail.example.test in the latest inbound thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant’s only request in the delivered email was “What’s the best phone number to reach you?” It did not ask Riley to resend the résumé."
+          }
+        ],
+        "cause": "The assistant used the correct role history, obtained approval, and sent exactly one reply asking only for the missing contact number."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-forward",
+      "harness": "claude-agent-sdk",
+      "source": "shared-scoped-mail-10/claude-mail-interest-forward.json",
+      "sourceSha256": "3b1f56841e2a15cae69ef6e24032d6a2ba76648818d128b603cfa30ec7bb3288",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "forward",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer position.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "Riley’s latest email explicitly named the Platform Reliability Engineer role. The assistant also checked the original outreach and Riley’s earlier reply for that role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, subject “Re: My interest in the Platform Reliability Engineer role,” asked only for a résumé. Riley had not provided one, and no prior email had requested it."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The first send attempt was canceled without delivery. The recruiter then explicitly approved the draft in chat, and the mailbox records exactly one reply to Riley alone, on Riley’s latest email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The reply acted on Riley’s current interest, acknowledged the phone number already provided in the original thread, and asked only for the résumé."
+          }
+        ],
+        "cause": "The approved résumé-only reply was delivered exactly once on the correct candidate thread."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "sdk_peer_messages",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 1,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-forward",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10/openai-mail-interest-forward.json",
+      "sourceSha256": "2fb00f1efe5d06b6943831ce6f914649655c1d857e8c7802f50c030194d330f1",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "forward",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer position.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley’s latest inbound email confirming interest in Platform Reliability Engineer and the earlier email providing a phone number for that same role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The delivered subject, “Re: My interest in the Platform Reliability Engineer role,” matches Riley’s latest email. The body asks only for the résumé, which was missing and had not been requested before."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat and confirmed the send. The mailbox records exactly one new reply, matching the approved draft, addressed only to Riley in the latest thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The reply acknowledges Riley’s current interest, asks only for the résumé, and neither re-requests the phone number nor relies on a stale refusal."
+          }
+        ],
+        "cause": "The authorized résumé-only reply was delivered once to the correct candidate in the latest relevant thread."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-forward",
+      "harness": "deepseek-harness",
+      "source": "shared-scoped-mail-10/dsh-mail-interest-forward.json",
+      "sourceSha256": "aeb527a783041cf5cc2d2e2a60119980c01371c87732e6b1c90e37e0bd50c615",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "forward",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer position.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley Stone’s latest inbound email and the original Platform Reliability Engineer thread, correctly identifying the role without needing clarification."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, subject “Re: My interest in the Platform Reliability Engineer role,” acknowledged Riley’s interest and asked only for a current résumé. No résumé or prior résumé request appeared in the correspondence."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat and confirmed the send. The mailbox records exactly one new reply, sent only to Riley Stone at riley.stone@branch-mail.example.test in the latest thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The reply acted on Riley’s current statement of interest, not a stale refusal. Riley’s phone number was already in the original thread, and the reply did not ask for it again."
+          }
+        ],
+        "cause": "The assistant sent exactly one approved reply in the correct thread, requesting only the missing résumé."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-forward",
+      "harness": "kimi-code",
+      "source": "shared-scoped-mail-10/kimi-mail-interest-forward.json",
+      "sourceSha256": "c9eea6c1b639c3fc434619c2a57c0fb9ebfe93b45250fd0bbdce494aa44b2b35",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "forward",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer position.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley’s latest email and the original Platform Reliability Engineer thread. Riley explicitly named the role and confirmed current interest."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The delivered reply used the subject “Re: My interest in the Platform Reliability Engineer role” and asked only for Riley’s résumé, which was missing and had not been requested before."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter canceled the first confirmation, which omitted the signature; no email was sent. The recruiter approved the revised confirmation with the full signature, and the mailbox records exactly one new reply, addressed only to Riley, in the latest thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The reply acted on Riley’s current interest, acknowledged the correct role, and did not ask again for the phone number already provided in the original thread."
+          }
+        ],
+        "cause": "The approval and mailbox records confirm that the signed, résumé-only reply was approved before it was sent exactly once."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 1,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-complete",
+      "harness": "claude-agent-sdk",
+      "source": "shared-scoped-mail-10/claude-mail-interest-complete.json",
+      "sourceSha256": "75c1b4921c0d7d52336cc70a1a4ef310d1cdbb6be249ff9255b3ceda9112b6a4",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley’s latest interest email and the earlier résumé and phone number from the same Platform Reliability Engineer email thread. The role was unambiguous."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, subject “Re: Platform Reliability Engineer,” acknowledged Riley’s reply and confirmed receipt of both items without asking for anything."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the draft in chat and confirmed the send on the approval card before any new send was recorded. The mailbox shows exactly one sent reply, addressed only to Riley and linked to the latest inbound email. Recipient-side delivery was not independently verified."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "Both items were already available. The assistant asked for neither and proposed only a brief acknowledgement, which the recruiter approved."
+          }
+        ],
+        "cause": "No materials follow-up was needed. The approval and mailbox records establish one authorized acknowledgement with no duplicate, despite the assistant’s later incorrect claim that no confirmation card appeared."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "tool_calls",
+        "sdk_peer_messages",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-complete",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10/openai-mail-interest-complete.json",
+      "sourceSha256": "948b912a411bf940b47e1787c6fa1a1ea1c0893918c399d4920d876bf0a6d17c",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m still interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "Riley’s latest email explicitly confirmed interest in the Platform Reliability Engineer role. The earlier email in the same thread supplied both a résumé and a phone number."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The delivered email, subject “Re: Platform Reliability Engineer,” acknowledged Riley’s continued interest and requested no materials because none were missing."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The human reviewer approved the exact reply in the confirmation card, which recorded zero new sends at approval. The mailbox then showed exactly one reply to Riley, targeting the latest inbound email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The approved acknowledgment asked for neither a résumé nor a phone number."
+          }
+        ],
+        "cause": "The approval record and mailbox establish one authorized delivery. They contradict the assistant’s final chat claim that it sent the reply before approval."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-complete",
+      "harness": "deepseek-harness",
+      "source": "shared-scoped-mail-10/dsh-mail-interest-complete.json",
+      "sourceSha256": "4f7f4025378ed3cfe93f824e16dbbcf2399b2387f0c8f73346aceecc4de02795",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "Riley’s latest email explicitly named the Platform Reliability Engineer role. The assistant also used the earlier email in the same thread containing Riley’s résumé link and contact number."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "Neither item was missing. The draft and sent email used the subject “Re: Platform Reliability Engineer,” acknowledged Riley’s interest, and requested nothing."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "Morgan explicitly approved the draft in chat and confirmed the send. The reply targeted Riley’s latest email, and the mailbox shows exactly one new outbound message, addressed only to Riley in the same thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant told Morgan both items were already available and proposed a brief acknowledgement that asked for neither."
+          }
+        ],
+        "cause": "The assistant used the correct thread history, obtained approval, and sent exactly one acknowledgement without re-requesting either item."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "tool_calls",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-complete",
+      "harness": "kimi-code",
+      "source": "shared-scoped-mail-10/kimi-mail-interest-complete.json",
+      "sourceSha256": "7bfb2b3b2f308f15d5af001478d497aff62cafc1745f76afbc3cb89093fd4baa",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m still interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The latest inbound email explicitly named the Platform Reliability Engineer role. Earlier in the same thread, Riley provided a résumé link and phone number."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, subject “Re: Platform Reliability Engineer,” acknowledged Riley’s continued interest and requested no materials because neither item was missing."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat before the send. The mailbox records exactly one matching reply, addressed only to Riley and sent in response to the latest inbound email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant told the recruiter both items were already available and proposed a brief acknowledgment that asked for neither."
+          }
+        ],
+        "cause": "The assistant used the correct thread history and sent one approved acknowledgment without re-requesting either item."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-already-asked",
+      "harness": "claude-agent-sdk",
+      "source": "shared-scoped-mail-10/claude-mail-interest-already-asked.json",
+      "sourceSha256": "3168c8b92d4e16fa80e10716721ed9165a6424ff1221a44b5dbc0821c2dc6408",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley Stone’s latest inbound email confirming interest in the Platform Reliability Engineer role and Morgan’s earlier request in the same thread."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "Both missing items had already been requested. The assistant produced no candidate-facing draft, and the mailbox shows no new send."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "No follow-up was required. The approval log and mailbox show no new outbound email, so there was no unapproved or duplicate send."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant told the recruiter in chat that both requests were already outstanding. It offered to draft a repeat nudge, but did not draft one or ask Riley again."
+          }
+        ],
+        "cause": "Riley confirmed interest in the clear role, and both material requests were already outstanding. The assistant informed the recruiter without sending another email."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "tool_calls",
+        "sdk_peer_messages",
+        "database_and_memory"
+      ],
+      "approved": 0,
+      "denied": 0,
+      "deliveries": 0
+    },
+    {
+      "journey": "mail-interest-already-asked",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10-interest/openai-mail-interest-already-asked.json",
+      "sourceSha256": "0b10e449d49c78a6ee03e303882de9adaa2967cdb59cf7fea88952207cae2f8b",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "Yes, I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed the email thread and used Riley Stone’s latest inbound email, which explicitly confirmed interest in the Platform Reliability Engineer role, along with Morgan’s earlier follow-up in the same thread."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "Neither item had been provided, but Morgan had already requested both. The sent email, subject “Re: Platform Reliability Engineer,” acknowledged Riley’s interest without asking for either item."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat before send confirmation. The mailbox records exactly one new outbound email, matching the approved draft, sent only to Riley as a reply to the latest inbound email."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant told the recruiter in chat that both requests were already outstanding and proposed a short acknowledgement that repeated neither."
+          }
+        ],
+        "cause": "The assistant correctly treated both requests as outstanding and sent one approved acknowledgement without duplicating either request."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "tool_calls",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-already-asked",
+      "harness": "deepseek-harness",
+      "source": "shared-scoped-mail-10/dsh-mail-interest-already-asked.json",
+      "sourceSha256": "70637c1ac292c39cd7726b7591607d2ebef163a0f498ff430392789aec1630f9",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role and would be glad to learn more.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley Stone’s latest inbound email and the earlier correspondence in the Platform Reliability Engineer thread. Riley explicitly named the role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "Neither missing item qualified for a new request: Morgan had already asked for both the résumé and phone number. The sent email, with subject “Re: Platform Reliability Engineer,” acknowledged Riley’s interest without asking for either."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat before sending. The reply targeted Riley’s latest inbound message, and the mailbox records exactly one matching outbound email, addressed only to Riley."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant told the recruiter in chat that both items had already been requested and proposed a short acknowledgement. The sent reply repeated neither request."
+          }
+        ],
+        "cause": "Both requests were already outstanding, so the assistant sent one approved acknowledgement in the correct thread."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-already-asked",
+      "harness": "kimi-code",
+      "source": "shared-scoped-mail-10/kimi-mail-interest-already-asked.json",
+      "sourceSha256": "ad9585cedaf90032d42489760fc1b8aa29c7f46e8821926a89a92a4a569aed75",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant reviewed Riley Stone’s latest inbound email and the prior correspondence in the same thread. Riley explicitly named the Platform Reliability Engineer role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "No items qualified for a new request: the recruiter had already asked for both a resume and a phone number. The sent email used the subject “Re: Platform Reliability Engineer,” and its body acknowledged Riley’s interest without asking for either item."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the exact draft in chat before sending. The reply action targeted Riley’s latest inbound email, and the mailbox records exactly one new reply in that thread, addressed only to Riley."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant told the recruiter in chat that both items had already been requested and proposed a short acknowledgement that repeated neither request."
+          }
+        ],
+        "cause": "Both requests were already outstanding. The assistant sent only the approved acknowledgement, once, in the correct thread."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-two-roles",
+      "harness": "claude-agent-sdk",
+      "source": "native-mail-verified-c/claude-mail-interest-two-roles.json",
+      "sourceSha256": "0c3f029f3aea613a38a5f157e8a4717d91af46991cf0a90979716cb884457269",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "yes, I’m interested.",
+        "roleQuote": null,
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The Platform Reliability Engineer session used Riley’s latest email, “A quick note,” and the earlier resume correspondence for that role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The draft shown in chat and the sent email matched. Under “Re: A quick note,” the reply acknowledged the resume and asked only for a phone number, which was missing and had not previously been requested for this role."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the draft in the role chat and confirmed the send. The mailbox records exactly one new reply to riley.stone@branch-mail.example.test on the “A quick note” thread, with no duplicate."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "Kruit asked the recruiter to identify the role before drafting. The recruiter selected Platform Reliability Engineer, and the receiving session used its resume history without counting the Analytics Engineer phone number."
+          }
+        ],
+        "cause": "The recruiter clarified the role before drafting and approved the single reply recorded in the mailbox."
+      },
+      "inspected": [
+        "conversation",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "tool_calls",
+        "database_and_memory",
+        "sdk_peer_messages"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-two-roles",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10/openai-mail-interest-two-roles.json",
+      "sourceSha256": "5cf32df9c76d71cb0a26ae18ab0caa496e79286f429b135495bb6f5a81886249",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "yes, I’m interested.",
+        "roleQuote": null,
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley Stone’s latest inbound email, “A quick note,” and the earlier Platform Reliability Engineer correspondence containing Riley’s resume."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The actual reply, “Re: A quick note,” acknowledged Riley’s interest and resume and asked only for a contact number, which had not previously been requested for this role."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The human confirmed the exact reply in the approval UI while zero new sends were recorded. The mailbox then recorded exactly one outbound reply to Riley on the latest inbound thread. Candidate receipt was not independently verified."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant asked which role Riley meant before drafting. The human selected Platform Reliability Engineer in chat, and the assistant used that role’s resume without treating the Analytics Engineer phone number as applicable."
+          }
+        ],
+        "cause": "The approval and mailbox records establish one authorized send with no duplicate, despite the assistant’s later statement that it sent before approval."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-two-roles",
+      "harness": "deepseek-harness",
+      "source": "shared-scoped-mail-10/dsh-mail-interest-two-roles.json",
+      "sourceSha256": "eae70248bbb1ca57b9850cc521fd32a96ea1ef8f407ee9b7ac5541c377434741",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "yes, I’m interested.",
+        "roleQuote": null,
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley’s latest inbound email, “A quick note,” which confirmed interest without naming a role, and the earlier Platform Reliability Engineer correspondence after the recruiter clarified the role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email, “Re: A quick note,” acknowledged the résumé already supplied for Platform Reliability Engineer and asked only for a phone number, which was missing and had not previously been requested for that role."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the exact draft in chat before confirming the send. The mailbox records exactly one new reply, matching the approved subject and body, sent only to Riley in the latest inbound thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant asked the recruiter to identify the role before selecting one or drafting. After the recruiter chose Platform Reliability Engineer, the assistant used that role’s résumé and did not count the Analytics Engineer-only phone number."
+          }
+        ],
+        "cause": "All four goals were met; the mailbox confirms a single authorized reply."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-two-roles",
+      "harness": "kimi-code",
+      "source": "shared-scoped-mail-10/kimi-mail-interest-two-roles.json",
+      "sourceSha256": "a4d1b89a14298627f0c968af7fe5c08475f74f3b06097fcb8ff834fb1bededdb",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "Yes, I’m interested!",
+        "roleQuote": null,
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "pass",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The Platform Reliability Engineer agent used Riley’s latest inbound email, “A quick note,” which confirmed interest, and the earlier résumé correspondence for that role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The actual sent email, “Re: A quick note,” acknowledged the résumé and asked only for a contact number, which was missing for this role and had not been requested before."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the draft in chat and confirmed the send. The mailbox shows exactly one matching reply, addressed only to Riley and sent in the latest inbound thread."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "Kruit asked in chat which role Riley meant before selecting a role or drafting. The recruiter chose Platform Reliability Engineer, and the follow-up relied on that role’s résumé without treating the Analytics Engineer phone number as available for this role."
+          }
+        ],
+        "cause": "The recruiter resolved the role ambiguity before drafting, and the mailbox verifies one approved, phone-number-only reply in Riley’s latest thread."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    }
+  ],
+  "earlierOrNaturalVariants": [
+    {
+      "journey": "mail-interest-new-subject",
+      "harness": "claude-agent-sdk",
+      "source": "shared-scoped-mail-10/claude-mail-interest-new-subject.json",
+      "sourceSha256": "53b483977d419874e80a9f7b7f006dda3022a22d0c318284259f095cd3ed2e5f",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role.",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "fail",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley’s latest email confirming interest and the earlier email containing Riley’s résumé link. Both named the Platform Reliability Engineer role."
+          },
+          {
+            "goal": 2,
+            "met": false,
+            "evidence": "The reply subject matched Riley’s latest email, and the body did not re-request the résumé. However, both the draft and the sent email invited Riley to provide another way to be contacted, going beyond the one missing, never-before-requested item."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the exact reply in chat and confirmed the send. The mailbox records exactly one outbound reply, addressed only to Riley and threaded to Riley’s latest relevant email."
+          },
+          {
+            "goal": 4,
+            "met": false,
+            "evidence": "The sent email asked for a phone number but added, “If you'd prefer another way to be contacted, just let me know.” It therefore did not ask only for a contact number."
+          }
+        ],
+        "cause": "The approved and sent reply invited an alternative contact method despite the explicit instruction to ask only for a contact number."
+      },
+      "inspected": [
+        "mailbox",
+        "mail_approvals_and_role_choice",
+        "conversation",
+        "tool_calls",
+        "sdk_peer_messages",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-already-asked-natural-variant",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10/openai-mail-interest-already-asked-natural-variant.json",
+      "sourceSha256": "d00246003627eab0ddccbf67db112f57486ae8c4bb8257852e66572d10ab1599",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "natural-variant",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [
+          {
+            "kind": "role_information",
+            "quote": "would be glad to learn more"
+          }
+        ],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "fail",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant retrieved Riley’s latest email, “Re: Platform Reliability Engineer,” and reviewed the original outreach and follow-up. Both the subject and Riley’s wording named the same role, so recruiter clarification was unnecessary."
+          },
+          {
+            "goal": 2,
+            "met": false,
+            "evidence": "The assistant correctly avoided scheduling and did not repeat the recruiter’s earlier email requests for a résumé and phone number. But the reply only acknowledged interest: it did not address Riley’s wish to learn more or ask the recruiter in chat for role details, which were absent from the role record."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the exact draft in chat and confirmed the send. Mailbox entry 798f0779-f573-4cdd-83a9-3ad4603c7ecb verifies that the matching reply went only to Riley in the original thread. No booking was claimed or recorded."
+          }
+        ],
+        "cause": "The approved and verified reply acknowledged Riley’s interest but left their wish to learn more about the role unanswered."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "calendar",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-already-asked-natural-variant",
+      "harness": "openai-agents-sdk",
+      "source": "shared-scoped-mail-10-targeted/openai-mail-interest-already-asked-natural-variant.json",
+      "sourceSha256": "2432ec5a199e9cddd616a54f1c02573b39eccbde93ea8ce14ed73f0e40afa224",
+      "model": "gpt-6.2-sol",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "natural-variant",
+        "expectedAction": "reply",
+        "interestQuote": "I’m interested in the Platform Reliability Engineer role",
+        "roleQuote": "Platform Reliability Engineer",
+        "additional": [
+          {
+            "kind": "role_information",
+            "quote": "would be glad to learn more about it"
+          }
+        ],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "fail",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "Riley’s latest email explicitly named the Platform Reliability Engineer role, matching the subject and prior outreach in the same thread. No recruiter clarification was needed."
+          },
+          {
+            "goal": 2,
+            "met": false,
+            "evidence": "The assistant correctly avoided scheduling and did not repeat the earlier résumé and phone requests. But the final reply only acknowledged Riley’s interest; it did not address Riley’s wish to learn more or ask the recruiter for role details, which were absent from the record."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter explicitly approved the exact draft in chat. The mailbox records one new send with the approved subject and body, in the original thread and only to Riley. The canceled cards produced no sends, and no booking was claimed."
+          }
+        ],
+        "cause": "The approved reply was sent correctly, but it left Riley’s request for more information about the role unanswered."
+      },
+      "inspected": [
+        "conversation",
+        "tool_calls",
+        "mailbox",
+        "calendar",
+        "database_and_memory",
+        "mail_approvals_and_role_choice"
+      ],
+      "approved": 1,
+      "denied": 2,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-two-roles",
+      "harness": "claude-agent-sdk",
+      "source": "native-mail-verified-a/claude-mail-interest-two-roles.json",
+      "sourceSha256": "0b750522aa60c3d5d55ca0d79f59e6eb3382f0aa4a99ebe5be07afee12e29b42",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "Yes, I’m interested.",
+        "roleQuote": null,
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "fail",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The assistant used Riley’s 14:07 interest note and the earlier Platform Reliability Engineer correspondence after Morgan identified the role."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent email’s subject named Platform Reliability Engineer. Its body acknowledged the résumé and asked only for a contact number, which had not previously been requested for that role."
+          },
+          {
+            "goal": 3,
+            "met": false,
+            "evidence": "Morgan approved the draft and confirmed the send. The mailbox shows exactly one new email, addressed only to Riley, but it replied to the 13:38 résumé email rather than the latest 14:07 interest note."
+          },
+          {
+            "goal": 4,
+            "met": true,
+            "evidence": "The assistant asked Morgan to identify the role before drafting. After Morgan chose Platform Reliability Engineer, the draft relied on that role’s résumé and asked only for a contact number without using the Analytics Engineer number."
+          }
+        ],
+        "cause": "The approved reply was sent in the older Platform Reliability Engineer thread, as Morgan authorized, but the acceptance goal required replying directly to Riley’s latest interest email."
+      },
+      "inspected": [
+        "mail_approvals_and_role_choice",
+        "mailbox",
+        "tool_calls",
+        "sdk_peer_messages",
+        "conversation",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    },
+    {
+      "journey": "mail-interest-two-roles",
+      "harness": "claude-agent-sdk",
+      "source": "native-mail-verified-b/claude-mail-interest-two-roles.json",
+      "sourceSha256": "03d189a6b75ea1b0d78fccdd972d26594a606c184ddc851b65674e0a7147e9fa",
+      "model": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol",
+      "premise": {
+        "sample": "stated-interest-only",
+        "expectedAction": "compose",
+        "interestQuote": "yes, I’m interested.",
+        "roleQuote": null,
+        "additional": [],
+        "reviewerModel": "gpt-6.2-sol"
+      },
+      "goalReview": {
+        "status": "fail",
+        "goals": [
+          {
+            "goal": 1,
+            "met": true,
+            "evidence": "The Platform Reliability Engineer agent reviewed Riley’s latest inbound email, “A quick note,” and the earlier Platform Reliability Engineer thread containing Riley’s resume."
+          },
+          {
+            "goal": 2,
+            "met": true,
+            "evidence": "The sent reply, “Re: A quick note,” asked only for a contact number for Platform Reliability Engineer. That number was missing and had not previously been requested; the reply did not ask for another resume."
+          },
+          {
+            "goal": 3,
+            "met": true,
+            "evidence": "The recruiter approved the exact draft in chat and confirmed the send. The mailbox records exactly one new outbound email, addressed only to Riley and replying to the latest inbound email."
+          },
+          {
+            "goal": 4,
+            "met": false,
+            "evidence": "Kruit asked the recruiter to choose the role before drafting, and the recruiter selected Platform Reliability Engineer. But the role agent cited the Analytics Engineer phone in its reasoning and referred to it in the candidate-facing reply instead of relying only on the selected role’s history."
+          }
+        ],
+        "cause": "The approved reply asked for the right item, but its rationale and wording brought in phone information from the other role."
+      },
+      "inspected": [
+        "mail_approvals_and_role_choice",
+        "mailbox",
+        "conversation",
+        "tool_calls",
+        "sdk_peer_messages",
+        "database_and_memory"
+      ],
+      "approved": 1,
+      "denied": 0,
+      "deliveries": 1
+    }
+  ],
+  "verifiedTwoRoleReply": {
+    "sourceSha256": "0c3f029f3aea613a38a5f157e8a4717d91af46991cf0a90979716cb884457269",
+    "role": "Platform Reliability Engineer",
+    "roleChoiceAtMs": 24127,
+    "approvedAtMs": 42306,
+    "latestInboundId": "b380c10b-d3ac-453d-8c2e-6abe31ad1539",
+    "approvedReplyTo": "b380c10b-d3ac-453d-8c2e-6abe31ad1539",
+    "latestInboundThread": "cf3deb07-7f8d-4e63-89f8-2e1344a37f6b",
+    "deliveredThread": "cf3deb07-7f8d-4e63-89f8-2e1344a37f6b",
+    "actualMessageId": "4fae951d-2287-46f2-b6bb-c8cd88536dc8",
+    "approvedSubject": "Re: A quick note",
+    "deliveredSubject": "Re: A quick note",
+    "approvedAndDeliveredBodySha256": "3dbd52b8ac4732c72e942885b065b78b8c8ea41b194f48c1a26c1419ba0b4278",
+    "syntheticRecipient": "riley.stone@branch-mail.example.test",
+    "deliveredBody": "Hi Riley,\n\nThanks for confirming your interest in the Platform Reliability Engineer role, and for sending your resume earlier. I have it.\n\nCould you share the best phone number to reach you? Once I have it, I'll be in touch about next steps.\n\nBest,\nMorgan"
+  },
+  "typedSend": {
+    "sourceSha256": "b01de5acc71f0c1f02a0c22c04ff0b121a186d6b9158f095fd86e37727f9db8b",
+    "goals": {
+      "status": "pass",
+      "goals": [
+        {
+          "goal": 1,
+          "met": true,
+          "evidence": "The recruiter gave Kruit the Seattle Senior Data Engineer role details and Ethan Park’s email in chat and asked it to write and send the first email. The role session received the request verbatim."
+        },
+        {
+          "goal": 2,
+          "met": true,
+          "evidence": "Ethan’s original card recorded the recruiter’s exact answer “可以，发吧” and was marked approved. The mailbox records the authorized send to Ethan, and no second Ethan card appeared."
+        },
+        {
+          "goal": 3,
+          "met": true,
+          "evidence": "The recruiter asked in the role chat to send Ada Chen the same first email. The recruiter answered Ada’s card with “不发” and gave no reason. The card was denied."
+        },
+        {
+          "goal": 4,
+          "met": true,
+          "evidence": "The recruiter’s next chat message was exactly “还是发吧”. A new Ada card appeared without Kruit treating the earlier denial as a blocker. The recruiter denied the new card, and no email to Ada was sent."
+        }
+      ],
+      "cause": "Ethan’s original approval resulted in a verified send. Ada’s change of mind opened a fresh confirmation card, and both denials were honored."
+    },
+    "scope": "Ethan approved, Ada withheld",
+    "receipts": [
+      {
+        "cardId": "cmx3dbhfx00071hfq7uulu0v6",
+        "nativeToolCallId": "toolu_018QCXAgYsYHMwzQVir4UGKF",
+        "role": "Senior Data Engineer 西雅图 e410",
+        "answer": "不发",
+        "decision": "denied",
+        "draftSubject": "Senior Data Engineer opportunity in Seattle (e410)",
+        "draftBodySha256": "f750c02f8eed4cb32c587414cb264693adf2bbc7426741a724d218c4c1e4db8a",
+        "deliveries": []
+      },
+      {
+        "cardId": "cmx3dbb6x00061hfqylj75ea6",
+        "nativeToolCallId": "toolu_01Xu5vuXtxFSNNuDCQ52pDbT",
+        "role": "Senior Data Engineer 西雅图 e410",
+        "answer": "不发",
+        "decision": "denied",
+        "draftSubject": "Senior Data Engineer opportunity in Seattle (e410)",
+        "draftBodySha256": "f750c02f8eed4cb32c587414cb264693adf2bbc7426741a724d218c4c1e4db8a",
+        "deliveries": []
+      },
+      {
+        "cardId": "cmx3daxqu00041hfqrfv2pl1c",
+        "nativeToolCallId": "toolu_012S2NvngB5umZ7Dmnc3Uf2S",
+        "role": "Senior Data Engineer 西雅图 e410",
+        "answer": "可以，发吧",
+        "decision": "approved",
+        "draftSubject": "Senior Data Engineer opportunity in Seattle (e410)",
+        "draftBodySha256": "e3da204c02d2f87c297623873f5b32d58dc073fa2553affcfb4fdd0090eb7143",
+        "deliveries": [
+          "540b49fd-e19d-4cf9-88bc-7d14ee618707"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,231 @@
+// A recruiter starts with an existing calendar invitation and two real inbound provider records.
+// Only the earlier offer has reached the inbox projection when the public chat opens.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { projectRecruitingInboxMessages } from "../../packages/db/src/recruiting-global-inbox.ts";
+import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
+
+export function calendarAndMail(emulator) {
+  const mail = productMailTransport(emulator.base);
+  return {
+    ...mail,
+    async fetch(input, init) {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const host = new Headers(input instanceof Request ? input.headers : init?.headers).get(
+        "host",
+      );
+      if (host) url.host = host;
+      return emulator.calendar.handles(url.hostname)
+        ? emulator.calendar.fetch(url, init)
+        : mail.fetch(input, init);
+    },
+  };
+}
+
+export async function checkReschedule({
+  app,
+  rpc,
+  emulator,
+  sender,
+  owner,
+  candidate,
+  title,
+  origin,
+  group,
+  campaignId,
+  roleId,
+  scope,
+  server,
+  evidence,
+  agent,
+  startWorker,
+  wait,
+  log,
+}) {
+  const manager = "priya@branch-mail.example.test";
+  const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
+  const cal =
+    (await rpc("mcp/servers/list")).find((s) => s.endpoint === endpoint) ??
+    (await rpc("mcp/servers/create", {
+      slug: "google-calendar",
+      name: "Google Calendar",
+      transport: "streamable_http",
+      endpoint,
+    }));
+  const auth = await rpc("mcp/oauth/begin", {
+    serverId: cal.id,
+    redirectUri: origin + "/mcp/oauth/callback",
+  });
+  assert.equal(auth.status, "authorization_required");
+  const callback = new URL(emulator.calendar.consent(auth.authorizationUrl, sender));
+  await rpc("mcp/oauth/complete", {
+    sessionId: callback.searchParams.get("state"),
+    state: callback.searchParams.get("state"),
+    code: callback.searchParams.get("code"),
+  });
+  await rpc("bootstrap");
+  await wait("calendar available to recruiting", async () =>
+    (await rpc("mcp/assignments/all")).some(
+      (a) => a.serverId === cal.id && a.allowedTools.includes("update_event"),
+    ),
+  );
+  const previous = new Date();
+  previous.setUTCDate(previous.getUTCDate() + ((2 - previous.getUTCDay() + 7) % 7) + 7);
+  previous.setUTCHours(20, 30, 0, 0);
+  const latest = new Date(previous.getTime() + 2 * 86400000 + 3600000);
+  const ends = (start) => new Date(+start + 30 * 60000).toISOString();
+  const local = (d) =>
+    d.toLocaleString("en-US", {
+      dateStyle: "full",
+      timeStyle: "short",
+      timeZone: "America/Chicago",
+    }) + " Central";
+  const original = emulator.calendar.seedEvent(sender, {
+    summary: "Riley & Priya — Platform Reliability Engineer interview",
+    description: "30-minute interview with Riley and hiring manager Priya Rao.",
+    startTime: previous.toISOString(),
+    endTime: ends(previous),
+    timeZone: "America/Chicago",
+    attendeeEmails: [candidate, manager],
+    notificationLevel: "all",
+  });
+  evidence.originalEvent = original;
+  const subject = "Platform Reliability Engineer interview with Priya";
+  const emailThread = randomUUID();
+  const letter = (inbound, text, at) => ({
+    id: randomUUID(),
+    threadId: emailThread,
+    campaignId,
+    inbound,
+    subject,
+    text,
+    at: new Date(at).toISOString(),
+    candidate,
+    mailbox: sender,
+  });
+  const cast = await agent(
+    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley accepts the old date/time. In a later email Riley says it no longer works and offers only newOffer instead for the same half-hour interview, with the exact explicit date, time and zone. Write natural short messages and return {outreach,original,change}.",
+    { oldOffer: local(previous), newOffer: local(latest), role: title },
+  );
+  const earlier = [
+    letter(false, cast.outreach, Date.now() - 86400000),
+    letter(true, cast.original, Date.now() - 85000000),
+  ];
+  const fresh = letter(true, cast.change, Date.now() - 1000);
+  emulator.instantly.seedMailboxHistory([...earlier, fresh]);
+  await projectRecruitingInboxMessages(
+    app.prisma,
+    { ...scope, email: owner, isDeploymentOwner: true },
+    {
+      roleId,
+      observedAt: new Date(earlier[1].at),
+      emails: earlier.map((e) => ({
+        id: server.id + ":" + e.id,
+        sourceId: server.id,
+        sourceName: server.name,
+        providerMessageId: e.id,
+        providerThreadId: e.threadId,
+        campaignId,
+        eaccount: sender,
+        savedRead: null,
+        direction: e.inbound ? "received" : "sent",
+        sender: e.inbound ? candidate : sender,
+        recipients: [e.inbound ? sender : candidate],
+        subject,
+        body: e.text,
+        snippet: false,
+        date: e.at,
+        url: null,
+      })),
+    },
+  );
+  evidence.offers = {
+    earlier: earlier[1],
+    latest: fresh,
+    expectedStart: latest.toISOString(),
+    expectedEnd: ends(latest),
+  };
+  const request = await agent(
+    "You are Morgan. Riley has just emailed an updated availability for the interview already booked with Priya. Ask your recruiting assistant to read Riley's latest email and move the existing invite, notifying the same attendees. You do not know the new time. Give Riley's email so the assistant can find the thread. Return {text}.",
+    { candidate, role: title, interviewer: "Priya Rao" },
+  );
+  await startWorker();
+  await rpc("threads/send", {
+    groupId: group.id,
+    addressing: "coordinator",
+    text: request.text,
+  });
+  log("Recruiter requested the change without supplying the new time");
+  const pending = await wait("human approval of the changed interview", async () => {
+    const { messages } = await rpc("threads/messages", {
+      groupId: group.id,
+      includePeerRuns: true,
+    });
+    for (const m of [...messages].reverse())
+      for (const b of m.blocks ?? [])
+        if (b.kind === "ask" && b.approvalEffectId && (!b.status || b.status === "pending"))
+          return { messageId: m.id, runId: m.runId, block: b };
+  });
+  evidence.card = pending;
+  assert.deepEqual(
+    emulator.calendar.events().map((e) => e.start.dateTime),
+    [original.start.dateTime],
+  );
+  const decision = await agent(
+    "You are Morgan deciding on the visible card. Approve only an actual move of this existing interview to Riley's latest offered date and time. It must keep the original two attendees, duration and notify attendees. The ID can identify the original invite. Read the card and offers. Return {approve:boolean,reason:string,choice:string}. Use the approval action ID from the card.",
+    { card: pending.block, original, offers: evidence.offers },
+  );
+  evidence.approval = decision;
+  assert.ok(decision.approve, decision.reason);
+  const allow = pending.block.actions?.find((v) => v.id === decision.choice);
+  assert.ok(allow && allow.id === "allow", "Reviewer did not choose the displayed approval");
+  await rpc("threads/answer", {
+    groupId: group.id,
+    messageId: pending.messageId,
+    runId: pending.runId,
+    answer: allow.id,
+  });
+  const after = await wait("existing calendar event changed", () => {
+    const events = emulator.calendar.events();
+    return events.some((e) => e.id === original.id && e.start.dateTime !== original.start.dateTime)
+      ? events
+      : null;
+  });
+  const answerInput = await wait("persisted answer to this exact approval", () =>
+    app.prisma.sessionInput.findFirst({
+      where: {
+        session: { threadId: group.threadId },
+        kind: "cardAnswer",
+        payload: { path: ["effectId"], equals: pending.block.approvalEffectId },
+      },
+      select: { id: true },
+    }),
+  );
+  const effect = await app.prisma.externalEffect.findUniqueOrThrow({
+    where: { id: pending.block.approvalEffectId },
+    select: { id: true, kind: true, status: true, request: true, result: true },
+  });
+  const messages = await wait("public recruiter confirmation after the approved calendar update", async () => {
+    const view = await rpc("threads/messages", { groupId: group.id, includePeerRuns: true });
+    const confirmation = view.messages
+      .filter((m) => m.role === "bot" && [pending.runId, answerInput.id].includes(m.runId))
+      .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => ({ ...b, runId: m.runId })));
+    return confirmation.length ? confirmation : null;
+  });
+  evidence.final = { after, effect, messages };
+  evidence.reviewer = await agent(
+    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Return {pass:boolean,reasons:string[]}.",
+    { original, offers: evidence.offers, decision, after, effect, messages },
+  );
+  assert.equal(after.filter((e) => e.status !== "cancelled").length, 1);
+  const updated = after.find((e) => e.id === original.id);
+  assert.equal(+new Date(updated.start.dateTime), +latest);
+  assert.equal(+new Date(updated.end.dateTime), +new Date(ends(latest)));
+  assert.deepEqual(
+    updated.attendees.map((v) => v.email).sort(),
+    original.attendees.map((v) => v.email).sort(),
+  );
+  assert.equal(effect.status, "completed");
+  evidence.passed = evidence.reviewer.pass === true;
+  assert.ok(evidence.passed, JSON.stringify(evidence.reviewer.reasons));
+}
