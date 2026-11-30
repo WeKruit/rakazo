@@ -107,8 +107,23 @@ export async function outreachStops(
     return operation === "hold" || operation === "pass" ? [{ ...candidate, operation }] : [];
   });
   if (!held.length) return stops;
-  // The addresses this account holds for each held person: the role campaign's records and
-  // saved contact lookups.
+  const addressesOf = await roleAddressBook(prisma, context, roleId);
+  for (const candidate of held)
+    for (const email of addressesOf(candidate))
+      if (wanted.includes(email) && !stops.has(email))
+        stops.set(email, candidate.operation === "hold" ? "on_hold" : "passed");
+  return stops;
+}
+
+/**
+ * The addresses this account holds for a role's people: the role campaign's records and saved
+ * contact lookups, by the person's key and LinkedIn keys.
+ */
+export async function roleAddressBook(
+  prisma: PrismaClient,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+  roleId: string,
+) {
   const bindings = await listRoleCampaigns(prisma, { spaceId: context.spaceId, roleId });
   const byKey = new Map<string, string[]>();
   for (const { binding: bound } of bindings) {
@@ -124,20 +139,18 @@ export async function outreachStops(
         byKey.set(key, [...(byKey.get(key) ?? []), address(lead.email)]);
   }
   const found = await lookedUpContactEmails(prisma, context);
-  for (const candidate of held) {
+  return (candidate: { candidateKey: string; occurrences: { linkedinUrl: string | null }[] }) => {
     const keys = [
       candidate.candidateKey,
       ...candidate.occurrences.map((occurrence) => linkedinPersonKey(occurrence.linkedinUrl)),
     ].filter((key): key is string => Boolean(key));
-    const addresses = [
-      ...(byKey.get(candidate.candidateKey) ?? []),
-      ...keys.flatMap((key) => (found.get(key) ?? []).map((email) => address(email.address))),
+    return [
+      ...new Set([
+        ...(byKey.get(candidate.candidateKey) ?? []),
+        ...keys.flatMap((key) => (found.get(key) ?? []).map((email) => address(email.address))),
+      ]),
     ];
-    for (const email of addresses)
-      if (wanted.includes(email) && !stops.has(email))
-        stops.set(email, candidate.operation === "hold" ? "on_hold" : "passed");
-  }
-  return stops;
+  };
 }
 
 /** Who must not be emailed and why, in place of a card or a send. */

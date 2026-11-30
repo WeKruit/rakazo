@@ -8,7 +8,7 @@ export function combineSignals(...signals: Array<AbortSignal | undefined>): Abor
 
 /** What a tool step that collided with another write says; the database's own text never shows. */
 export const DATABASE_CONFLICT_TEXT =
-  "This step collided with another change being saved at the same moment and was not done. Nothing is wrong with the request: run the same step again.";
+  "This step collided with another change being saved at the same moment and was not done. The request itself is valid.";
 
 /**
  * A deadlock or serialization failure carries SQL and a database code (staging 11-26: a role

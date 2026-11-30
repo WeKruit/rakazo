@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   AgentLane,
   AgentMessage,
@@ -241,6 +242,7 @@ function startHost(options: {
     },
     openSession: options.openSession,
     buildConfig: async () => options.config(),
+    reloadConfig: async () => options.config(),
     onEvent(event, context) {
       lane = context.lane;
       events.push(event);
@@ -403,6 +405,78 @@ describe("session host", () => {
     await vi.waitFor(() => expect(read).toHaveLength(2));
     expect(read[0]).toEqual(["find ten", "<role>one</role>"]);
     expect(read[1]).toEqual(["find ten", "<role>one</role>", "find more"]);
+  });
+  it("starts each run on the agent's configuration as it is now", async () => {
+    const { faux, models, model } = fauxModels();
+    const prompts: string[] = [];
+    const answer = (context: TranscriptContext) => {
+      prompts.push(
+        JSON.stringify(context.messages.filter((message) => (message.role as string) === "system")),
+      );
+      return fauxAssistantMessage("ok");
+    };
+    await settle(faux, [answer, answer]);
+    const inputs = memoryInputs();
+    let version = 0;
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () => {
+          version += 1;
+          return buildSessionConfig({
+            models,
+            model,
+            systemPrompt: `Instructions v${version}.`,
+            tools: [],
+          });
+        },
+      }),
+    );
+    inputs.submit("message", "first");
+    host.notify();
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    inputs.submit("message", "second");
+    host.notify();
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    expect(prompts[0]).toContain("Instructions v1.");
+    expect(prompts[1]).toContain("Instructions v2.");
+    expect(prompts[1]).not.toContain("Instructions v1.");
+  });
+  // Gate 5e7c736 (11-30): a message notified to a live session ran its tools outside the
+  // account's database identity ("Protected database access requires an actor"); a fresh drive
+  // worked, so only the second message within the idle window failed.
+  it("runs a notified input's tools in the context the session was driven in", async () => {
+    const { faux, models, model } = fauxModels();
+    await settle(faux, [
+      fauxAssistantMessage(fauxToolCall("artifact_read", {})),
+      fauxAssistantMessage("first done"),
+      fauxAssistantMessage(fauxToolCall("artifact_read", {})),
+      fauxAssistantMessage("second done"),
+    ]);
+    const account = new AsyncLocalStorage<string>();
+    const seen: Array<string | undefined> = [];
+    const read = tool("artifact_read", async () => {
+      seen.push(account.getStore());
+      return "ok";
+    });
+    const inputs = memoryInputs();
+    inputs.submit("message", "first");
+    const host = track(
+      account.run("account-1", () =>
+        startHost({
+          openSession: memorySessions(),
+          inputs,
+          config: simpleConfig(models, model, [read]),
+        }),
+      ),
+    );
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    inputs.submit("message", "second");
+    // The realtime listener calls back from its own context (here the test's), outside the drive.
+    setImmediate(() => host.notify());
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen).toEqual(["account-1", "account-1"]);
   });
   it("releases an idle session once its run has ended", async () => {
     const { faux, models, model } = fauxModels();

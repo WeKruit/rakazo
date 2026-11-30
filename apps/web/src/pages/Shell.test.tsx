@@ -75,6 +75,9 @@ const shellApi = vi.hoisted(() => ({
   dropStreams: new Set<(reason: Error) => void>(),
   recruiting: {
     accountView: vi.fn().mockResolvedValue({ roles: [], items: [], nextCursor: null }),
+    candidateContact: vi
+      .fn()
+      .mockResolvedValue({ candidateKey: "", addresses: [], stopped: false }),
     globalInboxSummary: vi.fn().mockResolvedValue({
       unread: { count: 0, unknownThreads: 0, scope: "indexed_stored_mail" },
       coverage: {

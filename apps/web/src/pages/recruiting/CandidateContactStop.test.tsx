@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+
+const contact = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/rpc", () => ({ rpc: { recruiting: { candidateContact: contact } } }));
+vi.mock("@lingui/react/macro", () => ({
+  Trans: ({ children }: { children: ReactNode }) => children,
+}));
+
+import { CandidateContactStop } from "./CandidateContactStop";
+
+// Plan R4 E25: not contacting someone again needed typing; the page had only pause and resume
+// consideration. One control stops the person's email for good and takes it back.
+it("stops a person's email for good from the page and takes it back", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const state = (stopped: boolean) => ({
+    candidateKey: "ada",
+    addresses: ["ada@x.test"],
+    stopped,
+  });
+  contact
+    .mockResolvedValueOnce(state(false))
+    .mockResolvedValueOnce(state(true))
+    .mockResolvedValueOnce(state(false));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      <CandidateContactStop target={{ botId: "bot" }} roleId="role" candidateKey="ada" />,
+    );
+  });
+  const press = async (label: string) => {
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+    expect(button, label).toBeTruthy();
+    await act(async () => button!.click());
+  };
+  await press("Don't contact again");
+  expect(host.textContent).toContain("Won't be contacted again.");
+  await press("Allow contact again");
+  expect(host.textContent).toContain("Don't contact again");
+  expect(contact.mock.calls.map(([input]) => input.command.action)).toEqual([
+    "read",
+    "stop",
+    "allow_again",
+  ]);
+  expect(contact.mock.calls[1]![0]).toEqual({
+    botId: "bot",
+    command: { roleId: "role", candidateKey: "ada", action: "stop" },
+  });
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it("shows nothing for a person the role has no address for", async () => {
+  contact.mockResolvedValueOnce({ candidateKey: "bo", addresses: [], stopped: false });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(<CandidateContactStop target={{ groupId: "g" }} roleId="role" candidateKey="bo" />);
+  });
+  expect(host.textContent).toBe("");
+  await act(async () => root.unmount());
+});

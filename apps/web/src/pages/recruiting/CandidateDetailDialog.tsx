@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { clearRecruitingReads } from "../../lib/recruiting-read-cache";
+import { CandidateContactStop } from "./CandidateContactStop";
 import { CandidateFeedbackForm, FeedbackHistory } from "./CandidateFeedback";
 import {
   CandidateDecision,
@@ -20,6 +21,8 @@ export function CandidateDetailDialog({
   const { t } = useLingui();
   const {
     threadId,
+    botId,
+    groupId,
     readCache,
     readCacheScope,
     refreshSignal,
@@ -158,6 +161,13 @@ export function CandidateDetailDialog({
                 />
               ) : null}
             </div>
+            {workspace && (botId || groupId) ? (
+              <CandidateContactStop
+                target={botId ? { botId } : { groupId: groupId! }}
+                roleId={workspace.role.id}
+                candidateKey={selection.candidateKey}
+              />
+            ) : null}
             {workspace ? (
               <FeedbackHistory
                 key={`feedback:${workspace.role.id}:${selection.candidateKey}`}
