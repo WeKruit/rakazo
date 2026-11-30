@@ -374,7 +374,7 @@ export async function recruitingChatFixture(
           source: null,
         });
       case "recruiting/listResearch":
-        return reply({ tasks: [], actions: [], observations: [] });
+        return reply({ observations: [] });
       case "recruiting/crmData":
         return reply({ operation: "memberships", sources: [] });
       case "voice/status":

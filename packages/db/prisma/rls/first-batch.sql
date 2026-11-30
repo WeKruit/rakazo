@@ -168,11 +168,6 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_inbox_cursors;
 CREATE POLICY rakazo_actor_isolation ON recruiting_inbox_cursors FOR ALL
 USING (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space_id = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
-ALTER TABLE recruiting_research_tasks ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_research_tasks;
-CREATE POLICY rakazo_actor_isolation ON recruiting_research_tasks FOR ALL
-USING (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_research_tasks."roleId"))
-WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_research_tasks."roleId") AND EXISTS (SELECT 1 FROM runs parent WHERE parent."id"=recruiting_research_tasks."createdByRunId") AND EXISTS (SELECT 1 FROM mcp_servers m WHERE m.id=recruiting_research_tasks."mcpServerId" AND m."userId"=NULLIF(current_setting('app.user_id', true), '') AND m."spaceId"=NULLIF(current_setting('app.space_id', true), '')));
 ALTER TABLE recruiting_assessments ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_assessments;
 CREATE POLICY rakazo_actor_isolation ON recruiting_assessments FOR ALL
@@ -182,17 +177,12 @@ ALTER TABLE recruiting_candidate_pages ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_candidate_pages;
 CREATE POLICY rakazo_actor_isolation ON recruiting_candidate_pages FOR ALL
 USING (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_candidate_pages."roleId"))
-WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_candidate_pages."roleId") AND EXISTS (SELECT 1 FROM recruiting_role_revisions rev WHERE rev.id=recruiting_candidate_pages."roleRevisionId" AND rev."roleId"=recruiting_candidate_pages."roleId") AND EXISTS (SELECT 1 FROM external_effects parent WHERE parent."id"=recruiting_candidate_pages."effectId") AND EXISTS (SELECT 1 FROM artifacts parent WHERE parent."id"=recruiting_candidate_pages."artifactId") AND ("taskId" IS NULL OR EXISTS (SELECT 1 FROM recruiting_research_tasks parent WHERE parent."id"=recruiting_candidate_pages."taskId")) AND ("actionId" IS NULL OR EXISTS (SELECT 1 FROM recruiting_research_actions parent WHERE parent."id"=recruiting_candidate_pages."actionId")));
+WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_candidate_pages."roleId") AND EXISTS (SELECT 1 FROM recruiting_role_revisions rev WHERE rev.id=recruiting_candidate_pages."roleRevisionId" AND rev."roleId"=recruiting_candidate_pages."roleId") AND EXISTS (SELECT 1 FROM external_effects parent WHERE parent."id"=recruiting_candidate_pages."effectId") AND EXISTS (SELECT 1 FROM artifacts parent WHERE parent."id"=recruiting_candidate_pages."artifactId"));
 ALTER TABLE recruiting_candidate_occurrences ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_candidate_occurrences;
 CREATE POLICY rakazo_actor_isolation ON recruiting_candidate_occurrences FOR ALL
 USING (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_candidate_occurrences."roleId"))
 WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles parent WHERE parent."id"=recruiting_candidate_occurrences."roleId") AND EXISTS (SELECT 1 FROM recruiting_candidate_pages page WHERE page."effectId"=recruiting_candidate_occurrences."pageId" AND page."roleId"=recruiting_candidate_occurrences."roleId") AND EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=recruiting_candidate_occurrences."roleId" AND c."candidateKey"=recruiting_candidate_occurrences."candidateKey"));
-ALTER TABLE recruiting_research_actions ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_research_actions;
-CREATE POLICY rakazo_actor_isolation ON recruiting_research_actions FOR ALL
-USING (EXISTS (SELECT 1 FROM recruiting_research_tasks parent WHERE parent."id"=recruiting_research_actions."taskId"))
-WITH CHECK (EXISTS (SELECT 1 FROM recruiting_research_tasks parent WHERE parent."id"=recruiting_research_actions."taskId") AND EXISTS (SELECT 1 FROM recruiting_role_revisions rev JOIN recruiting_research_tasks task ON task."roleId"=rev."roleId" WHERE rev.id=recruiting_research_actions."roleRevisionId" AND task.id=recruiting_research_actions."taskId") AND EXISTS (SELECT 1 FROM runs parent WHERE parent."id"=recruiting_research_actions."runId") AND EXISTS (SELECT 1 FROM messages parent WHERE parent."id"=recruiting_research_actions."sourceMessageId") AND EXISTS (SELECT 1 FROM artifacts parent WHERE parent."id"=recruiting_research_actions."requestArtifactId") AND EXISTS (SELECT 1 FROM artifacts parent WHERE parent."id"=recruiting_research_actions."contextArtifactId") AND ("receiptArtifactId" IS NULL OR EXISTS (SELECT 1 FROM artifacts parent WHERE parent."id"=recruiting_research_actions."receiptArtifactId")) AND ("effectId" IS NULL OR EXISTS (SELECT 1 FROM external_effects parent WHERE parent."id"=recruiting_research_actions."effectId")));
 ALTER TABLE recruiting_crm_imports ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_crm_imports;
 CREATE POLICY rakazo_actor_isolation ON recruiting_crm_imports FOR ALL

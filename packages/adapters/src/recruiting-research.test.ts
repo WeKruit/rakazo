@@ -758,13 +758,10 @@ describe("candidate reports from saved people-search pages", () => {
     const read = createRecruitingCandidateReportReader(
       { prisma: {} as never, artifacts: {} as never },
       { spaceId: "s", userId: "u", email: "", isDeploymentOwner: false },
-      "role-1",
       { artifacts: new Map([["page-artifact", { row, bytes }]]) },
     );
     const source = {
       providerTaskId: null,
-      taskId: null,
-      actionId: null,
       roleRevisionId: "rev-3",
       effectId: "save-1",
       rowIndex: 1,
@@ -817,7 +814,6 @@ describe("candidate reports from saved people-search pages", () => {
     const read = createRecruitingCandidateReportReader(
       { prisma: {} as never, artifacts: {} as never },
       { spaceId: "s", userId: "u", email: "", isDeploymentOwner: false },
-      "role-1",
       {
         artifacts: new Map([
           ["grade-artifact", { row: { id: "grade-artifact", hash } as never, bytes }],
@@ -826,8 +822,6 @@ describe("candidate reports from saved people-search pages", () => {
     );
     const { row, report } = await read({
       providerTaskId: null,
-      taskId: null,
-      actionId: null,
       roleRevisionId: "rev-3",
       effectId: "save-2",
       rowIndex: 0,

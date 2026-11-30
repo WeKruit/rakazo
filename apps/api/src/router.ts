@@ -4235,18 +4235,9 @@ export function createRouter(deps: RouterDeps) {
       searchQuality: authed.recruiting.searchQuality.handler(({ context, input }) =>
         readRecruitingSearchQuality(deps.prisma, context.actor, input),
       ),
-      listResearch: authed.recruiting.listResearch.handler(async ({ context, input }) => {
-        const result = await listRecruitingResearch(deps.prisma, context.actor, {
-          ...input,
-          offset: input.offset ?? 0,
-        });
-        if (
-          !result.actions.some((action) => action.usage !== null) ||
-          (await seesOperatorSpend(deps.prisma, context.actor.userId))
-        )
-          return result;
-        return { ...result, actions: result.actions.map((action) => ({ ...action, usage: null })) };
-      }),
+      listResearch: authed.recruiting.listResearch.handler(({ context, input }) =>
+        listRecruitingResearch(deps.prisma, context.actor, { ...input, offset: input.offset ?? 0 }),
+      ),
     },
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {

@@ -246,24 +246,6 @@ suite("first-batch RLS with a real restricted role", () => {
             endpoint: "https://example.test",
           },
         });
-        await db.recruitingResearchTask.create({
-          data: { id, roleId: id, mcpServerId: id, serverRevision: 1, createdByRunId: id },
-        });
-        await db.recruitingResearchAction.create({
-          data: {
-            id,
-            taskId: id,
-            roleRevisionId: id,
-            runId: id,
-            sourceMessageId: id,
-            clientNonce: id,
-            kind: "create",
-            requestArtifactId: id,
-            requestArtifactHash: "a".repeat(64),
-            contextArtifactId: id,
-            contextArtifactHash: "a".repeat(64),
-          },
-        });
         await db.recruitingAssessment.create({
           data: { roleId: id, candidateKey: "synthetic", requirementsRevision: 1, summary: "" },
         });
@@ -271,8 +253,6 @@ suite("first-batch RLS with a real restricted role", () => {
           data: {
             effectId: `${id}-page`,
             roleId: id,
-            taskId: id,
-            actionId: id,
             roleRevisionId: id,
             artifactId: id,
             artifactHash: "synthetic",
@@ -838,16 +818,6 @@ suite("first-batch RLS with a real restricted role", () => {
           data: { runId: foreign },
         }),
       () => restricted.prisma.event.update({ where: { id: own }, data: { threadId: foreign } }),
-      () =>
-        restricted.prisma.recruitingResearchTask.update({
-          where: { id: own },
-          data: { createdByRunId: foreign },
-        }),
-      () =>
-        restricted.prisma.recruitingResearchAction.update({
-          where: { id: own },
-          data: { contextArtifactId: foreign },
-        }),
       () =>
         restricted.prisma.recruitingCandidatePage.update({
           where: { effectId: `${own}-page` },

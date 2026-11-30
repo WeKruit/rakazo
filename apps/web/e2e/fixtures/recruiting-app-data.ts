@@ -122,8 +122,6 @@ export const candidates: RecruitingCandidate[] = people.map((person, index) => (
     effectId: "fixture-effect",
     rowIndex: index,
     artifactRef: { artifactId: "fixture-artifact", sha256: "a".repeat(64) },
-    taskId: "fixture-task",
-    actionId: "fixture-action",
     requestCursor: null,
     outputId: null,
     observedAt: checkedAt,
@@ -903,8 +901,7 @@ export async function mockRecruitingApp(
         counts: { shortlisted: 1, replied: 1 },
         crmStatus: "ok",
       };
-    else if (method === "recruiting/listResearch")
-      value = { observations: [], tasks: [], actions: [] };
+    else if (method === "recruiting/listResearch") value = { observations: [] };
     else if (method === "recruiting/listFeedback") value = [];
     else if (method === "recruiting/listCandidateSources")
       value = {

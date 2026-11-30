@@ -306,10 +306,10 @@ export function useRecruitingWorkspace({
                         message: "Recruiting read provenance changed",
                       });
                     }
-                    return view.data ?? { tasks: [], actions: [], observations: [] };
+                    return view.data ?? { observations: [] };
                   })
                 : read(() => rpc.recruiting.listResearch({ roleId }))
-              : Promise.resolve({ tasks: [], actions: [], observations: [] }),
+              : Promise.resolve({ observations: [] }),
             candidateWorkspace
               ? Promise.resolve([])
               : Promise.all([
@@ -597,8 +597,8 @@ export function useRecruitingWorkspace({
         cacheEpoch,
       );
       const selectedCandidateKey = candidateQuery.current.selectedCandidateKey;
-      const { sourceEffectId, actionId } = candidateFilters;
-      const explicitSource = sourceEffectId !== undefined || actionId !== undefined;
+      const { sourceEffectId } = candidateFilters;
+      const explicitSource = sourceEffectId !== undefined;
       let restored = page.items.find((item) => item.candidateKey === selectedCandidateKey);
       if (
         !restored &&
@@ -613,7 +613,6 @@ export function useRecruitingWorkspace({
               limit: CANDIDATE_PAGE,
               query: selectedCandidateKey,
               ...(sourceEffectId !== undefined ? { sourceEffectId } : {}),
-              ...(actionId !== undefined ? { actionId } : {}),
               ...(cursor ? { cursor } : {}),
             },
             { signal: abort.signal },

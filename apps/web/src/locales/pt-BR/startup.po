@@ -4453,11 +4453,6 @@ msgstr ""
 msgid "Search sequences…"
 msgstr ""
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Search update {0}"
-msgstr ""
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
 msgstr ""

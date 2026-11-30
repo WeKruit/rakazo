@@ -2488,13 +2488,12 @@ export const editRecruitingCriteria = (
 async function hydrateRecruitingCandidateReports(
   deps: RecruitingReadDeps,
   actor: Actor,
-  roleId: string,
   all: Omit<RecruitingCandidateSource, "crmImports">[],
 ) {
   // Rows saved with their report need no page read; older rows read the saved page.
   const sources = all.filter((source) => !source.report);
   const artifacts = new Map<string, Awaited<ReturnType<typeof readActorArtifact>>>();
-  const readReport = createRecruitingCandidateReportReader(deps, actor, roleId, { artifacts });
+  const readReport = createRecruitingCandidateReportReader(deps, actor, { artifacts });
   const byArtifact = new Map<string, typeof sources>();
   for (const source of sources) {
     const group = byArtifact.get(source.artifactRef.artifactId) ?? [];
@@ -2539,7 +2538,6 @@ export const listRecruitingCandidates = (
       await hydrateRecruitingCandidateReports(
         deps,
         actor,
-        input.roleId,
         page.items.flatMap((candidate) => (candidate.latestSource ? [candidate.latestSource] : [])),
       );
     }
@@ -2552,7 +2550,7 @@ export const listRecruitingCandidateSources = (
 ) =>
   authenticated(async () => {
     const page = await recruiting.listRecruitingCandidateSources(deps.prisma, actor, input);
-    await hydrateRecruitingCandidateReports(deps, actor, input.roleId, page.items);
+    await hydrateRecruitingCandidateReports(deps, actor, page.items);
     return page;
   });
 export const setRecruitingCandidateShortlist = (

@@ -325,9 +325,6 @@ export const RecruitingRoleRevisionSchema = z
   .readonly();
 export type RecruitingRoleRevision = z.infer<typeof RecruitingRoleRevisionSchema>;
 
-export const RecruitingResearchPurposeSchema = z.enum(["calibration", "scale"]);
-export type RecruitingResearchPurpose = z.infer<typeof RecruitingResearchPurposeSchema>;
-
 const RecruitingCandidateEvidenceReference = {
   providerTaskId: RecruitingId,
   roleRevisionId: RecruitingId,
@@ -337,18 +334,6 @@ const RecruitingCandidateEvidenceReference = {
 };
 /** A calibration round shows ten people, or every fitting person the searches found when fewer fit. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
-
-export const RecruitingResearchTaskSchema = z.strictObject({
-  id: RecruitingId,
-  roleId: RecruitingId,
-  mcpServerId: RecruitingId,
-  serverRevision: Revision,
-  providerTaskId: RecruitingId.nullable(),
-  pendingActionId: RecruitingId.nullable(),
-  state: z.enum(["active", "completed", "closed", "unknown"]),
-  createdByRunId: RecruitingId,
-});
-export type RecruitingResearchTask = z.infer<typeof RecruitingResearchTaskSchema>;
 
 export const RecruitingActionDeliveryStateSchema = z.enum([
   "prepared",
@@ -386,52 +371,6 @@ export const RecruitingCandidateProfileSchema = z.strictObject({
   issues: z.array(z.string()).readonly(),
 });
 export type RecruitingCandidateProfile = z.infer<typeof RecruitingCandidateProfileSchema>;
-
-const ResearchRequest = {
-  taskId: RecruitingId,
-  roleRevisionId: RecruitingId,
-  clientNonce: RecruitingId,
-  kind: z.enum(["create", "continue"]),
-  /** Null identifies historical actions whose purpose was never recorded. */
-  purpose: RecruitingResearchPurposeSchema.nullable().optional(),
-  approvalEffectId: RecruitingId.nullable().optional(),
-  requestArtifact: RecruitingArtifactRefSchema,
-  contextArtifact: RecruitingArtifactRefSchema,
-  candidateOutputSchema: RecruitingCandidateOutputSchemaId.nullable().optional(),
-  /** A single round's recall instructions do not change role qualification. */
-  recallScope: Text.nullable(),
-};
-export const RecruitingResearchActionSchema = z
-  .strictObject({
-    id: RecruitingId,
-    ...ResearchRequest,
-    runId: RecruitingId,
-    sourceMessageId: RecruitingId,
-    deliveryState: RecruitingActionDeliveryStateSchema,
-    observedProviderState: Text.nullable(),
-    receiptArtifact: RecruitingArtifactRefSchema.nullable(),
-    outputArtifacts: z.array(RecruitingArtifactRefSchema).readonly(),
-    cursor: Text.nullable(),
-    effectId: RecruitingId.nullable(),
-    usage: z
-      .array(
-        z
-          .strictObject({
-            scope: z.enum(["task", "batch", "person"]),
-            unit: Text,
-            amount: z.number().nonnegative(),
-          })
-          .readonly(),
-      )
-      .readonly()
-      .nullable(),
-  })
-  .refine((action) => action.usage === null || action.receiptArtifact !== null, {
-    path: ["receiptArtifact"],
-    message: "Reported usage requires a receipt reference",
-  })
-  .readonly();
-export type RecruitingResearchAction = z.infer<typeof RecruitingResearchActionSchema>;
 
 /** One saved native read, not a new search or a provider task state. */
 export const RecruitingResearchSavedObservationSchema = z.strictObject({
@@ -999,21 +938,15 @@ export const RecruitingCandidateReportSchema = z.strictObject({
 });
 export type RecruitingCandidateReport = z.infer<typeof RecruitingCandidateReportSchema>;
 
-const RecruitingCandidateSourceReferenceSchema = z
-  .strictObject({
-    report: RecruitingCandidateReportSchema.optional(),
-    ...RecruitingCandidateEvidenceReference,
-    // Null for a recruiter-imported CSV page, which has no provider task.
-    providerTaskId: RecruitingId.nullable(),
-    taskId: RecruitingId.nullable(),
-    actionId: RecruitingId.nullable(),
-    requestCursor: z.string().nullable(),
-    outputId: z.string().nullable(),
-    observedAt: IsoDate,
-  })
-  .refine((source) => (source.taskId === null) === (source.actionId === null), {
-    message: "Task and action references must be present or null together",
-  });
+const RecruitingCandidateSourceReferenceSchema = z.strictObject({
+  report: RecruitingCandidateReportSchema.optional(),
+  ...RecruitingCandidateEvidenceReference,
+  // Null for a recruiter-imported CSV page, which has no provider task.
+  providerTaskId: RecruitingId.nullable(),
+  requestCursor: z.string().nullable(),
+  outputId: z.string().nullable(),
+  observedAt: IsoDate,
+});
 export const RecruitingCandidateSourceSchema = RecruitingCandidateSourceReferenceSchema.safeExtend({
   crmImports: z.array(RecruitingCrmCandidateSyncSchema),
 });

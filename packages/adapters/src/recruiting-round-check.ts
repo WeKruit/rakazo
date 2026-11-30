@@ -102,7 +102,7 @@ async function shownCount(
 ) {
   const [rounds, marks] = await Promise.all([
     prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: role.roleId, status: "shown" },
+      where: { roleId: role.roleId },
       select: { candidateKeys: true },
     }),
     readRecruitingResultsMarks(
@@ -146,7 +146,7 @@ export async function requestTarget(
 ): Promise<number | undefined> {
   const [rounds, marks] = await Promise.all([
     prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: role.roleId, status: "shown" },
+      where: { roleId: role.roleId },
       orderBy: { createdAt: "asc" },
       select: { effectId: true, candidateKeys: true },
     }),

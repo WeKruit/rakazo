@@ -216,9 +216,7 @@ describe("recruiting feedback", () => {
     expect(result).toMatchObject({ status: "recorded" });
     const next = (result as { next?: string }).next ?? "";
     expect(next).toContain("1. ? = key-a; 2. Person B = key-b");
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { roleId: "role", status: "shown" } }),
-    );
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { roleId: "role" } }));
   });
 
   it.each([["candidate"], ["candidate", "second", "third"]])(

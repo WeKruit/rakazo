@@ -1372,10 +1372,6 @@ msgstr ""
 msgid "Contacts"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Context"
-msgstr ""
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Context limit"
@@ -1654,10 +1650,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Could not load saved results. Try refreshing."
 msgstr ""
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Could not load search results"
-msgstr "Не удалось загрузить результаты поиска"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not load skill"
@@ -1940,10 +1932,6 @@ msgstr "Крон"
 #: src/pages/RoutineSchedule.tsx
 msgid "Cron expression"
 msgstr "Выражение Cron"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Current"
-msgstr ""
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Current company"
@@ -3479,10 +3467,6 @@ msgstr "Новый пароль"
 msgid "New role"
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "New search"
-msgstr ""
-
 #: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
@@ -3767,10 +3751,6 @@ msgstr ""
 msgid "No saved research"
 msgstr ""
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "No saved result rows"
-msgstr "Нет сохранённых строк результатов"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No saved results"
 msgstr ""
@@ -3833,10 +3813,6 @@ msgstr "Пока нет"
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Not a fit"
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Not accepted"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -4114,14 +4090,6 @@ msgstr ""
 msgid "Outcome unknown"
 msgstr ""
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Outdated"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Output"
-msgstr ""
-
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach"
@@ -4299,10 +4267,6 @@ msgstr ""
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Prepared"
-msgstr ""
-
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
 msgstr ""
@@ -4412,14 +4376,6 @@ msgstr "Провайдеры"
 msgid "Queued"
 msgstr "В очереди"
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Raw search results"
-msgstr "Исходные результаты поиска"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Raw value"
-msgstr ""
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read original conversation"
 msgstr ""
@@ -4464,10 +4420,6 @@ msgstr ""
 
 #: src/components/LiveWork.tsx
 msgid "Recalling your preferences"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Receipt"
 msgstr ""
 
 #: src/pages/ActivityList.tsx
@@ -4658,10 +4610,6 @@ msgstr "Заменить ключ API"
 msgid "Replace key"
 msgstr "Заменить ключ"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Replaced"
-msgstr ""
-
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Replied"
@@ -4681,10 +4629,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Reply outcomes"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Request"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -4919,7 +4863,6 @@ msgstr "Робот"
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/recruiting/SourceDocuments.tsx
 msgid "Role"
 msgstr ""
 
@@ -5273,11 +5216,6 @@ msgstr ""
 msgid "Search"
 msgstr "Поиск"
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Search {0}"
-msgstr ""
-
 #: src/pages/ActivityList.tsx
 msgid "Search activity"
 msgstr ""
@@ -5308,10 +5246,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Search follow-up"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -5349,11 +5283,6 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Search sequences…"
-msgstr ""
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Search update {0}"
 msgstr ""
 
 #. placeholder {0}: filters.query.trim()
@@ -5832,14 +5761,6 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 msgid "Submit"
 msgstr "Отправить"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Submitted"
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Submitting"
-msgstr ""
 
 #: src/pages/Paywall.tsx
 msgid "Subscribe"

@@ -7,9 +7,9 @@ import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/n
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, Prisma } from "@rakazo/db";
 
-/** Internal role-context/request records: tool reads refuse them, but say why and what to read instead. */
+/** Internal role-context records: tool reads refuse them, but say why and what to read instead. */
 export const INTERNAL_ARTIFACT_ERROR =
-  "This artifact is an internal recruiting role-context or research-request record and is not readable by tools. The current role context is in recruiting_role, saved candidates and their evidence in recruiting_candidates (sources).";
+  "This artifact is an internal recruiting role-context record and is not readable by tools. The current role context is in recruiting_role, saved candidates and their evidence in recruiting_candidates (sources).";
 
 export class InternalArtifactError extends IsolationError {
   constructor() {
@@ -28,25 +28,19 @@ export async function readActorArtifact(
   });
   if (!row) throw new IsolationError();
   if (input.fromTool) {
-    // Context and formal requests contain private memory. Tool reads cannot reopen their families.
+    // Role-context records contain private memory. Tool reads cannot reopen their families.
     const rootId = row.rootArtifactId ?? row.id;
     const internal = await deps.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT internal.id FROM "artifacts" internal
       WHERE internal."spaceId" = ${actor.spaceId} AND internal."userId" = ${actor.userId}
         AND (internal.id = ${rootId} OR internal."rootArtifactId" = ${rootId})
-        AND (
-          EXISTS (
-            SELECT 1 FROM "events" event
-            WHERE event."runId" = internal."runId" AND event."spaceId" = internal."spaceId"
-              AND (internal."botId" IS NULL OR event."botId" = internal."botId")
-              AND event.type = 'recruiting.context.adopted'
-              AND event.payload->'contextArtifact'->>'artifactId' = internal.id
-              AND event.payload->'contextArtifact'->>'sha256' = internal.hash
-          ) OR EXISTS (
-            SELECT 1 FROM "recruiting_research_actions" action
-            WHERE (action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)
-              OR (action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)
-          )
+        AND EXISTS (
+          SELECT 1 FROM "events" event
+          WHERE event."runId" = internal."runId" AND event."spaceId" = internal."spaceId"
+            AND (internal."botId" IS NULL OR event."botId" = internal."botId")
+            AND event.type = 'recruiting.context.adopted'
+            AND event.payload->'contextArtifact'->>'artifactId' = internal.id
+            AND event.payload->'contextArtifact'->>'sha256' = internal.hash
         )
       LIMIT 1
     `);
