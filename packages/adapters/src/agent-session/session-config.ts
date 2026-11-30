@@ -28,6 +28,8 @@ import { installGuardrails } from "./guardrails.js";
 import type { ModelRequestAttempt } from "./harness-models.js";
 import type { RakazoToolContext } from "./harness-tools.js";
 import { toHarnessTool } from "./harness-tools.js";
+import type { ContextSeen } from "./role-context.js";
+import { ROLE_CONTEXT_KEY } from "./role-context.js";
 import { createToolSearch } from "./tool-search.js";
 import type { SessionToolSet } from "./tools/factory.js";
 
@@ -146,19 +148,34 @@ export interface SessionConfigPieces {
   runFacts?(
     prompt: AgentMessage[],
     signal: AbortSignal,
+    seen: ContextSeen,
   ): Promise<AgentMessage[] | AgentMessage | undefined>;
 }
 
 function installContextHooks(
   harness: AgentHarness<RakazoToolContext>,
+  lane: AgentLane,
   pieces: SessionConfigPieces,
   retry: RetryPolicy,
 ): () => void {
   const disposers = [
     harness.hooks.on("before_run", async (event, context) => {
+      // A context message the session holds since its last compaction is not added again.
+      const seen: ContextSeen = async (key) =>
+        (
+          await lane.findEntries(
+            { type: "message", stopAtType: "compaction", order: "newestFirst" },
+            context,
+          )
+        ).some(
+          (entry) =>
+            entry.type === "message" &&
+            (entry.message as unknown as Record<string, unknown>)[ROLE_CONTEXT_KEY] === key,
+        );
       const facts = await pieces.runFacts?.(
         event.prompt,
         context.abortSignal ?? new AbortController().signal,
+        seen,
       );
       const messages = facts === undefined ? [] : Array.isArray(facts) ? facts : [facts];
       return messages.length ? { messages } : undefined;
@@ -232,7 +249,7 @@ export function buildSessionConfig(pieces: SessionConfigPieces): SessionConfig {
     install(harness, lane) {
       search?.bind(lane);
       const disposers = [
-        installContextHooks(harness, pieces, retry),
+        installContextHooks(harness, lane, pieces, retry),
         installGuardrails(harness, lane, pieces.guardrails ?? {}),
         ...(pieces.afterTool ? [harness.hooks.on("after_tool", pieces.afterTool)] : []),
       ];
