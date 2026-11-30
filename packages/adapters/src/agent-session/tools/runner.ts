@@ -1,7 +1,9 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { redactSecrets } from "@rakazo/core";
 import { createBrowserProvider } from "../../browser-provider-factory.js";
+import { resolveBotWorkspaceCwd } from "../../computer-support.js";
 import type { ExecutorDeps } from "../../executor.js";
+import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "../../routine-probe.js";
 import { storeToolOutputArtifact } from "../../thread-artifacts.js";
 import { createWebProvider } from "../../web-provider-factory.js";
 import { withWorkNote } from "../../work-estimate.js";
@@ -14,6 +16,7 @@ import type { ConnectorCatalogDeps } from "./connector/catalog.js";
 import { connectorCatalog, createConnectorSend } from "./connector/catalog.js";
 import { createReplySteps } from "./connector-reply.js";
 import { connectorReadArgs, connectorReadDone } from "./connector-steps.js";
+import type { ToolCall } from "./contract.js";
 import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
@@ -139,5 +142,24 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
         operations.contextWindow(call.scope.sessionId) ?? DEFAULT_CONTEXT_WINDOW,
     }),
     operations,
+    // A routine's check command on the run's own computer, before its prompt starts the run
+    // (session-host `RoutineCheck`): the operation's lease, network and workspace, as a tool's.
+    async probe(scope, operationId, command) {
+      const call = { scope, operationId } as ToolCall;
+      const facts = await operations.get(call);
+      return runRoutineProbe(
+        async () =>
+          deps.sandbox.execute(
+            await facts.computer.get(),
+            {
+              argv: ["bash", "-lc", command],
+              cwd: resolveBotWorkspaceCwd(facts.computer.mode, facts.bot.id, undefined),
+              timeoutMs: ROUTINE_PROBE_TIMEOUT_MS,
+            },
+            facts.context,
+          ),
+        facts.secrets.values,
+      );
+    },
   };
 }

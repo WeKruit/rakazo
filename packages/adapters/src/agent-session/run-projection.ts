@@ -1000,6 +1000,12 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   return {
     /** Writes a run's row before its operation starts; the run's own start then finds it. */
     openRun: (runId: string, input: RunInput) => startRun(runId, Date.now(), input),
+    /** Ends a run opened with `openRun` that no operation followed (a quiet routine check). */
+    closeRun: (runId: string) =>
+      endRun({ type: "run_end", runId, status: "completed" } as Extract<
+        HarnessEvent,
+        { type: "run_end" }
+      >),
     async onEvent(event: HarnessEvent, ctx: RunProjectionContext = {}): Promise<void> {
       if (event.type === "run_start") return startRun(event.runId, event.startedAt, ctx.input);
       if (event.type === "run_end") return endRun(event);

@@ -111,6 +111,8 @@ export interface SessionHostDeps {
   offerConfirmation?: OfferConfirmation;
   /** Records a typed message as the answer of the cards it answered (`messageAnswersCards`). */
   answeredInChat?: AnsweredInChat;
+  /** A routine's check command, before its prompt starts a run (`RoutineCheck`). */
+  routineCheck?: RoutineCheck;
   /**
    * Stop named a run whose approved tool is still running before the run starts: its tools hear
    * the stop now, as a live operation's do through Pi's abort.
@@ -495,7 +497,19 @@ export interface DeliveryHooks {
   runApproved?: RunApprovedCall;
   offerConfirmation?: OfferConfirmation;
   answeredInChat?: AnsweredInChat;
+  routineCheck?: RoutineCheck;
 }
+
+/**
+ * Before a routine's prompt starts a run in `operationId`: its check command's outcome. Quiet
+ * means nothing changed, so no run starts (Claude Code UserPromptSubmit hook `decision: "block"`);
+ * a note is the command's output, read by the run as data beside the prompt (the hook's
+ * `additionalContext`). Undefined when the routine has no check.
+ */
+export type RoutineCheck = (
+  operationId: string,
+  input: SessionInputRow,
+) => Promise<{ quiet: true } | { note: string } | undefined>;
 
 /** The person's words that answered the agent's waiting cards, before the run they start. */
 export type AnsweredInChat = (answer: { text: string }) => Promise<void>;
@@ -534,7 +548,24 @@ export async function deliverInput(
       return { operationId, started: operationId };
     }
     case "message": {
-      const message = inputMessage(input);
+      let message = inputMessage(input);
+      const routineId = (input.payload as { routineId?: unknown } | null)?.routineId;
+      if (
+        hooks.routineCheck &&
+        typeof routineId === "string" &&
+        !(await lane.inspectExecution(context)).current
+      ) {
+        const checked = await hooks.routineCheck(operationId, input);
+        if (checked && "quiet" in checked) return { operationId };
+        if (checked)
+          message = {
+            ...message,
+            content: [
+              ...(message.content as Exclude<typeof message.content, string>),
+              { type: "text", text: checked.note },
+            ],
+          };
+      }
       const answered = await messageAnswersCards(lane, input, context);
       if (answered) await hooks.answeredInChat?.({ text: inputText(input.payload) });
       if (answered?.cards.length && input.messageId)
@@ -787,6 +818,7 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         ...(runApproved ? { runApproved } : {}),
         ...(deps.offerConfirmation ? { offerConfirmation: deps.offerConfirmation } : {}),
         ...(deps.answeredInChat ? { answeredInChat: deps.answeredInChat } : {}),
+        ...(deps.routineCheck ? { routineCheck: deps.routineCheck } : {}),
       });
       if (result.started !== operationId) runInputs.delete(operationId);
       // That run's run_end schedules the next pass, which delivers it.

@@ -91,6 +91,12 @@ export interface SessionRunnerTools {
   bound?: ToolFactoryOptions["bound"];
   /** Each operation's facts for the builtin tools (tools/operation.ts), ended with the operation. */
   operations?: RunOperations;
+  /** A routine's check command on the operation's computer (`runRoutineProbe`). */
+  probe?(
+    scope: ToolScope,
+    operationId: string,
+    command: string,
+  ): Promise<{ empty: boolean; code: number | null; note?: string }>;
 }
 
 export interface SessionKey {
