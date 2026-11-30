@@ -1,7 +1,7 @@
 import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { MailReplySchema } from "@rakazo/contracts";
 import type { BoundApprovalRoute } from "@rakazo/core";
-import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
+import { boundDirectApprovalDetails } from "@rakazo/core";
 
 export type ApprovalPausedToolResult = AgentToolExecutionResult & { terminate: true };
 
@@ -17,35 +17,6 @@ export interface ApprovedEffectReplayQueue {
   unshift(effect: ApprovedEffectReplay): void;
   take(toolName: string): unknown;
   assertDrained(): void;
-}
-
-export function createApprovedEffectReplayQueue(
-  effects: readonly ApprovedEffectReplay[],
-): ApprovedEffectReplayQueue {
-  const pending = [...effects];
-
-  return {
-    nextToolName() {
-      return pending[0]?.kind;
-    },
-    nextRequest() {
-      return pending[0]?.request;
-    },
-    unshift(effect) {
-      pending.unshift(effect);
-    },
-    take(toolName) {
-      const next = pending[0];
-      if (!next || next.kind !== toolName) return undefined;
-      pending.shift();
-      return next.request;
-    },
-    assertDrained() {
-      if (pending.length > 0) {
-        throw new Error("Approved tool requests were not fully replayed");
-      }
-    },
-  };
 }
 
 export function approvedReplayArgs(
@@ -77,76 +48,11 @@ export function approvalRoutesMatch(
   );
 }
 
-/** A bound approval must match the live connector resource on every replay; one stored in the
- * retired catalog form must match the target it approved (and its revision when stored). */
-export function approvalReplayResourceError(
-  toolName: string,
-  approvedRequest: unknown,
-  liveRoute: BoundApprovalRoute | undefined,
-  marker: string,
-): string | undefined {
-  const catalog = catalogApprovalDetails(approvedRequest, marker);
-  if (catalog)
-    return catalogApprovalMatchesLiveRoute(catalog, liveRoute)
-      ? undefined
-      : `Approved request ${toolName} was for a different connector resource.`;
-  const bound = boundDirectApprovalDetails(approvedRequest, marker);
-  if (!bound) return undefined;
-  if (!approvalRoutesMatch(bound.route, liveRoute)) {
-    return `Approved request ${toolName} was for a different connector resource.`;
-  }
-  return undefined;
-}
-
-export function parseCatalogApprovalTarget(
-  args: Record<string, unknown>,
-): { resourceId: string; toolName: string } | undefined {
-  const id = args.id;
-  if (typeof id !== "string") return undefined;
-  const separator = id.indexOf(":");
-  if (separator <= 0 || separator === id.length - 1) return undefined;
-  try {
-    const resourceId = id.slice(0, separator);
-    const toolName = decodeURIComponent(id.slice(separator + 1));
-    if (!resourceId || !toolName) return undefined;
-    return { resourceId, toolName };
-  } catch {
-    return undefined;
-  }
-}
-
 export function catalogApprovalConnectorId(wrapperToolName: string): string {
   const prefix = wrapperToolName.endsWith("_execute_tool")
     ? wrapperToolName.slice(0, -"_execute_tool".length)
     : wrapperToolName;
   return prefix === "connectors" ? "mcp" : prefix;
-}
-
-export function catalogApprovalMatchesLiveRoute(
-  catalog: { toolName: string; args: Record<string, unknown>; route?: BoundApprovalRoute },
-  liveRoute: BoundApprovalRoute | undefined,
-): boolean {
-  if (catalog.route) return approvalRoutesMatch(catalog.route, liveRoute);
-  // Legacy catalog approvals without a bound route cannot prove revision identity.
-  // If the live tool carries a revision (MCP), fail closed rather than replaying
-  // across an OAuth reauth that the old envelope could not name.
-  if (liveRoute?.resourceRevision !== undefined) return false;
-  const target = parseCatalogApprovalTarget(catalog.args);
-  return Boolean(
-    liveRoute &&
-      target &&
-      liveRoute.connectorId === catalogApprovalConnectorId(catalog.toolName) &&
-      liveRoute.resourceId === target.resourceId &&
-      liveRoute.toolName === target.toolName,
-  );
-}
-
-export function catalogApprovalInnerArgs(catalog: {
-  args: Record<string, unknown>;
-}): Record<string, unknown> | undefined {
-  const inner = catalog.args.arguments;
-  if (!inner || typeof inner !== "object" || Array.isArray(inner)) return undefined;
-  return inner as Record<string, unknown>;
 }
 
 /**
@@ -283,51 +189,11 @@ export function resolveDuplicateEffectGate(
 
 export type UncertainEffectResult = { error: string; uncertain: true; providerResult?: unknown };
 
-export function uncertainEffectResult(toolName: string): UncertainEffectResult {
+function uncertainEffectResult(toolName: string): UncertainEffectResult {
   return {
     error: `The ${toolName} outcome could not be verified. It was not replayed to avoid a duplicate side effect. Verify the destination before proposing another action.`,
     uncertain: true,
   };
-}
-
-export async function settleUncertainEffect(
-  store: {
-    externalEffect: {
-      updateMany: (args: {
-        where: { id: string; status: string };
-        data: { status: string; result: never };
-      }) => Promise<{ count: number }>;
-      findUnique: (args: {
-        where: { id: string };
-      }) => Promise<{ status: string; result?: unknown } | null>;
-    };
-  },
-  effectId: string,
-  toolName: string,
-  evidence?: { providerResult: unknown },
-): Promise<unknown> {
-  const result = { ...uncertainEffectResult(toolName), ...evidence };
-  const settled = await store.externalEffect.updateMany({
-    where: { id: effectId, status: "executing" },
-    data: { status: "uncertain", result: result as never },
-  });
-  if (settled.count === 1) return result;
-
-  const current = await store.externalEffect.findUnique({ where: { id: effectId } });
-  if (!current) return result;
-  const gate = resolveDuplicateEffectGate(current, toolName);
-  return gate.action === "return" ? gate.result : result;
-}
-
-export async function claimApprovedEffect(
-  store: ExternalEffectStore,
-  effectId: string,
-): Promise<boolean> {
-  const claimed = await store.externalEffect.updateMany({
-    where: { id: effectId, status: "approved" },
-    data: { status: "executing" },
-  });
-  return claimed.count === 1;
 }
 
 export async function claimIntendedEffect(
@@ -359,23 +225,4 @@ export async function completeExternalEffect(
     data: { status: "completed", result: result as never },
   });
   return completed.count === 1;
-}
-
-export async function replaceCompletedExternalEffectResult(
-  store: {
-    externalEffect: {
-      updateMany: (args: {
-        where: { id: string; status: string };
-        data: { result: never };
-      }) => Promise<{ count: number }>;
-    };
-  },
-  effectId: string,
-  result: unknown,
-): Promise<boolean> {
-  const replaced = await store.externalEffect.updateMany({
-    where: { id: effectId, status: "completed" },
-    data: { result: result as never },
-  });
-  return replaced.count === 1;
 }

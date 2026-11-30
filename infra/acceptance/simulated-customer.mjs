@@ -17,20 +17,29 @@
 // only the release gate's journeys.
 // RAKAZO_SIM_RECIPIENTS lists the internal test inboxes a journey may email (comma separated). A
 // send card is approved only when every address on it is in that list; any other card is denied,
-// so the simulation never emails a real person. Journeys that send need it and an account with a
-// sending mailbox: RAKAZO_MAILBOX_EMAIL/PASSWORD. RAKAZO_ONBOARDED_EMAIL/PASSWORD name the hand-onboarded
-// account (no credit limit, no mailbox) for account: "onboarded" journeys.
+// so the simulation never emails a real person. Journeys that send need it and a sending mailbox:
+// RAKAZO_MAILBOX_EMAIL/PASSWORD, else a new account per play holding an emulated mailbox where the
+// backend serves emulated mail. RAKAZO_BATCH_* and RAKAZO_ONBOARDED_* name the copied and the
+// hand-onboarded accounts.
 // The two models are called through RAKAZO_SIM_MODEL_COMMAND, a command that reads a prompt on
 // stdin and prints the reply; by default the Claude Code CLI (`claude -p`).
 // Exit code 0 when every journey passes, 1 when the product failed one, 2 when only the
 // environment did. With --gate, 1 only when a journey that passed in two earlier runs (--history,
-// journey-gate.mjs) failed; the others report without blocking.
+// journey-gate.mjs) failed, or when the gate stopped early: its canary journey opened no role, or
+// one tool failed and never worked in two or more journeys (journey-gate.mjs sharedBrokenTools);
+// the others report without blocking.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { graduated, playNotRun, readHistory } from "./journey-gate.mjs";
+import {
+  brokenTools,
+  graduated,
+  playNotRun,
+  readHistory,
+  sharedBrokenTools,
+} from "./journey-gate.mjs";
 import {
   botText,
   cardAnswer,
@@ -101,15 +110,13 @@ const ONBOARDED = [process.env.RAKAZO_ONBOARDED_EMAIL, process.env.RAKAZO_ONBOAR
 const SHARED = { batch: BATCH, onboarded: ONBOARDED };
 // A backend of its own (pnpm sim:branch) gives every mailbox play a new account with the next
 // emulated mailbox ("sender{n}@…"), so no play reads another's roles or sends.
-const FRESH_SENDER = process.env.RAKAZO_FRESH_SENDER;
+// A branch backend serves the emulated mail; without an address pattern given, its mailboxes are used.
+let FRESH_SENDER = process.env.RAKAZO_FRESH_SENDER;
 /** An internal test inbox, or a plus-alias of one (admin1+p1a2b@… reaches admin1@…). */
 const allowedRecipient = (address) =>
   RECIPIENTS.includes(address) || RECIPIENTS.includes(address.replace(/\+[^@]*@/, "@"));
 /** What a journey needs that this run was not given. */
 const missing = (journey) => [
-  ...(journey.account === "mailbox" && !MAILBOXES.length && !FRESH_SENDER
-    ? ["RAKAZO_MAILBOX_EMAIL", "RAKAZO_MAILBOX_PASSWORD"]
-    : []),
   ...(journey.account === "batch" && !BATCH.every(Boolean)
     ? ["RAKAZO_BATCH_EMAIL", "RAKAZO_BATCH_PASSWORD"]
     : []),
@@ -756,6 +763,18 @@ async function mailReached(journey, tag, limitMs) {
 const ACCOUNT_NAME = "Alex Morgan";
 
 let playsStarted = 0;
+// The gate's early stop: tools broken in each journey's plays so far, and why the gate stopped.
+const brokenByJourney = new Map();
+let gateStopped = null;
+function noteBrokenTools(name, chats) {
+  if (!GATE) return;
+  brokenByJourney.set(name, new Set([...(brokenByJourney.get(name) ?? []), ...brokenTools(chats)]));
+  const shared = sharedBrokenTools(brokenByJourney);
+  if (shared.length && !gateStopped) {
+    gateStopped = `the same tool failed in ${shared.length > 1 ? "several" : "two or more"} journeys: ${shared.map((item) => `${item.tool} (${item.journeys.join(", ")})`).join("; ")}`;
+    log(`gate stopped: ${gateStopped}`);
+  }
+}
 async function play(journey, label, owner, mailbox, out) {
   const user = client();
   let credentials = mailbox;
@@ -831,7 +850,9 @@ async function play(journey, label, owner, mailbox, out) {
     (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
   try {
     for (let index = 0; index < journey.maxTurns; index += 1) {
+      if (gateStopped) throw new InfraError(`not played on: ${gateStopped}`);
       const chats = await transcripts(rpc, startedAt, journey.chinese);
+      noteBrokenTools(journey.name, chats);
       const cards = await cardsOpen(rpc);
       const screen = ui ? await ui.view() : null;
       // What the page showed after Kruit's reply to the last move, for the judge to check claims.
@@ -1467,6 +1488,8 @@ async function runOne(journey, sample, owner, mailbox) {
     at: new Date(at).toISOString(),
     seconds: Math.round((Date.now() - at) / 1000),
     paid: Boolean(journey.paid),
+    rolesOpened: result?.roles?.length ?? 0,
+    brokenTools: [...brokenTools(result?.chats ?? [])],
     ...(verdict ? { verdict: verdict.verdict } : {}),
     ...(notRun ? { infra: true, notRun: true } : {}),
     ...(slowStart.length ? { slowStart } : {}),
@@ -1722,6 +1745,15 @@ const plays = selected.flatMap((journey) =>
 );
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
+// Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
+// where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
+if (!MAILBOXES.length && !FRESH_SENDER) {
+  const emulated = await fetch(`${BASE}/__e2e/outreach`).then(
+    (response) => response.ok,
+    () => false,
+  );
+  if (emulated) FRESH_SENDER = "sender{n}@branch-mail.example.test";
+}
 // A mailbox journey waits for a free mailbox account.
 const freeMailboxes = [...MAILBOXES];
 const waiting = [];
@@ -1741,9 +1773,15 @@ async function freshMailbox() {
 const takeMailbox = () =>
   FRESH_SENDER
     ? freshMailbox()
-    : freeMailboxes.length
-      ? Promise.resolve(freeMailboxes.pop())
-      : new Promise((r) => waiting.push(r));
+    : !MAILBOXES.length
+      ? Promise.reject(
+          new InfraError(
+            "no mailbox account was given and this environment serves no emulated mail (pnpm sim:branch does)",
+          ),
+        )
+      : freeMailboxes.length
+        ? Promise.resolve(freeMailboxes.pop())
+        : new Promise((r) => waiting.push(r));
 const giveBack = (mailbox) =>
   FRESH_SENDER
     ? undefined
@@ -1754,9 +1792,21 @@ const giveBack = (mailbox) =>
 const turnOf = {};
 const rows = [];
 let next = 0;
+// The gate first plays one journey that opens a role through the hand-off, after smoke (regression
+// staging-quick runs smoke first): when no role opens or a tool is broken there, nothing else would
+// be judged on its own merits, so the gate stops (gate 5e7c736 played an hour on one cause).
+const canary = GATE && plays.find((item) => item.journey.canary);
+if (canary) {
+  plays.splice(plays.indexOf(canary), 1);
+  const row = await runOne(canary.journey, canary.sample, owner);
+  rows.push(row);
+  if (row.infra || !row.rolesOpened || row.brokenTools.length)
+    gateStopped = `the first journey (${canary.journey.name}) ${row.infra ? `did not run: ${row.failures[0]}` : !row.rolesOpened ? "opened no role" : `had broken tools: ${row.brokenTools.join(", ")}`}`;
+  if (gateStopped) log(`gate stopped: ${gateStopped}`);
+}
 await Promise.all(
   Array.from({ length: Math.min(CONCURRENCY, plays.length) }, async () => {
-    while (next < plays.length) {
+    while (next < plays.length && !gateStopped) {
       const { journey, sample } = plays[next++];
       if (SHARED[journey.account]) {
         const play = (turnOf[journey.account] ?? Promise.resolve()).then(() =>
@@ -1829,6 +1879,9 @@ const overlap = overlapSummary(ranRows);
 // Requests for people that ended with the people, a shortfall said plainly, or nothing.
 const completion = completionSummary(ranRows.flatMap((row) => row.requests ?? []));
 const summary = [
+  ...(gateStopped
+    ? [`stopped early: ${gateStopped}; ${plays.length - next} play(s) not started`, ""]
+    : []),
   `blocking: ${blocking.length ? `yes (${blocking.map((row) => row.name).join(", ")})` : "no"}`,
   "",
   `回归集（卡发布）：${passLine(decided.filter((row) => row.blocks))}；能力集：${passLine(decided.filter((row) => !row.blocks))}`,
@@ -1878,5 +1931,7 @@ await closeBrowser();
 if (args.includes("--learn")) await learn(rows);
 compareBaseline(rows);
 // The gate fails on a regression journey only; outside the gate any failed play fails the run.
-const productFailed = GATE ? blocking.length > 0 : rows.some((row) => !row.pass && !row.infra);
+const productFailed = GATE
+  ? blocking.length > 0 || Boolean(gateStopped)
+  : rows.some((row) => !row.pass && !row.infra);
 process.exit(productFailed ? 1 : rows.some((row) => row.infra) ? 2 : 0);

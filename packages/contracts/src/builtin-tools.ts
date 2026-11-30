@@ -70,9 +70,6 @@ export const BUILTIN_TOOL_NAMES = [
   "archive_bot",
   "delegate_work",
   "stop_work",
-  "connect_agent",
-  "respond_agent_connection",
-  "message_agent",
 ] as const;
 
 export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);

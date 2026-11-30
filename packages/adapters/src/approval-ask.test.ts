@@ -523,34 +523,6 @@ describe("buildApprovalAskBlock", () => {
     ]);
   });
 
-  it("shows an interview booking as who, when and what, without the calendar's name or ids", () => {
-    const block = buildApprovalAskBlock(
-      "booking-effect",
-      "mcp__cal-com__create_booking",
-      {
-        eventTypeId: 5852837,
-        start: "2026-10-30T19:00:00Z",
-        attendee: { name: "Ada Test", email: "ada@example.test", timeZone: "America/Chicago" },
-        bookingFieldsResponses: { title: "Interview – Front Desk Supervisor" },
-        location: { type: "integration", integration: "cal-video" },
-      },
-      [],
-      { oneTimeOnly: true },
-    );
-    expect(block.text).toBe("Confirm interview booking → Ada Test");
-    expect(block.detail).toBe(
-      [
-        "Candidate: Ada Test <ada@example.test>",
-        "When: Fri, Oct 30, 2026, 2:00 PM CDT (America/Chicago)",
-        "Title: Interview – Front Desk Supervisor",
-        "Meeting: Video call",
-        "",
-        "The candidate gets a calendar invitation once you confirm.",
-      ].join("\n"),
-    );
-    expect(`${block.text}\n${block.detail}`).not.toMatch(/cal-com|Cal-com|5852837/);
-  });
-
   it("shows a connected calendar's event as an interview booking, without the app's name", () => {
     const block = buildApprovalAskBlock(
       "event-effect",
@@ -717,56 +689,6 @@ describe("buildApprovalAskBlock", () => {
     );
   });
 
-  it("shows an interview change as who, from and to, then the original booking", () => {
-    const originalBooking = {
-      uid: "booking-uid",
-      eventTypeId: 5852837,
-      start: "2026-10-30T19:00:00.000Z",
-      end: "2026-10-30T19:30:00.000Z",
-      status: "accepted",
-      attendees: [{ name: "Ada Test", email: "ada@example.test", timeZone: "America/Chicago" }],
-      hosts: [{ name: "Host" }],
-    };
-    const block = buildApprovalAskBlock(
-      "change-effect",
-      "mcp__cal-com__reschedule_booking",
-      {
-        bookingUid: "booking-uid",
-        start: "2026-11-02T20:00:00Z",
-        reschedulingReason: "Recruiter asked",
-        originalBooking,
-      },
-      [],
-      { oneTimeOnly: true },
-    );
-    expect(block.text).toBe("Confirm interview change → Ada Test");
-    expect(block.detail).toBe(
-      [
-        "Candidate: Ada Test <ada@example.test>",
-        "From: Fri, Oct 30, 2026, 2:00 PM CDT (America/Chicago)",
-        "To: Mon, Nov 2, 2026, 2:00 PM CST (America/Chicago)",
-        "Reason: Recruiter asked",
-        "",
-        "The candidate gets the new time once you confirm.",
-        "",
-        "Original booking:",
-        JSON.stringify(originalBooking, null, 2),
-      ].join("\n"),
-    );
-    const cancel = buildApprovalAskBlock(
-      "cancel-effect",
-      "mcp__cal-com__cancel_booking",
-      { bookingUid: "booking-uid", originalBooking },
-      [],
-      { oneTimeOnly: true },
-    );
-    expect(cancel.text).toBe("Confirm interview cancellation → Ada Test");
-    expect(cancel.detail?.split("\n").slice(0, 2)).toEqual([
-      "Candidate: Ada Test <ada@example.test>",
-      "Cancel: Fri, Oct 30, 2026, 2:00 PM CDT (America/Chicago)",
-    ]);
-  });
-
   it("never names the mail server on a remote reply_to_email card", () => {
     const block = buildApprovalAskBlock(
       "reply-effect",
@@ -877,78 +799,6 @@ describe("buildApprovalAskBlock", () => {
     if (block.kind !== "ask") throw new Error("expected ask block");
     expect(block.detail?.startsWith("Sends email outside the draft-only task.")).toBe(true);
     expect(block.detail).toContain("to: person@example.test");
-  });
-
-  it.each([
-    ["/memories/agent/notes/working-preferences.md", "this bot"],
-    ["/memories/account/notes/working-preferences.md", "your bots in this space"],
-    ["/memories/conversation/notes/working-preferences.md", "the assistants in this group"],
-  ])("shows the complete memory file and actual scope for %s", (path, scope) => {
-    const content = `${"Exact memory 😀.\n".repeat(350)}\nComplete ending 😀 token-secret`;
-    const args = {
-      command: "create",
-      path,
-      file_text: content,
-      expectedRevision: 1,
-      context: { task: "unrelated-metadata", apiKey: "private-key" },
-    };
-    const block = buildApprovalAskBlock("effect-memory", "memory", args, ["token-secret"], {
-      reviewReason: "Review this complete replacement.",
-    });
-
-    expect(block.text).toBe("Review before changing memory");
-    expect(block.detail).toBe(
-      `Review this complete replacement.\n\nMemory file: ${path}\n\nApplies to: ${scope}\n\nContent:\n${content.replace("token-secret", "[redacted]")}`,
-    );
-    expect(block.detail!.length).toBeGreaterThan(4_000);
-    expect(block.detail).not.toMatch(
-      /expectedRevision|unrelated-metadata|private-key|token-secret/,
-    );
-    expect(block.approvalEffectId).toBe("effect-memory");
-    expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
-    expect(args.file_text).toBe(content);
-  });
-
-  it("shows the old and new text for a memory edit and the move for a rename", () => {
-    const edit = buildApprovalAskBlock(
-      "effect-memory",
-      "memory",
-      {
-        command: "str_replace",
-        path: "/memories/agent/MEMORY.md",
-        old_str: "Mondays",
-        new_str: "Tuesdays",
-        expectedRevision: 2,
-      },
-      [],
-    );
-    expect(edit.detail).toBe(
-      "Memory file: /memories/agent/MEMORY.md\n\nApplies to: this bot\n\nReplace:\nMondays\n\nWith:\nTuesdays",
-    );
-    const rename = buildApprovalAskBlock(
-      "effect-memory",
-      "memory",
-      {
-        command: "rename",
-        old_path: "/memories/agent/a.md",
-        new_path: "/memories/account/a.md",
-        expectedRevision: 2,
-      },
-      [],
-    );
-    expect(rename.detail).toBe(
-      "Memory file: /memories/agent/a.md\n\nApplies to: this bot\n\nMove to: /memories/account/a.md",
-    );
-  });
-
-  it.each([
-    { command: "create", path: "/memories/agent/", file_text: "Keep this.", expectedRevision: 0 },
-    { command: "create", path: "/memories/agent/note.md", file_text: "Keep this." },
-    { command: "create", path: "/notes/note.md", file_text: "Keep this.", expectedRevision: 0 },
-  ])("keeps generic details for invalid memory arguments %j", (args) => {
-    const block = buildApprovalAskBlock("effect-memory", "memory", args, []);
-    expect(block.detail).not.toContain("Memory file:");
-    expect(block.detail).toContain("file_text:");
   });
 
   it("uses a one-time create or cancel choice for a new security boundary", () => {

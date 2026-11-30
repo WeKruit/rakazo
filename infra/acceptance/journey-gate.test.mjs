@@ -3,7 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { graduated, playNotRun, readHistory, serverFailure } from "./journey-gate.mjs";
+import {
+  brokenTools,
+  graduated,
+  playNotRun,
+  readHistory,
+  serverFailure,
+  sharedBrokenTools,
+} from "./journey-gate.mjs";
 
 const play = (scenario, pass, extra = {}) => ({ scenario, pass, ...extra });
 
@@ -65,4 +72,31 @@ test("a play with no verdict is not run only when the environment broke it", () 
   assert.equal(playNotRun(undefined, new EnvironmentError("502"), environment), true);
   assert.equal(playNotRun(undefined, new Error("threads/send 500: boom"), environment), false);
   assert.equal(playNotRun(undefined, undefined, environment), true);
+});
+
+const chat = (...steps) => [
+  { messages: steps.map(([label, failed]) => ({ steps: [{ label, failed }] })) },
+];
+
+test("a tool is broken in a play only when it failed there and never worked", () => {
+  const tools = brokenTools(
+    chat(
+      ["Delegate work", true],
+      ["Delegate work", true],
+      ["Web search", true],
+      ["Web search", false],
+    ),
+  );
+  assert.deepEqual([...tools], ["Delegate work"]);
+  assert.deepEqual([...brokenTools(chat(["Memory", false]))], []);
+});
+
+test("the gate stops on one tool broken in two journeys, not on one journey's failure", () => {
+  const one = new Map([
+    ["a", new Set(["Delegate work"])],
+    ["b", new Set(["Web search"])],
+  ]);
+  assert.deepEqual(sharedBrokenTools(one), []);
+  const two = new Map([...one, ["c", new Set(["Delegate work"])]]);
+  assert.deepEqual(sharedBrokenTools(two), [{ tool: "Delegate work", journeys: ["a", "c"] }]);
 });

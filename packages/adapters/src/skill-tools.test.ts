@@ -1,9 +1,4 @@
-import {
-  buildSkillMd,
-  memoryTidyRoutinePrompt,
-  parseSkillMd,
-  recruitingAgentScope,
-} from "@rakazo/core";
+import { buildSkillMd, parseSkillMd, recruitingAgentScope } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expandForcedSkill,
@@ -499,21 +494,17 @@ describe("skill tools", () => {
     ).toEqual({ error: "Skill name must be at most 80 characters." });
   });
 
-  it("expands the default memory tidy routine into the built-in skill at fire time", async () => {
+  it("expands a routine that names a built-in skill into that skill at fire time", async () => {
     const records = await listAgentSkillRecords(makePrisma() as never, {
       spaceId: "space-1",
       userId: "user-1",
     });
-    for (const shared of [true, false]) {
-      const prompt = expandRoutineSkills(memoryTidyRoutinePrompt(shared), records);
-      // Pi's explicit invocation (formatSkillInvocation): the body without its frontmatter.
-      expect(prompt).toMatch(
-        /^<skill name="Tidy memory" location="skills\/Tidy memory\/SKILL.md">\n/,
-      );
-      expect(prompt).not.toContain("description:");
-      expect(prompt).toContain('"## Forgotten"');
-      expect(prompt).toContain("expectedRevision");
-      expect(prompt).toMatch(/precondition: (bot_)?memory$/);
-    }
+    const prompt = expandRoutineSkills("/Work with data using code\nCount the roles.", records);
+    // Pi's explicit invocation (formatSkillInvocation): the body without its frontmatter.
+    expect(prompt).toMatch(
+      /^<skill name="Work with data using code" location="skills\/Work with data using code\/SKILL.md">\n/,
+    );
+    expect(prompt).not.toContain("description:");
+    expect(prompt).toMatch(/Count the roles\.$/);
   });
 });

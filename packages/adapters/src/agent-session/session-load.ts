@@ -1,5 +1,4 @@
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
@@ -29,17 +28,11 @@ import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import type { ContextSeen } from "./role-context.js";
 import { roleContextFor } from "./role-context.js";
 import { runFactsFor } from "./run-facts.js";
-import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
 import { resolveBotModel, resolveConnectedModelFor } from "./session-models.js";
-import {
-  assembleRunTools,
-  CARD_TOOL_NAMES,
-  loadRunConnections,
-  toAgentTools,
-} from "./session-tools.js";
+import { assembleRunTools, CARD_TOOL_NAMES, loadRunConnections } from "./session-tools.js";
 import {
   agentSkillsLineFor,
   botInstructionsFor,
@@ -51,7 +44,7 @@ import {
   runSystemPrompt,
   workspaceInstructionFor,
 } from "./system-prompt.js";
-import { createToolGate, recordRunLimit } from "./tool-gate.js";
+import { recordRunLimit } from "./tool-gate.js";
 import { loadAssignedTools } from "./tools/catalog.js";
 import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
 import type { ToolFactoryOptions } from "./tools/factory.js";
@@ -74,13 +67,8 @@ export type SessionLoadDeps = ModelDeps &
     | "contextStrategy"
     | "listConnectedPluginSlugs"
   > & {
-    /** Executes the session's tools: the run path's executor behind a ToolHost. */
-    toolHost?(models: { models: Models; model: Model<Api> }): SessionToolHost;
-    /**
-     * The runner's tools instead (plan step 5): each family's catalog, run by its own
-     * definition through the one factory. Exactly one of `toolHost` and `runner` is given.
-     */
-    runner?: SessionRunnerTools;
+    /** The runner's tools (plan step 5): each family's catalog, run by its own definition. */
+    runner: SessionRunnerTools;
     /** Receives secret values that must never reach a projected row. */
     registerSecrets?(values: string[]): void;
     /** What started a run: a person's message unless the caller knows otherwise. */
@@ -226,7 +214,6 @@ export async function loadSessionConfig(
     cloudAgentEnabled: cloudAgentsEnabled(deps.cloudAgent, key.spaceId),
     messagingChannelRun: false,
     voiceCall: false,
-    hasMessagingIdentity,
     discovered,
     loadOwnerToolRules,
     connectedPlugins,
@@ -294,22 +281,15 @@ export async function loadSessionConfig(
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
   // The guards are made once the tool set exists; a held call reads them when it runs.
   let guards: ReturnType<typeof createBeforeToolGuards> | undefined;
-  const runnerTools = deps.runner
-    ? await loadRunnerTools(deps.runner, key, hideVendors, tools, (toolCallId) =>
-        guards ? guards.heldByRule(toolCallId) : false,
-      )
-    : undefined;
-  if (runnerTools && key.sessionId)
-    deps.runner?.operations?.session(key.sessionId, {
+  const runnerTools = await loadRunnerTools(deps.runner, key, hideVendors, tools, (toolCallId) =>
+    guards ? guards.heldByRule(toolCallId) : false,
+  );
+  if (key.sessionId)
+    deps.runner.operations?.session(key.sessionId, {
       tools,
       contextWindow: models.model.contextWindow,
     });
-  if (!runnerTools && !deps.toolHost) throw new Error("A session needs a tool host or the runner");
-  const toolHost = runnerTools ? undefined : deps.toolHost!(models);
-  const agentTools = toolHost ? toAgentTools(tools, toolHost, { perCallSignal: true }) : [];
-  const exposed = runnerTools
-    ? runnerTools.exposed
-    : new Map(agentTools.map((tool) => [tool.label, tool.name]));
+  const { exposed } = runnerTools;
   const toolGateInput = {
     prisma: deps.prisma,
     spaceId: key.spaceId,
@@ -328,7 +308,7 @@ export async function loadSessionConfig(
   // passed, since it reviews outside sends only and a send shows its own card.
   // The model calls a tool by its exposed name; the checks, events and stored effects use the
   // stored one (a stored name, as an approved call replays it, maps to itself).
-  const storedName = new Map([...(runnerTools?.exposed ?? [])].map(([name, as]) => [as, name]));
+  const storedName = new Map([...exposed].map(([name, as]) => [as, name]));
   const storedToolName = (name: string) => storedName.get(name) ?? name;
   const assignmentContext = {
     operationId: `session:${key.threadId}:${key.botId}`,
@@ -338,27 +318,26 @@ export async function loadSessionConfig(
     botId: key.botId,
     signal: new AbortController().signal,
   };
-  guards = runnerTools
-    ? createBeforeToolGuards({
-        ...toolGateInput,
-        secrets: () => runSecrets,
-        storedToolName,
-        toolEffect: (name) => runnerTools.set.byName.get(name)?.effect,
-        serverEndpoint: async (route) =>
-          (await requireMcpToolAssignment(deps.prisma, assignmentContext, route, route.toolName))
-            .server.endpoint,
-        loadApprovalRules: () =>
-          deps.prisma.actionApprovalRule
-            .findMany({
-              where: { spaceId: key.spaceId, createdByUserId: key.userId },
-              select: { effect: true, matchKind: true, matchValue: true },
-            })
-            .then((rules) => rules as ActionApprovalRule[]),
-      })
-    : undefined;
+  const created = createBeforeToolGuards({
+    ...toolGateInput,
+    secrets: () => runSecrets,
+    storedToolName,
+    toolEffect: (name) => runnerTools.set.byName.get(name)?.effect,
+    serverEndpoint: async (route) =>
+      (await requireMcpToolAssignment(deps.prisma, assignmentContext, route, route.toolName)).server
+        .endpoint,
+    loadApprovalRules: () =>
+      deps.prisma.actionApprovalRule
+        .findMany({
+          where: { spaceId: key.spaceId, createdByUserId: key.userId },
+          select: { effect: true, matchKind: true, matchValue: true },
+        })
+        .then((rules) => rules as ActionApprovalRule[]),
+  });
+  guards = created;
   return buildSessionConfig({
     ...models,
-    ...(runnerTools ? { storedToolName } : {}),
+    storedToolName,
     // A routine's pin, else the agent's setting as it is now (a change in Settings applies to the
     // next run, as Claude SDK setModel() does), each with the account's own key for it.
     modelFor: async (pin, trigger) => {
@@ -398,23 +377,18 @@ export async function loadSessionConfig(
       }
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
-    ...(toolHost ? { beforeExecute: (operationId: string) => toolHost.ready(operationId) } : {}),
-    ...(runnerTools
-      ? {
-          toolSet: runnerTools.set,
-          // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
-          toolContext: async () => ({
-            ...runnerTools.scope,
-            roleId:
-              (
-                await deps.prisma.thread.findUnique({
-                  where: { id: key.threadId },
-                  select: { activeRecruitingRoleId: true },
-                })
-              )?.activeRecruitingRoleId ?? null,
-          }),
-        }
-      : {}),
+    toolSet: runnerTools.set,
+    // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
+    toolContext: async () => ({
+      ...runnerTools.scope,
+      roleId:
+        (
+          await deps.prisma.thread.findUnique({
+            where: { id: key.threadId },
+            select: { activeRecruitingRoleId: true },
+          })
+        )?.activeRecruitingRoleId ?? null,
+    }),
     // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
     // read when each run starts (the screen language is the one their client sent with it).
     runFacts: withForcedSkill(
@@ -434,36 +408,31 @@ export async function loadSessionConfig(
     ),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
-    tools: agentTools,
+    tools: [],
     deferred: tools
       .filter((tool) => (tool as ConnectorTool).deferred === true)
-      .map((tool) => withExposedName(tool, exposed, runnerTools?.groups)),
+      .map((tool) => withExposedName(tool, exposed, runnerTools.groups)),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
-    ...(guards
-      ? {
-          afterTool: (
-            event: Parameters<typeof guards.afterTool>[0],
-            context: Parameters<typeof guards.afterTool>[1],
-          ) => {
-            // A sender read that says no mailbox is assigned tells support once per account
-            // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
-            const name = storedName.get(event.toolName) ?? event.toolName;
-            if (
-              !event.isError &&
-              isSenderRead(name, event.args) &&
-              needsSenderNotice({ details: event.details, content: event.content })
-            )
-              void notifyMissingSender(deps, {
-                id: event.runId,
-                userId: key.userId,
-                spaceId: key.spaceId,
-              });
-            return guards.afterTool(event, context);
-          },
-        }
-      : {}),
+    afterTool: (
+      event: Parameters<typeof created.afterTool>[0],
+      context: Parameters<typeof created.afterTool>[1],
+    ) => {
+      // A sender read that says no mailbox is assigned tells support once per account
+      // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
+      if (
+        !event.isError &&
+        isSenderRead(storedToolName(event.toolName), event.args) &&
+        needsSenderNotice({ details: event.details, content: event.content })
+      )
+        void notifyMissingSender(deps, {
+          id: event.runId,
+          userId: key.userId,
+          spaceId: key.spaceId,
+        });
+      return created.afterTool(event, context);
+    },
     guardrails: {
-      checkTool: guards ? guards.checkTool : createToolGate(toolGateInput),
+      checkTool: created.checkTool,
       cardTools: CARD_TOOL_NAMES,
       onRunLimit: recordRunLimit(deps, key),
     },

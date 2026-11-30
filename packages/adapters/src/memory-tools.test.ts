@@ -6,8 +6,8 @@ import {
   insertMemoryLines,
   memoryWriteTarget,
   parseMemoryPath,
-  runMemoryCommand,
-} from "./memory-tools.js";
+} from "./memory-paths.js";
+import { runMemoryCommand } from "./memory-tools.js";
 
 const context = {
   spaceId: "space",
@@ -211,8 +211,11 @@ describe("runMemoryCommand", () => {
       ),
     ).toEqual({ path: "/memories/agent/MEMORY.md", content: "", revision: 0 });
     expect(
-      await runMemoryCommand(s.memory, scope, { command: "search", query: "theirs" }, context),
-    ).toEqual({ query: "theirs", matches: [] });
+      await runMemoryCommand(s.memory, scope, { command: "view", path: "/memories" }, context),
+    ).toEqual({
+      path: "/memories",
+      folders: { "/memories/agent": [], "/memories/account": [], "/memories/conversation": [] },
+    });
     // Outside a group conversation there is no conversation memory to read or write.
     const direct = { botId: "bot", runId: "run", threadId: "thread" };
     expect(

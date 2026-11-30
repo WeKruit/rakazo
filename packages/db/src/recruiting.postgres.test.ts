@@ -1016,19 +1016,43 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       experience: [{ company_logo_url: "https://images.example.test/employer.png" }],
       education: [{ school_logo_url: "https://images.example.test/school.png" }],
     });
-    // Each person's profile facts and reason are on their own row, the same as the save result.
+    // The receipt names who it saved; each person's profile facts and reason are on their own row.
     const receipt = (await prisma.externalEffect.findUniqueOrThrow({ where: { id: saving.id } }))
-      .result as {
-      candidateRows: Array<{ candidateKey: string; _profile?: unknown; reason?: unknown }>;
-    };
+      .result as { candidateRows: Array<Record<string, unknown>> };
     const occurrence = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
       where: { pageId: saving.id, candidateKey: `linkedin:/in/${slug}` },
     });
     const entry = receipt.candidateRows.find((row) => row.candidateKey === `linkedin:/in/${slug}`)!;
-    expect(entry._profile).toBeTruthy();
-    expect(occurrence.profileFacts).toEqual(entry._profile);
-    expect(occurrence.reason).toBe(entry.reason ?? null);
-    // A row saved before these columns gets them once from the save's result.
+    expect(Object.keys(entry).sort()).toEqual(["alreadyInPool", "candidateKey", "rowIndex"]);
+    expect(occurrence.profileFacts).toBeTruthy();
+    expect(occurrence.profileSourceEffectId).toBe(effect.id);
+    expect(occurrence.shown).toHaveProperty("snippet");
+    // A row saved before these columns gets them once from its save's result, which then held
+    // the whole row.
+    const saved = new Map(
+      (
+        await prisma.recruitingCandidateOccurrence.findMany({ where: { pageId: saving.id } })
+      ).map((row) => [row.rowIndex, row]),
+    );
+    await prisma.externalEffect.update({
+      where: { id: saving.id },
+      data: {
+        result: {
+          ...receipt,
+          candidateRows: receipt.candidateRows.map((row) => {
+            const own = saved.get(row.rowIndex as number)!;
+            return {
+              ...row,
+              ...(own.shown as object),
+              reason: own.reason,
+              email: own.email,
+              _profile: own.profileFacts,
+              _profileSourceEffectId: own.profileSourceEffectId,
+            };
+          }),
+        } as never,
+      },
+    });
     await prisma.recruitingCandidateOccurrence.updateMany({
       where: { pageId: saving.id },
       data: {
@@ -1073,28 +1097,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       profileSourceEffectId: occurrence.profileSourceEffectId,
       email: occurrence.email,
     });
-    expect(occurrence.profileSourceEffectId).toBe(effect.id);
-    // What the save showed about the person, beyond the row's own columns.
-    expect(occurrence.shown).toEqual(
-      Object.fromEntries(
-        Object.entries(entry).filter(
-          ([key]) =>
-            ![
-              "rowIndex",
-              "candidateKey",
-              "alreadyInPool",
-              "name",
-              "title",
-              "company",
-              "location",
-              "reason",
-              "email",
-              "_profile",
-              "_profileSourceEffectId",
-            ].includes(key),
-        ),
-      ),
-    );
     const displayed = immediate.items.find((item) => item.candidateKey === `linkedin:/in/${slug}`)!;
     // The list carries the report saved with the row; it never re-reads the saved page.
     const snapshotRows = JSON.parse(Buffer.from(files[0]!).toString("utf8")).rows.map(

@@ -7,18 +7,23 @@ import {
   RUN_WALL_CLOCK_LIMIT_MS,
   screenLanguage,
   screenNote,
+  userConnectionAt,
   waitingApprovalCards,
 } from "@rakazo/core";
 import type { AccountSpend, PrismaClient, RoleActivity } from "@rakazo/db";
 import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { formatCurrentTimeInstruction } from "../current-time.js";
+import { accountSendRoute } from "../instantly-senders.js";
 import { loadAgentMemoryContext } from "../memory-context.js";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 
 // Facts each run starts with, placed by Pi's `before_run` hook as one message after the run's
 // prompt (Pi harness/runtime/drive/checkpoint.js `startRun`), as Claude Code's SessionStart and
 // UserPromptSubmit hooks add context and its memory loads MEMORY.md at the start. Facts only:
-// how to act on them lives in the instructions (Development standard 7).
+// how to act on them lives in the instructions (Development standard 7). The date is one of them,
+// here and not inside the person's message: written into their message, a lone "？" read as a
+// question about the dates, and the reply listed them (gate 5e7c736, lone-question-mark).
 
 /** Why the run started, from the input row's structured fields (never its words). */
 export type RunKind = "person" | "card_answer" | "routine" | "teammate_or_server" | "job_result";
@@ -43,8 +48,17 @@ export interface RunFacts {
    * every open role in the main chat. `since` counts from the person's previous message here.
    */
   roles?: RoleActivity[];
+  /** The recruiter's own connections and how this account's emails go out, from its records. */
+  connections?: RecruiterConnections;
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
+}
+
+export interface RecruiterConnections {
+  gmail: boolean;
+  calendar: boolean;
+  /** As ensure_sender read's sendsFrom; undefined where an address may still be set up. */
+  sendsFrom?: "outreach_mailbox" | "own_gmail";
 }
 
 export interface RunInputFacts {
@@ -113,11 +127,30 @@ function spendText(spend: AccountSpend | null, now: Date): string {
   return `${run} This account's monthly cap is $${spend.capUsd.toFixed(2)}: $${spend.spentUsd.toFixed(2)} spent this month, $${left.toFixed(2)} left; it resets on ${resets.toISOString().slice(0, 10)} (UTC).`;
 }
 
+/** The connect buttons as the recruiter's screen names them (the web app's own labels). */
+function connectionsText(connections: RecruiterConnections, screen: ReplyLanguage | undefined) {
+  const zh = screen === "zh";
+  const state = (connected: boolean, page: string, button: string) =>
+    connected ? "connected" : `not connected (the ${page} page shows a ${button} button)`;
+  return [
+    `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
+    `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
+    ...(connections.sendsFrom
+      ? [
+          `Emails to candidates go out from ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}.`,
+        ]
+      : []),
+  ];
+}
+
 /** The facts as the model reads them; empty when there are none. */
 export function runFactsText(facts: RunFacts, now = new Date()): string {
-  const lines = facts.kinds.length
-    ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
-    : [];
+  const lines = [
+    formatCurrentTimeInstruction(now),
+    ...(facts.kinds.length
+      ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
+      : []),
+  ];
   if (facts.screen)
     lines.push(
       `The recruiter's screen is in ${facts.screen === "zh" ? "Chinese" : "English"}. ${screenNote(facts.screen)}`,
@@ -132,19 +165,19 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     lines.push(
       `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
+  if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
   if (facts.roles?.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
-    ...(lines.length ? [`<run_facts>\n${lines.join("\n")}\n</run_facts>`] : []),
+    `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
     ...(facts.memory ? [facts.memory] : []),
   ].join("\n\n");
 }
 
-export function runFactsMessage(facts: RunFacts): AgentMessage | undefined {
-  if (!runFactsText(facts)) return undefined;
+export function runFactsMessage(facts: RunFacts, now = new Date()): AgentMessage {
   return {
     role: "user",
-    content: [{ type: "text", text: runFactsText(facts) }],
+    content: [{ type: "text", text: runFactsText(facts, now) }],
     timestamp: Date.now(),
   };
 }
@@ -152,7 +185,15 @@ export function runFactsMessage(facts: RunFacts): AgentMessage | undefined {
 export interface RunFactsDeps {
   prisma: Pick<
     PrismaClient,
-    "sessionInput" | "message" | "chatGroup" | "run" | "user" | "$queryRaw"
+    | "sessionInput"
+    | "message"
+    | "chatGroup"
+    | "run"
+    | "user"
+    | "$queryRaw"
+    | "mcpServer"
+    | "recruitingSendingMailbox"
+    | "deploymentSettings"
   >;
   memory: Pick<MemoryStore, "read">;
   /** The open roles' activity (`readRoleActivity`), for recruiter runs. */
@@ -223,6 +264,12 @@ export async function loadRunFacts(
       return fallback;
     }
   };
+  // Started beside the reads below; awaited after them.
+  const connectionsRead = scope.recruiting
+    ? attempt("the recruiter's connections", () => readConnections(deps.prisma, scope), undefined)
+    : Promise.resolve(undefined);
+  // An abort rejects it too; the reads below then throw first, so it must not be left unhandled.
+  connectionsRead.catch(() => undefined);
   const [memory, typedLocale, waitingCards, spend, previousRun, roles] = await Promise.all([
     attempt(
       "the memory",
@@ -302,6 +349,7 @@ export async function loadRunFacts(
         )
       : Promise.resolve(undefined),
   ]);
+  const connections = await connectionsRead;
   const previousRunLimit =
     previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
       ? previousRun.stopKind
@@ -319,13 +367,35 @@ export async function loadRunFacts(
     ...(spend !== undefined ? { spend } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles?.length ? { roles } : {}),
+    ...(connections ? { connections } : {}),
     unread,
   };
 }
 
+/** The account's own Gmail and Google Calendar rows (a stored credential is connected) and its send route. */
+async function readConnections(
+  prisma: RunFactsDeps["prisma"],
+  scope: RunFactsScope,
+): Promise<RecruiterConnections> {
+  const [servers, sendsFrom] = await Promise.all([
+    prisma.mcpServer.findMany({
+      where: { spaceId: scope.spaceId, userId: scope.userId, enabled: true },
+      select: { endpoint: true, secretId: true },
+    }),
+    accountSendRoute(prisma, scope),
+  ]);
+  const connected = (slug: string) =>
+    servers.some((server) => server.secretId && userConnectionAt(server.endpoint)?.slug === slug);
+  return {
+    gmail: connected("gmail"),
+    calendar: connected("google-calendar"),
+    ...(sendsFrom ? { sendsFrom } : {}),
+  };
+}
+
 /** Facts nobody could read are said to be missing, never silently left out (P11). */
-const UNREAD_FACTS =
-  "<run_facts>\nThis run's facts (why it started, memory, screen language, waiting cards, spending, roles) could not be read.\n</run_facts>";
+const unreadFacts = (now: Date) =>
+  `<run_facts>\n${formatCurrentTimeInstruction(now)}\nThis run's facts (why it started, memory, screen language, waiting cards, spending, roles, connections) could not be read.\n</run_facts>`;
 
 /** Pi `before_run` for one session: its facts, or a statement that they could not be read. */
 export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
@@ -341,7 +411,7 @@ export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
       });
       return {
         role: "user",
-        content: [{ type: "text", text: UNREAD_FACTS }],
+        content: [{ type: "text", text: unreadFacts(new Date()) }],
         timestamp: Date.now(),
       };
     }

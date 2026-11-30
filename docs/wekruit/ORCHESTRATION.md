@@ -61,4 +61,4 @@ The three return mostly different people (overlap 4–53).
 ## Mid-task messages and agent messages
 
 - A user message while an agent is working is queued as steering for the same task (`createPendingSteeringRun`).
-- `delegate_work` gives a job: to a teammate in the same conversation, to another of the person's agents in its own conversation, or (from the account-wide conversation) to a role's team. `message_agent` reaches a connected agent in another account.
+- `delegate_work` gives a job: to a teammate in the same conversation, to another of the person's agents in its own conversation, or (from the account-wide conversation) to a role's team.

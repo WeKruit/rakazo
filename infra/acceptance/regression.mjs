@@ -12,9 +12,8 @@
 //                  (which must end with a report stating the new count), pasted English JD
 //                  (needs <cases>/t3.txt), contacts (找contact twice and send-20 on a fresh first
 //                  ten of <cases>/t1.pdf, ending on the unanswered send card). cards (full suite or --only cards; it searches, so it costs
-//                  money: card-e2e.mjs clicks question, send and booking cards
-//                  clicked in the browser; needs RAKAZO_EMAIL/RAKAZO_PASSWORD and <cases>/cards.json
-//                  {"sendGroup","sendRoleMark","bookingGroup"})
+//                  money: card-e2e.mjs clicks the question cards and denies the send card in the
+//                  browser; needs RAKAZO_EMAIL/RAKAZO_PASSWORD and <cases>/t3.txt)
 //   --suite full   gate plus midwork (a new requirement and an after-you-finish message sent
 //                  during find-20 each get their own reply), first10 (long JD), attached JD with drafts, contacts and send-20
 //                  (<cases>/t1.pdf), dispatch (each specialist capability asked of the
@@ -30,12 +29,14 @@
 //                  reports at its countdown if one shows and answers a bare "再来点"). Cases in a
 //                  wave run side by side; resume runs alone. approval (--only approval: a new
 //                  message never answers a waiting booking card) needs a calendar connection.
-//   --suite staging-quick  only the free waves (smoke, pages, memory, then ui, then simulated):
+//   --suite staging-quick  only the free waves (smoke, pages, memory, canary, then ui, then simulated):
 //                  the deploy gate. ui runs ui-regressions.mjs in a browser; simulated is a model
 //                  playing a recruiter through the gate's journeys (simulated-customer.mjs --gate,
 //                  among them the cases recruiters complained about, in their own words), judged.
 //   --staging      allows the cases that touch shared state or restart the test server
-//   --cases <dir>  private JD fixtures; they stay out of this public repository
+//   --cases <dir>  JD fixtures; by default the public placeholders in fixtures/cases (t1.pdf, t3.txt,
+//                  invented roles, no customer data). Cases that need a private test chat
+//                  (t5.json, expired.json, global-recruiting.json) take it from a private folder
 //   --paid         required for any case that searches (first10, progress, t1, t3, contacts, cards,
 //                  dispatch, ambiguous); without it only the free checks may run
 //   RAKAZO_EXPECT_SHA  passed to smoke.mjs so /ready must serve the released revision
@@ -80,7 +81,10 @@ const { RAKAZO_EMAIL: EMAIL, RAKAZO_PASSWORD: PASSWORD } = process.env;
 if (!BASE || !(TOKEN || (EMAIL && PASSWORD)))
   throw new Error("Set RAKAZO_URL and RAKAZO_EMAIL/RAKAZO_PASSWORD (or RAKAZO_TOKEN)");
 const SUITE = option("--suite", "gate");
-const CASES = option("--cases");
+const CASES = option(
+  "--cases",
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "cases"),
+);
 const OUT = option("--out", `regression-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
@@ -584,11 +588,12 @@ const reportOf = (name) => JSON.parse(fs.readFileSync(path.join(OUT, `${name}.js
 // Cases in one wave run side by side, like recruiters working at once; resume restarts the
 // server, so it runs alone after the others.
 // ui talks to Kruit too, so it waits for memory. approval stays out until staging has its own
-// Cal.com connection: today Scheduling asks to connect one instead of showing the booking card.
+// calendar connection: today Scheduling asks to connect one instead of showing the booking card.
 const STAGING_WAVES = [
-  // The health wave: one sign-in, the pages and a remembered fact. When it fails the build cannot
-  // pass, so the later waves are skipped instead of loading the shared test server for nothing.
-  ["smoke", "pages", "memory"],
+  // The health wave: one sign-in, the pages, a remembered fact and one role opened through the
+  // hand-off (canary). When it fails the build cannot pass, so the later waves are skipped instead
+  // of loading the shared test server for nothing.
+  ["smoke", "pages", "memory", "canary"],
   // The test server is shared: conversations go in batches, not all at once.
   ["ui"],
   ["simulated"],
@@ -647,7 +652,7 @@ if (paid.length && !args.includes("--paid"))
 
 // These touch shared state (the account's Kruit memory, a fixture chat's card, the server itself),
 // so they run only on the test environment, whose data the next sync replaces.
-const STAGING_ONLY = ["memory", "approval", "resume", "ui", "simulated"].filter((name) =>
+const STAGING_ONLY = ["memory", "canary", "approval", "resume", "ui", "simulated"].filter((name) =>
   wanted.has(name),
 );
 if (STAGING_ONLY.length && !args.includes("--staging"))
@@ -1372,22 +1377,14 @@ try {
   });
 
   define("cards", async (failures) => {
-    const file = CASES && path.join(CASES, "cards.json");
-    const jd = CASES && path.join(CASES, "t3.txt");
-    if (!file || !fs.existsSync(file)) return failures.push("missing <cases>/cards.json");
+    const jd = path.join(CASES, "t3.txt");
+    if (!fs.existsSync(jd)) return failures.push("missing <cases>/t3.txt");
     if (!EMAIL || !PASSWORD) return failures.push("cards needs RAKAZO_EMAIL and RAKAZO_PASSWORD");
-    const fixture = JSON.parse(fs.readFileSync(file, "utf8"));
     const code = await run("cards", "card-e2e.mjs", [
       "--out",
       path.join(OUT, "cards"),
       "--jd-file",
       jd,
-      "--send-group",
-      fixture.sendGroup,
-      "--send-role-mark",
-      fixture.sendRoleMark,
-      "--booking-group",
-      fixture.bookingGroup,
     ]);
     if (code !== 0) failures.push("card clicks did not pass; see cards/summary.md");
   });
@@ -1482,10 +1479,26 @@ try {
     if (code !== 0) failures.push(`browser checks did not pass (exit ${code}); see ui.log`);
   });
 
+  define("canary", async (failures) => {
+    // The gate's first journey alone (simulated-customer.mjs --gate plays its canary first): a role
+    // opened through the hand-off from the main chat, with no tool broken on the way.
+    const out = path.join(OUT, "canary");
+    const code = await run("canary", "simulated-customer.mjs", [
+      "--gate",
+      "--journeys",
+      "template-then-send",
+      "--samples",
+      "1",
+      "--out",
+      out,
+    ]);
+    if (code !== 0) failures.push(`the canary journey did not open a role; see ${out}/summary.md`);
+  });
+
   define("simulated", async (failures) => {
     // A simulated recruiter talks to Kruit through whole journeys and a judge scores the
-    // experience (simulated-customer.mjs): the gate's journeys, side by side, none paid. One that
-    // sends is skipped unless the mailbox fixture and the internal test inboxes are set.
+    // experience (simulated-customer.mjs): the gate's journeys, side by side, none paid. It stops
+    // early on one tool broken in two journeys.
     const out = path.join(OUT, "simulated");
     // Earlier gate runs sit beside this one's folder: a journey blocks once it has passed in two.
     const code = await run("simulated", "simulated-customer.mjs", [
@@ -1561,7 +1574,8 @@ try {
     // A booking card waits for the recruiter: a new message while it waits is answered on its own
     // and never taken as the card's answer, and no agent tells another the card was approved.
     const fixture = await fixtureChat();
-    const saved = CASES ? JSON.parse(fs.readFileSync(path.join(CASES, "t5.json"), "utf8")) : {};
+    const t5 = path.join(CASES, "t5.json");
+    const saved = fs.existsSync(t5) ? JSON.parse(fs.readFileSync(t5, "utf8")) : {};
     if (!fixture || !saved.say) return failures.push("approval needs <cases>/t5.json");
     // A fresh copy of the booking chat: the fixture may still hold an earlier run's card, and the
     // agent rightly declines to book the same interview twice.

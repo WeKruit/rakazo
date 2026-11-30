@@ -5655,23 +5655,24 @@ describe("people search candidate save", () => {
     expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledExactlyOnceWith({
       data: expect.objectContaining({ effectId: "save", rowCount: 1 }),
     });
+    // The receipt names who it saved; the person's row holds what the search returned.
     expect(result).toMatchObject({
       status: "saved",
       source: { kind: "people_search", searchedBy: { userId: actor.userId, runId: "run" } },
-      candidateRows: [
-        {
-          rowIndex: 0,
-          candidateKey: "linkedin:/in/example",
-          alreadyInPool: false,
-          name: "Ada Example",
-          title: "Sort Center Manager",
-          company: "Example Co",
-          location: "Edison, NJ",
-        },
-      ],
+      candidateRows: [{ rowIndex: 0, candidateKey: "linkedin:/in/example", alreadyInPool: false }],
       truncated: false,
     });
     expect(f.saveEffect).toMatchObject({ status: "completed", result });
+    const occurrences = f.tx.recruitingCandidateOccurrence.createMany.mock.calls[0]![0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(occurrences.data[0]).toMatchObject({
+      candidateKey: "linkedin:/in/example",
+      name: "Ada Example",
+      title: "Sort Center Manager",
+      company: "Example Co",
+      location: "Edison, NJ",
+    });
   });
 
   it("marks people already in the pool so a later round can skip them", async () => {
@@ -5709,9 +5710,13 @@ describe("people search candidate save", () => {
     const occurrences = f.tx.recruitingCandidateOccurrence.createMany.mock.calls[0]![0] as {
       data: Array<Record<string, unknown>>;
     };
-    expect(occurrences.data[0]).toMatchObject({ matchFields: {} });
-    expect(result.candidateRows[0]).toMatchObject({ alreadyGraded: true });
-    expect(result.candidateRows[0]).not.toHaveProperty("grade");
+    expect(occurrences.data[0]).toMatchObject({ matchFields: {}, shown: { alreadyGraded: true } });
+    expect(occurrences.data[0]!.shown).not.toHaveProperty("grade");
+    expect(result.candidateRows[0]).toEqual({
+      rowIndex: 0,
+      candidateKey: "linkedin:/in/example",
+      alreadyInPool: false,
+    });
   });
 
   it("keeps the people a paid search returned after Stop everything too", async () => {

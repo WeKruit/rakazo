@@ -1,7 +1,7 @@
 import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
-import { agentConnectionTools, builtinAgentTools } from "../../../builtin-tools.js";
+import { builtinAgentTools } from "../../../builtin-tools.js";
 import { completionEmailTool } from "../../../completion-email.js";
 import { parametersFor } from "../../../pi-runtime.js";
 import { userProgressClientNonce } from "../../../user-progress.js";
@@ -101,7 +101,7 @@ function builtinServices(deps: Record<string, unknown> = {}, env = operation()):
 }
 
 /** The builtin names a session offers today, other than the recruiting tools (workstream B). */
-const offeredToday = [...builtinAgentTools, completionEmailTool, ...agentConnectionTools]
+const offeredToday = [...builtinAgentTools, completionEmailTool]
   .map((tool) => tool.name)
   .filter((name) => !name.startsWith("recruiting_"));
 
@@ -111,7 +111,7 @@ describe("builtin and coordination catalogs", () => {
     expect(definitions.map((definition) => definition.name).sort()).toEqual(
       [...offeredToday].sort(),
     );
-    for (const source of [...builtinAgentTools, completionEmailTool, ...agentConnectionTools]) {
+    for (const source of [...builtinAgentTools, completionEmailTool]) {
       const definition = definitions.find((candidate) => candidate.name === source.name);
       if (!definition) continue;
       expect(definition.description).toBe(source.description);

@@ -111,7 +111,6 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   recruiting_crm_import: "crm",
   ask_user: "question",
   wait_for_work: "waiting",
-  message_agent: "specialist",
   delegate_work: "delegating",
   message_user: "writing",
   request_connection: "connections",
@@ -139,7 +138,7 @@ const OPERATION_ACTIVITIES: Record<string, Record<string, WorkActivity>> = {
     resolve: "candidate_lookup",
   },
   recruiting_profiles: { save: "profiles_save", save_many: "profiles_save" },
-  memory: { view: "recall", search: "recall" },
+  memory: { view: "recall" },
 };
 
 /**

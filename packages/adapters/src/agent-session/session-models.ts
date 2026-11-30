@@ -32,9 +32,9 @@ export type ModelDeps = Pick<
   "prisma" | "secretStore" | "codexCatalog" | "deploymentModelKey" | "deploymentModelConfigured"
 >;
 
-export const MISSING_MODEL_MESSAGE = "Connect a model in Settings before running bots.";
+const MISSING_MODEL_MESSAGE = "Connect a model in Settings before running bots.";
 
-export function runtimeFallbackModel(runtime: AgentRuntime) {
+function runtimeFallbackModel(runtime: AgentRuntime) {
   return runtime.describe().capabilities.scripted ? { provider: "scripted", id: "scripted" } : null;
 }
 
@@ -55,7 +55,7 @@ function deploymentKeyFor(deps: ModelDeps, provider: string): string | undefined
  */
 const CODEX_LIVE_RUN_WAIT_MS = 8_000;
 
-export async function resolveModelKey(
+async function resolveModelKey(
   deps: ModelDeps,
   userId: string,
   spaceId: string,
@@ -178,34 +178,6 @@ export async function resolveModelKey(
   }
   cloudflareGatewayProviderEnv({ provider });
   return { apiKey: deploymentKeyFor(deps, provider), redact: [] };
-}
-
-export function runModelFromResolved(
-  provider: string,
-  id: string,
-  resolved: Awaited<ReturnType<typeof resolveModelKey>>,
-  thinkingLevel: AgentRunRequest["model"]["thinkingLevel"] | undefined,
-): AgentRunRequest["model"] {
-  return {
-    provider,
-    id,
-    apiKey: resolved.oauth ? undefined : resolved.apiKey,
-    ...cloudflareRunFields(resolved),
-    baseUrl: resolved.baseUrl,
-    cacheCapabilities: resolved.cacheCapabilities,
-    contextWindow: resolved.contextWindow,
-    reasoning: resolved.reasoning,
-    maxTokens: resolved.maxTokens,
-    acceptsImages: resolved.acceptsImages,
-    maxImagesPerPrompt: resolved.maxImagesPerPrompt,
-    thinkingLevel: thinkingLevel ?? resolved.thinkingLevel ?? null,
-    oauth: resolved.oauth
-      ? {
-          credential: resolved.oauth,
-          modify: resolved.modifyOAuth,
-        }
-      : undefined,
-  };
 }
 
 export function cloudflareRunFields(resolved: { accountId?: string; gatewayId?: string }): {

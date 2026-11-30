@@ -1138,16 +1138,6 @@ export const MessagingChannelMembershipSchema = z.object({
 });
 export type MessagingChannelMembership = z.infer<typeof MessagingChannelMembershipSchema>;
 
-export const MessagingAgentConnectionSchema = z.object({
-  id: Id,
-  peerBotName: z.string(),
-  peerOwnerLabel: z.string(),
-  status: z.enum(["pending", "approved", "declined", "revoked"]),
-  /** true when the caller's bot is the target (only the target can respond). */
-  incoming: z.boolean(),
-});
-export type MessagingAgentConnection = z.infer<typeof MessagingAgentConnectionSchema>;
-
 export const RunSchema = z.object({
   id: Id,
   botId: Id,

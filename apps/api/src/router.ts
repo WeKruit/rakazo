@@ -7557,23 +7557,6 @@ const _ACTIVE_CHANNEL_MEMBERS = {
   select: { id: true },
 };
 
-type MessagingIdentityRecord = {
-  id: string;
-  botId: string;
-};
-
-/** Every linked chat app counts: channels and connections span identities. */
-async function _messagingIdentitiesFor(
-  prisma: PrismaClient,
-  userId: string,
-): Promise<MessagingIdentityRecord[]> {
-  return prisma.messagingIdentity.findMany({
-    where: { userId },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, botId: true },
-  });
-}
-
 async function messagingIdentityDto(
   prisma: PrismaClient,
   identity: { id: string; provider: string; address: string; botId: string },
@@ -7593,69 +7576,4 @@ async function messagingIdentityDto(
 
 function isUniqueViolation(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
-}
-
-function _messagingChannelDto(membership: {
-  id: string;
-  channelId: string;
-  // Never null here: every membership reaching this DTO was matched by one of
-  // the caller's identity ids.
-  identityId: string | null;
-  status: string;
-  channel: { provider: string; name: string | null; members: Array<{ id: string }> };
-}) {
-  return {
-    id: membership.id,
-    channelId: membership.channelId,
-    identityId: membership.identityId!,
-    provider: membership.channel.provider,
-    name: membership.channel.name,
-    status: membership.status as "invited" | "approved" | "declined" | "left",
-    memberCount: membership.channel.members.length,
-  };
-}
-
-async function _messagingConnectionDto(
-  prisma: PrismaClient,
-  myBotIds: ReadonlySet<string>,
-  connection: {
-    id: string;
-    requesterBotId: string;
-    targetBotId: string;
-    status: string;
-  },
-) {
-  const incoming = myBotIds.has(connection.targetBotId);
-  // The target's identity stays opaque until they approve (mirrors connect_agent).
-  if (!incoming && connection.status !== "approved") {
-    return {
-      id: connection.id,
-      peerBotName: "agent",
-      peerOwnerLabel: "owner",
-      status: connection.status as "pending" | "approved" | "declined" | "revoked",
-      incoming,
-    };
-  }
-  const peerBotId = incoming ? connection.requesterBotId : connection.targetBotId;
-  const peerBot = await prisma.bot.findUnique({
-    where: { id: peerBotId },
-    select: { name: true },
-  });
-  const peerIdentity = await prisma.messagingIdentity.findUnique({
-    where: { botId: peerBotId },
-    select: { userId: true },
-  });
-  const peerOwner = peerIdentity
-    ? await prisma.user.findUnique({
-        where: { id: peerIdentity.userId },
-        select: { name: true },
-      })
-    : null;
-  return {
-    id: connection.id,
-    peerBotName: peerBot?.name ?? "agent",
-    peerOwnerLabel: peerOwner?.name.trim().split(/\s+/)[0] || "owner",
-    status: connection.status as "pending" | "approved" | "declined" | "revoked",
-    incoming,
-  };
 }

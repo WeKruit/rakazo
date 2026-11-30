@@ -4,7 +4,9 @@
 //
 //   ids        Home and Contacts show no raw internal IDs ("YaUqUV" chips), supplier names or
 //              internal tool names.
-//   multi      A multi-select question card from Kruit takes several picks before it is sent.
+//   multi      A multi-select question card from Kruit takes several picks before it is sent. It
+//              runs on a new account each time, so no card an earlier check left open in the shared
+//              Kruit chat takes its request (gate 5e7c736 answered a waiting team-name card).
 //   people     Kruit lists people in the LinkedIn format the role teams use, itself rather than
 //              through the role team.
 //   aftercard  A request typed right after answering a card is answered too, not skipped or
@@ -80,11 +82,11 @@ async function check(name, body) {
   );
 }
 
-async function rpc(route, json) {
+async function rpc(route, json, signedIn = context) {
   // A read that failed on the server side is safe to ask again; a write is not.
   const read = /\/(get|messages|page|list)$/.test(route);
   for (let attempt = 0; ; attempt += 1) {
-    const response = await context.request.post(`${ORIGIN}/rpc/${route}`, {
+    const response = await signedIn.request.post(`${ORIGIN}/rpc/${route}`, {
       headers: { "content-type": "application/json", origin: ORIGIN },
       data: { json },
       failOnStatusCode: false,
@@ -106,18 +108,20 @@ async function groups() {
 }
 const textOf = (message) =>
   (message.blocks ?? []).map((block) => block.text ?? block.question ?? "").join("\n");
-async function messages(groupId) {
-  return (await rpc("threads/messages", { groupId, includePeerRuns: true })).messages ?? [];
+async function messages(groupId, signedIn = context) {
+  return (
+    (await rpc("threads/messages", { groupId, includePeerRuns: true }, signedIn)).messages ?? []
+  );
 }
 /** Sends to a chat and waits until `until(newBotMessages)` holds; returns those messages. */
-async function ask(groupId, text, until, limitMs = 3 * 60_000) {
-  const before = new Set((await messages(groupId)).map((message) => message.id));
-  await rpc("threads/send", { groupId, addressing: "coordinator", text });
+async function ask(groupId, text, until, limitMs = 3 * 60_000, signedIn = context) {
+  const before = new Set((await messages(groupId, signedIn)).map((message) => message.id));
+  await rpc("threads/send", { groupId, addressing: "coordinator", text }, signedIn);
   const end = Date.now() + limitMs;
   let replies = [];
   while (Date.now() < end) {
     await sleep(3_000);
-    replies = (await messages(groupId).catch(() => [])).filter(
+    replies = (await messages(groupId, signedIn).catch(() => [])).filter(
       (message) => !before.has(message.id) && message.role !== "user",
     );
     if (until(replies)) break;
@@ -178,6 +182,30 @@ if (!fixtureRole) {
   }
 }
 
+/**
+ * A new account signed in in its own browser context, with its Kruit chat: the way the memory
+ * check starts (#2047), so nothing an earlier check or run left in a shared chat answers for it.
+ */
+async function freshAccount() {
+  const email = `kruit-sim-ui-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+  const password = `Sim-${crypto.randomUUID()}`;
+  await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
+  const own = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const response = await own.request.post(`${ORIGIN}/api/auth/sign-in/email`, {
+    headers: { origin: ORIGIN },
+    data: { email, password },
+    failOnStatusCode: false,
+  });
+  if (response.status() !== 200) throw new Error(`the new account's sign-in ${response.status()}`);
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(3_000)) {
+    const page = await rpc("groups/page", { offset: 0, archived: false }, own);
+    const chat = page.items.find((group) => group.id.startsWith("recruiting-global-"));
+    if (chat) return { context: own, kruit: chat };
+  }
+  await own.close();
+  throw new Error("the new account has no Kruit chat within 60 s");
+}
+
 try {
   await check("ids", async (page, failures) => {
     for (const [label, url] of [
@@ -200,13 +228,22 @@ try {
     }
   });
 
-  await check("multi", async (page, failures) => {
-    if (!kruit) return failures.push("no Kruit chat on this account");
+  await check("multi", async (_shared, failures) => {
+    const own = await freshAccount();
+    try {
+      await multiCase(own, failures);
+    } finally {
+      await own.context.close();
+    }
+  });
+  async function multiCase({ context: signedIn, kruit }, failures) {
+    const page = await signedIn.newPage();
     const replies = await ask(
       kruit.id,
       `测试 ${tag}：请只发一张可以多选的问题卡片问我测试岗位 ${tag} 接受哪些城市，问题里写上 ${tag}，选项 Atlanta、Dallas、Houston、Chicago。不要做别的事。`,
       (items) => items.some((message) => message.blocks?.some((block) => block.kind === "ask")),
       2 * 60_000,
+      signedIn,
     );
     const card = replies
       .flatMap((message) => message.blocks ?? [])
@@ -236,11 +273,16 @@ try {
     await boxes.nth(1).click();
     await cardBox.getByRole("button", { name: /^(Send answer|Submit|Send|提交|发送)$/ }).click();
     await sleep(3_000);
-    const answer = (await messages(kruit.id)).filter((message) => message.role === "user").at(-1);
+    const answer = (await messages(kruit.id, signedIn))
+      .filter((message) => message.role === "user")
+      .at(-1);
     const picked = textOf(answer ?? {});
     if (!(/Atlanta|Dallas|Houston|Chicago/.test(picked) && /[,，、;；]|\band\b/.test(picked)))
       failures.push(`the sent answer does not hold two picks: "${picked.slice(0, 80)}"`);
-  });
+    // A failed check's screenshot is of the shared page; this one shows the new account's.
+    if (failures.length)
+      await page.screenshot({ path: path.join(OUT, "multi-own.png") }).catch(() => {});
+  }
 
   await check("people", async (_page, failures) => {
     if (!kruit) return failures.push("no Kruit chat on this account");
