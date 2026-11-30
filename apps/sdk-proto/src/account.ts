@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Actor } from "@rakazo/contracts";
 import {
@@ -18,6 +18,40 @@ const TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_rol
  * directory with the maintained recruiting instructions as CLAUDE.md and the recruiting skills as
  * SKILL.md files (Agent Skills), which the SDK loads from `settingSources: ['project']`.
  */
+/** The maintainer's product principles (rakazo AGENTS.md "Kruit product principles"), word for word. */
+async function productPrinciples() {
+  const agents = await readFile(new URL("../../../AGENTS.md", import.meta.url), "utf8");
+  const start = agents.indexOf("## Kruit product principles");
+  const end = agents.indexOf("\n## ", start + 10);
+  return agents.slice(start, end).trim();
+}
+
+/**
+ * The one instructions bundle every harness loads natively: INSTRUCTIONS (recruiter language, the
+ * Main instructions, the product principles, the tool-name map, account memory) and the skills.
+ */
+export async function instructionBundle() {
+  const main = RECRUITING_DEFAULT_BOTS.find((bot) => bot.key === "main");
+  if (!main) throw new Error("no Main instructions");
+  const instructions = `${RECRUITER_LANGUAGE}\n\n${main.instructions}\n\n${await productPrinciples()}\n\n${TOOL_NAMES}\n\n@memory/account.md\n`;
+  const skills = RECRUITING_DEFAULT_SKILLS.map((skill) => ({
+    name: slug(skill.name),
+    file: `---\nname: ${slug(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.body}\n`,
+  }));
+  return { instructions, skills };
+}
+
+/** Writes the bundle as CLAUDE.md and .claude/skills/<name>/SKILL.md under a directory. */
+export async function writeBundle(dir: string) {
+  const { instructions, skills } = await instructionBundle();
+  await mkdir(join(dir, ".claude", "skills"), { recursive: true });
+  await writeFile(join(dir, "CLAUDE.md"), instructions);
+  for (const skill of skills) {
+    await mkdir(join(dir, ".claude", "skills", skill.name), { recursive: true });
+    await writeFile(join(dir, ".claude", "skills", skill.name, "SKILL.md"), skill.file);
+  }
+}
+
 export async function createAccount(prisma: PrismaClient, root: string, label: string) {
   const userId = randomUUID().replace(/-/g, "");
   const email = `${label}-${userId.slice(0, 8)}@sdk-proto.example.test`;
@@ -30,23 +64,9 @@ export async function createAccount(prisma: PrismaClient, root: string, label: s
   );
   const actor: Actor = { userId, spaceId, email, isDeploymentOwner: false };
   const cwd = join(root, "accounts", userId);
-  const main = RECRUITING_DEFAULT_BOTS.find((bot) => bot.key === "main");
-  if (!main) throw new Error("no Main instructions");
-  await mkdir(join(cwd, ".claude", "skills"), { recursive: true });
   await mkdir(join(cwd, "memory"), { recursive: true });
   await writeFile(join(cwd, "memory", "account.md"), "# Account memory\n");
-  await writeFile(
-    join(cwd, "CLAUDE.md"),
-    `${RECRUITER_LANGUAGE}\n\n${main.instructions}\n\n${TOOL_NAMES}\n\n@memory/account.md\n`,
-  );
-  for (const skill of RECRUITING_DEFAULT_SKILLS) {
-    const dir = join(cwd, ".claude", "skills", slug(skill.name));
-    await mkdir(dir, { recursive: true });
-    await writeFile(
-      join(dir, "SKILL.md"),
-      `---\nname: ${slug(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.body}\n`,
-    );
-  }
+  await writeBundle(cwd);
   return { actor, cwd };
 }
 
