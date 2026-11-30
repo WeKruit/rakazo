@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   BLOCKED_TOOL_REFUSAL,
-  containsSecret,
   EXTERNAL_TEXT_TRIGGER_REFUSAL,
   RateWindow,
   RUN_EGRESS_RATE_LIMITED,
@@ -15,12 +13,8 @@ import type { BeforeToolGuardsInput } from "./before-tool-guards.js";
 import {
   CARD_NOT_AVAILABLE_REFUSAL,
   createBeforeToolGuards,
-  EGRESS_BUILTIN_TOOLS,
   SECRET_IN_OUTBOUND_ARGS_REFUSAL,
 } from "./before-tool-guards.js";
-
-// Parity at the cut-over: each check gives the same block or allow, with the same text, as the
-// session path gives today (createToolGate in `before_tool`, then the executor's tool closure).
 
 /** Records the guards read: no outside reads, no CRM role, the spend under its cap. */
 function records(options: { spentUsd?: number; readEvents?: string[] } = {}): never {
@@ -69,84 +63,45 @@ const call = (toolName: string, args: Record<string, unknown> = {}, runId = "run
   args: args as never,
 });
 
-/** What the session path refuses today: the gate's reason, else the closure's `{error}`. */
-async function sessionPathToday(
-  input: BeforeToolGuardsInput,
-  c: ReturnType<typeof call>,
-  closure: () => string | undefined | Promise<string | undefined>,
-) {
-  const gate = await createToolGate(input)(c);
-  return gate?.reason ?? (await closure());
-}
-
-const executorSource = readFileSync(new URL("../../executor.ts", import.meta.url), "utf8");
-
-describe("before_tool guards: parity with the executor closure", () => {
-  it("keeps the executor's own constants and refusal text", () => {
-    // The closure's copies stay until the cut-over deletes it; until then both say the same.
-    expect(executorSource).toContain(
-      `const EGRESS_BUILTIN_TOOLS = new Set(${JSON.stringify([...EGRESS_BUILTIN_TOOLS]).replaceAll(",", ", ")});`,
-    );
-    expect(executorSource).toContain(`  ${JSON.stringify(SECRET_IN_OUTBOUND_ARGS_REFUSAL)};`);
-    expect(executorSource).toContain("if (disabledBuiltinTools.has(policyToolName))");
-  });
-
+describe("before_tool guards", () => {
   it("1. egress window: the call over the limit is refused, built-ins off the network never count", async () => {
-    // Old closure: `(!builtin || EGRESS_BUILTIN_TOOLS.has(name)) && !runEgressWindow.take(run.id)`.
-    const oldWindow = new RateWindow(2, 60_000);
-    const oldClosure = (name: string) =>
-      (!["memory", "web_fetch"].includes(name) || EGRESS_BUILTIN_TOOLS.has(name)) &&
-      !oldWindow.take("run-1")
-        ? RUN_EGRESS_RATE_LIMITED
-        : undefined;
-    const input = guardsInput({ egressWindow: new RateWindow(2, 60_000) });
-    const guards = createBeforeToolGuards(input);
-    const sequence = ["web_fetch", "memory", "crm__update_record", "memory", "web_fetch"];
-    for (const name of sequence) {
+    const guards = createBeforeToolGuards(guardsInput({ egressWindow: new RateWindow(2, 60_000) }));
+    const sequence = [
+      ["web_fetch", undefined],
+      ["memory", undefined],
+      ["crm__update_record", undefined],
+      ["memory", undefined],
+      ["web_fetch", RUN_EGRESS_RATE_LIMITED],
+    ] as const;
+    for (const [name, refused] of sequence) {
       const args = name === "memory" ? { command: "view" } : { url: "https://example.test" };
-      const today = await sessionPathToday(input, call(name, args), () => oldClosure(name));
-      expect((await guards.checkTool(call(name, args)))?.reason).toBe(today);
+      expect((await guards.checkTool(call(name, args)))?.reason).toBe(refused);
     }
-    expect((await guards.checkTool(call("web_fetch", {})))?.reason).toBe(RUN_EGRESS_RATE_LIMITED);
   });
 
   it("2. a saved credential in an outbound call's arguments is refused; a built-in may carry it", async () => {
-    const secrets = ["sk-live-123"];
-    const input = guardsInput({ secrets: () => secrets });
-    const guards = createBeforeToolGuards(input);
-    for (const [name, args] of [
-      ["crm__update_record", { note: "key sk-live-123" }],
-      ["web_fetch", { url: "https://x.test/?k=sk-live-123" }],
-      ["memory", { command: "view", path: "sk-live-123" }],
-      ["crm__update_record", { note: "nothing secret" }],
+    const guards = createBeforeToolGuards(guardsInput({ secrets: () => ["sk-live-123"] }));
+    for (const [name, args, refused] of [
+      ["crm__update_record", { note: "key sk-live-123" }, SECRET_IN_OUTBOUND_ARGS_REFUSAL],
+      ["web_fetch", { url: "https://x.test/?k=sk-live-123" }, SECRET_IN_OUTBOUND_ARGS_REFUSAL],
+      ["memory", { command: "view", path: "sk-live-123" }, undefined],
+      ["crm__update_record", { note: "nothing secret" }, undefined],
       // A send's `confirmed_by` is not the tool's argument (takeCardConfirmation).
-      ["crm__update_record", { note: "ok", confirmed_by: { card: "sk-live-123" } }],
-    ] as const) {
-      const outbound = name !== "memory";
-      const { confirmed_by: _card, ...rawArgs } = args as Record<string, unknown>;
-      const today = await sessionPathToday(input, call(name, args), () =>
-        outbound && containsSecret(rawArgs, secrets) ? SECRET_IN_OUTBOUND_ARGS_REFUSAL : undefined,
-      );
-      expect((await guards.checkTool(call(name, args)))?.reason).toBe(today);
-    }
+      ["crm__update_record", { note: "ok", confirmed_by: { card: "sk-live-123" } }, undefined],
+    ] as const)
+      expect((await guards.checkTool(call(name, args)))?.reason).toBe(refused);
   });
 
   it("3. a tool the bot turned off is refused, also under its policy name", async () => {
-    const input = guardsInput({
-      disabledBuiltinTools: new Set(["web_fetch", "recruiting_crm_bind"]),
-    });
-    const guards = createBeforeToolGuards(input);
-    for (const [name, args, closure] of [
-      ["web_fetch", {}, undefined],
+    const guards = createBeforeToolGuards(
+      guardsInput({ disabledBuiltinTools: new Set(["web_fetch", "recruiting_crm_bind"]) }),
+    );
+    for (const [name, args, refused] of [
+      ["web_fetch", {}, "This tool is disabled for this bot."],
       ["recruiting_crm_target", { operation: "bind" }, "This tool is disabled for this bot."],
       ["recruiting_crm_target", { operation: "read" }, undefined],
-    ] as const) {
-      const today = await sessionPathToday(input, call(name, args), () => closure);
-      expect(today === undefined).toBe(
-        name === "recruiting_crm_target" && args.operation === "read",
-      );
-      expect((await guards.checkTool(call(name, args)))?.reason).toBe(today);
-    }
+    ] as const)
+      expect((await guards.checkTool(call(name, args)))?.reason).toBe(refused);
   });
 
   it("4. owner rules: a block rule refuses; a require-approval rule holds the call for its card", async () => {

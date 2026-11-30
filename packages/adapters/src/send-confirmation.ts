@@ -80,7 +80,7 @@ export function cardRequestHash(
     effectResult && typeof effectResult === "object" && !Array.isArray(effectResult)
       ? (effectResult as Record<string, unknown>)
       : {};
-  const evidence = result.calendarApprovalEvidence ?? result.schedulingApprovalEvidence;
+  const evidence = result.schedulingApprovalEvidence;
   if (evidence === undefined) return block.approvalEvidenceHash;
   if (calendarEvidenceHash(evidence) !== block.approvalEvidenceHash) return undefined;
   const requestHash = (evidence as { requestHash?: unknown } | null)?.requestHash;

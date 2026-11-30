@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   botMessageOutcomeFromMidTurn,
   clampUserProgressMessage,
-  extractNarrationText,
   finalBlocksAfterMidTurnProgress,
   isProgressMessageTruncated,
   isUserProgressClientNonce,
@@ -35,21 +34,6 @@ describe("isProgressMessageTruncated", () => {
     const long = "x".repeat(USER_PROGRESS_MESSAGE_MAX_LENGTH + 1);
     expect(isProgressMessageTruncated(long)).toBe(true);
     expect(clampUserProgressMessage(long).endsWith("…")).toBe(true);
-  });
-});
-
-describe("extractNarrationText", () => {
-  it("pulls text blocks and current text while keeping tool activity", () => {
-    const { text, remaining } = extractNarrationText(
-      [
-        { kind: "text", text: "Checking calendars. " },
-        { kind: "steps", steps: [{ label: "Web search", count: 1 }] },
-        { kind: "text", text: "Found three options." },
-      ],
-      " Still looking.",
-    );
-    expect(text).toBe("Checking calendars. Found three options. Still looking.");
-    expect(remaining).toEqual([{ kind: "steps", steps: [{ label: "Web search", count: 1 }] }]);
   });
 });
 

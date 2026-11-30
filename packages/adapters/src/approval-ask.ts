@@ -291,9 +291,6 @@ const OUTBOUND_TITLES: Record<string, string> = {
   gmail_forward: "Confirm forwarding email",
   create_lead: "Confirm adding candidates to the campaign",
   add_leads_to_campaign_or_list_bulk: "Confirm adding candidates to the campaign",
-  create_booking: "Confirm interview booking",
-  reschedule_booking: "Confirm interview change",
-  cancel_booking: "Confirm interview cancellation",
   googlecalendar_create_event: "Confirm interview booking",
   googlecalendar_quick_add: "Confirm interview booking",
   googlecalendar_events_import: "Confirm interview booking",
@@ -366,7 +363,7 @@ function formatApprovalDetail(
   considerationOperation?: "hold" | "pass" | "resume",
   crmImportTarget?: RecruitingCrmTarget,
 ): string | undefined {
-  const booking = formatBooking(toolName, args) ?? formatBookingChange(toolName, args);
+  const booking = formatCalendarEvent(toolName, args);
   if (booking) return booking;
   const mail = formatGmailSend(toolName, args);
   if (mail) return mail;
@@ -491,30 +488,20 @@ function formatGmailSend(toolName: string, args: Record<string, unknown>) {
 
 type BookingAttendee = { name?: string; email?: string; timeZone?: string };
 
-/** The invitee of a calendar booking request, or of the booking a change or cancellation targets. */
+/** The invitee of a calendar event, or of the event a change or cancellation targets. */
 function bookingAttendee(
   toolName: string,
   args: Record<string, unknown>,
 ): BookingAttendee | undefined {
-  const original = args.originalBooking as { attendees?: unknown } | undefined;
+  if (!calendarEvent(toolName)) return undefined;
   // A move or cancellation names the event's own guests before any it adds.
-  if (calendarEvent(toolName)) {
-    const guests = calendarGuests(
-      args.attendees,
-      args.attendeeEmails,
-      (args.originalEvent as { attendees?: unknown } | null | undefined)?.attendees,
-      args.addedAttendees,
-    );
-    return guests.find((guest) => guest.name) ?? guests[0];
-  }
-  const attendee = /create_booking$/i.test(toolName)
-    ? args.attendee
-    : /(reschedule|cancel)_booking$/i.test(toolName) && Array.isArray(original?.attendees)
-      ? original.attendees[0]
-      : undefined;
-  return attendee && typeof attendee === "object" && !Array.isArray(attendee)
-    ? (attendee as BookingAttendee)
-    : undefined;
+  const guests = calendarGuests(
+    args.attendees,
+    args.attendeeEmails,
+    (args.originalEvent as { attendees?: unknown } | null | undefined)?.attendees,
+    args.addedAttendees,
+  );
+  return guests.find((guest) => guest.name) ?? guests[0];
 }
 
 function bookingTime(value: string, zone: string) {
@@ -536,54 +523,7 @@ function bookingTime(value: string, zone: string) {
   }
 }
 
-/**
- * A change or cancellation card: who, the current time and the new one in the candidate's zone,
- * then the full original booking the approval is bound to.
- */
-function formatBookingChange(toolName: string, args: Record<string, unknown>) {
-  const cancel = /cancel_booking$/i.test(toolName);
-  if (!cancel && !/reschedule_booking$/i.test(toolName)) return undefined;
-  const attendee = bookingAttendee(toolName, args);
-  const original = args.originalBooking as { start?: unknown } | undefined;
-  if (!attendee || typeof original?.start !== "string") return undefined;
-  const zone = attendee.timeZone ?? "UTC";
-  const reason = args.cancellationReason ?? args.reschedulingReason;
-  const known = new Set([
-    "bookingUid",
-    "start",
-    "originalBooking",
-    "cancellationReason",
-    "reschedulingReason",
-    "lengthInMinutes",
-  ]);
-  return [
-    `Candidate: ${attendee.name ?? "unknown"}${attendee.email ? ` <${attendee.email}>` : ""}`,
-    cancel
-      ? `Cancel: ${bookingTime(original.start, zone)}`
-      : `From: ${bookingTime(original.start, zone)}`,
-    ...(!cancel && typeof args.start === "string" ? [`To: ${bookingTime(args.start, zone)}`] : []),
-    ...(typeof args.lengthInMinutes === "number" ? [`Length: ${args.lengthInMinutes} min`] : []),
-    ...(typeof reason === "string" && reason ? [`Reason: ${reason}`] : []),
-    ...Object.entries(args)
-      .filter(([key, value]) => !known.has(key) && value !== undefined)
-      .map(
-        ([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-      ),
-    "",
-    cancel
-      ? "The candidate is told the interview is cancelled once you confirm."
-      : "The candidate gets the new time once you confirm.",
-    "",
-    "Original booking:",
-    JSON.stringify(args.originalBooking, null, 2),
-  ].join("\n");
-}
-
-/**
- * A booking card in the recruiter's terms: who is invited, when in their time zone, and what the
- * invite says. Every other field is still listed, so the card shows all that will be sent.
- */
-/** A calendar app's own event create, update or delete tool, as opposed to a booking page's. */
+/** A calendar app's own event create, update or delete tool. */
 function calendarEvent(toolName: string) {
   return /calendar.*__(create|update|patch|delete)_event$|^googlecalendar_(create|update|patch|delete)_event$/i.test(
     toolName,
@@ -762,50 +702,6 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
         : operation === "update"
           ? "Every guest gets the change once you confirm."
           : "Every guest gets a calendar invitation once you confirm.",
-  ].join("\n");
-}
-
-function formatBooking(toolName: string, args: Record<string, unknown>) {
-  const event = formatCalendarEvent(toolName, args);
-  if (event) return event;
-  if (!/create_booking$/i.test(toolName)) return undefined;
-  const attendee = bookingAttendee(toolName, args);
-  if (!attendee || typeof args.start !== "string") return undefined;
-  if (Number.isNaN(Date.parse(args.start))) return undefined;
-  const when = bookingTime(args.start, attendee.timeZone ?? "UTC");
-  const fields =
-    args.bookingFieldsResponses && typeof args.bookingFieldsResponses === "object"
-      ? (args.bookingFieldsResponses as Record<string, unknown>)
-      : {};
-  const location = args.location as { type?: unknown; integration?: unknown } | undefined;
-  const meeting =
-    location?.type === "integration" || /video/i.test(String(location?.integration ?? ""))
-      ? "Video call"
-      : location
-        ? JSON.stringify(location)
-        : undefined;
-  const known = new Set([
-    "eventTypeId",
-    "start",
-    "attendee",
-    "bookingFieldsResponses",
-    "location",
-    "lengthInMinutes",
-  ]);
-  const other = Object.entries(args).filter(([key]) => !known.has(key));
-  const otherFields = Object.entries(fields).filter(([key]) => key !== "title" && key !== "notes");
-  return [
-    `Candidate: ${attendee.name ?? "unknown"}${attendee.email ? ` <${attendee.email}>` : ""}`,
-    `When: ${when}`,
-    ...(typeof args.lengthInMinutes === "number" ? [`Length: ${args.lengthInMinutes} min`] : []),
-    ...(fields.title ? [`Title: ${String(fields.title)}`] : []),
-    ...(fields.notes ? [`Notes: ${String(fields.notes)}`] : []),
-    ...(meeting ? [`Meeting: ${meeting}`] : []),
-    ...[...otherFields, ...other].map(
-      ([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-    ),
-    "",
-    "The candidate gets a calendar invitation once you confirm.",
   ].join("\n");
 }
 

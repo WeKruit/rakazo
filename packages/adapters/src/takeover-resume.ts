@@ -22,14 +22,12 @@ export function takeoverResumeFromRelease(reason: unknown): {
   if (reason === "skipped" || reason === "expired") {
     return {
       checkpoint: "takeover-skipped",
-      promptNote:
-        "The user skipped the login; it is not complete.",
+      promptNote: "The user skipped the login; it is not complete.",
     };
   }
   return {
     checkpoint: "takeover",
-    promptNote:
-      "The user finished the login and handed the computer back.",
+    promptNote: "The user finished the login and handed the computer back.",
   };
 }
 
@@ -54,14 +52,4 @@ export function takeoverContinuePlan(run: {
       ? takeoverResumeFromRelease(resumeCheckpoint === "takeover-skipped" ? "skipped" : "done")
       : null,
   };
-}
-
-/** If release stamped a checkpoint while this continue was held, rebuild the plan from it. */
-export function refreshTakeoverContinuePlan(
-  plan: TakeoverContinuePlan,
-  current: { status: string; checkpoint: string | null },
-): TakeoverContinuePlan {
-  if (!plan.heldForTakeover) return plan;
-  if (!takeoverCheckpointOf(current.checkpoint)) return plan;
-  return takeoverContinuePlan(current);
 }

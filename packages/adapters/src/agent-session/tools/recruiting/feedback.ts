@@ -1,24 +1,20 @@
 import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
   RecruitingCalibrationRoundError,
   RecruitingConflictError,
+  RecruitingSourceCheckError,
 } from "@rakazo/db";
 import type { ZodError } from "zod";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
-// The executor's argument filling for this tool, used as it is; the delete PR (workstream D)
-// moves these functions next to this file when executor.ts goes.
-import {
-  feedbackSaveRefused,
-  filledRecruitingFeedbackArgs,
-  recruitingFeedbackRole,
-} from "../../../executor.js";
 import {
   executeRecruitingFeedback,
   RecruitingFeedbackValidationError,
   recruitingFeedbackInputError,
 } from "../../../recruiting-feedback.js";
 import type { ActionToolDefinition, ToolOutput } from "../contract.js";
+import { savedRoleCandidateKeys } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { logRefusal, RecruitingToolConflict } from "./errors.js";
@@ -118,5 +114,195 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
       };
       return withEffect(call, name, asRequest(args), save, decision ? { atomic: deps.prisma } : {});
     },
+  };
+}
+
+/** How a failed feedback save opens, so the agent never reports it as recorded. */
+const FEEDBACK_NOT_SAVED = "Not recorded: nothing was saved.";
+
+/**
+ * What the agent is told when a feedback save is refused. A check that says what to change
+ * (a source reference) is passed on, so the next call can fix it.
+ */
+export function feedbackSaveRefused(error: Error): string {
+  const fix =
+    error instanceof RecruitingSourceCheckError
+      ? error.message
+      : "roleId must be the conversation's current role, candidateKeys saved people on it, and sourceRefs only references this conversation's tools returned (or none).";
+  return `${FEEDBACK_NOT_SAVED} ${fix}`;
+}
+
+/** Round feedback words that mean the round's direction, not its acceptance. */
+const ROUND_DIRECTION_OPERATIONS = new Set([
+  "review",
+  "feedback",
+  "comment",
+  "revise",
+  "direction",
+  "adjust",
+  "note",
+]);
+
+/** Words a model uses for a recruiter's verdict on people, read as the saved fit. */
+const FEEDBACK_FITS: Record<string, "good_example" | "not_fit"> = {
+  good_example: "good_example",
+  good: "good_example",
+  fit: "good_example",
+  good_fit: "good_example",
+  like: "good_example",
+  liked: "good_example",
+  approve: "good_example",
+  approved: "good_example",
+  positive: "good_example",
+  not_fit: "not_fit",
+  not_a_fit: "not_fit",
+  bad: "not_fit",
+  bad_fit: "not_fit",
+  reject: "not_fit",
+  rejected: "not_fit",
+  dislike: "not_fit",
+  negative: "not_fit",
+  no_fit: "not_fit",
+};
+
+function feedbackFit(value: unknown): "good_example" | "not_fit" | undefined {
+  if (typeof value !== "string") return undefined;
+  return FEEDBACK_FITS[
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_")
+  ];
+}
+
+/**
+ * The role a recruiting_feedback call is about: the conversation's own role, or in Kruit's
+ * conversation the recruiter's role it names. Branch fd5e4705 (st4): from the main chat, three
+ * turned-down people ("这三个别再给了") were refused six times for a missing role revision and
+ * summary, because only a role's own conversation had them filled, so Results showed no marks.
+ */
+export async function recruitingFeedbackRole(
+  prisma: { recruitingRole: Pick<PrismaClient["recruitingRole"], "findFirst"> },
+  input: {
+    activeRoleId: string | null | undefined;
+    spaceId: string;
+    userId: string;
+    args: Record<string, unknown>;
+  },
+): Promise<string | undefined> {
+  if (input.activeRoleId) return input.activeRoleId;
+  if (typeof input.args.roleId !== "string" || !input.args.roleId.trim()) return undefined;
+  // Filling is a convenience: when the role can't be read, the call goes on as written.
+  const role = await Promise.resolve()
+    .then(() =>
+      prisma.recruitingRole.findFirst({
+        where: { id: input.args.roleId as string, spaceId: input.spaceId, userId: input.userId },
+        select: { id: true },
+      }),
+    )
+    .catch(() => null);
+  return role?.id;
+}
+
+/**
+ * Fills the recruiting_feedback fields the server knows for the conversation's role (role,
+ * revision, an empty source list, a summary from the quote), reads a round's "review" as its
+ * direction and resolves the people named by key, link or name. When a named person is not saved
+ * on the role, the error lists the latest round's people with their keys.
+ */
+export async function filledRecruitingFeedbackArgs(
+  prisma: Pick<PrismaClient, "recruitingRole" | "recruitingCalibrationRound"> & {
+    recruitingCandidate: Pick<PrismaClient["recruitingCandidate"], "findMany">;
+    recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;
+  },
+  roleId: string,
+  args: Record<string, unknown>,
+): Promise<{ args: Record<string, unknown>; error?: string }> {
+  const filled: Record<string, unknown> = { ...args };
+  // Only a preference has expectedRevision; on role, round or candidate feedback it is the role's
+  // revision misnamed. fosp x5 11-20 (1ae3a9c3): three identical calls refused for it, no marks.
+  if (filled.target !== "preference" && "expectedRevision" in filled) {
+    if (typeof filled.expectedRoleRevision !== "number")
+      filled.expectedRoleRevision = filled.expectedRevision;
+    delete filled.expectedRevision;
+  }
+  if (typeof filled.roleId !== "string" || !filled.roleId.trim()) filled.roleId = roleId;
+  if (typeof filled.expectedRoleRevision !== "number" && filled.roleId === roleId) {
+    const role = await prisma.recruitingRole.findUnique({
+      where: { id: roleId },
+      select: { revision: true },
+    });
+    if (role) filled.expectedRoleRevision = role.revision;
+  }
+  if (!Array.isArray(filled.sourceRefs)) filled.sourceRefs = [];
+  const intent = filled.intent as { quote?: unknown } | undefined;
+  if (
+    (typeof filled.summary !== "string" || !filled.summary.trim()) &&
+    typeof intent?.quote === "string"
+  )
+    filled.summary = intent.quote;
+  if (
+    filled.target === "round" &&
+    typeof filled.operation === "string" &&
+    ROUND_DIRECTION_OPERATIONS.has(filled.operation.trim().toLowerCase())
+  )
+    filled.operation = "scope";
+  if (filled.target !== "candidate") return { args: filled };
+  const fit = feedbackFit(filled.fit) ?? feedbackFit(filled.operation);
+  if (fit) {
+    filled.fit = fit;
+    if (feedbackFit(filled.operation)) filled.operation = "review";
+  }
+  const given = Array.isArray(filled.candidateKeys) ? filled.candidateKeys : [];
+  const keys = given.length
+    ? await savedRoleCandidateKeys(prisma as PrismaClient, roleId, given)
+    : [];
+  const strings = keys.filter((key): key is string => typeof key === "string");
+  const saved = new Set(
+    strings.length
+      ? (
+          await prisma.recruitingCandidate.findMany({
+            where: { roleId, candidateKey: { in: strings } },
+            select: { candidateKey: true },
+          })
+        ).map((row) => row.candidateKey)
+      : [],
+  );
+  const unknown = given.filter((_, index) => !saved.has(keys[index] as string));
+  if (keys.length && !unknown.length)
+    return { args: { ...filled, candidateKeys: [...new Set(strings)] } };
+  const round = await prisma.recruitingCalibrationRound.findFirst({
+    where: { roleId },
+    orderBy: { round: "desc" },
+    select: { candidateKeys: true },
+  });
+  const names = round
+    ? new Map(
+        (
+          await prisma.recruitingCandidateOccurrence.findMany({
+            where: {
+              roleId,
+              candidateKey: { in: round.candidateKeys },
+              name: { not: null },
+            },
+            select: { name: true, candidateKey: true },
+            distinct: ["candidateKey"],
+          })
+        ).map((row) => [row.candidateKey, row.name]),
+      )
+    : new Map<string, string | null>();
+  const people = (round?.candidateKeys ?? []).map((key) => `${names.get(key) ?? "?"} = ${key}`);
+  return {
+    args: filled,
+    error: [
+      FEEDBACK_NOT_SAVED,
+      unknown.length
+        ? `No saved person on this role matches ${unknown.map((key) => JSON.stringify(key)).join(", ")}.`
+        : "candidateKeys must name at least one person.",
+      people.length ? `People in the latest round: ${people.join("; ")}.` : "",
+      'Use the keys of the people the recruiter named, or for feedback about the round as a whole use target "round" with operation "scope".',
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }

@@ -3756,6 +3756,7 @@ export async function saveRecruitingCandidatePeopleSearch(
       actor,
       { run, thread, role, saving, trusted, file },
       {
+        references: true,
         // A person's grade for the role is given once, by the search that found them. The saved
         // row is what the search returned: the requirement check's verdicts are kept apart.
         rows: captured.rows.map((entry) => {
@@ -3895,6 +3896,11 @@ async function saveUnassessedCandidatePage(
       /** A grade's score and tier, kept as the role's match for this person. */
       matchFields?: Prisma.InputJsonObject;
     }>;
+    /**
+     * The effect keeps only who it saved (row, key, new to the role): a people search's rows live
+     * on their occurrences, so its receipt never holds a second copy of each profile.
+     */
+    references?: boolean;
     describe: (saved: {
       artifact: { id: string; hash: string };
       observedAt: Date;
@@ -3952,20 +3958,17 @@ async function saveUnassessedCandidatePage(
         ).map((candidate) => candidate.candidateKey)
       : [],
   );
+  const references = rows.map(({ rowIndex, candidateKey }) => ({
+    rowIndex,
+    candidateKey,
+    alreadyInPool: !added.has(candidateKey),
+  }));
   const result = {
     status: "saved",
     roleId: role.id,
     roleRevisionId: role.currentRevisionId,
     sourceEffectId: saving.id,
-    ...input.describe({
-      artifact,
-      observedAt,
-      candidateRows: rows.map(({ rowIndex, candidateKey }) => ({
-        rowIndex,
-        candidateKey,
-        alreadyInPool: !added.has(candidateKey),
-      })),
-    }),
+    ...input.describe({ artifact, observedAt, candidateRows: references }),
   };
   if (rows.length) {
     // Each person's saved profile facts and the search's reason live on their own row too.
@@ -4001,10 +4004,11 @@ async function saveUnassessedCandidatePage(
     });
     await recordFirstGrades(tx, Prisma.sql`o."pageId" = ${saving.id}`);
   }
+  const receipt = input.references ? { ...result, candidateRows: references } : result;
   // The run's state is not read: people a paid search returned are kept whatever became of it.
   const completed = await tx.externalEffect.updateMany({
     where: { id: saving.id, spaceId: actor.spaceId, runId: run.id, status: "executing" },
-    data: { status: "completed", result },
+    data: { status: "completed", result: receipt },
   });
   if (completed.count !== 1) throw new IsolationError();
   await appendEventInTransaction(tx, {
@@ -4013,9 +4017,9 @@ async function saveUnassessedCandidatePage(
     botId: run.botId,
     runId: run.id,
     type: "effect.recorded",
-    payload: { effectId: saving.id, tool: "recruiting_research", ...result },
+    payload: { effectId: saving.id, tool: "recruiting_research", ...receipt },
   });
-  return result;
+  return receipt;
 }
 
 /**

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  refreshTakeoverContinuePlan,
-  takeoverContinuePlan,
-  takeoverResumeFromRelease,
-} from "./takeover-resume.js";
+import { takeoverContinuePlan, takeoverResumeFromRelease } from "./takeover-resume.js";
 
 describe("takeoverResumeFromRelease", () => {
   it("tells the bot the login finished after I'm done or a plain release", () => {
@@ -56,23 +52,5 @@ describe("takeoverContinuePlan", () => {
       resumeHeldLease: false,
       takeoverResume: null,
     });
-  });
-});
-
-describe("refreshTakeoverContinuePlan", () => {
-  it("ends the held gate when release stamps a checkpoint on the running run", () => {
-    const held = takeoverContinuePlan({ status: "waiting_takeover", checkpoint: null });
-    const released = refreshTakeoverContinuePlan(held, {
-      status: "running",
-      checkpoint: "takeover",
-    });
-    expect(released.heldForTakeover).toBe(false);
-    expect(released.resumeCheckpoint).toBe("takeover");
-    expect(released.takeoverResume?.checkpoint).toBe("takeover");
-  });
-
-  it("keeps the hold when no release checkpoint is present", () => {
-    const held = takeoverContinuePlan({ status: "waiting_takeover", checkpoint: null });
-    expect(refreshTakeoverContinuePlan(held, { status: "running", checkpoint: null })).toBe(held);
   });
 });

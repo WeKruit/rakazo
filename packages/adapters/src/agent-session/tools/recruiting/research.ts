@@ -10,11 +10,6 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
-  REVISIONED_RESEARCH_OPERATIONS,
-  savedCandidateKeyForm,
-  savedRoleCandidateKeys,
-} from "../../../executor.js";
-import {
   RECRUITING_AGENT_RUN_POLL_MS,
   runningAgentRunId,
 } from "../../../recruiting-agent-run-wait.js";
@@ -34,12 +29,14 @@ import {
   PEOPLE_SEARCH_AUTOSAVE_KEY,
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
+  savedSearchPeople,
   saveRecruitingPeopleSearch,
 } from "../../../recruiting-tools.js";
 import { recruitingRoundListText, roundOrder } from "../../../turn-end-guard.js";
 import { withWorkNote, workEstimateAfterAgentRun } from "../../../work-estimate.js";
 import { publishMessage } from "../../run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
+import { savedCandidateKeyForm, savedRoleCandidateKeys } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { recruitingToolError } from "./errors.js";
@@ -58,7 +55,21 @@ const PEOPLE_SHOWN = 100;
 
 const NAME = "recruiting_research";
 
-/** A refused save in the words the executor used (RESEARCH_SAVE_REFUSED), as a thrown error. */
+type SchemaNode = {
+  shape?: Record<string, { value?: unknown }>;
+  options?: SchemaNode[];
+};
+/** recruiting_research operations whose strict schema takes the role revision; others refuse it. */
+const REVISIONED_RESEARCH_OPERATIONS: ReadonlySet<string> = new Set(
+  (function operations(node: SchemaNode): string[] {
+    if (node.options) return node.options.flatMap(operations);
+    const shape = node.shape ?? {};
+    const operation = shape.operation?.value;
+    return "expectedRoleRevision" in shape && typeof operation === "string" ? [operation] : [];
+  })(RecruitingResearchToolInputSchema as unknown as SchemaNode),
+);
+
+/** A refused save, never a reason to ask for the JD again, as a thrown error. */
 const SAVE_REFUSED =
   "Not saved: the server refused this save just now. The JD, its file and the people your searches found are still available.";
 
@@ -208,7 +219,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
         const research = actorOf(turn);
-        return await withEffect(
+        const output = await withEffect(
           call,
           NAME,
           asRequest(args),
@@ -227,20 +238,13 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
               );
               return shownRound(deps, turn, effect.effectId, input, round);
             }
-            if (input.operation === "save_search") {
-              const saved = await saveRecruitingPeopleSearch(
+            if (input.operation === "save_search")
+              return (await saveRecruitingPeopleSearch(
                 { prisma: deps.prisma, artifacts },
                 trusted,
                 input,
                 turn.context,
-              );
-              const rows = (saved as { candidateRows?: unknown }).candidateRows;
-              return (
-                Array.isArray(rows)
-                  ? { ...(saved as object), candidateRows: rows.map(searchRowForAgent) }
-                  : saved
-              ) as ToolOutput;
-            }
+              )) as ToolOutput;
             return (await importRecruitingCandidateCsv(
               { prisma: deps.prisma, artifacts },
               trusted,
@@ -250,6 +254,13 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           },
           { atomic: deps.prisma },
         );
+        // The save's effect names its people; a fresh and a replayed call read them alike.
+        return input.operation === "save_search"
+          ? ({
+              ...(output as object),
+              candidateRows: (await savedSearchPeople(deps.prisma, output)).map(searchRowForAgent),
+            } as ToolOutput)
+          : output;
       } catch (error) {
         if (
           error instanceof RecruitingCsvImportError ||
@@ -374,7 +385,7 @@ async function saveAsItReturns(
             storedKey: `${PEOPLE_SEARCH_AUTOSAVE_KEY}${searchEffectId}${attempt}`,
           },
         )) as Record<string, unknown>;
-        const rows = saved.candidateRows;
+        const rows = await savedSearchPeople(deps.prisma, saved);
         const counts = await requestCounts(deps.prisma, {
           roleId,
           userId: turn.run.userId,
@@ -383,7 +394,7 @@ async function saveAsItReturns(
         return {
           savedToResults: true,
           ...counts,
-          people: Array.isArray(rows) ? rows.slice(0, PEOPLE_SHOWN).map(searchRowForAgent) : rows,
+          people: rows.slice(0, PEOPLE_SHOWN).map(searchRowForAgent),
           expectedRoleRevision: role.revision,
         };
       } catch (error) {

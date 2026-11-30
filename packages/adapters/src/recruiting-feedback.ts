@@ -82,7 +82,7 @@ export function recruitingFeedbackInputError(error: ZodError): string {
   ].join(" ");
 }
 
-export type RecruitingFeedbackResult = {
+type RecruitingFeedbackResult = {
   feedback: RecruitingFeedbackInput;
   source: RecruitingSourceRef;
   workspace: { role: RecruitingRole; revision: RecruitingRoleRevision } | null;
