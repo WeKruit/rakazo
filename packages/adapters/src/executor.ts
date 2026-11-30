@@ -3,7 +3,6 @@ import type {
   AgentHomeStore,
   AgentRuntime,
   ArtifactStore,
-  AutoReviewProvider,
   BrowserProvider,
   ConnectorProvider,
   JobPublisher,
@@ -79,8 +78,6 @@ export interface ExecutorDeps {
   mcpAllowPrivateEndpoint?: boolean;
   /** Remote cloud coding agents. Null/omit means tools stay uninjected. */
   cloudAgent?: CloudAgentConnection | null;
-  /** Optional Auto Review verifier. When omitted, the factory selects from env (llm | jev | scripted). */
-  autoReview?: AutoReviewProvider;
   /** Suggest the user's next message after each reply (one extra small model call). */
   replySuggestions?: boolean;
   /**

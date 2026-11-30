@@ -6,7 +6,6 @@ import { ComposioEmulator } from "@rakazo/adapters";
 import type { InternalUsageCosts, UsageCosts } from "@rakazo/contracts";
 import { recordUsage } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
-import { runAutoReviewJudge } from "../../adapters/src/auto-review.js";
 import { waitForBotIntro } from "./bot-intro.js";
 import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
@@ -45,16 +44,6 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         {
           expect: () => {},
           response: { type: "hold", text: "Still working.", onOpen: openedCancellation },
-          usage,
-        },
-        {
-          expect: (request) => {
-            expect(request.tools ?? []).toHaveLength(0);
-          },
-          response: {
-            type: "text",
-            text: '{"decision":"pass","reason":"Synthetic task matches."}',
-          },
           usage,
         },
         {
@@ -206,39 +195,14 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
       expect(
         (await handles.prisma.run.findUnique({ where: { id: cancelled.runId } }))?.status,
       ).toBe("cancelled");
-      const thread = await handles.prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
-      const review = await runAutoReviewJudge({
-        runtime: handles.runtime,
-        checker: { provider: model.model.provider, model: model.model.id },
-        baseUrl: model.baseUrl,
-        contextWindow: 32768,
-        maxTokens: 4096,
-        prompt: "Review the synthetic fixture.",
-        runId: first.runId,
-        spaceId: thread.spaceId,
-        userId: thread.userId,
-        botId: bot.id,
-        threadId: thread.id,
-        onUsage: (event) =>
-          recordUsage(handles.prisma, event, {
-            spaceId: thread.spaceId,
-            userId: thread.userId,
-            botId: bot.id,
-            runId: first.runId,
-            parentRunId: first.runId,
-            operationKind: "setup",
-            operationId: `auto-review:${first.runId}`,
-          }),
-      });
-      expect(review.decision).toBe("pass");
       const rows = await handles.prisma.usageRecord.findMany({
         where: { botId: bot.id },
         orderBy: { createdAt: "asc" },
       });
       // The intro's answer (its fixture reply reports no usage), the first run's, the retried
-      // run's dropped attempt and its retry, the cancelled call and the review.
-      expect(rows).toHaveLength(6);
-      expect(new Set(rows.map((row) => row.callId)).size).toBe(6);
+      // run's dropped attempt and its retry, and the cancelled call.
+      expect(rows).toHaveLength(5);
+      expect(new Set(rows.map((row) => row.callId)).size).toBe(5);
       const delivered = rows.find((row) => row.runId === first.runId)!;
       const replayEvent = {
         type: "usage" as const,
@@ -259,11 +223,11 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
           }),
         ),
       );
-      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(6);
+      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(5);
       const customerUsage = await rpc<UsageCosts>("usage/costs");
       // Pi's ledger prices each call; a model the price table leaves at zero takes its highest
       // rates (harness-models.ts), so the fixture's reported cost is not the spend.
-      expect(customerUsage.total).toEqual({ credits: 28.2, pending: false });
+      expect(customerUsage.total).toEqual({ credits: 22.56, pending: false });
       expect(customerUsage.canViewInternalCosts).toBe(false);
       for (const procedure of ["usage/list", "usage/summary", "usage/internalCosts"]) {
         const denied = await handles.app.request(`/rpc/${procedure}`, {
@@ -326,7 +290,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         ],
       });
       expect((await rpc<UsageCosts>("usage/costs")).total).toEqual({
-        credits: 28.2,
+        credits: 22.56,
         pending: false,
       });
       const summary = await rpc<{ totalTokens: number; modelCalls: number; runs: number }>(
@@ -334,9 +298,9 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
       );
       // The fixture reports no cache writes, so no row has a measured total (pi-usage.ts), and
       // the intro's run counts as a run.
-      expect(summary).toMatchObject({ totalTokens: null, modelCalls: 6, runs: 4 });
+      expect(summary).toMatchObject({ totalTokens: null, modelCalls: 5, runs: 4 });
       const priced = rows.filter((row) => row.inputTokens !== null);
-      expect(priced).toHaveLength(5);
+      expect(priced).toHaveLength(4);
       for (const row of priced) {
         expect(row).toMatchObject({
           inputTokens: 60,
@@ -349,7 +313,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
       }
       expect(rows.filter((row) => row.operationKind === "answer")).toHaveLength(5);
       await rpc("threads/clear", { botId: bot.id });
-      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(6);
+      expect(await handles.prisma.usageRecord.count({ where: { botId: bot.id } })).toBe(5);
       const deletedWhilePending = {
         runId: await runOfSend(
           handles,
@@ -372,7 +336,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         .toBe(1);
       model.assertComplete();
       const retained = await handles.prisma.usageRecord.findMany({ where: { botId: bot.id } });
-      expect(retained).toHaveLength(7);
+      expect(retained).toHaveLength(6);
       expect(retained.find((row) => row.parentRunId === deletedWhilePending.runId)).toMatchObject({
         inputTokens: 60,
         cacheReadTokens: 40,
@@ -380,7 +344,7 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
         costSource: "pi-ledger",
         runId: null,
       });
-      expect(retained.filter((row) => row.parentRunId === first.runId)).toHaveLength(2);
+      expect(retained.filter((row) => row.parentRunId === first.runId)).toHaveLength(1);
       expect(retained.every((row) => row.runId === null)).toBe(true);
     } finally {
       await stop?.();

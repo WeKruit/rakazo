@@ -10,7 +10,6 @@ import {
   filterBuiltinToolsForRun,
   isOneShotRoutineCron,
   listSchedulesFromTool,
-  prepareScheduleUpdateFromTool,
   resolveScheduleTiming,
   updateScheduleFromTool,
 } from "./schedule-tools.js";
@@ -55,9 +54,9 @@ describe("schedule_update", () => {
         threadId: "group-thread",
       },
     });
-    await expect(
-      prepareScheduleUpdateFromTool(deps, { ...scope, groupId: null }, { routineId: "r" }),
-    ).rejects.toThrow();
+    expect(
+      await updateScheduleFromTool(deps, { ...scope, groupId: null }, { routineId: "r" }),
+    ).toMatchObject({ code: "NOT_FOUND" });
     expect(findFirst).toHaveBeenLastCalledWith({
       where: { id: "r", spaceId: "space", userId: "owner", botId: "bot" },
     });

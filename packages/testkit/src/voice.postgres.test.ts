@@ -142,13 +142,16 @@ describeVoice("voice credentials and speech HTTP", () => {
     expect(unauth.status).toBe(401);
   });
 
-  it("disconnects the actor credential and leaves another user's key in place", async () => {
-    const cookie = await signup(app, `voice-disconnect-${stamp}@rakazo.test`, "Voice Disconnect");
+  it("disconnects the owner's credential; another account cannot touch it", async () => {
+    const email = `voice-disconnect-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "Voice Disconnect");
     const other = await signup(
       app,
       `voice-disconnect-other-${stamp}@rakazo.test`,
       "Other Voice Disconnect",
     );
+    // Voice keys are the deployment owner's (recruiters bring no voice).
+    await makeDeploymentOwner(botIntroHarness!, email);
     const me = await rpc<{ userId: string }>(app, cookie, "me");
 
     await rpc(app, cookie, "voice/connect", {
@@ -159,9 +162,7 @@ describeVoice("voice credentials and speech HTTP", () => {
       where: { userId: me.userId, provider: "scripted" },
     });
 
-    await expect(rpc(app, other, "voice/disconnect", { provider: "scripted" })).resolves.toEqual({
-      ok: true,
-    });
+    expect((await raw(app, other, "voice/disconnect", { provider: "scripted" })).status).toBe(403);
     await expect(
       prisma.userVoiceCredential.findUnique({ where: { id: stored.id } }),
     ).resolves.toMatchObject({ id: stored.id });

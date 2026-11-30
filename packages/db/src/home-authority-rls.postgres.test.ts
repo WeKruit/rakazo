@@ -37,7 +37,13 @@ suite("system-only home authority with an ordinary actor", () => {
     target.username = role;
     target.password = "";
     actorUrl = target.toString();
-    actorSql = new Pool({ connectionString: actorUrl, max: 1 });
+    // Computers carry actor isolation (row-level security on every user table), so the
+    // ordinary actor's raw CRUD runs as this synthetic account's member.
+    actorSql = new Pool({
+      connectionString: actorUrl,
+      max: 1,
+      options: `-c app.user_id=${id} -c app.space_id=${id}`,
+    });
     admin = createDb(url!, { poolMax: 1 });
     await admin.prisma.user.create({
       data: { id, name: "Synthetic", email: `${id}@example.test` },
@@ -46,6 +52,12 @@ suite("system-only home authority with an ordinary actor", () => {
       data: { id, name: "Synthetic", slug: id, createdAt: new Date() },
     });
     await admin.prisma.space.create({ data: { id, organizationId: id, name: "Synthetic" } });
+    await admin.prisma.member.create({
+      data: { id, organizationId: id, userId: id, role: "owner", createdAt: new Date() },
+    });
+    await admin.prisma.spaceMember.create({
+      data: { id, spaceId: id, organizationId: id, userId: id, createdAt: new Date() },
+    });
     await sql.query('INSERT INTO home_authority_tombstones ("homeKeyHash") VALUES ($1)', [hash]);
   });
   afterAll(async () => {
