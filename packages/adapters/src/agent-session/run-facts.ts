@@ -9,7 +9,7 @@ import {
   screenNote,
   waitingApprovalCards,
 } from "@rakazo/core";
-import type { AccountSpend, PrismaClient } from "@rakazo/db";
+import type { AccountSpend, PrismaClient, RoleActivity } from "@rakazo/db";
 import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { loadAgentMemoryContext } from "../memory-context.js";
@@ -38,6 +38,11 @@ export interface RunFacts {
   spend?: AccountSpend | null;
   /** The limit the previous finished run in this conversation stopped at. */
   previousRunLimit?: RunBudgetLimit;
+  /**
+   * What each open role is doing, from its records: this conversation's role in a role chat,
+   * every open role in the main chat. `since` counts from the person's previous message here.
+   */
+  roles?: RoleActivity[];
   /** Facts whose read failed this run, named so the model knows they are missing (P11). */
   unread: string[];
 }
@@ -65,6 +70,38 @@ const KIND_TEXT: Record<RunKind, string> = {
   teammate_or_server: "a teammate or the server, not the person",
   job_result: "a background job's result",
 };
+
+const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** One role's line: counts and states read from its records, never a stage (P9). */
+function roleText(role: RoleActivity): string {
+  const now = [
+    `${plural(role.shown, "person", "people")} shown`,
+    ...(role.search
+      ? [
+          `a people search is running${role.search.startedAt ? ` (started ${minute(role.search.startedAt)}${role.search.estimateMs ? `, estimated ${Math.max(1, Math.round(role.search.estimateMs / 60_000))} min` : ""})` : ""}`,
+        ]
+      : []),
+    ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),
+  ];
+  const lines = [`- ${JSON.stringify(role.title).replace(/</g, "\\u003c")}: ${now.join("; ")}.`];
+  if (role.since) {
+    const changes = [
+      ...(role.since.shown
+        ? [`${plural(role.since.shown, "more person", "more people")} shown`]
+        : []),
+      ...(role.since.emailsSent ? [`${plural(role.since.emailsSent, "email")} sent`] : []),
+      ...(role.since.repliesReceived
+        ? [`${plural(role.since.repliesReceived, "candidate reply", "candidate replies")} received`]
+        : []),
+    ];
+    lines.push(
+      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "nothing new"}.`,
+    );
+  }
+  return lines.join("\n");
+}
 
 function spendText(spend: AccountSpend | null, now: Date): string {
   const run = `Spending limits: a run starts no more tools once it has cost $${RUN_COST_LIMIT_USD} or run ${RUN_WALL_CLOCK_LIMIT_MS / 60_000} minutes.`;
@@ -95,6 +132,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     lines.push(
       `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
+  if (facts.roles?.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     ...(lines.length ? [`<run_facts>\n${lines.join("\n")}\n</run_facts>`] : []),
@@ -117,6 +155,11 @@ export interface RunFactsDeps {
     "sessionInput" | "message" | "chatGroup" | "run" | "user" | "$queryRaw"
   >;
   memory: Pick<MemoryStore, "read">;
+  /** The open roles' activity (`readRoleActivity`), for recruiter runs. */
+  roleActivity: (
+    actor: { spaceId: string; userId: string },
+    input: { threadId: string; since?: Date },
+  ) => Promise<RoleActivity[]>;
 }
 
 export interface RunFactsScope {
@@ -180,7 +223,7 @@ export async function loadRunFacts(
       return fallback;
     }
   };
-  const [memory, typedLocale, waitingCards, spend, previousRun] = await Promise.all([
+  const [memory, typedLocale, waitingCards, spend, previousRun, roles] = await Promise.all([
     attempt(
       "the memory",
       async () =>
@@ -235,6 +278,29 @@ export async function loadRunFacts(
           null,
         )
       : Promise.resolve(null),
+    scope.recruiting && kinds.includes("person")
+      ? attempt(
+          "the roles' activity",
+          async () => {
+            // The person's previous message here: what changed since is what they have not seen.
+            const previous = await deps.prisma.message.findFirst({
+              where: {
+                threadId: scope.threadId,
+                role: "user",
+                botId: null,
+                id: { notIn: personMessageIds },
+              },
+              orderBy: { seq: "desc" },
+              select: { createdAt: true },
+            });
+            return deps.roleActivity(scope, {
+              threadId: scope.threadId,
+              ...(previous ? { since: previous.createdAt } : {}),
+            });
+          },
+          undefined,
+        )
+      : Promise.resolve(undefined),
   ]);
   const previousRunLimit =
     previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
@@ -252,13 +318,14 @@ export async function loadRunFacts(
     ...(memory ? { memory } : {}),
     ...(spend !== undefined ? { spend } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
+    ...(roles?.length ? { roles } : {}),
     unread,
   };
 }
 
 /** Facts nobody could read are said to be missing, never silently left out (P11). */
 const UNREAD_FACTS =
-  "<run_facts>\nThis run's facts (why it started, memory, screen language, waiting cards, spending) could not be read.\n</run_facts>";
+  "<run_facts>\nThis run's facts (why it started, memory, screen language, waiting cards, spending, roles) could not be read.\n</run_facts>";
 
 /** Pi `before_run` for one session: its facts, or a statement that they could not be read. */
 export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {

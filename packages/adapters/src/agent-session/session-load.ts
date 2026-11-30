@@ -4,7 +4,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
 import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
-import { parseComputerMode, seesOperatorSpend } from "@rakazo/db";
+import { parseComputerMode, readRoleActivity, seesOperatorSpend } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   decryptAgentEnvironment,
@@ -420,7 +420,11 @@ export async function loadSessionConfig(
     runFacts: withForcedSkill(
       agentSkills,
       runFactsFor(
-        { prisma: deps.prisma, memory: deps.memory },
+        {
+          prisma: deps.prisma,
+          memory: deps.memory,
+          roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
+        },
         { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
       ),
       // A recruiting agent's role, added once per session and again for a new revision.
