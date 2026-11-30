@@ -358,6 +358,8 @@ describe("searchRowForAgent", () => {
       grade: "Strong",
       requirements_assessment: row.requirements_assessment,
     });
+    const partial = { ...row, requirements_assessment: "Not checked - Mandarin\nMet - Shanghai" };
+    expect(searchRowForAgent(partial)).not.toHaveProperty("reason");
     // Nobody has judged them yet: the search's own words are all there is.
     const { requirements_assessment: _judged, ...unjudged } = row;
     expect(searchRowForAgent(unjudged)).toEqual({

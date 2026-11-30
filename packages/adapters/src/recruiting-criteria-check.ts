@@ -39,7 +39,7 @@ export type CriteriaCheck = {
     id: string;
     statement: string;
     level: string;
-    confidence: number;
+    confidence?: number;
     /** Where the person is relative to the place a requirement states. */
     place?: string;
   }>;
@@ -55,6 +55,7 @@ const ASSESSED = {
   medium: "Partial",
   weak: "Partial",
   silent: "Unknown",
+  not_checked: NOT_CHECKED,
   opposite: "Gap",
 };
 
@@ -207,10 +208,10 @@ export async function checkPeopleCriteria(
     }
     why = "check did not answer";
     // The recruiter's choice (11-25, again 11-26): a language goes to the deployment's own
-    // language check, a second request per person, when the deployment has one.
-    const spoken = judge.language ? requirements.filter((requirement) => requirement.language) : [];
+    // language check. Without its answer the language requirement remains unchecked.
+    const spoken = requirements.filter((requirement) => requirement.language);
     const questions = requirements
-      .filter((requirement) => !spoken.includes(requirement))
+      .filter((requirement) => !requirement.language)
       .map(({ language: _language, ...requirement }) => requirement);
     await readMissingProfiles(readProfile, entries);
     const deadline = AbortSignal.timeout(12_000);
@@ -229,7 +230,10 @@ export async function checkPeopleCriteria(
       await Promise.all(
         spoken.map(
           async (requirement) =>
-            [requirement.id, await judge.language!(requirement.statement, rows, deadline)] as const,
+            [
+              requirement.id,
+              await judge.language?.(requirement.statement, rows, deadline),
+            ] as const,
         ),
       ),
     );
@@ -246,16 +250,16 @@ export async function checkPeopleCriteria(
             new Map<string, CriterionVerdict>();
           const index = String(entries.indexOf(entry));
           for (const [id, signals] of speaks) {
-            const signal = signals.get(index);
+            const signal = signals?.get(index);
             if (signal)
               verdicts.set(id, { level: SPOKEN_LEVEL[signal], confidence: 1, against: 0 });
           }
-          if (!verdicts.size) return;
-          const answered = requirements.filter((requirement) => verdicts.has(requirement.id));
+          if (!requirements.some(({ id }) => verdicts.has(id))) return;
           const { match_tier: tier, match_score: score } = entry.row;
-          const criteria = answered.map(
+          const criteria = requirements.map(
             ({ place: _place, language: _language, ...requirement }) => {
-              const verdict = verdicts.get(requirement.id)!;
+              const verdict = verdicts.get(requirement.id);
+              if (!verdict) return { ...requirement, level: "not_checked" };
               return {
                 ...requirement,
                 level: verdict.level,
@@ -381,6 +385,11 @@ export type RecheckResult = {
   /** The role revision whose requirements the people were checked against. */
   requirementsRevision: number;
   checked: Array<{ candidateKey: string; name: string | null }>;
+  partiallyChecked: Array<{
+    candidateKey: string;
+    name: string | null;
+    uncheckedRequirements: string[];
+  }>;
   /** People who keep the judgement they had, with why this check did not replace it. */
   notChecked: Array<{ candidateKey: string; name: string | null; why: string }>;
 };
@@ -400,7 +409,12 @@ export async function recheckPeople(
   const keys = [...new Set(candidateKeys)];
   const { revision, newest } = await newestRows(prisma, role.roleId, keys);
   if (revision === undefined) throw new Error("The role was not found.");
-  const result: RecheckResult = { requirementsRevision: revision, checked: [], notChecked: [] };
+  const result: RecheckResult = {
+    requirementsRevision: revision,
+    checked: [],
+    partiallyChecked: [],
+    notChecked: [],
+  };
   const found = keys.flatMap((key) => {
     const saved = newest.get(key);
     if (!saved)
@@ -418,12 +432,22 @@ export async function recheckPeople(
   entries.forEach((entry, at) => {
     const saved = found[at]!;
     const person = { candidateKey: saved.candidateKey, name: saved.name };
-    if (written.has(saved.candidateKey)) result.checked.push(person);
-    else {
+    if (written.has(saved.candidateKey) && entry.check) {
+      const uncheckedRequirements = entry.check.criteria
+        .filter(({ level }) => level === "not_checked")
+        .map(({ statement }) => statement);
+      if (uncheckedRequirements.length)
+        result.partiallyChecked.push({ ...person, uncheckedRequirements });
+      else result.checked.push(person);
+    } else {
       const why = entry.row.requirements_assessment;
       result.notChecked.push({
         ...person,
-        why: typeof why === "string" ? why : "the role has no saved requirements",
+        why: entry.check
+          ? "the new assessment was not saved"
+          : typeof why === "string"
+            ? why
+            : "the role has no saved requirements",
       });
     }
   });

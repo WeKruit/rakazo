@@ -351,8 +351,9 @@ export function searchRowForAgent(row: Record<string, unknown>): Record<string, 
   } = row;
   const judged =
     typeof row.requirements_assessment === "string" &&
-    !!row.requirements_assessment.trim() &&
-    !row.requirements_assessment.startsWith(NOT_CHECKED);
+    row.requirements_assessment
+      .split("\n")
+      .some((line) => line.trim() && !line.startsWith(NOT_CHECKED));
   return judged
     ? person
     : {

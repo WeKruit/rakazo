@@ -260,6 +260,64 @@ describe("checkPeopleCriteria", () => {
     expect(entries[1]!.row.requirements_assessment).toBe("Not checked - profile not read");
   });
 
+  it.each(["unavailable", "unanswered"])(
+    "keeps an unchecked language requirement visible when its dedicated check is %s",
+    async (state) => {
+      const criteria = vi.fn<NonNullable<TextJudge["criteria"]>>(
+        async () => new Map([["spark", { level: "strong", confidence: 1, against: 0 }]]),
+      );
+      const entries: Parameters<typeof checkPeopleCriteria>[3] = [
+        { row: { name: "Ann", _profile_text: "Led Spark deployments" } },
+      ];
+      const judge = judgeOf({
+        criteria,
+        ...(state === "unanswered" ? { language: async () => new Map() } : {}),
+        yesAll: async (questions) =>
+          new Map(
+            Object.keys(questions).map((id) => [
+              id,
+              +(!id.includes(":") || id === "language:mandarin"),
+            ]),
+          ),
+      });
+      const prisma = {
+        recruitingRole: (
+          prismaWith([hard("spark", "hands-on Spark"), hard("mandarin", "speaks Mandarin")]) as {
+            recruitingRole: unknown;
+          }
+        ).recruitingRole,
+        recruitingCandidateOccurrence: {
+          findMany: async () => [
+            {
+              candidateKey: "ann",
+              name: "Ann",
+              location: "",
+              linkedinUrl: "https://www.linkedin.com/in/ann",
+            },
+          ],
+        },
+        $queryRaw: async () => [{ candidateKey: "ann" }],
+      } as never;
+      await checkPeopleCriteria(judge, prisma, role, entries);
+      expect(criteria.mock.calls[0]?.[1].map((q) => q.id)).toEqual(["spark"]);
+      expect(entries[0]?.row.requirements_assessment).toBe(
+        "Met - hands-on Spark\nNot checked - speaks Mandarin",
+      );
+      const result = await recheckPeople(judge, prisma, role, ["ann"], async (url) => ({
+        url,
+        title: "Ann",
+        text: "Led Spark deployments",
+      }));
+      expect(result).toMatchObject({
+        checked: [],
+        notChecked: [],
+        partiallyChecked: [
+          { candidateKey: "ann", name: "Ann", uncheckedRequirements: ["speaks Mandarin"] },
+        ],
+      });
+    },
+  );
+
   it("marks everyone not checked when there is no judge, and nobody when the role has no requirements", async () => {
     const entries = [
       {
@@ -392,6 +450,7 @@ describe("checkPeopleCriteria", () => {
     expect(result).toEqual({
       requirementsRevision: 3,
       checked: [{ candidateKey: "linkedin:ann", name: "Ann" }],
+      partiallyChecked: [],
       notChecked: expect.arrayContaining([
         { candidateKey: "linkedin:cy", name: null, why: "not in this role's results" },
         { candidateKey: "linkedin:bo", name: "Bo", why: "Not checked - profile not read" },

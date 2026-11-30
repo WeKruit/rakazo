@@ -1,6 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { recruitingRoundListText, roundOrder, roundPassage } from "./turn-end-guard.js";
+import {
+  recruitingRoundListText,
+  roundOrder,
+  roundPassage,
+  roundVerdictLine,
+} from "./turn-end-guard.js";
 
 describe("recruitingRoundListText", () => {
   it("lists the ten with each search's own reason for the person", async () => {
@@ -204,6 +209,46 @@ describe("recruitingRoundListText", () => {
     expect(await recruitingRoundListText(prisma, { ...input, chinese: true })).toContain(
       "资料未显示必备条件\n3. **A**",
     );
+  });
+
+  it("distinguishes a missing check from a profile with no evidence in both round languages", () => {
+    const verdicts = [
+      { statement: "Robot safety", level: "silent" },
+      { statement: "Spanish", level: "not_checked" },
+    ];
+    expect(roundVerdictLine(verdicts, false)).toBe(
+      "not stated: Robot safety; not checked: Spanish",
+    );
+    expect(roundVerdictLine(verdicts, true)).toBe("资料未写：Robot safety；尚未核查：Spanish");
+  });
+
+  it("marks people with an outstanding check under their own heading", async () => {
+    const prisma = {
+      recruitingAssessment: {
+        findMany: async () => [
+          {
+            candidateKey: "a",
+            requirementsRevision: 1,
+            criteria: [
+              { statement: "Spanish", level: "not_checked" },
+              { statement: "Robot safety", level: "strong" },
+            ],
+          },
+        ],
+      },
+      recruitingCandidateOccurrence: { findMany: async () => [{ candidateKey: "a", name: "A" }] },
+    } as never;
+    const text = await recruitingRoundListText(prisma, {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["a"],
+      groupOf: { a: "Meets everything" },
+    });
+    expect(text).toContain(
+      "Some requirements have not been checked\n1. **A**\n   > not checked: Spanish",
+    );
+    expect(text).not.toContain("Meets everything");
   });
 
   it("records a round in the search's grade order, people missing a must-have last", async () => {
