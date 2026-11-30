@@ -432,7 +432,6 @@ describe("internal recruiting context presentation", () => {
     queryRaw.mockClear();
     await listSpaceArtifacts(deps, actor, { includeDiagnostics: true });
     const sql = queryRaw.mock.calls[0]![0] as { strings: string[] };
-    expect(scopedClause(sql)).toContain("recruiting.context.adopted");
     expect(scopedClause(sql)).toContain("recruiting.material.read");
     expect(scopedClause(sql)).toContain("recruiting.candidates.saved");
     expect(scopedClause(sql)).toContain("recruiting.read");
@@ -469,13 +468,13 @@ describe("internal recruiting context presentation", () => {
     queryRaw.mockClear();
     await listOwnedArtifacts(deps, actor, { botId: "bot-1", includeDiagnostics: true });
     const query = queryRaw.mock.calls[0]![0] as { strings: string[]; values: unknown[] };
-    expect(statement(query)).toContain("recruiting.context.adopted");
+    expect(statement(query)).toContain("recruiting.material.read");
     expect(statement(query)).toContain(
       'internal."rootArtifactId" = COALESCE(a."rootArtifactId", a.id)',
     );
     expect(statement(query)).toContain('event."runId" = internal."runId"');
     expect(statement(query)).toContain(
-      "event.payload->'contextArtifact'->>'sha256' = internal.hash",
+      "event.payload->'outputArtifact'->>'sha256' = internal.hash",
     );
     expect(query.values).toEqual(["bot-1", actor.spaceId, actor.userId]);
     queryRaw.mockClear();
@@ -487,7 +486,7 @@ describe("internal recruiting context presentation", () => {
         includeDiagnostics: true,
       },
     );
-    expect(statement(queryRaw.mock.calls[0]![0])).not.toContain("recruiting.context.adopted");
+    expect(statement(queryRaw.mock.calls[0]![0])).not.toContain("recruiting.material.read");
   });
 });
 

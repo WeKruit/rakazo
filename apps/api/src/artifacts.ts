@@ -154,13 +154,10 @@ function internalRecruitingFamily() {
         EXISTS (
           SELECT 1 FROM "events" event
           WHERE event."runId" = internal."runId"
-            AND event.type IN ('recruiting.context.adopted', 'recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
+            AND event.type IN ('recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
             AND event."spaceId" = internal."spaceId" AND event."botId" = internal."botId"
             AND (
-              (event.type = 'recruiting.context.adopted'
-                AND event.payload->'contextArtifact'->>'artifactId' = internal.id
-                AND event.payload->'contextArtifact'->>'sha256' = internal.hash)
-              OR (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
+              (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
                 AND event.payload->'artifact'->>'artifactId' = internal.id
                 AND event.payload->'artifact'->>'sha256' = internal.hash)
               OR (event.type IN ('recruiting.read', 'recruiting.candidates.saved')

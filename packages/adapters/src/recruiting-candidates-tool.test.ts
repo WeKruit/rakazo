@@ -178,12 +178,10 @@ describe("native saved candidate reads", () => {
       hash,
       size: bytes.length,
     }));
-    const internalFamilies = vi.fn(async () => [] as Array<{ id: string }>);
     Object.assign(f.deps.prisma.artifact, { findFirst });
-    Object.assign(f.deps.prisma, { $queryRaw: internalFamilies });
     f.get.mockResolvedValue(bytes);
     db.sources.mockResolvedValue(page);
-    return { ...f, source, page, findFirst, internalFamilies };
+    return { ...f, source, page, findFirst };
   }
 
   beforeEach(() => {
@@ -704,18 +702,15 @@ describe("native saved candidate reads", () => {
     expect(f.findFirst).toHaveBeenCalledWith({
       where: { id: "original-page", spaceId: actor.spaceId, userId: actor.userId },
     });
-    expect(f.internalFamilies).toHaveBeenCalledOnce();
     expect(f.get).toHaveBeenCalledOnce();
   });
 
-  it.each(["artifact-store", "actor", "internal-family", "hash", "bytes", "row", "cursor"])(
+  it.each(["artifact-store", "actor", "hash", "bytes", "row", "cursor"])(
     "fails the native read instead of returning metadata-only evidence at the %s boundary",
     async (boundary) => {
       const f = sourceFixture();
       if (boundary === "artifact-store") f.deps.artifacts = undefined as never;
       if (boundary === "actor") f.findFirst.mockResolvedValue(null as never);
-      if (boundary === "internal-family")
-        f.internalFamilies.mockResolvedValue([{ id: "internal-context-version" }]);
       if (boundary === "hash") f.source.artifactRef.sha256 = "0".repeat(64);
       if (boundary === "bytes") f.get.mockResolvedValue(Buffer.from("changed"));
       if (boundary === "row") f.source.rowIndex = 99;
@@ -728,8 +723,7 @@ describe("native saved candidate reads", () => {
           context,
         ),
       ).rejects.toThrow("Resource not found");
-      if (["artifact-store", "actor", "internal-family"].includes(boundary))
-        expect(f.get).not.toHaveBeenCalled();
+      if (["artifact-store", "actor"].includes(boundary)) expect(f.get).not.toHaveBeenCalled();
     },
   );
 

@@ -785,7 +785,6 @@ export function createRecruitingCandidateReportReader(
   actor: Actor,
   options: {
     artifacts?: Map<string, Awaited<ReturnType<typeof readActorArtifact>>>;
-    fromTool?: true;
   } = {},
 ) {
   const artifacts =
@@ -803,7 +802,7 @@ export function createRecruitingCandidateReportReader(
       const { artifactId, sha256 } = source.artifactRef;
       let saved = artifacts.get(artifactId);
       if (!saved) {
-        saved = await readActorArtifact(deps, actor, { artifactId, fromTool: options.fromTool });
+        saved = await readActorArtifact(deps, actor, { artifactId });
         artifacts.set(artifactId, saved);
       }
       if (saved.row.hash !== sha256) throw new IsolationError();

@@ -7,7 +7,7 @@ import {
 } from "@rakazo/core";
 import { IsolationError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { InternalArtifactError, readActorArtifact } from "../../../artifact-read.js";
+import { readActorArtifact } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { displayBotWorkspacePath, resolveBotWorkspacePath } from "../../../computer-support.js";
 import type { PlotSpec } from "../../../plot-tool.js";
@@ -111,15 +111,13 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
           original = await readActorArtifact(
             { prisma: deps.prisma, artifacts: deps.artifacts },
             { spaceId: run.spaceId, userId: run.userId },
-            { artifactId: args.artifactId, fromTool: true },
+            { artifactId: args.artifactId },
           );
         } catch (error) {
           return {
             error:
               error instanceof IsolationError
-                ? error instanceof InternalArtifactError
-                  ? error.message
-                  : "Artifact is unavailable."
+                ? "Artifact is unavailable."
                 : "Saved artifact could not be read or verified.",
           };
         }
