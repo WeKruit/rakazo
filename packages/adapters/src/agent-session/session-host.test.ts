@@ -1937,6 +1937,45 @@ describe("account models", () => {
     expect(JSON.stringify(lastReply(host.events))).toContain("the agent's own model");
   });
 
+  it("a run after a reload starts on the agent's changed model", async () => {
+    const first = fauxProvider({
+      provider: "acct-first",
+      models: [{ id: "f1", cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }],
+    });
+    const changed = fauxProvider({
+      provider: "acct-changed",
+      models: [{ id: "c1", cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }],
+    });
+    const shared = sharedCatalog();
+    shared.setProvider(first.provider);
+    shared.setProvider(changed.provider);
+    first.setResponses([fauxAssistantMessage("on the first model")]);
+    changed.setResponses([fauxAssistantMessage("on the changed model")]);
+    // Each load builds its models from the agent's setting as it is then (session-load.ts).
+    let setting = { provider: "acct-first", id: "f1" };
+    const config = () => {
+      const account = createAccountModels(accountRequest(setting.provider, setting.id))!;
+      return accountConfig(account, async () => {
+        const model = account.add({ ...setting, apiKey: "test-key" });
+        return model ? { model } : undefined;
+      })();
+    };
+    const inputs = memoryInputs();
+    const host = track(startHost({ openSession: memorySessions(), inputs, config }));
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(first.state.callCount).toBe(1);
+
+    setting = { provider: "acct-changed", id: "c1" };
+    inputs.submit("message", "again");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(ofType(host.events, "run_end")[1]?.status).toBe("completed");
+    expect(changed.state.callCount).toBe(1);
+    expect(JSON.stringify(lastReply(host.events))).toContain("on the changed model");
+  });
+
   it("leaves repeating the same model to the lane's own retry", async () => {
     const primary = fauxProvider({ provider: "acct-only", models: [{ id: "p1" }] });
     // The runtime caches the first catalog it reads, so this provider joins it.
