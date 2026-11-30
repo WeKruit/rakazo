@@ -22,7 +22,7 @@ export type RoleRef = {
   spaceId: string;
   userId: string;
   /** The recruiter's Connect card for Gmail or Calendar; resolves true once they connected it. */
-  requestConnection?(service: "gmail" | "calendar", reason: string): Promise<boolean>;
+  requestConnection?(service: "gmail" | "calendar", reason: string): Promise<unknown>;
 };
 /**
  * The account's main conversation: reads across the account's roles, opens a role, and gives a
@@ -210,7 +210,7 @@ function recruitingTools(
               continue;
             }
             const decision = operation === "resume" ? null : operation === "feedback" ? ((c.verdict as { decision?: string } | null)?.decision ?? null) : operation;
-            await prisma.recruitingCandidate.update({ where: { id: c.id }, data: { verdict: { decision, words, at: new Date().toISOString() } as never } });
+            await prisma.recruitingCandidate.update({ where: { roleId_candidateKey: { roleId: c.roleId, candidateKey: c.candidateKey } }, data: { verdict: { decision, words, at: new Date().toISOString() } as never } });
             recorded.push(String((c.consideration as { name?: string } | null)?.name ?? c.candidateKey));
           }
           return text({ recorded, unknown, operation });
@@ -218,7 +218,7 @@ function recruitingTools(
       ),
       tool(
         "recruiting_scheduling",
-        "Book an interview on the recruiter's connected Google Calendar; this is the only way to book. operation prepare: the candidate {name, email, timeZone}, the interviewer {name, email, timeZone}, the agreed start (ISO with offset), lengthInMinutes and a title; returns a planId. operation read: this conversation's plans. operation book with planId: books the plan's exact time and people after the recruiter confirms on a card.",
+        "Book an interview on the recruiter's connected Google Calendar; this is the only way to book. operation prepare: the candidate {name, email, timeZone}, the interviewer {name, email, timeZone}, the agreed start (ISO with offset), lengthInMinutes, a title and the invitation's description; a changed plan is a new prepare; returns a planId. operation read: this conversation's plans. operation book with planId: books the plan's exact time and people after the recruiter confirms on a card.",
         {
           operation: z.enum(["prepare", "read", "book"]),
           planId: z.string().optional(),
@@ -227,6 +227,7 @@ function recruitingTools(
           start: z.string().optional(),
           lengthInMinutes: z.number().int().optional(),
           title: z.string().optional(),
+          description: z.string().optional().describe("The invitation's text, as the attendees will read it"),
           approvedInWords: z.string().optional().describe("When the recruiter answered the booking card in words that approve it: their words, exactly"),
         },
         async (args) => {
@@ -237,7 +238,7 @@ function recruitingTools(
             if (!args.candidate || !args.interviewer || !args.start || !args.lengthInMinutes) return text({ error: "prepare needs candidate, interviewer, start and lengthInMinutes" }, true);
             const planId = randomUUID().slice(0, 8);
             const end = new Date(new Date(args.start).getTime() + args.lengthInMinutes * 60000).toISOString();
-            plans.set(planId, { planId, status: "prepared", title: args.title ?? `Interview: ${args.candidate.name}`, candidate: args.candidate, interviewer: args.interviewer, start: args.start, end, lengthInMinutes: args.lengthInMinutes });
+            plans.set(planId, { planId, status: "prepared", title: args.title ?? `Interview: ${args.candidate.name}`, description: args.description, candidate: args.candidate, interviewer: args.interviewer, start: args.start, end, lengthInMinutes: args.lengthInMinutes });
             return text(plans.get(planId));
           }
           const plan = args.planId ? plans.get(args.planId) : undefined;
@@ -246,6 +247,7 @@ function recruitingTools(
           if (mail.blip()) return text({ error: "fetch failed: connect ETIMEDOUT (the calendar did not answer)" }, true);
           const created = await mail.calendar("create_event", {
             summary: plan.title,
+            description: plan.description,
             startTime: plan.start,
             endTime: plan.end,
             timeZone: plan.interviewer.timeZone,
@@ -290,7 +292,7 @@ function recruitingTools(
             const email = earlier ?? `${key.split("/").pop()}@branch-mail.example.test`;
             lookups.set(key, email);
             const saved = await prisma.recruitingCandidate.findUnique({ where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: key } } });
-            if (saved) await prisma.recruitingCandidate.update({ where: { id: saved.id }, data: { consideration: { ...(saved.consideration as object), email } as never } });
+            if (saved) await prisma.recruitingCandidate.update({ where: { roleId_candidateKey: { roleId: saved.roleId, candidateKey: saved.candidateKey } }, data: { consideration: { ...(saved.consideration as object), email } as never } });
             found.push({ name: person.name, email, fromEarlierLookup: Boolean(earlier) });
           }
           return text({ found });
@@ -298,9 +300,9 @@ function recruitingTools(
       ),
       tool(
         "request_connection",
-        "Show the recruiter the Connect card for their Gmail (sending and replies) or their Google Calendar (bookings), with your one-line reason. Returns whether they connected it; once connected, its tools are yours.",
+        "Show the recruiter the Connect card for their Gmail (sending and replies) or their Google Calendar (bookings), with your one-line reason. Returns whether they connected it; a card they answered by typing stays open (cardStillOpen) until they press it, and then its tools are yours.",
         { provider: z.enum(["gmail", "calendar"]), reason: z.string() },
-        async ({ provider, reason }) => text({ provider, connected: (await role.requestConnection?.(provider, reason)) ?? false }),
+        async ({ provider, reason }) => text({ provider, ...((await role.requestConnection?.(provider, reason)) ?? { connected: false }) }),
       ),
       tool(
         "recruiting_candidates",
@@ -359,7 +361,7 @@ function recruitingTools(
 }
 
 const lookupsByRole = new Map<string, Map<string, string>>();
-type Plan = { planId: string; status: string; title: string; candidate: { name: string; email: string; timeZone: string }; interviewer: { name: string; email?: string; timeZone: string }; start: string; end: string; lengthInMinutes: number };
+type Plan = { planId: string; status: string; title: string; description?: string; candidate: { name: string; email: string; timeZone: string }; interviewer: { name: string; email?: string; timeZone: string }; start: string; end: string; lengthInMinutes: number };
 const plansByRole = new Map<string, Map<string, Plan>>();
 /** A prepared plan, for the host's booking card (the exact time and people being approved). */
 export const planFor = (roleId: string, planId: string) => plansByRole.get(roleId)?.get(planId);
