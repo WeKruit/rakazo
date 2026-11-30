@@ -350,7 +350,7 @@ export const UNATTENDED_MEMORY_WRITE_REFUSAL =
  * but view and search, and a SKILL.md written with write_file, which is saved as a skill.
  */
 function writesDurableMemory(toolName: string, args: Record<string, unknown>): boolean {
-  if (toolName === "memory") return args.command !== "view" && args.command !== "search";
+  if (toolName === "memory") return args.command !== "view";
   return (
     toolName === "write_file" &&
     typeof args.path === "string" &&

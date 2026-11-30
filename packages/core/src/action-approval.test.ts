@@ -536,8 +536,7 @@ describe("unattendedMemoryWrite", () => {
     for (const command of ["create", "str_replace", "insert", "delete", "rename"])
       expect(await refusal(trigger, "memory", true, { ...write, command })).toEqual(held);
     // Reading memory changes nothing a later run follows.
-    for (const command of ["view", "search"])
-      expect(await refusal(trigger, "memory", true, { command })).toBeUndefined();
+    expect(await refusal(trigger, "memory", true, { command: "view" })).toBeUndefined();
     // A written SKILL.md is saved as a skill, so it is the same durable write.
     expect(await refusal(trigger, "write_file", true, { path: "skills/reply/SKILL.md" })).toEqual(
       held,
