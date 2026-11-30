@@ -91,19 +91,12 @@ const scheduleCreateProperties = {
   prompt: {
     type: "string",
     description:
-      "Concrete steps for when the schedule fires: name the connected plugin tools to call (e.g. GITHUB_LIST_RELEASES for owner/repo), what to extract, and how to report. Prefer plugin tools over computer browser or web search for app data.",
+      "What to do when the schedule fires, written as the message this conversation will receive then.",
   },
   timezone: { type: "string", description: "IANA timezone (default UTC)." },
 };
 
-const scheduleTimingNames = [
-  "cron",
-  "every",
-  "unit",
-  "runAt",
-  "delayMinutes",
-  "delaySeconds",
-] as const;
+const scheduleTimingNames = ["cron", "runAt", "delayMinutes"] as const;
 
 /**
  * Model serializers often emit unused optional fields as null or "". Those are
@@ -114,21 +107,11 @@ const blankScheduleTiming = {
 };
 
 const scheduleTimingSpecs = {
-  cron: { type: "string", description: "5-field cron for repeating schedules." },
-  every: { type: "number", description: "Repeat interval amount for repeating schedules." },
-  unit: {
-    type: "string",
-    enum: ["minutes", "hours", "days"],
-    description: "Unit for every (minimum 1 minute).",
-  },
+  cron: { type: "string", description: "5-field cron in timezone, for repeating schedules." },
   runAt: { type: "string", description: "ISO datetime for a one-shot schedule." },
   delayMinutes: {
     type: "number",
     description: "Minutes from now for a one-shot schedule.",
-  },
-  delaySeconds: {
-    type: "number",
-    description: "Seconds from now for a one-shot schedule (may be under one minute).",
   },
 };
 
@@ -150,10 +133,8 @@ function scheduleCreateBranch(active: readonly (keyof typeof scheduleTimingSpecs
 const scheduleCreateInputSchema = {
   oneOf: [
     scheduleCreateBranch(["cron"]),
-    scheduleCreateBranch(["every", "unit"]),
     scheduleCreateBranch(["runAt"]),
     scheduleCreateBranch(["delayMinutes"]),
-    scheduleCreateBranch(["delaySeconds"]),
   ],
 };
 
@@ -1057,7 +1038,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_create",
     description:
-      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Each run of a recurring job sees the replies of its previous runs and reports what changed since them. Repeats: cron or every/unit (min 1 minute). One-shot: runAt, delayMinutes, or delaySeconds.',
+      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Each run of a recurring job sees the replies of its previous runs and reports what changed since them. Repeats: cron. One-shot: runAt or delayMinutes.',
     inputSchema: scheduleCreateInputSchema,
   },
   {

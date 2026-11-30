@@ -399,29 +399,6 @@ function uncertainEffectError(toolName: string): Error {
 }
 
 /** Names a teammate in shared history; falls back to the id when the bot is gone. */
-/** The earliest message by someone else after this bot's own latest message in the thread. */
-export function firstUnseenMessageId(
-  messages: readonly {
-    id: string;
-    seq: number;
-    role: string;
-    botId: string | null;
-  }[],
-  botId: string,
-): string | undefined {
-  let lastOwn = -1;
-  for (const m of messages)
-    if (m.role === "bot" && m.botId === botId) lastOwn = Math.max(lastOwn, m.seq);
-  if (lastOwn < 0) return undefined;
-  let first: { id: string; seq: number } | undefined;
-  for (const m of messages) {
-    if (m.seq <= lastOwn || (m.role === "bot" && m.botId === botId) || m.role === "system")
-      continue;
-    if (!first || m.seq < first.seq) first = m;
-  }
-  return first?.id;
-}
-
 export function teammateLabel(
   botId: string | null | undefined,
   names: ReadonlyMap<string, string>,

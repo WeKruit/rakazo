@@ -74,7 +74,7 @@ import type { AccountUiLocale } from "../../lib/ui-locale";
 import { ACCOUNT_UI_LOCALES, UI_LOCALE_LABELS } from "../../lib/ui-locale";
 import { errorText } from "../../lib/user-error";
 
-/** Render account settings, including the entry point for voice configuration. */
+/** Render account settings; models and voice show only to the deployment owner. */
 export default function Account() {
   const { t, locale } = useI18n();
   const colorScheme = useResolvedAppearance();
@@ -488,20 +488,24 @@ export default function Account() {
         ) : null}
 
         <SettingsGroup>
-          <SettingsRow
-            accessibilityRole="button"
-            chevron="right"
-            disabled={pending}
-            onPress={() => router.push("/models")}
-            title={t("Models")}
-          />
-          <SettingsRow
-            accessibilityRole="button"
-            chevron="right"
-            disabled={pending}
-            onPress={() => router.push("/voice")}
-            title={t("Voice")}
-          />
+          {me?.isDeploymentOwner ? (
+            <>
+              <SettingsRow
+                accessibilityRole="button"
+                chevron="right"
+                disabled={pending}
+                onPress={() => router.push("/models")}
+                title={t("Models")}
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                chevron="right"
+                disabled={pending}
+                onPress={() => router.push("/voice")}
+                title={t("Voice")}
+              />
+            </>
+          ) : null}
           <SettingsRow
             accessibilityRole="button"
             chevron="right"
