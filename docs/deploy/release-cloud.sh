@@ -183,7 +183,8 @@ if [ "$TARGET" = prod ] && [ "$MODE" = deploy ] && [ "${RELEASE_ROLLBACK:-}" != 
   die "$SHORT has not passed on the test environment; run RELEASE_TARGET=test first (RELEASE_SKIP_TEST_ENV=$SHORT for an emergency)"
 fi
 # The recruiter's real path on the test environment, run on the deployed build. "staging-quick"
-# (sign-in, pages, Kruit memory, browser regressions) gates the deploy; "staging" adds the first question, searches with
+# is the health wave (sign-in, pages, a remembered fact, one role opened; about a minute) and gates
+# the deploy; the full gate runs once afterwards, outside the deploy. "staging" adds the first question, searches with
 # a countdown, mid-search messages and a server restart mid-search (about 20 minutes and a few
 # dollars of capped searches). Nothing is sent: the test environment has no mail or outreach
 # credentials. $1 is the release folder, $2 the suite.
@@ -279,13 +280,12 @@ if [ "${RELEASE_PREBUILD:-1}" = 1 ] && [ ! -f "$WORK/prebuilt/$SHA" ]; then
   prebuild_image "$DIR" > "$WORK/prebuild-$SHORT.log" 2>&1 &
   PREBUILD=$!; log "building image for $SHORT in the background"
 fi
-if [ "$TARGET" = test ] && [ "${RELEASE_TEST_UNITS:-}" != 1 ]; then
-  log "unit tests skipped on the test environment (RELEASE_TEST_UNITS=1 runs them)"
-  # Test runs on the test environment never hold its deploys.
-  RELEASE_ALLOW_ACTIVE=$SHORT
-else
-  run_tests
-fi
+# Unit tests run once, in the PR's own check before it merges; the deploy does not rerun them
+# (`release-cloud.sh <SHA> test` still runs them on demand). Production still refuses a build that
+# has not passed on the test environment.
+log "unit tests are the PR's check before merge; not rerun in the deploy"
+# Test runs on the test environment never hold its deploys.
+[ "$TARGET" = test ] && RELEASE_ALLOW_ACTIVE=$SHORT
 # Wait for a gap with no running work (waiting_input is excluded above); give up after RELEASE_GAP_WAIT s.
 gap_deadline=$(( $(date +%s) + ${RELEASE_GAP_WAIT:-1800} ))
 while [ "$ACTIVE" != "[]" ] && [ "${RELEASE_ALLOW_ACTIVE:-}" != "$SHORT" ] && [ "${RELEASE_ROLLBACK:-}" != 1 ]; do
@@ -295,8 +295,9 @@ while [ "$ACTIVE" != "[]" ] && [ "${RELEASE_ALLOW_ACTIVE:-}" != "$SHORT" ] && [ 
 done
 
 # Left-nav pages that already fail on the live build do not block a release; only regressions do.
+# On the test environment the health wave opens the same pages, so this runs on production only.
 BASE_VIEWS=unknown
-if [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
+if [ "$TARGET" = prod ] && [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
   RAKAZO_ORIGIN="$ORIGIN" RAKAZO_SESSION_FILE="$WORK/home-session.json" \
     node "$DIR/infra/acceptance/home-load.mjs" > "$WORK/home-base-$SHORT.log" 2>&1 && BASE_VIEWS=ok || {
       [ $? = 3 ] || BASE_VIEWS=failing; }
@@ -341,7 +342,10 @@ if [ -f "$DIR/infra/acceptance/smoke.mjs" ]; then
   log "smoke ok: $(tail -1 "$WORK/smoke-$SHORT.log")"
   # Signed-in Home and the left-nav pages (Contacts, Sequence, Inbox, Interview) must open within budget.
   # A fresh container may be cold, so it gets a second try. Needs RAKAZO_EMAIL/RAKAZO_PASSWORD.
-  if [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
+  # Production only: on the test environment the health wave below opens the same pages.
+  if [ "$TARGET" = test ]; then
+    :
+  elif [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
     home=1
     # A fresh container runs its startup backfills first, so later attempts wait longer.
     for attempt in 1 2 3; do

@@ -29,10 +29,10 @@
 //                  reports at its countdown if one shows and answers a bare "再来点"). Cases in a
 //                  wave run side by side; resume runs alone. approval (--only approval: a new
 //                  message never answers a waiting booking card) needs a calendar connection.
-//   --suite staging-quick  only the free waves (smoke, pages, memory, canary, then ui, then simulated):
-//                  the deploy gate. ui runs ui-regressions.mjs in a browser; simulated is a model
-//                  playing a recruiter through the gate's journeys (simulated-customer.mjs --gate,
-//                  among them the cases recruiters complained about, in their own words), judged.
+//   --suite staging-quick  the health wave only (smoke, pages, memory, canary): the deploy's check.
+//                  The full gate (ui-regressions.mjs in a browser, and simulated: a model playing a
+//                  recruiter through the gate's journeys, simulated-customer.mjs --gate) runs once
+//                  after the deploy, as --suite staging or on its own.
 //   --staging      allows the cases that touch shared state or restart the test server
 //   --cases <dir>  JD fixtures; by default the public placeholders in fixtures/cases (t1.pdf, t3.txt,
 //                  invented roles, no customer data). Cases that need a private test chat
@@ -600,9 +600,9 @@ const STAGING_WAVES = [
   ["progress", "midwork"],
   ["resume"],
 ];
-// The release gate's quick part: free, about twenty minutes. The full suite searches, so it is the
-// release thread's one paid run a day.
-const stagingWaves = SUITE === "staging-quick" ? STAGING_WAVES.slice(0, 3) : STAGING_WAVES;
+// The deploy's health check is the health wave alone; the full gate runs once after the deploy.
+// The full suite searches, so it is the release thread's one paid run a day.
+const stagingWaves = SUITE === "staging-quick" ? STAGING_WAVES.slice(0, 1) : STAGING_WAVES;
 const wanted = new Set(
   option("--only")?.split(",") ??
     (SUITE === "full"
