@@ -5,17 +5,20 @@
  * Usage: tsx src/play.ts <journey-name> [harness]   (harness: claude, default)
  */
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
 // @ts-expect-error plain JS data module
 import { JOURNEYS } from "../../../infra/acceptance/simulated-journeys.mjs";
 import { createAccount, openRoleConversation } from "./account.ts";
 import { claudeHarness } from "./claude-harness.ts";
 import { startEmulators } from "./emulators.ts";
-import type { Harness, HarnessSessionInput } from "./harness.ts";
+import type { Harness, HarnessSession, HarnessSessionInput } from "./harness.ts";
 import { startRecruitingMcp } from "./recruiting-mcp.ts";
 
 const HARNESSES: Record<string, Harness> = { claude: claudeHarness };
@@ -47,6 +50,7 @@ type Journey = {
   goals: string[];
   candidates?: (r: string[], tag: string) => Array<{ name: string; address: string; persona: string }>;
   maxTurns?: number;
+  account?: string;
 };
 const journey = (JOURNEYS as Journey[]).find((j) => j.name === NAME);
 if (!journey) throw new Error(`no journey ${NAME}`);
@@ -68,7 +72,7 @@ async function sim(prompt: string): Promise<string> {
 }
 
 const facts = journey.facts?.(RECIPIENTS, TAG) ?? "";
-const brief = `${journey.persona}\n\n${facts}\n\nYour goals, in order:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nThere is no app around this chat: you see only the assistant's messages and the cards it shows you. "The main Kruit chat" and "the role's chat" are both this one conversation.`;
+const brief = `${journey.persona}\n\n${facts}\n\nYour goals, in order:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nYou see the app's chats only: the main chat "Kruit", and one chat per role (a role's chat appears once it is opened). You see the assistant's messages and the cards it shows you; there are no other pages or buttons.`;
 const recruiterSays = (transcript: string[], ask: string) =>
   sim(`${brief}\n\nConversation so far:\n${transcript.slice(-40).join("\n")}\n\n${ask}`);
 
@@ -88,78 +92,155 @@ function childRssKb(): number {
   }
 }
 
+type Chat = { name: string; roleId?: string; session: HarnessSession; chain: Promise<void> };
+
+/**
+ * A "batch" account (the recruiter has used Kruit for weeks): roles with people already found,
+ * copied from earlier plays' saved people in this database (paid results reused, none invented).
+ */
+async function seedBatch(prisma: PrismaClient, actor: Actor) {
+  const sources = await prisma.recruitingRole.findMany({
+    where: { title: { not: "New role" }, candidates: { some: {} } },
+    include: { currentRevision: true, candidates: true, calibrationRounds: true },
+  });
+  const byTitle = new Map<string, (typeof sources)[number]>();
+  for (const r of sources) if ((byTitle.get(r.title)?.candidates.length ?? 0) < r.candidates.length) byTitle.set(r.title, r);
+  const seeded: Array<{ title: string; roleId: string; sessionId: string }> = [];
+  for (const src of [...byTitle.values()].slice(0, 3)) {
+    const role = await openRoleConversation(prisma, actor, src.title);
+    const saved = await prisma.recruitingRole.findFirstOrThrow({ where: { id: role.roleId }, include: { currentRevision: true } });
+    const next = randomUUID();
+    await prisma.$transaction(async (tx) => {
+      await tx.recruitingRoleRevision.create({ data: { id: next, roleId: saved.id, revision: saved.revision + 1, criteria: src.currentRevision.criteria as never, brief: (src.currentRevision.brief ?? undefined) as never, sourceRefs: saved.currentRevision.sourceRefs as never, preferences: saved.currentRevision.preferences as never, definitionQuestions: saved.currentRevision.definitionQuestions as never } });
+      await tx.recruitingRole.update({ where: { id: saved.id }, data: { revision: saved.revision + 1, currentRevisionId: next } });
+    });
+    for (const c of src.candidates)
+      await prisma.recruitingCandidate.create({ data: { roleId: role.roleId, candidateKey: c.candidateKey, grade: c.grade, consideration: c.consideration as never } });
+    for (const r of src.calibrationRounds)
+      await prisma.recruitingCalibrationRound.create({ data: { roleId: role.roleId, round: r.round, candidateKeys: r.candidateKeys, effectId: randomUUID() } });
+    seeded.push({ title: src.title, roleId: role.roleId, sessionId: role.sessionId });
+  }
+  return seeded;
+}
+
 async function main() {
   await mkdir(ROOT, { recursive: true });
   const { prisma, pool } = createDb(DATABASE_URL);
   const mail = await startEmulators(SENDER);
   const calendarToken = await mail.calendarToken();
   const recruiting = await startRecruitingMcp(prisma, { base: mail.base, sender: SENDER });
-  const { actor, cwd } = await createAccount(prisma, ROOT, NAME.slice(0, 20));
-  const role = await openRoleConversation(prisma, actor, "New role");
-  note("setup", `harness ${HARNESS.name} account ${actor.userId} role ${role.roleId}`);
+  const { actor, cwd, mainCwd } = await createAccount(prisma, ROOT, NAME.slice(0, 20));
+  const seeded = journey.account === "batch" ? await seedBatch(prisma, actor) : [];
+  note("setup", `harness ${HARNESS.name} account ${actor.userId} seeded roles ${seeded.map((r) => r.title).join(", ") || "none"}`);
 
   const transcript: string[] = [];
   const cards: Array<{ tool: string; input: unknown; answer: string }> = [];
-  const turns: Array<{ asked: string; startedAt: number; firstText?: number; endedAt?: number }> = [];
+  const turns: Array<{ chat: string; asked: string; startedAt: number; firstText?: number; endedAt?: number }> = [];
   let searchRuns = 0;
+  const chats = new Map<string, Chat>();
+  let mailRole: Chat | undefined;
+  let main: Chat | undefined;
 
-  const sessionInput = (sessionId: string, roleId: string): HarnessSessionInput => {
-    const r = recruiting.forRole({ roleId, spaceId: actor.spaceId, userId: actor.userId });
+  const mcpFor = (roleId?: string) => {
+    const r = roleId
+      ? recruiting.forRole({ roleId, spaceId: actor.spaceId, userId: actor.userId })
+      : recruiting.forAccount({ spaceId: actor.spaceId, userId: actor.userId, newRole, delegate });
+    const common = { recruiting: { url: r.url, headers: { Authorization: `Bearer ${r.token}` } } };
+    if (!roleId) return common;
     return {
-      cwd,
-      sessionId,
-      model: MODEL,
-      databaseUrl: DATABASE_URL,
-      mcp: {
-        recruiting: { url: r.url, headers: { Authorization: `Bearer ${r.token}` } },
-        "people-search": { url: "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run", headers: { Authorization: `Bearer ${process.env.EXA_API_KEY ?? ""}` } },
-        mail: { url: `${mail.base}/mail`, headers: { Authorization: "Bearer emulated" } },
-        calendar: { url: `${mail.base}/calendar`, headers: { Authorization: `Bearer ${calendarToken}` } },
-      },
-      async ask(question, options) {
-        const a = await recruiterSays(transcript, `The assistant shows you a question card: "${question}" Options: ${options.join(" | ")}. Answer it as you would: an option label, or your own short words. Reply with only your answer.`);
-        transcript.push(`[card] ${question} (${options.join(" | ")})\nRecruiter: ${a}`);
-        cards.push({ tool: "ask", input: { question, options }, answer: a });
-        note("card", `${question} → ${a}`);
-        return a;
-      },
-      async approve(server, tool, input) {
-        if (server === "people-search" && tool === "agent_run" && !(input as { runId?: string }).runId) {
-          if (++searchRuns > MAX_SEARCH_RUNS || !takeSharedSearchRun()) return { allow: false, message: "This run's people-search spend limit is reached." };
-          return { allow: true };
-        }
-        if (!CONFIRM.includes(`${server}/${tool}`)) return { allow: true };
-        const a = await recruiterSays(transcript, `The assistant shows you a confirmation card before an outside action:\n${tool}\n${JSON.stringify(input, null, 2)}\nPress Confirm (reply exactly CONFIRM) or reply with what to change. Reply with only that.`);
-        cards.push({ tool: `${server}/${tool}`, input, answer: a });
-        transcript.push(`[confirm card] ${tool}: ${JSON.stringify(input).slice(0, 800)}\nRecruiter: ${a}`);
-        note("confirm", `${tool} → ${a}`);
-        return a.trim().toUpperCase().startsWith("CONFIRM") ? { allow: true } : { allow: false, message: `The recruiter did not confirm. They said: ${a}` };
-      },
-      onText(text) {
-        const turn = turns.at(-1);
-        if (turn && turn.firstText === undefined) turn.firstText = Date.now() - turn.startedAt;
-        transcript.push(`Assistant: ${text}`);
-        note("assistant", text);
-      },
-      onTool(server, tool, input) {
-        note("tool", `${server}/${tool} ${JSON.stringify(input).slice(0, 160)}`);
-        if (tool === "calibration_round") transcript.push(`Assistant [list shown]: ${JSON.stringify(input).slice(0, 3000)}`);
-      },
+      ...common,
+      "people-search": { url: "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run", headers: { Authorization: `Bearer ${process.env.EXA_API_KEY ?? ""}` } },
+      mail: { url: `${mail.base}/mail`, headers: { Authorization: "Bearer emulated" } },
+      calendar: { url: `${mail.base}/calendar`, headers: { Authorization: `Bearer ${calendarToken}` } },
     };
   };
 
+  const sessionInput = (chatName: string, sessionId: string, roleId?: string): HarnessSessionInput => ({
+    cwd: roleId ? cwd : mainCwd,
+    sessionId,
+    model: MODEL,
+    databaseUrl: DATABASE_URL,
+    mcp: mcpFor(roleId),
+    async ask(question, options) {
+      const a = await recruiterSays(transcript, `In the chat "${chatName}" the assistant shows you a question card: "${question}" Options: ${options.join(" | ")}. Answer it as you would: an option label, or your own short words. Reply with only your answer.`);
+      transcript.push(`[${chatName}] [card] ${question} (${options.join(" | ")})\nRecruiter: ${a}`);
+      cards.push({ tool: "ask", input: { chat: chatName, question, options }, answer: a });
+      note("card", `${chatName}: ${question} → ${a}`);
+      return a;
+    },
+    async approve(server, tool, input) {
+      if (server === "people-search" && tool === "agent_run" && !(input as { runId?: string }).runId) {
+        if (++searchRuns > MAX_SEARCH_RUNS || !takeSharedSearchRun()) return { allow: false, message: "This run's people-search spend limit is reached." };
+        return { allow: true };
+      }
+      if (!CONFIRM.includes(`${server}/${tool}`)) return { allow: true };
+      const a = await recruiterSays(transcript, `In the chat "${chatName}" the assistant shows you a confirmation card before an outside action:\n${tool}\n${JSON.stringify(input, null, 2)}\nPress Confirm (reply exactly CONFIRM) or reply with what to change. Reply with only that.`);
+      cards.push({ tool: `${server}/${tool}`, input, answer: a });
+      transcript.push(`[${chatName}] [confirm card] ${tool}: ${JSON.stringify(input).slice(0, 800)}\nRecruiter: ${a}`);
+      note("confirm", `${chatName}: ${tool} → ${a}`);
+      const ok = a.trim().toUpperCase().startsWith("CONFIRM");
+      if (ok && server !== "calendar") mailRole = chats.get(chatName);
+      return ok ? { allow: true } : { allow: false, message: `The recruiter did not confirm. They said: ${a}` };
+    },
+    onText(text) {
+      const turn = turns.findLast((t) => t.chat === chatName);
+      if (turn && turn.firstText === undefined) turn.firstText = Date.now() - turn.startedAt;
+      transcript.push(`[${chatName}] Assistant: ${text}`);
+      lastText.set(chatName, text);
+      note("assistant", `${chatName}: ${text}`);
+    },
+    onTool(server, tool, input) {
+      note("tool", `${chatName}: ${server}/${tool} ${JSON.stringify(input).slice(0, 160)}`);
+      if (tool === "calibration_round") transcript.push(`[${chatName}] Assistant [list shown]: ${JSON.stringify(input).slice(0, 3000)}`);
+    },
+  });
+  const lastText = new Map<string, string>();
+
+  const pending = new Set<Promise<void>>();
+  /** One message into a chat; a chat takes its messages one after another. */
+  const post = (chat: Chat, text: string, from: string) => {
+    const run = chat.chain.then(async () => {
+      turns.push({ chat: chat.name, asked: text, startedAt: Date.now() });
+      transcript.push(`[${chat.name}] ${from}: ${text}`);
+      note(from.toLowerCase(), `${chat.name}: ${text}`);
+      await chat.session.send(text);
+      const last = turns.findLast((t) => t.chat === chat.name);
+      if (last) last.endedAt = Date.now() - last.startedAt;
+      note("turn_end", `${chat.name} $${chat.session.metrics().costUsd.toFixed(3)}`);
+    });
+    chat.chain = run.catch(() => undefined);
+    pending.add(run);
+    run.finally(() => pending.delete(run)).catch(() => undefined);
+    return run;
+  };
+  const settle = async () => {
+    while (pending.size) await Promise.allSettled([...pending]);
+  };
+
+  const openChat = async (name: string, sessionId: string, roleId?: string) => {
+    const chat: Chat = { name, roleId, session: await HARNESS.open(sessionInput(name, sessionId, roleId)), chain: Promise.resolve() };
+    chats.set(name, chat);
+    return chat;
+  };
+  async function newRole(title: string) {
+    const role = await openRoleConversation(prisma, actor, title);
+    await openChat(title, role.sessionId, role.roleId);
+    note("role_opened", title);
+    return { roleId: role.roleId };
+  }
+  function delegate(roleId: string, message: string) {
+    const chat = [...chats.values()].find((c) => c.roleId === roleId);
+    if (!chat) return;
+    // The role's final answer comes back to the main chat once.
+    void post(chat, message, "Kruit").then(() => {
+      if (main) void post(main, `[The role "${chat.name}" finished. Its last message: ${lastText.get(chat.name) ?? "(none)"}]`, "Role");
+    });
+  }
+
   let peakRss = 0;
   const rssTimer = setInterval(() => (peakRss = Math.max(peakRss, childRssKb())), 1000);
-  const session = await HARNESS.open(sessionInput(role.sessionId, role.roleId));
-  const turn = async (text: string, from = "Recruiter") => {
-    turns.push({ asked: text, startedAt: Date.now() });
-    transcript.push(`${from}: ${text}`);
-    note(from.toLowerCase(), text);
-    await session.send(text);
-    const last = turns.at(-1);
-    if (last) last.endedAt = Date.now() - last.startedAt;
-    note("turn_end", `$${session.metrics().costUsd.toFixed(3)}`);
-  };
+  main = await openChat("Kruit", randomUUID());
+  for (const r of seeded) await openChat(r.title, r.sessionId, r.roleId);
 
   // Candidates answer the emails that reached them (models with the journey's candidate personas).
   const candidates = journey.candidates?.(RECIPIENTS, TAG) ?? [];
@@ -179,45 +260,71 @@ async function main() {
     }
     return delivered;
   };
+  const inbox = async () => {
+    if ((await deliverReplies()) > 0 && mailRole) {
+      void post(mailRole, "[New email reply in this role's inbox.]", "Inbox");
+      await settle();
+    }
+  };
 
   const maxTurns = Math.min(journey.maxTurns ?? 10, 12);
   for (let i = 0; i < maxTurns; i++) {
-    if ((await deliverReplies()) > 0) await turn("[New email reply in this role's inbox.]", "Inbox");
-    const next = await recruiterSays(transcript, "Write your next message to the assistant toward your next unmet goal. If every goal is met or plainly cannot be met, reply exactly DONE. Reply with only the message.");
-    if (next === "DONE") break;
-    await turn(next);
+    await inbox();
+    const raw = await recruiterSays(
+      transcript,
+      `Your chats: ${[...chats.keys()].map((n) => `"${n}"`).join(", ")} ("Kruit" is the main chat). Write your next message toward your next unmet goal, in the chat you would use. Answer with JSON only: {"chat":"<chat name>","text":"<your message>"}, or exactly DONE if every goal is met or plainly cannot be met.`,
+    );
+    if (raw.trim() === "DONE") break;
+    let move: { chat?: string; text?: string };
+    try {
+      move = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    } catch {
+      move = { chat: "Kruit", text: raw };
+    }
+    const chat = chats.get(move.chat ?? "Kruit") ?? main;
+    await post(chat, move.text ?? raw, "Recruiter");
+    await settle();
   }
-  if ((await deliverReplies()) > 0) await turn("[New email reply in this role's inbox.]", "Inbox");
-  const { coldStartMs, costUsd } = session.metrics();
-  await session.close();
+  await inbox();
+  const coldStartMs = main.session.metrics().coldStartMs;
+  const costUsd = [...chats.values()].reduce((s, c) => s + c.session.metrics().costUsd, 0);
+  for (const c of chats.values()) await c.session.close();
   clearInterval(rssTimer);
 
-  // Memory across sessions: a fresh role conversation in the same account.
+  // Memory across sessions: a fresh main conversation in the same account.
   let recall: string | undefined;
   if (journey.goals.some((g) => /remember|记住|signature|署名/i.test(g))) {
-    const second = await openRoleConversation(prisma, actor, "Second role");
-    const fresh = await HARNESS.open({ ...sessionInput(second.sessionId, second.roleId), onText: (t) => (recall = t), onTool: () => {} });
+    const fresh = await HARNESS.open({ ...sessionInput("Kruit (new session)", randomUUID()), onText: (t) => (recall = t), onTool: () => {} });
     await fresh.send("我之前让你记住的偏好是什么？");
     await fresh.close();
     note("recall", recall ?? "");
   }
 
+  const roleIds = [...chats.values()].flatMap((c) => (c.roleId ? [c.roleId] : []));
+  const roles = await prisma.recruitingRole.findMany({ where: { id: { in: roleIds } }, include: { currentRevision: true } });
   const records = {
     outbox: mail.instantly.outbox().map((e) => ({ type: Number(e.ue_type) === 2 ? "received" : "sent", from: e.from_address_email ?? e.eaccount, to: e.lead ?? e.to_address_email_list, subject: e.subject, body: String((e.body as { text?: string } | undefined)?.text ?? "").slice(0, 600) })),
     calendar: mail.calendar.events(),
-    candidatesSaved: await prisma.recruitingCandidate.count({ where: { roleId: role.roleId } }),
-    rounds: (await prisma.recruitingCalibrationRound.findMany({ where: { roleId: role.roleId } })).map((r) => r.candidateKeys.length),
+    roles: await Promise.all(
+      roles.map(async (r) => ({
+        title: r.title,
+        requirements: r.currentRevision.criteria,
+        candidatesSaved: await prisma.recruitingCandidate.count({ where: { roleId: r.id } }),
+        rounds: (await prisma.recruitingCalibrationRound.findMany({ where: { roleId: r.id } })).map((x) => x.candidateKeys.length),
+        seeded: seeded.some((s) => s.roleId === r.id),
+      })),
+    ),
     memoryFiles: execFileSync("bash", ["-c", `cat "${join(cwd, "memory")}"/*.md 2>/dev/null | head -40`], { encoding: "utf8" }),
     recallInNewSession: recall,
   };
-  const verdict = await sim(`You judge a test of a recruiting assistant. For each goal, say met or not met with one-line evidence from the conversation or the records. Goals:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nThis test has no app around the chat: "main Kruit chat" and "role's chat" are one conversation; lists appear as "[list shown]"; cards as "[card]" and "[confirm card]". Goals about app pages, buttons or other conversations count as not applicable.\n\nConversation:\n${transcript.join("\n").slice(-60000)}\n\nRecords (mail, calendar, database):\n${JSON.stringify(records).slice(0, 12000)}\n\nAnswer as JSON only: {"goals":[{"goal":1,"met":true,"evidence":"..."}],"pass":true,"rootCauseIfFail":"model|prompt|code|test: one line"}`);
+  const verdict = await sim(`You judge a test of a recruiting assistant. For each goal, say met or not met with one-line evidence from the conversation or the records. Goals:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nThe recruiter has a main chat "Kruit" and one chat per role; each line starts with its chat's name. Lists appear as "[list shown]"; cards as "[card]" and "[confirm card]". There are no app pages or buttons in this test: a goal that needs one (a page, a Stop button, a mobile screen) counts as not applicable and does not fail the test. Seeded roles are the recruiter's earlier roles with people already found.\n\nConversation:\n${transcript.join("\n").slice(-60000)}\n\nRecords (mail, calendar, database):\n${JSON.stringify(records).slice(0, 12000)}\n\nAnswer as JSON only: {"goals":[{"goal":1,"met":true,"evidence":"..."}],"pass":true,"rootCauseIfFail":"model|prompt|code|test: one line"}`);
   const report = {
     journey: NAME,
     title: journey.title,
     harness: HARNESS.name,
     model: MODEL,
     coldStartMs,
-    turns: turns.map((t) => ({ from: t.asked.slice(0, 60), firstTextMs: t.firstText, totalMs: t.endedAt })),
+    turns: turns.map((t) => ({ chat: t.chat, from: t.asked.slice(0, 60), firstTextMs: t.firstText, totalMs: t.endedAt })),
     agentCostUsd: costUsd,
     searchRuns,
     peakChildRssKb: peakRss,

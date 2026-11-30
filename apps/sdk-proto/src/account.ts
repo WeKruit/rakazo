@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Actor } from "@rakazo/contracts";
 import {
   RECRUITER_LANGUAGE,
+  RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
 } from "@rakazo/core";
@@ -11,7 +12,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { bootstrapUserSpace, openRecruitingRoleInTransaction } from "@rakazo/db";
 
 /** What the prototype maps the current tool names onto (the skills are kept word for word). */
-const TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_role is mcp__recruiting__recruiting_role; agent_run is mcp__people-search__agent_run; calibration_round is mcp__recruiting__calibration_round; sending outreach is mcp__recruiting__send_outreach; candidate replies are mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email; the recruiter's calendar is mcp__calendar__*. delegate_work and teammates do not exist here: do the work yourself. Account memory (/memories/account) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+const TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_role is mcp__recruiting__recruiting_role; recruiting_candidates (this role's saved people) is mcp__recruiting__recruiting_candidates; agent_run is mcp__people-search__agent_run; calibration_round is mcp__recruiting__calibration_round; sending outreach is mcp__recruiting__send_outreach; candidate replies are mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email; the recruiter's calendar is mcp__calendar__*. delegate_work and teammates do not exist here: do the work yourself. Account memory (/memories/account) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
 
 /**
  * A new account: a user, their space (the product's own bootstrap), and the account's working
@@ -74,6 +75,18 @@ export async function writeBundle(dir: string) {
   }
 }
 
+/** The main chat's tool names (the product's account-wide Kruit instructions are kept word for word). */
+const MAIN_TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_candidates, new_role and delegate_work are mcp__recruiting__recruiting_candidates, mcp__recruiting__new_role and mcp__recruiting__delegate_work (delegate_work takes the roleId and the recruiter's words); show, interviews, shortlist, replies, sequences, contacts, round and search_history do not exist here. A role's card is its title. Account memory (the memory tool) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+
+/** The account's main conversation: the same bundle with the account-wide Kruit instructions. */
+export async function writeMainBundle(dir: string) {
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, "CLAUDE.md"),
+    `${RECRUITER_LANGUAGE}\n\n${RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS}\n\n${await productPrinciples()}\n\n${MAIN_TOOL_NAMES}\n\n@memory/account.md\n`,
+  );
+}
+
 export async function createAccount(prisma: PrismaClient, root: string, label: string) {
   const userId = randomUUID().replace(/-/g, "");
   const email = `${label}-${userId.slice(0, 8)}@sdk-proto.example.test`;
@@ -89,7 +102,10 @@ export async function createAccount(prisma: PrismaClient, root: string, label: s
   await mkdir(join(cwd, "memory"), { recursive: true });
   await writeFile(join(cwd, "memory", "account.md"), "# Account memory\n");
   await writeBundle(cwd);
-  return { actor, cwd };
+  // The main chat shares the account's memory file.
+  await writeMainBundle(join(cwd, "main"));
+  await symlink(join(cwd, "memory"), join(cwd, "main", "memory"));
+  return { actor, cwd, mainCwd: join(cwd, "main") };
 }
 
 /** A role conversation: its thread row and its role, opened together (the product's own call). */
