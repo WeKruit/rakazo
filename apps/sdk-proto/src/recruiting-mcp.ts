@@ -210,7 +210,7 @@ function recruitingTools(
               continue;
             }
             const decision = operation === "resume" ? null : operation === "feedback" ? ((c.verdict as { decision?: string } | null)?.decision ?? null) : operation;
-            await prisma.recruitingCandidate.update({ where: { id: c.id }, data: { verdict: { decision, words, at: new Date().toISOString() } as never } });
+            await prisma.recruitingCandidate.update({ where: { roleId_candidateKey: { roleId: c.roleId, candidateKey: c.candidateKey } }, data: { verdict: { decision, words, at: new Date().toISOString() } as never } });
             recorded.push(String((c.consideration as { name?: string } | null)?.name ?? c.candidateKey));
           }
           return text({ recorded, unknown, operation });
@@ -292,7 +292,7 @@ function recruitingTools(
             const email = earlier ?? `${key.split("/").pop()}@branch-mail.example.test`;
             lookups.set(key, email);
             const saved = await prisma.recruitingCandidate.findUnique({ where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: key } } });
-            if (saved) await prisma.recruitingCandidate.update({ where: { id: saved.id }, data: { consideration: { ...(saved.consideration as object), email } as never } });
+            if (saved) await prisma.recruitingCandidate.update({ where: { roleId_candidateKey: { roleId: saved.roleId, candidateKey: saved.candidateKey } }, data: { consideration: { ...(saved.consideration as object), email } as never } });
             found.push({ name: person.name, email, fromEarlierLookup: Boolean(earlier) });
           }
           return text({ found });
