@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import {
   createDb,
+  createThreadMessageInTransaction,
+  submitConversationInput,
   projectRecruitingInboxMessages,
   recruitingGlobalGroupId,
   pauseRunForInput,
@@ -11,6 +13,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { scanCandidateMailboxes, offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
+import { candidateMailCardRefusal } from "./send-cards.js";
 import { cardTools } from "./agent-session/tools/builtin/cards.js";
 import { readableGmailIds } from "./gmail-role-mail.js";
 import { receiveInstantlyPush } from "./mail-push.js";
@@ -161,6 +164,37 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await ingest(inbound);
     expect(await prisma.sessionInput.count({ where: { session: { threadId: platform } } })).toBe(1);
   });
+  it("requires a fresh approval only for a later inbound from the same recipient on this role", async () => {
+    // An explicit sender/role puts this input on a single lane. Other roles should
+    // keep their existing card while the receiving lane works through its input.
+    const contact = "second@approval.example.test";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [email(contact, "Earlier outreach for this opening", "sent")],
+      observedAt: new Date(),
+    });
+    await ingest(email(contact, "A new subject", "received"));
+    const other = { ...scope, roleId: analytics };
+    const before = new Date(Date.now() - 60_000);
+    const after = new Date(Date.now() + 60_000);
+    const shown = (email: string) => ({ instantlyActivationShown: { recipients: [{ email }] } });
+    const consider = (email: string, opened: Date) =>
+      candidateMailCardRefusal(prisma, { ...scope, roleId: platform }, shown(email), opened);
+    expect(await consider(contact, before)).toMatch(/recipient sent another message/);
+    expect(await consider(contact, after)).toBeUndefined();
+    expect(await candidateMailCardRefusal(prisma, other, shown(contact), before)).toMatch(
+      /awaiting review/,
+    );
+    expect(await consider("unrelated@example.test", before)).toBeUndefined();
+    expect(
+      await candidateMailCardRefusal(
+        prisma,
+        { ...scope, userId: randomUUID(), roleId: null },
+        shown(contact),
+        before,
+      ),
+    ).toBeUndefined();
+  });
   it("keeps a forwarded message in Kruit when the same address belongs to two roles", async () => {
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId: analytics,
@@ -211,16 +245,77 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       }),
     } as never).find((t) => t.name === "ask_user")!;
     if (!askTool.run) throw Error("Missing ask_user");
-    const args = { question: "Which role?", candidateMailInboxId: candidateMailChoice.inboxId };
+    const attachment = {
+      kind: "file" as const,
+      artifactId: randomUUID(),
+      mimeType: "text/plain",
+      size: 20,
+      name: "reply-notes.txt",
+    };
+    const original = await prisma.$transaction(async (tx) => {
+      const row = await createThreadMessageInTransaction(tx, {
+        threadId: main,
+        role: "user",
+        blocks: [{ kind: "text", text: "Use the attached notes." }, attachment],
+      });
+      await submitConversationInput(tx, key, {
+        kind: "message",
+        trigger: "user",
+        messageId: row.id,
+        payload: { text: "Use the attached notes." },
+      });
+      return row;
+    });
+    const followUp = await prisma.$transaction(async (tx) => {
+      const row = await createThreadMessageInTransaction(tx, {
+        threadId: main,
+        role: "user",
+        blocks: [{ kind: "text", text: "Ask only for what Riley has not supplied." }],
+        replyToMessageId: original.id,
+      });
+      await submitConversationInput(tx, key, {
+        kind: "message",
+        trigger: "user",
+        messageId: row.id,
+        payload: { text: "Ask only for what Riley has not supplied." },
+      });
+      return row;
+    });
+    const unrelated = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: platform,
+        role: "user",
+        blocks: [{ kind: "text", text: "Another role" }],
+      }),
+    );
+    const external = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: main,
+        role: "user",
+        blocks: [{ kind: "text", text: "Imported mail is not a recruiter instruction" }],
+      }),
+    );
+    for (const source of [unrelated.id, external.id]) {
+      await expect(
+        candidateMailChoices(prisma, key, candidateMailChoice.inboxId, source),
+      ).rejects.toThrow();
+    }
+    const args = {
+      question: "Which role?",
+      candidateMailInboxId: candidateMailChoice.inboxId,
+      sourceMessageId: followUp.id,
+    };
     const prepared = askTool.prepareArguments?.(args) ?? args;
     expect(prepared).toEqual(args);
     await askTool.run(prepared, { toolCallId: "candidate-email-choice" } as never);
     const ask = await prisma.message.findFirstOrThrow({ where: { runId: run.id, role: "bot" } });
+    expect(ask.replyToMessageId).toBe(followUp.id);
     expect(ask.blocks).toMatchObject([
       {
         kind: "ask",
         candidateMailInboxId: candidateMailChoice.inboxId,
         actions: roles.map((r) => ({ id: r.id, label: r.title })),
+        detail: expect.stringContaining("reply-notes.txt"),
       },
     ]);
     expect(
@@ -259,6 +354,22 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       },
     });
     expect(roleInput).toHaveLength(1);
+    const copied = await prisma.message.findFirstOrThrow({
+      where: { id: roleInput[0]!.messageId!, threadId: platform },
+    });
+    expect(copied.blocks).toEqual([
+      { kind: "text", text: "Use the attached notes." },
+      attachment,
+      { kind: "text", text: "Ask only for what Riley has not supplied." },
+    ]);
+    expect(
+      await prisma.message.count({
+        where: {
+          threadId: analytics,
+          blocks: { array_contains: [{ artifactId: attachment.artifactId }] },
+        },
+      }),
+    ).toBe(0);
     expect(roleInput[0]!.payload).toMatchObject({ text: expect.stringContaining(inbound.body) });
     expect(await prisma.sessionInput.count({ where: { session: { threadId: analytics } } })).toBe(
       0,

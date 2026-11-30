@@ -54,6 +54,8 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
                 services.deps.prisma,
                 env.run,
                 parsed.data.candidateMailInboxId,
+                parsed.data.sourceMessageId ??
+                  (env.run.trigger === "user" ? env.run.sourceMessageId : null),
               )
             : undefined;
         const shown = await showAskCard(services, env, {
@@ -62,6 +64,9 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           ...(mail && "candidateMailInboxId" in parsed.data
             ? {
                 candidateMailInboxId: parsed.data.candidateMailInboxId,
+                ...(mail.request
+                  ? { replyToMessageId: mail.request.id, detail: mail.request.description }
+                  : {}),
                 actions: mail.roles.map((role) => ({ id: role.id, label: role.title })),
               }
             : requestedSchema
@@ -95,6 +100,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             question: shortQuestion(String(raw.question ?? "What should I use?")),
             // A missing or invalid options value stays as it is, so the schema can reject it.
             ...(options === undefined ? {} : { options }),
+            ...(raw.sourceMessageId === undefined ? {} : { sourceMessageId: raw.sourceMessageId }),
             ...(raw.candidateMailInboxId === undefined
               ? {}
               : { candidateMailInboxId: raw.candidateMailInboxId }),

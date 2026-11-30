@@ -194,6 +194,7 @@ import {
   authorizeRecruitingCrmRoleReference,
   authorizeRecruitingFeedbackMessage,
   BotSectionNameConflictError,
+  CandidateMailReviewPending,
   CannotDeleteDefaultSpaceError,
   CannotDeleteLastSpaceError,
   CannotDeleteSpaceAsNonOwnerError,
@@ -3109,6 +3110,10 @@ export function createRouter(deps: RouterDeps) {
           answer: input.answer,
           clientNonce: input.clientNonce,
           username: input.username,
+        }).catch((error: unknown) => {
+          if (error instanceof CandidateMailReviewPending)
+            throw new ORPCError("CONFLICT", { message: error.message });
+          throw error;
         });
         if (!answered) {
           // The card's paused call can no longer take the press (its run ended or moved on, or

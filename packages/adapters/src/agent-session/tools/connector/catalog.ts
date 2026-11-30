@@ -17,12 +17,18 @@ import {
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { approvedMailRecipients, candidateMailDispatchLock } from "@rakazo/db";
+import { oneAtATime } from "../../../one-at-a-time.js";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
-import { activationCardChanged, prepareSendCard } from "../../../send-cards.js";
+import {
+  activationCardChanged,
+  candidateMailCardRefusal,
+  prepareSendCard,
+} from "../../../send-cards.js";
 import type { ReplySteps } from "../connector-reply.js";
 import type {
   ActionToolDefinition,
@@ -336,21 +342,6 @@ function sendDefinition(
       const args = storedArgs(request);
       // The recruiter confirmed the exact emails and people the card showed (P17); a send
       // already taken reads its stored outcome below instead.
-      const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
-        where: { id: effectId },
-        select: { status: true, result: true },
-      });
-      const changed =
-        effect.status === "approved"
-          ? await activationCardChanged(
-              await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
-              effect.result,
-            )
-          : undefined;
-      if (changed) {
-        await deps.effects.complete(effectId, "failed", { error: changed });
-        throw new Error(changed);
-      }
       const sender =
         tool.route?.toolName === "native_instantly_ensure_sender" &&
         (args.operation === "confirm" || args.operation === "select")
@@ -404,13 +395,23 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
   return async (call, { tool, args }, effectId, extra = {}, options = {}) => {
     const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
       where: { id: effectId },
-      select: { idempotencyKey: true, spaceId: true, status: true },
+      select: { idempotencyKey: true, spaceId: true, status: true, result: true, createdAt: true },
     });
     if (effect.spaceId !== call.scope.spaceId)
       throw new Error("This send does not belong to this space.");
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
-    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra);
+    return dispatchOnce(
+      deps,
+      tool,
+      args,
+      call,
+      effectId,
+      effect.idempotencyKey,
+      from,
+      extra,
+      effect,
+    );
   };
 }
 
@@ -428,6 +429,7 @@ async function dispatchOnce(
   key: string,
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
+  approval?: { result: unknown; createdAt: Date },
 ): Promise<SendOutcome> {
   if (from !== "begun" && !(await deps.effects.begin(effectId, from))) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
@@ -437,11 +439,37 @@ async function dispatchOnce(
     if ("result" in stored) return { status: "sent", result: stored.result };
     throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
   }
+  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
+    if (approval) {
+      try {
+        const refusal =
+          (await candidateMailCardRefusal(
+            deps.prisma,
+            call.scope,
+            approval.result,
+            approval.createdAt,
+          )) ??
+          (tool.route?.toolName === "native_instantly_activate_campaign"
+            ? await activationCardChanged(
+                await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
+                approval.result,
+              )
+            : undefined);
+        if (refusal) return { result: { error: refusal } };
+      } catch (cause) {
+        // All checks precede external dispatch. A read failure cannot have sent the email.
+        return { result: { error: failure(deps, cause).message } };
+      }
+    }
+    return execute(deps, tool, args, call, key, extra);
+  };
   let executed: { result: unknown } | { unknown: unknown };
   try {
-    executed = await execute(deps, tool, args, call, key, extra);
+    executed =
+      approval && approvedMailRecipients(approval.result).length
+        ? await oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
+        : await dispatch();
   } catch (error) {
-    // The provider call started: whatever it did is not known.
     executed = { unknown: { error } };
   }
   if ("unknown" in executed) {

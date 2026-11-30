@@ -308,6 +308,69 @@ describe("runMemoryCommand", () => {
     });
   });
 
+  it("requires a deliberate source choice for role index edits and commits only a verified selection", async () => {
+    const s = store();
+    const version = { id: "selected", version: 2, hash: "abcdef" };
+    const resolveDraftVersion = vi.fn(async (id: string) => {
+      if (id !== version.id) throw new Error("Artifact unavailable in this role");
+      return version;
+    });
+    const role = { ...scope, resolveDraftVersion };
+    const path = "/memories/conversation/MEMORY.md";
+    const write = (args: Record<string, unknown>) =>
+      runMemoryCommand(s.memory, role, args, context);
+    const create = {
+      command: "create",
+      path,
+      expectedRevision: 0,
+      file_text: "Keep this draft for later.",
+    };
+    expect(await write(create)).toHaveProperty("error");
+    await expect(write({ ...create, selectedDraftArtifactId: "wrong-role" })).rejects.toThrow(
+      "unavailable",
+    );
+    expect(s.commit).not.toHaveBeenCalled();
+    expect(
+      await write({
+        ...create,
+        file_text: "Previously confirmed fact.",
+        selectedDraftArtifactId: null,
+      }),
+    ).toHaveProperty("revision", 1);
+    expect(
+      await write({
+        command: "insert",
+        path,
+        expectedRevision: 1,
+        insert_line: 1,
+        insert_text: "Show it to the recruiter once there are eligible recipients.",
+        selectedDraftArtifactId: "selected",
+      }),
+    ).toMatchObject({ revision: 2, selectedDraft: version });
+    expect(s.docs[0]?.content).toContain("Previously confirmed fact.");
+    expect(s.docs[0]?.content).toContain(
+      "eligible recipients.\nSelected draft: artifactId=selected",
+    );
+    expect(
+      await write({
+        command: "str_replace",
+        path,
+        expectedRevision: 1,
+        old_str: "Previously confirmed fact.",
+        new_str: "Changed",
+        selectedDraftArtifactId: null,
+      }),
+    ).toHaveProperty("error");
+    expect(s.docs[0]?.revision).toBe(2);
+    expect(
+      await write({
+        ...create,
+        path: "/memories/account/MEMORY.md",
+        selectedDraftArtifactId: "selected",
+      }),
+    ).toHaveProperty("error");
+  });
+
   it("bounds a shared file", async () => {
     const s = store();
     expect(

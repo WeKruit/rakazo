@@ -12,6 +12,7 @@ import {
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  candidateMailDispatchLock,
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
@@ -1161,8 +1162,8 @@ export async function ownedInstantly(
     where: owned,
     select: { email: true },
   });
-  // Role-less one-off campaigns from before role campaigns had their own table. Run ownership is
-  // the indexed boundary; OFFSET 0 keeps each receipt lookup on (runId, status).
+  // Role-less one-offs kept their original, connection-prefixed receipt keys. Limit the
+  // legacy lookup to those keys and retain the owning run check for shared connections.
   const receipts = await prisma.$queryRaw<{ result: unknown }[]>`
     SELECT e.result
     FROM runs r
@@ -1172,6 +1173,7 @@ export async function ownedInstantly(
       WHERE e."runId" = r.id AND e."spaceId" = ${spaceId}
         AND e.status = 'completed'
         AND e.kind = 'instantly_role_campaign'
+        AND starts_with(e."idempotencyKey", ${`instantly-direct-campaign:${serverId}:`})
         AND e.request->>'serverId' = ${serverId}
       OFFSET 0
     ) e
@@ -2864,7 +2866,7 @@ async function sendCampaign(
     await activeRoleId(prisma, context),
     plan.recipients.map((person) => person.email),
   );
-  if (stops.size) throw new Error(outreachStopRefusal(stops));
+  if (stops.size) throw new Error(outreachStopRefusal(stops, true));
   if (input.resend !== true) {
     const elsewhere = await sendingElsewhere(prisma, (id) => rest("GET", `/campaigns/${id}`), {
       spaceId: context.spaceId,
@@ -3854,9 +3856,11 @@ export async function runInstantlyWrite(
         // Subscription registration takes its own cross-process lock. Complete it before reserving a send lock.
         const campaignId =
           input.campaign_id ??
-          (await oneAtATime(prisma, lock, () =>
-            ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }),
-          )).campaignId;
+          (
+            await oneAtATime(prisma, lock, () =>
+              ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }),
+            )
+          ).campaignId;
         if (!campaignId) throw new Error("Choose a campaign for this role before sending.");
         // Verify ownership with the same scoped read used by the actual send before registering any callback.
         await rest("GET", `/campaigns/${campaignId}`);
@@ -3870,8 +3874,11 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_pause_campaign": {
       const input = PauseCampaignInput.parse(args);
-      if (input.email)
-        return stopContact(prisma, rest, context, serverId, { ...input, email: input.email });
+      const { email } = input;
+      if (email)
+        return oneAtATime(prisma, [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]], () =>
+          stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
+        );
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
         state: PAUSED_STATE,

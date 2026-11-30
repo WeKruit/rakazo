@@ -1,3 +1,4 @@
+import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "./candidate-mail-approval.js";
 import { selectCandidateMailRole } from "./candidate-mail-choice.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
@@ -166,6 +167,8 @@ export interface PauseRunForInput {
   botId: string;
   runId: string;
   blocks: MessageBlock[];
+  /** Recruiter request whose material a candidate-mail role choice will share. */
+  replyToMessageId?: string;
   /** Server-owned replay binding; reuse its pending native card without rewriting it. */
   existingApprovalEffectId?: string;
   /**
@@ -748,6 +751,7 @@ async function commitAnswerRunInput(
   if (login && !login.success) return null;
   let approvalEffect: {
     id: string;
+    createdAt: Date;
     kind: string;
     request: Prisma.JsonValue;
     result?: Prisma.JsonValue;
@@ -779,6 +783,22 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    if (answerText === "allow" || answerText === "always") {
+      const recipients = approvedMailRecipients(approvalEffect.result);
+      if (recipients.length) {
+        const thread = await tx.thread.findUniqueOrThrow({
+          where: { id: input.threadId },
+          select: { activeRecruitingRoleId: true },
+        });
+        const arrival = await candidateMailSinceApproval(
+          tx,
+          { spaceId: input.spaceId, userId: run.userId, roleId: thread.activeRecruitingRoleId },
+          recipients,
+          approvalEffect.createdAt,
+        );
+        if (arrival === "wait") throw new CandidateMailReviewPending();
+      }
+    }
     const approvedRoute = (
       boundDirectApprovalDetails(approvalEffect.request, "__rakazoCatalogTool") ??
       catalogApprovalDetails(approvalEffect.request, "__rakazoCatalogTool")
@@ -1118,6 +1138,7 @@ async function commitAnswerRunInput(
             },
             pendingAsk.candidateMailInboxId,
             selectedChoice.id,
+            message.replyToMessageId,
           )
         : undefined;
     const proof = await appendEventInTransaction(tx, {
@@ -1321,6 +1342,7 @@ export async function pauseRunForInput(
           threadId: input.threadId,
           role: "bot",
           blocks: input.blocks,
+          ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
           botId: input.botId,
           runId: input.runId,
         });

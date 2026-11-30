@@ -1,7 +1,12 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import { GOOGLE_CALENDAR_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { campaignSendCardHash, earlierConfirmedSends } from "@rakazo/db";
+import {
+  approvedMailRecipients,
+  candidateMailSinceApproval,
+  campaignSendCardHash,
+  earlierConfirmedSends,
+} from "@rakazo/db";
 import type { SendCardDisplay } from "./approval-ask.js";
 import { describeSend, sendCard } from "./campaign-send-card.js";
 import { repeatedSendRefusal } from "./campaign-send-record.js";
@@ -176,4 +181,26 @@ export async function activationCardChanged(
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined
     : "Nothing was sent: the emails or people changed after this card was shown, so it no longer shows what would go out.";
+}
+
+/** Check the exact recipients the recruiter saw against the account's accepted inbound mail.
+ * The first durable wake records arrival even for a delayed or cross-subject message. The
+ * dispatch learns only whether the recipient wrote again, never another role's mail content.
+ */
+export async function candidateMailCardRefusal(
+  prisma: PrismaClient,
+  scope: { userId: string; spaceId: string; roleId: string | null },
+  shown: unknown,
+  createdAt: Date,
+): Promise<string | undefined> {
+  const emails = approvedMailRecipients(shown);
+  if (!emails.length) return undefined;
+  const stops = await outreachStops(prisma, scope, scope.roleId, emails);
+  if (stops.size) return outreachStopRefusal(stops, true);
+  const state = await candidateMailSinceApproval(prisma, scope, emails, createdAt);
+  if (state === "wait")
+    return "Nothing was sent. A recipient has a new message awaiting review. Request a fresh approval once it has been reviewed.";
+  if (state === "renew")
+    return "Nothing was sent. A recipient sent another message after this card was prepared. Review their latest correspondence and request a new approval for any reply or outreach.";
+  return undefined;
 }

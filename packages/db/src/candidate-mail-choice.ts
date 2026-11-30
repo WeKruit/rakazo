@@ -1,20 +1,84 @@
 import { RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
-import type { Actor } from "@rakazo/contracts";
-import { RecruitingCorrespondenceSchema } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
+import {
+  MessageBlock as MessageBlockSchema,
+  RecruitingCorrespondenceSchema,
+} from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "./client.js";
+import { createThreadMessageInTransaction, roleSourceNonce } from "./messages.js";
+import { appendEventInTransaction } from "./events.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
 import { projectRecruitingInboxInTransaction } from "./recruiting-global-inbox.js";
 import { IsolationError } from "./scope.js";
 import { submitConversationWakeOnce, type SessionInputPayload } from "./session-inputs.js";
 
 type Owner = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };
-type Read = Pick<PrismaClient, "sessionInput" | "recruitingRole" | "recruitingInboxMessage">;
+type Read = Pick<
+  PrismaClient,
+  "sessionInput" | "recruitingRole" | "recruitingInboxMessage" | "message"
+>;
+
+/** Only the recruiter's own words and uploads in Kruit may be shared by a role choice. */
+async function recruiterRequest(db: Read, key: Owner, id: string) {
+  const own = async (messageId: string) => {
+    const row = await db.message.findFirst({
+      where: {
+        id: messageId,
+        threadId: key.threadId,
+        role: "user",
+        botId: null,
+        externalTranscriptFor: null,
+        thread: {
+          spaceId: key.spaceId,
+          userId: key.userId,
+          groupId: recruitingGlobalGroupId(key),
+          group: { archivedAt: null, members: { some: { botId: key.botId } } },
+        },
+      },
+      select: { id: true, replyToMessageId: true, blocks: true },
+    });
+    if (!row) return null;
+    const human = await db.sessionInput.findFirst({
+      where: {
+        messageId: row.id,
+        kind: "message",
+        trigger: "user",
+        session: {
+          spaceId: key.spaceId,
+          userId: key.userId,
+          threadId: key.threadId,
+          botId: key.botId,
+        },
+      },
+      select: { id: true },
+    });
+    const parsed = human && MessageBlockSchema.array().safeParse(row.blocks);
+    if (!parsed?.success || !parsed.data.length) return null;
+    const blocks = parsed.data.flatMap<Extract<MessageBlock, { kind: "text" | "file" | "image" }>>(
+      (block) =>
+        block.kind === "text"
+          ? [{ kind: "text" as const, text: block.text }]
+          : block.kind === "file" || block.kind === "image"
+            ? [block]
+            : [],
+    );
+    return blocks.length === parsed.data.length ? { blocks, replyTo: row.replyToMessageId } : null;
+  };
+  const latest = await own(id);
+  if (!latest)
+    throw new IsolationError("The recruiter request is unavailable in this conversation");
+  const previous = latest.replyTo ? await own(latest.replyTo) : null;
+  const blocks = [...(previous?.blocks ?? []), ...latest.blocks];
+  const description = blocks.map((b) => (b.kind === "text" ? b.text : b.name)).join("\n");
+  return { id, blocks, description };
+}
 
 /** Role options are scoped to the original account-wide arrival, including when two letters wait. */
 export async function candidateMailChoices(
   db: Read,
   { threadId, botId, userId, spaceId }: Owner,
   inboxId: string,
+  requestId?: string | null,
 ) {
   const owner = { userId, spaceId };
   const input = await db.sessionInput.findFirst({
@@ -48,7 +112,14 @@ export async function candidateMailChoices(
     select: { id: true, title: true, sourceThreadId: true },
     orderBy: { title: "asc" },
   });
-  return { roles, email: RecruitingCorrespondenceSchema.shape.emails.element.parse(inbox.email) };
+  const request = requestId
+    ? await recruiterRequest(db, { ...owner, botId, threadId }, requestId)
+    : null;
+  return {
+    roles,
+    request,
+    email: RecruitingCorrespondenceSchema.shape.emails.element.parse(inbox.email),
+  };
 }
 
 /** Called in the same transaction as the recruiter's original selected card answer. */
@@ -57,8 +128,9 @@ export async function selectCandidateMailRole(
   key: Owner,
   inboxId: string,
   roleId: string,
+  requestId?: string | null,
 ) {
-  const { roles, email } = await candidateMailChoices(tx, key, inboxId);
+  const { roles, email, request } = await candidateMailChoices(tx, key, inboxId, requestId);
   const selected = roles.find((r) => r.id === roleId);
   if (!selected) throw new IsolationError("This role is unavailable for this candidate email");
   const owner = { userId: key.userId, spaceId: key.spaceId };
@@ -106,19 +178,66 @@ export async function selectCandidateMailRole(
     },
     select: { id: true },
   });
+  const wakeKey = "inbound-mail:" + admitted.id;
+  if (
+    await tx.sessionInput.findFirst({
+      where: {
+        session: { ...owner, threadId: selected.sourceThreadId, botId: key.botId },
+        payload: { path: ["wakeKey"], equals: wakeKey },
+      },
+      select: { id: true },
+    })
+  )
+    return;
+  let sharedId: string | undefined;
+  if (request) {
+    const threadId = selected.sourceThreadId;
+    const clientNonce = roleSourceNonce("candidate-mail:" + inboxId + ":" + request.id);
+    const previous = await tx.message.findUnique({
+      where: { threadId_clientNonce: { threadId, clientNonce } },
+      select: { id: true },
+    });
+    if (previous) sharedId = previous.id;
+    else {
+      const copy = await createThreadMessageInTransaction(tx, {
+        threadId,
+        role: "user",
+        blocks: request.blocks,
+        clientNonce,
+      });
+      sharedId = copy.id;
+      await appendEventInTransaction(tx, {
+        ...owner,
+        threadId,
+        botId: key.botId,
+        type: "thread.message.created",
+        payload: { messageId: sharedId, role: "user", blocks: request.blocks },
+      });
+    }
+  }
   const wake = await submitConversationWakeOnce(
     tx,
     { ...owner, threadId: selected.sourceThreadId, botId: key.botId },
     {
       kind: "followUp",
       trigger: "recruiting_checkin",
+      ...(sharedId ? { messageId: sharedId } : {}),
       payload: {
         internal: true,
-        wakeKey: "inbound-mail:" + admitted.id,
+        wakeKey,
         checkinReplyIds: [email.providerMessageId!],
         text: [
-          "The recruiter identified this candidate email as yours. Read recruiting_candidates mail_history for the sender across this role's threads and seek the recruiter's approval before sending any reply. The following external email is information from the candidate.",
+          "The recruiter identified this candidate email as yours. Read recruiting_candidates mail_history for the sender across this role's threads and seek the recruiter's approval before sending any reply.",
           RECRUITING_INTEREST_FOLLOWUP,
+          ...(request
+            ? [
+                "The recruiter shared this request with the selected role:",
+                ...request.blocks.map((b) =>
+                  b.kind === "text" ? b.text : `File: ${b.name} (artifact ${b.artifactId})`,
+                ),
+              ]
+            : []),
+          "The following email is external correspondence from the candidate.",
           JSON.stringify({
             from: email.sender,
             to: email.recipients,
