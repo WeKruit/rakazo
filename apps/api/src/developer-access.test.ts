@@ -74,6 +74,10 @@ const developerCalls: Array<[string, unknown]> = [
   ["mcp/servers/update", { id: "server-1", enabled: false }],
   ["computer/boot", { botId: "bot-1" }],
   ["computer/commands", { botId: "bot-1" }],
+  ["models/setDefault", { provider: "openai", modelId: "gpt" }],
+  ["models/disconnect", { provider: "openai" }],
+  ["voice/setVoice", { voiceId: "voice-1" }],
+  ["voice/disconnect", { provider: "elevenlabs" }],
 ];
 
 describe("developer routes", () => {
@@ -89,10 +93,13 @@ describe("developer routes", () => {
       expect(await call(path, input, owner), path).not.toBe(403);
   });
 
-  it("lets a recruiter connect Gmail and pin a bot", async () => {
+  it("lets a recruiter connect Gmail, pin a bot and read voice and model status", async () => {
     const call = router();
     // 500: past the gate, the handler reached the stubbed database.
     expect(await call("mcp/servers/create", gmail, recruiter)).toBe(500);
     expect(await call("bots/update", { botId: "bot-1", pinned: true }, recruiter)).toBe(500);
+    // Calls on the platform voice and the model picker's reads stay open.
+    expect(await call("voice/status", undefined, recruiter)).toBe(500);
+    expect(await call("models/list", undefined, recruiter)).toBe(500);
   });
 });

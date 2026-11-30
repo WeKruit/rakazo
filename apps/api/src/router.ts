@@ -1665,7 +1665,7 @@ export function createRouter(deps: RouterDeps) {
           }),
         );
       }),
-      connect: authed.models.connect.handler(async ({ context, input }) => {
+      connect: ownerOnly.models.connect.handler(async ({ context, input }) => {
         let plaintext: string;
         try {
           let previousPlaintext: string | undefined;
@@ -1718,7 +1718,7 @@ export function createRouter(deps: RouterDeps) {
           codexCatalog,
         );
       }),
-      probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
+      probeOpenAiCompatible: ownerOnly.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
           try {
             const models = await probeOpenAiCompatibleModels(input, undefined, context.signal);
@@ -1730,7 +1730,7 @@ export function createRouter(deps: RouterDeps) {
           }
         },
       ),
-      probeCatalog: authed.models.probeCatalog.handler(async ({ context, input }) => {
+      probeCatalog: ownerOnly.models.probeCatalog.handler(async ({ context, input }) => {
         try {
           const models = await probeCatalogProviderModels(
             { provider: input.provider, apiKey: input.apiKey },
@@ -1744,7 +1744,7 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
-      beginOAuth: authed.models.beginOAuth.handler(async ({ context, input }) => {
+      beginOAuth: ownerOnly.models.beginOAuth.handler(async ({ context, input }) => {
         return deps.oauthLogins.begin({
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
@@ -1756,17 +1756,17 @@ export function createRouter(deps: RouterDeps) {
           persist: (login) => persistOAuth(context.actor, login),
         });
       }),
-      submitOAuthCode: authed.models.submitOAuthCode.handler(async ({ context, input }) => {
+      submitOAuthCode: ownerOnly.models.submitOAuthCode.handler(async ({ context, input }) => {
         return deps.oauthLogins.submit(input.loginId, context.actor, input.code);
       }),
-      completeOAuth: authed.models.completeOAuth.handler(async ({ context, input }) => {
+      completeOAuth: ownerOnly.models.completeOAuth.handler(async ({ context, input }) => {
         const result = await deps.oauthLogins.complete(input.loginId, {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
         });
         return result.status === "connected" ? { status: "ready" as const } : result;
       }),
-      finishOAuth: authed.models.finishOAuth.handler(async ({ context, input }) => {
+      finishOAuth: ownerOnly.models.finishOAuth.handler(async ({ context, input }) => {
         throwIfAborted(context.signal);
         const result = await deps.oauthLogins.finish(input.loginId, context.actor, (login) =>
           persistOAuth(context.actor, login),
@@ -1779,11 +1779,11 @@ export function createRouter(deps: RouterDeps) {
         }
         return result.value;
       }),
-      cancelOAuth: authed.models.cancelOAuth.handler(async ({ context, input }) => {
+      cancelOAuth: ownerOnly.models.cancelOAuth.handler(async ({ context, input }) => {
         await deps.oauthLogins.cancel(input.loginId, context.actor);
         return { ok: true as const };
       }),
-      setDefault: authed.models.setDefault.handler(async ({ context, input }) => {
+      setDefault: ownerOnly.models.setDefault.handler(async ({ context, input }) => {
         const loadSpaceModelState = async (
           client: Pick<PrismaClient, "spaceModelPreference" | "userModelCredential">,
         ) => {
@@ -1940,7 +1940,7 @@ export function createRouter(deps: RouterDeps) {
         });
         return { ok: true as const };
       }),
-      disconnect: authed.models.disconnect.handler(async ({ context, input }) => {
+      disconnect: ownerOnly.models.disconnect.handler(async ({ context, input }) => {
         // Retire pending sign-ins in every space first — the credentials are
         // account-wide, so a finishing OAuth session anywhere could otherwise
         // re-persist a credential the delete below just removed.
@@ -6623,7 +6623,7 @@ export function createRouter(deps: RouterDeps) {
         const cred = await findDefaultVoiceCredential(deps.prisma, context.actor);
         return toVoiceStatus(cred);
       }),
-      credentials: authed.voice.credentials.handler(async ({ context, input }) => {
+      credentials: ownerOnly.voice.credentials.handler(async ({ context, input }) => {
         const rows = await deps.prisma.userVoiceCredential.findMany({
           take: 200,
           skip: input?.offset ?? 0,
@@ -6645,7 +6645,7 @@ export function createRouter(deps: RouterDeps) {
           });
         });
       }),
-      connect: authed.voice.connect.handler(async ({ context, input }) =>
+      connect: ownerOnly.voice.connect.handler(async ({ context, input }) =>
         persistVoiceCredential(deps, context.actor, {
           provider: input.provider,
           plaintext: input.apiKey,
@@ -6654,10 +6654,10 @@ export function createRouter(deps: RouterDeps) {
           signal: context.signal,
         }),
       ),
-      disconnect: authed.voice.disconnect.handler(async ({ context, input }) =>
+      disconnect: ownerOnly.voice.disconnect.handler(async ({ context, input }) =>
         disconnectVoiceCredential(deps, context.actor, { provider: input.provider }),
       ),
-      setVoice: authed.voice.setVoice.handler(async ({ context, input }) => {
+      setVoice: ownerOnly.voice.setVoice.handler(async ({ context, input }) => {
         const cred = await withSerializableRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
@@ -6689,10 +6689,10 @@ export function createRouter(deps: RouterDeps) {
         );
         return toVoiceStatus(cred);
       }),
-      setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) =>
+      setSpeechModel: ownerOnly.voice.setSpeechModel.handler(async ({ context, input }) =>
         updateVoiceSpeechModel(deps, context.actor, input),
       ),
-      voices: authed.voice.voices.handler(async ({ context, input }) => {
+      voices: ownerOnly.voice.voices.handler(async ({ context, input }) => {
         const loaded = await loadDefaultVoiceCredential(deps, context.actor);
         if (!loaded) return [];
         const providerId = input.provider ?? loaded.cred.provider;

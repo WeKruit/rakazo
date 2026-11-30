@@ -636,7 +636,9 @@ export function ShellPage() {
         <CallCard
           userId={userId}
           spaceId={bootstrapMe?.spaceId}
-          onSettings={() => openSettings("voice")}
+          onSettings={
+            bootstrapMe?.isDeploymentOwner === true ? () => openSettings("voice") : undefined
+          }
         />
       ) : null}
 

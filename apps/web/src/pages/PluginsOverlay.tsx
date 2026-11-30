@@ -22,7 +22,8 @@ import {
   GOOGLE_CALENDAR_READ_TOOLS,
   GOOGLE_CALENDAR_SCHEDULING_TOOLS,
   humanizeToolName,
-  isVendorService,
+  USER_CONNECTIONS,
+  userConnectionAt,
 } from "@rakazo/core";
 import {
   Button,
@@ -113,10 +114,8 @@ function serviceEndpoint(server: McpServer) {
 }
 
 /** Services that act on the recruiter's own account, so each specialist gets only what it needs. */
-const PERSONAL_ENDPOINTS = ["https://gmailmcp.googleapis.com/mcp/v1", GOOGLE_CALENDAR_ENDPOINT];
-
 function personalService(server: McpServer) {
-  return PERSONAL_ENDPOINTS.includes(serviceEndpoint(server));
+  return Boolean(userConnectionAt(server.endpoint));
 }
 
 function ServiceLogo({ server }: { server: McpServer }) {
@@ -275,10 +274,9 @@ export function PluginsOverlay({
         ? memberBotIds.includes(assignment.botId)
         : true;
   const nativeServices = servers.flatMap((server) => {
-    // Services the platform runs for the recruiter are not theirs to manage or see by brand.
-    if (!developerView && isVendorService(server)) return [];
-    // The recruiting records come with every account; there is nothing for the recruiter to connect.
-    if (!developerView && server.slug === "recruiting-crm") return [];
+    // A recruiter sees only their own mailbox and calendar: the platform's services are not theirs
+    // to manage, and other services connected before P18 stay stored but hidden.
+    if (!developerView && !personalService(server)) return [];
     const access = assignments.filter(
       (assignment) => assignment.serverId === server.id && appliesToCurrentAssistant(assignment),
     );
@@ -474,10 +472,22 @@ export function PluginsOverlay({
     };
   }, [developerView, detailKey, toolsTick]);
 
-  const featuredTiles = useMemo(() => buildFeaturedConnectorTiles(catalog), [catalog]);
+  // A recruiter connects only their Gmail and calendar (P18); the rest of the catalog, and apps
+  // connected from it before, stay with the deployment owner's view.
+  const featuredTiles = useMemo(
+    () =>
+      buildFeaturedConnectorTiles(catalog).filter(
+        (tile) =>
+          developerView || USER_CONNECTIONS.some((connection) => connection.slug === tile.id),
+      ),
+    [catalog, developerView],
+  );
   const showFeatured = !query.trim();
 
-  const visible = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
+  const visible = useMemo(
+    () => (developerView ? filterConnectionCatalogItems(catalog, query) : []),
+    [catalog, query, developerView],
+  );
   const rendered = visible.slice(0, visibleCount);
 
   function openDetail(item: ConnectionCatalogItem) {
@@ -982,7 +992,7 @@ export function PluginsOverlay({
           </DialogClose>
         </DialogHeader>
 
-        {!detailItem && (developerView || catalog.length > 0) ? (
+        {!detailItem && developerView ? (
           <div className="px-8 pt-4">
             <Input
               value={query}
