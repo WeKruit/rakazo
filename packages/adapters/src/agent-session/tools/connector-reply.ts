@@ -47,7 +47,7 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 
 /** Which reply a connector call is, from its route (a structured fact). */
-function replyKind(route: ConnectorRoute | undefined, args: Record<string, unknown>) {
+function replyKind(route: ConnectorRoute | undefined) {
   if (route?.connectorId === "mcp" && INSTANTLY_REPLIES.has(route.toolName)) return "instantly";
   if (route?.connectorId === "composio" && route.toolName.toUpperCase() === GMAIL_THREAD_REPLY)
     return "gmail_thread";
@@ -87,7 +87,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       tool: Target,
       raw: Record<string, unknown>,
     ): Promise<SendRequest | undefined> {
-      const kind = replyKind(tool.route, raw);
+      const kind = replyKind(tool.route);
       if (!kind || !tool.route?.resourceId) return undefined;
       const context = await deps.context(call.scope, call);
       const { args, open } = takeOpenQuestions(raw);

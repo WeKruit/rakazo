@@ -207,6 +207,7 @@ function startHost(options: {
   runApproved?: SessionHostDeps["runApproved"];
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
   answeredInChat?: SessionHostDeps["answeredInChat"];
+  routineCheck?: SessionHostDeps["routineCheck"];
   abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
   /** How the lease before this owner's ended. */
@@ -247,6 +248,7 @@ function startHost(options: {
     ...(options.runApproved ? { runApproved: options.runApproved } : {}),
     ...(options.offerConfirmation ? { offerConfirmation: options.offerConfirmation } : {}),
     ...(options.answeredInChat ? { answeredInChat: options.answeredInChat } : {}),
+    ...(options.routineCheck ? { routineCheck: options.routineCheck } : {}),
     ...(options.abortRun ? { abortRun: options.abortRun } : {}),
     ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
@@ -448,6 +450,46 @@ describe("session host", () => {
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
     expect(ofType(host.events, "run_start")).toHaveLength(1);
     expect(userTexts(seen[0]!)).toEqual(["find five engineers", "only in Berlin"]);
+  });
+
+  it("a routine whose check printed nothing starts no run; its output is the run's data", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("two new replies");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const checked: string[] = [];
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model),
+        async routineCheck(operationId, input) {
+          checked.push(operationId);
+          return (input.payload as { routineId?: string }).routineId === "quiet"
+            ? { quiet: true }
+            : { note: "<probe_output>2 replies</probe_output>" };
+        },
+      }),
+    );
+    const quiet = inputs.submit("message", "check the inbox", "routine", { routineId: "quiet" });
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(quiet.id)).toBe(true));
+    expect(ofType(host.events, "run_start")).toHaveLength(0);
+    inputs.submit("message", "check the inbox", "routine", { routineId: "busy" });
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(ofType(host.events, "run_start")[0]!.runId).toBe(checked[1]);
+    expect(JSON.stringify(seen[0]!.messages)).toContain("<probe_output>2 replies</probe_output>");
+    // A person's message is never checked.
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(checked).toHaveLength(2);
   });
 
   it("late steer after run_end starts the next run", async () => {

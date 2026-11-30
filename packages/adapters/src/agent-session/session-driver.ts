@@ -391,6 +391,32 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         // An allowed approval's run starts first, so its setup runs the approved tool and the
         // outcome becomes the card call's result.
+        // A routine's check command runs in its run before the prompt reaches the model (the
+        // old run setup's probe): nothing printed closes the run with no model call.
+        async routineCheck(operationId, input) {
+          const routineId = (input.payload as { routineId?: unknown } | null)?.routineId;
+          if (!runner?.probe || typeof routineId !== "string") return undefined;
+          const routine = await deps.prisma.routine
+            .findUnique({ where: { id: routineId }, select: { probeCommand: true } })
+            .catch(() => null);
+          if (!routine?.probeCommand) return undefined;
+          const loaded = await buildConfig();
+          if (typeof loaded.toolContext !== "function") return undefined;
+          const scope = (await loaded.toolContext(BACKGROUND_CONTEXT)) as ToolScope;
+          triggers.set(operationId, input.trigger);
+          await projection!.openRun(operationId, runInputOf(input));
+          const probe = await runner.probe(scope, operationId, routine.probeCommand);
+          getLogger().info("routine.probe", {
+            runId: operationId,
+            empty: probe.empty,
+            code: probe.code,
+          });
+          if (!probe.empty) return { note: probe.note ?? "" };
+          triggers.delete(operationId);
+          await projection!.closeRun(operationId);
+          await runner.operations?.end(operationId);
+          return { quiet: true };
+        },
         async runApproved(operationId, input, effectId) {
           const loaded = await buildConfig();
           const runInput = runInputOf(input);
