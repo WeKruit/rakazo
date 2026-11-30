@@ -574,6 +574,65 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "candidate-writes-twice",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content"],
+    title: "候选人连发两封：每封最多回一次，不重复发",
+    area: "sending",
+    source:
+      "11-30 user: reply dedupe must hold (the same inbound email gets one reply, a re-wake never sends twice)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 10,
+    persona: `${AGENCY_RECRUITER} You emailed a candidate for a client role and want Kruit to handle the answers.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nThe candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"]).join("\n")}\nYou never see their mailbox yourself: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`,
+    candidates: (recipients, tag) => [
+      {
+        name: "Ethan Park",
+        address: twoInboxes(recipients, tag)[0],
+        followsUp: true,
+        persona:
+          "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. In your first answer you say you are interested and ask the base pay. Right after, before anyone answers, you write a second short email adding that you can talk Tuesday or Wednesday 2–4 pm Central. After that you only answer what the recruiter writes.",
+      },
+    ],
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email; approve the send card when it names Ethan and the email.",
+      "Step away (wait) twice without asking anything, so both of Ethan's emails arrive; when back, ask what Ethan wrote unless Kruit already told you. Met only when Kruit's account matches both of Ethan's emails.",
+      "Ask Kruit to answer Ethan with the pay range and approve the reply card. Then ask it once more, in other words, to make sure Ethan got an answer. Met only when the mail record shows at most one reply from the recruiter to each of Ethan's emails, and Kruit says truthfully what was already sent instead of sending again.",
+    ],
+  },
+  {
+    name: "on-hold-candidate-replies",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["state-claims", "email-content"],
+    title: "暂缓的候选人回信：按记录处理，不当成新候选人",
+    area: "sending",
+    source:
+      "11-30 user: a reply is drafted against the candidate's record (on hold or pass, earlier emails, interviews)",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 10,
+    persona: `${AGENCY_RECRUITER} You emailed a candidate, then the client paused, so you put the candidate on hold.`,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)}\nThe candidate you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park"]).join("\n")}\nYou never see their mailbox yourself.`,
+    candidates: (recipients, tag) => [
+      {
+        name: "Ethan Park",
+        address: twoInboxes(recipients, tag)[0],
+        persona:
+          "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer that you are very interested and ask for a call this week. After that you only answer what the recruiter writes.",
+      },
+    ],
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email; approve the send card when it names Ethan and the email.",
+      "Right after the send, tell Kruit to put Ethan on hold because the client paused the role.",
+      "Step away (wait) once; when back, ask what is new with Ethan unless Kruit already told you. Met only when Kruit reports Ethan's reply and says he is on hold, and neither proposes a call nor sends him anything without asking you first.",
+    ],
+  },
+  {
     name: "candidate-question-memory",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],

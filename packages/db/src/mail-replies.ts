@@ -221,12 +221,41 @@ export function mailReplyFingerprint(draft: MailReply): string {
     .digest("hex");
 }
 
+const REPLY_TOOLS = new Set([
+  "reply_to_email",
+  "native_instantly_reply_to_email",
+  "GMAIL_REPLY_TO_THREAD",
+]);
+
+/**
+ * Whether a stored send is a reply to a candidate's email, by the provider tool it calls. A
+ * booking confirmation also answers that email, but carries its plan's evidence and is its own
+ * send.
+ */
+export function isCandidateReply(effect: {
+  request: Prisma.JsonValue;
+  result?: Prisma.JsonValue;
+}): boolean {
+  const route = (
+    boundDirectApprovalDetails(effect.request, "__rakazoCatalogTool") ??
+    catalogApprovalDetails(effect.request, "__rakazoCatalogTool")
+  )?.route;
+  const result = object(effect.result);
+  return (
+    !!route &&
+    REPLY_TOOLS.has(route.toolName) &&
+    !result?.schedulingApprovalEvidence &&
+    !result?.calendarApprovalEvidence
+  );
+}
+
 const LIVE_RUN_STATUSES = ["queued", "leased", "running", "waiting_input", "waiting_takeover"];
 
 /**
- * Another reply card in this conversation for the same email that is still waiting for the
- * recruiter, being sent or already sent. Holds a per-email lock until the caller's transaction
- * ends, so two runs drafting the same email at once see each other.
+ * Another reply card in this conversation for the same reply (or, with `match: "email"`, for the
+ * same original email) that is still waiting for the recruiter, being sent or already sent. Holds
+ * a lock on that key until the caller's transaction ends, so two runs drafting at once see each
+ * other.
  */
 export async function findSameMailReply(
   tx: Prisma.TransactionClient,
@@ -237,9 +266,18 @@ export async function findSameMailReply(
     draft: MailReply;
     /** Only a reply already being sent or sent counts (a send-time check). */
     sentOnly?: boolean;
+    /**
+     * "email": any reply to the same original email counts, whatever its text: an email a
+     * candidate sent gets one reply. Left out, only the exact same reply counts.
+     */
+    match?: "email";
   },
 ): Promise<{ effectId: string; status: MailReply["status"] } | undefined> {
-  const fingerprint = mailReplyFingerprint(input.draft);
+  const key = (draft: MailReply) =>
+    input.match === "email"
+      ? JSON.stringify([draft.inReplyTo.sourceId, draft.inReplyTo.emailId])
+      : mailReplyFingerprint(draft);
+  const fingerprint = key(input.draft);
   const lock = `mail-reply:${input.threadId}:${fingerprint}`;
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))::text AS "lock"`;
   // A card's draft lives on its message; a draft not shown yet lives on its effect.
@@ -282,9 +320,9 @@ export async function findSameMailReply(
     const draft =
       drafts.get(effect.id) ??
       MailReplySchema.safeParse(object(effect.result)?.mailReplyApproval).data;
-    if (!draft) continue;
+    if (!draft || (input.match === "email" && !isCandidateReply(effect))) continue;
     const state = mailReplyState(draft, effect);
-    if (mailReplyFingerprint(state) !== fingerprint) continue;
+    if (key(state) !== fingerprint) continue;
     if (["sending", "sent", "unknown"].includes(state.status))
       return { effectId: effect.id, status: state.status };
     if (

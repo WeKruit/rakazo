@@ -1,5 +1,9 @@
 import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
-import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
+import {
+  boundDirectApprovalRequest,
+  GMAIL_MCP_ENDPOINT,
+  INSTANTLY_MCP_ENDPOINT,
+} from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
@@ -346,6 +350,88 @@ describe("a reply's send through the runner", () => {
         args: { id: "0193a5f0-0000-7000-8000-000000000001", check_sender: true },
       },
     ]);
+  });
+
+  // A re-wake or retry that answers the same candidate email again (11-30): never a second send.
+  it("returns the earlier reply's state when this candidate email already has one", async () => {
+    const original = {
+      id: "0193a5f0-0000-7000-8000-000000000002",
+      thread_id: "mail-thread",
+      subject: "Staff engineer",
+      eaccount: "recruiter@example.test",
+      from_address_email: "candidate@example.test",
+      replySenderCheck: { ready: true },
+    };
+    const route = {
+      connectorId: "mcp",
+      resourceId: "server",
+      resourceRevision: 1,
+      toolName: "native_instantly_reply_to_email",
+    };
+    const earlier = {
+      id: "earlier-effect",
+      status: "completed",
+      request: boundDirectApprovalRequest(
+        route,
+        { reply_to_uuid: original.id },
+        "__rakazoCatalogTool",
+      ),
+      result: {
+        status: "sent_recorded",
+        mailReplyApproval: {
+          from: "recruiter@example.test",
+          to: ["candidate@example.test"],
+          cc: [],
+          bcc: [],
+          subject: "Re: Staff engineer",
+          body: "A first, different answer",
+          inReplyTo: {
+            emailId: original.id,
+            sourceId: "server",
+            threadId: "mail-thread",
+            subject: "Staff engineer",
+            sender: "candidate@example.test",
+          },
+          status: "sent",
+          sentAt: "2026-11-30T01:00:00.000Z",
+        },
+      },
+      updatedAt: new Date(),
+      run: { status: "completed" },
+    };
+    const tx = {
+      $queryRaw: async () => [],
+      message: { findMany: async () => [] },
+      externalEffect: { findMany: async () => [earlier] },
+    };
+    const replies = createReplySteps({
+      prisma: {
+        thread: { findFirst: async () => ({ activeRecruitingRoleId: "role-1" }) },
+        $transaction: async (work: (client: typeof tx) => unknown) => work(tx),
+      } as unknown as Parameters<typeof createReplySteps>[0]["prisma"],
+      connector: {
+        async *execute() {
+          yield { type: "result", data: { structuredContent: { result: original } } };
+        },
+      } as unknown as ConnectorProvider,
+      context: async () => ({}) as AdapterContext,
+    });
+    expect(
+      await replies.prepare(call, tool("native_instantly_reply_to_email"), {
+        reply_to_uuid: original.id,
+        eaccount: "recruiter@example.test",
+        subject: "Re: Staff engineer",
+        body: { text: "Thanks, a second answer" },
+        open_questions: [],
+      }),
+    ).toEqual({
+      settled: {
+        sent: false,
+        reason: "this email already has a reply",
+        inReplyTo: { emailId: original.id },
+        earlierReply: { status: "sent" },
+      },
+    });
   });
 
   it("leaves a Gmail reply and any other send to the sending cards", async () => {

@@ -26,6 +26,7 @@ import {
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readCandidateRecords } from "./candidate-record.js";
 import type { PageReader } from "./keyless-http-web.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
 import { recheckPeople } from "./recruiting-criteria-check.js";
@@ -261,7 +262,25 @@ export async function executeRecruitingCandidatesTool(
           );
       itemCount = result.matches.length;
       succeeded = true;
-      return result;
+      if (!resolveRoleId) return result;
+      // Each match's record in the role, so a reply to them is drafted against it.
+      const records = await readCandidateRecords(deps.prisma, trusted.actor, {
+        roleId: resolveRoleId,
+        threadId: trusted.threadId,
+        emails: result.matches.flatMap((match) => (match.email ? [match.email] : [])),
+      }).catch(() => "unread" as const);
+      return {
+        ...result,
+        matches: result.matches.map((match) => ({
+          ...match,
+          record:
+            records === "unread"
+              ? "unread"
+              : match.email
+                ? (records.get(match.email.trim().toLowerCase()) ?? null)
+                : null,
+        })),
+      };
     }
     if (input.operation === "recheck") {
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");

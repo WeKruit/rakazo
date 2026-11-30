@@ -8,6 +8,9 @@ const listRecruitingCandidates = vi.fn();
 const readRecruitingRoleRepliesSince = vi.fn();
 const getRecruitingCorrespondence = vi.fn();
 const projectRecruitingInboxMessages = vi.fn(async (..._args: unknown[]) => undefined);
+const listRecruitingSchedulingPlans = vi.fn(async (..._args: unknown[]) => ({
+  plans: [] as unknown[],
+}));
 /** The wakes a check-in starts: their text and the facts they carry. */
 const submitConversationWakeOnce = vi.fn(
   async (
@@ -24,6 +27,7 @@ vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
   listRecruitingCandidates: (...args: unknown[]) => listRecruitingCandidates(...args),
   projectRecruitingInboxMessages: (...args: unknown[]) => projectRecruitingInboxMessages(...args),
+  listRecruitingSchedulingPlans: (...args: unknown[]) => listRecruitingSchedulingPlans(...args),
   submitConversationWakeOnce: (...args: Parameters<typeof submitConversationWakeOnce>) =>
     submitConversationWakeOnce(...args),
 }));
@@ -66,6 +70,12 @@ function fixture(options: {
   direct?: Array<{ request: unknown; result: unknown }>;
   /** Saved tool calls of the conversation: Gmail sends and reads by id. */
   calls?: Array<{ request: unknown; result: unknown }>;
+  /** The role's stored records of the repliers; left out, they cannot be read. */
+  records?: {
+    occurrences: unknown[];
+    contacts: unknown[];
+    mail: unknown[];
+  };
 }) {
   const runCreate = vi.fn(async (_args: { data: Record<string, unknown> }) => ({
     id: "checkin-run",
@@ -117,6 +127,15 @@ function fixture(options: {
       findFirst: vi.fn(async () => ({ botId: "outreach", server: { revision: 3 } })),
     },
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
+    ...(options.records
+      ? {
+          recruitingCandidateOccurrence: {
+            findMany: vi.fn(async () => options.records!.occurrences),
+          },
+          recruitingCrmContact: { findMany: vi.fn(async () => options.records!.contacts) },
+          $queryRaw: vi.fn(async () => options.records!.mail),
+        }
+      : {}),
   } as unknown as PrismaClient;
   const jobs = { enqueue: vi.fn(async () => undefined) } as unknown as JobPublisher & {
     enqueue: ReturnType<typeof vi.fn>;
@@ -227,6 +246,73 @@ describe("startRecruitingCheckin", () => {
     // Pi queues a follow-up into a live run and starts a run on an idle lane: nobody retries.
     expect(submitConversationWakeOnce.mock.calls[0]?.[2].kind).toBe("followUp");
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+// A reply is drafted against the candidate's record (11-30): the wake carries it as facts.
+describe("startRecruitingCheckin gives each replier's record", () => {
+  it("states the hold, CRM stage, stored mail and interview of the person who replied", async () => {
+    listRecruitingSchedulingPlans.mockResolvedValueOnce({
+      plans: [
+        {
+          candidate: { email: "A@example.test" },
+          calendar: { start: "2026-12-02T17:00:00.000Z" },
+          bookingStatus: "completed",
+        },
+      ],
+    });
+    const deps = fixture({
+      replies: [reply("a", "Still interested?")],
+      records: {
+        occurrences: [
+          {
+            email: "A@Example.test",
+            candidateKey: "person-a",
+            candidate: {
+              consideration: {
+                operation: "hold",
+                source: {
+                  messageId: "m",
+                  threadId: "thread",
+                  seq: 1,
+                  createdAt: "2026-11-28T10:00:00.000Z",
+                  quote: "hold her",
+                  actor: { userId: "user", spaceId: "space" },
+                },
+              },
+              verdict: null,
+            },
+          },
+        ],
+        contacts: [
+          {
+            email: "a@example.test",
+            stage: "Screen",
+            contactStatus: "active",
+            outreachStatus: "contacted",
+            interest: null,
+          },
+        ],
+        mail: [
+          { address: "a@example.test", direction: "sent", at: new Date("2026-11-20T00:00:00Z") },
+          {
+            address: "a@example.test",
+            direction: "received",
+            at: new Date("2026-11-21T00:00:00Z"),
+          },
+        ],
+      },
+    });
+    await start(deps);
+    expect(woke()?.text).toContain(
+      "  Record: saved in this role; on hold since 2026-11-28; CRM: stage Screen, active, outreach contacted; stored mail with this address: 1 sent, 1 received; interviews: 2026-12-02T17:00:00.000Z (completed).",
+    );
+  });
+
+  it("says the record was not read when it could not be", async () => {
+    const deps = fixture({ replies: [reply("a", "Interested!")] });
+    await start(deps);
+    expect(woke()?.text).toContain("  Record: not read.");
   });
 });
 
