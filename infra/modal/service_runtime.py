@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit
 from infra.modal.release_config import (public_origin, staging_environment, staging_database_environment,
                                         reject_staging_dotenv, check_staging_database)
 
@@ -36,16 +36,6 @@ def session_environment(env):
     return {**env, "DATABASE_URL": env.get("REALTIME_DATABASE_URL") or env["DATABASE_URL"]}
 
 
-def without_statement_timeout(url):
-    """The pooler's statement_timeout cancelled a long backfill UPDATE (57014) after its ALTER had
-    committed, since Prisma does not wrap a migration in a transaction. Only the release step's
-    connection lifts it, through libpq's `options` startup parameter."""
-    parts = urlsplit(url)
-    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key != "options"]
-    options = " ".join(filter(None, [dict(parse_qsl(parts.query)).get("options", ""), "-c statement_timeout=0"]))
-    return urlunsplit(parts._replace(query=urlencode([*query, ("options", options)], quote_via=quote)))
-
-
 def release_migrate(root, release_profile, environ):
     """The release step: apply pending migrations once, before new containers start.
 
@@ -59,7 +49,6 @@ def release_migrate(root, release_profile, environ):
     else:
         env = dict(environ)
     env = session_environment(env)
-    env["DATABASE_URL"] = without_statement_timeout(env["DATABASE_URL"])
     ledger = subprocess.run(["node", "--input-type=module", "-e", FAILED_MIGRATIONS], cwd=root / "packages/db",
                             env=env, capture_output=True, text=True, timeout=60)
     if ledger.returncode:

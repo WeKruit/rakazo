@@ -60,7 +60,11 @@ origin to native authentication and Web/API configuration. Containers never migr
 the release step `infra/modal/migrate.py` applies the unchanged upstream migrations once,
 before the deploy starts the new container (as Heroku's release phase and Fly.io's
 `release_command` do), and refuses while a failed migration is in the ledger. At boot the
-entrypoint only runs `prisma migrate status` and stops if anything is pending or failed. The API owns both
+entrypoint only runs `prisma migrate status` and stops if anything is pending or failed.
+Prisma runs each `migration.sql` on one session-pooler connection without a wrapping transaction,
+and that pooler drops startup `options`, so a migration that may run long (a backfill, an index
+build) starts with `SET statement_timeout = 0;`, as GitLab's `disable_statement_timeout` does.
+The API owns both
 the loopback port 3100 and the public port 8000. `WEB_STATIC_DIR` points at the
 built web directory; Vite is used at build time only. Public routes include
 `/api`, `/rpc`, `/ready`, `/health`, static files and the capability-checked
