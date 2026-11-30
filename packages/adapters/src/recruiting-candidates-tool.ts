@@ -30,10 +30,10 @@ import { getLogger } from "@rakazo/logging";
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import type { PageReader } from "./keyless-http-web.js";
-import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
 import { recheckPeople } from "./recruiting-criteria-check.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
+import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 import {
   bestLookedUpEmail,
   createRecruitingCandidateReportReader,
@@ -252,7 +252,12 @@ export async function executeRecruitingCandidatesTool(
         throw new IsolationError(
           "Read candidate correspondence in the selected role's conversation",
         );
-      let outreachMailbox;
+      let outreachMailbox:
+        | Pick<
+            Awaited<ReturnType<typeof getRecruitingCorrespondence>>,
+            "checkedAt" | "status" | "partial"
+          >
+        | undefined;
       if (!input.cursor && deps.connector) {
         const target = { kind: "bot" as const, botId: trusted.botId, threadId: trusted.threadId };
         const reauthorize = async () => {
@@ -389,6 +394,8 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       return {
         operation: input.operation,
+        activitySource:
+          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. Read mail_history for a current mailbox check on a named person.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({

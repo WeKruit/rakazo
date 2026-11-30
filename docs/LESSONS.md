@@ -294,3 +294,4 @@ that repeats into the existing line instead of adding another.
 - A second device could approve an interview confirmation after the event changed or the candidate cancelled in a new email. Recheck the authorized event and recipient’s latest correspondence when dispatching the approved message.
 
 - The reply skill directed every recruiter answer into role memory. Preserve the authorized scope when saving a sent answer: a named person’s exception belongs with that person in that role, and an explicitly shared policy belongs with the role.
+- A product role reported zero contacted people after its sole approved recipient received the email. Verify Contacts against the provider receipt, the role-scoped mailbox and an uncontacted person after a worker restart.

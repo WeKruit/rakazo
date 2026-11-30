@@ -29,10 +29,15 @@ beforeAll(async () => {
     CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean, "shortlistedAt" timestamp);
     CREATE TEMP TABLE recruiting_crm_workspace_attachments ("roleId" text, "userId" text, "spaceId" text, "mcpServerId" text, "organizationId" text, "crmRoleId" text);
     CREATE TEMP TABLE recruiting_crm_contacts (id text, "userId" text, "spaceId" text, "mcpServerId" text, "organizationId" text, "crmCandidateId" text, "identityKey" text, "archivedAt" timestamp, name text, email text, "linkedinUrl" text);
-    CREATE TEMP TABLE recruiting_candidate_occurrences ("candidateKey" text, "roleId" text, name text, "pageId" text, "rowIndex" int);
+    CREATE TEMP TABLE recruiting_candidate_occurrences ("candidateKey" text, "roleId" text, name text, "pageId" text, "rowIndex" int, email text);
     CREATE TEMP TABLE recruiting_candidate_pages ("effectId" text, "roleId" text, "observedAt" timestamp);
     CREATE TEMP TABLE recruiting_crm_messages ("userId" text, "spaceId" text, "mcpServerId" text, "organizationId" text, "crmCandidateId" text, "crmRoleId" text, direction text, "sentAt" timestamp);
-    CREATE TEMP TABLE recruiting_role_campaigns ("spaceId" text, "roleId" text);
+    CREATE TEMP TABLE recruiting_role_campaigns ("spaceId" text, "roleId" text, "userId" text, "campaignId" text, state jsonb);
+    CREATE TEMP TABLE recruiting_saved_profiles ("ownerUserId" text, "spaceId" text, "personKey" text, profile jsonb);
+    CREATE TEMP TABLE recruiting_inbox_messages (user_id text, space_id text, role_id text, direction text, message_at timestamp, email jsonb);
+    CREATE TEMP TABLE runs (id text, "spaceId" text, "userId" text, "threadId" text);
+    CREATE TEMP TABLE external_effects ("runId" text, "spaceId" text, kind text, status text, result jsonb);
+    CREATE TEMP TABLE mcp_servers ("userId" text, "spaceId" text, endpoint text, slug text);
     INSERT INTO threads VALUES ('t1','g1'),('t2','g2');
     INSERT INTO recruiting_roles VALUES ('r1','One','t1','u','s',NULL),('r2','Two','t2','u','s',NULL),('foreign','Other','t1','other','s',NULL);
     INSERT INTO recruiting_candidates VALUES ('r1','linkedin:/in/a',true,'2026-10-02'),('r2','linkedin:/in/a',true,'2026-10-03'),('r1','unknown',true,NULL),('foreign','private',true,'2026-10-02');
