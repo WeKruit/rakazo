@@ -8,8 +8,10 @@ import {
   applyAccountFrame,
   applyBotStatus,
   applyGroupRunStatus,
+  applyRoleFacts,
   botStatusFromRunEvent,
 } from "../../lib/bot-run-status";
+import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
 import { markOnce } from "../../lib/performance";
 import { retryTransientRead } from "../../lib/read-retry";
 import { publishRecruitingChange } from "../../lib/recruiting-changes";
@@ -359,12 +361,29 @@ export function useShellRoster({
     const spaceId = bootstrapMe?.spaceId;
     if (!userId || !spaceId) return;
     const abort = new AbortController();
+    // A role's rows changed without a roster frame (a mark on Results, a new round): read the
+    // roles again for their sidebar line, at most every two seconds.
+    const roleFacts = createCoalescedRefresh(
+      () =>
+        void rpc.groups
+          .list(undefined, { signal: abort.signal })
+          .then((fresh) => {
+            if (abort.signal.aborted) return;
+            const groups = applyRoleFacts(listsRef.current.groups, fresh);
+            if (groups === listsRef.current.groups) return;
+            listsRef.current = { ...listsRef.current, groups };
+            setGroups(groups);
+          })
+          .catch(() => undefined),
+      { windowMs: 2_000 },
+    );
     void runAccountSubscription({
       signal: abort.signal,
       subscribe: () => rpc.spaces.subscribe({}, { signal: abort.signal }),
       onFrame: (frame) => {
         if (frame.recruiting) {
           publishRecruitingChange(frame.recruiting.roleId);
+          if (frame.recruiting.roleId) roleFacts.request();
           return;
         }
         const next = applyAccountFrame(listsRef.current, frame);
@@ -377,7 +396,10 @@ export function useShellRoster({
         setGroups(next.groups);
       },
     });
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      roleFacts.dispose();
+    };
   }, [userId, bootstrapMe?.spaceId, refreshBots]);
   // The open conversation's run events show at once; the account stream confirms them.
   const applyRunStatus = useCallback((event: ProductEvent) => {

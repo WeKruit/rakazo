@@ -4,6 +4,7 @@ import {
   applyAccountFrame,
   applyBotStatus,
   applyGroupRunStatus,
+  applyRoleFacts,
   botStatusFromRunEvent,
   groupIsWorking,
 } from "./bot-run-status";
@@ -82,6 +83,33 @@ describe("account stream frames", () => {
       updatedAt: at,
     });
     expect(same.bots).toBe(lists.bots);
+  });
+
+  it("carries a role's people shown and running search to its sidebar line", () => {
+    const next = applyAccountFrame(lists, {
+      groupId: "g",
+      shown: 4,
+      searching: true,
+      updatedAt: at,
+    });
+    expect(next.groups).toEqual([{ ...group, shown: 4, searching: true }]);
+  });
+
+  it("takes only the role facts from a fresh read, and keeps the list when they match", () => {
+    const groups = [
+      { id: "g", name: "Engineer", shown: 2, searching: true },
+      { id: "h", name: "Designer" },
+    ];
+    const same = [{ id: "g", name: "Renamed", shown: 2, searching: true }];
+    expect(applyRoleFacts(groups, same)).toBe(groups);
+    const fresh = [
+      { id: "g", name: "Renamed", shown: 5, searching: false },
+      { id: "new", name: "Other", shown: 1, searching: false },
+    ];
+    expect(applyRoleFacts(groups, fresh)).toEqual([
+      { id: "g", name: "Engineer", shown: 5, searching: false },
+      groups[1],
+    ]);
   });
 
   it("says when a frame names a bot or role the lists do not have", () => {
