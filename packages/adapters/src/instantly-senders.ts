@@ -248,7 +248,8 @@ export async function requireSendingMailboxReady(
   if (!state.usable)
     throw new SendingMailboxError(
       "sender_not_ready",
-      "This sending address is not active yet. The draft is saved; sending must wait.",
+      `Nothing was sent: the sending address ${email} is not active yet (${state.state}). The draft is saved and can still be read and edited; this conversation is told once when the address is active.`,
+      email,
     );
   if (!("displayName" in state) || state.displayName !== mine.displayName)
     throw new SendingMailboxError(
@@ -263,6 +264,8 @@ export class SendingMailboxError extends Error {
   constructor(
     readonly code: "sender_not_ready" | "sender_changed",
     message: string,
+    /** The mailbox that is not active yet. */
+    readonly email?: string,
   ) {
     super(message);
   }

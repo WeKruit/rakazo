@@ -387,14 +387,20 @@ it("blocks unprovisioned, paused, unknown or changed senders using real state, w
     display_name: "Acme",
   });
   f.accounts.get(email)!.setup_pending = true;
-  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toThrow(
-    "must wait",
-  );
+  // The refusal names the mailbox that is pending and what is ready now (E23).
+  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toMatchObject({
+    code: "sender_not_ready",
+    email,
+    message: expect.stringContaining(
+      `Nothing was sent: the sending address ${email} is not active yet (provisioning). The draft is saved`,
+    ),
+  });
   f.accounts.get(email)!.setup_pending = false;
   f.accounts.get(email)!.status = 2;
-  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toThrow(
-    "must wait",
-  );
+  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toMatchObject({
+    code: "sender_not_ready",
+    email,
+  });
   f.accounts.get(email)!.status = 1;
   f.accounts.get(email)!.first_name = "Changed";
   await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toThrow(
@@ -465,7 +471,7 @@ it("keeps a confirmed pending sender's zero-recipient draft editable while refus
       { campaign_id: id },
       { campaigns: new Set([id]), mailboxes: new Set([email]) },
     ),
-  ).rejects.toThrow("must wait");
+  ).rejects.toMatchObject({ code: "sender_not_ready", email });
   expect(
     rest.mock.calls.some(([method, path]) => method === "POST" && path.endsWith("/activate")),
   ).toBe(false);

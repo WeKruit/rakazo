@@ -237,6 +237,29 @@ export async function readRecruiterVerdicts(
   return new Map(rows.map((row) => [row.person, row.fit]));
 }
 
+/** The hold or pass this recruiter recorded on a person, if any. */
+export function recruiterDecision(
+  consideration: unknown,
+  actor: Pick<Actor, "userId" | "spaceId">,
+): string | undefined {
+  const parsed = RecruitingCandidateConsiderationSchema.safeParse(consideration);
+  return parsed.success &&
+    parsed.data.source.actor.userId === actor.userId &&
+    parsed.data.source.actor.spaceId === actor.spaceId
+    ? parsed.data.operation
+    : undefined;
+}
+
+/** A person's Results mark: the recruiter's own hold or pass, else the search's "not a fit". */
+export function resultsMark(
+  decision: string | undefined,
+  notFit: boolean,
+): "on hold" | "not a fit" | undefined {
+  if (decision === "hold") return "on hold";
+  if (decision === "pass" || (!decision && notFit)) return "not a fit";
+  return undefined;
+}
+
 /**
  * Everyone Results marks on a role, as the page decides it: on hold, or not a fit (a pass, or the
  * recruiter's own "not a fit" with no decision after it), with their name and the first round
@@ -269,19 +292,13 @@ export async function readRecruitingResultsMarks(
   });
   const decisions = new Map<string, string>();
   for (const candidate of decided) {
-    const parsed = RecruitingCandidateConsiderationSchema.safeParse(candidate.consideration);
-    if (
-      parsed.success &&
-      parsed.data.source.actor.userId === actor.userId &&
-      parsed.data.source.actor.spaceId === actor.spaceId
-    )
-      decisions.set(candidate.candidateKey, parsed.data.operation);
+    const decision = recruiterDecision(candidate.consideration, actor);
+    if (decision) decisions.set(candidate.candidateKey, decision);
   }
   const marks = new Map<string, "on hold" | "not a fit">();
   for (const key of new Set([...notFit, ...decisions.keys()])) {
-    const decision = decisions.get(key);
-    if (decision === "hold") marks.set(key, "on hold");
-    else if (decision === "pass" || (!decision && notFit.has(key))) marks.set(key, "not a fit");
+    const mark = resultsMark(decisions.get(key), notFit.has(key));
+    if (mark) marks.set(key, mark);
   }
   if (!marks.size) return [];
   const keys = [...marks.keys()];

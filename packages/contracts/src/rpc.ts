@@ -142,6 +142,7 @@ import {
   RecruitingRoleCandidatesOutputSchema,
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
+  RestorePreviousRecruitingCriteriaInput,
   ReviseRecruitingRoleInput,
   SetRecruitingCandidateShortlistInput,
   SetRecruitingCandidateShortlistOutput,
@@ -311,6 +312,9 @@ export const SidebarBotStateSchema = z.object({
   needsInput: z.boolean().optional(),
   unread: z.boolean().optional(),
   preview: z.string().max(SIDEBAR_PREVIEW_MAX_LENGTH).optional(),
+  /** A role's people shown (P5's one count) and whether its people search runs. */
+  shown: z.number().int().nonnegative().optional(),
+  searching: z.boolean().optional(),
   /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
   recruiting: z.object({ roleId: Id.nullable() }).optional(),
   updatedAt: IsoDate,
@@ -977,6 +981,9 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
+    restorePreviousCriteria: oc
+      .input(RestorePreviousRecruitingCriteriaInput)
+      .output(recruitingWorkspace),
     listResearch: oc
       .input(z.strictObject({ roleId: RecruitingId }).safeExtend(listPageFields))
       .output(

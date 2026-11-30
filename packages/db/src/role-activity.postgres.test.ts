@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { createGroupRepos } from "./groups.js";
 import { readRoleActivity } from "./role-activity.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -18,9 +19,17 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let close: () => Promise<void>;
   let botId: string;
+  let secondBotId: string;
 
   const openRole = async (title: string) => {
-    const group = await prisma.chatGroup.create({ data: { spaceId, userId, name: title } });
+    const group = await prisma.chatGroup.create({
+      data: {
+        spaceId,
+        userId,
+        name: title,
+        members: { create: [{ botId }, { botId: secondBotId }] },
+      },
+    });
     const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
     const role = await prisma.$transaction(async (tx) => {
       const created = await tx.recruitingRole.create({
@@ -90,6 +99,9 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     botId = (await prisma.bot.create({ data: { spaceId, userId, name: "Kruit", color: "blue" } }))
       .id;
+    secondBotId = (
+      await prisma.bot.create({ data: { spaceId, userId, name: "Search", color: "green" } })
+    ).id;
   });
 
   afterAll(async () => {
@@ -191,5 +203,81 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
 
     // Another account reads nothing of these roles.
     expect(await readRoleActivity(prisma, { spaceId, userId: "someone-else" }, {})).toEqual([]);
+  });
+
+  it("leaves out people marked not a fit, and the sidebar's role row reads the same count", async () => {
+    const role = await openRole("Data Lead");
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: role.runId,
+        kind: "recruiting_research",
+        idempotencyKey: `research-${Math.random()}`,
+        status: "completed",
+        request: {},
+      },
+    });
+    await prisma.recruitingCalibrationRound.create({
+      data: {
+        roleId: role.roleId,
+        round: 1,
+        candidateKeys: ["a", "b", "c", "d"],
+        effectId: effect.id,
+      },
+    });
+    const source = (operation: string) => ({
+      operation,
+      source: {
+        messageId: "m1",
+        threadId: role.threadId,
+        seq: 1,
+        createdAt: new Date().toISOString(),
+        quote: "q",
+        actor: { userId, spaceId },
+      },
+    });
+    // b: the recruiter said not a fit; c: the recruiter passed; a: said not a fit but is now
+    // held, so a stays shown; d: a good example.
+    await prisma.recruitingCandidate.createMany({
+      data: [
+        {
+          roleId: role.roleId,
+          candidateKey: "a",
+          verdict: { fit: "not_fit" },
+          consideration: source("hold"),
+        },
+        { roleId: role.roleId, candidateKey: "b", verdict: { fit: "not_fit" } },
+        {
+          roleId: role.roleId,
+          candidateKey: "c",
+          consideration: source("pass"),
+        },
+        {
+          roleId: role.roleId,
+          candidateKey: "d",
+          verdict: { fit: "good_example" },
+        },
+      ],
+    });
+
+    const [activity] = await readRoleActivity(prisma, actor, {
+      threadId: role.threadId,
+    });
+    expect(activity).toMatchObject({
+      roleId: role.roleId,
+      shown: 2,
+      search: null,
+    });
+
+    const groups = await createGroupRepos(prisma).listGroups({
+      spaceId,
+      userId,
+      email: `${userId}@rakazo.test`,
+      isDeploymentOwner: false,
+    } as never);
+    expect(groups.find((group) => group.threadId === role.threadId)).toMatchObject({
+      shown: 2,
+      searching: false,
+    });
   });
 });

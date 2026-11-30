@@ -6,6 +6,7 @@ import type {
   ConnectorProvider,
   ConnectorRoute,
   ConnectorTool,
+  JobPublisher,
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
@@ -77,7 +78,7 @@ import {
   readInstantlyEmailPage,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
-import { ownMailboxSendingAllowed } from "./instantly-senders.js";
+import { ownMailboxSendingAllowed, SendingMailboxError } from "./instantly-senders.js";
 import {
   DIRECT_TOOL_LIMIT,
   deferTools,
@@ -114,6 +115,7 @@ import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { createSafeRemoteFetch } from "./remote-mcp.js";
 import { withOpenQuestions } from "./reply-open-questions.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
+import { armSendingMailboxWait } from "./sending-mailbox-wait.js";
 
 const INSTANTLY_MCP = "https://mcp.instantly.ai/mcp";
 const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1";
@@ -950,6 +952,8 @@ export class McpConnector implements ConnectorProvider {
     private readonly secrets: SecretStore,
     private readonly options: {
       deferSequenceObservation?: (work: () => Promise<void>) => void;
+      /** Queues the wait that tells a conversation once its refused send's mailbox is active. */
+      jobs?: Pick<JobPublisher, "enqueue">;
       stdioEnabled?: boolean;
       allowedCommands?: string[];
       network?: RemoteTransportDependencies;
@@ -1913,6 +1917,19 @@ export class McpConnector implements ConnectorProvider {
         ),
       };
     } catch (error) {
+      if (
+        error instanceof SendingMailboxError &&
+        error.code === "sender_not_ready" &&
+        error.email &&
+        call.route?.resourceId &&
+        this.options.jobs
+      )
+        await armSendingMailboxWait(
+          { prisma: this.prisma, jobs: this.options.jobs },
+          context,
+          call.route.resourceId,
+          error.email,
+        );
       // Zod and our own messages carry no secrets; the provider's own reason is redacted and kept
       // so the agent can correct its arguments; anything else stays generic.
       const detail =
