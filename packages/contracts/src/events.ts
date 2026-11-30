@@ -558,6 +558,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     cardAnswer: z.literal(true).optional(),
     /** The sender's interface language when they wrote this, such as "zh-CN" or "en". */
     uiLocale: UiLocaleTag.optional(),
+    /** Sent with the New role form: the recruiter asked to open this as a new role. */
+    newRole: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal("card"),
@@ -943,7 +945,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 20;
+export const EVENT_FORMAT_VERSION = 21;
 
 export const ProductEventSchema = z
   .object({

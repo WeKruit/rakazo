@@ -2942,6 +2942,7 @@ export function createRouter(deps: RouterDeps) {
                   ...(input.recruitingContext
                     ? { recruitingContext: input.recruitingContext }
                     : {}),
+                  ...(input.newRole ? { newRole: true as const } : {}),
                 }
               : block,
           );

@@ -32,6 +32,8 @@ export interface RunFacts {
   kinds: RunKind[];
   /** The recruiter's screen language, from the UI locale their client sent. */
   screen?: ReplyLanguage;
+  /** The person's message was sent with the New role form (its text block's `newRole`). */
+  newRoleForm?: boolean;
   /** First lines of each approval card still waiting for the person's press. */
   waitingCards: string[];
   /** The agent's memory as each run starts with it (`loadAgentMemoryContext`, facts only). */
@@ -151,6 +153,10 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
       : []),
   ];
+  if (facts.newRoleForm)
+    lines.push(
+      "The person sent their message with the New role form: they asked to open it as a new role.",
+    );
   if (facts.screen)
     lines.push(
       `The recruiter's screen is in ${facts.screen === "zh" ? "Chinese" : "English"}. ${screenNote(facts.screen)}`,
@@ -270,7 +276,7 @@ export async function loadRunFacts(
     : Promise.resolve(undefined);
   // An abort rejects it too; the reads below then throw first, so it must not be left unhandled.
   connectionsRead.catch(() => undefined);
-  const [memory, typedLocale, waitingCards, spend, previousRun, roles] = await Promise.all([
+  const [memory, personBlocks, waitingCards, spend, previousRun, roles] = await Promise.all([
     attempt(
       "the memory",
       async () =>
@@ -288,7 +294,7 @@ export async function loadRunFacts(
     ),
     scope.recruiting && personMessageIds.length
       ? attempt(
-          "the screen language",
+          "the person's message fields",
           async () =>
             (
               await deps.prisma.message.findMany({
@@ -298,11 +304,10 @@ export async function loadRunFacts(
               })
             )
               .flatMap((row) => (Array.isArray(row.blocks) ? row.blocks : []) as MessageBlock[])
-              .flatMap((block) => (block.kind === "text" && block.uiLocale ? [block.uiLocale] : []))
-              .at(-1),
-          undefined,
+              .flatMap((block) => (block.kind === "text" ? [block] : [])),
+          [],
         )
-      : Promise.resolve(undefined),
+      : Promise.resolve([]),
     scope.recruiting && kinds.includes("person")
       ? attempt(
           "the waiting approval cards",
@@ -350,6 +355,10 @@ export async function loadRunFacts(
       : Promise.resolve(undefined),
   ]);
   const connections = await connectionsRead;
+  const typedLocale = personBlocks
+    .flatMap((block) => (block.uiLocale ? [block.uiLocale] : []))
+    .at(-1);
+  const newRoleForm = personBlocks.some((block) => block.newRole === true);
   const previousRunLimit =
     previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
       ? previousRun.stopKind
@@ -362,6 +371,7 @@ export async function loadRunFacts(
   return {
     kinds,
     ...(screen ? { screen } : {}),
+    ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
     ...(memory ? { memory } : {}),
     ...(spend !== undefined ? { spend } : {}),
