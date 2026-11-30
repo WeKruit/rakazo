@@ -1,7 +1,7 @@
 import type { MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
 import { RecruitingCrmImportArgsSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
 import { formatCron, humanizeToolName, redactSecrets } from "@rakazo/core";
-import { redactToolArgsForReview } from "./auto-review.js";
+import { redactToolArgsForReview } from "./approval-args.js";
 import type {
   InstantlyActivationDisplay,
   InstantlyReplyDisplay,

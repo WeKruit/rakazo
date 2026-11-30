@@ -247,10 +247,6 @@ msgstr ""
 msgid "Add a client and put {0} under it."
 msgstr ""
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Add a model in Settings to use this."
-msgstr "Ajoutez un modèle dans les Paramètres pour utiliser cette fonctionnalité."
-
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Add a name and prompt."
 msgstr ""
@@ -1766,10 +1762,6 @@ msgstr "Impossible de révoquer la connexion"
 msgid "Could not save"
 msgstr "Impossible d'enregistrer"
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Could not save Auto Review"
-msgstr "Impossible d'enregistrer la révision automatique"
-
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Impossible d'enregistrer le groupe"
@@ -2578,10 +2570,6 @@ msgstr "Finalisation de la connexion MCP…"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Fit rationale"
 msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr "Signaler les actions inattendues"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Follow-up email"

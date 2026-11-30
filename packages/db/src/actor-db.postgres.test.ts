@@ -1350,10 +1350,6 @@ suite("first-batch RLS with a real restricted role", () => {
           return db.aiDataConsent.create({
             data: { userId, spaceId, recipientKey: "synthetic", version: "1" },
           });
-        if (table === "action_auto_review_preferences")
-          return db.actionAutoReviewPreference.create({
-            data: { userId, spaceId },
-          });
         return db.notificationPreference.create({ data: { userId, spaceId } });
       };
       const read = () =>
@@ -1433,8 +1429,8 @@ suite("first-batch RLS with a real restricted role", () => {
         await expect(
           run(0, () => insert(restricted.prisma, actors[0]!.userId, actors[0]!.spaceId)),
         ).rejects.toThrow(/row-level security/);
-        // These two lack a composite membership FK: rows remain, but RLS revokes access.
-        if (table === "notification_preferences" || table === "action_auto_review_preferences") {
+        // This one lacks a composite membership FK: rows remain, but RLS revokes access.
+        if (table === "notification_preferences") {
           const rows = await admin.prisma.$queryRawUnsafe<unknown[]>(
             `SELECT * FROM "${table}" WHERE "userId"=$1`,
             actors[0]!.userId,

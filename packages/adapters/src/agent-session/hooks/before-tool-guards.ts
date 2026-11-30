@@ -8,14 +8,12 @@ import {
   externalTextTriggerToolRefusal,
   internalMcpWriteEndpoint,
   oneTimeMcpWriteEndpoint,
-  planActionGate,
   RateWindow,
   RUN_EGRESS_PER_MINUTE,
   RUN_EGRESS_RATE_LIMITED,
   redactSecrets,
   resolveActionApprovalDetail,
   toolReadsExternalText,
-  toolRequiresApproval,
   toolRequiresExplicitApproval,
   unattendedMemoryWrite,
   unattendedTriggerToolRequiresApproval,
@@ -77,8 +75,6 @@ export interface BeforeToolGuardsInput extends Omit<ToolGateInput, "readExternal
   serverEndpoint?(route: ConnectorRoute): Promise<string | null | undefined>;
   /** The owner's approval rules; a failed read fails the call. */
   loadApprovalRules?(): Promise<ActionApprovalRule[]>;
-  /** Auto review is on for this account and its checker is configured. */
-  autoReview?(): Promise<boolean>;
   /** The egress window; the process-wide one by default. */
   egressWindow?: RateWindow;
   /**
@@ -93,8 +89,7 @@ export type CardRequirement =
   | "unattended_trigger"
   | "explicit_approval"
   | "memory_confirmation"
-  | "owner_rule"
-  | "auto_review";
+  | "owner_rule";
 
 export interface BeforeToolGuards {
   /** `GuardrailDeps.checkTool` (guardrails.ts), replacing `createToolGate`. */
@@ -210,15 +205,13 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
 }
 
 /**
- * The cards the runner shows only for an outside send: auto review checks sends alone, and a
- * built-in's one-time decision (create_space) runs without one. An owner's require-approval
+ * The cards the runner shows only for an outside send: a built-in's one-time decision
+ * (create_space) runs without one. An owner's require-approval
  * rule holds any call for its card; an unattended run and a memory save after outside text still
  * refuse the call.
  */
 function cardlessOutsideSends(card: CardRequirement, name: string): boolean {
-  return (
-    card === "auto_review" || (card === "explicit_approval" && BUILTIN_AGENT_TOOL_NAMES.has(name))
-  );
+  return card === "explicit_approval" && BUILTIN_AGENT_TOOL_NAMES.has(name);
 }
 
 /** The name the approval policy reads. */
@@ -242,7 +235,6 @@ export async function cardRequirement(
     | "serverEndpoint"
     | "loadApprovalRules"
     | "loadOwnerToolRules"
-    | "autoReview"
   >,
   call: {
     runId: string;
@@ -305,8 +297,6 @@ export async function cardRequirement(
   if (requiresUnattendedApproval) return "unattended_trigger";
   if (requiresExplicitApproval) return "explicit_approval";
   if (memory && "confirm" in memory) return "memory_confirmation";
-  const requiresApprovalByDefault =
-    !verifiedInternalWrite && toolRequiresApproval(policyToolName, viaConnector, declaredReadOnly);
   const rules = await (input.loadApprovalRules ?? input.loadOwnerToolRules)();
   const kinds = [...input.connectedProviders];
   const resolve = (toolName: string) =>
@@ -330,14 +320,5 @@ export async function cardRequirement(
       matchingRules: [...new Set([...resolved.matchingRules, ...actual.matchingRules])],
     };
   }
-  const autoReview = (await input.autoReview?.()) === true;
-  const plan = planActionGate({
-    resolved,
-    consequential: requiresApprovalByDefault,
-    autoReviewEnabled: autoReview,
-    checkerConfigured: autoReview,
-  });
-  if (plan === "ask") return "owner_rule";
-  if (plan === "judge") return "auto_review";
-  return undefined;
+  return resolved.decision === "ask" ? "owner_rule" : undefined;
 }

@@ -64,7 +64,6 @@ model User {
   mcpServers                  McpServer[]
   botSections                 BotSection[]
   actionApprovalRules         ActionApprovalRule[]
-  actionAutoReviewPreferences ActionAutoReviewPreference[]
   createdSpaces               Space[]                      @relation("SpaceCreator")
   botSecrets BotSecret[]
   agentSecrets               AgentSecret[]
@@ -199,20 +198,6 @@ model ActionApprovalRule {
   @@map("action_approval_rules")
 }
 
-model ActionAutoReviewPreference {
-  id        String   @id @default(cuid())
-  spaceId   String
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  enabled   Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([spaceId, userId])
-  @@map("action_auto_review_preferences")
-}
-
 model Member {
   id               String        @id
   organizationId   String
@@ -285,7 +270,6 @@ model Space {
   botMcpServers               BotMcpServer[]
   messagingIdentities         MessagingIdentity[]
   actionApprovalRules         ActionApprovalRule[]
-  actionAutoReviewPreferences ActionAutoReviewPreference[]
   secrets                     Secret[]
   chatGroups                  ChatGroup[]
   botSecrets BotSecret[]

@@ -8,11 +8,7 @@ type Identity = Pick<Actor, "userId" | "spaceId">;
 type Adapter = Awaited<ReturnType<PrismaPg["connect"]>>;
 type Query = Parameters<Adapter["queryRaw"]>[0];
 type Transaction = Awaited<ReturnType<Adapter["startTransaction"]>>;
-export const actorPreferenceRlsTables = [
-  "ai_data_consents",
-  "action_auto_review_preferences",
-  "notification_preferences",
-] as const;
+export const actorPreferenceRlsTables = ["ai_data_consents", "notification_preferences"] as const;
 /** A user's own rows in any Space they belong to (credentials and devices follow the person). */
 export const actorUserRlsTables = [
   "secrets",
