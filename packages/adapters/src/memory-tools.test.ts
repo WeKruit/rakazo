@@ -150,6 +150,53 @@ describe("runMemoryCommand", () => {
     );
   });
 
+  it("writes only the folders the conversation may write, and still reads every folder", async () => {
+    const s = store([
+      { scope: "bot", botId: "bot", path: "MEMORY.md", content: "role lead's", revision: 1 },
+    ]);
+    const accountOnly = { ...scope, writable: ["user" as const] };
+    for (const args of [
+      { command: "create", path: "/memories/agent/MEMORY.md", file_text: "x", expectedRevision: 1 },
+      {
+        command: "create",
+        path: "/memories/conversation/x.md",
+        file_text: "x",
+        expectedRevision: 0,
+      },
+      {
+        command: "rename",
+        old_path: "/memories/agent/MEMORY.md",
+        new_path: "/memories/account/MEMORY.md",
+        expectedRevision: 1,
+      },
+    ])
+      expect(await runMemoryCommand(s.memory, accountOnly, args, context)).toEqual({
+        error: expect.stringContaining("/memories/account"),
+      });
+    expect(s.commit).not.toHaveBeenCalled();
+    expect(
+      await runMemoryCommand(
+        s.memory,
+        accountOnly,
+        { command: "view", path: "/memories/agent/MEMORY.md" },
+        context,
+      ),
+    ).toMatchObject({ content: "role lead's" });
+    expect(
+      await runMemoryCommand(
+        s.memory,
+        accountOnly,
+        {
+          command: "create",
+          path: "/memories/account/MEMORY.md",
+          file_text: "Team: A",
+          expectedRevision: 0,
+        },
+        context,
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   it("never reaches another bot's or another conversation's documents", async () => {
     const s = store([
       { scope: "bot", botId: "other-bot", path: "MEMORY.md", content: "theirs", revision: 3 },

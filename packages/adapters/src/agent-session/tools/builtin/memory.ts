@@ -27,6 +27,10 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             ...(thread.groupId ? { groupId: thread.groupId } : {}),
             runId: run.id,
             threadId: thread.id,
+            // The recruiter's main chat keeps only what holds for every role (account memory).
+            ...(thread.groupId?.startsWith("recruiting-global-")
+              ? { writable: ["user" as const] }
+              : {}),
           },
           args,
           context,
