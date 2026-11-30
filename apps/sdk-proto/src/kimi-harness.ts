@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -194,7 +194,9 @@ export const kimiHarness: Harness = {
         const args = toolCall.rawInput ?? argsOf(String(toolCall.toolCallId));
         if (["Read", "Write", "Edit"].includes(name)) {
           const path = String((args as { path?: string; file_path?: string } | undefined)?.path ?? (args as { file_path?: string } | undefined)?.file_path ?? "");
-          return pick(join(input.cwd, path).startsWith(memoryDir) || path.startsWith(memoryDir) ? allow : reject);
+          // The main chat's memory folder is a link to the account's; Kimi Code may report either path.
+          const inMemory = [memoryDir, realpathSync(memoryDir)].some((dir) => join(input.cwd, path).startsWith(dir) || path.startsWith(dir));
+          return pick(inMemory ? allow : reject);
         }
         if (name === "Skill") return pick(allow);
         const { server, tool } = split(name);
