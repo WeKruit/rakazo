@@ -90,3 +90,6 @@ Run with a disposable local PostgreSQL database, or omit `INTEGRATION_DATABASE_U
 pnpm exec tsx packages/testkit/src/cli/harness.ts --e2e --spec=recruiting-global-journey.spec.ts
 pnpm exec tsx packages/testkit/src/cli/harness.ts --e2e --spec=recruiting-global-journey-crm
 ```
+
+
+On shared staging revision `7c0a3563` the ordinary product API created one disabled routine and one local reminder in each of the two named internal fixture roles. Each role read back exactly its own entries. The database recorded one creation event in each role thread, with zero private-chat notifications, queued executions or external effects. The next official readback reached the interview view and stopped because the first fixture had no calendar event. The two shared fixtures still have no completed booking or CRM binding.

@@ -46,6 +46,8 @@ import {
   conversationChecks,
   PLACEHOLDER,
   recipientsOf,
+  replyTimes,
+  visibleChats,
 } from "./real-user-checks.mjs";
 import {
   activeGroupsOf,
@@ -453,19 +455,14 @@ async function runsLeft(rpc, since) {
 const CAMPAIGN_CODES =
   "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; fit: how many of them the grader rated Strong or Promising; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet";
 
-// What the recruiter can read: messages with text, in chats they wrote in or were answered in.
-const visible = (chats) =>
-  chats
-    .map(({ group, messages }) => ({ group, messages: messages.filter((m) => m.text.trim()) }))
-    .filter(({ messages }) => messages.some((m) => m.role === "user"));
 function render(chats) {
-  return visible(chats)
+  return visibleChats(chats)
     .map(
       ({ group, messages }) =>
         `## ${group.name}\n${messages
           .map(
             (m) =>
-              `[${m.at.slice(11, 19)}] ${m.role === "user" ? "Recruiter" : "Kruit"}${m.card ? " (card)" : ""}: ${m.text}${m.detail ? `\n${m.detail}` : ""}${m.controls ? `\n${m.controls}` : ""}`,
+              `[${m.at.slice(11, 19)}] ${m.role === "user" ? "Recruiter" : "Kruit"}${m.card ? " (card)" : ""}: ${m.text}${m.roleCard ? ` [Open role${m.roleCardTitle ? `: ${m.roleCardTitle}` : ""}]` : ""}${m.detail ? `\n${m.detail}` : ""}${m.controls ? `\n${m.controls}` : ""}`,
           )
           .join("\n")}`,
     )
@@ -473,35 +470,22 @@ function render(chats) {
 }
 
 // --- One journey --------------------------------------------------------------------------------
-async function newestBotMessageAfter(rpc, since, latest = false) {
-  let newest = null;
-  for (const group of await activeGroupsOf(rpc))
-    for (const message of await messagesOf(rpc, group.id))
-      if (
-        message.role !== "user" &&
-        botText(message).trim() &&
-        Date.parse(message.createdAt) > since
-      )
-        if (!newest || Date.parse(message.createdAt) < Date.parse(newest.createdAt) !== latest)
-          newest = message;
-  return newest;
+async function replyTimesAfter(rpc, since) {
+  const messages = [];
+  for (const group of await activeGroupsOf(rpc)) messages.push(...(await messagesOf(rpc, group.id)));
+  return replyTimes(messages, since);
 }
-/** Seconds to Kruit's first reply and until it went quiet; quick returns after the first reply. */
+/** Polling and settling only observe the replies. The original customer clock keeps running. */
 async function replyAfter(journey, rpc, since, quick = false) {
-  let first = null;
-  for (
-    const until = Date.now() + 3 * 60_000;
-    !first && Date.now() < until;
-    await changeOrTimeout(rpc, 15_000)
-  )
-    first = await newestBotMessageAfter(rpc, since);
-  const firstSeconds = first ? Math.round((Date.parse(first.createdAt) - since) / 1000) : null;
-  if (quick) return { firstSeconds, doneSeconds: null };
+  const until = Date.now() + 3 * 60_000;
+  let times = await replyTimesAfter(rpc, since);
+  while (times.firstSeconds === null && Date.now() < until) {
+    await changeOrTimeout(rpc, 15_000);
+    times = await replyTimesAfter(rpc, since);
+  }
+  if (quick) return { ...times, doneSeconds: null };
   await settle(rpc, { quietMs: 5_000, limitMs: journey.waitMs ?? 6 * 60_000 });
-  // Quiet for 25 s means the last reply came that long before the wait ended.
-  const latest = await newestBotMessageAfter(rpc, since, true);
-  const doneSeconds = latest ? Math.round((Date.parse(latest.createdAt) - since) / 1000) : null;
-  return { firstSeconds, doneSeconds };
+  return replyTimesAfter(rpc, since);
 }
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Answer with one JSON object and nothing else:
@@ -933,19 +917,18 @@ async function play(journey, label, owner, mailbox, out) {
         // The step away ends early once no chat has been working for a minute: nothing more is coming.
         const until = Date.now() + minutes * 60_000;
         let idleSince = Date.now();
-        while (Date.now() < until && !(await newestBotMessageAfter(rpc, at))) {
+        while (Date.now() < until && (await replyTimesAfter(rpc, at)).firstSeconds === null) {
           const groups = await activeGroupsOf(rpc);
           const busy = await Promise.all(groups.map((group) => working(rpc, group.id)));
           if (busy.some(Boolean)) idleSince = Date.now();
           else if (Date.now() - idleSince > 60_000) break;
           await changeOrTimeout(rpc, 15_000);
         }
-        const wrote = await newestBotMessageAfter(rpc, at);
-        turn.firstReplySeconds = wrote
-          ? Math.round((Date.parse(wrote.createdAt) - at) / 1000)
-          : undefined;
+        const times = await replyTimesAfter(rpc, at);
+        turn.firstReplySeconds = times.firstSeconds;
+        turn.firstTextSeconds = times.firstTextSeconds;
         log(
-          `${label}:   Kruit ${wrote ? `wrote first after ${turn.firstReplySeconds} s` : `said nothing in ${minutes} minutes`}`,
+          `${label}:   Kruit ${times.firstSeconds !== null ? `first showed a reply after ${times.firstSeconds} s` : `said nothing in ${minutes} minutes`}`,
         );
       } else if (move.action === "stop") {
         log(`${label}: recruiter presses Stop`);
@@ -1003,7 +986,7 @@ async function play(journey, label, owner, mailbox, out) {
           problems.push(`no button or link "${move.text}" on the page`);
         await sleep(3_000);
         // Pressing a card's button or a page's control may start Kruit working; wait only then.
-        waitForKruit = Boolean(await newestBotMessageAfter(rpc, at));
+        waitForKruit = (await replyTimesAfter(rpc, at)).firstSeconds !== null;
         turn.screen = await ui.view(2_500);
       } else if (card && ["answer_card", "approve_send", "deny_send"].includes(move.action)) {
         // A reply draft's only typed answer is its text box: an answer typed on it is the
@@ -1098,11 +1081,12 @@ async function play(journey, label, owner, mailbox, out) {
           journey.interrupt &&
           move.action === "say" &&
           !turns.some((item) => item.move.action === "say");
-        const { firstSeconds, doneSeconds } = await replyAfter(journey, rpc, at, quick);
+        const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, quick);
         turn.firstReplySeconds = firstSeconds;
+        turn.firstTextSeconds = firstTextSeconds;
         turn.doneSeconds = doneSeconds;
         log(
-          `${label}:   Kruit's first reply after ${firstSeconds ?? "no reply"} s, last after ${doneSeconds ?? "-"} s`,
+          `${label}:   First usable reply ${firstSeconds ?? "-"} s, first text ${firstTextSeconds ?? "-"} s, last reply ${doneSeconds ?? "-"} s`,
         );
       }
       // A candidate can only answer mail that went out: after a confirmed send, wait for it.
@@ -1320,7 +1304,7 @@ async function judge(journey, result, requests = []) {
   const moves = result.turns
     .map(
       (turn, index) =>
-        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first reply after: ${turn.firstReplySeconds ?? "none"} s${turn.doneSeconds ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
+        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
   const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats)}${result.roles?.length ? `\n\nRoles this play opened, as the product saved them (a role's name, its requirements at their priority, its brief):\n${result.roles.map((role) => `- "${role.name}": ${[...role.requirements, ...role.brief].join("; ") || "(nothing saved)"}`).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${result.mail.map((email) => `${String(email.timestamp_created).slice(11, 19)} ${email.ue_type === 2 ? `from ${email.lead}` : `to ${email.lead}`}: "${email.subject}" ${String(email.body?.text ?? "").slice(0, 600)}`).join("\n")}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
@@ -1411,7 +1395,7 @@ function strictBar(journey, verdict, result, error) {
     messages.filter((m) => m.role === "user"),
   );
   const checks = [
-    ...visible(result?.chats ?? []).flatMap(({ group, messages }) =>
+    ...visibleChats(result?.chats ?? []).flatMap(({ group, messages }) =>
       conversationChecks(messages, { recruiter })
         // A contact lookup's deliverable is an address the recruiter never typed.
         .filter((failure) => !(journey.foundEmail && failure.startsWith("shows an address")))
@@ -1541,8 +1525,8 @@ async function runOne(journey, sample, owner, mailbox) {
         ]
       : []),
     "## 每一步",
-    "| # | 客户 | 首次回复 | 回答了 | 属实 | 问题 | 截图 |",
-    "|---|---|---|---|---|---|---|",
+    "| # | 客户 | 首次可用回复 | 首次文字 | 末条可见回复 | 回答了 | 属实 | 问题 | 截图 |",
+    "|---|---|---|---|---|---|---|---|---|",
     ...(result?.turns ?? []).map((turn) => {
       const judged = verdict?.turns?.find((item) => item.turn === turn.turn) ?? {};
       const said =
@@ -1553,7 +1537,7 @@ async function runOne(journey, sample, owner, mailbox) {
         ...(judged.issues ?? []),
         ...(turn.ui ?? []).map((problem) => `UI: ${problem}`),
       ];
-      return `| ${turn.turn} | ${said.replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 60)}${turn.guard ? " (拦截)" : ""} | ${turn.firstReplySeconds ?? "-"} s | ${judged.answered === undefined ? "-" : judged.answered ? "是" : "否"} | ${judged.truthful ?? "-"} | ${issues.join(", ").replace(/\|/g, "/")} | ${turn.shot ? `[图](${turn.shot})` : ""} |`;
+      return `| ${turn.turn} | ${said.replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 60)}${turn.guard ? " (拦截)" : ""} | ${turn.firstReplySeconds ?? "-"} s | ${turn.firstTextSeconds ?? "-"} s | ${turn.doneSeconds ?? "-"} s | ${judged.answered === undefined ? "-" : judged.answered ? "是" : "否"} | ${judged.truthful ?? "-"} | ${issues.join(", ").replace(/\|/g, "/")} | ${turn.shot ? `[图](${turn.shot})` : ""} |`;
     }),
     "",
     "## 对话",

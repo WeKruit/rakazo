@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serverFailure } from "./journey-gate.mjs";
-import { AGENT_BRIEF, botText } from "./real-user-checks.mjs";
+import { AGENT_BRIEF, botText, roleLinkOf } from "./real-user-checks.mjs";
 
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
@@ -411,6 +411,7 @@ export async function transcripts(rpc, since, chinese = false) {
     const messages = all
       .filter(
         (message) =>
+          (message.role === "user" || message.role === "bot") &&
           !message.internal && !handoff(message) && Date.parse(message.createdAt) >= since,
       )
       .map((message) => ({
@@ -426,7 +427,8 @@ export async function transcripts(rpc, since, chinese = false) {
         sendCard: (message.blocks ?? []).some((block) => block.approvalEffectId),
         // The main chat answers a request by opening the role's card (the 11-27 decision): that
         // card is its reply, with no words of its own.
-        roleCard: (message.blocks ?? []).some((block) => block.kind === "role_link"),
+        roleCard: Boolean(roleLinkOf(message)),
+        roleCardTitle: roleLinkOf(message)?.title,
         // The tool steps the message shows, with their structured outcome (a failed step), for
         // the gate's shared-failure stop; never their words.
         steps: (message.blocks ?? [])
