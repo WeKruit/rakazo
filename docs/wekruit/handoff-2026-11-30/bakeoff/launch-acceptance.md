@@ -144,3 +144,9 @@ Claude 切换后的专项通过普通 `threads/send` 和 `threads/answer` 搭配
 本地原始日志为 `/tmp/rakazo-role-return-rxkilled.log`（修前）、`/tmp/rakazo-role-return-recovered-receiver.log` 和 `/tmp/rakazo-role-return-recovered-published.log`。同一脚本的 `receiver` 与 `published` 模式可用新空库复跑。该检查使用真实 SDK、正常产品 API、Graphile 与 PostgreSQL，模型端点受控，无新外部调用费用。两端都没有留下送达证据的情况在 `uncertain` 中单列，原操作进入明确失败且没有重投。
 
 完整 `pnpm --filter @rakazo/adapters check` 通过。原生工具、推理档位、岗位来源和会话宿主四套定向测试共 63/63 通过。附加的来源反例覆盖普通用户正文、无法验证的 PID、重复使用原收据但更换岗位，以及更换正文。
+
+### 正常招聘岗位可调用的原生技能
+
+共享测试的原始模型记录显示，用产品提示中的显示标题调用邮件技能时，SDK 返回了 `Unknown skill: Write an email or template`。修复后在新隔离数据库的正常 API 和独立 Graphile worker 中，从受控本地模型实际收到的 SDK 目录读取十个招聘技能的公开名称，按目录原样逐一调用。随后终止 worker，使用同一岗位重新启动服务并重复。十个名称跨重启完全一致，安装临时目录确实发生变化。20 次调用均有原始 tool_use_id 对应的成功结果，紧随同一原生消息的正文逐字等于该版本产品的技能定义，每次只展开一次元数据。
+
+邮件技能的公开名称为 `kruit-recruiting:write-an-email-or-template`。它实际将如何以招聘者身份写完整邮件、修改后展示全文、请求写一组邮件时保存 Markdown 和可编辑 JSON 的原文传入模型。未分配这些技能的主管在实际原生目录中看到零个招聘技能；对同一邮件技能的调用得到 SDK 的 `Unknown skill`。此项使用已安装的真实 Claude SDK、本地受控模型端点和两个不同 worker，没有调用外部模型。逐技能名称、正文 SHA-256、原始调用 ID 和返回结果保存在 `/tmp/rakazo-rc12-skills-worker/verified-tools.json`；同目录下的 `cold-latest.json`、`restart-latest.json`、`supervisor-latest.json` 保留原生消息。

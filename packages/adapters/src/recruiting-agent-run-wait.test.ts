@@ -19,6 +19,8 @@ const answer = (id: string, status: string, runId = "agent_run_1") => ({
 function fixture(options: {
   answers: Array<ReturnType<typeof answer>>;
   woken?: boolean;
+  estimatedAt?: number;
+  parked?: boolean;
   member?: boolean;
   /** What the provider says about the run now; an Error when the read fails. */
   provider?: string | Error;
@@ -30,10 +32,28 @@ function fixture(options: {
     payload: { text: string; wakeKey?: string };
     trigger: string;
   }> = [];
+  let reported = 0;
+  let ended = false;
+  const updateEstimate = vi.fn(
+    async (args: { data: { status?: string; result?: { reported: number } } }) => {
+      if (ended) return { count: 0 };
+      reported = args.data.result?.reported ?? reported;
+      ended = args.data.status === "done";
+      return { count: 1 };
+    },
+  );
   const tx = {
+    externalEffect: { updateMany: updateEstimate },
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    run: { findFirst: vi.fn(async () => null) },
-    sessionInput: { findFirst: vi.fn(async () => (options.woken ? { id: "input" } : null)) },
+    run: { findFirst: vi.fn(async () => (options.parked ? { id: "approval-run" } : null)) },
+    sessionInput: {
+      findFirst: vi.fn(async (args: { where: { payload: { equals: string } } }) =>
+        options.woken ||
+        submitted.some((input) => input.payload.wakeKey === args.where.payload.equals)
+          ? { id: "input" }
+          : null,
+      ),
+    },
     conversationSession: {
       createMany: vi.fn(async () => ({ count: 0 })),
       findUniqueOrThrow: vi.fn(async () => ({ id: "existing-search-session" })),
@@ -63,7 +83,16 @@ function fixture(options: {
     },
     externalEffect: {
       findMany: vi.fn(async () => options.answers),
-      findFirst: vi.fn(async (_args: unknown) => null),
+      findFirst: vi.fn(async (args: { where: { status: string } }) =>
+        args.where.status === "running" && options.estimatedAt !== undefined && !ended
+          ? {
+              id: "estimate",
+              request: { kind: "search", estimateMs: 120000 },
+              result: { reported },
+              createdAt: new Date(options.estimatedAt),
+            }
+          : null,
+      ),
       updateMany: vi.fn(async (_args: unknown) => ({ count: 1 })),
     },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
@@ -109,6 +138,72 @@ describe("people-search agent runs that outlive their turn", () => {
         availableAt: new Date(now + RECRUITING_AGENT_RUN_POLL_MS),
       }),
     );
+  });
+
+  it("reports a verified overrun of the original estimate once, then completion for the same search", async () => {
+    const options = {
+      answers: [answer("initial", "queued")],
+      estimatedAt: now,
+      provider: "running",
+    };
+    const test = fixture(options);
+    await waitForRecruitingAgentRun(test, payload, now + 119_999);
+    expect(test.submitted).toEqual([]);
+    await waitForRecruitingAgentRun(test, payload, now + 120_001);
+    await waitForRecruitingAgentRun(test, payload, now + 360_000);
+    options.provider = "completed";
+    await waitForRecruitingAgentRun(test, payload, now + 381_000);
+    await waitForRecruitingAgentRun(test, payload, now + 381_001);
+    expect(test.submitted.map((input) => input.payload.wakeKey)).toEqual(
+      ["overdue", "ended"].map(
+        (suffix) => `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:${suffix}`,
+      ),
+    );
+    expect(test.submitted[0]?.payload.text).toContain(new Date(now + 120_000).toISOString());
+    expect(test.submitted[0]?.payload.text).toContain("still reported running");
+    expect(test.events.wakeSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an approval pending and delivers only the terminal fact if the search finishes first", async () => {
+    const options = {
+      answers: [answer("initial", "queued")],
+      estimatedAt: now,
+      provider: "running",
+      parked: true,
+    };
+    const test = fixture(options);
+    await waitForRecruitingAgentRun(test, payload, now + 130_000);
+    expect(test.submitted).toEqual([]);
+    options.provider = "completed";
+    await waitForRecruitingAgentRun(test, payload, now + 140_000);
+    expect(test.submitted.map((input) => input.payload.wakeKey)).toEqual([
+      `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:ended`,
+    ]);
+  });
+
+  it("discards an old in-flight running observation after a terminal observation was admitted", async () => {
+    const options = {
+      answers: [answer("initial", "running")],
+      estimatedAt: now,
+      provider: "completed",
+    };
+    const test = fixture(options);
+    await waitForRecruitingAgentRun(test, payload, now + 135_000);
+    options.provider = "running";
+    await waitForRecruitingAgentRun(test, payload, now + 128_000);
+    expect(test.submitted.map((input) => input.payload.wakeKey)).toEqual([
+      `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:ended`,
+    ]);
+  });
+
+  it("never attributes another run's provider status to the overdue search", async () => {
+    const test = fixture({ answers: [answer("initial", "running")], estimatedAt: now });
+    for (const status of ["running", "completed"]) {
+      test.readRun.mockResolvedValueOnce(answer("other", status, "agent_run_other").result);
+      await waitForRecruitingAgentRun(test, payload, now + 180_000);
+    }
+    expect(test.submitted).toEqual([]);
+    expect(test.jobs.enqueue).toHaveBeenCalledTimes(2);
   });
 
   it("tells the agent once, as a follow-up in its session, when the search ends", async () => {

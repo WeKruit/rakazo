@@ -177,12 +177,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const other = { ...scope, roleId: analytics };
     const before = new Date(Date.now() - 60_000);
     const after = new Date(Date.now() + 60_000);
-    const shown = (email: string) => ({ instantlyActivationShown: { recipients: [{ email }] } });
     const consider = (email: string, opened: Date) =>
-      candidateMailCardRefusal(prisma, { ...scope, roleId: platform }, shown(email), opened);
+      candidateMailCardRefusal(prisma, { ...scope, roleId: platform }, [email], opened);
     expect(await consider(contact, before)).toMatch(/recipient sent another message/);
     expect(await consider(contact, after)).toBeUndefined();
-    expect(await candidateMailCardRefusal(prisma, other, shown(contact), before)).toMatch(
+    expect(await candidateMailCardRefusal(prisma, other, [contact], before)).toMatch(
       /awaiting review/,
     );
     expect(await consider("unrelated@example.test", before)).toBeUndefined();
@@ -190,7 +189,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       await candidateMailCardRefusal(
         prisma,
         { ...scope, userId: randomUUID(), roleId: null },
-        shown(contact),
+        [contact],
         before,
       ),
     ).toBeUndefined();

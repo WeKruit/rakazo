@@ -384,7 +384,7 @@ async function cardInput(
  */
 export type ConnectorSend = (
   call: ToolCall,
-  target: { tool: ConnectorTarget; args: Record<string, unknown> },
+  target: { tool: ConnectorTarget; args: Record<string, unknown>; ownGmail?: boolean },
   effectId: string,
   extra?: Partial<AdapterContext>,
   /** `begun`: a domain service already moved the effect to `executing` in its own transaction. */
@@ -392,7 +392,7 @@ export type ConnectorSend = (
 ) => Promise<SendOutcome>;
 
 export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
-  return async (call, { tool, args }, effectId, extra = {}, options = {}) => {
+  return async (call, { tool, args, ownGmail }, effectId, extra = {}, options = {}) => {
     const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
       where: { id: effectId },
       select: { idempotencyKey: true, spaceId: true, status: true, result: true, createdAt: true },
@@ -401,17 +401,11 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
       throw new Error("This send does not belong to this space.");
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
-    return dispatchOnce(
-      deps,
-      tool,
-      args,
-      call,
-      effectId,
-      effect.idempotencyKey,
-      from,
-      extra,
-      effect,
-    );
+    return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
+      result: effect.result,
+      createdAt: effect.createdAt,
+      recipients: approvedMailRecipients(ownGmail ? { gmailSend: true } : effect.result, args),
+    });
   };
 }
 
@@ -429,7 +423,7 @@ async function dispatchOnce(
   key: string,
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
-  approval?: { result: unknown; createdAt: Date },
+  approval?: { result: unknown; createdAt: Date; recipients: string[] },
 ): Promise<SendOutcome> {
   if (from !== "begun" && !(await deps.effects.begin(effectId, from))) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
@@ -446,7 +440,7 @@ async function dispatchOnce(
           (await candidateMailCardRefusal(
             deps.prisma,
             call.scope,
-            approval.result,
+            approval.recipients,
             approval.createdAt,
           )) ??
           (tool.route?.toolName === "native_instantly_activate_campaign"
@@ -465,10 +459,9 @@ async function dispatchOnce(
   };
   let executed: { result: unknown } | { unknown: unknown };
   try {
-    executed =
-      approval && approvedMailRecipients(approval.result).length
-        ? await oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
-        : await dispatch();
+    executed = approval?.recipients.length
+      ? await oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
+      : await dispatch();
   } catch (error) {
     executed = { unknown: { error } };
   }
@@ -527,9 +520,24 @@ export function connectorDefinitions(
           deps,
           tool,
           exposed,
-          (call, args, effectId, key) =>
-            dispatchOnce(deps, tool, args, call, effectId, key, "intended"),
-          (call, args, effectId) => createConnectorSend(deps)(call, { tool, args }, effectId),
+          (call, args, effectId, key, createdAt) =>
+            dispatchOnce(
+              deps,
+              tool,
+              args,
+              call,
+              effectId,
+              key,
+              "intended",
+              {},
+              {
+                result: null,
+                createdAt,
+                recipients: approvedMailRecipients({ gmailSend: true }, args),
+              },
+            ),
+          (call, args, effectId) =>
+            createConnectorSend(deps)(call, { tool, args, ownGmail: true }, effectId),
         ),
       );
     if (effect === "send") return named(sendDefinition(deps, tool, exposed, endpoint));

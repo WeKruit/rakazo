@@ -14,3 +14,14 @@ The recruiter approved first emails to Riley, Jules and Sam through the ordinary
 The structured stop directs future account-wide sends. The receiving role’s completed run is the available processing receipt for a role-only message. The run’s status cannot establish that a model interpreted a candidate’s wording correctly. The account holds no structured stop until an agent records one. The shared candidate-reply skill directs the agent to record an explicit opt-out before finishing the turn.
 
 Isolated raw records are `/tmp/rakazo-partial-batch-verify-final-role.json`, `/tmp/rakazo-partial-batch-verify-final-wait.json`, `/tmp/rakazo-unread-actual-reply-final-direct.json` and `/tmp/rakazo-candidate-write-race-first.json`. The concurrency observation covers actual ordinary approval, signed mail admission and the provider request. An email already accepted by the mail service cannot be recalled by a later message.
+
+## Two sending mailboxes and an independent account
+
+Two signed-in users shared the isolated provider. The first owned two sending mailboxes and two roles; the second had its own mailbox and a role for the same candidate. Each ordinary approval was checked against the provider’s complete mailbox.
+
+| Recorded instruction | Mail physically sent to this candidate after the instruction |
+| --- | --- |
+| Stop all contact for the first account | Zero from either of its mailboxes. Both owned campaigns removed the candidate. Its open approval for the other role could not send. The independently signed-in second account sent one approved email from its own mailbox. |
+| Hold only Platform in the first account | Attempts to send from Platform remained held through either owned mailbox. Analytics in the same account sent one approved email from its second sender, and the independent account sent one from its own mailbox. |
+
+The isolated API, worker, Claude SDK and database used a local protocol model. The provider outboxes and stop records are in `/tmp/rakazo-candidate-multi-verify-mail-one.json` and `/tmp/rakazo-candidate-multi-verify-hold.json`. Neither run asked to lift an account-wide stop.

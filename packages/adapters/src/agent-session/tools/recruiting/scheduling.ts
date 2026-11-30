@@ -62,10 +62,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     return calendar;
   };
 
-  const planOf = (turn: RecruitingTurn, planId: string) =>
+  const planOf = (turn: RecruitingTurn, planId: string, forConfirmation = false) =>
     loadVerifiedRecruitingSchedulingPlan(deps.prisma, turn.actor, {
       threadId: turn.thread.id,
       planId,
+      forConfirmation,
     });
 
   return {
@@ -118,7 +119,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         if (input.operation !== "book" && input.operation !== "confirm")
           throw new Error(`Operation ${input.operation} is not a booking.`);
         const operation: Operation = input.operation;
-        const plan = await planOf(turn, input.planId!);
+        const plan = await planOf(turn, input.planId!, operation === "confirm");
         // A booking or confirmation this plan already has is its outcome; it is never sent twice.
         const linkedId = operation === "book" ? plan.bookingEffectId : plan.confirmationEffectId;
         if (linkedId) {

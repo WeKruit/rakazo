@@ -1,8 +1,8 @@
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { createHash, randomUUID, type UUID } from "node:crypto";
+import { randomUUID, type UUID } from "node:crypto";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type EffortLevel,
@@ -35,6 +35,7 @@ import {
   publishedPeerAnswer,
   recordSupervisorInput,
 } from "./claude-peer-inbox.js";
+import { writeClaudeSkills } from "./claude-skills.js";
 import { openClaudePeer } from "./claude-peers.js";
 import {
   type ClaudeCardAnswer,
@@ -820,20 +821,7 @@ export async function driveClaudeRecruitingSession(
       void heartbeatNow().catch(fail);
     }, SESSION_HOST_TIMING.renewMs);
     skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
-    for (const skill of config.skills) {
-      const slug =
-        skill.name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || createHash("sha256").update(skill.name).digest("hex");
-      const dir = join(skillsDir, "skills", slug);
-      await mkdir(dir, { recursive: true, mode: 0o700 });
-      await writeFile(
-        join(dir, "SKILL.md"),
-        `---\nname: ${JSON.stringify(slug)}\ndescription: ${JSON.stringify(skill.description)}\n---\n${skill.content}\n`,
-        { mode: 0o600 },
-      );
-    }
+    await writeClaudeSkills(skillsDir, config.skills);
     const addresses = await endpoint.addresses();
     const specialists = roleAgent
       ? Object.fromEntries(
@@ -928,7 +916,7 @@ export async function driveClaudeRecruitingSession(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
-          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Use your assigned Skill tools when relevant. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For a status check, read_send_receipts gives Kruit the human decisions and provider outcomes directly. If a fact is missing, ask the role only for that fact. A discarded card ends the earlier request, including any copy still in transit. Report a future draft only when a later recruiter instruction and an actual active request support it. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns the actual result to Kruit once. On receiving the result Kruit tells the recruiter and ends its turn. Current peers:",
+          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Load the relevant skill using its exact name in the SDK Skill catalog, including the plugin prefix. Read its instructions before acting. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For a status check, read_send_receipts gives Kruit the human decisions and provider outcomes directly. If a fact is missing, ask the role only for that fact. A discarded card ends the earlier request, including any copy still in transit. Report a future draft only when a later recruiter instruction and an actual active request support it. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns its actual result to Kruit once. When the role already published a draft or list in its own conversation, Kruit names that role and tells the recruiter in one sentence what is ready there. For a question about a candidate’s reply, give the requested answer here. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {

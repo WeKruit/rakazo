@@ -2,7 +2,6 @@ import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/
 import { GOOGLE_CALENDAR_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  approvedMailRecipients,
   candidateMailSinceApproval,
   campaignSendCardHash,
   earlierConfirmedSends,
@@ -190,10 +189,9 @@ export async function activationCardChanged(
 export async function candidateMailCardRefusal(
   prisma: PrismaClient,
   scope: { userId: string; spaceId: string; roleId: string | null },
-  shown: unknown,
+  emails: string[],
   createdAt: Date,
 ): Promise<string | undefined> {
-  const emails = approvedMailRecipients(shown);
   if (!emails.length) return undefined;
   const stops = await outreachStops(prisma, scope, scope.roleId, emails);
   if (stops.size) return outreachStopRefusal(stops, true);

@@ -12,7 +12,7 @@ const MINUTE = 60_000;
 
 /**
  * A search that outlives its countdown, walked through the real follow-up job against the
- * database: the recruiter hears one progress line each time the countdown runs out, quiet
+ * database: the recruiter gets one overdue observation for the search, quiet
  * check-ins in between, and the countdown ends when the search does.
  */
 describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
@@ -117,7 +117,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     }));
   }
 
-  it("follows a search in code past its countdown, tells the agent once when it ends, then ends the countdown", async () => {
+  it("keeps the original estimate and records exactly one overdue and one completed observation across concurrent polls", async () => {
     const { bot, thread, turn } = await conversation();
     const agentRunId = `agent_run_${suffix}`;
     const jobs = { enqueue: vi.fn(async (_job: unknown) => undefined) };
@@ -136,31 +136,35 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     expect(started?.estimateMs).toBe(2 * MINUTE);
     const t0 = Date.parse(started!.startedAt);
 
-    // Running, before and after its 2-minute countdown: read again soon, no model wake.
-    for (const at of [t0 + MINUTE, t0 + 2.5 * MINUTE]) {
-      await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, at);
-      expect(await wakes(thread.id)).toHaveLength(0);
-    }
-    expect(jobs.enqueue).toHaveBeenCalledTimes(2);
+    const poll = (at: number) =>
+      waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, at);
+    await poll(t0 + MINUTE);
+    expect(await wakes(thread.id)).toHaveLength(0);
+    await Promise.all([poll(t0 + 2.5 * MINUTE), poll(t0 + 2.5 * MINUTE)]);
+    await poll(t0 + 5 * MINUTE);
+    const overdue = await wakes(thread.id);
+    expect(overdue).toHaveLength(1);
+    expect(overdue[0]?.task.prompt).toContain(`search ${agentRunId} expired`);
+    expect(jobs.enqueue).toHaveBeenCalledTimes(4);
     expect(
       await currentWorkEstimate(prisma, { spaceId, threadId: thread.id }, t0 + 2.5 * MINUTE),
     ).toMatchObject({ kind: "search", people: 100 });
 
     // It ends at the provider: one notice, however often the job runs.
     provider = "completed";
-    await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 3 * MINUTE);
-    await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 3 * MINUTE);
+    await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 6 * MINUTE);
+    await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 6 * MINUTE);
     const woken = await wakes(thread.id);
-    expect(woken).toHaveLength(1);
-    expect(woken[0]?.task?.prompt).toContain(`${agentRunId} has ended`);
+    expect(woken).toHaveLength(2);
+    expect(woken[1]?.task?.prompt).toContain(`${agentRunId} has ended`);
 
     // The agent collected it: the job stops and the countdown is gone.
     await finishWakes(thread.id);
     await answer(turn.id, agentRunId, "completed");
-    await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 4 * MINUTE);
-    expect(await wakes(thread.id)).toHaveLength(1);
+    await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 7 * MINUTE);
+    expect(await wakes(thread.id)).toHaveLength(2);
     expect(
-      await currentWorkEstimate(prisma, { spaceId, threadId: thread.id }, t0 + 4 * MINUTE),
+      await currentWorkEstimate(prisma, { spaceId, threadId: thread.id }, t0 + 7 * MINUTE),
     ).toBeNull();
   });
 
@@ -208,7 +212,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       now + 10_000,
     );
     const woken = await wakes(thread.id);
-    expect(woken.every((wake) => !wake.task?.prompt.includes("minutes are up"))).toBe(true);
+    expect(woken).toHaveLength(0);
 
     // A shorter wait than the countdown is left as asked, with no report.
     const short = await waitWithCountdown(
@@ -294,13 +298,13 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       startedAt: first!.startedAt,
     });
 
-    // The countdown running out does not start it over or wake the agent: the job reads on.
+    // The second wave continues the original deadline and reports it just once.
     const payload = { threadId: thread.id, botId: bot.id, agentRunId: waveId };
     const readRun = async (id: string) => ({
       content: [{ type: "text", text: JSON.stringify({ id, status: "running" }) }],
     });
     await waitForRecruitingAgentRun({ prisma, jobs, events, readRun }, payload, t0 + 5.5 * MINUTE);
-    expect(await wakes(thread.id)).toHaveLength(0);
+    expect(await wakes(thread.id)).toHaveLength(1);
 
     // The recruiter asks again before that target is met: a new ask with its own countdown.
     await prisma.message.create({

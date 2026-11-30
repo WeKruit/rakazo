@@ -51,7 +51,10 @@ export async function withReplySources(
         AND e.body->'message'->'content' @> jsonb_build_array(jsonb_build_object('type','tool_use','id',b->>'toolCallId'))
       WHERE a.input <> a.run AND b->>'kind' = 'ask' AND b->>'toolCallId' IS NOT NULL
       UNION
-      SELECT p.reply, p.session, e.body->>'uuid', e.body->>'parentUuid'
+      -- A native human steer can be consumed as an attachment on the current SDK turn.
+      -- Its own frame UUID differs from the original session input held in source_uuid.
+      SELECT p.reply, p.session, CASE WHEN e.body @> '{"type":"attachment","attachment":{"type":"queued_command","origin":{"kind":"human"},"humanTurn":true}}'
+        THEN e.body #>> '{attachment,source_uuid}' ELSE e.body->>'uuid' END, e.body->>'parentUuid'
       FROM ancestry p JOIN session_entries e ON e."sessionId" = p.session
         AND e.id = concat('["claude","",', to_json(p.parent)::text, ']')
       WHERE p.parent IS NOT NULL AND NOT EXISTS (

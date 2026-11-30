@@ -71,6 +71,7 @@ export type SendOne = (
   args: Record<string, unknown>,
   effectId: string,
   key: string,
+  createdAt: Date,
 ) => Promise<SendOutcome>;
 
 export function gmailBatchDefinition(
@@ -127,6 +128,7 @@ export function gmailBatchDefinition(
         );
       return {
         request: batch as unknown as JsonValue,
+        evidence: { gmailSend: true },
         card: {
           title:
             batch.emails.length === 1
@@ -159,7 +161,7 @@ export function gmailBatchDefinition(
       if (!batch) return sendSingle(call, object(request) ?? {}, effectId);
       const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
         where: { id: effectId },
-        select: { idempotencyKey: true, spaceId: true, status: true },
+        select: { idempotencyKey: true, spaceId: true, status: true, createdAt: true },
       });
       if (effect.spaceId !== call.scope.spaceId)
         throw new Error("This send does not belong to this space.");
@@ -185,7 +187,17 @@ export function gmailBatchDefinition(
       }
       const people: Array<Record<string, unknown>> = [];
       for (const email of batch.emails) {
-        people.push(await sendPerson(deps, tool, call, effect.idempotencyKey, email, sendOne));
+        people.push(
+          await sendPerson(
+            deps,
+            tool,
+            call,
+            effect.idempotencyKey,
+            email,
+            effect.createdAt,
+            sendOne,
+          ),
+        );
       }
       for (const person of batch.notSent) people.push({ ...person, status: "not_sent" });
       const result = { emails: people } as unknown as JsonValue;
@@ -242,6 +254,7 @@ export function gmailBatchDefinition(
     call: ToolCall,
     batchKey: string,
     email: Email,
+    createdAt: Date,
     sendOne: SendOne,
   ): Promise<Record<string, unknown>> {
     const to = email.to[0];
@@ -265,7 +278,7 @@ export function gmailBatchDefinition(
       request: email as unknown as JsonValue,
     });
     try {
-      const outcome = await sendOne(call, email, claimed.effectId, key);
+      const outcome = await sendOne(call, email, claimed.effectId, key, createdAt);
       return outcome.status === "unknown"
         ? {
             to,

@@ -230,13 +230,34 @@ it.runIf(process.env.VERIFY_DATABASE === "1")(
         },
       });
       const firstFrame = randomUUID(),
-        secondFrame = randomUUID();
+        secondFrame = randomUUID(),
+        queuedFrame = randomUUID(),
+        queuedReply = randomUUID(),
+        peerFrame = randomUUID(),
+        peerReply = randomUUID();
       await db.prisma.sessionEntry.createMany({
         data: [
           { uuid: single.id, parentUuid: null, type: "user" },
           { uuid: admitted.id, parentUuid: single.id, type: "user" },
           { uuid: firstFrame, parentUuid: single.id, type: "assistant" },
           { uuid: secondFrame, parentUuid: admitted.id, type: "assistant" },
+          ...[
+            { uuid: queuedFrame, reply: queuedReply, kind: "human" },
+            { uuid: peerFrame, reply: peerReply, kind: "peer" },
+          ].flatMap(({ uuid, reply, kind }) => [
+            {
+              uuid,
+              parentUuid: single.id,
+              type: "attachment",
+              attachment: {
+                type: "queued_command",
+                humanTurn: true,
+                origin: { kind },
+                source_uuid: admitted.id,
+              },
+            },
+            { uuid: reply, parentUuid: uuid, type: "assistant" },
+          ]),
         ].map((body, index) => ({
           sessionId: roleSession.id,
           id: JSON.stringify(["claude", "", body.uuid]),
@@ -256,6 +277,8 @@ it.runIf(process.env.VERIFY_DATABASE === "1")(
       const newReply = await published(secondFrame);
       expect(await sources(role, oldReply)).toEqual([newQuestion.id]);
       expect(await sources(role, newReply)).toEqual([steer.id]);
+      expect(await sources(role, await published(queuedReply))).toEqual([steer.id]);
+      expect(await sources(role, await published(peerReply))).toEqual([newQuestion.id]);
       const unframed = await message(
         role,
         "bot",

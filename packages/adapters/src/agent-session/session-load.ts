@@ -379,12 +379,15 @@ export async function loadSessionConfig(
     }),
     botDirectory,
     pluginLine: pluginLineFor(connectedPlugins),
-    agentSkillsLine: agentSkillsLineFor({
-      skills: agentSkills,
-      agentScope: assembled.agentScope,
-      toolNames: tools.map((tool) => tool.name),
-      secretNames: agentSecretRows.map((row) => row.name),
-    }),
+    agentSkillsLine:
+      runtime === "claude"
+        ? undefined
+        : agentSkillsLineFor({
+            skills: agentSkills,
+            agentScope: assembled.agentScope,
+            toolNames: tools.map((tool) => tool.name),
+            secretNames: agentSecretRows.map((row) => row.name),
+          }),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
     recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,

@@ -784,7 +784,7 @@ async function commitAnswerRunInput(
     });
     if (!approvalEffect) return null;
     if (answerText === "allow" || answerText === "always") {
-      const recipients = approvedMailRecipients(approvalEffect.result);
+      const recipients = approvedMailRecipients(approvalEffect.result, approvalEffect.request);
       if (recipients.length) {
         const thread = await tx.thread.findUniqueOrThrow({
           where: { id: input.threadId },

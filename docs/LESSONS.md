@@ -273,3 +273,13 @@ that repeats into the existing line instead of adding another.
 - 11-30: An imported lead survived an account-wide stop because its address was missing from the local campaign cache. Check the provider’s owned campaigns, persist the explicit stop before cleanup, and serialize inbound admission and approved dispatch. A second role’s open card must survive a role-only decline, await that role’s unfinished review, and refuse a recorded account-wide stop.
 
 - A partially evidenced must-have appeared ahead of a fully evidenced person in the recruiter’s round. Order the saved round and its displayed list from the same per-requirement judge records, and test a partial match returned first.
+
+- 11-30: A numeric offset let a nonexistent spring interview move by an hour and a repeated fall interview silently select its first occurrence. Validate the stated wall time in its IANA zone and bind a repeated time to the candidate’s email or a recruiter’s recorded choice before preparing the invitation.
+
+- A background search outlived its estimate while the role heard only its completion. Check the original deadline on a verified provider read, deliver one overdue observation to the same role, and keep pending human decisions actionable.
+
+
+- A role could publish a draft while its native Skill tool returned Unknown skill. Install assigned skills under one stable plugin name, use the names the SDK advertises and read the actual skill body after a worker restart.
+- An approved Gmail reply bypassed the latest inbound mail and contact stop checks because its recipient lived in the saved request. Use the recipient the approved card identified and the same account lock as incoming mail before dispatching.
+- Timing a steered request against the wrong SDK message hid its first public answer. Follow the authenticated queued human input in its own session and keep peer and background replies attributed to their own source.
+- A confirmation email asked the recruiter to approve it twice when the worker read the booked event after showing the first card. Read back the event before offering its confirmation email.

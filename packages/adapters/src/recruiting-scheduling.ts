@@ -20,6 +20,7 @@ export function schedulingPlanHash(plan: RecruitingSchedulingPlan) {
     bookingStatus: _bs,
     confirmationStatus: _cs,
     roleTitle,
+    clockChoice,
     mailSourceRevision,
     mailSourceId,
     mailRead,
@@ -28,6 +29,7 @@ export function schedulingPlanHash(plan: RecruitingSchedulingPlan) {
   return calendarEvidenceHash({
     input: RecruitingSchedulingPlanInputSchema.parse(input),
     roleTitle,
+    ...(clockChoice ? { clockChoice } : {}),
     mailSourceRevision,
     mailSourceId,
     mailRead,
@@ -99,6 +101,9 @@ export function schedulingPlanReview(
     `Interviewer: ${plan.interviewer.name} <${plan.interviewer.email}>`,
     `Candidate time: ${local(plan.candidate.timeZone, plan.calendar.start)} – ${local(plan.candidate.timeZone, plan.calendar.end)} (${plan.candidate.timeZone})`,
     `Interviewer time: ${local(plan.interviewer.timeZone, plan.calendar.start)} – ${local(plan.interviewer.timeZone, plan.calendar.end)} (${plan.interviewer.timeZone})`,
+    ...(plan.clockChoice
+      ? [`Time selection (${plan.clockChoice.source}): “${plan.clockChoice.quote}”`]
+      : []),
     `UTC interval: ${plan.calendar.start} – ${plan.calendar.end}; ${plan.calendar.lengthInMinutes} minutes`,
     ...(plan.originalEmail
       ? [

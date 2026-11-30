@@ -21,6 +21,7 @@ import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { getRecruitingWorkspace } from "./recruiting.js";
 import { roleCampaignBinding, roleCampaignKey } from "./role-campaigns.js";
+import { confirmInterviewClock } from "./scheduling-clock.js";
 import { assertSpaceMembership, IsolationError } from "./scope.js";
 
 type Tx = Prisma.TransactionClient;
@@ -504,6 +505,7 @@ function projection(row: {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
     roleTitle: obj(row.request)?.roleTitle,
+    ...(obj(row.request)?.clockChoice ? { clockChoice: obj(row.request)?.clockChoice } : {}),
     mailSourceRevision: obj(row.request)?.mailSourceRevision,
     mailSourceId: obj(row.request)?.mailSourceId,
     mailRead: obj(row.request)?.mailRead,
@@ -760,6 +762,7 @@ export async function createRecruitingSchedulingPlan(
   actor: Actor,
   raw: RecruitingSchedulingPlanInput,
   runId?: string,
+  clockChoice?: RecruitingSchedulingPlan["clockChoice"],
 ) {
   const input = RecruitingSchedulingPlanInputSchema.parse(raw);
   // Gate 11-28, schedule-interview: the hiring manager was unknown and the card invited the
@@ -778,8 +781,12 @@ export async function createRecruitingSchedulingPlan(
     if (!owner) throw new IsolationError();
     const read = await verify(tx, actor, input, workspace, owner);
     const canonical = { ...input, originalEmail: read.originalEmail };
-    const key = `recruiting-scheduling:${actor.spaceId}:${actor.userId}:${createHash("sha256").update(stableJsonValue(canonical)).digest("hex")}`;
-    const prior = await tx.externalEffect.findUnique({ where: { idempotencyKey: key } });
+    const key = `recruiting-scheduling:${actor.spaceId}:${actor.userId}:${createHash("sha256")
+      .update(stableJsonValue(clockChoice ? { input: canonical, clockChoice } : canonical))
+      .digest("hex")}`;
+    const prior = await tx.externalEffect.findUnique({
+      where: { idempotencyKey: key },
+    });
     if (prior) return projection(prior);
     return projection(
       await tx.externalEffect.create({
@@ -792,6 +799,7 @@ export async function createRecruitingSchedulingPlan(
           request: {
             input: canonical,
             roleTitle: workspace.role.title,
+            ...(clockChoice ? { clockChoice } : {}),
             mailSourceRevision: read.mailSourceRevision,
             mailSourceId: read.mailSourceId,
             mailRead: read.mailRead,
@@ -860,6 +868,30 @@ export async function prepareRecruitingSchedulingPlan(
     throw new IsolationError(
       "Neither the candidate's emailId nor their address (candidate.email) was given",
     );
+  const received = mail && successful(mail);
+  const body = obj(received?.body);
+  let emailBody = typeof received?.body === "string" ? received.body : body?.text;
+  if (
+    !emailBody &&
+    input.clockChoice?.source === "candidate_email" &&
+    typeof body?.html === "string"
+  )
+    emailBody = (await import("@rakazo/core/node/html-text")).htmlToPlainText(body.html);
+  const clockChoice = await confirmInterviewClock(prisma, {
+    runId: input.runId,
+    threadId: input.threadId,
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    start: input.start,
+    zone: input.startTimeZone ?? input.interviewer.timeZone,
+    candidateEmail:
+      input.candidate.email ??
+      (typeof received?.from_address_email === "string" ? received.from_address_email : ""),
+    ...(input.clockChoice ? { choice: input.clockChoice } : {}),
+    ...(input.emailId && typeof emailBody === "string"
+      ? { email: { id: input.emailId, text: emailBody } }
+      : {}),
+  });
   const start = Date.parse(input.start);
   const slot = {
     provider: "google_calendar" as const,
@@ -888,6 +920,7 @@ export async function prepareRecruitingSchedulingPlan(
         candidate: { ...candidate, email: given! },
       },
       input.runId,
+      clockChoice,
     );
   const native = call(mail.request);
   const email = successful(mail);
@@ -926,19 +959,174 @@ export async function prepareRecruitingSchedulingPlan(
       candidate: { ...candidate, email: sender },
     },
     input.runId,
+    clockChoice,
   );
+}
+/** The exact calendar read required both before showing the email and at its dispatch boundary. */
+async function verifyBookingReadback(
+  tx: Tx,
+  actor: Actor,
+  plan: RecruitingSchedulingPlan,
+  storedResult: unknown,
+  roleRevisionId: string | null,
+) {
+  if (!plan.bookingEffectId) throw new IsolationError();
+  const booking = await effect(tx, actor, plan.threadId, plan.bookingEffectId);
+  await grant(tx, actor, booking);
+  if (
+    obj(storedResult)?.bookingRequestHash !==
+    createHash("sha256").update(stableJsonValue(booking.request)).digest("hex")
+  )
+    throw new IsolationError("The bound booking request changed");
+  let booked: { uid: string } | undefined;
+  try {
+    const event = successful(booking);
+    if (googleEventMatches(plan, event)) booked = { uid: String(event.id) };
+  } catch (error) {
+    if (!(error instanceof IsolationError)) throw error;
+  }
+  // A booking whose outcome was unknown counts once its calendar shows the event.
+  booked ??= await calendarShows(tx, actor, plan, booking.updatedAt);
+  if (!booked) throw new IsolationError();
+  const uidArg = "eventId";
+  // A read of A cannot authorize confirmation after A was changed elsewhere. The
+  // provider UID belongs to this owner/source, not just the plan's current thread.
+  const mutations = await tx.externalEffect.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      id: { not: booking.id },
+      status: { in: ["executing", "uncertain", "completed", "failed"] },
+      updatedAt: { gte: booking.updatedAt },
+      run: { spaceId: actor.spaceId, userId: actor.userId },
+      OR: [
+        {
+          AND: [
+            {
+              request: {
+                path: ["2", "route", "resourceId"],
+                equals: plan.calendar.sourceId,
+              },
+            },
+            {
+              request: {
+                path: ["2", "route", "resourceRevision"],
+                equals: plan.calendar.sourceRevision,
+              },
+            },
+            { request: { path: ["2", "args", uidArg], equals: booked.uid } },
+          ],
+        },
+        {
+          AND: [
+            {
+              request: {
+                path: ["3", "resourceId"],
+                equals: plan.calendar.sourceId,
+              },
+            },
+            {
+              request: {
+                path: ["3", "resourceRevision"],
+                equals: plan.calendar.sourceRevision,
+              },
+            },
+            {
+              request: { path: ["2", "arguments", uidArg], equals: booked.uid },
+            },
+          ],
+        },
+      ],
+    },
+    orderBy: { updatedAt: "desc" },
+    take: LIMIT + 1,
+  });
+  if (mutations.length > LIMIT) throw new IsolationError("Booking mutation history is incomplete");
+  let observedAfter = booking.updatedAt;
+  for (const mutation of mutations) {
+    const parsed = call(mutation.request);
+    if (
+      parsed.route.resourceId !== plan.calendar.sourceId ||
+      parsed.route.resourceRevision !== plan.calendar.sourceRevision ||
+      parsed.args[uidArg] !== booked.uid ||
+      !["update_event", "delete_event"].includes(parsed.route.toolName)
+    )
+      continue;
+    const envelope = obj(mutation.result);
+    const body = envelope && mcpObject(envelope);
+    const unresolved = [envelope, body, obj(body?.result)].some(
+      (value) => value?.uncertain === true,
+    );
+    if (mutation.status === "executing" || mutation.status === "uncertain" || unresolved)
+      throw new IsolationError("An earlier change to this booking has an unknown outcome");
+    if (mutation.updatedAt > observedAfter) observedAfter = mutation.updatedAt;
+    let result: Record<string, unknown> | undefined;
+    try {
+      result = successful(mutation);
+    } catch (error) {
+      if (!(error instanceof IsolationError)) throw error;
+    }
+    if (
+      result &&
+      (parsed.route.toolName === "delete_event" ||
+        (typeof parsed.args.startTime === "string" &&
+          Date.parse(parsed.args.startTime) !== Date.parse(plan.calendar.start)))
+    )
+      throw new IsolationError(
+        "This immutable plan's original booking was cancelled or superseded",
+      );
+  }
+  const reads = await tx.externalEffect.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      createdAt: { gt: observedAfter },
+      run: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        threadId: plan.threadId,
+        initialRecruitingRoleRevisionId: roleRevisionId,
+      },
+    },
+    include: { run: true },
+    orderBy: { createdAt: "desc" },
+    take: LIMIT + 1,
+  });
+  if (reads.length > LIMIT) throw new IsolationError("Booking readback history is incomplete");
+  let readback = false;
+  for (const read of reads) {
+    let parsed: ReturnType<typeof call>;
+    try {
+      parsed = call(read.request);
+    } catch (error) {
+      if (error instanceof IsolationError) continue;
+      throw error;
+    }
+    if (
+      parsed.route.toolName !== "get_event" ||
+      parsed.route.resourceId !== plan.calendar.sourceId ||
+      parsed.route.resourceRevision !== plan.calendar.sourceRevision ||
+      parsed.args[uidArg] !== booked.uid
+    )
+      continue;
+    await grant(tx, actor, read);
+    readback = googleEventMatches(plan, successful(read));
+    break;
+  }
+  if (!readback)
+    throw new IsolationError(
+      "Read the booked event with get_event after its last calendar change before sending a confirmation.",
+    );
 }
 export async function loadVerifiedRecruitingSchedulingPlan(
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string; planId: string },
+  input: { threadId: string; planId: string; forConfirmation?: boolean },
 ) {
   return verifiedPlan(prisma, actor, input, await scope(prisma, actor, input.threadId));
 }
 function verifiedPlan(
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string; planId: string },
+  input: { threadId: string; planId: string; forConfirmation?: boolean },
   workspace: Awaited<ReturnType<typeof scope>>,
 ) {
   return prisma.$transaction(async (tx) => {
@@ -959,6 +1147,8 @@ function verifiedPlan(
       stableJsonValue(verified.originalEmail) !== stableJsonValue(plan.originalEmail)
     )
       throw new IsolationError();
+    if (input.forConfirmation && !plan.confirmationEffectId)
+      await verifyBookingReadback(tx, actor, plan, row.result, workspace.role.currentRevisionId);
     return outcome(tx, actor, plan, row.result);
   });
 }
@@ -1169,140 +1359,7 @@ export async function bindRecruitingSchedulingOperation(
       )
         throw new IsolationError();
     } else {
-      if (!plan.bookingEffectId) throw new IsolationError();
-      const booking = await effect(tx, actor, input.threadId, plan.bookingEffectId);
-      await grant(tx, actor, booking);
-      if (
-        obj(row.result)?.bookingRequestHash !==
-        createHash("sha256").update(stableJsonValue(booking.request)).digest("hex")
-      )
-        throw new IsolationError("The bound booking request changed");
-      let booked: { uid: string } | undefined;
-      try {
-        const event = successful(booking);
-        if (googleEventMatches(plan, event)) booked = { uid: String(event.id) };
-      } catch (error) {
-        if (!(error instanceof IsolationError)) throw error;
-      }
-      // A booking whose outcome was unknown counts once its calendar shows the event.
-      booked ??= await calendarShows(tx, actor, plan, booking.updatedAt);
-      if (!booked) throw new IsolationError();
-      const uidArg = "eventId";
-      // A read of A cannot authorize confirmation after A was changed elsewhere. The
-      // provider UID belongs to this owner/source, not just the plan's current thread.
-      const mutations = await tx.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          id: { not: booking.id },
-          status: { in: ["executing", "uncertain", "completed", "failed"] },
-          updatedAt: { gte: booking.updatedAt },
-          run: { spaceId: actor.spaceId, userId: actor.userId },
-          OR: [
-            {
-              AND: [
-                { request: { path: ["2", "route", "resourceId"], equals: plan.calendar.sourceId } },
-                {
-                  request: {
-                    path: ["2", "route", "resourceRevision"],
-                    equals: plan.calendar.sourceRevision,
-                  },
-                },
-                { request: { path: ["2", "args", uidArg], equals: booked.uid } },
-              ],
-            },
-            {
-              AND: [
-                { request: { path: ["3", "resourceId"], equals: plan.calendar.sourceId } },
-                {
-                  request: {
-                    path: ["3", "resourceRevision"],
-                    equals: plan.calendar.sourceRevision,
-                  },
-                },
-                { request: { path: ["2", "arguments", uidArg], equals: booked.uid } },
-              ],
-            },
-          ],
-        },
-        orderBy: { updatedAt: "desc" },
-        take: LIMIT + 1,
-      });
-      if (mutations.length > LIMIT)
-        throw new IsolationError("Booking mutation history is incomplete");
-      let observedAfter = booking.updatedAt;
-      for (const mutation of mutations) {
-        const parsed = call(mutation.request);
-        if (
-          parsed.route.resourceId !== plan.calendar.sourceId ||
-          parsed.route.resourceRevision !== plan.calendar.sourceRevision ||
-          parsed.args[uidArg] !== booked.uid ||
-          !["update_event", "delete_event"].includes(parsed.route.toolName)
-        )
-          continue;
-        const envelope = obj(mutation.result);
-        const body = envelope && mcpObject(envelope);
-        const unresolved = [envelope, body, obj(body?.result)].some(
-          (value) => value?.uncertain === true,
-        );
-        if (mutation.status === "executing" || mutation.status === "uncertain" || unresolved)
-          throw new IsolationError("An earlier change to this booking has an unknown outcome");
-        if (mutation.updatedAt > observedAfter) observedAfter = mutation.updatedAt;
-        let result: Record<string, unknown> | undefined;
-        try {
-          result = successful(mutation);
-        } catch (error) {
-          if (!(error instanceof IsolationError)) throw error;
-        }
-        if (
-          result &&
-          (parsed.route.toolName === "delete_event" ||
-            (typeof parsed.args.startTime === "string" &&
-              Date.parse(parsed.args.startTime) !== Date.parse(plan.calendar.start)))
-        )
-          throw new IsolationError(
-            "This immutable plan's original booking was cancelled or superseded",
-          );
-      }
-      const reads = await tx.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          createdAt: { gt: observedAfter },
-          run: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            threadId: input.threadId,
-            initialRecruitingRoleRevisionId: workspace.role.currentRevisionId,
-          },
-        },
-        include: { run: true },
-        orderBy: { createdAt: "desc" },
-        take: LIMIT + 1,
-      });
-      if (reads.length > LIMIT) throw new IsolationError("Booking readback history is incomplete");
-      let readback = false;
-      for (const read of reads) {
-        let parsed: ReturnType<typeof call>;
-        try {
-          parsed = call(read.request);
-        } catch (error) {
-          if (error instanceof IsolationError) continue;
-          throw error;
-        }
-        if (
-          parsed.route.toolName !== "get_event" ||
-          parsed.route.resourceId !== plan.calendar.sourceId ||
-          parsed.route.resourceRevision !== plan.calendar.sourceRevision ||
-          parsed.args[uidArg] !== booked.uid
-        )
-          continue;
-        await grant(tx, actor, read);
-        readback = googleEventMatches(plan, successful(read));
-        break;
-      }
-      if (!readback)
-        throw new IsolationError(
-          "Read the booked event with get_event after its last calendar change before sending a confirmation.",
-        );
+      await verifyBookingReadback(tx, actor, plan, row.result, workspace.role.currentRevisionId);
       if (
         !plan.originalEmail ||
         !["reply_to_email", "native_instantly_reply_to_email"].includes(native.route.toolName) ||

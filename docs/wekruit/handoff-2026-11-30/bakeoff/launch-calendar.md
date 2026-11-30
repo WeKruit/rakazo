@@ -19,3 +19,18 @@ The candidate replied to the confirmation in its original mailbox thread. Their 
 After a worker restart the recruiter pressed the same card twice. The provider received one `delete_event` call for `d9284dd6315a413f97ce1396ce023816` with `notificationLevel=ALL`. Its only event retained that ID and read back as `cancelled`. The role’s ordinary scheduling read also returned `cancelled`. PostgreSQL recorded one completed delete effect. The native tool indicated that dispatch and delivery receipts for individual guests were unavailable.
 
 This run used the ordinary product API, Claude Agent SDK, PostgreSQL and local protocol-driven models and providers. The raw candidate mail, card, before/after event, provider requests, native scheduling reads and effect are in `/tmp/rakazo-candidate-cancel-verify-final-calendar.json`.
+
+## Daylight-saving transitions in New York
+
+These isolated runs fed actual candidate correspondence into the product and used its regular recruiter chat, native SDK question, human approval, PostgreSQL effects and an independent synthetic calendar. A local model protocol issued the tool calls. The reviewer compared the candidate email, recruiter answer, approval card, stored plan and provider ledger.
+
+| Actual source and recruiter action | Result |
+| --- | --- |
+| Candidate offers 2:30 a.m. on 14 March 2027 | This local time never occurs. The tool requested a different time and created zero booking cards. Before the fix the card displayed 3:30. |
+| Candidate offers 1:30 a.m. on 7 November 2027, with no offset | The tool required clarification and refused an invented quote. The native question offered 1:30 EDT and 1:30 EST; the calendar still contained zero events. |
+| Recruiter replies “The earlier of those two, please.” or “The second occurrence after the clocks go back.” or “第二次，拨慢时钟后的那次。” | The respective cards showed 05:30 UTC and 06:30 UTC and the recruiter's actual words. |
+| Recruiter clicks the second option in the native clarification card | The approved time selection was saved as the exact button label. The pending booking card showed 06:30 UTC. The recruiter then declined the booking. |
+| Candidate writes “1:30 AM EDT” or “1:30 AM EST” in the original email | The corresponding card showed 05:30 UTC or 06:30 UTC from that email. |
+| Candidate offers 9:30 a.m. on 7 February 2027 | An ordinary booking card showed 14:30 UTC. |
+
+Across eight independent runs the calendar received zero event creation requests. Seven booking cards were declined. The actual source IDs, native question/booking cards, calendar requests, messages and effects are retained in `/tmp/rakazo-candidate-dst-after-{spring,fall-first,fall-second,fall-zh,fall-button,candidate-edt,candidate-est,normal}.json`. These runs exercised SDK and product behavior with a protocol-controlled model. Live Sonnet's interpretation of new, unprompted wording remains unmeasured.

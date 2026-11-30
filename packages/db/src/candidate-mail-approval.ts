@@ -1,4 +1,5 @@
 import { MailReplySchema } from "@rakazo/contracts";
+import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { Prisma } from "./client.js";
 
 type Scope = { spaceId: string; userId: string; roleId: string | null };
@@ -15,15 +16,37 @@ export class CandidateMailReviewPending extends Error {
   }
 }
 
-export function approvedMailRecipients(shown: unknown): string[] {
+export function approvedMailRecipients(shown: unknown, request?: unknown): string[] {
   const evidence = shown as {
     mailReplyApproval?: unknown;
+    gmailSend?: boolean;
+    gmailReplyHeaders?: { replyThreadId?: string };
     instantlyActivationShown?: { recipients?: { email: string }[] };
   } | null;
   const reply = MailReplySchema.safeParse(evidence?.mailReplyApproval).data;
-  const recipients = reply
+  let recipients = reply
     ? [...reply.to, ...reply.cc, ...reply.bcc]
     : (evidence?.instantlyActivationShown?.recipients ?? []).map((person) => person.email);
+  if (evidence?.gmailSend || evidence?.gmailReplyHeaders) {
+    const args =
+      boundDirectApprovalDetails(request, "__rakazoCatalogTool")?.args ??
+      catalogApprovalDetails(request, "__rakazoCatalogTool")?.args ??
+      (request as Record<string, unknown> | null);
+    if (
+      args &&
+      (evidence.gmailSend ||
+        (typeof args.replyThreadId === "string" &&
+          args.replyThreadId === evidence.gmailReplyHeaders?.replyThreadId))
+    ) {
+      const messages: unknown[] = Array.isArray(args.emails) ? args.emails : [args];
+      recipients = messages.flatMap((email) => {
+        const to = (email as { to?: unknown } | null)?.to;
+        return Array.isArray(to)
+          ? to.filter((value): value is string => typeof value === "string")
+          : [];
+      });
+    }
+  }
   return [
     ...new Set(
       recipients.map((header) =>
