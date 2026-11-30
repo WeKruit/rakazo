@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioEmulator, FakeSandboxProvider } from "@rakazo/adapters";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { CARD_NOT_AVAILABLE_REFUSAL } from "../../adapters/src/agent-session/hooks/before-tool-guards.js";
 import { waitForBotIntro } from "./bot-intro.js";
 import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
@@ -24,9 +23,10 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
   });
   afterAll(() => vi.unstubAllEnvs());
 
-  // The runner shows confirmation cards only for sends (hooks/before-tool-guards.ts): an owner
-  // rule that asks before a computer action keeps that action from running at all.
-  it("an owner rule on computer actions stops the action before any sandbox effect", async () => {
+  // An owner rule that asks before a computer action holds the call on its card
+  // (hooks/before-tool-guards.ts `heldByRule`): nothing reaches the sandbox before the press,
+  // and the pressed card runs the exact action once as that call's result.
+  it("an owner rule on computer actions holds the action for its card, then runs it once", async () => {
     let sandbox: FakeSandboxProvider;
     const requestedArgs = {
       actions: [{ kind: "type", text: "unconfirmed clipboard content" }],
@@ -57,12 +57,9 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
           expect(request) {
             const result = request.messages.findLast((message) => message.role === "tool");
             expect(result?.tool_call_id).toBe("ruled-action");
-            expect(String(result?.content)).toBe(CARD_NOT_AVAILABLE_REFUSAL);
-            // Inspect the provider while the run still owns its screen.
-            const screens = [...sandbox.boxes.values()].flatMap((box) => [...box.screens.values()]);
-            expect(screens).not.toContain("unconfirmed clipboard content");
+            expect(String(result?.content)).toContain("completed");
           },
-          response: { type: "text", text: "That action needs your confirmation first." },
+          response: { type: "text", text: "Done." },
         },
       ],
     });
@@ -138,21 +135,42 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
         }),
         { botId: bot.id },
       );
+      const card = await vi.waitFor(
+        async () => {
+          const run = await handles.prisma.run.findUniqueOrThrow({ where: { id: runId } });
+          if (run.status === "failed") model.assertComplete();
+          const messages = await handles.prisma.message.findMany({ where: { runId, role: "bot" } });
+          const shown = messages.find((message) =>
+            JSON.stringify(message.blocks).includes('"approvalEffectId"'),
+          );
+          if (!shown) throw new Error("no card yet");
+          return shown;
+        },
+        { timeout: 15_000, interval: 100 },
+      );
+      expect(act).not.toHaveBeenCalled();
+      await rpc(handles.app, cookie, "threads/answer", {
+        botId: bot.id,
+        runId,
+        messageId: card.id,
+        answer: "allow",
+      });
       await expect
         .poll(
-          async () => {
-            const run = await handles.prisma.run.findUniqueOrThrow({ where: { id: runId } });
-            if (run.status === "failed") model.assertComplete();
-            return run.status;
-          },
+          async () =>
+            (
+              await handles.prisma.externalEffect.findFirst({
+                where: { spaceId: storedBot.spaceId, kind: "computer_act" },
+              })
+            )?.status,
           { timeout: 15_000, interval: 100 },
         )
         .toBe("completed");
-      model.assertComplete();
-      expect(act).not.toHaveBeenCalled();
-      expect(
-        await handles.prisma.externalEffect.count({ where: { runId, kind: "computer_act" } }),
-      ).toBe(0);
+      await vi.waitFor(() => model.assertComplete(), { timeout: 15_000, interval: 100 });
+      expect(act).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(act.mock.calls[0]![1].actions)).toContain(
+        "unconfirmed clipboard content",
+      );
     } finally {
       try {
         await stop?.();

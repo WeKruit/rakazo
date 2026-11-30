@@ -134,6 +134,11 @@ export interface SendRequest {
    * evidence, a reply's draft state), for the tool's `dispatch` and `dispatches` to read back.
    */
   evidence?: JsonValue;
+  /**
+   * Not a send: a call an owner's require-approval rule holds. Its card is the tool's own
+   * approval card (allow once, always allow, deny), not a send card.
+   */
+  ownerRule?: true;
 }
 
 /** A call that sends nothing (a read, a preparation, a draft kept unsent): its result as is. */

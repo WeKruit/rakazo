@@ -5,7 +5,6 @@ import path from "node:path";
 import { ComposioEmulator } from "@rakazo/adapters";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
-import { CARD_NOT_AVAILABLE_REFUSAL } from "../../adapters/src/agent-session/hooks/before-tool-guards.js";
 import { waitForBotIntro } from "./bot-intro.js";
 import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
@@ -218,15 +217,11 @@ describeIntegration("reusable credential lifecycle", () => {
     ).not.toContain(key);
   }, 120_000);
 
-  // The runner shows confirmation cards only for sends (hooks/before-tool-guards.ts).
-  it("an owner rule on request_secret keeps the card from opening", async () => {
+  // An owner rule holds the call on its approval card (hooks/before-tool-guards.ts
+  // `heldByRule`): the credential's own card does not open before that card is answered.
+  it("an owner rule on request_secret shows its approval card before the credential card", async () => {
     const before = model.requests.length;
-    steps.push(
-      askSecret("ruled-ask"),
-      reply("That needs your confirmation first.", (request) => {
-        expect(toolResult(request)).toBe(CARD_NOT_AVAILABLE_REFUSAL);
-      }),
-    );
+    steps.push(askSecret("ruled-ask"));
     const owner = await setup("ruled");
     await handles.prisma.actionApprovalRule.create({
       data: {
@@ -245,17 +240,17 @@ describeIntegration("reusable credential lifecycle", () => {
       }),
       { botId: owner.bot.id },
     );
-    await vi.waitFor(
-      async () =>
-        expect((await handles.prisma.run.findUniqueOrThrow({ where: { id: runId } })).status).toBe(
-          "completed",
-        ),
+    const cards = await vi.waitFor(
+      async () => {
+        const shown = await handles.prisma.message.findMany({ where: { runId, role: "bot" } });
+        expect(JSON.stringify(shown)).toContain('"approvalEffectId"');
+        return shown;
+      },
       { timeout: 15_000, interval: 100 },
     );
     model.assertComplete();
-    expect(model.requests.length - before).toBeGreaterThanOrEqual(2);
+    expect(model.requests.length - before).toBeGreaterThanOrEqual(1);
     expect(await handles.prisma.botSecret.count({ where: { botId: owner.bot.id } })).toBe(0);
-    const cards = await handles.prisma.message.findMany({ where: { runId, role: "bot" } });
     expect(JSON.stringify(cards)).not.toContain('"input":"secret"');
   }, 60_000);
 

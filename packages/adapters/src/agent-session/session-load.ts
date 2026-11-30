@@ -290,8 +290,12 @@ export async function loadSessionConfig(
   });
   const models = createAccountModels({ ...model, tools });
   if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
+  // The guards are made once the tool set exists; a held call reads them when it runs.
+  let guards: ReturnType<typeof createBeforeToolGuards> | undefined;
   const runnerTools = deps.runner
-    ? await loadRunnerTools(deps.runner, key, hideVendors, tools)
+    ? await loadRunnerTools(deps.runner, key, hideVendors, tools, (toolCallId) =>
+        guards ? guards.heldByRule(toolCallId) : false,
+      )
     : undefined;
   if (runnerTools && key.sessionId)
     deps.runner?.operations?.session(key.sessionId, {
@@ -332,7 +336,7 @@ export async function loadSessionConfig(
     botId: key.botId,
     signal: new AbortController().signal,
   };
-  const guards = runnerTools
+  guards = runnerTools
     ? createBeforeToolGuards({
         ...toolGateInput,
         secrets: () => runSecrets,
@@ -462,6 +466,7 @@ async function loadRunnerTools(
   key: SessionKey,
   hideVendors: boolean,
   assigned: readonly ConnectorTool[],
+  heldByRule: (toolCallId: string) => boolean,
 ) {
   if (!key.sessionId) throw new Error("The runner's tools need the session id");
   const scope: Omit<ToolScope, "roleId"> = {
@@ -479,6 +484,7 @@ async function loadRunnerTools(
   );
   const set = buildToolSet(definitions, {
     services: runner.services,
+    heldByRule,
     ...(runner.bound ? { bound: runner.bound } : {}),
   });
   const exposed = new Map(

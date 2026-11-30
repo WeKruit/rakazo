@@ -132,11 +132,13 @@ async function showCard(
     (send.request && typeof send.request === "object" && !Array.isArray(send.request)
       ? (send.request as Record<string, unknown>)
       : {});
-  const block = buildApprovalAskBlock(effectId, toolName, args, secrets, {
-    oneTimeOnly: true,
-    emailSend: true,
-    ...send.display,
-  });
+  const block = buildApprovalAskBlock(
+    effectId,
+    toolName,
+    args,
+    secrets,
+    send.ownerRule ? {} : { oneTimeOnly: true, emailSend: true, ...send.display },
+  );
   block.text = send.card.title || block.text;
   // A reply's card shows the original email and the reply, editable before Send.
   if (send.card.mailReply) {

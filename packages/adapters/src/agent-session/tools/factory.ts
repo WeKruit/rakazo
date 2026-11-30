@@ -2,6 +2,7 @@ import type { AgentHarnessTool, AgentToolResult, JsonValue } from "@earendil-wor
 import type { TSchema } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import type {
+  ActionToolDefinition,
   SendToolDefinition,
   ToolCall,
   ToolDefinition,
@@ -39,6 +40,11 @@ export interface ToolFactoryOptions {
     name: string,
     call: ToolCall,
   ): Promise<AgentToolResult<unknown>>;
+  /**
+   * Whether an owner's require-approval rule holds this call for a card (the `before_tool`
+   * guards' `heldByRule`); read once per call. No call is held by default.
+   */
+  heldByRule?(toolCallId: string): boolean;
 }
 
 /** A send tool's schema: its own arguments plus the optional `confirmed_by` of R1. */
@@ -97,6 +103,62 @@ async function runSend(
   return (await definition.dispatch(decision.request, call, decision.effectId)).result;
 }
 
+/** Marks the card of a held call, so only such a card's request runs on its press. */
+const OWNER_RULE_EVIDENCE = { ownerRule: true } as const;
+
+/** Whether a card's stored result marks a call an owner's rule held. */
+export function heldByOwnerRule(result: JsonValue | null | undefined): boolean {
+  return Boolean(
+    result && typeof result === "object" && !Array.isArray(result) && result.ownerRule === true,
+  );
+}
+
+/**
+ * A call an owner's require-approval rule holds: its card shows the exact arguments and the call
+ * pauses (Claude Code PreToolUse "ask", OpenAI Agents SDK `needsApproval`); confirmed, it runs.
+ */
+async function runHeld(
+  definition: ActionToolDefinition,
+  args: Record<string, unknown>,
+  call: ToolCall,
+): Promise<ToolOutput> {
+  const decision = await call.services.confirmation.decide({
+    call,
+    toolName: definition.name,
+    send: {
+      request: args as JsonValue,
+      card: { title: "", recipients: [], content: "" },
+      evidence: OWNER_RULE_EVIDENCE,
+      ownerRule: true,
+    },
+  });
+  if (decision.kind === "card") return { ...decision.result, terminate: true };
+  if (decision.kind === "settled") return decision.result;
+  return runApprovedAction(definition, decision.request, call, decision.effectId);
+}
+
+/** A held call's approved request runs once; its outcome is the card's effect's outcome. */
+async function runApprovedAction(
+  definition: ActionToolDefinition,
+  request: JsonValue,
+  call: ToolCall,
+  effectId: string,
+): Promise<ToolOutput> {
+  const args =
+    request && typeof request === "object" && !Array.isArray(request)
+      ? (request as Record<string, unknown>)
+      : {};
+  try {
+    const output = await definition.run(args, call);
+    await call.services.effects.complete(effectId, "succeeded", output as JsonValue);
+    return output;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await call.services.effects.complete(effectId, "failed", { error: message });
+    throw error;
+  }
+}
+
 /** Builds the Pi tool of one definition. */
 export function toHarnessTool(
   definition: ToolDefinition,
@@ -114,7 +176,7 @@ export function toHarnessTool(
     ...(definition.executionMode ? { executionMode: definition.executionMode } : {}),
     // Only a read may run again after a crash; anything else comes back as Pi's interruption.
     replay: definition.effect === "read" ? "safe" : "never",
-    async execute(_toolCallId, params, onUpdate, scope, invocation, context) {
+    async execute(toolCallId, params, onUpdate, scope, invocation, context) {
       const signal = context.abortSignal ?? AbortSignal.abort(new Error("No operation signal"));
       signal.throwIfAborted();
       const call: ToolCall = {
@@ -130,7 +192,9 @@ export function toHarnessTool(
       const output =
         definition.effect === "send"
           ? await runSend(definition, args, call)
-          : await definition.run(args, call);
+          : options.heldByRule?.(toolCallId)
+            ? await runHeld(definition, args, call)
+            : await definition.run(args, call);
       const result = toToolResult(output);
       return options.bound ? options.bound(result, definition.name, call) : result;
     },
@@ -165,8 +229,9 @@ export function buildToolSet(
 
 /**
  * A card answered with a press while the lane's tip is that card's paused call (R1 ⑨(a)): the
- * approved request runs through its tool's own `dispatch`, so the outcome is that call's result.
- * Replaces the executor's run-setup replay (`openRunTurn` approved effects).
+ * approved request runs through its tool's own `dispatch`, so the outcome is that call's result;
+ * a call an owner's rule held runs its tool once. Replaces the executor's run-setup replay
+ * (`openRunTurn` approved effects).
  */
 export async function dispatchApproved(
   set: SessionToolSet,
@@ -178,6 +243,8 @@ export async function dispatchApproved(
     (candidate) => candidate.effect === "send" && candidate.dispatches?.(stored) === true,
   );
   const definition = owner ?? set.byName.get(effect.kind);
+  if (definition && definition.effect !== "send" && heldByOwnerRule(effect.result))
+    return toToolResult(await runApprovedAction(definition, effect.request, call, effect.id));
   if (definition?.effect !== "send") throw new Error(`No send tool ${effect.kind} for this card.`);
   return toToolResult((await definition.dispatch(effect.request, call, effect.id)).result);
 }
