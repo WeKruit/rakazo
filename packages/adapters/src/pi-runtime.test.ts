@@ -13,7 +13,7 @@ it("gives the memory tool a nonnegative revision and its commands in Pi's tool s
   expect(schema.properties).toHaveProperty(
     "command",
     expect.objectContaining({
-      enum: ["view", "create", "str_replace", "insert", "delete", "rename", "search"],
+      enum: ["view", "create", "str_replace", "insert", "delete", "rename"],
     }),
   );
 });
