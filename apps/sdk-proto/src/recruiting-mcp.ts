@@ -22,7 +22,7 @@ export type RoleRef = {
   spaceId: string;
   userId: string;
   /** The recruiter's Connect card for Gmail or Calendar; resolves true once they connected it. */
-  requestConnection?(service: "gmail" | "calendar", reason: string): Promise<boolean>;
+  requestConnection?(service: "gmail" | "calendar", reason: string): Promise<unknown>;
 };
 /**
  * The account's main conversation: reads across the account's roles, opens a role, and gives a
@@ -300,9 +300,9 @@ function recruitingTools(
       ),
       tool(
         "request_connection",
-        "Show the recruiter the Connect card for their Gmail (sending and replies) or their Google Calendar (bookings), with your one-line reason. Returns whether they connected it; once connected, its tools are yours.",
+        "Show the recruiter the Connect card for their Gmail (sending and replies) or their Google Calendar (bookings), with your one-line reason. Returns whether they connected it; a card they answered by typing stays open (cardStillOpen) until they press it, and then its tools are yours.",
         { provider: z.enum(["gmail", "calendar"]), reason: z.string() },
-        async ({ provider, reason }) => text({ provider, connected: (await role.requestConnection?.(provider, reason)) ?? false }),
+        async ({ provider, reason }) => text({ provider, ...((await role.requestConnection?.(provider, reason)) ?? { connected: false }) }),
       ),
       tool(
         "recruiting_candidates",

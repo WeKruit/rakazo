@@ -206,19 +206,36 @@ async function main() {
     return [{ path: pluginDir, env: { KRUIT_RECRUITING_URL: r.url, KRUIT_RECRUITING_TOKEN: r.token, EXA_API_KEY: process.env.EXA_API_KEY ?? "" } }];
   };
   /** The Connect card: the recruiter presses it or not; a connection reaches every role chat. */
-  async function connect(roleId: string, service: "gmail" | "calendar", reason: string) {
-    const chat = [...chats.values()].find((c) => c.roleId === roleId);
-    const name = chat?.name ?? "role";
-    if (connected[service]) return true;
-    const label = service === "gmail" ? "Connect Gmail" : "Connect Google Calendar";
-    const a = await recruiterSays(transcript, `In the chat "${name}" the assistant shows you a card: "${reason}" with the button [${label}]. Press it (reply exactly CONNECT) or reply with what you would say instead. Reply with only that.`);
-    cards.push({ tool: `connect/${service}`, input: { chat: name, reason }, answer: a });
-    transcript.push(`[${name}] [connect card] ${label}: ${reason}\nRecruiter: ${a}`);
-    note("connect", `${name}: ${service} → ${a}`);
-    if (!a.trim().toUpperCase().startsWith("CONNECT")) return false;
+  /** Open Connect cards by service, with the chat that shows them; a card stays open until pressed. */
+  const openConnect = new Map<"gmail" | "calendar", string>();
+  const label = (service: "gmail" | "calendar") => (service === "gmail" ? "Connect Gmail" : "Connect Google Calendar");
+  const makeConnected = (service: "gmail" | "calendar") => {
     connected[service] = true;
+    openConnect.delete(service);
     for (const c of chats.values()) if (c.roleId) void c.session.setMcp(mcpFor(c.roleId)).catch((e) => note("error", `setMcp ${e}`));
-    return true;
+  };
+  /** The Connect card: the recruiter presses it, or types; a typed answer leaves the card open. */
+  async function connect(roleId: string, service: "gmail" | "calendar", reason: string) {
+    const name = [...chats.values()].find((c) => c.roleId === roleId)?.name ?? "role";
+    if (connected[service]) return { connected: true };
+    if (openConnect.has(service)) return { connected: false, cardStillOpen: true, inChat: openConnect.get(service) };
+    const raw = await recruiterSays(transcript, `In the chat "${name}" the assistant shows you a card: "${reason}" with the button [${label(service)}]. Answer with JSON only: {"press":"connect"} to press it, or {"text":"<what you type instead>"}.`);
+    let move: { press?: string; text?: string };
+    try {
+      move = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    } catch {
+      move = { text: raw };
+    }
+    const shown = move.press ? `[pressed ${label(service)}]` : (move.text ?? raw);
+    cards.push({ tool: `connect/${service}`, input: { chat: name, reason }, answer: shown });
+    transcript.push(`[${name}] [connect card] ${label(service)}: ${reason}\nRecruiter: ${shown}`);
+    note("connect", `${name}: ${service} → ${shown}`);
+    if (move.press) {
+      makeConnected(service);
+      return { connected: true };
+    }
+    openConnect.set(service, name);
+    return { connected: false, cardStillOpen: true, recruiterWrote: move.text ?? raw };
   }
 
   const sessionInput = (chatName: string, sessionId: string, roleId?: string): HarnessSessionInput => ({
@@ -374,8 +391,12 @@ async function main() {
   };
 
   const maxTurns = Math.min(journey.maxTurns ?? 10, 12);
-  const MOVES = `Answer with JSON only: {"chat":"<chat name>","text":"<your message>"} to write; {"stop":"<chat name>"} to press that chat's Stop button; {"wait":true} to do nothing for now (stepping away, or letting it work); or exactly DONE if every goal is met or plainly cannot be met.`;
-  const parse = (raw: string): { chat?: string; text?: string; attach?: string; stop?: string; wait?: boolean; done?: boolean } => {
+  const MOVES_BASE = `Answer with JSON only: {"chat":"<chat name>","text":"<your message>"} to write; {"stop":"<chat name>"} to press that chat's Stop button; {"wait":true} to do nothing for now (stepping away, or letting it work); or exactly DONE if every goal is met or plainly cannot be met.`;
+  const movesText = () =>
+    openConnect.size
+      ? `${MOVES_BASE} Open Connect cards you can press: ${[...openConnect].map(([svc, chat]) => `${label(svc)} in "${chat}" ({"connect":"${svc}"})`).join(", ")}.`
+      : MOVES_BASE;
+  const parse = (raw: string): { chat?: string; text?: string; attach?: string; stop?: string; wait?: boolean; done?: boolean; connect?: "gmail" | "calendar" } => {
     if (raw.trim() === "DONE") return { done: true };
     try {
       return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
@@ -389,6 +410,13 @@ async function main() {
       note("stop", chat.name);
       transcript.push(`[${chat.name}] Recruiter pressed Stop.`);
       await chat.session.interrupt().catch((e) => note("error", `interrupt ${e}`));
+      return;
+    }
+    if (move.connect && openConnect.has(move.connect)) {
+      const chat = chats.get(openConnect.get(move.connect) ?? "") ?? main;
+      note("connect", `${chat.name}: pressed ${label(move.connect)}`);
+      makeConnected(move.connect);
+      void post(chat, `[The recruiter pressed ${label(move.connect)} on the open card; it is connected now.]`, "App");
       return;
     }
     if (move.wait || !move.text) {
@@ -407,7 +435,7 @@ async function main() {
     }
     await inbox();
     const move = parse(
-      await recruiterSays(transcript, `Your chats: ${[...chats.keys()].map((n) => `"${n}"`).join(", ")} ("Kruit" is the main chat). Your next move toward your next unmet goal. ${MOVES}`),
+      await recruiterSays(transcript, `Your chats: ${[...chats.keys()].map((n) => `"${n}"`).join(", ")} ("Kruit" is the main chat). Your next move toward your next unmet goal. ${movesText()}`),
     );
     if (move.done) break;
     await act(move);
@@ -417,9 +445,9 @@ async function main() {
       await Promise.race([Promise.allSettled([...pending]), new Promise((r) => setTimeout(r, 2000))]);
       if (!pending.size || Date.now() - since < (journey.interrupt ? 3000 : 30000)) continue;
       since = Date.now();
-      const mid = parse(await recruiterSays(transcript, `Kruit is still working (the chats above are what you see so far). If you would write again, press Stop or wait, say so. ${MOVES}`));
+      const mid = parse(await recruiterSays(transcript, `Kruit is still working (the chats above are what you see so far). If you would write again, press Stop or wait, say so. ${movesText()}`));
       if (mid.done) break;
-      if (mid.wait || (!mid.text && !mid.stop)) continue;
+      if (mid.wait || (!mid.text && !mid.stop && !mid.connect)) continue;
       i++;
       await act(mid);
     }
