@@ -7,6 +7,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+from urllib.parse import quote
 
 import modal
 
@@ -97,8 +98,10 @@ def verify():
             snapshot = cursor.fetchone()[0]
             cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename=ANY(%s)", (list(SENTINELS),))
             tables = [r[0] for r in cursor.fetchall()]
-            cursor.execute("SELECT rolname FROM pg_roles WHERE rolname <> 'postgres' AND rolname NOT LIKE 'pg_%'")
-            roles = [r[0] for r in cursor.fetchall()]
+            cursor.execute("SELECT rolname, rolsuper, rolbypassrls, rolinherit FROM pg_roles WHERE rolname <> 'postgres' AND rolname NOT LIKE 'pg_%'")
+            roles = cursor.fetchall()
+            cursor.execute("SELECT current_user, datdba::regrole::text FROM pg_database WHERE datname=current_database()")
+            migration_user, db_owner = cursor.fetchone()
             cursor.execute("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='graphile_worker')")
             queue = cursor.fetchone()[0]
         before = row_counts(source, tables)
@@ -106,7 +109,18 @@ def verify():
                  "--schema=public", *(["--schema=graphile_worker"] if queue else []),
                  f"--snapshot={snapshot}", f"--file={dump}"], pg_env)
     checked([*GPG, "--symmetric", "--cipher-algo", "AES256", "-o", str(encrypted), str(dump)], clean, passphrase)
+    # Database ownership is a global privilege. pg_dump only captures the selected schemas.
+    # Persist the needed role properties without exporting any authentication credentials.
+    manifest = {"roles": roles, "databaseOwner": db_owner, "migrationUser": migration_user,
+                "rowCounts": before, "includesJobQueue": queue}
+    manifest_file = dump.with_suffix(".json")
+    manifest_file.write_text(json.dumps(manifest))
+    encrypted_manifest = encrypted.with_suffix(".manifest.gpg")
+    checked([*GPG, "--symmetric", "--cipher-algo", "AES256", "-o", str(encrypted_manifest), str(manifest_file)], clean, passphrase)
     volume.commit()
+    print("Encrypted database and role manifest committed to the release volume", flush=True)
+    manifest_file.unlink()
+    restored = json.loads(checked([*GPG, "--decrypt", str(encrypted_manifest)], clean, passphrase))
     dump.unlink()
     checked([*GPG, "-o", str(dump), "--decrypt", str(encrypted)], clean, passphrase)
     password = secrets.token_urlsafe(20)
@@ -116,14 +130,20 @@ def verify():
     local_dsn = f"postgresql://postgres:{password}@127.0.0.1:55432/rehearsal"
     with psycopg2.connect(local_dsn) as local:
         with local.cursor() as cursor:
-            for role in roles:
-                cursor.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
+            for role, superuser, bypass, inherit in restored["roles"]:
+                flags = " ".join(("SUPERUSER" if superuser else "NOSUPERUSER", "BYPASSRLS" if bypass else "NOBYPASSRLS",
+                                  "INHERIT" if inherit else "NOINHERIT"))
+                cursor.execute(sql.SQL("CREATE ROLE {} NOLOGIN {}").format(sql.Identifier(role), sql.SQL(flags)))
+            cursor.execute(sql.SQL("ALTER DATABASE rehearsal OWNER TO {}").format(sql.Identifier(restored["databaseOwner"])))
+            cursor.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD %s").format(sql.Identifier(restored["migrationUser"])), (password,))
             cursor.execute("DROP SCHEMA public CASCADE")
     checked([f"{PG_BIN}/pg_restore", "--exit-on-error", f"--dbname={local_dsn}", str(dump)], clean)
     with psycopg2.connect(local_dsn) as local:
         if row_counts(local, tables) != before:
             raise RuntimeError("Restored product counts differ from the original read-only snapshot")
-    local_env = {**clean, "DATABASE_URL": local_dsn}
+    migration_dsn = f"postgresql://{quote(restored['migrationUser'], safe='')}:{password}@127.0.0.1:55432/rehearsal"
+    print("Restore and row-count checks passed; applying migrations as the original database owner in the copy", flush=True)
+    local_env = {**clean, "DATABASE_URL": migration_dsn}
     migrations = checked(["node_modules/.bin/prisma", "migrate", "deploy"], local_env)
     checked(["node_modules/.bin/prisma", "migrate", "status"], local_env)
     # Only legacy run-context artifacts are retired by this release.

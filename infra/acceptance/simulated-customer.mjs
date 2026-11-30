@@ -86,7 +86,8 @@ const option = (name, fallback) => {
 };
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const { RAKAZO_EMAIL: OWNER_EMAIL, RAKAZO_PASSWORD: OWNER_PASSWORD } = process.env;
-if (!BASE || !OWNER_EMAIL || !OWNER_PASSWORD)
+const savedPlay = option("--judge-saved");
+if (!savedPlay && (!BASE || !OWNER_EMAIL || !OWNER_PASSWORD))
   throw new Error("Set RAKAZO_URL, RAKAZO_EMAIL and RAKAZO_PASSWORD (the deployment owner)");
 const RECIPIENTS = (process.env.RAKAZO_SIM_RECIPIENTS ?? "")
   .split(",")
@@ -1129,6 +1130,7 @@ async function play(journey, label, owner, mailbox, out) {
       roles: await rolesOpened(rpc, groupsBefore),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
       ...(journey.candidates ? { mail: await outreachMail() } : {}),
+      ...(journey.calendar && credentials.fresh ? { calendar: await observedCalendar(journey, tag, startedAt) } : {}),
       variation: journey.variation,
     };
   } catch (error) {
@@ -1305,6 +1307,15 @@ const askedLine = (requests, turn) => {
     ? ` (asked for ${request.asked} new people; new people shown before the next move: ${request.shown})`
     : "";
 };
+async function observedCalendar(journey, tag, startedAt) {
+  const response = await fetch(`${BASE}/__e2e/calendar`);
+  if (!response.ok) throw new InfraError("The isolated calendar did not return a provider record");
+  const events = await response.json();
+  const candidates = new Set((journey.candidates?.(RECIPIENTS, tag) ?? []).map((c) => c.address));
+  return events.filter((event) => Date.parse(event.updated ?? event.created) >= startedAt &&
+    (!candidates.size || event.attendees?.some((a) => candidates.has(a.email))));
+}
+
 async function judge(journey, result, requests = []) {
   const moves = result.turns
     .map(
@@ -1316,7 +1327,7 @@ async function judge(journey, result, requests = []) {
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
   const readings = (
-    await Promise.all([0, 1, 2].map(() => askJson(JUDGE_RULES, prompt, JUDGE).catch(() => null)))
+    await Promise.all([0, 1, 2].map(() => askJson(JUDGE_RULES, result.calendar ? prompt + "\n\nFinal calendar service event records (UTC; check attendees, time and duration):\n" + JSON.stringify(result.calendar) : prompt, JUDGE).catch(() => null)))
   ).filter(Boolean);
   if (!readings.length) throw new InfraError("the judge gave no reading");
   return majority(readings);
@@ -1743,6 +1754,20 @@ const plays = selected.flatMap((journey) =>
     sample: index + 1,
   })),
 );
+if (savedPlay) {
+  const file = path.resolve(savedPlay);
+  const persisted = JSON.parse(fs.readFileSync(file, "utf8"));
+  const journey = WRITTEN.find((item) => item.name === persisted.journey);
+  if (!journey || !persisted.result?.turns?.length)
+    throw new Error("A completed customer play with its original records is required");
+  const requests = requestCompletion(persisted.result.turns, persisted.result.chats);
+  const verdict = await judge(journey, persisted.result, requests);
+  const checks = strictBar(journey, verdict, persisted.result);
+  fs.writeFileSync(path.join(path.dirname(file), "judge-replay.json"),
+    JSON.stringify({journey:journey.name,verdict,checks}, null, 2));
+  console.log("Rejudged saved play", journey.name, checks.pass, verdict.score);
+  process.exit(0);
+}
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox

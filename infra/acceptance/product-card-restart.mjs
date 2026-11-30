@@ -372,15 +372,20 @@ try {
       rows.map(({ id, kind, status, request, result }) => ({ id, kind, status, request, result }))
     );
   });
-  await waitFor("both role turns completed", async () => {
-    const rows = await app.prisma.run.findMany({
-      where: { userId, threadId: { in: cases.map((c) => c.threadId) } },
-      select: { threadId: true, status: true },
+  await waitFor("both approval decisions consumed", async () => {
+    const inputs = await app.prisma.sessionInput.findMany({
+      where: {
+        session: { userId, threadId: { in: cases.map((c) => c.threadId) } },
+        kind: "cardAnswer",
+      },
+      select: { id: true, payload: true, deliveredAt: true },
     });
-    return (
-      cases.every((c) => rows.some((r) => r.threadId === c.threadId && r.status === "completed")) &&
-      rows.every((r) => !["running", "queued"].includes(r.status))
+    const terminal = [revised, original[1]].map((card) =>
+      inputs.filter(
+        (input) => input.payload.effectId === card.block.approvalEffectId && input.deliveredAt,
+      ),
     );
+    return terminal.every((rows) => rows.length === 1);
   });
   const retired = await Promise.all(
     original.map(async (previous) => {
@@ -428,31 +433,42 @@ try {
       modelBudget.ledger.responseModels["claude-sonnet-5-5"] > 0,
     "The product gateway did not observe the expected Sonnet responses",
   );
-  const nativeReceivers = await app.prisma.message.findMany({
-    where: { threadId: { in: cases.map((c) => c.threadId) }, piEntryId: { not: null } },
-    select: { id: true, threadId: true, piEntryId: true, blocks: true },
+  const nativeReceivers = await app.prisma.sessionEntry.findMany({
+    where: {
+      session: { userId, threadId: { in: cases.map((c) => c.threadId) } },
+      type: "claude",
+      customType: "",
+    },
+    select: { id: true, session: { select: { threadId: true } }, body: true },
   });
   const received = cases.map((c) => {
-    const copy = nativeReceivers.find(
-      (r) =>
-        r.threadId === c.threadId &&
-        r.blocks.some((block) => block.kind === "text" && block.text.includes(c.originalRequest)),
-    );
+    const item = nativeReceivers.find((entry) => {
+      const attachment = entry.body?.attachment,
+        origin = attachment?.origin;
+      return (
+        entry.session.threadId === c.threadId &&
+        attachment?.type === "queued_command" &&
+        origin?.kind === "peer" &&
+        origin.name === "kruit" &&
+        origin.verifiedLocal === true &&
+        Number.isSafeInteger(origin.verifiedPeerPid) &&
+        origin.verifiedPeerPid > 0 &&
+        typeof origin.body === "string" &&
+        origin.body.includes(c.originalRequest)
+      );
+    });
+    assert.ok(item, "Missing the verified Kruit SDK frame with the original recruiter request");
+    const origin = item.body.attachment.origin;
     assert.ok(
-      copy,
-      "The role did not receive the original recruiter's exact message on a native frame",
+      !cases.some((other) => other !== c && origin.body.includes(other.originalRequest)),
+      "Another role's original request was forwarded",
     );
-    assert.ok(
-      !cases.some(
-        (other) =>
-          other !== c &&
-          copy.blocks.some(
-            (block) => block.kind === "text" && block.text.includes(other.originalRequest),
-          ),
-      ),
-      "A different role's recruiter request was included",
-    );
-    return { messageId: copy.id, nativeId: copy.piEntryId, threadId: c.threadId };
+    return {
+      nativeId: origin.msg_id,
+      threadId: c.threadId,
+      verifiedPid: origin.verifiedPeerPid,
+      from: origin.name,
+    };
   });
   const sent = emailRows();
   assert.equal(sent.length, 1);

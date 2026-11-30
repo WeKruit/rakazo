@@ -35,6 +35,7 @@ export interface ClaudeCardAnswer {
   approved?: boolean;
   text?: string;
   result?: Record<string, unknown>;
+  approvedDraft?: Record<string, unknown>;
 }
 
 export interface ClaudeToolRun {
@@ -42,6 +43,7 @@ export interface ClaudeToolRun {
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
+  recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
   showRole(role: { groupId: string; title: string }): Promise<unknown>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
@@ -247,9 +249,22 @@ export function createClaudeToolServer(
     } = { name, args, run };
     const answer = run.answer;
     if (answer?.toolCallId === id) {
-      if (answer.effectId && !answer.approved)
-        return decision("deny", answer.text || "The recruiter declined this draft.");
-      if (answer.effectId) {
+      if (answer.effectId && !answer.approved) {
+        // The tool returns the actual human decision; no dispatch function runs on this path.
+        item.result = {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                decision: answer.typed ? "recruiter_changed_request" : "recruiter_declined",
+                toolCallId: id,
+                dispatched: false,
+                recruiterMessage: answer.text,
+              }),
+            },
+          ],
+        };
+      } else if (answer.effectId) {
         item.approvedEffectId = answer.effectId;
       } else {
         item.result = {
@@ -304,11 +319,29 @@ export function createClaudeToolServer(
     }
     if (item.approvedEffectId) {
       const approved = await item.run.runApproved(item.approvedEffectId);
-      const output = { content: approved.content, details: { approval: "approved" } };
+      await item.run.recordRecruiterDecision();
+      const content = [
+        {
+          type: "text" as const,
+          text: JSON.stringify({
+            decision: "recruiter_approved",
+            source: "recruiter_card",
+            toolCallId: id,
+            effectId: item.approvedEffectId,
+            approvedDraft: item.run.answer?.approvedDraft,
+          }),
+        },
+        ...approved.content,
+      ];
+      const output = { content, details: { approval: "approved" } };
       await item.run.ended(item.name, id, output, approved.isError);
-      return { content: approved.content, isError: approved.isError };
+      return { content, isError: approved.isError };
     }
-    if (item.result) return item.result;
+    if (item.result) {
+      if (item.run.answer?.effectId && item.run.answer.toolCallId === id)
+        await item.run.recordRecruiterDecision();
+      return item.result;
+    }
     return converted(await invoke(item.name, id, item.args, item.run));
   });
   return {

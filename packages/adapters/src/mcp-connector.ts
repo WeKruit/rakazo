@@ -45,6 +45,7 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
+import { receivingMailboxes } from "./receiving-mailboxes.js";
 import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { readBoundedText } from "./connector-http.js";
@@ -2468,6 +2469,19 @@ export class McpConnector implements ConnectorProvider {
         serverId,
         context.userId,
       );
+      const source = await this.prisma.mcpServer.findFirst({
+        where: { id: serverId, userId: context.userId, spaceId: context.spaceId, enabled: true },
+        select: { id: true, slug: true, secretId: true, endpoint: true },
+      });
+      if (source?.slug === "instantly" && !source.secretId) {
+        const permitted = await receivingMailboxes(
+          this.prisma,
+          { spaceId: context.spaceId, userId: context.userId },
+          source,
+        );
+        for (const email of permitted) if (!mailboxes.includes(email)) mailboxes.push(email);
+        mailboxes.sort();
+      }
       if (!mailboxes.length)
         throw new IsolationError(
           "This recruiting account has no confirmed sending mailbox on this connection",

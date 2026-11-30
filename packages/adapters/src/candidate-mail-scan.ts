@@ -7,6 +7,7 @@ import { recruitingGlobalGroupId, type PrismaClient, type ThreadEvents } from "@
 import addressparser from "nodemailer/lib/addressparser";
 import { admitCandidateArrival, matchingCandidateMailRoles } from "./candidate-mail-arrival.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
+import { receivingMailboxes } from "./receiving-mailboxes.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
 import { readTool } from "./recruiting-checkin-mail.js";
@@ -110,7 +111,7 @@ export async function scanCandidateMailboxes(
       endpoint: { in: [GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT] },
       assignments: { some: { botId: { in: botIds } } },
     },
-    select: { id: true, name: true, endpoint: true },
+    select: { id: true, name: true, endpoint: true, slug: true, secretId: true },
   });
   const settled = await Promise.allSettled(
     sources.map(async (source) => {
@@ -131,14 +132,7 @@ export async function scanCandidateMailboxes(
           throw Error("The connected Gmail mailbox identity could not be read");
         ownGmail.push({ mailbox: profile.emailAddress.toLowerCase() });
       }
-      const mailboxes = instantly
-        ? (
-            await prisma.recruitingSendingMailbox.findMany({
-              where: { ...owner, mcpServerId: source.id },
-              select: { email: true },
-            })
-          ).map((r) => r.email)
-        : ["gmail"];
+      const mailboxes = instantly ? await receivingMailboxes(prisma, owner, source) : ["gmail"];
       for (const mailbox of mailboxes) {
         const key = JSON.stringify([source.id, mailbox]);
         let old = await cursor(prisma, owner, key);

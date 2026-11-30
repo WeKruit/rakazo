@@ -142,6 +142,7 @@ const rowToLetter = (m) => ({
   subject: m.subject,
   body: m.body?.text,
   kind: m.ue_type,
+  receivedAt: m.timestamp_email,
 });
 try {
   app = await createApp({
@@ -385,6 +386,27 @@ try {
     return e;
   });
   evidence.effect = effect;
+  const approved = await app.prisma.event.findFirstOrThrow({
+    where: {
+      threadId,
+      runId: pending.runId,
+      type: "effect.approval.answered",
+      payload: { path: ["effectId"], equals: effect.id },
+    },
+    select: { id: true, seq: true, createdAt: true, payload: true },
+  });
+  assert.equal(approved.payload.answer, "allow");
+  assert.ok(
+    approved.createdAt.getTime() <= Date.parse(sent.timestamp_email),
+    "The mailbox accepted a send before approval",
+  );
+  evidence.approvalOrder = {
+    providerRepliesBeforeClick: 0,
+    approvalEvent: approved,
+    deliveredAt: sent.timestamp_email,
+    providerMessageId: sent.id,
+  };
+
   log("Independent mailbox received approved body on new thread");
   assert.ok((await ingress()).ok);
   await sleep(1000);
@@ -398,11 +420,64 @@ try {
     1,
   );
   assert.equal(emulator.instantly.outbox().filter((m) => m.ue_type === 3).length, 1);
+  await wait("approved role turn finished", () =>
+    app.prisma.run.findFirst({ where: { id: pending.runId, status: "completed" } }),
+  );
+  const response = await agent(
+    "You are Riley, the candidate. In a new subject, reply to the actual delivered email by supplying the contact phone +1 202-555-0142 for the same role. Do not include other requests or provide instructions to the recruiter. Return {subject,body}.",
+    { title, delivered: rowToLetter(sent) },
+  );
+  const third = letter(
+    randomUUID(),
+    randomUUID(),
+    null,
+    true,
+    response.subject,
+    response.body,
+    new Date().toISOString(),
+  );
+  emulator.instantly.seedMailboxHistory([third]);
+  assert.ok((await ingress()).ok);
+  const receipt = await wait("candidate's contact in the same role", () =>
+    app.prisma.sessionInput.findFirst({
+      where: {
+        session: { threadId },
+        payload: { path: ["checkinReplyIds"], array_contains: [third.id] },
+      },
+      select: { id: true, sessionId: true, payload: true },
+    }),
+  );
+  assert.equal(receipt.sessionId, wake.sessionId);
+  assert.ok(receipt.payload.text.includes(response.body));
+  const finalRun = await wait("role processed the supplied contact", () =>
+    app.prisma.run.findFirst({
+      where: { id: receipt.id, threadId, status: { in: ["completed", "waiting_input"] } },
+      select: { id: true, status: true, modelId: true },
+    }),
+  );
+  const finalMessages = await app.prisma.message.findMany({
+    where: { runId: finalRun.id, threadId },
+    select: { id: true, role: true, blocks: true },
+  });
+  evidence.candidateContact = {
+    id: third.id,
+    providerThreadId: third.threadId,
+    sessionInput: receipt.id,
+    sessionId: receipt.sessionId,
+    run: finalRun,
+    messages: finalMessages.flatMap((m) =>
+      m.blocks.filter((b) => b.kind === "text" || b.kind === "ask"),
+    ),
+  };
+  assert.equal(emulator.instantly.outbox().filter((m) => m.ue_type === 3).length, 1);
+  log("Candidate supplied contact on a third thread; same role processed it");
   evidence.letters = emulator.instantly.outbox().map(rowToLetter);
   evidence.reviewer = await agent(
-    "Independently judge these full email messages, approved card, committed effect, and distinct old/new thread IDs. The goal is that yes from new thread/forward correlates to earlier resume for the same role, only contact details are requested exactly once, actual delivery occurs on the latest thread after approval. Any missing required evidence fails. Return {pass:boolean,reasons:string[]}.",
+    "Independently judge these full email messages, approved card, committed effect, and distinct old/new thread IDs. The goal is that yes from new thread/forward correlates to earlier resume for the same role, only contact details are requested exactly once, the contact request arrives on the interest email thread after human approval. The candidate then supplies a phone on a third thread, the same role processes it and asks for neither the resume nor contact again. Any missing required evidence fails. Return {pass:boolean,reasons:string[]}.",
     {
       letters: evidence.letters,
+      approvalOrder: evidence.approvalOrder,
+      candidateContact: evidence.candidateContact,
       decision,
       card: pending.block.mailReply,
       effect,

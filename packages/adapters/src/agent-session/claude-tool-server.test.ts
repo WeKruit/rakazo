@@ -59,6 +59,7 @@ async function fixture(answer?: ClaudeCardAnswer) {
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
+    recordRecruiterDecision: vi.fn(async () => {}),
   };
   const endpoint = createClaudeToolServer(
     config,
@@ -133,7 +134,10 @@ describe("product tools on the Claude SDK", () => {
       expect(await f.before(f.id)).toMatchObject({ permissionDecision: "allow" });
       expect(f.runApproved).not.toHaveBeenCalled();
       await expect(f.send("toolu_other")).rejects.toThrow("no matching permitted call");
-      expect(await f.send(f.id)).toMatchObject({ content: [{ type: "text", text: "mailbox id" }] });
+      expect((await f.send(f.id)).content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining("recruiter_approved") }),
+        { type: "text", text: "mailbox id" },
+      ]);
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
       expect(f.runApproved).toHaveBeenCalledExactlyOnceWith("approved-effect");
     } finally {
@@ -172,15 +176,19 @@ describe("product tools on the Claude SDK", () => {
     const f = await fixture({
       toolCallId: "toolu_original",
       effectId: "declined-effect",
+      typed: true,
       approved: false,
       text: "Change the time to Friday.",
     });
     try {
-      expect(await f.before(f.id)).toMatchObject({
-        permissionDecision: "deny",
-        permissionDecisionReason: "Change the time to Friday.",
-      });
-      await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
+      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "allow" });
+      const result = await f.send(f.id);
+      expect(result.isError).toBeFalsy();
+      expect(result.content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining("Change the time to Friday.") }),
+      ]);
+      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(f.execute).not.toHaveBeenCalled();
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally {
       await f.client.close();

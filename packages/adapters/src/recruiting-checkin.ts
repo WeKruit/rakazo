@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence, RunTrigger } from "@rakazo/contracts";
-import { recruitingBotKey } from "@rakazo/core";
+import { recruitingBotKey, RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   listRecruitingCandidates,
@@ -159,6 +159,7 @@ export function recruitingCheckinPrompt(
 ): string {
   const { setAside, notListed, unread } = facts;
   return [
+    RECRUITING_INTEREST_FOLLOWUP,
     `Hook: ${replies.length ? `${replies.length === 1 ? "a candidate replied" : `${replies.length} candidates replied`} to our email since the last check` : "the check of candidates' replies since the last one ran"}. Nobody asked for this message; you are writing first.`,
     unread.length
       ? `This check did not read every reply: ${unread.map((source) => UNREAD_SOURCES[source] ?? source).join(" and ")} could not be read to the end of the time since the last check.`

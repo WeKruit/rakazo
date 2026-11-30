@@ -91,11 +91,15 @@ def inside():
         reports = Path("/app/test-report")
         reports.mkdir(exist_ok=True)
         os.chown(reports, user.pw_uid, user.pw_gid)
+        from tempfile import mkdtemp
+        # Native SDK peer sockets require a trusted parent; Modal's /tmp is world-writable.
+        runtime_dir = mkdtemp(prefix="kruit-", dir="/run")
+        os.chown(runtime_dir, user.pw_uid, user.pw_gid)
         env.update(HOME=user.pw_dir, PI_DEFAULT_PROVIDER="anthropic", PI_DEFAULT_MODEL="claude-sonnet-5-5",
-                   BRANCH_IMAGE_PREBUILT="1", NODE_ENV="test")
-        budget = float(env["RAKAZO_LAUNCH_MODEL_BUDGET_USD"])
-        if not 0 < budget <= 5:
-            raise ValueError("A bounded normal-product test budget is required")
+                   BRANCH_IMAGE_PREBUILT="1", NODE_ENV="test", XDG_RUNTIME_DIR=runtime_dir)
+        budget = float(env.setdefault("RAKAZO_LAUNCH_MODEL_BUDGET_USD", "2"))
+        if budget <= 0:
+            raise ValueError("The normal-product replay budget must be positive")
         os.execvpe("runuser", ["runuser", "-u", "node", "--", "node", "--import", "tsx",
                              "infra/acceptance/fixtures/claude-budget-proxy.mjs", "--serve",
                              "--runtime=claude", f"--sandbox={sandbox}"], env)
@@ -163,7 +167,7 @@ def sign_up(url, origin, email, password, name):
 # Runs inside the Sandbox: one Responses call with the backend's own model setting.
 MODEL_CALL = """
 import json, os, sys, urllib.request
-body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "max_output_tokens": 3500, "store": False, "input": sys.stdin.read()}).encode()
+body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "max_output_tokens": 8192, "reasoning": {"effort": "low"}, "store": False, "input": sys.stdin.read()}).encode()
 request = urllib.request.Request("https://api.openai.com/v1/responses", data=body, headers={
     "authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "content-type": "application/json"})
 reply = json.load(urllib.request.urlopen(request, timeout=600))
@@ -198,9 +202,11 @@ def language_hosts(settings):
     return [host] if host else []
 
 
-def verify_restart_cards(output, limit):
+def verify_restart_cards(output, limit, scenario="restart-cards"):
     """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
     import modal
+    if scenario not in ("restart-cards","candidate-mail") or (scenario=="candidate-mail" and not 0 < limit <= 3):
+        raise ValueError("Unknown product test or candidate-mail spending cap")
     app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
     secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]
     if os.environ.get("ANTHROPIC_API_KEY"):
@@ -209,7 +215,7 @@ def verify_restart_cards(output, limit):
                                    outbound_domain_allowlist=["api.anthropic.com", "api.openai.com"],
                                    timeout=900, cpu=2.0, memory=4096)
     try:
-        task = sandbox.exec("python3", "/app/infra/modal/branch_backend.py", "--inside-restart-cards", str(limit))
+        task = sandbox.exec("python3", "/app/infra/modal/branch_backend.py", "--inside-"+scenario, str(limit))
         status = task.wait()
         data = sandbox.exec("cat", "/tmp/product-card-result.json").stdout.read()
         if not data:
@@ -219,14 +225,14 @@ def verify_restart_cards(output, limit):
             raise RuntimeError("Product fixture setup failed: " + " ".join(notes)[-250:])
         report = json.loads(data)
         Path(output).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-        print("normal API restart gate:", report.get("failure", {}).get("message", "completed"),
+        print("normal API "+scenario+" gate:", report.get("failure", {}).get("message", "completed"),
               "sandbox", sandbox.object_id, flush=True)
         return status
     finally:
         sandbox.terminate()
 
 
-def inside_restart_cards(limit):
+def inside_restart_cards(limit, scenario="restart-cards"):
     import pwd
     user = pwd.getpwnam("node")
     env = {k: os.environ[k] for k in ("PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")}
@@ -240,7 +246,8 @@ def inside_restart_cards(limit):
                    stdout=subprocess.DEVNULL)
     os.mkdir(env["XDG_RUNTIME_DIR"], 0o700)
     os.chown(env["XDG_RUNTIME_DIR"], user.pw_uid, user.pw_gid)
-    cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", "infra/acceptance/product-card-restart.mjs"]
+    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs"}[scenario]
+    cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", entry]
     return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
 
 
@@ -255,6 +262,20 @@ def main(argv):
     extra = dict(own[i + 1].split("=", 1) for i, a in enumerate(own) if a == "--env")
     if any(not name.startswith("RAKAZO_") for name in extra):
         sys.exit("--env takes RAKAZO_* settings only")
+    if "--judge-saved" in own:
+        source = Path(own[own.index("--judge-saved") + 1]).resolve(strict=True)
+        app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
+        sandbox = modal.Sandbox.create(
+            "sleep", "360", app=app, image=modal.Image.debian_slim(python_version="3.11"),
+            timeout=420, outbound_domain_allowlist=MODEL_HOSTS,
+            secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)])
+        try:
+            env = {**os.environ, "RAKAZO_SIM_MODEL_COMMAND":
+                   f"python3 {Path(__file__).resolve()} --model-call {sandbox.object_id}"}
+            return subprocess.call(["node", str(ROOT / "infra/acceptance/simulated-customer.mjs"),
+                "--judge-saved", str(source), "--out", str(source.parent)], cwd=ROOT, env=env)
+        finally:
+            sandbox.terminate()
     search, web = "--search" in own, "--web" in own
     runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
     if runtime not in ("claude", "pi"):
@@ -342,6 +363,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--candidate-mail"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.10, "candidate-mail"))
+    if sys.argv[1:2] == ["--inside-candidate-mail"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "candidate-mail"))
     if sys.argv[1:2] == ["--restart-cards"]:
         sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.75))
     if sys.argv[1:2] == ["--inside-restart-cards"]:

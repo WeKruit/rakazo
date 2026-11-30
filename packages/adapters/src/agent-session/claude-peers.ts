@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID, type UUID } from "node:crypto";
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { recruitingBotKey } from "@rakazo/core";
 import { ensureConversationSession, recruitingGlobalGroupId, type PrismaClient } from "@rakazo/db";
@@ -9,6 +9,7 @@ import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
 
 type PeerScope = {
+  nativeSessionId?: UUID;
   dataDir: string;
   runtimeDir?: string;
   spaceId: string;
@@ -73,7 +74,7 @@ export async function openClaudePeer(scope: PeerScope) {
   const { prisma, spaceId, userId, threadId, botId } = scope;
   const actor = { spaceId, userId };
   const accountKey = digest(spaceId, userId).slice(0, 24);
-  const nativeSessionId = sessionUuid(spaceId, userId, threadId, botId);
+  const nativeSessionId = scope.nativeSessionId ?? sessionUuid(spaceId, userId, threadId, botId);
   const root = await privateDirectory(join(scope.dataDir, "claude", accountKey));
   const configDir = await privateDirectory(join(root, "config"));
   const cwd = await privateDirectory(join(root, "workspaces", nativeSessionId));
@@ -152,17 +153,41 @@ export async function openClaudePeer(scope: PeerScope) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  async function online(address: string) {
+  async function online(target: Endpoint) {
     for (const file of await readdir(registry)) {
       const pid = Number(file);
-      if (String(pid) === file && (await registered(pid))?.title === address) return true;
+      if (String(pid) !== file) continue;
+      const host = await registered(pid);
+      if (host?.title !== target.address) continue;
+      try {
+        // ListAgents uses the CLI's own registration; a spawned process can still have no socket.
+        const native = JSON.parse(
+          await readFile(join(configDir, "sessions", file + ".json"), "utf8"),
+        );
+        if (
+          native.pid !== pid ||
+          native.name !== target.address ||
+          native.sessionId !== host.nativeSessionId ||
+          typeof native.messagingSocketPath !== "string"
+        )
+          continue;
+        const socket = await realpath(native.messagingSocketPath);
+        const subpath = relative(await realpath(runtimeDir), socket);
+        if (!subpath || subpath === ".." || subpath.startsWith(".." + sep) || isAbsolute(subpath))
+          continue;
+        const info = await lstat(socket);
+        if (info.isSocket() && (!process.getuid || info.uid === process.getuid())) return true;
+      } catch (error) {
+        if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT")
+          throw error;
+      }
     }
     return false;
   }
   async function prepareSend(to: string, signal?: AbortSignal) {
     const target = await endpointFor(to);
     if (!target) return false;
-    if (await online(to)) return true;
+    if (await online(target)) return true;
     const session = await ensureConversationSession(prisma, {
       ...actor,
       threadId: target.threadId,
@@ -172,7 +197,7 @@ export async function openClaudePeer(scope: PeerScope) {
     const deadline = Date.now() + 20000;
     do {
       await delay(100, undefined, { signal });
-      if (await online(to)) return Boolean(await endpointFor(to));
+      if (await online(target)) return Boolean(await endpointFor(to));
     } while (Date.now() < deadline);
     return false;
   }
@@ -193,7 +218,7 @@ export async function openClaudePeer(scope: PeerScope) {
       registeredPid = pid;
       const path = join(registry, String(pid));
       const temp = join(registry, owner);
-      await writeFile(temp, JSON.stringify({ title, identity, owner }), {
+      await writeFile(temp, JSON.stringify({ title, identity, owner, nativeSessionId }), {
         mode: 0o600,
         flag: "wx",
       });

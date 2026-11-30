@@ -88,6 +88,8 @@ export async function driveClaudeRecruitingSession(
   const submitted = new Map<string, Input>();
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
+  let humanDecisionSent = false;
+  const inputWritten = new Map<string, () => void>();
   let wake: (() => void) | undefined;
   let scheduleTimer: ReturnType<typeof setInterval> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -107,6 +109,7 @@ export async function driveClaudeRecruitingSession(
     closing = true;
     wake?.();
     client?.close();
+    for (const settled of inputWritten.values()) settled();
   };
   const onAbort = () => close();
   allSignals.addEventListener("abort", onAbort, { once: true });
@@ -190,7 +193,14 @@ export async function driveClaudeRecruitingSession(
         await new Promise<void>((resolve) => {
           wake = resolve;
         });
-      while (queue.length) yield queue.shift()!;
+      while (queue.length) {
+        const next = queue.shift()!;
+        yield next;
+        if (next.uuid) {
+          inputWritten.get(next.uuid)?.();
+          inputWritten.delete(next.uuid);
+        }
+      }
     }
   }
   try {
@@ -205,14 +215,6 @@ export async function driveClaudeRecruitingSession(
       key,
       "claude",
     );
-    peer = await openClaudePeer({
-      ...key,
-      prisma: db,
-      dataDir: deps.dataDir ?? ".rakazo",
-      wake: (id) => deps.load.events.wakeSessions([id]),
-      notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
-    });
-    const endpoint = peer;
     const hasTranscript = Boolean(
       await db.sessionEntry.findFirst({
         where: {
@@ -227,6 +229,22 @@ export async function driveClaudeRecruitingSession(
         select: { id: true },
       }),
     );
+    const savedNativeSession = await getValue("nativeSessionId");
+    peer = await openClaudePeer({
+      ...key,
+      prisma: db,
+      nativeSessionId:
+        typeof savedNativeSession === "string"
+          ? (savedNativeSession as UUID)
+          : hasTranscript
+            ? undefined
+            : randomUUID(),
+      dataDir: deps.dataDir ?? ".rakazo",
+      wake: (id) => deps.load.events.wakeSessions([id]),
+      notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
+    });
+    const endpoint = peer;
+    if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
     const deferred = (await getValue("deferred")) as {
       id: string;
       effectId?: string;
@@ -259,7 +277,14 @@ export async function driveClaudeRecruitingSession(
           i.trigger === "user" &&
           !!i.messageId &&
           !(i.payload as { internal?: boolean }).internal;
-    const first = (await pending()).find((i) => (deferred ? humanForCard(i) : i.kind !== "stop"));
+    const queued = await pending();
+    // A crash after persisting a native deferral but before acknowledging the originating
+    // input is recoverable: the durable card proves this exact input has already run.
+    const parkedOriginal = deferred?.runId && queued.find((i) => i.id === deferred.runId);
+    if (parkedOriginal) await mark(parkedOriginal, parkedOriginal.id);
+    const first = queued.find(
+      (i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"),
+    );
     const parked = Boolean(deferred && !first);
     if (first && deferred) {
       resumeInput = first;
@@ -279,6 +304,25 @@ export async function driveClaudeRecruitingSession(
         answer.effectId === deferred.effectId
       )
         answer.toolCallId = deferred.id;
+      if (first.kind === "cardAnswer" && answer.effectId && answer.approved) {
+        const row = await db.externalEffect.findFirst({
+          where: {
+            id: answer.effectId,
+            spaceId: key.spaceId,
+            run: { userId: key.userId, threadId: key.threadId, botId: key.botId },
+          },
+          select: { result: true },
+        });
+        const draft = (row?.result as { mailReplyApproval?: Record<string, unknown> } | undefined)
+          ?.mailReplyApproval;
+        if (draft)
+          answer.approvedDraft = {
+            body: draft.body,
+            cc: draft.cc,
+            to: draft.to,
+            subject: draft.subject,
+          };
+      }
       if (answer.typed && !answer.effectId && answer.text) {
         const seq = await recordTypedCardAnswers(db, key, {
           text: answer.text,
@@ -293,6 +337,12 @@ export async function driveClaudeRecruitingSession(
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
+    }
+    async function recordInterleavedTurn() {
+      if (parked && deferred && !deferred.interleaved) {
+        deferred.interleaved = true;
+        await setValue("deferred", deferred);
+      }
     }
     const effective = async (): Promise<ClaudeToolRun> => {
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
@@ -330,6 +380,36 @@ export async function driveClaudeRecruitingSession(
             throw new Error("This approval card no longer has an active recruiting run.");
         },
         answer: current.answer,
+        async recordRecruiterDecision() {
+          if (humanDecisionSent || !current.input || !current.answer) return;
+          const answer = current.answer;
+          const text = answer.typed
+            ? answer.text
+            : JSON.stringify({
+                action: answer.approvedDraft
+                  ? answer.approved ? "send" : "discard"
+                  : answer.approved ? "approve" : "deny",
+                originalToolCallId: answer.toolCallId,
+                ...(answer.approvedDraft ? { draft: answer.approvedDraft } : {}),
+              });
+          if (!text) return;
+          humanDecisionSent = true;
+          const written = new Promise<void>((resolve) =>
+            inputWritten.set(current.input!.id, resolve),
+          );
+          queue.push({
+            type: "user",
+            uuid: current.input.id as UUID,
+            session_id: endpoint.nativeSessionId,
+            parent_tool_use_id: null,
+            origin: { kind: "human" },
+            ...(answer.typed ? { priority: "next" as const } : { shouldQuery: false }),
+            client_composed: true,
+            message: { role: "user", content: text },
+          });
+          wake?.();
+          await written;
+        },
         runApproved: async (effectId) => {
           if (!current.input || current.answer?.effectId !== effectId || !current.answer.approved)
             throw new Error("This approval does not address the original action.");
@@ -376,7 +456,13 @@ export async function driveClaudeRecruitingSession(
             press: true,
           });
       }
-      if (!run) await start({ id: i.id, input: i, source: await source(i) });
+      if (parked) await recordInterleavedTurn();
+      if (!run)
+        await start({
+          id: parked && deferred?.runId ? deferred.runId : i.id,
+          input: i,
+          source: await source(i),
+        });
       else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
       const seen = await getValue("seen");
       const caught = await roomCatchup(prismaCatchupSource(db), key, {
@@ -418,6 +504,9 @@ export async function driveClaudeRecruitingSession(
         uuid: i.id as UUID,
         session_id: endpoint.nativeSessionId,
         parent_tool_use_id: null,
+        ...(i.trigger === "user" && i.messageId && !(i.payload as { internal?: boolean }).internal
+          ? { origin: { kind: "human" as const } }
+          : {}),
         message: { role: "user", content: [...context, { type: "text", text }] },
       });
       seenWhenConsumed.set(i.id, caught.seenThrough);
@@ -430,6 +519,9 @@ export async function driveClaudeRecruitingSession(
         const skip = new Set(rows.flatMap((i) => (i.messageId ? [i.messageId] : [])));
         for (const row of rows) {
           if (closing || allSignals.aborted) return;
+          // The CLI replays the blocked tool as the first turn on resume. Injecting another
+          // message before this result makes the provider see a synthetic missing-tool error.
+          if (resumeInput && row.id !== resumeInput.id && row.kind !== "stop") continue;
           if (parked && humanForCard(row)) {
             // Wake the worker anew so its native resume reads this exact human card answer.
             close();
@@ -689,12 +781,8 @@ export async function driveClaudeRecruitingSession(
           const sender = await endpoint.verifiedOrigin(m.origin.verifiedPeerPid);
           if (!sender)
             throw new Error("The incoming agent message did not originate from this account.");
-          if (parked && deferred && !deferred.interleaved) {
-            deferred.interleaved = true;
-            await setValue("deferred", deferred);
-          }
+          await recordInterleavedTurn();
           if (!run) await start({ id: parked && deferred?.runId ? deferred.runId : m.uuid });
-          if (m.origin.body) await projection.postText(run!.id, m.origin.body, m.uuid);
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
           const text = m.message.content
@@ -781,8 +869,19 @@ export async function driveClaudeRecruitingSession(
             runId: id,
             cursor,
           });
-        } else if (deferred && resumeInput) await setValue("deferred", null);
+        }
         const consumed = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : []);
+        // A native replay can finish before the following keyboard message runs. Both belong
+        // to the same human decision; keep its product run open until the SDK consumes it.
+        if (
+          !held &&
+          !error &&
+          resumeInput?.kind === "message" &&
+          humanDecisionSent &&
+          !consumed.includes(resumeInput.id)
+        )
+          continue;
+        if (!held && deferred && resumeInput) await setValue("deferred", null);
         const acknowledgements = consumed.flatMap((uuid) =>
           submitted.has(uuid) ? [submitted.get(uuid)!] : [],
         );

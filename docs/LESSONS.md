@@ -221,3 +221,9 @@ that repeats into the existing line instead of adding another.
 - 2026-11-30 — Replay a pre-cutover reply card with the structured body and CC emitted by the web renderer. Preserve the provider's real sender identity across restart, and compare the actual recipient, provider thread and once-only delivery.
 
 - 11-30: The approval writer stored the action ID as `card` while the session reader expected `effectId`. Web approval succeeded but left the actual tool unexecuted. Producers and consumers now use one paused-result contract, and release tests compare the destination write with the original tool call.
+
+- 2026-11-30 — Test the first receipt immediately after the operator assigns a mailbox through the public API. The assigned mailbox can receive before the first send creates the sender row. A webhook response alone does not prove that the role was awakened.
+
+- 2026-11-30 — An inbound address identifies the correspondent. In an interest follow-up, check the résumé and the candidate’s explicitly supplied contact details separately. Verify this from both sides of the mailbox, including the next contact-bearing reply.
+- 11-30: The operating system had started a role's Claude process before the SDK had published a listening peer socket. A second session saw "ready", then ListAgents found nobody. On Linux the branch test now uses the same private runtime directory under /run as deployment. A live PID must also match the SDK's own registration and same-account socket.
+- 11-30: A private peer message was displayed in the recipient's chat before that agent produced its own reply, showing an internal request and two nearly identical updates. Keep peer input in the native session transcript and project the agent's actual response to the recruiter.

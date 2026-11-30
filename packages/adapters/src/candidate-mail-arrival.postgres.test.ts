@@ -513,4 +513,80 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     expect(await counts()).toBe(before);
   });
+  it("admits the first reply immediately after an operator assigns a platform mailbox", async () => {
+    const sourceId = randomUUID(),
+      assigned = "assigned-" + id + "@example.test",
+      person = "new-" + id + "@example.test";
+    await prisma.mcpServer.create({
+      data: {
+        ...scope,
+        id: sourceId,
+        name: "Platform mail",
+        slug: "instantly",
+        transport: "streamable_http",
+        endpoint: "https://mcp.instantly.ai/mcp",
+      },
+    });
+    await prisma.botMcpServer.create({
+      data: {
+        ...scope,
+        botId: bot,
+        serverId: sourceId,
+        allowAllTools: false,
+        allowedTools: ["get_email", "list_emails"],
+      },
+    });
+    await prisma.sendingMailboxAssignment.create({
+      data: { email: assigned, userId: id, assignedByUserId: id, displayName: "Morgan Reed" },
+    });
+    expect(await prisma.recruitingSendingMailbox.count({ where: { mcpServerId: sourceId } })).toBe(
+      0,
+    );
+    const earlier = {
+      ...email(person, "Prior campaign outreach", "sent"),
+      sourceId,
+      eaccount: assigned,
+      sender: assigned,
+    };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [earlier],
+      observedAt: new Date(),
+    });
+    const arrived = {
+      ...email(person, "Fresh first reply", "received"),
+      sourceId,
+      eaccount: assigned,
+      recipients: [assigned],
+    };
+    const jobs = { enqueue: vi.fn(async () => undefined) };
+    expect(
+      await receiveInstantlyPush(
+        { prisma, jobs },
+        { event_type: "reply_received", email_account: assigned },
+      ),
+    ).toBe(1);
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: { threadId: main } }),
+    );
+    await admitCandidateArrival(deps, actor, main, sourceId, arrived);
+    expect(
+      await prisma.sessionInput.count({
+        where: {
+          session: { threadId: platform },
+          payload: { path: ["checkinReplyIds"], array_contains: [arrived.providerMessageId] },
+        },
+      }),
+    ).toBe(1);
+    const attempted = { ...arrived, providerMessageId: randomUUID(), sourceId: source };
+    await admitCandidateArrival(deps, actor, main, source, attempted);
+    expect(
+      await prisma.sessionInput.count({
+        where: {
+          session: { userId: id },
+          payload: { path: ["checkinReplyIds"], array_contains: [attempted.providerMessageId] },
+        },
+      }),
+    ).toBe(0);
+  });
 });

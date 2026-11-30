@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recruitingGlobalGroupId, type PrismaClient } from "@rakazo/db";
@@ -13,7 +15,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const dataDir = await mkdtemp(join(tmpdir(), "kruit-peer-"));
+  const dataDir = await mkdtemp(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "kruit-peer-"));
   cleanup.push(() => rm(dataDir, { recursive: true, force: true }));
   const actor = { spaceId: "space", userId: "recruiter" },
     role = { id: "pl", title: "Platform", sourceThreadId: "role-thread" };
@@ -62,6 +64,27 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
   f.wake.mockImplementationOnce(async () => {
     await role.started(child.pid!);
   });
+  // The host can know a PID before the SDK has set up a peer socket.
+  await expect(lead.prepareSend("role-pl", AbortSignal.timeout(160))).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  const sessions = join(role.configDir, "sessions");
+  const sockets = join(role.runtimeDir, "cc-socks");
+  await Promise.all([mkdir(sessions, { recursive: true }), mkdir(sockets, { recursive: true })]);
+  const socket = join(sockets, String(child.pid) + ".sock");
+  const server = createServer();
+  server.listen(socket);
+  await once(server, "listening");
+  cleanup.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await writeFile(
+    join(sessions, String(child.pid) + ".json"),
+    JSON.stringify({
+      pid: child.pid,
+      name: "role-pl",
+      sessionId: role.nativeSessionId,
+      messagingSocketPath: socket,
+    }),
+  );
   expect(await lead.prepareSend("role-pl")).toBe(true);
   expect(f.wake).toHaveBeenCalledWith("role-thread:bot");
   expect(await role.verifiedOrigin(process.pid)).toBe("kruit");

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
@@ -77,6 +77,23 @@ export async function receiveInstantlyPush(
       where: { email: { equals: mailbox, mode: "insensitive" } },
       select: { spaceId: true, userId: true },
     });
+    const assigned = await deps.prisma.sendingMailboxAssignment.findUnique({
+      where: { email: mailbox.trim().toLowerCase() },
+      select: { userId: true },
+    });
+    if (assigned)
+      owners.push(
+        ...(await deps.prisma.mcpServer.findMany({
+          where: {
+            userId: assigned.userId,
+            slug: "instantly",
+            secretId: null,
+            endpoint: INSTANTLY_MCP_ENDPOINT,
+            enabled: true,
+          },
+          select: { spaceId: true, userId: true },
+        })),
+      );
     return owners.length ? offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners) : 0;
   }
   // The workspace is shared between deployments: a campaign this one did not set up is not its own.

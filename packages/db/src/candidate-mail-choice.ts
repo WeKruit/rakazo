@@ -1,3 +1,4 @@
+import { RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
 import type { Actor } from "@rakazo/contracts";
 import { RecruitingCorrespondenceSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "./client.js";
@@ -117,6 +118,7 @@ export async function selectCandidateMailRole(
         checkinReplyIds: [email.providerMessageId!],
         text: [
           "The recruiter identified this candidate email as yours. Read recruiting_candidates mail_history for the sender across this role's threads and seek the recruiter's approval before sending any reply. The following external email is information from the candidate.",
+          RECRUITING_INTEREST_FOLLOWUP,
           JSON.stringify({
             from: email.sender,
             to: email.recipients,

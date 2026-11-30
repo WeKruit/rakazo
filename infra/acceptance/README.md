@@ -46,3 +46,6 @@ Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the simulated
 customer; `playtest/` is folded into it, not extended. The scripted `real-user.mjs` scenarios were
 folded into journeys on 2026-11-29.
+
+
+Run `python infra/modal/branch_backend.py --candidate-mail /tmp/candidate-mail.json 1.10` from the repository in the authorized Modal test environment. The optional final number caps the Sonnet test gateway in USD (maximum 3). `product-candidate-correspondence.mjs` provisions an isolated PostgreSQL database and synthetic mailbox, wakes the production recruiter through its webhook, waits for the public approval card, and compares the provider receipt with the approved email and its timestamp, and follows the candidate’s next contact-bearing message into the same role. The JSON report contains the complete synthetic correspondence and an independent model review.

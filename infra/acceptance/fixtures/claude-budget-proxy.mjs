@@ -10,7 +10,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
   const ledger = { requested: 0, reservedUsd: 0, estimatedUsd: 0, denied: 0, responseModels: {} };
   // Sonnet 5.5 USD per million tokens for the standard global Messages API.
   // https://platform.claude.com/docs/en/about-claude/pricing
-  const messages = [];
+  const protocolFrames = [];
   const rate = { input: 2, output: 10, write5m: 2.5, write1h: 4, read: 0.1 };
   const server = createServer(async (req, res) => {
     let reserve = 0,
@@ -96,7 +96,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
               })
             : [{ role: m.role, words: String(m.content).slice(-850) }],
         );
-        messages.push(frames);
+        protocolFrames.push(frames);
       }
       ledger.requested++;
       ledger.reservedUsd += reserve;
@@ -162,7 +162,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
   return {
     endpoint: `http://127.0.0.1:${server.address().port}`,
     ledger,
-    messages,
+    messages: protocolFrames,
     close: () => server.close(),
   };
 }
