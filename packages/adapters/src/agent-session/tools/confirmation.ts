@@ -33,11 +33,8 @@ export interface SendConfirmationDeps {
 
 /** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
 function cardResult(effectId: string) {
-  const paused = approvalPausedToolResult();
-  return {
-    content: paused.content,
-    details: { ...(paused.details as Record<string, unknown>), card: effectId },
-  };
+  const { content, details } = approvalPausedToolResult(effectId);
+  return { content, details };
 }
 
 export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirmation {

@@ -1,6 +1,7 @@
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID, type UUID } from "node:crypto";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { query, type ModelUsage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -212,10 +213,17 @@ export async function driveClaudeRecruitingSession(
       notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
     });
     const endpoint = peer;
-    const store = claudeTranscript(db, lease, peer.nativeSessionId);
     const hasTranscript = Boolean(
       await db.sessionEntry.findFirst({
-        where: { sessionId: key.sessionId, type: "claude", customType: "" },
+        where: {
+          sessionId: key.sessionId,
+          type: "claude",
+          customType: "",
+          OR: [
+            { body: { path: ["type"], equals: "user" } },
+            { body: { path: ["type"], equals: "assistant" } },
+          ],
+        },
         select: { id: true },
       }),
     );
@@ -223,6 +231,8 @@ export async function driveClaudeRecruitingSession(
       id: string;
       effectId?: string;
       runId?: string;
+      cursor?: string;
+      interleaved?: boolean;
     } | null;
     const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
     const pending = () => pendingSessionInputs(db, key.sessionId) as unknown as Promise<Input[]>;
@@ -241,7 +251,15 @@ export async function driveClaudeRecruitingSession(
         words: input.payload.text,
       };
     };
-    const first = (await pending()).find((i) => i.kind !== "stop");
+    const humanForCard = (i: Input) =>
+      i.kind === "cardAnswer"
+        ? i.payload.toolCallId === deferred?.id ||
+          Boolean(i.payload.effectId && i.payload.effectId === deferred?.effectId)
+        : i.kind === "message" &&
+          i.trigger === "user" &&
+          !!i.messageId &&
+          !(i.payload as { internal?: boolean }).internal;
+    const first = (await pending()).find((i) => (deferred ? humanForCard(i) : i.kind !== "stop"));
     const parked = Boolean(deferred && !first);
     if (first && deferred) {
       resumeInput = first;
@@ -291,6 +309,26 @@ export async function driveClaudeRecruitingSession(
             "open-role:" + role.groupId,
           ),
         signal: allSignals,
+        pauseApproval: async (effectId) => {
+          const paused = await deps.load.events.pauseRunForInput({
+            ...key,
+            runId: current.id,
+            blocks: [],
+            existingApprovalEffectId: effectId,
+          });
+          if (
+            !paused &&
+            !(await db.externalEffect.count({
+              where: {
+                id: effectId,
+                spaceId: key.spaceId,
+                runId: current.id,
+                status: { in: ["approved", "denied"] },
+              },
+            }))
+          )
+            throw new Error("This approval card no longer has an active recruiting run.");
+        },
         answer: current.answer,
         runApproved: async (effectId) => {
           if (!current.input || current.answer?.effectId !== effectId || !current.answer.approved)
@@ -392,7 +430,7 @@ export async function driveClaudeRecruitingSession(
         const skip = new Set(rows.flatMap((i) => (i.messageId ? [i.messageId] : [])));
         for (const row of rows) {
           if (closing || allSignals.aborted) return;
-          if (parked && !run && row.kind !== "stop") {
+          if (parked && humanForCard(row)) {
             // Wake the worker anew so its native resume reads this exact human card answer.
             close();
             return;
@@ -477,8 +515,14 @@ export async function driveClaudeRecruitingSession(
         title: peer.title,
         model: RECRUITING_CLAUDE_MODEL,
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
+
         persistSession: true,
-        sessionStore: store,
+        sessionStore: claudeTranscript(
+          db,
+          lease,
+          peer.nativeSessionId,
+          resumeInput && deferred?.interleaved ? deferred.cursor : undefined,
+        ),
         sessionStoreFlush: "eager",
         settingSources: ["user"],
         skills: "all",
@@ -514,19 +558,27 @@ export async function driveClaudeRecruitingSession(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
-          "Use the recruiting MCP tools for business operations, questions and confirmations. An outside send requires the recruiter's own decision on its exact draft. Use your assigned Skill tools when relevant. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role. Refer to the recruiting peer by its address. Return the actual outcome to the requesting peer once. Current peers:",
+          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Use your assigned Skill tools when relevant. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. A role returns the actual result to Kruit once. On receiving the result Kruit tells the recruiter and ends its turn. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
           const childEnv: Record<string, string | undefined> = modelEnvironment(endpoint);
           // The transport adds its own entrypoint/stream flags. Never inherit credentials from API/worker.
           for (const name of [
+            "CLAUDE_CONFIG_DIR", // SDK-owned, hydrated native transcript and settings on resume.
             "CLAUDE_CODE_ENTRYPOINT",
             "CLAUDE_AGENT_SDK_VERSION",
             "CLAUDE_CODE_SDK_CLIENT",
             "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
           ]) {
             if (env[name]) childEnv[name] = env[name];
+          }
+          // Native SessionStore restores into a private configuration per process. Its account-level
+          // peer discovery reads config/sessions; all this account's peers need that one registry.
+          if (childEnv.CLAUDE_CONFIG_DIR && childEnv.CLAUDE_CONFIG_DIR !== endpoint.configDir) {
+            const registry = join(endpoint.configDir, "sessions");
+            mkdirSync(registry, { recursive: true, mode: 0o700 });
+            symlinkSync(registry, join(childEnv.CLAUDE_CONFIG_DIR, "sessions"), "dir");
           }
           const child = spawn(command, args, {
             cwd,
@@ -637,6 +689,10 @@ export async function driveClaudeRecruitingSession(
           const sender = await endpoint.verifiedOrigin(m.origin.verifiedPeerPid);
           if (!sender)
             throw new Error("The incoming agent message did not originate from this account.");
+          if (parked && deferred && !deferred.interleaved) {
+            deferred.interleaved = true;
+            await setValue("deferred", deferred);
+          }
           if (!run) await start({ id: parked && deferred?.runId ? deferred.runId : m.uuid });
           if (m.origin.body) await projection.postText(run!.id, m.origin.body, m.uuid);
         }
@@ -708,7 +764,23 @@ export async function driveClaudeRecruitingSession(
             ) as { approvalEffectId?: string } | undefined;
           if (!card)
             throw new Error("The SDK deferred an action without its original product card.");
-          await setValue("deferred", { id: held.id, effectId: card.approvalEffectId, runId: id });
+          const checkpoint = await db.sessionEntry.findFirst({
+            where: {
+              sessionId: key.sessionId,
+              type: "claude",
+              customType: "",
+              body: { path: ["attachment", "toolUseID"], equals: held.id },
+            },
+            orderBy: { seq: "desc" },
+            select: { body: true },
+          });
+          const cursor = (checkpoint?.body as { uuid?: string } | undefined)?.uuid;
+          await setValue("deferred", {
+            id: held.id,
+            effectId: card.approvalEffectId,
+            runId: id,
+            cursor,
+          });
         } else if (deferred && resumeInput) await setValue("deferred", null);
         const consumed = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : []);
         const acknowledgements = consumed.flatMap((uuid) =>

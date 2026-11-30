@@ -218,3 +218,6 @@ that repeats into the existing line instead of adding another.
 
 - 2026-11-30 — Candidate replies can arrive under a fresh subject or without a campaign. Exercise provider ingress with closed chats, duplicate notices and a worker restart, then check the exact body and role assignment after the recruiter answers the original card.
 - 2026-11-30 — A calendar read sharing the timestamp of an uncertain booking cannot establish which happened first. Check a strictly later read of the same event before recording or announcing a completed booking.
+- 2026-11-30 — Replay a pre-cutover reply card with the structured body and CC emitted by the web renderer. Preserve the provider's real sender identity across restart, and compare the actual recipient, provider thread and once-only delivery.
+
+- 11-30: The approval writer stored the action ID as `card` while the session reader expected `effectId`. Web approval succeeded but left the actual tool unexecuted. Producers and consumers now use one paused-result contract, and release tests compare the destination write with the original tool call.

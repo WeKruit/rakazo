@@ -9,13 +9,24 @@ async function fixture(answer?: ClaudeCardAnswer) {
   const id = "toolu_original";
   const execute = vi.fn(async () => ({
     content: [{ type: "text", text: "first draft" }],
-    details: { approval: "paused" },
+    details: { approval: "paused", card: "stored-effect" },
     terminate: true,
   }));
   const config = {
     toolSet: {
       activeTools: ["send_mail"],
       tools: [
+        {
+          name: "union_input",
+          description: "A discriminated union of two object inputs",
+          parameters: {
+            anyOf: [
+              { type: "object", properties: { left: { type: "string" } } },
+              { type: "object", properties: { right: { type: "string" } } },
+            ],
+          },
+          execute,
+        },
         {
           name: "send_mail",
           description: "Send",
@@ -44,6 +55,7 @@ async function fixture(answer?: ClaudeCardAnswer) {
     signal: AbortSignal.timeout(10_000),
     answer,
     started: vi.fn(),
+    pauseApproval: vi.fn(async () => {}),
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
@@ -53,7 +65,7 @@ async function fixture(answer?: ClaudeCardAnswer) {
     {} as never,
     1,
     async () => run,
-    { title: "role-test" } as never,
+    { title: "role-test", nativeSessionId: "native-session" } as never,
     () => undefined,
   );
   const [host, worker] = InMemoryTransport.createLinkedPair();
@@ -62,6 +74,7 @@ async function fixture(answer?: ClaudeCardAnswer) {
   const before = async (toolId: string) => {
     const event = {
       hook_event_name: "PreToolUse",
+      session_id: "native-session",
       tool_name: "mcp__recruiting__send_mail",
       tool_use_id: toolId,
       tool_input: { body: "draft" },
@@ -77,17 +90,33 @@ async function fixture(answer?: ClaudeCardAnswer) {
       arguments: { body: "draft" },
       _meta: { "claudecode/toolUseId": toolId },
     });
-  return { client, execute, runApproved, before, send, id };
+  return {
+    client,
+    execute,
+    runApproved,
+    before,
+    send,
+    id,
+    pauseApproval: run.pauseApproval,
+    endpoint,
+    run,
+  };
 }
 
 describe("product tools on the Claude SDK", () => {
   it("offers the assigned schema and parks the first native call on its product approval card", async () => {
     const f = await fixture();
     try {
-      expect((await f.client.listTools()).tools[0]?.inputSchema.required).toEqual(["body"]);
+      const tools = (await f.client.listTools()).tools;
+      expect(tools.find((t) => t.name === "send_mail")?.inputSchema.required).toEqual(["body"]);
+      expect(tools.find((t) => t.name === "union_input")?.inputSchema).toMatchObject({
+        type: "object",
+        anyOf: expect.any(Array),
+      });
       expect(await f.before(f.id)).toMatchObject({ permissionDecision: "defer" });
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
       expect(f.execute).toHaveBeenCalledTimes(1);
+      expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally {
       await f.client.close();
@@ -107,6 +136,33 @@ describe("product tools on the Claude SDK", () => {
       expect(await f.send(f.id)).toMatchObject({ content: [{ type: "text", text: "mailbox id" }] });
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
       expect(f.runApproved).toHaveBeenCalledExactlyOnceWith("approved-effect");
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("permits an original approval through the CLI permission callback on automatic resume", async () => {
+    const f = await fixture({ toolCallId: "toolu_original", effectId: "old-card", approved: true });
+    try {
+      expect(
+        await f.endpoint.resumePermission(
+          "mcp__recruiting__send_mail",
+          { body: "draft" },
+          "another-call",
+          "native-session",
+          f.run.signal,
+        ),
+      ).toBeUndefined();
+      const permission = await f.endpoint.resumePermission(
+        "mcp__recruiting__send_mail",
+        { body: "draft" },
+        f.id,
+        "native-session",
+        f.run.signal,
+      );
+      expect(permission?.behavior).toBe("allow");
+      await f.send(f.id);
+      expect(f.runApproved).toHaveBeenCalledExactlyOnceWith("old-card");
     } finally {
       await f.client.close();
     }

@@ -69,6 +69,22 @@ export function deniedCardsSince(
   return resumed && runStarted && runStarted > since ? runStarted : since;
 }
 
+/** Recover the original action from a persisted paused tool result. Earlier sessions stored it in card. */
+export function pausedApprovalEffectId(details: unknown): string | undefined {
+  if (
+    !details ||
+    typeof details !== "object" ||
+    !("approval" in details) ||
+    details.approval !== "paused"
+  )
+    return undefined;
+  const current = "effectId" in details ? details.effectId : undefined;
+  const previous = "card" in details ? details.card : undefined;
+  if (current !== undefined && previous !== undefined && current !== previous) return undefined;
+  const id = current ?? previous;
+  return typeof id === "string" ? id : undefined;
+}
+
 /** A send card's paused call; its result names the card, so a confirmation can name it too. */
 export function approvalPausedToolResult(effectId?: string): ApprovalPausedToolResult {
   return {

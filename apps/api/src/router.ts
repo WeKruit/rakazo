@@ -3109,6 +3109,7 @@ export function createRouter(deps: RouterDeps) {
             throw new ORPCError("CONFLICT", {
               message: "This prompt is no longer awaiting an answer",
             });
+          if (closed.alreadyApplied) return { ok: true as const };
           const groupId = target.kind === "group" ? target.groupId : null;
           await sendAsActor(context.actor, {
             ...(groupId

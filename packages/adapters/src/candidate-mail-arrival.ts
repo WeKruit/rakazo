@@ -66,6 +66,12 @@ export async function roleCandidateMailHistory(
     for (const row of rows) {
       const mail = RecruitingCorrespondenceSchema.shape.emails.element.parse(row.email);
       if (
+        mail.campaignId &&
+        !mail.imported &&
+        !(await roleMayReadCandidateMail(prisma, actor, roleId, mail))
+      )
+        continue;
+      if (
         [mail.sender ?? "", ...mail.recipients].some((h) =>
           addressparser(h).some((a) => a.address?.trim().toLowerCase() === target),
         )

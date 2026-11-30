@@ -5,6 +5,7 @@ import {
   projectRecruitingInboxMessages,
   recruitingGlobalGroupId,
   pauseRunForInput,
+  selectCandidateMailRole,
   answerRunInput,
   candidateMailChoices,
 } from "@rakazo/db";
@@ -290,6 +291,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         id: randomUUID(),
         roleId: analytics,
         mcpServerId: source,
+        key: "test:" + campaignId,
+        state: {},
         link: "test:" + campaignId,
         campaignId,
         eaccount: sender,
@@ -322,6 +325,22 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         },
       }),
     ).toBe(0);
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: analytics,
+      emails: [inbound],
+      observedAt: new Date(),
+    });
+    const wrong = await roleCandidateMailHistory(prisma, actor, analytics, contact);
+    expect(wrong.messages.map((m) => m.providerMessageId)).not.toContain(inbound.providerMessageId);
+    const key = { ...scope, threadId: main, botId: bot };
+    const { inboxId } = (pending.payload as { candidateMailChoice: { inboxId: string } })
+      .candidateMailChoice;
+    await prisma.$transaction((tx) => selectCandidateMailRole(tx, key, inboxId, platform));
+    expect(await roleMayReadCandidateMail(prisma, actor, analytics, inbound)).toBe(false);
+    expect(await roleMayReadCandidateMail(prisma, actor, platform, inbound)).toBe(true);
+    await expect(
+      prisma.$transaction((tx) => selectCandidateMailRole(tx, key, inboxId, analytics)),
+    ).rejects.toThrow("already assigned");
   });
   it("queues isolated work from a campaign-free provider notice and resumes the saved page after a worker abort", async () => {
     const queued: string[] = [];

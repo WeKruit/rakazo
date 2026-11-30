@@ -1,3 +1,4 @@
+import { pausedApprovalEffectId } from "../approval-effect.js";
 import { AsyncResource } from "node:async_hooks";
 import type {
   AgentHarness as AgentHarnessInstance,
@@ -295,12 +296,6 @@ function approvalPlaceholder(message: ToolResult): boolean {
   return details?.approval === "paused";
 }
 
-/** The send card a paused approval call showed. */
-function placeholderCard(message: ToolResult): string | undefined {
-  const details = message.details as { effectId?: unknown } | undefined;
-  return typeof details?.effectId === "string" ? details.effectId : undefined;
-}
-
 /**
  * Which run may confirm a send card whose paused call was answered by the recruiter's words, or
  * whose press reached the agent as words (the card id is a fact beside them).
@@ -381,7 +376,7 @@ async function cardAnswerPrompt(
     if (payload.toolCallId && entry.message.toolCallId !== payload.toolCallId) return false;
     // Older question cards have no call identity. Preserve their words as a message below.
     if (!approval) return Boolean(payload.toolCallId);
-    return placeholderCard(entry.message) === payload.effectId;
+    return pausedApprovalEffectId(entry.message.details) === payload.effectId;
   });
   const target = matching?.length === 1 ? matching[0] : undefined;
   if (!tip || !target) {
@@ -461,7 +456,7 @@ async function messageAnswersCards(
     if (!isCardPlaceholder(entry)) return (entry as LaneEntry & { message: AgentMessage }).message;
     const approval = approvalPlaceholder(entry.message);
     if (!approval) toolCallIds.push(entry.message.toolCallId);
-    const card = approval ? placeholderCard(entry.message) : undefined;
+    const card = approval ? pausedApprovalEffectId(entry.message.details) : undefined;
     if (card) cards.push(card);
     return {
       ...entry.message,

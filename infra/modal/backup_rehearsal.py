@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -39,8 +40,21 @@ GPG = ["gpg", "--batch", "--yes", "--no-symkey-cache", "--pinentry-mode", "loopb
 def checked(args, env, stdin=None):
     result = subprocess.run(args, input=stdin, cwd="/rehearse", env=env, capture_output=True)
     if result.returncode:
-        # Client error details can contain live values. Report only the exact operation that failed.
-        raise RuntimeError(f"Backup rehearsal failed at {Path(args[0]).name} (exit {result.returncode})")
+        # Database errors can contain product data or a connection URI.
+        stderr = (result.stderr + result.stdout).decode(errors="replace").lower()
+        causes = ("permission denied", "statement timeout", "lock timeout", "server closed the connection",
+                  "invalid snapshot", "does not exist", "could not connect", "connection refused",
+                  "connection timed out", "temporary failure", "no space left", "deadlock", "already exists",
+                  "idle-in-transaction timeout", "query canceled", "unexpected end of file")
+        category = next((cause for cause in causes if cause in stderr), "unclassified error")
+        code = re.search(r"(?:error code|database error code|code):\s*([0-9a-z]{5})\b", stderr)
+        relation = re.search(r"permission denied for (?:schema|table|relation|sequence|function) [\"]?([a-z_][a-z_0-9]{0,62})", stderr)
+        migrations = re.findall(r'applying migration [`"]([0-9]{14}_[a-z_0-9]+)', stderr)
+        detail = ", ".join(item for item in (
+            category, code.group(1) if code else None, relation.group(1) if relation else None,
+            migrations[-1] if migrations else None,
+        ) if item)
+        raise RuntimeError(f"Backup rehearsal failed at {Path(args[0]).name} ({detail}, exit {result.returncode})")
     return result.stdout
 
 

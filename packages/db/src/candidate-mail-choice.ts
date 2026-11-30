@@ -63,17 +63,30 @@ export async function selectCandidateMailRole(
   const owner = { userId: key.userId, spaceId: key.spaceId };
   // Serialize competing decisions about this email across distinct cards or workers.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${inboxId}, 0))`;
-  const assigned = await tx.recruitingInboxMessage.findFirst({
+  const assigned = await tx.recruitingInboxMessage.findMany({
     where: {
       ...owner,
       sourceId: email.sourceId,
-      roleId: { not: null },
+      roleId: { not: roleId },
       email: { path: ["providerMessageId"], equals: email.providerMessageId },
     },
-    select: { roleId: true },
+    select: { id: true, roleId: true },
   });
-  if (assigned && assigned.roleId !== roleId)
-    throw new IsolationError("This candidate email was already assigned to another role");
+  // Older provider campaign pages may already have projected a misfiled message. Only a
+  // previously committed canonical delivery, not a display row, fixes its receiving role.
+  for (const row of assigned) {
+    if (
+      row.roleId &&
+      (await tx.sessionInput.findFirst({
+        where: {
+          session: { ...owner, thread: { activeRecruitingRoleId: row.roleId } },
+          payload: { path: ["wakeKey"], equals: "inbound-mail:" + row.id },
+        },
+        select: { id: true },
+      }))
+    )
+      throw new IsolationError("This candidate email was already assigned to another role");
+  }
   await tx.thread.update({
     where: { id: selected.sourceThreadId },
     data: { nextEventSeq: { increment: 0 } },

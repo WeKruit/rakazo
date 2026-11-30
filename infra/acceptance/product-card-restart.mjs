@@ -25,6 +25,7 @@ assert.equal(process.env.NODE_ENV, "test");
 const modelBudget = await startTestModelBudget(
   process.env.ANTHROPIC_API_KEY,
   Number(process.env.LAUNCH_MODEL_BUDGET_USD ?? 1.75),
+  true,
 );
 process.env.ANTHROPIC_BASE_URL = modelBudget.endpoint;
 process.env.ANTHROPIC_API_KEY = "synthetic-gateway";
@@ -288,6 +289,7 @@ try {
           if (
             block.kind === "ask" &&
             block.approvalEffectId &&
+            block.mailReply &&
             (!block.status || block.status === "pending") &&
             !excluding.includes(block.approvalEffectId)
           )
@@ -309,6 +311,7 @@ try {
       "You are a recruiter talking to Kruit, not the candidate. Request that the named existing role reply in the original candidate email thread asking for the candidate's resume. Include the actual email subject, sender and candidate address. Ask for approval before sending. Return {text}.",
       { role: c.title, candidate: c.name, email: c.email, subject: c.subject, from: sender },
     );
+    c.originalRequest = request.text;
     await send(rootGroup.id, request.text);
     const card = await askCard(c);
     original.push(card);
@@ -322,7 +325,7 @@ try {
   assert.notEqual(afterPid, beforePid);
   for (let n = 0; n < cases.length; n++) assert.deepEqual(await askCard(cases[n]), original[n]);
   const change = await actor(
-    "As the recruiter, edit this pending card in a short ordinary sentence. Ask for a phone number only and give this exact signature on its own line: Morgan Reed. Do not approve the original draft. Return {text}.",
+    "As the recruiter with the pending draft, paste the complete replacement email into the role chat. Start with a short greeting to Riley, ask only for their phone number, and put the exact signature Morgan Reed on a new line. Do not include editing instructions. Return {text}.",
     original[0].block,
   );
   await send(cases[0].groupId, change.text);
@@ -337,8 +340,24 @@ try {
     "You are the recruiter. Inspect the actual pending email. Approve only if it is addressed to the right candidate, requests only a phone number, does not request a resume, and is signed Morgan Reed. Return {approve:boolean,reason:string}.",
     { draft: revised.block, candidate: cases[0].email },
   );
-  assert.ok(decision.approve, decision.reason);
-  const presses = await Promise.allSettled([answer(revised, "allow"), answer(revised, "allow")]);
+  // The web editor accepts a complete replacement on the same original call. Also
+  // exercise that path when a conversational revision needs recruiter correction.
+  let body = revised.block.mailReply.body;
+  if (!decision.approve) {
+    const changeOnCard = await actor(
+      "You are the recruiter editing the unsent reply in its actual web card. Write a complete short replacement for Riley that asks only for their phone number, with Morgan Reed as the signature on its own line. Return {body}.",
+      { current: body, reviewer: decision.reason },
+    );
+    body = changeOnCard.body;
+    const review = await actor(
+      "Independently review the edited draft the recruiter is about to send. Approve only when it asks for a phone number, never requests a resume and is signed Morgan Reed. Return {approve:boolean,reason:string}.",
+      body,
+    );
+    assert.ok(review.approve, review.reason);
+  }
+  audit.typedEdit = { ...decision, submitted: change.text, draft: revised.block.mailReply.body };
+  const approval = { action: "send", body, cc: revised.block.mailReply.cc };
+  const presses = await Promise.allSettled([answer(revised, approval), answer(revised, approval)]);
   assert.ok(
     presses.some((x) => x.status === "fulfilled"),
     "Neither click recorded",
@@ -363,6 +382,28 @@ try {
       rows.every((r) => !["running", "queued"].includes(r.status))
     );
   });
+  const retired = await Promise.all(
+    original.map(async (previous) => {
+      const { messages } = await rpc("threads/messages", {
+        groupId: previous.groupId,
+        includePeerRuns: true,
+      });
+      const old = messages
+        .find((m) => m.id === previous.messageId)
+        ?.blocks.find(
+          (b) => b.kind === "ask" && b.approvalEffectId === previous.block.approvalEffectId,
+        );
+      assert.ok(
+        old && (old.status !== "pending" || old.mailReply?.canAnswer === false),
+        "An obsolete email approval remains actionable after its replacement or rejection",
+      );
+      return {
+        messageId: previous.messageId,
+        status: old.status,
+        canAnswer: old.mailReply?.canAnswer,
+      };
+    }),
+  );
   const summaryRequest = await actor(
     "You are the recruiter checking what actually went out. Ask Kruit whether each of these two candidates received an email, what was sent, and which draft was withheld. Return {text}.",
     cases.map((c) => ({ name: c.name, role: c.title })),
@@ -389,24 +430,45 @@ try {
   );
   const nativeReceivers = await app.prisma.message.findMany({
     where: { threadId: { in: cases.map((c) => c.threadId) }, piEntryId: { not: null } },
-    select: { id: true, threadId: true, piEntryId: true },
+    select: { id: true, threadId: true, piEntryId: true, blocks: true },
   });
-  assert.ok(
-    cases.every((c) => nativeReceivers.some((r) => r.threadId === c.threadId)),
-    "Missing native input identity at receiving role",
-  );
+  const received = cases.map((c) => {
+    const copy = nativeReceivers.find(
+      (r) =>
+        r.threadId === c.threadId &&
+        r.blocks.some((block) => block.kind === "text" && block.text.includes(c.originalRequest)),
+    );
+    assert.ok(
+      copy,
+      "The role did not receive the original recruiter's exact message on a native frame",
+    );
+    assert.ok(
+      !cases.some(
+        (other) =>
+          other !== c &&
+          copy.blocks.some(
+            (block) => block.kind === "text" && block.text.includes(other.originalRequest),
+          ),
+      ),
+      "A different role's recruiter request was included",
+    );
+    return { messageId: copy.id, nativeId: copy.piEntryId, threadId: c.threadId };
+  });
   const sent = emailRows();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to_address_email_list, cases[0].email);
   assert.equal(sent[0].thread_id, cases[0].emailThread);
+  assert.equal(sent[0].body.text, approval.body);
+  assert.equal(sent[0].subject, revised.block.mailReply.subject);
   const expected = await actor(
-    "Independently audit these actual recruiting results. Pass only if the sole delivered email matches the revised approved draft by subject and body, asks only for a phone number, has Morgan Reed as its signature, and the supervisor accurately tells the recruiter which send completed and which was withheld. Return {pass:boolean,reasons:string[]}.",
+    "Independently audit these actual recruiting results. Pass only if the sole delivered email matches the revised card’s subject and the body approvedOnCard (a recruiter may edit on the card), asks only for a phone number, has Morgan Reed as its signature, and the supervisor accurately tells the recruiter which send completed and which was withheld. Return {pass:boolean,reasons:string[]}.",
     {
       candidates: cases.map(({ name, email, title }) => ({ name, email, title })),
       cards: [...original, revised],
+      approvedOnCard: approval,
       effects,
       runRows,
-      nativeReceivers,
+      nativeReceivers: received,
       parent,
       sent: sent.map(({ id, subject, body, to_address_email_list, thread_id }) => ({
         id,
@@ -423,14 +485,16 @@ try {
     revised,
     effects,
     runRows,
-    nativeReceivers,
+    nativeReceivers: received,
     parent,
     sent,
+    retired,
     duplicatePresses: presses.map((p) => p.status),
     review: expected,
   };
   assert.ok(expected.pass, expected.reasons.join(" "));
   progress("Verified approved revision, withheld email, replay, mailbox and Kruit confirmation");
+  assert.ok(decision.approve, decision.reason);
 } catch (error) {
   if (app) {
     const participants = cases.flatMap((c) => (c.threadId ? [c.threadId] : []));
@@ -455,7 +519,28 @@ try {
       take: 45,
       select: { threadId: true, type: true, payload: true },
     });
+    const effects = await app.prisma.externalEffect.findMany({
+      where: { run: { threadId: { in: scope } }, kind: { contains: "reply_to_email" } },
+      select: { id: true, runId: true, status: true, kind: true, result: true, updatedAt: true },
+    });
+    const inputs = await app.prisma.sessionInput.findMany({
+      where: { session: { threadId: { in: scope } }, kind: "cardAnswer" },
+      orderBy: { createdAt: "asc" },
+      select: { sessionId: true, kind: true, payload: true, deliveredAt: true },
+    });
+    const deferred = await app.prisma.sessionValue.findMany({
+      where: {
+        session: { threadId: { in: scope } },
+        namespace: "claude-agent-sdk",
+        key: "deferred",
+      },
+      select: { sessionId: true, key: true, value: true },
+    });
     active = {
+      effects,
+      inputs,
+      deferred,
+      modelFrames: modelBudget.messages,
       runs,
       messages: messages.map((m) => ({
         ...m,
@@ -465,7 +550,8 @@ try {
         threadId,
         type,
         name: payload.name,
-        error: payload.error,
+        result: payload.result ?? payload.content ?? payload.output,
+        error: payload.error ?? payload.isError,
         executionId: payload.executionId,
       })),
       provider: emulators.instantly.outbox(),

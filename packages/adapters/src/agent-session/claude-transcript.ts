@@ -8,6 +8,7 @@ export function claudeTranscript(
   db: PrismaClient,
   lease: SessionLease,
   nativeId: string,
+  resumeThrough?: string,
 ): SessionStore {
   const keyFor = (key: Pick<SessionKey, "sessionId" | "subpath">) => {
     if (key.sessionId !== nativeId) throw new Error("The SDK requested a different conversation.");
@@ -39,8 +40,26 @@ export function claudeTranscript(
       });
     },
     async load(key) {
+      const subpath = keyFor(key);
+      const checkpoint =
+        resumeThrough && !subpath
+          ? await db.sessionEntry.findUniqueOrThrow({
+              where: {
+                sessionId_id: {
+                  sessionId: lease.sessionId,
+                  id: JSON.stringify(["claude", "", resumeThrough]),
+                },
+              },
+              select: { seq: true },
+            })
+          : undefined;
       const rows = await db.sessionEntry.findMany({
-        where: { sessionId: lease.sessionId, type: "claude", customType: keyFor(key) },
+        where: {
+          sessionId: lease.sessionId,
+          type: "claude",
+          customType: subpath,
+          ...(checkpoint ? { seq: { lte: checkpoint.seq } } : {}),
+        },
         orderBy: { seq: "asc" },
         select: { body: true },
       });

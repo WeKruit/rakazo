@@ -42,7 +42,7 @@ MODEL_HOSTS = ["api.openai.com"]
 # --search: staging's people-search key and its host, plus the public profile pages the
 # per-requirement check reads (contact lookups and email stay out).
 SEARCH_ENV = ("EXA_API_KEY", "TYPESAFE_API_KEY")
-SEARCH_HOSTS = ["mcp.exa.ai", "www.linkedin.com", "api.typesafe.ai"]
+SEARCH_HOSTS = ["mcp.exa.ai", "api.exa.ai", "www.linkedin.com", "api.typesafe.ai"]
 # --search also takes the judge's key, from its own Secret, so found people are checked as on staging.
 JUDGE_SECRET = "wekruit-jev-test"
 WEB_PORT = 5180
@@ -163,7 +163,7 @@ def sign_up(url, origin, email, password, name):
 # Runs inside the Sandbox: one Responses call with the backend's own model setting.
 MODEL_CALL = """
 import json, os, sys, urllib.request
-body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "input": sys.stdin.read()}).encode()
+body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "max_output_tokens": 3500, "store": False, "input": sys.stdin.read()}).encode()
 request = urllib.request.Request("https://api.openai.com/v1/responses", data=body, headers={
     "authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "content-type": "application/json"})
 reply = json.load(urllib.request.urlopen(request, timeout=600))
@@ -286,7 +286,9 @@ def main(argv):
         if web:
             origin = sandbox.tunnels()[WEB_PORT].url
             sandbox.exec("bash", "-c", f"echo {origin} > {WEB_ORIGIN_FILE}").wait()
-        log_path = Path(tempfile.gettempdir()) / "rakazo-branch-backend.log"
+        report_dir = Path(plays[plays.index("--out") + 1]).resolve() if "--out" in plays else Path(tempfile.gettempdir())
+        report_dir.mkdir(parents=True, exist_ok=True)
+        log_path = report_dir / "rakazo-branch-backend.log"
         log = open(log_path, "w")
         for line in sandbox.stdout:
             log.write(line)

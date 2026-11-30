@@ -13,8 +13,10 @@ import {
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import { RECRUITING_DEFAULT_BOTS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { reserveSessionSeqs } from "@rakazo/db";
+import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
 import { toolResultError } from "./tool-result-error.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
@@ -40,6 +42,7 @@ export interface ClaudeToolRun {
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
+  pauseApproval(effectId: string): Promise<void>;
   showRole(role: { groupId: string; title: string }): Promise<unknown>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
   ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
@@ -81,6 +84,21 @@ export function createClaudeToolServer(
   >();
   const catalog = {
     tools: [
+      ...(peer.recruiting
+        ? [
+            {
+              name: "open_recruiting_chat",
+              description:
+                "Open the selected existing recruiting conversation so its SDK process can receive a native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
+              _meta: { "anthropic/alwaysLoad": true },
+              inputSchema: {
+                type: "object" as const,
+                properties: { address: { type: "string" } },
+                required: ["address"],
+              },
+            },
+          ]
+        : []),
       ...(peer.title === "kruit"
         ? [
             {
@@ -181,6 +199,25 @@ export function createClaudeToolServer(
         permissionDecisionReason,
       },
     });
+    if (event.session_id !== peer.nativeSessionId)
+      return decision("deny", "The tool call belongs to a different recruiting session.");
+    if (event.agent_id) {
+      const specialist = RECRUITING_DEFAULT_BOTS.find(
+        (bot) => bot.key !== "main" && bot.key === event.agent_type,
+      );
+      const definition = config.toolSet.byName.get(config.storedToolName(name));
+      if (
+        !specialist ||
+        definition?.effect !== "read" ||
+        !(specialist.tools as readonly string[]).includes(definition.name)
+      ) {
+        return decision("deny", "This specialist can only read its assigned recruiting tools.");
+      }
+    }
+    if (name === "open_recruiting_chat" && peer.recruiting) {
+      permitted.set(id, { name, args: tool_input as Record<string, unknown>, run: await active() });
+      return decision("allow");
+    }
     if (name === "new_role" && peer.title === "kruit") {
       if (!source()) return decision("deny", "A new role needs the original recruiter request.");
       permitted.set(id, { name, args: tool_input as Record<string, unknown>, run: await active() });
@@ -232,7 +269,11 @@ export function createClaudeToolServer(
         config.requiresApproval(id)
       ) {
         const result = await invoke(name, id, args, run);
-        if (result.terminate || (asks && !toolResultError(result))) return decision("defer");
+        if (result.terminate || (asks && !toolResultError(result))) {
+          const effectId = pausedApprovalEffectId(result.details);
+          if (effectId) await run.pauseApproval(effectId);
+          return decision("defer");
+        }
         item.result = converted(result);
       }
     }
@@ -247,12 +288,19 @@ export function createClaudeToolServer(
     if (!item || typeof id !== "string" || item.name !== request.params.name)
       throw new Error("The SDK tool request has no matching permitted call.");
     permitted.delete(id);
+    if (item.name === "open_recruiting_chat") {
+      const to = item.args.address;
+      if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
+        throw new Error("The chosen recruiting conversation is unavailable.");
+      return { content: [{ type: "text", text: JSON.stringify({ address: to, ready: true }) }] };
+    }
     if (item.name === "new_role") {
       const req = source();
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
       const role = await peer.openRole(item.args.title, req, item.run.showRole);
-      return { content: [{ type: "text", text: JSON.stringify(role) }] };
+      const ready = await peer.prepareSend(role.address, item.run.signal);
+      return { content: [{ type: "text", text: JSON.stringify({ ...role, ready }) }] };
     }
     if (item.approvedEffectId) {
       const approved = await item.run.runApproved(item.approvedEffectId);

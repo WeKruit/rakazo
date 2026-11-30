@@ -57,6 +57,28 @@ function client(options: { runStatus: string; blocks?: unknown[]; newerCard?: bo
 const target = { spaceId: "space-1", threadId: "thread-1", runId: "run-1", messageId: "ask-1" };
 
 describe("closed cards", () => {
+  it("only acknowledges a matching already-applied permission press, without a new conversation input", async () => {
+    const permission = {
+      ...card,
+      approvalEffectId: "original",
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "deny", label: "Discard" },
+      ],
+      status: "answered",
+      answer: "allow",
+    };
+    const db = client({ runStatus: "completed", blocks: [permission] })
+      .prisma as unknown as PrismaClient;
+    expect(await findClosedAskAnswer(db, { ...target, answer: "allow" })).toMatchObject({
+      alreadyApplied: true,
+    });
+    expect(await findClosedAskAnswer(db, { ...target, answer: "deny" })).toBeNull();
+    const pending = client({ runStatus: "running", blocks: [{ ...permission, status: "pending" }] })
+      .prisma as unknown as PrismaClient;
+    expect(await findClosedAskAnswer(pending, { ...target, answer: "allow" })).toBeNull();
+  });
+
   it("reads a press on an expired card as the message the person would have typed", async () => {
     const { prisma } = client({ runStatus: "cancelled" });
     await expect(
@@ -174,9 +196,17 @@ describe("a typed message beside waiting cards", () => {
       { id: "ask-1", blocks: [{ ...card, toolCallId: "ask-city", status: "pending" }] },
       { id: "ask-older", blocks: [{ ...card, toolCallId: "older-city", status: "pending" }] },
     ]);
-    await expect(recordTypedCardAnswers(prisma, key, { text: "Onsite only", toolCallIds: ["ask-city"] })).resolves.toEqual(expect.any(Number));
+    await expect(
+      recordTypedCardAnswers(prisma, key, { text: "Onsite only", toolCallIds: ["ask-city"] }),
+    ).resolves.toEqual(expect.any(Number));
     expect(updates.get("ask-1")).toEqual([
-      { ...card, toolCallId: "ask-city", status: "answered", answer: "onsite", answeredInChat: true },
+      {
+        ...card,
+        toolCallId: "ask-city",
+        status: "answered",
+        answer: "onsite",
+        answeredInChat: true,
+      },
     ]);
     expect(updates.has("ask-older")).toBe(false);
     expect(events).toEqual([expect.objectContaining({ type: "thread.message.updated" })]);
@@ -189,7 +219,9 @@ describe("a typed message beside waiting cards", () => {
       { id: "send-1", blocks: [send] },
       { id: "secret-1", blocks: [secret] },
     ]);
-    await expect(recordTypedCardAnswers(prisma, key, { text: "go ahead", toolCallIds: ["ask-city"] })).resolves.toBeNull();
+    await expect(
+      recordTypedCardAnswers(prisma, key, { text: "go ahead", toolCallIds: ["ask-city"] }),
+    ).resolves.toBeNull();
     expect(updates.size).toBe(0);
   });
 });

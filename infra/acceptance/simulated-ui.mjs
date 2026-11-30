@@ -8,7 +8,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { edgeDetail, sleep } from "./real-user-session.mjs";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
 /** Clicks, or false when the control never becomes clickable within 10 s. */
 const press = (target) =>
   target
@@ -50,7 +49,7 @@ export const STANDING_BUTTON = /(Send when I say send|always|一律|总是|以�
 // `cookie` is the API client's session for the same account: the browser reuses it instead of
 // signing in again (sign-ins are rate limited across every test on the environment).
 export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false }) {
-  browser ??= await chromium.launch();
+  browser ??= await createRequire(import.meta.url)("playwright").chromium.launch();
   // A phone-width journey uses a phone's screen, so layout and touch problems show up too.
   const context = await browser.newContext({
     ...(mobile
