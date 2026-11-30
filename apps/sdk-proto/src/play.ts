@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { Actor } from "@rakazo/contracts";
@@ -37,6 +37,7 @@ function takeSharedSearchRun() {
   appendFileSync(ledger, `${Date.now()}\n`);
   return readFileSync(ledger, "utf8").trim().split("\n").length <= Number(process.env.PROTO_SEARCH_BUDGET ?? 0);
 }
+const BATCH_SEED = process.env.PROTO_BATCH_SEED ?? "/mnt/project-files/kruit/sdk-bakeoff/fixtures/batch-seed.json";
 const SENDER = "recruiter@branch-mail.example.test";
 const TAG = Math.random().toString(36).slice(2, 6);
 const RECIPIENTS = ["cand1@branch-mail.example.test", "cand2@branch-mail.example.test", "cand3@branch-mail.example.test"];
@@ -108,6 +109,13 @@ async function seedBatch(prisma: PrismaClient, actor: Actor) {
     where: { title: { not: "New role" }, candidates: { some: {} } },
     include: { currentRevision: true, candidates: true, calibrationRounds: true },
   });
+  // The shared export of the same saved people (PROTO_BATCH_SEED, written from the Claude leg's
+  // database) wins over this database's own earlier plays, so every leg seeds the identical people.
+  if (existsSync(BATCH_SEED)) {
+    sources.length = 0;
+    const file = JSON.parse(readFileSync(BATCH_SEED, "utf8")) as { roles: Array<{ title: string; criteria: unknown; brief: unknown; candidates: unknown[]; rounds: unknown[] }> };
+    sources.push(...(file.roles.map((r) => ({ title: r.title, currentRevision: { criteria: r.criteria, brief: r.brief }, candidates: r.candidates, calibrationRounds: r.rounds })) as never[]));
+  }
   const byTitle = new Map<string, (typeof sources)[number]>();
   for (const r of sources) if ((byTitle.get(r.title)?.candidates.length ?? 0) < r.candidates.length) byTitle.set(r.title, r);
   const seeded: Array<{ title: string; roleId: string; sessionId: string }> = [];
