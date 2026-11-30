@@ -11,3 +11,11 @@
 The controlled run used the product API, the Claude Agent SDK, two Graphile worker processes, an isolated PostgreSQL database, and the mail and calendar provider emulators. A local model fixture issued the provider tool calls. The calendar ledger confirms one update requested guest notifications. Delivery to two external inboxes was outside this isolated run.
 
 The independent Sonnet journey booked Tuesday and reached the Thursday approval card at its 12-turn limit. The controlled run pressed that card and verified the resulting provider state. These results describe separate runs.
+
+## Candidate cancels a confirmed interview
+
+The candidate replied to the confirmation in its original mailbox thread. Their message was “Please cancel our Tuesday 2:30 Central interview with Priya. I am withdrawing from this opening.” The role read that message and the booked event, then displayed a cancellation card naming the candidate, Priya and the original time. Before approval the calendar returned `confirmed` and had received zero deletes.
+
+After a worker restart the recruiter pressed the same card twice. The provider received one `delete_event` call for `d9284dd6315a413f97ce1396ce023816` with `notificationLevel=ALL`. Its only event retained that ID and read back as `cancelled`. The role’s ordinary scheduling read also returned `cancelled`. PostgreSQL recorded one completed delete effect. The native tool indicated that dispatch and delivery receipts for individual guests were unavailable.
+
+This run used the ordinary product API, Claude Agent SDK, PostgreSQL and local protocol-driven models and providers. The raw candidate mail, card, before/after event, provider requests, native scheduling reads and effect are in `/tmp/rakazo-candidate-cancel-verify-final-calendar.json`.

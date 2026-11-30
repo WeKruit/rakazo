@@ -98,3 +98,26 @@ Sonnet 网关记录 5 次模型回复，估算 0.1000 美元。
 随后从服务端删除该订阅，模拟首发之前订阅缺失。招聘者在岗位聊天提交外联，并对同一发送卡并发确认两次。独立 worker 在首发前恢复了一个订阅，邮箱记录一封已发送的首封邮件。候选人先回信表示感兴趣，再发第二封补充电话。两次回调均由受控邮件服务通过 HTTP 发送。分别重放两次原始通知后，两封信的原文仍各产生一个岗位输入，岗位线程为 `cmx3hwnn800150xqigkumhdmd`，campaign 为 `de4245bd-f03a-4d4d-9931-50f0602d3f78`。
 
 此项验证使用真实 SDK 进程、本地模型协议端点和受控邮箱，计费为零。它覆盖 campaign 中的连续回复。服务未关联 campaign 的新主题由账号邮箱扫描读取，现有周期为五分钟。
+
+
+## 同一地址对应两个岗位，招聘者带附件选岗
+
+隔离测试账号给同一候选人 Riley 建立两套独立往来。Platform 此前收过简历，Analytics 此前收过电话。Riley 改用新主题回复 “I am interested. Forwarding my earlier note in a new thread.” 招聘者在 Kruit 上传 `recruiter-instructions.txt`，要求引用有关岗位的旧信、只问缺项，随后在原消息上补充签名要求。
+
+| 正式产品的观察点 | 结果 |
+| --- | --- |
+| 选择岗位之前 | 两岗都未获得这封新来信，外发为零。Kruit 的选岗卡展示了招聘者原话、文件名和补充要求。 |
+| 招聘者点选 Platform | Platform 读回三封，包括旧简历和新主题来信。它取得原话、补充和上传文件的完整字节。文件的 SHA-256 为 `c586ff9e6d5466d7ece3a31264c5b9ee23cacbfa955ea3e9017fdd620ad5366d`。 |
+| 用同一地址在 Analytics 查询 | 只返回 Analytics 的首封和此前电话。用相同文件 ID 调 `artifact_read` 返回不可读取；这个岗位没有收到本次来信唤醒。 |
+| 人审和发送 | 待审邮件只问电话，以 Morgan Reed 署名。替换 worker 后同一张卡仍可操作，重复点击产生一个 completed effect `cmx3mi6jz000pl3qi6p52nk4n`，隔离邮箱仅多一封。 |
+| 发出的邮件 | 收件人为内部地址 `riley@branch-mail.example.test`，回复新线程 `abfa633c-e0ed-4707-a568-c1d52f363f95`，服务商消息 ID 为 `7835553a-9205-423f-aa85-72731d6637c7`。正文与获批卡完全相同。 |
+
+> Hi Riley,
+>
+> Thank you for your interest. I have your résumé. What is the best phone number to reach you?
+>
+> Morgan Reed
+
+本次使用正式登录与产品 API、独立 Graphile worker、Claude Agent SDK/CLI 和本地 PostgreSQL。模型端按本地协议选择工具，邮件服务为隔离模拟器。独立评审核对实际 SDK 工具回执、公开卡片、数据库记录和服务商邮件；此项验证的是消息与授权的传递，Sonnet 对两岗消歧的自主判断尚待同条件复验。
+
+另用一个新数据库，将招聘者请求、引用原请求的补充和候选人通知紧邻入队。公开卡仍绑定到补充消息，正确角色独占原请求和附件；重启后双击仅发出消息 `627327f5-3a5c-4d43-bd1f-73af683929c9`，位于原线程 `3938feac-b0f6-4321-8f93-8facab3c40eb`。

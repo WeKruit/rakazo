@@ -4,6 +4,8 @@
 
 在共享测试版本 `ec7311c4`，岗位在正常入口写出草稿后，主聊天仍然没有得到一次可见的完成回报。最后选定的 715 字节邮件也没有留下可逐字恢复的版本引用。独立评审对 107 条原始期望及 140 条状态转移逐项标明验证范围。生产发布仍需解决这些问题。[招聘状态机逐项验收](state-machine-acceptance.md)
 
+隔离产品随后验证了三个决定上线的细节。长期岗位显式使用 SDK 的 SendMessage 回到原请求，发送侧重启后主管收到一次；招聘者选定的 715 字节草稿能在清聊天、换 worker 后逐字恢复；同一候选人跨岗位转发时，只有人选定的岗位获准读取原附件并在正确来信线程回信。完整的单岗位招聘从 JD 走到改期，在受控 agent 操作和合成邮箱、日历下闭环。接收侧停机和自主 Sonnet 在新版上的成绩另按实跑记录。[逐项验收](state-machine-acceptance.md) · [完整招聘过程](launch-f7-single-role.md)
+
 ## 同一个底座上的职责
 
 账号级 **Kruit 主 agent**、每个岗位的 **岗位主 agent**，以及岗位内处理找人、外联、排期的 **专职 agent**，都在选定的 Claude Agent SDK 上运行。账号级会话取得用户授权的跨岗位视图，负责澄清、确认新岗位、委派和向招聘者汇报。每个岗位的长期会话绑定自己的岗位 ID，读写本岗位的要求、候选人和通信。短期并行工作可以交给原生子 agent。长期岗位会话和一次短期子任务分别有自己的标识。Kruit 产品提供按身份授权的数据库、邮件与日历工具。招聘意图和流程判断交给 agent。
@@ -48,6 +50,8 @@ Anthropic Managed Agents 的真实招聘实验中，首轮出现“子线程已�
 Claude 的选择依据是原生双 agent 与审批、运行中改要求、现有插件和候选人回复的组合。选择它没有使用“原版 Pi 跑过相同 97 条”这一假设。前述 97 条中的岗位委派由共用测试宿主完成，只有另设的双 agent 专项直接测了 SDK 原生父子调用。
 
 OpenAI 的原生双卡还用 `RunState.toString()` 和 `RunState.fromString()` 复测过。在 Sonnet 以外的 OpenAI 实测中，两项待办恢复后的子 agent、工具调用 ID 和草稿均与序列化前一致，一批一拒，测试邮箱只有获准的一封。另一次回环模型测试让两个不同操作系统进程先后只交接序列化状态，同样只执行了原先获准的调用。该结果解决原生审批是否能保留的疑问，四次普通招聘流程中的重复输入 ID 错误仍是独立问题。[原生审批与恢复代码](../../../../apps/sdk-proto/src/native-openai-coordination.ts)
+
+在本地使用同一版本 OpenAI SDK、相同 PostgreSQL 会话适配器和流式 Responses 协议复查了中途补充消息。分别在工具调用前和最终回答返回前追加输入，每组 6 次模型请求，均没有重复的消息 ID。历史失败集中在开岗、岗位整理、稀缺条件找人、搜寻中改要求四条真实旅程，记录只保留了服务端 400 和运行日志。当前证据无法进一步确定重复项由哪一步生成。原评分保留这四次中断。[会话持久化契约](https://openai.github.io/openai-agents-js/guides/sessions/)
 
 如果必须在同一套 agent 运行时使用 GPT，第二选择是 OpenAI Agents SDK，其原生双卡通过；优先追查重复输入 ID。Claude SDK 本轮固定 Sonnet 5.5。调用 Claude 的服务入口还包括 Amazon Bedrock、Google Cloud 和 Microsoft Foundry。本轮没有验证把 Claude SDK 的模型直接切换为 GPT。[逐条复核](agentic-review.md) · [Anthropic 官方部署方式](https://code.claude.com/docs/en/third-party-integrations)
 

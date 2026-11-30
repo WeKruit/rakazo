@@ -263,3 +263,13 @@ that repeats into the existing line instead of adding another.
 - 11-30: Saving an outreach decision in role memory can leave only a paraphrase of the chosen email. Copy its exact public text into a versioned role artifact from the original message and read that saved version before claiming the draft is preserved.
 
 - 11-30: A role may finish a delegated request while the recruiter sees only the earlier promise in Kruit. Read both conversations after the role finishes and verify the return belongs to the original request. A browser pass also needs evidence that the requested control existed and the interaction took place.
+- 11-30: On a request to use a previously shown email, a successful Markdown memory write established the condition but lost the selected wording. Have the agent distinguish ordinary notes from a selection and bind the latter to an independently verified role file version. Check the actual post-restart approval card against the original bytes and the recipient's mailbox.
+- 11-30: A candidate’s ambiguous email can reach the chosen role while the recruiter’s instructions and upload stay behind in Kruit. Bind the choice to the recruiter’s own message, show what will be shared, and check both roles’ actual mail and file reads after the choice.
+
+- 11-30: A durable role's final text stayed in its own conversation. Require its native send receipt on delegated work and verify the supervisor received that same message. An unrelated wake can race both an active turn and a suspended approval. Keep its original durable input queued, restore human decisions at their original tool checkpoint, and exercise edits, refusal and Stop through the product API.
+
+- 11-30: In an old campaign ownership lookup, filtering by run alone made PostgreSQL scan 100,005 unrelated receipts three times. Limit the legacy lookup to the connection’s original one-off receipt keys and check the owning user and space, including a different user on that same connection.
+
+- 11-30: An imported lead survived an account-wide stop because its address was missing from the local campaign cache. Check the provider’s owned campaigns, persist the explicit stop before cleanup, and serialize inbound admission and approved dispatch. A second role’s open card must survive a role-only decline, await that role’s unfinished review, and refuse a recorded account-wide stop.
+
+- A partially evidenced must-have appeared ahead of a fully evidenced person in the recruiter’s round. Order the saved round and its displayed list from the same per-requirement judge records, and test a partial match returned first.
