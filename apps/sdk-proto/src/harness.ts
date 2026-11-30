@@ -11,8 +11,13 @@ export type HarnessSessionInput = {
   /** Stable id of this role's conversation (a UUID); resume uses it. */
   sessionId: string;
   model: string;
-  /** Remote MCP servers by name: recruiting, people-search, mail, calendar. */
+  /** The recruiter's own connections by name (mail, calendar), and the main chat's recruiting server. */
   mcp: Record<string, McpEndpoint>;
+  /**
+   * Plugins in the Claude Code plugin format (.claude-plugin/plugin.json, skills/, .mcp.json with
+   * ${VAR} placeholders), each with the values for its placeholders in this session.
+   */
+  plugins: Array<{ path: string; env: Record<string, string> }>;
   /** Postgres connection for the harness's own session storage. */
   databaseUrl: string;
   /** A question card: the recruiter's answer. */
@@ -29,9 +34,13 @@ export type HarnessSessionInput = {
 };
 
 export type HarnessSession = {
-  /** One user message in; resolves when the agent's turn has ended. */
+  /** One user message in; resolves when the agent's turn has ended. Sent mid-turn, it steers that turn. */
   send(text: string): Promise<void>;
   close(): Promise<void>;
+  /** The recruiter's Stop button: ends the running turn. */
+  interrupt(): Promise<void>;
+  /** Replaces the session's MCP servers mid-conversation (a connection the recruiter just made). */
+  setMcp(mcp: Record<string, McpEndpoint>): Promise<void>;
   /** Milliseconds from start to a ready session, model spend in USD so far. */
   metrics(): { coldStartMs?: number; costUsd: number };
 };

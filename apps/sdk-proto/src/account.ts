@@ -12,7 +12,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { bootstrapUserSpace, openRecruitingRoleInTransaction } from "@rakazo/db";
 
 /** What the prototype maps the current tool names onto (the skills are kept word for word). */
-const TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_role is mcp__recruiting__recruiting_role; recruiting_candidates (this role's saved people) is mcp__recruiting__recruiting_candidates; agent_run is mcp__people-search__agent_run; calibration_round is mcp__recruiting__calibration_round; sending outreach is mcp__recruiting__send_outreach; candidate replies are mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email; the recruiter's calendar is mcp__calendar__*. delegate_work and teammates do not exist here: do the work yourself. Account memory (/memories/account) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+const TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; the skills are the kruit-recruiting plugin's; recruiting_role, recruiting_candidates (this role's saved people), calibration_round, recruiting_feedback, recruiting_scheduling (every booking), find_emails, ensure_sender, request_connection (the Connect card for Gmail or Calendar), send_outreach (every outreach email: this is the campaign route, in place of ensure_role_campaign, activate_campaign, send_now and send_message) and pause_campaign are the recruiting server's tools of that plugin; agent_run is the people-search server's; once connected, candidate replies are mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email, and the recruiter's calendar is mcp__calendar__*. delegate_work and teammates do not exist here: do the work yourself. Account memory (/memories/account) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
 
 /**
  * A new account: a user, their space (the product's own bootstrap), and the account's working
@@ -64,19 +64,50 @@ export async function instructionBundle() {
   return { instructions, skills };
 }
 
-/** Writes the bundle as CLAUDE.md and .claude/skills/<name>/SKILL.md under a directory. */
-export async function writeBundle(dir: string) {
-  const { instructions, skills } = await instructionBundle();
-  await mkdir(join(dir, ".claude", "skills"), { recursive: true });
-  await writeFile(join(dir, "CLAUDE.md"), instructions);
+/** The recruiting plugin's name (Claude Code plugin format: skills plus MCP servers). */
+export const PLUGIN_NAME = "kruit-recruiting";
+
+/**
+ * The recruiting plugin, one directory shared by every account and harness: the skills and the two
+ * MCP servers every role uses (the recruiting business tools and the people search). Per-session
+ * values come from the environment (${KRUIT_RECRUITING_URL}, ${KRUIT_RECRUITING_TOKEN},
+ * ${EXA_API_KEY}). Gmail and Calendar are the recruiter's own connections, not part of the plugin.
+ */
+export async function writePlugin(dir: string) {
+  const { skills } = await instructionBundle();
+  await mkdir(join(dir, ".claude-plugin"), { recursive: true });
+  await writeFile(
+    join(dir, ".claude-plugin", "plugin.json"),
+    JSON.stringify({ name: PLUGIN_NAME, version: "0.1.0", description: "Kruit recruiting: the maintained recruiting skills, the recruiting business tools and the people search." }, null, 2),
+  );
+  await writeFile(
+    join(dir, ".mcp.json"),
+    JSON.stringify(
+      {
+        mcpServers: {
+          recruiting: { type: "http", url: "${KRUIT_RECRUITING_URL}", headers: { Authorization: "Bearer ${KRUIT_RECRUITING_TOKEN}" } },
+          "people-search": { type: "http", url: "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run", headers: { Authorization: "Bearer ${EXA_API_KEY}" } },
+        },
+      },
+      null,
+      2,
+    ),
+  );
   for (const skill of skills) {
-    await mkdir(join(dir, ".claude", "skills", skill.name), { recursive: true });
-    await writeFile(join(dir, ".claude", "skills", skill.name, "SKILL.md"), skill.file);
+    await mkdir(join(dir, "skills", skill.name), { recursive: true });
+    await writeFile(join(dir, "skills", skill.name, "SKILL.md"), skill.file);
   }
 }
 
+/** Writes a role conversation's CLAUDE.md under a directory (the skills come from the plugin). */
+export async function writeBundle(dir: string) {
+  const { instructions } = await instructionBundle();
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "CLAUDE.md"), instructions);
+}
+
 /** The main chat's tool names (the product's account-wide Kruit instructions are kept word for word). */
-const MAIN_TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_candidates, new_role and delegate_work are mcp__recruiting__recruiting_candidates, mcp__recruiting__new_role and mcp__recruiting__delegate_work (delegate_work takes the roleId and the recruiter's words); show, interviews, shortlist, replies, sequences, contacts, round and search_history do not exist here. A role's card is its title. Account memory (the memory tool) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+const MAIN_TOOL_NAMES = `Your tools here: ask_user is AskUserQuestion; recruiting_candidates, new_role and delegate_work are mcp__recruiting__recruiting_candidates, mcp__recruiting__new_role and mcp__recruiting__delegate_work (delegate_work takes the roleId and the recruiter's words); archiving or restoring a role is mcp__recruiting__archive_role; replies, sequences and sends across roles are mcp__recruiting__recruiting_mail; show, interviews, shortlist, contacts, round and search_history do not exist here. A role's card is its title. Account memory (the memory tool) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
 
 /** The account's main conversation: the same bundle with the account-wide Kruit instructions. */
 export async function writeMainBundle(dir: string) {
