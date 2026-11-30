@@ -91,17 +91,10 @@ class ServiceRuntimeTests(unittest.TestCase):
         self.assertEqual(deploy[0], ["node_modules/.bin/prisma", "migrate", "deploy"])
         self.assertNotIn("timeout", deploy[1])
         self.assertEqual(deploy[1]["cwd"], Path("/synthetic/packages/db"))
-        # Session connection, with the pooler's statement timeout lifted for this connection only.
+        # Session connection, unchanged: the pooler drops startup `options`, so a long migration
+        # lifts its own statement_timeout with `SET statement_timeout = 0;` (infra/modal/README.md).
         for _, kwargs in calls:
-            self.assertEqual(kwargs["env"]["DATABASE_URL"],
-                             "postgres://synthetic@localhost/session?options=-c%20statement_timeout%3D0")
-
-    def test_release_url_lifts_statement_timeout_and_keeps_other_parameters(self):
-        self.assertEqual(
-            service_runtime.without_statement_timeout(
-                "postgresql://u:p@db.example.test:5432/app?sslmode=require&options=-c%20search_path%3Dpublic"),
-            "postgresql://u:p@db.example.test:5432/app?sslmode=require"
-            "&options=-c%20search_path%3Dpublic%20-c%20statement_timeout%3D0")
+            self.assertEqual(kwargs["env"]["DATABASE_URL"], "postgres://synthetic@localhost/session")
 
     def test_release_step_refuses_while_a_failed_migration_is_present(self):
         outcome, calls = self.release((0, '["20261129213000_person_assessments"]\n', ""))
