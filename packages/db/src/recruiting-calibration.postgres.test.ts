@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as recruiting from "./index.js";
+import { createThreadMessageInTransaction } from "./messages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -22,17 +23,15 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
   let roleId: string;
   let artifactId: string;
   let pageCount = 0;
-  let messageSeq = 0;
 
   async function liveRun(text: string) {
-    const message = await prisma.message.create({
-      data: {
+    const message = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
         threadId,
-        seq: ++messageSeq,
         role: "user",
         blocks: [{ kind: "text", text }],
-      },
-    });
+      }),
+    );
     await prisma.run.update({
       where: { id: runId },
       data: {
@@ -85,7 +84,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     });
   }
 
-  async function recordRound(candidateKeys: string[]) {
+  async function recordRound(candidateKeys: string[], refusePublication = false) {
     await liveRun("继续");
     const request = {
       operation: "calibration_round" as const,
@@ -107,6 +106,32 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       actor,
       { runId, effectId: effect.id, effectRequest: request },
       request,
+      async (tx, recorded) => {
+        if (refusePublication) throw new Error("public message insert failed");
+        const message = await createThreadMessageInTransaction(tx, {
+          threadId,
+          runId,
+          botId,
+          role: "bot",
+          clientNonce: `recruiting-round-list:${effect.id}`,
+          blocks: [
+            {
+              kind: "text",
+              text: recorded.candidateKeys.join(", "),
+              recruitingRoundList: { roundId: effect.id },
+            },
+          ],
+        });
+        return {
+          counted: candidateKeys.length,
+          shownToRecruiter: {
+            messageId: message.id,
+            threadId,
+            roleId: recorded.roleId,
+            listed: candidateKeys.length,
+          },
+        };
+      },
     );
   }
 
@@ -130,9 +155,13 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     botId = (await prisma.bot.create({ data: { spaceId, userId, name: "Sourcer", color: "blue" } }))
       .id;
     threadId = (await prisma.thread.create({ data: { spaceId, userId, botId } })).id;
-    const message = await prisma.message.create({
-      data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire a manager" }] },
-    });
+    const message = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Hire a manager" }],
+      }),
+    );
     runId = (
       await prisma.run.create({
         data: {
@@ -284,7 +313,13 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     await prisma.message.create({
       data: {
         threadId,
-        seq: ++messageSeq,
+        seq:
+          (
+            await prisma.thread.update({
+              where: { id: threadId },
+              data: { nextMessageSeq: { increment: 1 } },
+            })
+          ).nextMessageSeq - 1,
         role: "user",
         createdAt: minute(4),
         blocks: [
@@ -408,5 +443,23 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         { roleId },
       ),
     ).rejects.toThrow(recruiting.IsolationError);
+  });
+  it("rolls back the round if its public message fails and refuses overlapping published rounds", async () => {
+    const candidates = keys("publication");
+    await savePage(candidates);
+    await expect(recordRound(candidates, true)).rejects.toThrow("public message insert failed");
+    expect(
+      await prisma.recruitingCalibrationRound.count({
+        where: { roleId, candidateKeys: { hasSome: candidates } },
+      }),
+    ).toBe(0);
+    const receipt = await recordRound(candidates);
+    expect(receipt).toMatchObject({ roleId, shownToRecruiter: { threadId, roleId, listed: 10 } });
+    await expect(recordRound(candidates)).rejects.toThrow("already published");
+    expect(
+      await prisma.recruitingCalibrationRound.count({
+        where: { roleId, candidateKeys: { hasSome: candidates } },
+      }),
+    ).toBe(1);
   });
 });

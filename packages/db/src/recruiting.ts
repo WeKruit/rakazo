@@ -7347,6 +7347,15 @@ export async function saveRecruitingCalibrationRound(
     effectRequest: unknown;
   },
   raw: CalibrationRoundInput,
+  publish: (
+    tx: Tx,
+    round: { roleId: string; round: number; candidateKeys: string[] },
+  ) => Promise<{
+    counted: number;
+    stillMissing?: number;
+    requestOpen?: string;
+    shownToRecruiter: { messageId: string; threadId: string; roleId: string; listed: number };
+  }>,
 ) {
   const input = RecruitingResearchToolInputSchema.parse(raw);
   if (
@@ -7436,6 +7445,14 @@ export async function saveRecruitingCalibrationRound(
         `Every person in a calibration round must be a saved candidate of this role. Not saved: ${notes.join(", ")}. The people rows a search returned are already saved under their candidateKey.${choices ? ` Saved people not yet in this round, in key order: ${choices}.` : ""}`,
       );
     }
+    const alreadyShown = await tx.recruitingCalibrationRound.findFirst({
+      where: { roleId: role.id, candidateKeys: { hasSome: [...keys] } },
+      select: { round: true },
+    });
+    if (alreadyShown)
+      throw new RecruitingCalibrationRoundError(
+        `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
+      );
     const previous = await tx.recruitingCalibrationRound.findFirst({
       where: { roleId: role.id },
       orderBy: { round: "desc" },
@@ -7449,12 +7466,12 @@ export async function saveRecruitingCalibrationRound(
         ownerBotId: run.botId,
       },
     });
-    const result = {
-      status: "saved",
+    const recorded = {
       roleId: role.id,
       round: round.round,
       candidateKeys: round.candidateKeys,
     };
+    const result = { status: "saved", ...recorded, ...(await publish(tx, recorded)) };
     const completed = await tx.externalEffect.updateMany({
       where: {
         id: saving.id,

@@ -287,3 +287,8 @@ that repeats into the existing line instead of adding another.
 - An empty role query disappeared from the context of a new recruiter’s first turn. Preserve a verified empty directory separately from a failed read so the agent can ask to open the role without looking up the same fact twice.
 
 - 11-30: A Gmail reply batch attached old Tuesday text to a candidate’s new Wednesday email before inbox sync. Bind each person’s card to its actual Gmail message set and RFC parent. Read that conversation from Gmail immediately before sending and require a fresh approval when it changed.
+
+- 11-30: A recruiter asked what two outreach recipients had said. The reply-card ledger only identified the person who replied. Read the original campaign or Gmail send records for the recipients and the role mailbox for their answers before showing a new draft.
+- A sourcing round was counted and returned as displayed after its public message insert failed. Commit the round, visible message and effect receipt together, and return the original publication reference on retry.
+
+- A second device could approve an interview confirmation after the event changed or the candidate cancelled in a new email. Recheck the authorized event and recipient’s latest correspondence when dispatching the approved message.
