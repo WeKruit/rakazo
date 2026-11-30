@@ -1107,16 +1107,17 @@ export function createRouter(deps: RouterDeps) {
         // Signals are hints only: every wake re-reads the actor-scoped roster (bots and roles,
         // each with its latest run, unread and preview) and yields just the rows whose state
         // changed. The first wake replays every row, which is the durable catch-up a reconnecting
-        // client needs. A recruiting data change (sent by the tables' own trigger) is passed on.
+        // client needs. A recruiting data change (sent by the tables' own trigger) is passed on,
+        // followed by the role rows it changed (their people shown and running search).
         // `since` is accepted for the client contract but not used to trim that replay; a roster
         // is tens of rows, and bot.updatedAt does not move on run or unread changes.
         const follow = deps.events.followSidebar(context.actor, context.signal);
         const known = new Map<string, string>();
-        const changed = async (): Promise<SidebarBotState[]> => {
+        const changed = async (rolesOnly = false): Promise<SidebarBotState[]> => {
           const frames: SidebarBotState[] = [];
           const updatedAt = new Date().toISOString();
           const [bots, groups] = await Promise.all([
-            repos.listBots(context.actor),
+            rolesOnly ? [] : repos.listBots(context.actor),
             groupRepos.listGroups(context.actor, { limit: 200 }),
           ]);
           for (const frame of [
@@ -1163,6 +1164,7 @@ export function createRouter(deps: RouterDeps) {
                 recruiting: { roleId: hint.roleId ?? null },
                 updatedAt: new Date().toISOString(),
               };
+              if (hint.roleId) for (const frame of await changed(true)) yield frame;
               continue;
             }
             for (const frame of await changed()) yield frame;

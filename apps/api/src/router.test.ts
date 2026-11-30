@@ -5716,17 +5716,23 @@ describe("spaces.subscribe", () => {
     expect(frame.botId).toBeUndefined();
   });
 
-  it("passes on a recruiting data change from the tables' trigger without re-reading the roster", async () => {
+  it("passes on a recruiting data change, then reads only the role rows it can change", async () => {
     const { client, wake, deps } = sidebarStream();
     const stream = await client.spaces.subscribe({});
     wake();
     await stream.next();
-    const reads = vi.mocked(deps.prisma.bot.findMany).mock.calls.length;
+    const botReads = vi.mocked(deps.prisma.bot.findMany).mock.calls.length;
+    const roleReads = vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length;
     wake({ type: "recruiting.changed", roleId: "role-1" });
     await expect(stream.next()).resolves.toMatchObject({
       value: { recruiting: { roleId: "role-1" } },
     });
-    expect(vi.mocked(deps.prisma.bot.findMany).mock.calls.length).toBe(reads);
+    const next = stream.next();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    // No role row changed, so only the heartbeat follows.
+    expect(((await next).value as { groupId?: string }).groupId).toBeUndefined();
+    expect(vi.mocked(deps.prisma.bot.findMany).mock.calls.length).toBe(botReads);
+    expect(vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length).toBe(roleReads + 1);
   });
 
   it("heartbeats while idle and closes the follower on return", async () => {
