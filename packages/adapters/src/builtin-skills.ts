@@ -1,4 +1,4 @@
-import { buildSkillMd, MEMORY_TIDY_SKILL, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
+import { buildSkillMd, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
 
 /**
  * Built-in Agent Skills (SKILL.md recipes) available to every user.
@@ -7,7 +7,6 @@ import { buildSkillMd, MEMORY_TIDY_SKILL, RECRUITING_DEFAULT_SKILLS } from "@rak
  */
 const SKILLS: Array<{ name: string; description: string; body: string }> = [
   ...RECRUITING_DEFAULT_SKILLS,
-  MEMORY_TIDY_SKILL,
   {
     // How Claude Code and Pi agents handle data too big to read by eye: keep it in a file and let
     // code do the counting, so every number reported comes from a program's output.

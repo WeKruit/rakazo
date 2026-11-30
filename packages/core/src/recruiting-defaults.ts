@@ -47,9 +47,6 @@ const RECRUITING_BASE_TOOLS = [
   "delegate_work",
 ] as const;
 
-/** The generic built-in skills every recruiting agent is listed. */
-const RECRUITING_BASE_SKILLS = ["Tidy memory"] as const;
-
 /**
  * What one agent is offered: built-in tool names and maintained skill names, plus the user's own
  * skills unless `userSkills` is false.
@@ -215,7 +212,6 @@ ${RECRUITING_RESPONSIBILITIES}`,
       "recruiting_feedback",
     ],
     skills: [
-      ...RECRUITING_BASE_SKILLS,
       "Sourcing map",
       "Start a role and show the first ten",
       "Find more people",
@@ -245,12 +241,7 @@ ${RECRUITING_RESPONSIBILITIES}`,
       "recruiting_profiles",
       "recruiting_notes",
     ],
-    skills: [
-      ...RECRUITING_BASE_SKILLS,
-      "Sourcing map",
-      "Find more people",
-      "Recruiter feedback on people or requirements",
-    ],
+    skills: ["Sourcing map", "Find more people", "Recruiter feedback on people or requirements"],
   },
   {
     key: "outreach",
@@ -272,7 +263,6 @@ ${RECRUITING_RESPONSIBILITIES}`,
       "recruiting_feedback",
     ],
     skills: [
-      ...RECRUITING_BASE_SKILLS,
       "Role documents",
       "Write an email or template",
       "Find contacts",
@@ -297,12 +287,7 @@ ${RECRUITING_RESPONSIBILITIES}`,
       "recruiting_profiles",
       "recruiting_feedback",
     ],
-    skills: [
-      ...RECRUITING_BASE_SKILLS,
-      "Role documents",
-      "Answer candidate replies",
-      "Book or move an interview",
-    ],
+    skills: ["Role documents", "Answer candidate replies", "Book or move an interview"],
   },
 ] as const;
 
@@ -370,7 +355,7 @@ export function recruitingAgentScope(
   const agent = RECRUITING_DEFAULT_BOTS.find((role) => role.key === key);
   if (agent) return agent;
   return bot.spawnKey?.startsWith("recruiting:") || !account.deploymentOwner
-    ? { tools: RECRUITING_BASE_TOOLS, skills: RECRUITING_BASE_SKILLS }
+    ? { tools: RECRUITING_BASE_TOOLS, skills: [] }
     : undefined;
 }
 
@@ -544,6 +529,7 @@ export const RECRUITING_RETIRED_SKILL_NAMES = [
   "Candidate evidence and feedback",
   "Review recruiting draft",
   "Coordinate interview",
+  "Tidy memory",
 ] as const;
 
 /**

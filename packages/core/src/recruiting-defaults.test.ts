@@ -83,10 +83,7 @@ describe("recruitingAgentScope", () => {
   });
 
   it("gives each role agent its own list, and every listed skill exists", () => {
-    const skills = new Set([
-      ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.name),
-      "Tidy memory",
-    ]);
+    const skills = new Set(RECRUITING_DEFAULT_SKILLS.map((skill) => skill.name));
     for (const bot of RECRUITING_DEFAULT_BOTS) {
       const scope = recruitingAgentScope(key(bot.key), "role-group");
       expect(scope).toBe(bot);
