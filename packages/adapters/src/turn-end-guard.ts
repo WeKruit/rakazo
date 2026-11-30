@@ -89,25 +89,30 @@ export function roundVerdictLine(
 
 type Verdicts = RoundPerson["verdicts"];
 
-/** A judged profile that does not show a must-have: one stated nowhere or contradicted (P16). */
-function missesMustHave(verdicts: Verdicts): boolean {
-  return !!verdicts?.some(
-    (item) => !item.avoid && (item.level === "silent" || item.level === "opposite"),
-  );
+const evidenceRank = { confirmed: 0, unchecked: 1, partial: 2, missing: 3 } as const;
+
+/** Display the search judge's existing requirement verdicts. An unchecked round keeps its order. */
+function evidenceOrder(verdicts: Verdicts): number {
+  const required = verdicts?.filter((item) => !item.avoid);
+  if (!required?.length) return evidenceRank.unchecked;
+  if (required.some((item) => item.level === "silent" || item.level === "opposite"))
+    return evidenceRank.missing;
+  if (required.some((item) => ["partial", "medium", "weak"].includes(item.level)))
+    return evidenceRank.partial;
+  return required.every((item) => item.level === "strong")
+    ? evidenceRank.confirmed
+    : evidenceRank.unchecked;
 }
 
-/**
- * The agent's groups in the order they first appear, then everyone whose judged profile does not
- * show a must-have, last (P16). Every requirement judged is a must-have (`roundCriteria`).
- */
 function listOrder(
   keys: readonly string[],
   groupOf: Readonly<Record<string, string>> | undefined,
   verdictsOf: (key: string) => Verdicts,
 ): string[] {
-  const ordered = inGroupOrder(keys, groupOf);
-  const last = new Set(ordered.filter((key) => missesMustHave(verdictsOf(key))));
-  return [...ordered.filter((key) => !last.has(key)), ...last];
+  return inGroupOrder(keys, groupOf)
+    .map((key) => ({ key, order: evidenceOrder(verdictsOf(key)) }))
+    .sort((a, b) => a.order - b.order)
+    .map(({ key }) => key);
 }
 
 /**
@@ -183,13 +188,15 @@ export async function recruitingRoundListText(
   // whose profile does not show a must-have come last under the server's own heading (P16).
   const verdictsOf = (key: string) => people.get(key)?.verdicts;
   const keys = listOrder(listed, input.groupOf, verdictsOf);
-  const mustHaveMark = input.chinese ? "资料未显示必备条件" : "Profile does not show a must-have";
-  const groupOf = (key: string | undefined) =>
-    key === undefined
-      ? undefined
-      : missesMustHave(verdictsOf(key))
-        ? mustHaveMark
-        : input.groupOf?.[key]?.trim();
+  function groupOf(key: string | undefined) {
+    if (key === undefined) return undefined;
+    const order = evidenceOrder(verdictsOf(key));
+    if (order === evidenceRank.missing)
+      return input.chinese ? "资料未显示必备条件" : "Profile does not show a must-have";
+    if (order === evidenceRank.partial)
+      return input.chinese ? "必备条件仅有部分证据" : "Partial evidence for a must-have";
+    return input.groupOf?.[key]?.trim();
+  }
   const lines = keys.map((key, index) => {
     const person = people.get(key);
     // The saved key is the profile link, so the name opens the person's LinkedIn profile.

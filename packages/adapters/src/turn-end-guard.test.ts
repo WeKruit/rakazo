@@ -192,13 +192,13 @@ describe("recruitingRoundListText", () => {
       threadId: "thread-1",
       spaceId: "space-1",
       roleId: "role-1",
-      candidateKeys: ["a", "b", "c", "d"],
+      candidateKeys: ["d", "a", "b", "c"],
       groupOf: { a: "Strong on Go", b: "Strong on Go", c: "Strong on Go", d: "Strong on Go" },
     };
     // The record keeps the order the list prints, so "number 3" is the same person in both.
     expect(await roundOrder(prisma, input)).toEqual(["b", "d", "a", "c"]);
     expect(await recruitingRoundListText(prisma, input)).toBe(
-      "4 people this round:\n\nStrong on Go\n1. **B**\n2. **D**\n   > partly: Mandarin\n\n" +
+      "4 people this round:\n\nStrong on Go\n1. **B**\n\nPartial evidence for a must-have\n2. **D**\n   > partly: Mandarin\n\n" +
         "Profile does not show a must-have\n3. **A**\n   > not stated: Mandarin\n4. **C**\n   > does not meet: Mandarin",
     );
     expect(await recruitingRoundListText(prisma, { ...input, chinese: true })).toContain(
