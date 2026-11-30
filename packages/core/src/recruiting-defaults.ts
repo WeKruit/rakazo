@@ -1,4 +1,5 @@
 import { GMAIL_MCP_ENDPOINT } from "./action-approval.js";
+import { isVendorService } from "./vendor-names.js";
 
 /** Maintained product defaults, derived from Recruiting Playbook v1.0; never customer history. */
 /** The recruiter's own agent above every role; each role is a project run by its own team. */
@@ -174,6 +175,23 @@ export function userConnectionAt(endpoint: string | null | undefined) {
   }
   return USER_CONNECTIONS.find((connection) => connection.endpoint === wanted);
 }
+/**
+ * A service a recruiter's agents and screens may use: their own mailbox or calendar, or one the
+ * platform runs for them (the people search, contact lookup, sending, the recruiting records).
+ * Anything else a recruiter connected before P18 stays stored but is neither shown nor offered.
+ */
+export function recruiterService(server: {
+  slug?: string | null;
+  name: string;
+  endpoint?: string | null;
+}): boolean {
+  return (
+    Boolean(userConnectionAt(server.endpoint)) ||
+    isVendorService(server) ||
+    server.slug === "recruiting-crm"
+  );
+}
+
 /** What the coordinator may read on the recruiter's own Google Calendar. */
 export const GOOGLE_CALENDAR_READ_TOOLS = [
   "list_calendars",
