@@ -630,6 +630,8 @@ model ConversationSession {
   nextSeq        Int       @default(0)
   /// Last input sequence handed out.
   nextInputSeq   Int       @default(0)
+  /// Last storage sequence written to the UI tables; a new lane owner projects what follows.
+  projectedSeq   Int       @default(0)
   /// Session totals kept by each commit: message entries and the usage ledger sum.
   messageCount   Int       @default(0)
   usage          Json?
@@ -767,6 +769,8 @@ model Message {
   replies          Message[] @relation("MessageReplies")
   runId            String?
   clientNonce      String?
+  /// The Pi session entry this message projects, so replaying the session writes it once.
+  piEntryId        String?
   sourceRuns            Run[]             @relation("RunSourceMessage")
   externalTranscriptFor  ExternalMessage?
   embedding        MessageEmbedding?
@@ -777,6 +781,7 @@ model Message {
 
   @@unique([threadId, seq])
   @@unique([threadId, clientNonce])
+  @@unique([threadId, piEntryId])
   @@index([threadId, seq])
   @@index([replyToMessageId])
   @@index([createdAt])
