@@ -75,3 +75,18 @@ The signed-in product API returned these records for the two active, fixed inter
 A separate read-only database check found three additional fixed roles in other internal staging accounts. All three also lacked a CRM binding and a completed scheduling receipt. The two specified roles shared the same bots. Offline release fixtures generate synthetic provider receipts in a disposable database. The shared staging readback requires records from its connected services and an actual booking, so those offline receipts cannot satisfy it. No staging fixtures were written during this inspection.
 
 The native routine API stored each requested role thread correctly but published both its creation and edit events to the shared bot's private conversation. After correcting the event target, the normal API and PostgreSQL produced four events across two roles sharing a bot, zero private-conversation events, and zero routine executions. The global list and the two role-filtered lists returned the corresponding routines.
+
+## Isolated release verification on 2026-11-30
+
+The official browser journey created a fresh recruiter account and two product roles. The real Claude Agent SDK delivered each complete job description to its role and returned a native message ID. Chromium exercised all nine global and role-filtered views at desktop and mobile widths and checked the answers in Main about interviews, shortlisted people and replies. The SDK used a local Anthropic Messages implementation. The application used synthetic model and provider responses.
+
+The independent product/CRM gate passed all **18 global-versus-role comparisons** on a fresh local PostgreSQL database and on an isolated Modal test service. It used the normal sign-up and email verification routes, the product API, a separate Graphile worker, and one CRM role opened through a verified member of the synthetic CRM. The normal product connector called the CRM's membership, role list, exact role, candidate list and role-correspondence endpoints over HTTP/MCP. The gate separately checked that the CRM inbox contained a message available only from that provider. It also checked that the provider required a bearer token and that the product refused a different organization outside the recruiter's membership.
+
+The contact list, feedback, shortlist, completed scheduling receipt, reminder and paused routine are synthetic fixture history. Mail and calendar readbacks use their emulated provider responses. These comparisons verify that the API retrieves and attributes those records correctly. Paid model behavior, live CRM access, email delivery and calendar invitations each require separate evidence. The shared staging inventory above remains the source of truth for those two existing roles.
+
+Run with a disposable local PostgreSQL database, or omit `INTEGRATION_DATABASE_URL` to use the test container.
+
+```sh
+pnpm exec tsx packages/testkit/src/cli/harness.ts --e2e --spec=recruiting-global-journey.spec.ts
+pnpm exec tsx packages/testkit/src/cli/harness.ts --e2e --spec=recruiting-global-journey-crm
+```

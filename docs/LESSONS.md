@@ -248,3 +248,5 @@ that repeats into the existing line instead of adding another.
 - A recruiter asking which messages were sent requests an observation. Kruit should retain the original approval outcome and cannot promise another card after the provider-facing tool refused to create it.
 
 - 11-30: Verify every guest on the reviewed interview plan against the returned event, including panel members. A completed calendar write can return an incomplete guest list. A repeat must surface the verified plan outcome and preserve the original booking.
+
+- 11-30: The global browser fixture still replaced a retired runtime, so it could report results without exercising the new recruiting SDK. Emulate the model at its HTTP protocol, verify that the original recruiter words arrive and the real SDK issues a peer receipt, and run the unchanged global reader on both an authenticated CRM role and a product role.
