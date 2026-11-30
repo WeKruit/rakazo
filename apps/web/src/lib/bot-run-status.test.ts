@@ -84,6 +84,16 @@ describe("account stream frames", () => {
     expect(same.bots).toBe(lists.bots);
   });
 
+  it("carries a role's people shown and running search to its sidebar line", () => {
+    const next = applyAccountFrame(lists, {
+      groupId: "g",
+      shown: 4,
+      searching: true,
+      updatedAt: at,
+    });
+    expect(next.groups).toEqual([{ ...group, shown: 4, searching: true }]);
+  });
+
   it("says when a frame names a bot or role the lists do not have", () => {
     expect(applyAccountFrame(lists, { groupId: "new", updatedAt: at }).known).toBe(false);
     expect(applyAccountFrame(lists, { botId: "new", updatedAt: at }).known).toBe(false);

@@ -19,7 +19,6 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Database>()),
   executeRecruitingRoleMutation: vi.fn(),
   getRecruitingWorkspace: vi.fn(),
-  recruitingResearchSnapshot: vi.fn(),
   saveRecruitingCandidateCsvImport: vi.fn(),
 }));
 

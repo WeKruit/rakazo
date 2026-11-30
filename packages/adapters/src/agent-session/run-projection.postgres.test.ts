@@ -13,7 +13,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { createDb, createThreadEvents, createThreadMessageInTransaction } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RakazoUserMessage, RunProjectionContext } from "./run-projection.js";
-import { createRunProjection } from "./run-projection.js";
+import { createRunProjection, replayProjection } from "./run-projection.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -149,6 +149,7 @@ describePostgres("run projection (PostgreSQL)", () => {
     };
     return {
       thread,
+      key,
       lane,
       run,
       userMessage,
@@ -602,6 +603,72 @@ describePostgres("run projection (PostgreSQL)", () => {
     });
     const [row] = await prisma.usageRecord.findMany({ where: { callId: "cost-usage-1" } });
     expect(row?.costUsd).toBe(0.042);
+    await t.harness.close(C);
+  });
+  it("replays a reply and its usage that Pi committed before the worker died, once", async () => {
+    const t = await setup([fauxAssistantMessage("Done.")]);
+    await (await t.run("op-replay-1", "hello")).driven;
+    await t.settle();
+    const sessionId = `replay-session-${t.thread.id}`;
+    await prisma.conversationSession.create({
+      data: {
+        id: sessionId,
+        spaceId,
+        userId,
+        threadId: t.thread.id,
+        botId: t.key.botId,
+        nextSeq: 2,
+      },
+    });
+    const message = fauxAssistantMessage("Found three people.");
+    const usage = {
+      input: 50,
+      output: 10,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 60,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.01 },
+    };
+    // The worker died after Pi committed the reply and its usage, before either was projected.
+    await prisma.sessionEntry.create({
+      data: {
+        sessionId,
+        id: "lost-reply-1",
+        seq: 1,
+        timestamp: BigInt(Date.now()),
+        type: "message",
+        body: { type: "message", id: "lost-reply-1", message } as never,
+      },
+    });
+    await prisma.sessionUsage.create({
+      data: {
+        sessionId,
+        id: "lost-usage-1",
+        seq: 2,
+        usage,
+        entryId: "lost-reply-1",
+        adjustment: false,
+      },
+    });
+    const deps = { prisma, events: createThreadEvents(prisma) };
+    const target = { ...t.key, sessionId };
+    expect(await replayProjection(deps, target)).toEqual({ replies: 1, usage: 1 });
+    // Taking the lane over again finds nothing left to write.
+    await prisma.conversationSession.update({
+      where: { id: sessionId },
+      data: { projectedSeq: 0 },
+    });
+    expect(await replayProjection(deps, target)).toEqual({ replies: 0, usage: 1 });
+    const replies = await prisma.message.findMany({
+      where: { threadId: t.thread.id, piEntryId: "lost-reply-1" },
+    });
+    expect(replies.map((row) => [row.runId, row.blocks])).toEqual([
+      ["op-replay-1", [{ kind: "text", text: "Found three people." }]],
+    ]);
+    const spent = await prisma.usageRecord.findMany({ where: { callId: "lost-usage-1" } });
+    expect(spent.map((row) => [row.runId, row.costUsd])).toEqual([["op-replay-1", 0.01]]);
+    const session = await prisma.conversationSession.findUnique({ where: { id: sessionId } });
+    expect(session?.projectedSeq).toBe(2);
     await t.harness.close(C);
   });
 });

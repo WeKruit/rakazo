@@ -3,7 +3,12 @@ import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { MailReplyErrorCode } from "@rakazo/contracts";
 import { MailReplyErrorCodeSchema } from "@rakazo/contracts";
-import { INSTANTLY_MCP_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
+import {
+  abortableDelay,
+  INSTANTLY_MCP_ENDPOINT,
+  PLACEHOLDER_NOTE,
+  unfilledPlaceholder,
+} from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -435,33 +440,68 @@ const PACIFIC = new Set([
   "US/Pacific",
 ]);
 
+/**
+ * A rate-limited read (HTTP 429) is read again, as pi-ai retries a provider's 429: it waits as
+ * `Retry-After` says (RFC 9110 §10.2.3, seconds or a date), else 1 s doubling, at most three
+ * times within 30 s. A write is never repeated. Past that bound the read fails as rate-limited.
+ */
+const RATE_LIMIT_RETRIES = 3;
+const RATE_LIMIT_BUDGET_MS = 30_000;
+function retryAfterMs(header: string | null, attempt: number, now = Date.now()): number {
+  const seconds = header?.trim() ? Number(header) : Number.NaN;
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = header ? Date.parse(header) : Number.NaN;
+  if (Number.isFinite(date)) return Math.max(0, date - now);
+  return 1000 * 2 ** attempt;
+}
+
 export function instantlyRest(
   fetch: (url: URL, init: RequestInit) => Promise<Response>,
   key: string,
   signal: AbortSignal,
 ): InstantlyRest {
   return async (method, path, body) => {
-    signal.throwIfAborted();
-    const response = await fetch(new URL(`${API}${path}`), {
-      method,
-      headers: {
-        authorization: `Bearer ${key}`,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal,
-    });
-    const { text, truncated } = await readBoundedText(response, 1_000_000);
-    if (!response.ok)
-      throw new InstantlyRestError(response.status, providerError(response.status, text));
-    if (truncated) throw new Error("The email service's response exceeded its bound");
-    const value: unknown = text ? JSON.parse(text) : {};
-    // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
-    if (Array.isArray(value)) return { items: value };
-    if (!value || typeof value !== "object")
-      throw new Error("The email service's response is not an object");
-    return value as Record<string, unknown>;
+    const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      const response = await fetch(new URL(`${API}${path}`), {
+        method,
+        headers: {
+          authorization: `Bearer ${key}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal,
+      });
+      const { text, truncated } = await readBoundedText(response, 1_000_000);
+      if (response.status === 429) {
+        const wait = retryAfterMs(response.headers.get("retry-after"), attempt);
+        if (method === "GET" && attempt < RATE_LIMIT_RETRIES && Date.now() + wait <= deadline) {
+          getLogger().warn("instantly.rate_limited", { attempt: attempt + 1, retryMs: wait });
+          await abortableDelay(wait, signal);
+          continue;
+        }
+        const tries = attempt + 1;
+        throw new InstantlyRestError(
+          429,
+          `${providerError(429, text)} (the email service is rate-limited; ${tries} ${tries === 1 ? "try" : "tries"})`,
+        );
+      }
+      return parseRestResponse(response, text, truncated);
+    }
   };
+}
+
+function parseRestResponse(response: Response, text: string, truncated: boolean) {
+  if (!response.ok)
+    throw new InstantlyRestError(response.status, providerError(response.status, text));
+  if (truncated) throw new Error("The email service's response exceeded its bound");
+  const value: unknown = text ? JSON.parse(text) : {};
+  // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
+  if (Array.isArray(value)) return { items: value };
+  if (!value || typeof value !== "object")
+    throw new Error("The email service's response is not an object");
+  return value as Record<string, unknown>;
 }
 
 // Instantly campaign status: 0 draft, 1 active, 2 paused, 3 completed. Enrolling into an active

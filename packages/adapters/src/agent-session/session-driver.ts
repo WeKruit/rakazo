@@ -21,7 +21,12 @@ import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
-import { createRunProjection, rakazoMessageId, toolResultError } from "./run-projection.js";
+import {
+  createRunProjection,
+  rakazoMessageId,
+  replayProjection,
+  toolResultError,
+} from "./run-projection.js";
 import type { OpenRunTurn } from "./run-turns.js";
 import { createRunTurns } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
@@ -300,7 +305,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             ? { storedToolName: (name: string) => config?.storedToolName?.(name) ?? name }
             : {}),
         },
-        key,
+        { ...key, sessionId },
       );
       return config;
     };
@@ -324,6 +329,17 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           BACKGROUND_CONTEXT,
         );
         await session.setValue(SEEDED, true, BACKGROUND_CONTEXT);
+        // The seed is the thread's history, already on screen.
+        await deps.prisma.$executeRaw`
+          UPDATE conversation_sessions SET "projectedSeq" = "nextSeq" WHERE id = ${sessionId}`;
+      } else {
+        // A previous owner may have stopped between Pi's commit and its projection.
+        const replayed = await replayProjection(
+          { ...deps.projection, prisma: deps.prisma, secrets },
+          { ...key, sessionId },
+        );
+        if (replayed.replies || replayed.usage)
+          getLogger().info("session.projection.replayed", { sessionId, ...replayed });
       }
       return session;
     };

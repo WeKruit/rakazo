@@ -66,8 +66,14 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       deps.artifacts ? { artifacts: deps.artifacts, context: turn.context } : undefined,
     );
   const result = (saved: Awaited<ReturnType<typeof execute>>): ToolOutput => {
-    const { status, workspace, source, changed } = saved;
-    return { status, workspace, source, changed } as ToolOutput;
+    const { status, workspace, source, changed, alreadyFound } = saved;
+    return {
+      status,
+      workspace,
+      source,
+      changed,
+      ...(alreadyFound ? { alreadyFound } : {}),
+    } as ToolOutput;
   };
   return {
     name,

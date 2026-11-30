@@ -35,6 +35,10 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
     invalidSearchFilters,
     invalidCriteria,
     saveCriteria,
+    requirementsChanged,
+    restoringCriteria,
+    restoreFailed,
+    restorePreviousCriteria,
   } = model;
   return (
     <TabsContent key={workspace?.role.id} value="role" className="space-y-5">
@@ -497,6 +501,33 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
               </div>
             ))
           )}
+          {!criteriaEdit && (workspace.revision.revision > 1 || requirementsChanged) ? (
+            <div className="space-y-2">
+              {requirementsChanged ? (
+                <p className="text-sm text-muted-foreground">
+                  <Trans>
+                    People already found keep their grades. Ask Kruit if you want them re-checked.
+                  </Trans>
+                </p>
+              ) : null}
+              {workspace.revision.revision > 1 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={loading || failed || restoringCriteria}
+                  aria-busy={restoringCriteria}
+                  onClick={() => void restorePreviousCriteria()}
+                >
+                  <Trans>Go back to the previous requirements</Trans>
+                </Button>
+              ) : null}
+              {restoreFailed ? (
+                <p role="alert" className="text-destructive">
+                  <Trans>Could not go back to the previous requirements.</Trans>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {workspace.revision.preferences.length ? (
             <div className="space-y-2">
               <h4 className="font-medium">

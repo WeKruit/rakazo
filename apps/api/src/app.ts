@@ -350,6 +350,7 @@ export async function createApp(
     secrets,
     {
       deferSequenceObservation,
+      jobs,
       stdioEnabled: env.mcpStdioEnabled,
       allowedCommands: env.mcpStdioAllowedCommands,
       network: remoteConnectors,
@@ -657,6 +658,7 @@ export async function createApp(
     codexCatalog,
     prisma: actorPrisma,
     createSpaceForMember: (input) => createSpaceForMember(prisma, input),
+    deploymentOwnerPrisma: prisma,
     events: actorEvents,
     ticketChanges,
     boardEvents,

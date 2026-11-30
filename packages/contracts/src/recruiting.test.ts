@@ -221,12 +221,10 @@ describe("recruiting contracts", () => {
     ).toBe(false);
   });
 
-  it("requires candidate source task/action references to be present or null together", () => {
+  it("requires a candidate source to name its provider task or none", () => {
     const source = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: role.currentRevisionId,
       effectId: "native-read-effect",
       rowIndex: 0,
@@ -236,13 +234,6 @@ describe("recruiting contracts", () => {
       observedAt: now,
     };
     expect(contracts.RecruitingCandidateSourceSchema.parse(source)).toEqual(source);
-    expect(
-      contracts.RecruitingCandidateSourceSchema.parse({
-        ...source,
-        taskId: action.taskId,
-        actionId: action.id,
-      }),
-    ).toEqual({ ...source, taskId: action.taskId, actionId: action.id });
     // A recruiter CSV import page has no provider task.
     expect(
       contracts.RecruitingCandidateSourceSchema.safeParse({ ...source, providerTaskId: null })
@@ -251,9 +242,7 @@ describe("recruiting contracts", () => {
     for (const references of [
       { providerTaskId: undefined },
       { providerTaskId: " " },
-      { taskId: action.taskId, actionId: null },
-      { taskId: null, actionId: action.id },
-      { taskId: undefined, actionId: undefined },
+      { taskId: "task-sample" },
     ]) {
       expect(
         contracts.RecruitingCandidateSourceSchema.safeParse({ ...source, ...references }).success,
@@ -844,99 +833,6 @@ describe("recruiting contracts", () => {
     }
   });
 
-  it("keeps unknown task creation distinct from a known provider task ID", () => {
-    const task = {
-      id: action.taskId,
-      roleId: role.id,
-      mcpServerId: "server-sample",
-      serverRevision: 1,
-      providerTaskId: null,
-      pendingActionId: action.id,
-      state: "unknown",
-      createdByRunId: action.runId,
-    };
-    expect(contracts.RecruitingResearchTaskSchema.parse(task)).toEqual(task);
-    expect(
-      contracts.RecruitingResearchTaskSchema.safeParse({ ...task, providerTaskId: "" }).success,
-    ).toBe(false);
-    expect(
-      contracts.RecruitingResearchTaskSchema.safeParse({ ...task, serverRevision: 0 }).success,
-    ).toBe(false);
-  });
-
-  it("maps one action to frozen request/context/receipt/output versions and scoped usage", () => {
-    expect(contracts.RecruitingResearchActionSchema.parse(action)).toEqual(action);
-    for (const deliveryState of [
-      "prepared",
-      "sending",
-      "accepted",
-      "rejected",
-      "unknown",
-      "superseded",
-    ]) {
-      expect(
-        contracts.RecruitingResearchActionSchema.safeParse({
-          ...action,
-          kind: "continue",
-          deliveryState,
-          observedProviderState: "provider-specific-status",
-          receiptArtifact: artifact,
-          outputArtifacts: [artifact],
-          usage: [{ scope: "batch", unit: "credits", amount: 0.5 }],
-        }).success,
-      ).toBe(true);
-    }
-    for (const invalid of [
-      { kind: "reply" },
-      { deliveryState: "queued" },
-      { requestArtifact: { name: "request.txt" } },
-      { usage: [{ scope: "invalid", unit: "credits", amount: 2 }] },
-    ]) {
-      expect(
-        contracts.RecruitingResearchActionSchema.safeParse({ ...action, ...invalid }).success,
-      ).toBe(false);
-    }
-  });
-
-  it("preserves provider metrics and their attribution scope without inventing per-person costs", () => {
-    for (const scope of ["task", "batch", "person"]) {
-      const usage = [{ scope, unit: "credits", amount: 0.5 }];
-      expect(
-        contracts.RecruitingResearchActionSchema.parse({
-          ...action,
-          receiptArtifact: artifact,
-          usage,
-        }).usage,
-      ).toEqual(usage);
-    }
-    for (const amount of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(
-        contracts.RecruitingResearchActionSchema.safeParse({
-          ...action,
-          receiptArtifact: artifact,
-          usage: [{ scope: "task", unit: "credits", amount }],
-        }).success,
-      ).toBe(false);
-    }
-    expect(
-      contracts.RecruitingResearchActionSchema.safeParse({
-        ...action,
-        receiptArtifact: artifact,
-        usage: [{ scope: "task", unit: " ", amount: 0.5 }],
-      }).success,
-    ).toBe(false);
-    expect(contracts.RecruitingResearchActionSchema.parse(action).usage).toBeNull();
-  });
-
-  it("requires a frozen receipt reference for reported usage", () => {
-    expect(
-      contracts.RecruitingResearchActionSchema.safeParse({
-        ...action,
-        usage: [{ scope: "task", unit: "credits", amount: 0.5 }],
-      }).success,
-    ).toBe(false);
-  });
-
   it("requires revision targets and rejects caller-selected ownership/runtime identities", () => {
     const inputs = [
       {
@@ -1199,10 +1095,9 @@ describe("candidate index contracts", () => {
         roleId: "role",
         limit: 25,
         sourceEffectId: "native-read",
-        actionId: "action",
         sort: "name",
       }),
-    ).toMatchObject({ limit: 25, sourceEffectId: "native-read", actionId: "action" });
+    ).toMatchObject({ limit: 25, sourceEffectId: "native-read" });
     expect(
       contracts.ListRecruitingCandidatesInput.safeParse({ roleId: "role", sourceEffectId: " " })
         .success,
