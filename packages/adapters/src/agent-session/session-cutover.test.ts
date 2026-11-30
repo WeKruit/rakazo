@@ -49,7 +49,7 @@ function fakeDatabase() {
       thinkingLevel: null,
       modelPinned: false,
       createdAt: new Date(1),
-      task: { prompt: "Find ten engineers" },
+      prompt: "Find ten engineers",
       sourceMessage: { id: "message-1", seq: 1 },
     },
     {
@@ -68,7 +68,7 @@ function fakeDatabase() {
       thinkingLevel: null,
       modelPinned: false,
       createdAt: new Date(2),
-      task: { prompt: "Check the inbox" },
+      prompt: "Check the inbox",
       sourceMessage: null,
     },
   ];

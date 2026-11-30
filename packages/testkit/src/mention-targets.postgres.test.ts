@@ -123,11 +123,8 @@ describeWithDatabase("structured @ mention targets", () => {
       text: "check my email",
       mentions: [{ kind: "connector", id: started.connectionId }],
     });
-    const run = await prisma.run.findUniqueOrThrow({
-      where: { id: sent.runId },
-      include: { task: true },
-    });
-    expect(run.task.prompt).toContain("Use these connectors if relevant: Gmail");
+    const run = await prisma.run.findUniqueOrThrow({ where: { id: sent.runId } });
+    expect(run.prompt).toContain("Use these connectors if relevant: Gmail");
   });
 
   it("lands a group-targeted send in the group transcript, not the 1:1 bot thread", async () => {

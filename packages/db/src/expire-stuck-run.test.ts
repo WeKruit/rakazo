@@ -97,7 +97,6 @@ describe("expireStuckRun", () => {
       updatedAt,
       now,
     });
-    expect(client.task.updateMany).not.toHaveBeenCalled();
     expect(client.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("waiting_takeover") }],

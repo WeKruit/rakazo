@@ -164,7 +164,6 @@ describe("reaction messages", () => {
         },
       }),
     });
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.message.findFirst).toHaveBeenCalledWith({
       where: { id: "parent", threadId: "thread-1" },
@@ -638,7 +637,6 @@ describe("sendThreadMessage", () => {
           payload: expect.objectContaining({ messageId: "message-1", clientNonce: "send-1" }),
         }),
       });
-      expect(tx.task.create).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
     },
   );
@@ -681,7 +679,6 @@ describe("sendThreadMessage", () => {
     );
     expect(tx.chatGroup.findFirst).not.toHaveBeenCalled();
     expect(tx.message.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
   });
 
   it("rejects a quote excerpt without a reply target", async () => {

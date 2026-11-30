@@ -644,7 +644,6 @@ describe("routine test run destination", () => {
     await expect(client.routines.testRun({ routineId: "routine-1" })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-    expect(prisma.task.create).not.toHaveBeenCalled();
     expect(prisma.run.create).not.toHaveBeenCalled();
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
@@ -670,7 +669,6 @@ describe("routine test run destination", () => {
     expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       prisma.chatGroup.findFirst.mock.invocationCallOrder[0]!,
     );
-    expect(prisma.task.create).not.toHaveBeenCalled();
     expect(prisma.run.create).not.toHaveBeenCalled();
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
@@ -700,7 +698,6 @@ describe("routine test run destination", () => {
       );
     }
     expect(prisma.bot.findFirst).not.toHaveBeenCalled();
-    expect(prisma.task.create).not.toHaveBeenCalled();
     expect(prisma.run.create).not.toHaveBeenCalled();
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });

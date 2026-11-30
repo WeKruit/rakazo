@@ -5107,7 +5107,6 @@ describe("threads.followUp", () => {
       expect(f.artifactFindMany).toHaveBeenCalledOnce();
       expect(f.sendUserMessage).not.toHaveBeenCalled();
       expect(f.tx.message.create).not.toHaveBeenCalled();
-      expect(f.tx.task.create).not.toHaveBeenCalled();
       expect(f.enqueue).not.toHaveBeenCalled();
     },
   );
@@ -5134,7 +5133,6 @@ describe("threads.followUp", () => {
       expect(response.status).toBeGreaterThanOrEqual(400);
       expect(tx.message.create).not.toHaveBeenCalled();
       expect(tx.event.create).not.toHaveBeenCalled();
-      expect(tx.task.create).not.toHaveBeenCalled();
       expect(tx.run.create).not.toHaveBeenCalled();
       expect(notify).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
@@ -5169,7 +5167,6 @@ describe("threads.followUp", () => {
     expect(tx.message.findUnique).not.toHaveBeenCalled();
     expect(tx.message.create).not.toHaveBeenCalled();
     expect(tx.event.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
