@@ -870,10 +870,15 @@ export async function driveClaudeRecruitingSession(
         const skip = new Set(rows.flatMap((i) => (i.messageId ? [i.messageId] : [])));
         for (const row of rows) {
           if (closing || settling || allSignals.aborted) return;
-          // Independent arrivals have their own trigger, scope and run. Only human input
-          // can steer a live operation; pre-buffering a check-in lets its tool outrun the
-          // prior SDK result projection and issue its card against the closed recruiter run.
-          if (run && row.kind !== "stop" && row.trigger !== "user" && run.id !== row.id) continue;
+          // Only a live recruiter message can steer the current turn. A queued follow-up
+          // and an independent check-in keep their source and run until this turn settles.
+          if (
+            run &&
+            run.id !== row.id &&
+            row.kind !== "stop" &&
+            (row.kind === "followUp" || row.trigger !== "user")
+          )
+            continue;
           // The CLI replays the blocked tool as the first turn on resume. Injecting another
           // message before this result makes the provider see a synthetic missing-tool error.
           if (resumeInput && row.id !== resumeInput.id && row.kind !== "stop") continue;
