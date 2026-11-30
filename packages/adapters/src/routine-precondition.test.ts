@@ -107,23 +107,18 @@ describe("routinePreconditionMet", () => {
 
   it("is met on the first trigger and whenever any source changed since the last run", async () => {
     const never = fakePrisma({ prompt: "", lastRunAt: null });
-    expect(
-      await routinePreconditionMet(
-        never.prisma,
-        { ...routine, lastRunAt: null },
-        "new_activity",
-        "t",
-      ),
-    ).toBe(true);
+    expect(await routinePreconditionMet(never.prisma, { ...routine, lastRunAt: null }, "t")).toBe(
+      true,
+    );
     for (const counts of [{ messages: 1 }, { inbound: 2 }, { recruiting: 1 }]) {
       const { prisma } = fakePrisma({ prompt: "", counts });
-      expect(await routinePreconditionMet(prisma, routine, "new_activity", "thread-1")).toBe(true);
+      expect(await routinePreconditionMet(prisma, routine, "thread-1")).toBe(true);
     }
   });
 
   it("is unmet when nothing changed, scoping each probe to the routine's owner", async () => {
     const { prisma, raw } = fakePrisma({ prompt: "" });
-    expect(await routinePreconditionMet(prisma, routine, "new_activity", "thread-1")).toBe(false);
+    expect(await routinePreconditionMet(prisma, routine, "thread-1")).toBe(false);
     expect(raw.message.count).toHaveBeenCalledWith({
       where: { threadId: "thread-1", role: "user", createdAt: { gt: lastRunAt } },
     });
@@ -136,71 +131,6 @@ describe("routinePreconditionMet", () => {
     });
     expect(raw.recruitingRoleRevision.count).toHaveBeenCalledWith({
       where: { createdAt: { gt: lastRunAt }, role: { spaceId: "space-1", userId: "user-1" } },
-    });
-  });
-});
-
-describe("memory tidy preconditions", () => {
-  const day = 24 * 60 * 60 * 1000;
-  const routine = {
-    spaceId: "space-1",
-    userId: "user-1",
-    botId: "bot-1",
-    threadId: null,
-    lastRunAt: new Date(Date.now() - day),
-    createdAt: new Date(Date.now() - 3 * day),
-  };
-  const withLatest = (updatedAt: Date | null) => {
-    const findFirst = vi.fn(async () => (updatedAt ? { updatedAt } : null));
-    return { prisma: { memoryDocument: { findFirst } } as unknown as PrismaClient, findFirst };
-  };
-
-  it("reads the memory directives", () => {
-    expect(parseRoutinePrecondition("/Tidy memory\nprecondition: memory")).toBe("memory");
-    expect(parseRoutinePrecondition("/Tidy memory\nprecondition: bot_memory")).toBe("bot_memory");
-  });
-
-  it("runs only when saved memory changed since the last tidy or a week has passed", async () => {
-    const changed = withLatest(new Date());
-    expect(await routinePreconditionMet(changed.prisma, routine, "memory", undefined)).toBe(true);
-    const unchanged = withLatest(new Date(Date.now() - 2 * day));
-    expect(await routinePreconditionMet(unchanged.prisma, routine, "memory", undefined)).toBe(
-      false,
-    );
-    const weekOld = { ...routine, lastRunAt: new Date(Date.now() - 7 * day) };
-    expect(await routinePreconditionMet(unchanged.prisma, weekOld, "memory", undefined)).toBe(true);
-    // A routine that never ran compares with its creation, so a new bot's first night is
-    // skipped unless memory changed after it was set up.
-    const first = { ...routine, lastRunAt: null, createdAt: new Date(Date.now() - day) };
-    expect(await routinePreconditionMet(unchanged.prisma, first, "bot_memory", undefined)).toBe(
-      false,
-    );
-    expect(await routinePreconditionMet(changed.prisma, first, "bot_memory", undefined)).toBe(true);
-    const firstWeekOld = { ...first, createdAt: new Date(Date.now() - 7 * day) };
-    expect(
-      await routinePreconditionMet(unchanged.prisma, firstWeekOld, "bot_memory", undefined),
-    ).toBe(true);
-    const empty = withLatest(null);
-    expect(await routinePreconditionMet(empty.prisma, first, "memory", undefined)).toBe(false);
-  });
-
-  it("counts shared memory only for the routine that tidies it, within the owner's scope", async () => {
-    const { prisma, findFirst } = withLatest(null);
-    await routinePreconditionMet(prisma, routine, "bot_memory", undefined);
-    await routinePreconditionMet(prisma, routine, "memory", undefined);
-    const where = (call: number) =>
-      (findFirst.mock.calls[call] as unknown as [{ where: unknown }])[0].where;
-    expect(where(0)).toEqual({
-      spaceId: "space-1",
-      userId: "user-1",
-      content: { not: "" },
-      OR: [{ scope: "bot", botId: "bot-1" }],
-    });
-    expect(where(1)).toEqual({
-      spaceId: "space-1",
-      userId: "user-1",
-      content: { not: "" },
-      OR: [{ scope: "bot", botId: "bot-1" }, { scope: "user" }],
     });
   });
 });

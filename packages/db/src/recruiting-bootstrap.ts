@@ -8,10 +8,6 @@ import {
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_SCHEDULING_TOOLS,
-  MEMORY_TIDY_ROUTINE_NAME,
-  memoryTidyRoutineCron,
-  memoryTidyRoutinePrompt,
-  nextCronDate,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
   RECRUITING_DISABLED_BUILTIN_TOOLS,
@@ -123,8 +119,6 @@ type ManagedPreset = {
   members: string[];
   bots: Record<string, ManagedBot>;
   services: Record<string, ManagedService>;
-  /** Default routines by bot key, recorded once so a paused or deleted one is never recreated. */
-  routines?: Record<string, string>;
 };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const catalogDigest = (firstPartyMcpUrl?: string) =>
@@ -132,7 +126,6 @@ const catalogDigest = (firstPartyMcpUrl?: string) =>
     RECRUITING_DEFAULT_BOTS,
     recruitingServices(firstPartyMcpUrl),
     RECRUITING_DISABLED_BUILTIN_TOOLS,
-    [MEMORY_TIDY_ROUTINE_NAME, memoryTidyRoutinePrompt(true), memoryTidyRoutinePrompt(false)],
     RECRUITING_DEFAULT_SKILLS,
     RECRUITING_RETIRED_SKILL_NAMES,
   ]);
@@ -214,8 +207,7 @@ function readPreset(value: Prisma.JsonValue): ManagedPreset {
     !Array.isArray(value.members) ||
     !value.members.every((id) => typeof id === "string") ||
     !object(value.bots) ||
-    !object(value.services) ||
-    !validRoutines(value.routines)
+    !object(value.services)
   )
     throw new IsolationError("Recruiting defaults have no managed baseline");
   for (const bot of Object.values(value.bots))
@@ -248,61 +240,6 @@ function readPreset(value: Prisma.JsonValue): ManagedPreset {
   }
   return structuredClone(value) as unknown as ManagedPreset;
 }
-function validRoutines(value: unknown): value is Record<string, string> | undefined {
-  return (
-    value === undefined ||
-    (Boolean(value) &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      Object.values(value as object).every((id) => typeof id === "string"))
-  );
-}
-
-/**
- * Give each recruiting bot the product-default nightly memory tidy, once. A bot that already has a
- * routine by that name keeps it; a recorded routine is never recreated after a pause or delete.
- * The lead's tidy also covers the user's shared memory. Rows hold only this actor's ids and the
- * maintained prompt, and the job reconciler enqueues the first wakeup.
- */
-async function ensureMemoryTidyRoutines(
-  tx: Prisma.TransactionClient,
-  actor: Actor,
-  bots: Array<{ key: string; botId: string }>,
-  recorded: Record<string, string>,
-): Promise<void> {
-  const cron = memoryTidyRoutineCron(actor.userId);
-  for (const { key, botId } of bots) {
-    if (recorded[key] !== undefined) continue;
-    const existing = await tx.routine.findFirst({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        name: MEMORY_TIDY_ROUTINE_NAME,
-      },
-      select: { id: true },
-    });
-    recorded[key] = (
-      existing ??
-      (await tx.routine.create({
-        data: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          botId,
-          name: MEMORY_TIDY_ROUTINE_NAME,
-          prompt: memoryTidyRoutinePrompt(key === "main"),
-          crons: [cron],
-          timezone: "UTC",
-          notify: false,
-          active: true,
-          nextRunAt: nextCronDate(cron, new Date()),
-        },
-        select: { id: true },
-      }))
-    ).id;
-  }
-}
-
 async function savePreset(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -380,10 +317,6 @@ async function adoptLegacyCrew(
   // most recruiters always have a card open somewhere, and their crew never got new defaults.
   if (await tx.run.count({ where: { ...scope, status: { in: [...TURN_IN_FLIGHT_STATUSES] } } }))
     return result;
-  const prior =
-    installed?.config && typeof installed.config === "object" && !Array.isArray(installed.config)
-      ? installed.config
-      : undefined;
   for (const { role, bot } of crew) {
     const data: Record<string, string | string[]> = Object.fromEntries(
       LEGACY_BOT_FIELDS.filter((field) => bot[field] !== role[field]).map((field) => [
@@ -404,18 +337,10 @@ async function adoptLegacyCrew(
       throw new IsolationError("A recruiting assistant changed during the upgrade");
   }
   await deleteRecruitingSkillCopies(tx, actor);
-  const priorRoutines = prior?.routines;
-  const routines = validRoutines(priorRoutines) && priorRoutines ? { ...priorRoutines } : {};
-  await ensureMemoryTidyRoutines(
-    tx,
-    actor,
-    crew.map(({ role, bot }) => ({ key: role.key, botId: bot.id })),
-    routines,
-  );
   const record = {
     version: LEGACY_PRESET_VERSION,
     digest: target,
-    config: { legacy: true, routines },
+    config: { legacy: true },
   };
   await tx.capabilityInstall.updateMany({ where: presetWhere(actor), data: record });
   return result;
@@ -601,19 +526,6 @@ async function upgradeInTransaction(
       if (changed.count === 1) managed.fields[field] = digest(role[field]);
     }
   }
-  baseline.routines ??= {};
-  await ensureMemoryTidyRoutines(
-    tx,
-    actor,
-    RECRUITING_DEFAULT_BOTS.flatMap((role) => {
-      const managedBot = baseline.bots[role.key];
-      const bot = bots.find((item) => item.id === managedBot?.id);
-      return bot && !bot.archivedAt && group.members.some((member) => member.botId === bot.id)
-        ? [{ key: role.key, botId: bot.id }]
-        : [];
-    }),
-    baseline.routines,
-  );
   const servers = await tx.mcpServer.findMany({
     where: { spaceId: actor.spaceId, userId: actor.userId },
     include: { assignments: { where: { spaceId: actor.spaceId, userId: actor.userId } } },
@@ -947,16 +859,6 @@ export async function ensureRecruitingWorkspace(
             assignments,
           };
         }
-        baseline.routines = {};
-        await ensureMemoryTidyRoutines(
-          tx,
-          actor,
-          RECRUITING_DEFAULT_BOTS.flatMap((role) => {
-            const bot = baseline.bots[role.key];
-            return bot ? [{ key: role.key, botId: bot.id }] : [];
-          }),
-          baseline.routines,
-        );
         await savePreset(tx, actor, baseline, options.firstPartyMcpUrl);
       }
       const main = ownedBots.find((bot) => bot.spawnKey === spawnKey("main"));

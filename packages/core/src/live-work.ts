@@ -138,7 +138,7 @@ const OPERATION_ACTIVITIES: Record<string, Record<string, WorkActivity>> = {
     resolve: "candidate_lookup",
   },
   recruiting_profiles: { save: "profiles_save", save_many: "profiles_save" },
-  memory: { view: "recall", search: "recall" },
+  memory: { view: "recall" },
 };
 
 /**
