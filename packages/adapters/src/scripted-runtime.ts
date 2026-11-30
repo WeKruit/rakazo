@@ -44,7 +44,7 @@ export class ScriptedAgentRuntime implements AgentRuntime {
         return;
       }
       const script = request.script ?? inferScript(request.prompt, request.resumeFromCheckpoint);
-      // Per-run call index so repeated tools (e.g. message_agent) get distinct
+      // Per-run call index so repeated tools (e.g. message_user) get distinct
       // executionIds — delivery keys and effect replays key off this value.
       let toolCallSeq = 0;
       for (const turn of script) {

@@ -67,7 +67,6 @@ function createDeps(overrides: {
   outboundRows?: unknown[];
   existingOutbox?: unknown;
   sendError?: Error;
-  connectionStatus?: string | null;
 }) {
   const rows = [...(overrides.outboundRows ?? [])] as Array<Record<string, unknown>>;
   const { messaging, sendToThread, openDirectThread } = createFakeSurface(overrides.sendError);
@@ -96,20 +95,6 @@ function createDeps(overrides: {
         return identityRow;
       }),
     },
-    agentConnection: {
-      findUnique: vi.fn(async () =>
-        overrides.connectionStatus === null
-          ? null
-          : overrides.connectionStatus
-            ? { status: overrides.connectionStatus }
-            : { status: "pending" },
-      ),
-    },
-    $queryRaw: vi.fn(async () =>
-      overrides.connectionStatus === null
-        ? []
-        : [{ status: overrides.connectionStatus ?? "pending" }],
-    ),
     messagingOutbound: {
       findUnique: vi.fn(async ({ where }: { where?: { id?: string } } = {}) => {
         if (overrides.existingOutbox) return overrides.existingOutbox;
@@ -406,136 +391,6 @@ describe("deliverMessagingOutbound", () => {
 
     expect(deps.sendToThread).not.toHaveBeenCalled();
     expect(deps.rows[0]).toEqual(expect.objectContaining({ status: "failed" }));
-  });
-
-  it("does not send a connect invite after the connection was revoked", async () => {
-    const deps = createDeps({
-      run: null,
-      connectionStatus: "revoked",
-      outboundRows: [
-        {
-          id: "out-connect",
-          idempotencyKey: "connect:bot-1:bot-9",
-          kind: "dm",
-          identityId: "mi-1",
-          body: "wants to connect. Reply YES to allow, NO to decline.",
-          status: "pending",
-          providerHandle: null,
-        },
-      ],
-    });
-    await deliverMessagingOutbound(deps, {}, context);
-
-    expect(deps.sendToThread).not.toHaveBeenCalled();
-    expect(deps.rows[0]).toEqual(expect.objectContaining({ status: "failed" }));
-    expect(deps.prisma.$queryRaw).toHaveBeenCalled();
-  });
-
-  it("does not send a connect invite when revoke already deleted the claim", async () => {
-    const deps = createDeps({
-      run: null,
-      connectionStatus: "pending",
-      outboundRows: [
-        {
-          id: "out-connect",
-          idempotencyKey: "connect:bot-1:bot-9",
-          kind: "dm",
-          identityId: "mi-1",
-          body: "wants to connect. Reply YES to allow, NO to decline.",
-          status: "pending",
-          providerHandle: null,
-        },
-      ],
-    });
-    // After claim, revoke deletes the row before the locked gate runs.
-    deps.prisma.messagingOutbound.findUnique = vi.fn(async () => null) as never;
-    await deliverMessagingOutbound(deps, {}, context);
-
-    expect(deps.sendToThread).not.toHaveBeenCalled();
-  });
-
-  it("still sends a connect invite while the connection is pending", async () => {
-    const deps = createDeps({
-      run: null,
-      connectionStatus: "pending",
-      outboundRows: [
-        {
-          id: "out-connect",
-          idempotencyKey: "connect:bot-1:bot-9",
-          kind: "dm",
-          identityId: "mi-1",
-          body: "wants to connect. Reply YES to allow, NO to decline.",
-          status: "pending",
-          providerHandle: null,
-        },
-      ],
-    });
-    await deliverMessagingOutbound(deps, {}, context);
-
-    expect(deps.sendToThread).toHaveBeenCalledWith(
-      {
-        threadId: "sendblue:dm-1",
-        body: "wants to connect. Reply YES to allow, NO to decline.",
-      },
-      context,
-    );
-    expect(deps.rows[0]).toEqual(expect.objectContaining({ status: "sent" }));
-    expect(deps.prisma.messagingIdentity.update).toHaveBeenCalledWith({
-      where: { id: "mi-1" },
-      data: { outboundSinceInbound: { increment: 1 } },
-    });
-  });
-
-  it("does not re-queue a connect invite when the provider send fails", async () => {
-    const deps = createDeps({
-      run: null,
-      connectionStatus: "pending",
-      sendError: new Error("provider down"),
-      outboundRows: [
-        {
-          id: "out-connect",
-          idempotencyKey: "connect:bot-1:bot-9",
-          kind: "dm",
-          identityId: "mi-1",
-          body: "wants to connect",
-          status: "pending",
-          providerHandle: null,
-          attempts: 0,
-        },
-      ],
-    });
-    await deliverMessagingOutbound(deps, {}, context);
-
-    // At-most-once: keep the claim rather than risk a duplicate YES/NO.
-    expect(deps.rows[0]).toEqual(expect.objectContaining({ status: "sent" }));
-    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
-    expect(deps.prisma.messagingIdentity.update).not.toHaveBeenCalled();
-  });
-
-  it("does not re-queue a connect invite after a delivery transaction timeout", async () => {
-    const deps = createDeps({
-      run: null,
-      connectionStatus: "pending",
-      outboundRows: [
-        {
-          id: "out-connect",
-          idempotencyKey: "connect:bot-1:bot-9",
-          kind: "dm",
-          identityId: "mi-1",
-          body: "wants to connect",
-          status: "pending",
-          providerHandle: null,
-        },
-      ],
-    });
-    (deps.prisma as unknown as { $transaction: unknown }).$transaction = vi.fn(async () => {
-      throw new Error("Transaction API error: Transaction already closed");
-    });
-    await deliverMessagingOutbound(deps, {}, context);
-
-    expect(deps.sendToThread).not.toHaveBeenCalled();
-    expect(deps.rows[0]).toEqual(expect.objectContaining({ status: "sent" }));
-    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
   });
 });
 
