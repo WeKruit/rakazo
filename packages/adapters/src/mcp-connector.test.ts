@@ -4944,11 +4944,11 @@ describe("local native Instantly campaign and lead tools", () => {
       },
     ];
     // Row-level security hides the other account's binding; only the definer function knows.
-    const lookups = f.prisma.$queryRaw.getMockImplementation();
-    f.prisma.$queryRaw.mockImplementation(async (query: unknown, ...rest: unknown[]) =>
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) =>
       JSON.stringify(query).includes("rakazo_campaigns_bound_elsewhere")
         ? [{ id: "with-leads" }]
-        : lookups?.(query, ...rest),
+        : lookups,
     );
     const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(ensured).toMatchObject({ created: true });
