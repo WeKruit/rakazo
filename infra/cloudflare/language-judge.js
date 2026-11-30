@@ -21,18 +21,49 @@ const NO_SIGN = 0.25;
 
 /** The judge's probability that one profile shows the language, or undefined when it fails. */
 async function judge(authorization, requirement, row) {
+  const passages = Object.fromEntries(
+    Object.entries(row.passages ?? {}).filter(
+      ([id, text]) =>
+        /^p[0-9]+$/.test(id) &&
+        typeof text === "string" &&
+        text.trim() &&
+        row.profile.includes(text),
+    ),
+  );
   const response = await fetch("https://api.typesafe.ai/v1/systemone", {
     method: "POST",
     headers: { "content-type": "application/json", authorization },
     body: JSON.stringify({
       model: "jev-latest",
-      state: { profile: row.profile },
-      questions: { answer: { type: "noul", instructions: QUESTION(requirement) } },
+      state: { profile: row.profile, passages },
+      questions: {
+        answer: { type: "noul", instructions: QUESTION(requirement) },
+        ...(Object.keys(passages).length
+          ? {
+              evidence: {
+                type: "choice",
+                instructions: `Select the passage supporting your judgment of "${requirement}". Select none when the person's profile gives no relevant evidence.`,
+                criteria: {
+                  none: "No supporting passage",
+                  ...Object.fromEntries(Object.keys(passages).map((key) => [key, null])),
+                },
+              },
+            }
+          : {}),
+      },
     }),
   }).catch(() => undefined);
   if (!response?.ok) return undefined;
-  const p = (await response.json().catch(() => null))?.answers?.answer?.noul;
-  return typeof p === "number" && p >= 0 && p <= 1 ? p : undefined;
+  const answers = (await response.json().catch(() => null))?.answers;
+  const p = answers?.answer?.noul;
+  const selected = answers?.evidence?.choice;
+  const evidence =
+    typeof selected === "string" && Object.hasOwn(passages, selected)
+      ? passages[selected]
+      : undefined;
+  return typeof p === "number" && p >= 0 && p <= 1
+    ? { p, ...(evidence ? { evidence } : {}) }
+    : undefined;
 }
 
 export default {
@@ -49,11 +80,12 @@ export default {
     const verdicts = {};
     await Promise.all(
       rows.map(async (row) => {
-        const p = await judge(authorization, body.requirement, row);
-        if (p === undefined) return;
+        const result = await judge(authorization, body.requirement, row);
+        if (!result) return;
+        const { p } = result;
         verdicts[row.id] = {
           verdict: p >= SHOWN ? "shown" : p < NO_SIGN ? "no sign" : "unclear",
-          p,
+          ...result,
         };
       }),
     );

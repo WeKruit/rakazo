@@ -40,6 +40,7 @@ export type CriteriaCheck = {
     statement: string;
     level: string;
     confidence?: number;
+    evidence?: string;
     /** Where the person is relative to the place a requirement states. */
     place?: string;
   }>;
@@ -252,7 +253,12 @@ export async function checkPeopleCriteria(
           for (const [id, signals] of speaks) {
             const signal = signals?.get(index);
             if (signal)
-              verdicts.set(id, { level: SPOKEN_LEVEL[signal], confidence: 1, against: 0 });
+              verdicts.set(id, {
+                level: SPOKEN_LEVEL[signal.signal],
+                confidence: 1,
+                against: 0,
+                evidence: signal.evidence,
+              });
           }
           if (!requirements.some(({ id }) => verdicts.has(id))) return;
           const { match_tier: tier, match_score: score } = entry.row;
@@ -264,6 +270,11 @@ export async function checkPeopleCriteria(
                 ...requirement,
                 level: verdict.level,
                 confidence: verdict.confidence,
+                ...(verdict.evidence?.trim() &&
+                typeof profile.profile === "string" &&
+                profile.profile.includes(verdict.evidence)
+                  ? { evidence: verdict.evidence }
+                  : {}),
                 ...(verdict.place ? { place: verdict.place } : {}),
               };
             },

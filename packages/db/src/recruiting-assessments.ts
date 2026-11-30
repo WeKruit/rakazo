@@ -118,9 +118,34 @@ export async function readRecruitingAssessments(
 /** An assessment as the person's report lines in Results. */
 export function recruitingAssessmentFields(assessment: PersonAssessment | undefined) {
   if (!assessment) return [];
+  // Keep the original summary field for every caller. A quote belongs to its candidate,
+  // role revision and requirement, even when another requirement has the same label.
+  const quotes = assessment.criteria?.flatMap((raw) => {
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      !("statement" in raw) ||
+      typeof raw.statement !== "string"
+    )
+      return [null];
+    if ("avoid" in raw && raw.avoid && (!("level" in raw) || raw.level !== "opposite")) return [];
+    if (!("evidence" in raw) || typeof raw.evidence !== "string" || !raw.evidence.trim())
+      return [null];
+    const place =
+      "place" in raw && typeof raw.place === "string" ? ` (${raw.place.replaceAll("_", " ")})` : "";
+    return [{ label: raw.statement.replace(/\s*\n\s*/g, " ") + place, evidence: raw.evidence }];
+  });
+  const retained = quotes?.some(Boolean) ? { structuredValue: { requirementQuotes: quotes } } : {};
   return [
     ...(assessment.summary
-      ? [{ label: "Requirements assessment", value: assessment.summary, sourceUrls: [] }]
+      ? [
+          {
+            label: "Requirements assessment",
+            value: assessment.summary,
+            sourceUrls: [],
+            ...retained,
+          },
+        ]
       : []),
     ...(assessment.locationTag
       ? [{ label: "Location tag", value: assessment.locationTag, sourceUrls: [] }]

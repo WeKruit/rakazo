@@ -140,10 +140,26 @@ export function candidateSections(
   const summary = SUMMARY_LABELS.map((label) =>
     all.find((field) => field.structuredValue === undefined && field.label === label),
   ).find(Boolean);
-  const assessment = take(
-    (field) => field.structuredValue === undefined && ASSESSMENT.test(field.label.trim()),
-  );
-  const assessed = assessment.map((field) => requirementRows(fieldText(field), criterionContext));
+  const assessment = take((field) => ASSESSMENT.test(field.label.trim()) && Boolean(field.value));
+  const assessed = assessment.map((field) => {
+    const result = requirementRows(fieldText(field), criterionContext);
+    const value = field.structuredValue;
+    const quotes =
+      value && typeof value === "object" && !Array.isArray(value) ? value.requirementQuotes : null;
+    if (!Array.isArray(quotes) || quotes.length !== result.rows.length) return result;
+    for (const [i, row] of result.rows.entries()) {
+      const quote = quotes[i];
+      if (
+        quote &&
+        typeof quote === "object" &&
+        !Array.isArray(quote) &&
+        quote.label === row.label &&
+        typeof quote.evidence === "string"
+      )
+        row.text = quote.evidence;
+    }
+    return result;
+  });
   const scope = all.find(
     (field) => field.structuredValue === undefined && SCOPE_LABELS.has(field.label.trim()),
   );
@@ -318,7 +334,7 @@ export function candidateSections(
   };
 }
 
-export type RequirementStatus = "match" | "gap" | "partial" | "unknown";
+export type RequirementStatus = "match" | "gap" | "partial" | "unknown" | "not_checked";
 
 /** Saved source context, not evidence of qualification inferred from a skill mention. */
 export type SkillEvidenceSource = {
@@ -347,6 +363,7 @@ export type RequirementRow = {
 };
 
 const STATUS_WORDS: [RegExp, RequirementStatus][] = [
+  [/^(?:not checked|未核查|未检查)$/i, "not_checked"],
   [
     /^(?:unclear|unknown|uncertain|unverified|not assessed|no evidence|not enough evidence|未知|不确定|未评估|无证据)$/i,
     "unknown",

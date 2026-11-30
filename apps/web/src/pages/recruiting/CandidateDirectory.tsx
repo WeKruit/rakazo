@@ -244,7 +244,9 @@ const Fit = memo(function Fit({
                   ? t`Gap`
                   : criterion.status === "partial"
                     ? t`Partial match`
-                    : t`Unknown`;
+                    : criterion.status === "not_checked"
+                      ? t`Not checked`
+                      : t`Unknown`;
             return (
               <p key={criterion.key} className="flex items-start gap-1.5 text-xs">
                 <span

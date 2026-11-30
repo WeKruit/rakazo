@@ -52,6 +52,56 @@ describe("typeSafeJudge", () => {
   });
 });
 
+describe("profile evidence", () => {
+  it("copies only a selected original passage for its requirement in the same full-profile call", async () => {
+    const profile = `Alex Rivera\n${"Earlier role summary. ".repeat(400)}\nI led the final certification.`;
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body));
+      expect(request.state.profile).toBe(profile);
+      const selected = Object.entries(request.state.passages).find(([, value]) =>
+        String(value).includes("I led the final certification."),
+      )?.[0];
+      expect(selected).toBeDefined();
+      expect(request.questions.e0.criteria).toHaveProperty(selected!);
+      return Response.json({
+        answers: {
+          q0: { choice: "strong", confidence: 0.98 },
+          e0: { choice: selected },
+          q1: { choice: "silent", confidence: 0.95 },
+          e1: { choice: "invented source" },
+        },
+      });
+    }) as unknown as typeof fetch;
+    const result = await typeSafeJudge("key", fetchImpl).criteria?.({ profile }, [
+      { id: "cert", statement: "Led the certification" },
+      { id: "spanish", statement: "Spoken Spanish" },
+    ]);
+    const quote = result?.get("cert")?.evidence;
+    expect(quote).toContain("I led the final certification.");
+    expect(profile).toContain(quote!);
+    expect(result?.get("spanish")?.evidence).toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts language excerpts only from the current person's profile", async () => {
+    const fetchImpl = answer({
+      verdicts: {
+        a: { verdict: "confirmed", evidence: "Español nativo." },
+        b: { verdict: "possible", evidence: "Español nativo." },
+      },
+    });
+    const results = await typeSafeJudge("key", fetchImpl, "https://check.example/").language?.(
+      "Spanish",
+      [
+        { id: "a", name: "Alex Rivera", profile: "Abogada. Español nativo." },
+        { id: "b", name: "Alex Rivera", profile: "Only English is listed." },
+      ],
+    );
+    expect(results?.get("a")).toEqual({ signal: "confirmed", evidence: "Español nativo." });
+    expect(results?.get("b")).toEqual({ signal: "possible" });
+  });
+});
+
 describe("language check", () => {
   it("posts the rows in batches with the judge key and returns each verdict", async () => {
     const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -86,12 +136,17 @@ describe("language check", () => {
     expect((init!.headers as Record<string, string>).authorization).toBe("Bearer key");
     const body = JSON.parse(String(init?.body));
     expect(body.requirement).toBe("Mandarin");
-    expect(body.rows[0]).toEqual({ id: "r0", name: "Pat", profile: "Engineer" });
+    expect(body.rows[0]).toEqual({
+      id: "r0",
+      name: "Pat",
+      profile: "Engineer",
+      passages: { p1: "Engineer" },
+    });
     // An unknown verdict is no verdict.
     expect(verdicts?.size).toBe(12);
     expect(verdicts?.get("r1")).toBeUndefined();
     // The check's own levels pass through; the earlier names still work.
-    expect([2, 3, 4, 5].map((index) => verdicts?.get(`r${index}`))).toEqual([
+    expect([2, 3, 4, 5].map((index) => verdicts?.get(`r${index}`)?.signal)).toEqual([
       "possible",
       "strong",
       "confirmed",
@@ -146,7 +201,7 @@ describe("JudgeSettings", () => {
         }),
       },
     };
-    const language = vi.fn(async () => new Map([["probe", "confirmed" as const]]));
+    const language = vi.fn(async () => new Map([["probe", { signal: "confirmed" as const }]]));
     const settings = new JudgeSettings(prisma as never, secrets as never, (config) => ({
       yes: async () => 0.9,
       ...(config.languageUrl ? { language } : {}),
@@ -209,7 +264,7 @@ describe("checkPeopleCriteria", () => {
     const criteria = vi.fn(
       async () => new Map([["spark", { level: "partial", confidence: 0.8, against: 0 }]]),
     );
-    const language = vi.fn(async () => new Map([["0", "confirmed" as const]]));
+    const language = vi.fn(async () => new Map([["0", { signal: "confirmed" as const }]]));
     const entries: Parameters<typeof checkPeopleCriteria>[3] = [
       {
         row: {

@@ -41,6 +41,21 @@ describe("requirementRows", () => {
     ]);
   });
 
+  it("keeps an unchecked requirement separate from checked or inconclusive requirements", () => {
+    const { rows } = requirementRows(
+      "Met - Led industrial robot safety certification\nNot checked - Professional Spanish fluency\nUnknown - Four years of experience",
+    );
+    expect(rows.map((row) => [row.label, row.status])).toEqual([
+      ["Led industrial robot safety certification", "match"],
+      ["Professional Spanish fluency", "not_checked"],
+      ["Four years of experience", "unknown"],
+    ]);
+    expect(requirementRows("Not checked - profile not read").rows[0]).toMatchObject({
+      label: "profile not read",
+      status: "not_checked",
+    });
+  });
+
   it("reads Chinese status words", () => {
     const { rows } = requirementRows("R1：符合 - 斯坦福博士；R2：缺口 - 没有仿真经验");
     expect(rows.map((row) => row.status)).toEqual(["match", "gap"]);
@@ -55,6 +70,28 @@ describe("requirementRows", () => {
 });
 
 describe("candidateSections", () => {
+  it("shows exact per-requirement evidence without attaching another row's quote", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Met - Robot certification\nUnknown - Spanish\nNot checked - Mandarin",
+        structuredValue: {
+          requirementQuotes: [
+            { label: "Robot certification", evidence: "主持了最后的认证。" },
+            null,
+            { label: "Spanish", evidence: "Wrong row" },
+          ],
+        },
+        sourceUrls: [],
+      },
+    ]);
+    expect(sections.requirements.map((row) => [row.label, row.status, row.text])).toEqual([
+      ["Robot certification", "match", "主持了最后的认证。"],
+      ["Spanish", "unknown", ""],
+      ["Mandarin", "not_checked", ""],
+    ]);
+  });
+
   it("reads the photo and current company facts out of research findings", () => {
     const field = (label: string, value: string) => ({ label, value, sourceUrls: [] });
     const sections = candidateSections([
