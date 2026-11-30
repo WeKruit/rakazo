@@ -395,13 +395,10 @@ export async function importRecruitingCandidateCsv(
     context.userId !== trusted.actor.userId
   )
     throw new IsolationError();
-  // Same owner/internal-family isolation and hash verification as artifact_read.
+  // Same owner isolation and hash verification as artifact_read.
   let saved: Awaited<ReturnType<typeof readActorArtifact>>;
   try {
-    saved = await readActorArtifact(deps, trusted.actor, {
-      artifactId: input.artifactId,
-      fromTool: true,
-    });
+    saved = await readActorArtifact(deps, trusted.actor, { artifactId: input.artifactId });
   } catch (error) {
     if (error instanceof IsolationError) throw error;
     throw new RecruitingCsvImportError("Saved artifact could not be read or verified.");

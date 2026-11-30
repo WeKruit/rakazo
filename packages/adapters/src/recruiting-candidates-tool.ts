@@ -713,11 +713,7 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       return { error: "No candidateKeys were given." };
     }
-    const readReport = createRecruitingCandidateReportReader(
-      { ...deps, artifacts },
-      trusted.actor,
-      { fromTool: true },
-    );
+    const readReport = createRecruitingCandidateReportReader({ ...deps, artifacts }, trusted.actor);
     const readOne = async (candidateKey: string) => {
       const result = await listRecruitingCandidateSources(deps.prisma, trusted.actor, {
         roleId: sourceRoleId,
