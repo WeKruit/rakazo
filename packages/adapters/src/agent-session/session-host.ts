@@ -241,6 +241,7 @@ type ToolResult = Extract<AgentMessage, { role: "toolResult" }>;
 
 /** A card answer's input payload (`CardAnswerResult` in the db package, plus the words). */
 interface CardAnswerPayload {
+  toolCallId?: string;
   result?: Record<string, unknown>;
   effectId?: string;
   approved?: boolean;
@@ -374,17 +375,16 @@ async function cardAnswerPrompt(
   const tip = await tipResults(lane, context);
   const approval = typeof payload.effectId === "string";
   const takeover = payload.takeover === true;
-  const index =
-    tip?.results.findIndex((entry) =>
-      takeover
-        ? isTakeoverPlaceholder(entry)
-        : isCardPlaceholder(entry) &&
-          approvalPlaceholder(entry.message) === approval &&
-          (!approval ||
-            placeholderCard(entry.message) === undefined ||
-            placeholderCard(entry.message) === payload.effectId),
-    ) ?? -1;
-  if (!tip || index < 0) {
+  const matching = tip?.results.filter((entry) => {
+    if (takeover) return isTakeoverPlaceholder(entry);
+    if (!isCardPlaceholder(entry) || approvalPlaceholder(entry.message) !== approval) return false;
+    if (payload.toolCallId && entry.message.toolCallId !== payload.toolCallId) return false;
+    // Older question cards have no call identity. Preserve their words as a message below.
+    if (!approval) return Boolean(payload.toolCallId);
+    return placeholderCard(entry.message) === payload.effectId;
+  });
+  const target = matching?.length === 1 ? matching[0] : undefined;
+  if (!tip || !target) {
     // The conversation moved on past the card (another run started while it waited): the
     // answer is the recruiter's words with the card's id. An allowed send is not run here; this
     // run may repeat the card's call naming it (OpenAI Agents SDK: an approval resumes as the
@@ -397,7 +397,7 @@ async function cardAnswerPrompt(
       });
     return [pressMessage(input)];
   }
-  const placeholder = tip.results[index]!.message;
+  const placeholder = target.message;
   if (approval && payload.approved && !runApproved)
     throw new Error("An allowed approval needs its tool run before its result is placed");
   const answered: ToolResult = approval
@@ -428,8 +428,8 @@ async function cardAnswerPrompt(
     rakazoInputId: input.id,
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
   };
-  return tip.results.map((entry, at) =>
-    at === index ? ({ ...answered, ...source } as AgentMessage) : entry.message,
+  return tip.results.map((entry) =>
+    entry === target ? ({ ...answered, ...source } as AgentMessage) : entry.message,
   );
 }
 
@@ -443,7 +443,7 @@ async function messageAnswersCards(
   lane: AgentLane,
   input: SessionInputRow,
   context: Context,
-): Promise<{ prompt: AgentMessage[]; cards: string[] } | undefined> {
+): Promise<{ prompt: AgentMessage[]; cards: string[]; toolCallIds: string[] } | undefined> {
   if (input.trigger !== "user") return undefined;
   if ((await lane.inspectExecution(context)).current) return undefined;
   const tip = await tipResults(lane, context);
@@ -456,9 +456,11 @@ async function messageAnswersCards(
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
   };
   const cards: string[] = [];
+  const toolCallIds: string[] = [];
   const prompt = tip.results.map((entry) => {
     if (!isCardPlaceholder(entry)) return (entry as LaneEntry & { message: AgentMessage }).message;
     const approval = approvalPlaceholder(entry.message);
+    if (!approval) toolCallIds.push(entry.message.toolCallId);
     const card = approval ? placeholderCard(entry.message) : undefined;
     if (card) cards.push(card);
     return {
@@ -483,7 +485,7 @@ async function messageAnswersCards(
       ...source,
     } as AgentMessage;
   });
-  return { prompt, cards };
+  return { prompt, cards, toolCallIds };
 }
 
 export interface InputDelivery extends SessionInputDelivery {
@@ -530,7 +532,7 @@ export type RoutineCheck = (
 ) => Promise<{ quiet: true } | { note: string } | undefined>;
 
 /** The person's words that answered the agent's waiting cards, before the run they start. */
-export type AnsweredInChat = (answer: { text: string }) => Promise<void>;
+export type AnsweredInChat = (answer: { text: string; toolCallIds: string[] }) => Promise<void>;
 
 export async function deliverInput(
   lane: AgentLane,
@@ -587,7 +589,11 @@ export async function deliverInput(
       const caught = await hooks.catchUp?.(input);
       const before = caught?.messages ?? [];
       const answered = await messageAnswersCards(lane, input, context);
-      if (answered) await hooks.answeredInChat?.({ text: inputText(input.payload) });
+      if (answered?.toolCallIds.length)
+        await hooks.answeredInChat?.({
+          text: inputText(input.payload),
+          toolCallIds: answered.toolCallIds,
+        });
       if (answered?.cards.length && input.messageId)
         await hooks.offerConfirmation?.({
           runId: operationId,

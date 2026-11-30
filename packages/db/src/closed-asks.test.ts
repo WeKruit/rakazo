@@ -171,12 +171,14 @@ describe("a typed message beside waiting cards", () => {
 
   it("records the words as the answer of a waiting question, so it reads answered", async () => {
     const { prisma, updates, events } = waitingClient([
-      { id: "ask-1", blocks: [{ ...card, status: "pending" }] },
+      { id: "ask-1", blocks: [{ ...card, toolCallId: "ask-city", status: "pending" }] },
+      { id: "ask-older", blocks: [{ ...card, toolCallId: "older-city", status: "pending" }] },
     ]);
-    await expect(recordTypedCardAnswers(prisma, key, { text: "Onsite only" })).resolves.toEqual(expect.any(Number));
+    await expect(recordTypedCardAnswers(prisma, key, { text: "Onsite only", toolCallIds: ["ask-city"] })).resolves.toEqual(expect.any(Number));
     expect(updates.get("ask-1")).toEqual([
-      { ...card, status: "answered", answer: "onsite", answeredInChat: true },
+      { ...card, toolCallId: "ask-city", status: "answered", answer: "onsite", answeredInChat: true },
     ]);
+    expect(updates.has("ask-older")).toBe(false);
     expect(events).toEqual([expect.objectContaining({ type: "thread.message.updated" })]);
   });
 
@@ -187,7 +189,7 @@ describe("a typed message beside waiting cards", () => {
       { id: "send-1", blocks: [send] },
       { id: "secret-1", blocks: [secret] },
     ]);
-    await expect(recordTypedCardAnswers(prisma, key, { text: "go ahead" })).resolves.toBeNull();
+    await expect(recordTypedCardAnswers(prisma, key, { text: "go ahead", toolCallIds: ["ask-city"] })).resolves.toBeNull();
     expect(updates.size).toBe(0);
   });
 });

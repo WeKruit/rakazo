@@ -87,9 +87,8 @@ def inside():
                         "--runtime=pi", f"--sandbox={sandbox}"], env)
 
 
-def image(web):
+def postgres_image():
     import modal
-    ignore = (ROOT / ".dockerignore").read_text().splitlines()
     return (
         modal.Image.from_registry("node:24.22.0-bookworm-slim", add_python="3.11")
         .apt_install("ca-certificates", "git", "openssl", "curl", "gnupg")
@@ -104,6 +103,14 @@ def image(web):
             " PASSWORD 'rakazo'\\\"\" && su postgres -c 'createdb -O rakazo rakazo' && service postgresql stop",
         )
         .workdir("/app")
+    )
+
+
+def image(web):
+    import modal
+    ignore = (ROOT / ".dockerignore").read_text().splitlines()
+    return (
+        postgres_image()
         .add_local_file(ROOT / "package.json", "/app/package.json", copy=True)
         .add_local_file(ROOT / "pnpm-lock.yaml", "/app/pnpm-lock.yaml", copy=True)
         .add_local_file(ROOT / "pnpm-workspace.yaml", "/app/pnpm-workspace.yaml", copy=True)

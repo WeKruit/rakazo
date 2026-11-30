@@ -119,7 +119,7 @@ export async function projectRecruitingInboxMessages(
     observedAt: Date;
     people?: readonly RecruitingRoleCandidate[];
   },
-  authorize?: () => Promise<void>,
+  authorize?: (tx: Tx) => Promise<void>,
 ) {
   await prisma.$transaction(async (tx) => {
     if (input.roleId !== undefined) await requireRole(tx, actor, input.roleId);
@@ -138,7 +138,7 @@ export async function projectRecruitingInboxMessages(
           : undefined;
       await put(tx, actor, { ...input, email, kind: "observed", person });
     }
-    await authorize?.();
+    await authorize?.(tx);
   });
 }
 

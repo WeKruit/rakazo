@@ -72,6 +72,22 @@ function event(seq: number) {
   };
 }
 
+/** Inputs submitSessionInput wrote, read from the values of its one statement. */
+function sessionInputs(queryRaw: ReturnType<typeof vi.fn>) {
+  return queryRaw.mock.calls
+    .filter(
+      ([strings]) =>
+        Array.isArray(strings) && strings.join("?").includes("INSERT INTO session_inputs"),
+    )
+    .map(([, ...values]) => ({
+      sessionId: values[0],
+      kind: values[3],
+      messageId: values[4],
+      payload: JSON.parse(String(values[5])),
+      trigger: values[6],
+    }));
+}
+
 function ordinaryAnswerFixture(
   blocks: MessageBlock[] = [{ kind: "ask", text: "Which city?", status: "pending" }],
 ) {
@@ -687,6 +703,7 @@ describe("ordinary native Ask answer provenance", () => {
       {
         kind: "ask",
         text: "Which city?",
+        toolCallId: "model-ask-city",
         status: "pending",
         actions: [
           { id: "one", label: "Paris" },
@@ -695,6 +712,9 @@ describe("ordinary native Ask answer provenance", () => {
       },
     ]);
     await expect(answerRunInput(f.prisma, { ...f.input, answer: "one" })).resolves.toBe(true);
+    expect(sessionInputs(f.tx.$queryRaw)).toMatchObject([
+      { kind: "cardAnswer", payload: { toolCallId: "model-ask-city", result: { answer: "Paris" } } },
+    ]);
     expect(f.rows.find((row) => row.id === "created-human")).toMatchObject({
       role: "user",
       botId: null,
@@ -1684,22 +1704,6 @@ describe("pauseRunForTakeover", () => {
 });
 
 describe("sendUserMessage", () => {
-  /** Inputs submitSessionInput wrote, read from the values of its one statement. */
-  function sessionInputs(queryRaw: ReturnType<typeof vi.fn>) {
-    return queryRaw.mock.calls
-      .filter(
-        ([strings]) =>
-          Array.isArray(strings) && strings.join("?").includes("INSERT INTO session_inputs"),
-      )
-      .map(([, ...values]) => ({
-        sessionId: values[0],
-        kind: values[3],
-        messageId: values[4],
-        payload: JSON.parse(String(values[5])),
-        trigger: values[6],
-      }));
-  }
-
   function routineDeliveryFixture(admitted = true) {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "input-1", seq: 1 }]),

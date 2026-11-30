@@ -48,6 +48,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           "requestedSchema" in parsed.data ? parsed.data.requestedSchema : undefined;
         const env = await services.operation(call);
         const shown = await showAskCard(services, env, {
+          toolCallId: call.toolCallId,
           text: question,
           ...(requestedSchema
             ? { requestedSchema }
@@ -149,7 +150,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             threadId: run.threadId,
             botId: run.botId,
             runId: run.id,
-            blocks: [block],
+            blocks: [{ ...block, toolCallId: call.toolCallId }],
           });
           if (!paused) throw new Error("Could not pause this run for the connection card.");
           await notifyRun(deps, run, {
@@ -256,6 +257,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           blocks: [
             {
               kind: "ask",
+              toolCallId: call.toolCallId,
               text: String(args.label ?? "Code"),
               input: "secret",
               ...(destination ? { credential: destination } : {}),

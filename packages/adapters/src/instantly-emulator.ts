@@ -322,7 +322,7 @@ export class InstantlyEmulator {
       const original = this.emails.find((email) => email.id === body.reply_to_uuid);
       if (!original) throw new Refused(404, "Email not found");
       const reply = this.sent(
-        String(original.campaign_id),
+        typeof original.campaign_id === "string" ? original.campaign_id : null,
         String(original.lead),
         String(body.eaccount ?? original.eaccount),
         String(body.subject ?? ""),
@@ -344,6 +344,24 @@ export class InstantlyEmulator {
     const email = this.emails.find((row) => row.id === id);
     if (!email) throw new Refused(404, "Email not found");
     return email;
+  }
+
+  /** Load an existing test mailbox, including inbound messages whose sender started a new thread. */
+  seedMailboxHistory(rows: readonly {
+    id: string; threadId: string; campaignId: string | null; candidate: string; mailbox: string;
+    inbound: boolean; subject: string; text: string; at: string;
+  }[]) {
+    for (const row of rows) {
+      this.emails.push({
+        id: row.id, thread_id: row.threadId, campaign_id: row.campaignId,
+        message_id: `<${row.id}@emulated.invalid>`, organization_id: ORGANIZATION,
+        timestamp_created: row.at, timestamp_email: row.at,
+        lead: row.candidate, eaccount: row.mailbox, ue_type: row.inbound ? 2 : 1,
+        from_address_email: row.inbound ? row.candidate : row.mailbox,
+        to_address_email_list: row.inbound ? row.mailbox : row.candidate,
+        subject: row.subject, body: { text: row.text }, is_unread: row.inbound ? 1 : 0,
+      });
+    }
   }
 
   /** Every email so far, sent and received, oldest first (a test harness reads what went out). */
@@ -442,7 +460,7 @@ export class InstantlyEmulator {
   }
 
   private sent(
-    campaign: string,
+    campaign: string | null,
     lead: string,
     eaccount: string,
     subject: string,

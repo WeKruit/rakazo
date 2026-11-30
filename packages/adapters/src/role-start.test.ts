@@ -20,7 +20,13 @@ function deps(source: unknown, already: unknown = null) {
     tx,
     deps: {
       prisma: {
-        message: { findMany: vi.fn(async () => (source ? [source].flat() : [])) },
+        message: {
+          findMany: vi.fn(async ({ cursor }: { cursor: { id: string } }) => {
+            const rows = (source ? [source].flat() : []) as { id: string }[];
+            const at = rows.findIndex((row) => row.id === cursor.id);
+            return at >= 0 ? rows.slice(at) : [];
+          }),
+        },
         $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
       },
       events: { notify: vi.fn(async () => undefined) },
@@ -29,8 +35,14 @@ function deps(source: unknown, already: unknown = null) {
 }
 
 const run = { spaceId: "s", userId: "u", threadId: "t-global", sourceMessageId: "m-1" };
-const role = { threadId: "t-role", botId: "bot-main", deliveryKey: "k" };
-const mine = { role: "user", botId: null, clientNonce: null, externalTranscriptFor: null };
+const role = { threadId: "t-role", botId: "bot-main", deliveryKey: "k", askedMessageId: "m-1" };
+const mine = {
+  id: "m-1",
+  role: "user",
+  botId: null,
+  clientNonce: null,
+  externalTranscriptFor: null,
+};
 const copiedBlocks = () => vi.mocked(createThreadMessageInTransaction).mock.lastCall?.[1].blocks;
 
 describe("copyRecruiterMessageToRole", () => {
@@ -59,7 +71,11 @@ describe("copyRecruiterMessageToRole", () => {
       { ...mine, id: "m-1", blocks: [{ kind: "text", text: "高级数据工程师，上海，5 年以上" }] },
       { ...mine, id: "m-0", blocks: [{ kind: "text", text: "你好" }] },
     ]);
-    await copyRecruiterMessageToRole(d as never, run, { ...role, earlierMessages: 1 });
+    await copyRecruiterMessageToRole(d as never, run, {
+      ...role,
+      askedMessageId: "m-2",
+      earlierMessages: 1,
+    });
     expect(copiedBlocks()).toEqual([
       { kind: "text", text: "高级数据工程师，上海，5 年以上" },
       { kind: "text", text: "继续吧" },
@@ -68,11 +84,17 @@ describe("copyRecruiterMessageToRole", () => {
 
   it("copies the request a card was asked on with its answer (branch play 2026-11-28, long-search-finishes)", async () => {
     const { deps: d } = deps([
+      { ...mine, id: "unread", blocks: [{ kind: "text", text: "Other open role" }] },
       { ...mine, id: "m-2", blocks: [{ kind: "text", text: "allow" }] },
+      { ...mine, id: "different", blocks: [{ kind: "text", text: "Unrelated file" }] },
       { ...mine, id: "m-1", blocks: [{ kind: "text", text: "找20位 SRE，Austin现场" }] },
       { ...mine, id: "m-0", blocks: [{ kind: "text", text: "你好" }] },
     ]);
-    await copyRecruiterMessageToRole(d as never, run, role);
+    await copyRecruiterMessageToRole(d as never, run, {
+      ...role,
+      askedMessageId: "m-2",
+      originalRequestId: "m-1",
+    });
     expect(copiedBlocks()).toEqual([
       { kind: "text", text: "找20位 SRE，Austin现场" },
       { kind: "text", text: "allow" },
@@ -116,9 +138,9 @@ describe("copyRecruiterMessageToRole", () => {
 
   it("uses the recruiter's latest message, skipping teammates' messages", async () => {
     const { deps: d } = deps([
-      { ...mine, blocks: [{ kind: "bot_message_received", text: "x" }] },
+      { ...mine, id: "bot", blocks: [{ kind: "bot_message_received", text: "x" }] },
       { ...mine, blocks: [{ kind: "text", text: "Open role 5" }] },
-      { ...mine, blocks: [{ kind: "text", text: "Open role 4" }] },
+      { ...mine, id: "m-0", blocks: [{ kind: "text", text: "Open role 4" }] },
     ]);
     await copyRecruiterMessageToRole(d as never, run, role);
     expect(copiedBlocks()).toEqual([{ kind: "text", text: "Open role 5" }]);

@@ -9,7 +9,12 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
+import {
+  answerRunInput,
+  createDb,
+  createThreadMessageInTransaction,
+  type PrismaClient,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
@@ -168,10 +173,31 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       expect.objectContaining({
         kind: "ask",
         status: "pending",
+        toolCallId: "call",
         approvalEffectId: effect.id,
         approvalEvidenceHash: sendRequestHash(REQUEST),
       }),
     ]);
+    const decline = {
+      spaceId: scope.spaceId,
+      threadId: scope.threadId,
+      runId: current.id,
+      messageId: card.id,
+      answeredByUserId: scope.userId,
+      answer: "deny",
+    };
+    expect(await answerRunInput(p, decline)).toBe(true);
+    expect(await answerRunInput(p, decline)).toBe(false);
+    const responses = await p.sessionInput.findMany({
+      where: { session: { threadId: scope.threadId }, kind: "cardAnswer" },
+    });
+    expect(responses).toHaveLength(1);
+    expect(responses[0]?.payload).toMatchObject({
+      toolCallId: "call",
+      effectId: effect.id,
+      approved: false,
+    });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("the same invocation id sends once", async () => {
@@ -246,6 +272,27 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(fresh.id).not.toBe(card.id);
   });
 
+  it("keeps an MCP tool rejection in the SDK response and the Postgres effect, including on replay", async () => {
+    const { set, execute, services } = harness(() => [{
+      type: "result",
+      data: { isError: true, content: [{ type: "text", text: "Provider refused the recipient." }] },
+    }]);
+    const current = await run();
+    const pressed = invocation(current.id);
+    await set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context);
+    const effect = await p.externalEffect.findFirstOrThrow({
+      where: { idempotencyKey: effectKey(pressed.invocationId) },
+    });
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
+    const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
+    await expect(dispatchApproved(set, approved, call(services, current.id))).rejects.toThrow("refused the recipient");
+    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject({
+      status: "failed", result: { isError: true },
+    });
+    await expect(dispatchApproved(set, approved, call(services, current.id))).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("a send whose outcome is unknown is not sent again", async () => {
     const { set, execute, services } = harness(() => [
       {
@@ -263,7 +310,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
     const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
     const first = await dispatchApproved(set, approved, call(services, current.id));
-    expect(first.details).toMatchObject({ uncertain: true });
+    expect(first.details).toMatchObject({ uncertain: true, deliveryStatus: "unknown" });
     expect(await p.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
       status: "uncertain",
     });

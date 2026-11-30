@@ -139,6 +139,7 @@ async function showCard(
     secrets,
     send.ownerRule ? {} : { oneTimeOnly: true, emailSend: true, ...send.display },
   );
+  if (call.toolCallId) block.toolCallId = call.toolCallId;
   block.text = send.card.title || block.text;
   // A reply's card shows the original email and the reply, editable before Send.
   if (send.card.mailReply) {

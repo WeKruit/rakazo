@@ -1,6 +1,6 @@
 # Harness bake-off: shared setup
 
-Code: rakazo branch `claude/project-thread-ixt919`, folder `apps/sdk-proto/`.
+The original shared fixtures are on `claude/project-thread-ixt919`. The four-harness Modal evaluation and SDK message and approval fixes are on `claude/project-thread-18hcy1` in `apps/sdk-proto/`. See the [decision](verdict.md), [module results](agentic-review.md) and [candidate email transcripts](candidate-email-transcripts.md).
 
 Everything below is shared. The harness is the only part that changes: implement `Harness` from `src/harness.ts`, add it to `HARNESSES` in `src/play.ts`, and run the same journeys.
 
@@ -30,6 +30,8 @@ DATABASE_URL=postgresql://rakazo:rakazo@127.0.0.1:5432/rakazo MCP_TOOL_TIMEOUT=6
 ```
 
 Environment: `EXA_API_KEY` (paid search; `PROTO_MAX_SEARCH_RUNS` caps runs per play, default 3). Model access: in this container the Claude side runs on the Claude Code session's own model access (no separate key). The simulated recruiter, candidates and judge also run on Claude (`PROTO_SIM_MODEL`), so the simulation stays the same whichever harness is under test. An OpenAI harness needs `OPENAI_API_KEY` for the agent only.
+
+The original host-relayed measurements and the native SDK tests exercise different routes. The [selection and product cutover status](verdict.md) identifies the route used for each result. The [action audit](sdk-action-audit.md) links the received messages, original tool IDs, approvals and database outcomes.
 
 ## Measurements (same for every harness)
 
@@ -112,7 +114,7 @@ SDK `@openai/agents` 0.22.0 (JS). Code: rakazo branch `claude/project-thread-18h
 | Mid-run messages (steer) | `RunState.addInput()` on the running streamed result: staged and admitted before the next model call (`runState.d.ts`, `runner/pendingInput`) | Re-running input that was staged after the last model call |
 | Stop | `run(..., { signal })` with an `AbortController` | None |
 | Connection added mid-conversation | `agent.mcpServers` is read before every model call (`runner/modelPreparation`), so replacing it applies at once | Connecting the new servers and swapping the list |
-| Typed answer on a send card | Same tool input guardrail; the host's rejection text carries the typed words and the model calls again with `approvedInWords` | None in the harness (shared host rule) |
+| Typed answer on a send card | The shared player evaluates the recruiter's typed answer against the pending approval for this tool call | None in the harness (shared host rule) |
 
 ## DeepSeek Harness (dsh) leg: where each piece of the business logic lives
 
@@ -183,7 +185,7 @@ Fixed on this branch (666a3be): approvals got no tool input (see the confirmatio
   - pause_campaign (do-not-contact by email, or a whole campaign)
   - find_emails (emulated lookup: one internal inbox per LinkedIn URL, reused on a second lookup)
   - send_outreach (refuses do-not-contact addresses)
-- **Cards:** Confirm and Cancel buttons, or a typed answer. A typed answer goes to the agent. If the words approve the action, the agent calls the tool again with `approvedInWords` set to those words exactly, and the host checks them against what was typed. No prefix rule.
+- **Cards:** Confirm and Cancel buttons, or a typed answer. An agent interprets typed words on the original pending SDK approval. An edit or hold declines the action on that card. A revised draft requires a new approval. The recorded decision, exact draft and mailbox receipt are available to the authorized role and supervisor. [Approval evidence](scoped-mail-results.json)
 - **Other journey fields:**
   - `blip`: outside calls fail for N seconds.
   - Mid-run moves: the recruiter can write again (steers the running turn), press Stop (`interrupt`), or wait.

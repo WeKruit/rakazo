@@ -9,6 +9,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
+import { toolCompletionAuditPayload, toolResultError } from "../run-projection.js";
 import { effectKey } from "./effects.js";
 import { buildToolSet, dispatchApproved } from "./factory.js";
 
@@ -149,6 +150,27 @@ describe("buildToolSet", () => {
       expect.objectContaining({ kind: "send_email", idempotencyKey: effectKey("inv-1") }),
     );
     expect(ledger.effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { plans: [] });
+  });
+
+  it.each(["unknown", "queued"] as const)("preserves a %s dispatch on both native reply paths", async (status) => {
+    // A provider can return a message id before the send receipt is confirmed.
+    const raw = { id: "provider-message", accepted: true };
+    const dispatch = vi.fn<SendToolDefinition["dispatch"]>(async () => ({ status, result: raw }));
+    const svc = services({ kind: "confirmed", request: { to: "a@example.test" }, effectId: "effect" });
+    const set = buildToolSet([sendTool(dispatch)], { services: svc });
+    const call = {
+      scope, invocationId: "inv-1", operationId: "run-1",
+      signal: new AbortController().signal, progress: () => undefined, memo: invocation, services: svc,
+    };
+    const direct = await set.tools[0]!.execute("call", { to: "a@example.test" }, () => {}, scope, invocation, context);
+    const pressed = await dispatchApproved(set, { id: "effect", kind: "send_email", request: {} }, call);
+    for (const result of [direct, pressed]) {
+      expect(result.details).toMatchObject({ deliveryStatus: status, providerResult: raw });
+      expect(result.content[0]).toMatchObject({ type: "text", text: expect.stringContaining(status) });
+      expect(Boolean(toolResultError(result))).toBe(status === "unknown");
+      expect(toolCompletionAuditPayload({ name: "send_email", executionId: "call", result, durationMs: 1 }))
+        .toMatchObject({ deliveryStatus: status, outcome: status === "unknown" ? "error" : "succeeded" });
+    }
   });
 
   it("runs a pressed card stored under another kind through the tool that claims it", async () => {
@@ -330,7 +352,7 @@ describe("buildToolSet", () => {
       { id: "effect-1", kind: "send_email", request: { to: "a@example.com" } },
       call,
     );
-    expect(result.details).toEqual({ outcome: "unknown" });
+    expect(result.details).toMatchObject({ deliveryStatus: "unknown", providerResult: { outcome: "unknown" } });
     await expect(
       dispatchApproved(set, { id: "effect-2", kind: "read_role", request: {} }, call),
     ).rejects.toThrow("No send tool");

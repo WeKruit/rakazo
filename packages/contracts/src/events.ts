@@ -465,6 +465,8 @@ export const AskBlockSchema = z
   .object({
     kind: z.literal("ask"),
     text: z.string(),
+    /** Original model tool call which displayed this card. */
+    toolCallId: Id.optional(),
     approvalEffectId: Id.optional(),
     mailReply: MailReplySchema.optional(),
     approvalEvidenceHash: z

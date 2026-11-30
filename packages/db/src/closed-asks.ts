@@ -44,14 +44,14 @@ export async function closeRunAsksInTransaction(
 /**
  * A message typed while the agent's cards wait answers them (session-host.ts
  * `messageAnswersCards`; Claude Code AskUserQuestion takes typed text as the answer): each waiting
- * card of this agent records the words as its answer, so web, mobile and history read it answered.
+ * question whose tool call took those words records them for web, mobile and history.
  * A send card keeps waiting for its press (send-confirmation.ts); a secret or connect card never
  * takes chat text. Returns the last event's seq, or null when no card changed.
  */
 export async function recordTypedCardAnswers(
   prisma: Pick<PrismaClient, "$transaction">,
   key: { spaceId: string; threadId: string; botId: string },
-  input: { text: string },
+  input: { text: string; toolCallIds: readonly string[] },
 ): Promise<number | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
@@ -72,6 +72,8 @@ export async function recordTypedCardAnswers(
       const blocks: MessageBlock[] = parsed.data.map((block) => {
         if (
           block.kind !== "ask" ||
+          !block.toolCallId ||
+          !input.toolCallIds.includes(block.toolCallId) ||
           !isOpenAskBlock(block) ||
           block.approvalEffectId ||
           block.mailReply ||

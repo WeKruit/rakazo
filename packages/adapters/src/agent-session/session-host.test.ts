@@ -1258,12 +1258,53 @@ describe("session guardrails", () => {
     expect(faux.state.callCount).toBe(1);
     expect(ofType(host.events, "tool_end")[0]?.terminate).toBe(true);
 
-    inputs.submit("cardAnswer", "Berlin", "person", { result: { answer: "Berlin" } });
+    inputs.submit("cardAnswer", "Berlin", "person", {
+      toolCallId: "ask-1",
+      result: { answer: "Berlin" },
+    });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(ofType(host.events, "run_start")).toHaveLength(2);
     expect(userTexts(seen[0]!)).toEqual(["find engineers"]);
     expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: '{"answer":"Berlin"}' }]);
+  });
+
+  it("a new host returns a sibling question's response to the original tool call", async () => {
+    const { faux, models, model } = fauxModels();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      fauxAssistantMessage([
+        fauxToolCall("ask_user", {}, { id: "ask-city" }),
+        fauxToolCall("ask_user", {}, { id: "ask-role" }),
+      ]),
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("Role noted");
+      },
+    ]);
+    const ask = tool("ask_user", async () => "Question shown.");
+    const inputs = memoryInputs();
+    const settings = {
+      openSession: memorySessions(),
+      inputs,
+      config: simpleConfig(models, model, [ask], { cardTools: new Set(["ask_user"]) }),
+    };
+    const host = track(startHost(settings));
+    inputs.submit("message", "help me choose");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    await host.stop();
+    inputs.submit("cardAnswer", "Engineer", "person", {
+      toolCallId: "ask-role",
+      result: { answer: "Engineer" },
+    });
+    const resumed = track(startHost(settings));
+    resumed.notify();
+    await vi.waitFor(() => expect(ofType(resumed.events, "run_end")).toHaveLength(1));
+    expect(toolResults(seen[0]!)).toEqual([
+      { id: "ask-city", text: "Question shown." },
+      { id: "ask-role", text: '{"answer":"Engineer"}' },
+    ]);
   });
 
   it("an answer that arrives while its card's run is still ending waits and is that call's result", async () => {
@@ -1289,6 +1330,7 @@ describe("session guardrails", () => {
           if (event.type === "tool_end" && event.terminate && !answered) {
             answered = true;
             inputs.submit("cardAnswer", "Berlin", "person", {
+              toolCallId: "ask-1",
               result: { answer: "Berlin" },
               runId: event.runId,
             });
@@ -1356,6 +1398,7 @@ describe("session guardrails", () => {
       fauxAssistantMessage(fauxToolCall("send", {}, { id: "send-2" })),
       reply("not sent"),
     ]);
+    let cardsShown = 0;
     const send: AgentTool = {
       name: "send",
       label: "send",
@@ -1364,7 +1407,7 @@ describe("session guardrails", () => {
       async execute() {
         return {
           content: [{ type: "text", text: "Waiting for approval." }],
-          details: { approval: "paused" },
+          details: { approval: "paused", effectId: `effect-${++cardsShown}` },
           terminate: true,
         };
       },
@@ -1385,7 +1428,11 @@ describe("session guardrails", () => {
     inputs.submit("message", "send it");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    inputs.submit("cardAnswer", "allow", "person", { effectId: "effect-1", approved: true });
+    inputs.submit("cardAnswer", "allow", "person", {
+      toolCallId: "send-1",
+      effectId: "effect-1",
+      approved: true,
+    });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(ran).toEqual(["effect-1"]);
@@ -1394,7 +1441,11 @@ describe("session guardrails", () => {
     inputs.submit("message", "send again");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(3));
-    inputs.submit("cardAnswer", "Not now", "person", { effectId: "effect-2", approved: false });
+    inputs.submit("cardAnswer", "Not now", "person", {
+      toolCallId: "send-2",
+      effectId: "effect-2",
+      approved: false,
+    });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(4));
     expect(ran).toEqual(["effect-1"]);
@@ -1413,19 +1464,7 @@ describe("session guardrails", () => {
       fauxAssistantMessage(fauxToolCall("send", {}, { id: "send-1" })),
       fauxAssistantMessage("stopped before sending"),
     ]);
-    const send: AgentTool = {
-      name: "send",
-      label: "send",
-      description: "Test send.",
-      parameters: Type.Object({}),
-      async execute() {
-        return {
-          content: [{ type: "text", text: "Waiting for approval." }],
-          details: { approval: "paused" },
-          terminate: true,
-        };
-      },
-    };
+    const send = sendCard("effect-1");
     const setup: { operationId?: string } = {};
     const aborted = deferred();
     const abortedRuns: string[] = [];
@@ -1450,7 +1489,11 @@ describe("session guardrails", () => {
     inputs.submit("message", "send it");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
-    inputs.submit("cardAnswer", "allow", "person", { effectId: "effect-1", approved: true });
+    inputs.submit("cardAnswer", "allow", "person", {
+      toolCallId: "send-1",
+      effectId: "effect-1",
+      approved: true,
+    });
     host.notify();
     await vi.waitFor(() => expect(setup.operationId).toBeDefined());
     const stop = inputs.submit("stop");
@@ -1460,12 +1503,12 @@ describe("session guardrails", () => {
     await vi.waitFor(() => expect(inputs.delivered.has(stop.id)).toBe(true));
   });
 
-  it("an answer after the conversation moved on is the recruiter's words", async () => {
+  it.each(["ask-1", undefined])("an old answer (%s) cannot replace a newer question of the same kind", async (toolCallId) => {
     const { faux, models, model } = fauxModels();
     const seen: TranscriptContext[] = [];
     await settle(faux, [
       fauxAssistantMessage(fauxToolCall("ask_user", {}, { id: "ask-1" })),
-      fauxAssistantMessage("ok"),
+      fauxAssistantMessage(fauxToolCall("ask_user", {}, { id: "ask-next" })),
       (context) => {
         seen.push(context);
         return fauxAssistantMessage("Berlin it is");
@@ -1486,11 +1529,17 @@ describe("session guardrails", () => {
     inputs.submit("message", "also remote is fine");
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
-    inputs.submit("cardAnswer", "Berlin", "person", { result: { answer: "Berlin" } });
+    inputs.submit("cardAnswer", "Berlin", "person", {
+      toolCallId,
+      result: { answer: "Berlin" },
+    });
     host.notify();
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(3));
     expect(userTexts(seen[0]!)).toEqual(["find engineers", "also remote is fine", "Berlin"]);
-    expect(toolResults(seen[0]!)).toEqual([{ id: "ask-1", text: "Question shown." }]);
+    expect(toolResults(seen[0]!)).toEqual([
+      { id: "ask-1", text: "Question shown." },
+      { id: "ask-next", text: "Question shown." },
+    ]);
   });
 
   it("a message typed while cards wait answers them, an approval as not run", async () => {
@@ -2058,7 +2107,7 @@ describe("the runner's card press", () => {
           effectId: "effect-1",
           result: {
             content: [{ type: "text", text: "Waiting for the recruiter's confirmation." }],
-            details: { approval: "paused" },
+            details: { approval: "paused", effectId: "effect-1" },
           },
         }),
       },
@@ -2278,7 +2327,11 @@ describe("the runner's card press", () => {
   it("a dispatch that reports a failure is the card call's error result", async () => {
     const { dispatched, results, errors } = await press({ failed: "Mailbox rejected the send." });
     expect(dispatched).toHaveLength(1);
-    expect(results).toEqual([{ id: "send-1", text: '{"error":"Mailbox rejected the send."}' }]);
+    expect(results.map(({ id }) => id)).toEqual(["send-1"]);
+    expect(JSON.parse(results[0]!.text)).toMatchObject({
+      deliveryStatus: "unknown",
+      providerResult: { error: "Mailbox rejected the send." },
+    });
     expect(errors).toEqual([true]);
   });
 });

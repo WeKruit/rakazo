@@ -50,6 +50,7 @@ import type { ToolCatalog, ToolScope, ToolServices } from "./tools/contract.js";
 import type { ToolFactoryOptions } from "./tools/factory.js";
 import { buildToolSet } from "./tools/factory.js";
 import type { RunOperations } from "./tools/operation.js";
+import { parametersFor } from "./tools/parameters.js";
 
 export type SessionLoadDeps = ModelDeps &
   Pick<
@@ -461,7 +462,14 @@ async function loadRunnerTools(
     scope,
     assigned.map((tool) => tool.name),
   );
-  const set = buildToolSet(definitions, {
+  // Pi receives the same saved-role or teammate choices used to assemble this conversation.
+  const delegate = assigned.find((tool) => tool.name === "delegate_work");
+  const scoped = definitions.map((definition) =>
+    delegate && definition.name === delegate.name
+      ? { ...definition, parameters: parametersFor(delegate) }
+      : definition,
+  );
+  const set = buildToolSet(scoped, {
     services: runner.services,
     heldByRule,
     ...(runner.bound ? { bound: runner.bound } : {}),

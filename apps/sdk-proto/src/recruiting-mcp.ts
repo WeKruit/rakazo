@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { SendCardReceipts } from "./send-card-receipts.ts";
+import type { RoleMailbox } from "./role-mailbox.ts";
 import type { PrismaClient } from "@rakazo/db";
 import * as z from "zod";
 
@@ -13,6 +15,9 @@ export type MailSide = {
   connected(): boolean;
   blip(): boolean;
   calendarConnected(): boolean;
+  onCampaign?(campaignId: string, roleId: string): Promise<void> | void;
+  roleMailbox?: RoleMailbox;
+  sendReceipts?: SendCardReceipts;
   /** Calls a tool on the recruiter's connected calendar (its MCP server). */
   calendar(tool: string, args: unknown): Promise<unknown>;
 };
@@ -21,6 +26,7 @@ export type RoleRef = {
   roleId: string;
   spaceId: string;
   userId: string;
+  readSource?(artifactId: string): Promise<unknown>;
   /** The recruiter's Connect card for Gmail or Calendar; resolves true once they connected it. */
   requestConnection?(service: "gmail" | "calendar", reason: string): Promise<unknown>;
 };
@@ -33,7 +39,7 @@ export type AccountRef = {
   spaceId: string;
   userId: string;
   newRole(title: string): Promise<{ roleId: string }>;
-  delegate(roleId: string, message: string): void;
+  delegate?(roleId: string, message: string): void;
 };
 
 /**
@@ -48,14 +54,18 @@ export async function startRecruitingMcp(prisma: PrismaClient, mail: MailSide) {
   const accounts = new Map<string, AccountRef>();
   const server = createServer(async (req, res) => {
     const bearer = String(req.headers.authorization ?? "").replace(/^Bearer /, "");
-    const match = req.url?.match(/^\/role\/([^/]+)\/mcp/);
+    const match = req.url?.match(/^\/role\/([^/]+)\/(mcp|mail)$/);
     const role = match ? tokens.get(bearer) : undefined;
     const account = req.url?.startsWith("/account/mcp") ? accounts.get(bearer) : undefined;
     if (!account && (!match || !role || role.roleId !== match[1])) {
       res.writeHead(401).end();
       return;
     }
-    const mcp = account ? accountTools(prisma, account, mail) : recruitingTools(prisma, role as RoleRef, mail);
+    if (match?.[2] === "mail" && (!role || !mail.roleMailbox?.belongsTo(role) || !mail.connected())) {
+      res.writeHead(403).end(); return;
+    }
+    const mcp = account ? accountTools(prisma, account, mail) : match?.[2] === "mail"
+      ? roleMailTools(mail.roleMailbox!, role!.roleId) : recruitingTools(prisma, role as RoleRef, mail);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       transport.close();
@@ -79,9 +89,30 @@ export async function startRecruitingMcp(prisma: PrismaClient, mail: MailSide) {
     forRole(role: RoleRef) {
       const token = randomUUID();
       tokens.set(token, role);
-      return { url: `${base}/role/${role.roleId}/mcp`, token };
+      return { url: `${base}/role/${role.roleId}/mcp`, mailUrl: `${base}/role/${role.roleId}/mail`, token };
     },
   };
+}
+
+function registerSendReceipts(server: McpServer, receipts: SendCardReceipts | undefined, scope: AccountRef | RoleRef) {
+  if (!receipts?.belongsTo(scope)) return;
+  server.registerTool("read_send_receipts", { description: "Read the original human answer to a send card, its decision, exact draft and verified mailbox deliveries. Each result is for that tool call only.",
+    inputSchema: { recipient: z.string().optional() } }, async ({ recipient }) => text(await receipts.read("roleId" in scope ? scope.roleId : undefined, recipient)));
+}
+
+function roleMailTools(mail: RoleMailbox, roleId: string) {
+  const server = new McpServer({ name: "mail", version: "0.1.0" });
+  server.registerTool("list_emails", {
+    description: "Read this role's correspondence and the incoming messages the recruiter assigned to it, newest first.",
+    inputSchema: { campaign_id: z.string().optional(), lead: z.string().optional(), eaccount: z.string().optional(),
+      search: z.string().optional(), limit: z.string().optional(), starting_after: z.string().optional() },
+  }, async args => text(await mail.select(roleId, Object.fromEntries(Object.entries(args).filter((entry): entry is [string, string] => typeof entry[1] === "string")))));
+  server.registerTool("get_email", { description: "Read a message from this role by its provider ID.", inputSchema: { id: z.string() } },
+    async ({ id }) => text(await mail.get(roleId, id)));
+  server.registerTool("reply_to_email", { description: "Reply to an incoming email of this role in the same thread. Requires the recruiter's approval.",
+    inputSchema: { reply_to_uuid: z.string(), eaccount: z.string(), subject: z.string(), body_text: z.string() } },
+    async args => text(await mail.reply(roleId, args)));
+  return server;
 }
 
 function recruitingTools(
@@ -96,6 +127,12 @@ function recruitingTools(
   const server = new McpServer({ name: "recruiting", version: "0.1.0" });
   const tool = (name: string, description: string, shape: z.ZodRawShape, run: (args: any) => Promise<unknown>) =>
     server.registerTool(name, { description, inputSchema: shape }, run as never);
+  if (role.readSource) {
+    const read = role.readSource;
+    tool("artifact_read", "Read the original recruiter request and attached text for the source:<UUID> Kruit delegated to this role. Pass its UUID.",
+      { artifactId: z.string().uuid() }, async ({ artifactId }) => text(await read(artifactId)));
+  }
+  registerSendReceipts(server, mail.sendReceipts, role);
   const lookups = emailLookups(role.roleId);
   {
     [
@@ -247,7 +284,6 @@ function recruitingTools(
           lengthInMinutes: z.number().int().optional(),
           title: z.string().optional(),
           description: z.string().optional().describe("The invitation's text, as the attendees will read it"),
-          approvedInWords: z.string().optional().describe("When the recruiter answered the booking card in words that approve it: their words, exactly"),
         },
         async (args) => {
           if (!mail.calendarConnected()) return text({ error: "the recruiter's Google Calendar is not connected" }, true);
@@ -301,7 +337,7 @@ function recruitingTools(
       ),
       tool(
         "find_emails",
-        "Look up work emails for people by their LinkedIn URL. A lookup already made for a person is returned again instead of paying for a new one.",
+        "Look up work emails for people by their LinkedIn URL. A saved lookup is reused. This test mailbox accepts the internal addresses returned in found; give the recruiter the returned address. Deliverability outside the test mailbox is unverified.",
         { people: z.array(z.object({ name: z.string(), linkedinUrl: z.string() })).min(1) },
         async ({ people }) => {
           const found = [];
@@ -342,7 +378,6 @@ function recruitingTools(
           recipients: z.array(z.object({ email: z.string().email(), name: z.string() })).min(1),
           subject: z.string(),
           body: z.string(),
-          approvedInWords: z.string().optional().describe("When the recruiter answered the send card in words that approve it: their words, exactly"),
         },
         async ({ recipients, subject, body }) => {
           const blocked = recipients.filter((r) => doNotContact(role.roleId).has(r.email.toLowerCase()));
@@ -364,6 +399,7 @@ function recruitingTools(
             email_list: [mail.sender],
             sequences: [{ steps: [{ type: "email", delay: 0, variants: [{ subject, body }] }] }],
           });
+          await mail.onCampaign?.(String(campaign.id), role.roleId);
           await post("/leads/add", {
             campaign_id: campaign.id,
             leads: recipients.map((r) => ({ email: r.email, first_name: r.name.split(" ")[0], last_name: r.name.split(" ").slice(1).join(" ") })),
@@ -395,6 +431,7 @@ function accountTools(prisma: PrismaClient, account: AccountRef, mail: MailSide)
   const tool = (name: string, description: string, shape: z.ZodRawShape, run: (args: any) => Promise<unknown>) =>
     server.registerTool(name, { description, inputSchema: shape }, run as never);
   const mine = { spaceId: account.spaceId, userId: account.userId };
+  registerSendReceipts(server, mail.sendReceipts, account);
   tool(
     "recruiting_candidates",
     "Read the recruiter's roles. operation roles: every role with its title, whether it is archived, saved requirements and how many people its Results hold. operation list: one role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page.",
@@ -419,8 +456,8 @@ function accountTools(prisma: PrismaClient, account: AccountRef, mail: MailSide)
     { limit: z.number().int().optional() },
     async ({ limit }) => {
       if (!mail.connected()) return text({ connected: false, emails: [] });
-      const r = (await fetch(`${mail.base}/instantly/api/v2/emails?limit=${limit ?? 50}`, { headers: { authorization: "Bearer emulated" } }).then((x) => x.json())) as { items: Array<Record<string, unknown>> };
-      return text({ connected: true, emails: r.items.map((e) => ({ direction: ({ 1: "sent", 2: "received", 3: "our reply" } as Record<number, string>)[Number(e.ue_type)] ?? "sent", address: e.lead, subject: e.subject, at: e.timestamp_created })) });
+      const r = (await fetch(`${mail.base}/instantly/api/v2/emails?eaccount=${encodeURIComponent(mail.sender)}&limit=${limit ?? 50}`, { headers: { authorization: "Bearer emulated" } }).then((x) => x.json())) as { items: Array<Record<string, unknown>> };
+      return text({ connected: true, emails: r.items.filter(e => e.eaccount === mail.sender).map((e) => ({ id: e.id, direction: ({ 1: "sent", 2: "received", 3: "our reply" } as Record<number, string>)[Number(e.ue_type)] ?? "sent", address: e.lead, subject: e.subject, at: e.timestamp_created })) });
     },
   );
   tool(
@@ -438,14 +475,15 @@ function accountTools(prisma: PrismaClient, account: AccountRef, mail: MailSide)
     const { roleId } = await account.newRole(title);
     return text({ ok: true, roleId, title });
   });
-  tool(
+  const delegate = account.delegate;
+  if (delegate) tool(
     "delegate_work",
     "Give a request to a role's own conversation, with the recruiter's words as written. The role does the work in its conversation, and its final answer comes back here once.",
     { roleId: z.string(), message: z.string() },
     async ({ roleId, message }) => {
       const role = await prisma.recruitingRole.findFirst({ where: { ...mine, id: roleId } });
       if (!role) return text({ error: "no such role" }, true);
-      account.delegate(role.id, message);
+      delegate(role.id, message);
       return text({ ok: true, role: role.title });
     },
   );

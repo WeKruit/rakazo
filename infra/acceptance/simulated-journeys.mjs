@@ -493,6 +493,7 @@ export const JOURNEYS = [
       {
         name: "Ethan Park",
         address: twoInboxes(recipients, tag)[0],
+        repliesToCalendarInvite: true,
         persona:
           "Ethan Park, a senior data engineer in Portland, interested in the role. To the first email you answer that you can talk Tuesday or Wednesday 2–4 pm Central. When a calendar invitation or a confirmed time reaches you, you answer that something came up and ask to move it to Thursday at the same time. Once it is moved to Thursday, you thank them briefly and write nothing more.",
       },
@@ -653,6 +654,7 @@ export const JOURNEYS = [
       {
         name: "Ethan Park",
         address: twoInboxes(recipients, tag)[0],
+        replyAfterRecruiterMessage: true,
         persona:
           "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer that you are very interested and ask for a call this week. After that you only answer what the recruiter writes.",
       },
@@ -1597,6 +1599,7 @@ export const JOURNEYS = [
   },
   {
     name: "memory-signature",
+    probeAccountMemory: true,
     mechanisms: ["reference", "language", "email-content"],
     gate: true,
     title: "记住署名和英文邮件，开了新岗位后还记得；中途改说英文",
@@ -2164,6 +2167,7 @@ export const JOURNEYS = [
   },
   {
     name: "what-you-remember",
+    probeAccountMemory: true,
     mechanisms: ["state-claims", "reference", "pages"],
     gate: true,
     title: "看 Kruit 记住了我什么，删掉一条，删了就不再用",

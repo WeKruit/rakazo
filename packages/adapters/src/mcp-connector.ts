@@ -37,6 +37,7 @@ import {
   getRecruitingWorkspaceCrmTarget,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
+  recruitingGlobalGroupId,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -2303,7 +2304,42 @@ export class McpConnector implements ConnectorProvider {
   private async instantlyCampaignScope(
     context: AdapterContext,
     serverId: string,
-  ): Promise<{ campaignIds: string[]; workspaceKey: string } | null> {
+    accountMailboxRead = false,
+  ): Promise<{ campaignIds: string[]; workspaceKey: string; mailboxes?: string[] } | null> {
+    if (accountMailboxRead) {
+      if (!context.runId || !context.botId) throw new IsolationError();
+      const run = await this.prisma.run.findFirst({
+        where: {
+          id: context.runId,
+          userId: context.userId,
+          spaceId: context.spaceId,
+          botId: context.botId,
+          thread: {
+            userId: context.userId,
+            spaceId: context.spaceId,
+            groupId: recruitingGlobalGroupId(context),
+            activeRecruitingRoleId: null,
+          },
+        },
+        select: { id: true },
+      });
+      if (!run) throw new IsolationError();
+      const { campaigns, mailboxes } = await ownedInstantly(
+        this.prisma,
+        context.spaceId,
+        serverId,
+        context.userId,
+      );
+      if (!mailboxes.length)
+        throw new IsolationError(
+          "This recruiting account has no confirmed sending mailbox on this connection",
+        );
+      return {
+        campaignIds: campaigns,
+        workspaceKey: JSON.stringify(["account", serverId]),
+        mailboxes,
+      };
+    }
     const scope = await this.roleCampaignScope(context, serverId);
     if (scope) return scope;
     const server = await this.prisma.mcpServer.findFirst({
@@ -2437,8 +2473,9 @@ export class McpConnector implements ConnectorProvider {
     context: AdapterContext,
     serverId: string,
     expected: Awaited<ReturnType<McpConnector["instantlyCampaignScope"]>>,
+    accountMailboxRead = false,
   ) {
-    const current = await this.instantlyCampaignScope(context, serverId);
+    const current = await this.instantlyCampaignScope(context, serverId, accountMailboxRead);
     if (JSON.stringify(current) !== JSON.stringify(expected))
       throw new IsolationError("The current role or campaign mapping changed during the operation");
   }
@@ -2528,9 +2565,14 @@ export class McpConnector implements ConnectorProvider {
       const input = historyInput ?? mailboxInput ?? contactInput!;
       const authorize = () => this.authorizeInstantlyRest(call, context, redactions);
       const credential = await authorize();
+      const accountMailboxRead = Boolean(context.accountWideConversation && !isHistory);
       let emailScope: Awaited<ReturnType<typeof this.instantlyCampaignScope>>;
       try {
-        emailScope = await this.instantlyCampaignScope(context, credential.server.id);
+        emailScope = await this.instantlyCampaignScope(
+          context,
+          credential.server.id,
+          accountMailboxRead,
+        );
       } catch (error) {
         // An account that has never sent has no mail to read; that is an answer, not a failure.
         if (!(error instanceof NoOutreachCampaignError)) throw error;
@@ -2548,7 +2590,12 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       const assertAuthorized = async () => {
-        await this.assertInstantlyScope(context, credential.server.id, emailScope);
+        await this.assertInstantlyScope(
+          context,
+          credential.server.id,
+          emailScope,
+          accountMailboxRead,
+        );
         const current = await authorize();
         if (current.secretId !== credential.secretId || current.digest !== credential.digest)
           throw new IsolationError();
@@ -2589,15 +2636,28 @@ export class McpConnector implements ConnectorProvider {
           !sameInstantlyAddresses(anchor.eaccount, anchor.eaccount))
       )
         throw new Error("The current native email anchor is invalid");
-      const campaignId = emailScope
-        ? scopedInstantlyCampaign(
-            { campaign_id: input.campaign_id ?? anchor?.campaign_id },
-            emailScope.campaignIds,
-          )
-        : input.campaign_id;
+      const campaignId =
+        emailScope && (!emailScope.mailboxes || input.campaign_id)
+          ? scopedInstantlyCampaign(
+              { campaign_id: input.campaign_id ?? anchor?.campaign_id },
+              emailScope.campaignIds,
+            )
+          : input.campaign_id;
       if (anchor && campaignId && anchor.campaign_id !== campaignId)
         throw new IsolationError("Email anchor does not belong to the requested role campaign");
       const defaulted = contactInput ?? mailboxInput;
+      if (defaulted && emailScope?.mailboxes) {
+        const mailboxes = emailScope.mailboxes;
+        if (!defaulted.eaccount && mailboxes.length === 1) defaulted.eaccount = mailboxes[0];
+        if (
+          !defaulted.eaccount ||
+          !mailboxes.some((mailbox) => sameInstantlyAddresses(mailbox, defaulted.eaccount))
+        ) {
+          throw new IsolationError(
+            "Choose a confirmed sending mailbox belonging to this recruiting account",
+          );
+        }
+      }
       if (defaulted && !defaulted.eaccount) {
         // Same rule as ensure_role_campaign: one connected mailbox is the default sending side.
         phase = "default mailbox";
@@ -2680,6 +2740,9 @@ export class McpConnector implements ConnectorProvider {
         page.items.some(
           (email) =>
             (campaignId && email.campaign_id !== campaignId) ||
+            (emailScope?.mailboxes &&
+              email.campaign_id &&
+              !emailScope.campaignIds.includes(email.campaign_id)) ||
             (anchor
               ? email.organization_id !== anchor.organization_id ||
                 email.thread_id !== anchor.thread_id ||
@@ -2706,7 +2769,7 @@ export class McpConnector implements ConnectorProvider {
       )
         throw new Error("Email page does not match the requested scope");
       reason = "";
-      if (contactInput && page.items.length === 0) {
+      if (contactInput && page.items.length === 0 && !emailScope?.mailboxes) {
         // An empty page is the symptom of contact/mailbox arguments passed the wrong way round.
         phase = "argument check";
         const account = await safeFetch(

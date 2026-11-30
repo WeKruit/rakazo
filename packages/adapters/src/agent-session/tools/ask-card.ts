@@ -9,6 +9,7 @@ import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 // `cardAnswerPrompt`; Claude Code AskUserQuestion).
 
 export interface AskCard {
+  toolCallId?: string;
   text: string;
   detail?: string;
   actions?: { id: string; label: string }[];
@@ -48,6 +49,7 @@ export async function showAskCard(
     blocks: [
       {
         kind: "ask",
+        ...(card.toolCallId ? { toolCallId: card.toolCallId } : {}),
         text: safeText,
         detail: safeDetail,
         status: "pending",

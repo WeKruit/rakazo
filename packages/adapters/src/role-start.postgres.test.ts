@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDb, createThreadMessageInTransaction } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { openRoleGroup } from "./role-start.js";
+import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "opens one role per title when one message asks for several in parallel (staging 11-16)",
@@ -24,7 +24,23 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           data: { id: `${id}-${bot}`, spaceId: id, userId: id, name: bot, color: "purple" },
         });
       await p.thread.create({ data: { id, spaceId: id, userId: id, botId: `${id}-main` } });
-      await p.$transaction((tx) =>
+      const original = await p.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId: id,
+          role: "user",
+          blocks: [
+            { kind: "text", text: "Use the attached brief." },
+            {
+              kind: "file",
+              name: "brief.pdf",
+              size: 10,
+              mimeType: "application/pdf",
+              artifactId: "synthetic-brief",
+            },
+          ],
+        }),
+      );
+      const consumed = await p.$transaction((tx) =>
         createThreadMessageInTransaction(tx, {
           threadId: id,
           role: "user",
@@ -37,7 +53,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           userId: id,
           threadId: id,
           title,
-          fallback: `effect-${title}`,
+          askedMessageId: consumed.id,
           botIds: [`${id}-main`, `${id}-reviewer`],
         });
       const opened = await Promise.all(["Java", "Android", "Data Engineer"].map(open));
@@ -62,9 +78,41 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         expect(saved.revisions[0]?.criteria).toEqual([]);
       }
       // Asking again for one of them finds the same role.
+      await p.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId: id,
+          role: "user",
+          blocks: [{ kind: "text", text: "An unread request for a different team." }],
+        }),
+      );
       const repeat = await open("Java");
+      expect(repeat.askedMessageId).toBe(consumed.id);
       expect(repeat.group?.id).toBe(opened[0]?.group?.id);
       expect(repeat.roleId).toBe(opened[0]?.roleId);
+      const teamThreadId = repeat.group.thread!.id;
+      const copy = () =>
+        copyRecruiterMessageToRole(
+          { prisma: p, events: { notify: async () => undefined } },
+          { spaceId: id, threadId: id },
+          {
+            threadId: teamThreadId,
+            botId: `${id}-main`,
+            deliveryKey: repeat.roleKey,
+            askedMessageId: consumed.id,
+            originalRequestId: original.id,
+            title: "Java",
+          },
+        );
+      const copies = await Promise.all([copy(), copy()]);
+      expect(copies[0]).toContain("brief.pdf (artifact synthetic-brief)");
+      const receipts = await p.message.findMany({
+        where: { threadId: teamThreadId, role: "user" },
+      });
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]?.blocks).toEqual([
+        ...(original.blocks as object[]),
+        ...(consumed.blocks as object[]),
+      ]);
       expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
     } finally {
       await p.recruitingRole.deleteMany({ where: { spaceId: id } }).catch(() => undefined);

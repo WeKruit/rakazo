@@ -85,6 +85,8 @@ interface LiveOperation {
 
 export function createRunOperations(deps: RunOperationsDeps): RunOperations {
   const live = new Map<string, LiveOperation>();
+  // Pi can consume a steer before the first tool opens this operation's facts.
+  const beforeFirstTool = new Map<string, { id: string; text: string }>();
   /** Operations that ended on this worker: a late call never opens their facts again. */
   const ended = new Set<string>();
   const sessions = new Map<string, { tools: readonly OfferedTool[]; contextWindow?: number }>();
@@ -313,6 +315,13 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       let operation = live.get(call.operationId);
       if (!operation) {
         operation = open(call);
+        const consumed = beforeFirstTool.get(call.operationId);
+        beforeFirstTool.delete(call.operationId);
+        if (consumed)
+          operation.facts = operation.facts.then((facts) => {
+            if (consumed.id !== facts.run.sourceMessageId) facts.steeredMessage = consumed;
+            return facts;
+          });
         live.set(call.operationId, operation);
       }
       return operation.facts;
@@ -330,29 +339,48 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
     },
     contextWindow: (sessionId) => sessions.get(sessionId)?.contextWindow,
     async steered(operationId, messageId) {
-      const operation = live.get(operationId);
-      if (!operation) return;
-      const facts = await operation.facts.catch(() => undefined);
-      if (!facts) return;
+      if (ended.has(operationId)) return;
       const message = await deps.prisma.message.findFirst({
-        where: { id: messageId, threadId: facts.run.threadId, role: "user" },
+        where: {
+          id: messageId,
+          role: "user",
+          botId: null,
+          externalTranscriptFor: null,
+          thread: { runs: { some: { id: operationId } } },
+        },
         select: { id: true, blocks: true },
       });
-      const text = (Array.isArray(message?.blocks) ? (message.blocks as MessageBlock[]) : [])
+      const blocks = (Array.isArray(message?.blocks) ? message.blocks : []) as MessageBlock[];
+      if (
+        !message ||
+        !blocks.length ||
+        !blocks.every(
+          (block) => block.kind === "text" || block.kind === "file" || block.kind === "image",
+        )
+      )
+        return;
+      const text = blocks
         .flatMap((block) => (block.kind === "text" ? [block.text] : []))
         .join("\n")
         .trim();
-      // The operation's own prompt is not a steer.
-      if (message && text && message.id !== facts.run.sourceMessageId)
-        facts.steeredMessage = { id: message.id, text };
+      if (!text && !blocks.some((block) => block.kind === "file" || block.kind === "image")) return;
+      const consumed = { id: message.id, text };
+      const operation = live.get(operationId);
+      if (!operation) {
+        if (!ended.has(operationId)) beforeFirstTool.set(operationId, consumed);
+        return;
+      }
+      const facts = await operation.facts.catch(() => undefined);
+      if (facts && consumed.id !== facts.run.sourceMessageId) facts.steeredMessage = consumed;
     },
     async end(operationId) {
       const operation = live.get(operationId);
-      if (!operation) return;
+      beforeFirstTool.delete(operationId);
       live.delete(operationId);
       ended.add(operationId);
       // Bounded: only ids are kept, and the oldest go first.
       if (ended.size > 10_000) ended.delete(ended.values().next().value as string);
+      if (!operation) return;
       operation.abort.abort(new Error("The run ended."));
       await operation.facts.catch(() => undefined);
       await operation.cleanup();

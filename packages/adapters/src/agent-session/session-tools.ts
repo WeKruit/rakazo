@@ -4,6 +4,7 @@ import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   isBackgroundRunTrigger,
+  INSTANTLY_MCP_ENDPOINT,
   recruiterService,
   recruitingAgentScope,
   shortQuestion,
@@ -370,12 +371,21 @@ export async function assembleRunTools(input: RunToolsInput) {
   // (branch play 11-28: woken by a role's answer, it read the role's campaign itself).
   // One route per capability (P18): outside the owner's account an agent gets only services from
   // `recruiterService`; anything else connected before stays stored, unused.
-  const recruiterServers = deploymentOwner
-    ? undefined
-    : await loadRecruiterServerIds(prisma, run, discovered);
+  const correspondenceOnly = agentScope?.connectorTools === "correspondence";
+  const recruiterServers =
+    deploymentOwner && !correspondenceOnly
+      ? undefined
+      : await loadRecruiterServers(prisma, run, discovered);
   const exposedConnectorTools = discovered.filter(
     (tool) =>
-      agentScope?.connectorTools !== false &&
+      (!correspondenceOnly ||
+        (tool.readOnly === true &&
+          tool.route?.connectorId === "mcp" &&
+          recruiterServers?.get(tool.route.resourceId ?? "") === INSTANTLY_MCP_ENDPOINT &&
+          [
+            "native_instantly_list_mailbox_emails",
+            "native_instantly_search_contact_emails",
+          ].includes(tool.route.toolName))) &&
       (!recruiterServers ||
         (tool.route?.connectorId === "mcp" && recruiterServers.has(tool.route.resourceId ?? ""))) &&
       !builtinAgentTools.some((builtin) => builtin.name === tool.name) &&
@@ -809,11 +819,11 @@ function toPlainAgentTool(
 }
 
 /** The MCP servers behind these tools that a recruiter's agent may use (`recruiterService`). */
-async function loadRecruiterServerIds(
+async function loadRecruiterServers(
   prisma: PrismaClient,
   run: { spaceId: string; userId: string },
   discovered: readonly ConnectorTool[],
-): Promise<Set<string>> {
+): Promise<Map<string, string | null>> {
   const ids = [
     ...new Set(
       discovered.flatMap((tool) =>
@@ -821,10 +831,10 @@ async function loadRecruiterServerIds(
       ),
     ),
   ];
-  if (!ids.length) return new Set();
+  if (!ids.length) return new Map();
   const servers = await prisma.mcpServer.findMany({
     where: { id: { in: ids }, spaceId: run.spaceId, userId: run.userId },
     select: { id: true, slug: true, name: true, endpoint: true },
   });
-  return new Set(servers.filter(recruiterService).map((server) => server.id));
+  return new Map(servers.filter(recruiterService).map((server) => [server.id, server.endpoint]));
 }

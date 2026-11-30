@@ -209,6 +209,7 @@ describe("ask_user", () => {
         blocks: [
           expect.objectContaining({
             kind: "ask",
+            toolCallId: "call",
             text: "Which city?",
             actions: [
               { id: "choice-1", label: "Austin" },

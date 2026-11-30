@@ -283,32 +283,34 @@ export const openaiHarness: Harness = {
               running!.result = result;
               for (const t of early.splice(0)) result.state.addInput(t);
               try {
-                for await (const ev of result) {
-                  if (ev.type !== "run_item_stream_event") continue;
-                  if (ev.name === "message_output_created") {
-                    const raw = ev.item.rawItem as {
-                      content?: Array<{ type: string; text?: string }>;
-                    };
-                    const t = (raw.content ?? [])
-                      .map((c) => c.text ?? "")
-                      .join("");
-                    if (t.trim()) input.onText(t);
+                const readEvents = async () => {
+                  for await (const ev of result) {
+                    if (ev.type !== "run_item_stream_event") continue;
+                    if (ev.name === "message_output_created") {
+                      const raw = ev.item.rawItem as {
+                        content?: Array<{ type: string; text?: string }>;
+                      };
+                      const t = (raw.content ?? [])
+                        .map((c) => c.text ?? "")
+                        .join("");
+                      if (t.trim()) input.onText(t);
+                    }
+                    if (ev.name === "tool_called") {
+                      const raw = ev.item.rawItem as {
+                        name?: string;
+                        arguments?: string;
+                        type: string;
+                      };
+                      const server = serverOf.get(raw.name ?? "") ?? "builtin";
+                      let args: unknown = raw.arguments;
+                      try {
+                        args = JSON.parse(raw.arguments ?? "{}");
+                      } catch {}
+                      input.onTool(server, raw.name ?? raw.type, args);
+                    }
                   }
-                  if (ev.name === "tool_called") {
-                    const raw = ev.item.rawItem as {
-                      name?: string;
-                      arguments?: string;
-                      type: string;
-                    };
-                    const server = serverOf.get(raw.name ?? "") ?? "builtin";
-                    let args: unknown = raw.arguments;
-                    try {
-                      args = JSON.parse(raw.arguments ?? "{}");
-                    } catch {}
-                    input.onTool(server, raw.name ?? raw.type, args);
-                  }
-                }
-                await result.completed;
+                };
+                await Promise.all([result.completed, readEvents()]);
               } catch (e) {
                 if (!controller.signal.aborted) throw e;
               } finally {

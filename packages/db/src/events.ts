@@ -1056,6 +1056,7 @@ async function commitAnswerRunInput(
       ...(answerMessageId ? { messageId: answerMessageId } : {}),
       payload: {
         ...cardResult,
+        ...(pendingAsk.toolCallId ? { toolCallId: pendingAsk.toolCallId } : {}),
         runId: input.runId,
         // The recruiter's own words for the card, used when the conversation moved on past it.
         text: secretAsk
