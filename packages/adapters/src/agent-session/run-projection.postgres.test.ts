@@ -176,6 +176,47 @@ describePostgres("run projection (PostgreSQL)", () => {
     }
   });
 
+  it("a run in a role's conversation records the role revision it started on", async () => {
+    const t = await setup([fauxAssistantMessage("On it.")]);
+    const roleId = `projection-role-${t.thread.id}`;
+    await prisma.$transaction(async (tx) => {
+      await tx.recruitingRole.create({
+        data: {
+          id: roleId,
+          spaceId,
+          userId,
+          sourceThreadId: t.thread.id,
+          title: "Role",
+          revision: 1,
+          currentRevisionId: `${roleId}-revision`,
+        },
+      });
+      await tx.recruitingRoleRevision.create({
+        data: {
+          id: `${roleId}-revision`,
+          roleId,
+          revision: 1,
+          sourceRefs: [],
+          criteria: {},
+          preferences: {},
+          definitionQuestions: [],
+        },
+      });
+      await tx.thread.update({
+        where: { id: t.thread.id },
+        data: { activeRecruitingRoleId: roleId },
+      });
+    });
+    const { driven } = await t.run("op-role-revision", "find ten");
+    await driven;
+    await t.settle();
+    const run = await prisma.run.findUniqueOrThrow({
+      where: { id: "op-role-revision" },
+      select: { initialRecruitingRoleRevisionId: true },
+    });
+    expect(run.initialRecruitingRoleRevisionId).toBe(`${roleId}-revision`);
+  });
+
   it("one run row per Pi operation", async () => {
     let echoes = 0;
     const echo: AgentHarnessTool<undefined> = {

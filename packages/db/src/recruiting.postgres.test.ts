@@ -97,35 +97,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         status: "running",
       },
     });
-    const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: input.roleId } });
-    const bytes = Buffer.from(
-      JSON.stringify({
-        version: 1,
-        actor: { spaceId, userId },
-        runId: run.id,
-        threadId: scope.threadId,
-        botId: run.botId,
-        roleId: role.id,
-        roleRevisionId: role.currentRevisionId,
-        roleRevision: role.revision,
-      }),
-    );
-    const hash = createHash("sha256").update(bytes).digest("hex");
-    const adopted = await recruiting.recordRecruitingContextAdoption(prisma, actor, {
-      runId: run.id,
-      threadId: scope.threadId,
-      botId: run.botId,
-      roleId: role.id,
-      roleRevisionId: role.currentRevisionId,
-      artifact: {
-        name: "role-context.json",
-        mimeType: "application/json",
-        size: bytes.length,
-        hash,
-        storageKey: `test-context-${run.id}-${hash}`,
-        clientNonce: `role-context:${run.id}:${hash}`,
-      },
-    });
     const effectRequest = { operation: "save", ...input };
     const effect = await prisma.externalEffect.create({
       data: {
@@ -142,11 +113,9 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         runId: run.id,
         threadId: scope.threadId,
         botId: run.botId,
-        contextArtifact: { artifactId: adopted.artifact.id, sha256: hash },
         effectId: effect.id,
         effectRequest,
       },
-      artifacts: [{ artifactId: adopted.artifact.id, bytes }],
     };
   }
   async function roleRunFixture(text = "Candidate personally implemented geometry transforms") {
@@ -2441,67 +2410,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     );
   });
 
-  it("records one immutable native adoption artifact and event per context nonce", async () => {
-    expect(recruiting.recordRecruitingContextAdoption).toBeTypeOf("function");
-    const current = await recruiting.createRecruitingRole(prisma, actor, roleInput());
-    // One live run per agent and conversation: earlier tests' runs here have ended.
-    await endLiveRuns(threadId);
-    const run = await prisma.run.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        threadId,
-        sourceMessageId: messageId,
-        trigger: "user",
-        status: "running",
-      },
-    });
-    const input = {
-      runId: run.id,
-      threadId,
-      botId,
-      roleId: current.role.id,
-      roleRevisionId: current.revision.id,
-      sourceMessageId: messageId,
-      artifact: {
-        name: `context-${run.id}-${hash}.json`,
-        mimeType: "application/json",
-        size: 2,
-        hash,
-        storageKey: `context-${run.id}`,
-        clientNonce: `context-${run.id}`,
-      },
-    };
-    const first = await recruiting.recordRecruitingContextAdoption(prisma, actor, input);
-    expect(first.created).toBe(true);
-    expect(first.artifact.version).toBe(1);
-    expect(first.artifact.rootArtifactId).toBeNull();
-    expect(first.event.payload).toEqual({
-      roleId: current.role.id,
-      roleRevisionId: current.revision.id,
-      contextArtifact: { artifactId: first.artifact.id, sha256: hash },
-    });
-    const replay = await recruiting.recordRecruitingContextAdoption(prisma, actor, {
-      ...input,
-      artifact: { ...input.artifact, hash: "b".repeat(64), storageKey: "unused-upload" },
-    });
-    expect(replay.created).toBe(false);
-    expect(replay.artifact).toEqual(first.artifact);
-    expect(replay.event).toEqual(first.event);
-    expect(
-      await prisma.event.count({ where: { runId: run.id, type: "recruiting.context.adopted" } }),
-    ).toBe(1);
-    expect(
-      (await prisma.run.findUniqueOrThrow({ where: { id: run.id } }))
-        .initialRecruitingRoleRevisionId,
-    ).toBe(current.revision.id);
-    await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
-    await expect(recruiting.recordRecruitingContextAdoption(prisma, actor, input)).rejects.toThrow(
-      IsolationError,
-    );
-  });
-
   async function researchFixture(includeCriterion = false) {
     const salary = "GBP 90,000 to 120,000";
     const f = await nativeAsk(
@@ -2655,16 +2563,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       storageKey: `${label}-${f.run.id}`,
       clientNonce: `${label}-${f.run.id}`,
     });
-    const adopted = await recruiting.recordRecruitingContextAdoption(prisma, actor, {
-      runId: f.run.id,
-      threadId: f.thread.id,
-      botId,
-      roleId: role.role.id,
-      roleRevisionId: role.revision.id,
-      sourceMessageId: f.original.id,
-      artifact: metadata("context"),
-    });
-    const contextArtifact = { artifactId: adopted.artifact.id, sha256: adopted.artifact.hash };
     const frozenRequest = [
       "native",
       "direct",
@@ -2692,7 +2590,6 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       clientNonce: `action-${f.run.id}`,
       recallScope: null,
       requestArtifact: metadata("request"),
-      contextArtifact,
       frozenRequest,
       effectKind: "mcp_research",
     };

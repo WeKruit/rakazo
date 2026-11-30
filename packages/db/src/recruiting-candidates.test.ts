@@ -4597,21 +4597,6 @@ function nativeCandidateFixture() {
     },
     event: {
       findMany: vi.fn(async () => []),
-      findFirst: vi.fn(async () => ({
-        id: "adoption",
-        seq: 1,
-        spaceId: actor.spaceId,
-        threadId: "thread",
-        botId: "bot",
-        runId: "run",
-        type: "recruiting.context.adopted",
-        payload: {
-          roleId: "role",
-          roleRevisionId: "revision",
-          contextArtifact: { artifactId: "context", sha256: f.hash },
-        },
-        createdAt: f.now,
-      })),
     },
     recruitingCandidatePage: {
       findUnique: vi.fn(async ({ where }) => pages.get(where.effectId) ?? null),

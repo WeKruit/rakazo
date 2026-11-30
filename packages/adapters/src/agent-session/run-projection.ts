@@ -828,9 +828,16 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
           select: { id: true },
         });
         await cancelRunsInTransaction(tx, orphans, endedAt);
+        // The role revision the run starts on, which scheduling and the inbox check the run's
+        // reads and writes against.
+        const role = await tx.thread.findUnique({
+          where: { id: key.threadId },
+          select: { activeRecruitingRole: { select: { currentRevisionId: true } } },
+        });
         await tx.run.create({
           data: {
             id: runId,
+            initialRecruitingRoleRevisionId: role?.activeRecruitingRole?.currentRevisionId,
             spaceId: key.spaceId,
             botId: key.botId,
             threadId: key.threadId,
