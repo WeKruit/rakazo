@@ -37,11 +37,8 @@ export function scheduleTools(services: BuiltinServices): ToolDefinition[] {
           timezone: args.timezone ? String(args.timezone) : undefined,
           schedule: compactScheduleInput({
             cron: args.cron,
-            every: args.every,
-            unit: args.unit,
             runAt: args.runAt,
             delayMinutes: args.delayMinutes,
-            delaySeconds: args.delaySeconds,
           }),
         }),
       );
@@ -67,7 +64,6 @@ export function scheduleTools(services: BuiltinServices): ToolDefinition[] {
             botId: bot.id,
             threadId: thread.id,
             groupId: thread.groupId,
-            runId: run.id,
           },
           args,
         ),
