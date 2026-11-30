@@ -7,14 +7,11 @@ import {
   createThreadMessageInTransaction,
   lockSpaceForContentCreation,
   openRecruitingRoleInTransaction,
+  roleSourceNonce,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
-
-/** The message a new role's conversation opens with: a copy of the recruiter's words elsewhere. */
-const ROLE_START_NONCE = "start-role:";
-export const roleSourceNonce = (deliveryKey: string) => ROLE_START_NONCE + deliveryKey;
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {

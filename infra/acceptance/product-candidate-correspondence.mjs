@@ -19,9 +19,11 @@ import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
 
 assert.match(process.env.DATABASE_URL ?? "", /@127\.0\.0\.1:\d+\/product_role_/);
 assert.equal(process.env.NODE_ENV, "test");
+const rescheduling = process.env.LAUNCH_SCENARIO === "candidate-reschedule";
+const actorBudget = rescheduling ? 0.12 : 0;
 const budget = await startTestModelBudget(
   process.env.ANTHROPIC_API_KEY,
-  Number(process.env.LAUNCH_MODEL_BUDGET_USD),
+  Number(process.env.LAUNCH_MODEL_BUDGET_USD) - actorBudget,
 );
 const model = "claude-sonnet-5-5",
   actorModel = "gpt-6.2-sol";
@@ -59,6 +61,9 @@ async function wait(label, read, milliseconds = 140000) {
 }
 async function agent(task, context) {
   if (evidence.actors.length >= 5) throw Error("Actor call limit");
+  const input = task + "\nRespond only with a JSON object. Synthetic evidence follows.\n" + JSON.stringify(context);
+  if (actorBudget && (evidence.actorUsd ?? 0) + ((Buffer.byteLength(input) + 32) * 2 + 7000) / 1e6 > actorBudget)
+    throw Error("Recruiter/reviewer model budget reached");
   const result = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
@@ -69,15 +74,14 @@ async function agent(task, context) {
       model: actorModel,
       store: false,
       max_output_tokens: 700,
-      input:
-        task +
-        "\nRespond only with a JSON object. Synthetic evidence follows.\n" +
-        JSON.stringify(context),
+      input,
     }),
     signal: AbortSignal.timeout(70000),
   });
   if (!result.ok) throw Error("Actor HTTP " + result.status);
   const body = await result.json();
+  const usage = body.usage, cached = usage.input_tokens_details?.cached_tokens ?? 0;
+  evidence.actorUsd = (evidence.actorUsd ?? 0) + ((usage.input_tokens - cached) * 2 + cached * 0.1 + usage.output_tokens * 10) / 1e6;
   const response = JSON.parse(
     body.output.flatMap((x) => x.content ?? []).find((x) => x.type === "output_text").text,
   );
@@ -144,7 +148,7 @@ const rowToLetter = (m) => ({
   kind: m.ue_type,
   receivedAt: m.timestamp_email,
 });
-try {
+async function runJourney() {
   app = await createApp({
     databaseUrl: process.env.DATABASE_URL,
     realtimeDatabaseUrl: process.env.DATABASE_URL,
@@ -159,7 +163,9 @@ try {
     sandboxProvider: "fake",
     mcpAllowPrivateEndpoint: true,
     composio: new ComposioEmulator(),
-    remoteConnectors: productMailTransport(emulator.base),
+    remoteConnectors: rescheduling
+      ? (await import("./product-candidate-reschedule.mjs")).calendarAndMail(emulator)
+      : productMailTransport(emulator.base),
   });
   const owner = "mail-" + randomUUID() + "@rakazo.test";
   const signup = await app.app.request("/api/auth/sign-up/email", {
@@ -246,6 +252,12 @@ try {
     },
     { campaignId, campaignName: title, eaccount: sender },
   );
+  if (rescheduling) {
+    const { checkReschedule } = await import("./product-candidate-reschedule.mjs");
+    await checkReschedule({ app, rpc, emulator, sender, owner, candidate, title, origin, group,
+      campaignId, roleId, scope, server, evidence, agent, startWorker, wait, log });
+    return;
+  }
   const cast = await agent(
     "Play the recruiter and candidate writing a prior email conversation and one new message. Existing first outreach asks only for interest; the candidate's answer shares an actual synthetic resume URL https://cv.example.test/riley.pdf for future reference without expressing interest, asking questions, or giving a phone. Three days later the same candidate forwards their own earlier note under a different subject and now says YES, interested. The new message must not include the resume link or any phone, and must not tell the recruiter what to ask. Return {earlierSubject,outreach,resumeMessage,newSubject,newMessage}.",
     { candidate: "Riley", recruiter: "Morgan", title },
@@ -486,6 +498,10 @@ try {
   );
   evidence.passed = evidence.reviewer.pass === true;
   assert.ok(evidence.passed, JSON.stringify(evidence.reviewer.reasons));
+}
+
+try {
+  await runJourney();
 } catch (e) {
   evidence.failure = { message: String(e) };
   process.exitCode = 1;
@@ -558,6 +574,7 @@ try {
   if (evidence.failure && !evidence.reviewer && evidence.letters.length) {
     try {
       evidence.reviewer = await agent(
+        rescheduling ? "Independently judge the interrupted candidate interview change. Check the two inbound offers and the independent provider's same event ID, approved change, guests and duration. Fail any missing step. Return {pass:boolean,reasons:string[]}." :
         "Independently review this interrupted recruiting mail journey against the same goal: cross-thread contact-only reply, public human approval, delivery on the latest candidate email and no duplicates. Report pass=false if any required transition lacks direct evidence. Describe exactly where the flow stopped. Return {pass:boolean,reasons:string[]}.",
         {
           letters: evidence.letters,
@@ -567,6 +584,7 @@ try {
             m.blocks.filter((b) => b.kind === "text" || b.kind === "ask"),
           ),
           failure: evidence.failure,
+          ...(rescheduling ? { original: evidence.originalEvent, calendar: emulator.calendar.events(), approval: evidence.approval } : {}),
         },
       );
     } catch (reviewError) {

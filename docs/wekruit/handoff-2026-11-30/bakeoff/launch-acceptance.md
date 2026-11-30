@@ -74,3 +74,13 @@ Claude 切换后的专项通过普通 `threads/send` 和 `threads/answer` 搭配
 - **候选人第二次回信和约面未通过本轮。** 16:16:08 UTC Tranush 在同一线程再次入站，消息 `640b1cc2-ca4f-4f19-a30b-f9226d206cbf` 给出周二或周三 14:00–16:00。35 秒后 Kruit 却说只找到 16:13 的第一封入站。三张后续卡都引用了招聘者已发的邮件 `400cf372-87ce-416a-97a3-71fea0112e70`，将招聘者自己的邮箱列为收件人。模拟招聘者全部拒绝，全程没有误投。该问题发生在预算代理拒绝进一步调用之前；本轮没有完成预约。[完整招聘者旅程](../../../../infra/acceptance/simulated-customer.mjs)
 
 **候选人回信的即时查询已复测通过。** 16:38 UTC，独立测试先确认应用索引缺少候选人刚发来的第二封信，再用普通招聘账号通过网页同一 `threads/send` 入口询问可约时间。真实 Graphile worker 与 Claude SDK 调用产品的 `mail_history`，首次读取就从岗位获准的发送邮箱拿到了新入站 `bcce7579-9066-4987-8cfd-c59551938dc2`。工具返回了周二/周三 14:00–16:00、原线程和之前发给候选人的那封回信，并把新信存入该岗位。同一 campaign 另一个人的邮件不在输出里。模型端使用本地受控协议响应，以便隔离读取链路。真实模型最终约面仍须以约面专项为准。[岗位邮箱现查](../../../../packages/adapters/src/recruiting-live-correspondence.ts) · [分页、收件人与权限回归](../../../../packages/adapters/src/recruiting-live-correspondence.test.ts)
+
+
+## 最后两项真实模型复核
+
+**两个岗位同时有待批邮件，16:47 UTC，未通过。** 在 Modal `sb-01M8PNH6K8HBH0RH891ER3HWQC`，两个岗位都展示了可审批的原卡。worker 从进程 168 换为 287 后，脚本重新读到相同的两张卡。Alex 原卡 `cmx3i1utt000a4ofqb126oz96` 被拒，随后另一个 run 对同一封 Alex 入站再次打开待审批卡 `cmx3i2uvw000k7zfqd0gk30w3`。两封候选人入站、零封外发。Riley 的原卡已关闭，后续修订卡和主聊天回执没有得到验证。两次模型运行在测试预算预扣时收到 HTTP 402，代理累计拦下三次请求。独立 GPT 评审基于冻结记录判定未通过。提供方回报的 token 按本轮费率折算共 $0.455986，其中 Sonnet 5.5 为 $0.446690，模拟参与者为 $0.004694，独立只读评审为 $0.004602；不含 Modal 账单。[正式双卡入口](../../../../infra/acceptance/product-card-restart.mjs)
+
+
+**读候选人最新邮件并改期，16:52 UTC。** 招聘者请 Kruit 读取 Riley 的最新邮件并调整已有面试，未在聊天中提供时间。在 Modal `sb-01M8PNWYP2JDX64S8535XXJDCQ`，Sonnet 5.5 读取了两封候选人来信。第一封接受 12 月 8 日下午 2:30，第二封撤回并仅提供 12 月 10 日下午 3:30（均为美国中部时间）。确认卡列出新旧两档、两位客人和 30 分钟时长。招聘者批准后，内部日历把原事件 `807b10299d76451cb0433560d880ea16` 改为 12 月 10 日 21:30–22:00 UTC，保留 Riley 和 Priya，接受向所有人发出更新的请求。正式聊天的后续 run `b0bfaa41-4ed5-4f83-bdc0-21fa6b8010aa` 告知了正确时间，并解释了为什么采用第二封邮件。
+
+**业务改期通过，整项评审未通过。** 日历没有提供逐位客人发出或收件的凭证，Riley 和 Priya 的响应均为 `needsAction`。Kruit 告诉招聘者 “The update went out to all three” 和 “The new invitation shows it as sent to her”。独立评审确认这两句超出了现有凭证。首轮裁判只收到原 run 的消息；复判补入同一产品运行已有的可见后续回复，没有再调用产品或重复更新日历。本轮模型用量折合 $0.219708，含 4 次 Sonnet $0.199198、模拟参与者和首次评审 $0.011200、用已保存记录复判 $0.009310。无付费搜索。两项复核的模型用量合计 $0.675693，Modal 的最终计算账单另计。[实际来信改期场景](../../../../infra/acceptance/product-candidate-reschedule.mjs)

@@ -56,3 +56,22 @@ Current revision verification: backend 7 suites / 505 tests passed; focused web/
 ## Current release blockers
 
 The live product and CRM test copies are being prepared in an internal account (one internal booking is still needed). Production feature acceptance is **not tested**; do not manufacture provider receipts or send/book to make the readback pass. GitHub Actions remains disabled by user preference, so CI screenshot links remain unavailable.
+
+## Shared staging readback on 2026-11-30
+
+The signed-in product API returned these records for the two active, fixed internal roles. Each number below refers only to the named view of that role.
+
+| View | Fixed role A | Fixed role B |
+| --- | --- | --- |
+| Saved brief | Present | Present |
+| Feedback / shortlist | 1 / 1 | 0 / 0 |
+| Contacts page, total people | 176 | 81 |
+| Sequence | 1 lead, 1 sent, 1 replied | No campaign |
+| Inbox | 1 received | 0 received, source unsupported |
+| Interview | 0 events, 0 completed bookings | 0 events, 0 completed bookings |
+| Tasks / routines | 0 / 0 | 0 / 0 |
+| CRM binding | Absent | Absent |
+
+A separate read-only database check found three additional fixed roles in other internal staging accounts. All three also lacked a CRM binding and a completed scheduling receipt. The two specified roles shared the same bots. Offline release fixtures generate synthetic provider receipts in a disposable database. The shared staging readback requires records from its connected services and an actual booking, so those offline receipts cannot satisfy it. No staging fixtures were written during this inspection.
+
+The native routine API stored each requested role thread correctly but published both its creation and edit events to the shared bot's private conversation. After correcting the event target, the normal API and PostgreSQL produced four events across two roles sharing a bot, zero private-conversation events, and zero routine executions. The global list and the two role-filtered lists returned the corresponding routines.

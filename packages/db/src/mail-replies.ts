@@ -14,6 +14,8 @@ import {
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
+import { originalRecruiterMessageId } from "./messages.js";
+import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
@@ -354,12 +356,37 @@ export async function findSameMailReply(
         spaceId: input.spaceId,
         threadId: input.threadId,
         sourceMessage: {
-          is: { role: "user", threadId: input.threadId, createdAt: { gt: discarded.updatedAt } },
+          is: {
+            role: "user",
+            botId: null,
+            externalTranscriptFor: null,
+            threadId: input.threadId,
+            createdAt: { gt: discarded.updatedAt },
+          },
         },
       },
-      select: { id: true },
+      select: { userId: true, sourceMessage: { select: { clientNonce: true } } },
     });
-    if (!laterRequest) return { effectId: discarded.id, status: "discarded" };
+    const discardedCard = { effectId: discarded.id, status: "discarded" as const };
+    if (!laterRequest?.sourceMessage) return discardedCard;
+    // A delayed handoff is newer in the role transcript, but the recruiter may have
+    // made the original request before pressing Discard.
+    const originalId = originalRecruiterMessageId(laterRequest.sourceMessage.clientNonce);
+    if (originalId !== undefined) {
+      const actor = { spaceId: input.spaceId, userId: laterRequest.userId };
+      const renewed = await tx.message.findFirst({
+        where: {
+          id: originalId,
+          role: "user",
+          botId: null,
+          externalTranscriptFor: null,
+          thread: { ...actor, groupId: recruitingGlobalGroupId(actor) },
+          createdAt: { gt: discarded.updatedAt },
+        },
+        select: { id: true },
+      });
+      if (!renewed) return discardedCard;
+    }
   }
   return undefined;
 }

@@ -205,7 +205,7 @@ def language_hosts(settings):
 def verify_restart_cards(output, limit, scenario="restart-cards"):
     """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
     import modal
-    if scenario not in ("restart-cards","candidate-mail") or (scenario=="candidate-mail" and not 0 < limit <= 3):
+    if scenario not in ("restart-cards", "candidate-mail", "candidate-reschedule") or not 0 < limit or (scenario == "candidate-mail" and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
         raise ValueError("Unknown product test or candidate-mail spending cap")
     app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
     secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]
@@ -239,14 +239,14 @@ def inside_restart_cards(limit, scenario="restart-cards"):
     database = DATABASE_URL.rsplit("/", 1)[0] + "/product_role_launch"
     env.update(DATABASE_URL=database, REALTIME_DATABASE_URL=database, NODE_ENV="test", LANG="C.UTF-8",
                HOME=user.pw_dir, LOG_LEVEL="error", DATA_DIR="/tmp/product-launch-files",
-               LAUNCH_MODEL_BUDGET_USD=str(limit), LAUNCH_REPORT="/tmp/product-card-result.json", XDG_RUNTIME_DIR="/run/product-launch-sdk")
+               LAUNCH_MODEL_BUDGET_USD=str(limit), LAUNCH_SCENARIO=scenario, LAUNCH_REPORT="/tmp/product-card-result.json", XDG_RUNTIME_DIR="/run/product-launch-sdk")
     subprocess.run(["service", "postgresql", "start"], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["runuser", "-u", "postgres", "--", "createdb", "-O", "rakazo", "product_role_launch"], check=True)
     subprocess.run(["node_modules/.bin/prisma", "migrate", "deploy"], env=env, cwd="/app/packages/db", check=True,
                    stdout=subprocess.DEVNULL)
     os.mkdir(env["XDG_RUNTIME_DIR"], 0o700)
     os.chown(env["XDG_RUNTIME_DIR"], user.pw_uid, user.pw_gid)
-    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs"}[scenario]
+    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-reschedule": "infra/acceptance/product-candidate-correspondence.mjs"}[scenario]
     cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", entry]
     return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
 
@@ -363,6 +363,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--candidate-reschedule"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]), "candidate-reschedule"))
+    if sys.argv[1:2] == ["--inside-candidate-reschedule"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "candidate-reschedule"))
     if sys.argv[1:2] == ["--candidate-mail"]:
         sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.10, "candidate-mail"))
     if sys.argv[1:2] == ["--inside-candidate-mail"]:

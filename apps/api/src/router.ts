@@ -4430,10 +4430,11 @@ export function createRouter(deps: RouterDeps) {
             nextRunAt,
           },
         });
-        if (bot.thread) {
+        const signalThreadId = row.threadId ?? bot.thread?.id;
+        if (signalThreadId) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
-            threadId: bot.thread.id,
+            threadId: signalThreadId,
             botId: bot.id,
             type: "routine.created",
             payload: { name: row.name },

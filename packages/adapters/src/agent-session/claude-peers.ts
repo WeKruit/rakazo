@@ -4,9 +4,15 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { recruitingBotKey } from "@rakazo/core";
-import { ensureConversationSession, recruitingGlobalGroupId, type PrismaClient } from "@rakazo/db";
+import {
+  ensureConversationSession,
+  nativeRecruiterDeliveryKey,
+  recruitingGlobalGroupId,
+  roleSourceNonce,
+  type PrismaClient,
+} from "@rakazo/db";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
-import { copyRecruiterMessageToRole, openRoleGroup, roleSourceNonce } from "../role-start.js";
+import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
 
 type PeerScope = {
   nativeSessionId?: UUID;
@@ -23,7 +29,6 @@ type PeerScope = {
 
 type RecruiterSource = { messageId: string; originalRequestId?: string | null; words?: string };
 const sourceFooter = "\n\nRecruiter source reference: ";
-const sourceKey = (id: string) => `sdk-source:${id}`;
 
 type Endpoint = { address: string; label: string; threadId: string };
 const settings = JSON.stringify({
@@ -278,7 +283,7 @@ export async function openClaudePeer(scope: PeerScope) {
         {
           threadId: target.threadId,
           botId,
-          deliveryKey: sourceKey(source.messageId),
+          deliveryKey: nativeRecruiterDeliveryKey(source.messageId),
           askedMessageId: source.messageId,
           originalRequestId: source.originalRequestId,
         },
@@ -311,7 +316,7 @@ export async function openClaudePeer(scope: PeerScope) {
         where: {
           threadId,
           thread: actor,
-          clientNonce: roleSourceNonce(sourceKey(id)),
+          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(id)),
           role: "user",
           botId: null,
           externalTranscriptFor: null,
@@ -356,7 +361,7 @@ export async function openClaudePeer(scope: PeerScope) {
         {
           threadId: targetId,
           botId,
-          deliveryKey: sourceKey(source.messageId),
+          deliveryKey: nativeRecruiterDeliveryKey(source.messageId),
           title: label,
           askedMessageId: source.messageId,
           originalRequestId: source.originalRequestId,

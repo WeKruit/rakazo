@@ -368,6 +368,58 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     await prisma.run.update({ where: { id: f.run.id }, data: { sourceMessageId: source.id } });
     await expect(check()).resolves.toBeUndefined();
   });
+  it("keeps a rejection newer than the original request when Kruit forwards it late", async () => {
+    const { userId, spaceId, threadId } = identity;
+    const { recruitingGlobalGroupId } = await import("./recruiting-bootstrap.js");
+    const group = await prisma.chatGroup.create({
+      data: { id: recruitingGlobalGroupId(identity), userId, spaceId, name: "Kruit" },
+    });
+    const home = await prisma.thread.create({ data: { groupId: group.id, userId, spaceId } });
+    const humanMessage = (thread: string, nonce?: string) =>
+      createThreadMessage(prisma, {
+        threadId: thread,
+        role: "user",
+        clientNonce: nonce,
+        blocks: [{ kind: "text", text: "Please draft the requested reply for Alex." }],
+      });
+    const before = await humanMessage(home.id);
+    const f = await fixture(false, identity.botId, "anchor-delayed-handoff");
+    const block = MessageBlockSchema.array().parse(f.message.blocks)[0];
+    if (block?.kind !== "ask" || !block.mailReply) throw new Error("Missing Alex approval");
+    const draft = block.mailReply;
+    expect(await answerRunInput(prisma, { ...f.input, answer: "deny" })).toBe(true);
+    const reopen = async (original: string) => {
+      const copy = await humanMessage(threadId, "start-role:sdk-source:" + original);
+      const run = await prisma.run.create({
+        data: {
+          userId,
+          spaceId,
+          threadId,
+          botId: identity.botId,
+          status: "completed",
+          trigger: "user",
+          sourceMessageId: copy.id,
+        },
+      });
+      return prisma.$transaction((tx) =>
+        findSameMailReply(tx, {
+          spaceId,
+          threadId,
+          effectId: "",
+          draft,
+          match: "email",
+          requestRunId: run.id,
+        }),
+      );
+    };
+    await expect(reopen(before.id)).resolves.toEqual({
+      effectId: f.effect.id,
+      status: "discarded",
+    });
+    const after = await humanMessage(home.id);
+    await expect(reopen(after.id)).resolves.toBeUndefined();
+  });
+
   it("shows one card per email: a second identical draft in the conversation finds the first", async () => {
     const first = await fixture();
     const second = await fixture(true, await secondAgent());

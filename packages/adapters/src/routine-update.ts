@@ -255,7 +255,7 @@ export async function updateRoutine(
     return { row, existing, bot, scheduleChanged };
   };
   const { row, existing, bot, scheduleChanged } = await executeUpdate(deps.prisma);
-  const signalThreadId = bot.thread?.id;
+  const signalThreadId = row.threadId ?? bot.thread?.id;
   if (signalThreadId) {
     await deps.events.append({
       spaceId: actor.spaceId,

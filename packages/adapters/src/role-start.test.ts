@@ -2,7 +2,8 @@ import { createThreadMessageInTransaction } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { copyRecruiterMessageToRole } from "./role-start.js";
 
-vi.mock("@rakazo/db", () => ({
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
   withTransactionRetry: (fn: () => unknown) => fn(),
   createThreadMessageInTransaction: vi.fn(async (_tx: unknown, input: { blocks: unknown }) => ({
     id: "msg-role",
