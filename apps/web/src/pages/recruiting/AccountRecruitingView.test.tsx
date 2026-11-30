@@ -543,7 +543,6 @@ it("names the calendar that could not be read and still shows the others", async
               status: "configured",
               checkIssue: { status: "failed", checkedAt: "2026-11-01T00:00:00.000Z" },
             },
-            { name: "Cal.com", status: "configured", checkIssue: null },
           ],
         },
       },

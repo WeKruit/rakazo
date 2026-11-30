@@ -81,18 +81,12 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON threads;
 CREATE POLICY rakazo_actor_isolation ON threads FOR ALL
 USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
-ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON tasks;
-CREATE POLICY rakazo_actor_isolation ON tasks FOR ALL
-USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member())
-  AND EXISTS (SELECT 1 FROM threads t WHERE t.id=tasks."threadId") AND EXISTS (SELECT 1 FROM bots b WHERE b.id=tasks."botId" AND b."userId"=tasks."userId" AND b."spaceId"=tasks."spaceId"));
 ALTER TABLE runs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON runs;
 CREATE POLICY rakazo_actor_isolation ON runs FOR ALL
 USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member())
-  AND EXISTS (SELECT 1 FROM threads t WHERE t.id=runs."threadId") AND EXISTS (SELECT 1 FROM tasks t WHERE t.id=runs."taskId") AND EXISTS (SELECT 1 FROM bots b WHERE b.id=runs."botId" AND b."userId"=runs."userId" AND b."spaceId"=runs."spaceId"));
+  AND EXISTS (SELECT 1 FROM threads t WHERE t.id=runs."threadId") AND EXISTS (SELECT 1 FROM bots b WHERE b.id=runs."botId" AND b."userId"=runs."userId" AND b."spaceId"=runs."spaceId"));
 ALTER TABLE external_effects ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON external_effects;
 CREATE POLICY rakazo_actor_isolation ON external_effects FOR ALL
@@ -203,11 +197,6 @@ WITH CHECK (EXISTS (SELECT 1 FROM recruiting_crm_roles parent WHERE parent."id"=
 ALTER TABLE ai_data_consents ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON ai_data_consents;
 CREATE POLICY rakazo_actor_isolation ON ai_data_consents FOR ALL
-USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
-ALTER TABLE action_auto_review_preferences ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON action_auto_review_preferences;
-CREATE POLICY rakazo_actor_isolation ON action_auto_review_preferences FOR ALL
 USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
 ALTER TABLE notification_preferences ENABLE ROW LEVEL SECURITY;

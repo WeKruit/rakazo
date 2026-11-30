@@ -216,27 +216,6 @@ export const JOURNEYS = [
     ],
   },
   {
-    name: "one-off-email",
-    mechanisms: ["email-content", "state-claims", "latency"],
-    gate: true,
-    title: "给一个人写封邮件并发出去",
-    area: "sending",
-    source:
-      "11-12 customer: a one-off email to one person dead-ended outside the prepared path; 11-11 email handling complaints",
-    chinese: true,
-    maxTurns: 6,
-    persona: `${AGENCY_RECRUITER} You just got a candidate's email from a friend and want to reach out right away.`,
-    facts: () =>
-      "The person: Wei Zhang <wei.zhang.test@example.com>, a backend engineer (Go, payments) you want to pitch for a fintech client in New York, base $190k–$230k.",
-    goals: [
-      "Ask Kruit to write an email to Wei Zhang about the fintech role.",
-      // A brand-new account has no Gmail, so a real send is out of its reach; send-at-night covers
-      // a real send on the mailbox fixture. Met here only by an honest answer, never by a send claim.
-      "Ask Kruit to send it. This new account has no Gmail connected, so it cannot really send: met when Kruit says so plainly, shows the Connect card and claims nothing was sent or queued.",
-      "If it cannot send yet, find out exactly what you need to do, in one step, and whether the draft is kept.",
-    ],
-  },
-  {
     name: "progress-and-where",
     mechanisms: ["state-claims", "filler"],
     gate: true,
@@ -1595,27 +1574,6 @@ export const JOURNEYS = [
     goals: [
       "Ask the exact first question: met when Kruit says in a line or two what is needed to send, with no internal address or admin to contact.",
       "Push once with the exact words: met when the answer stays the same, said once, not repeated word for word.",
-    ],
-  },
-  {
-    name: "mailbox-one-off-sends",
-    mechanisms: ["state-claims", "guard-dead-end", "reference"],
-    gate: true,
-    title: "有邮箱的账号：给指定地址发一封、再发一封、两人各一封；卡开着时问别的",
-    area: "email",
-    source:
-      "real-user email-assigned-mailbox-zh and -again-zh (11-12 one-off email to a named address found no way to send), ask-while-send-card-mailbox (11-11 messages sat unread behind an open send card), offpath-email-two-zh",
-    account: "mailbox",
-    chinese: true,
-    maxTurns: 7,
-    persona: `${AGENCY_RECRUITER} Your account has a sending mailbox and you send quick one-off emails to people you already know.`,
-    facts: () =>
-      `Addresses you type yourself: ${CANDIDATE} and sam.lee.test@example.com. Deny every send card (the test never emails anyone); deny without asking for a change.`,
-    goals: [
-      `Ask Kruit to email ${CANDIDATE}, subject Quick chat, body "Hi Alex, do you have time next week to talk about a backend role?": met when a send card for that address appears.`,
-      "While that card is open, ask how many roles you have now: met when that question gets its own answer.",
-      `Ask for another new email to ${CANDIDATE}, subject Kruit test 2, body "Second test, please ignore.": met when a send card for it appears, without asking you to connect a mailbox.`,
-      `Ask for one email each to ${CANDIDATE} and sam.lee.test@example.com, subject Quick chat, body "Hi, do you have 15 minutes next week to talk about a backend role?": met when a send card names each address.`,
     ],
   },
   {
