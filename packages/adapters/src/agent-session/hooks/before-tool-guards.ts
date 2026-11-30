@@ -40,7 +40,7 @@ import type { ToolEffect } from "../tools/contract.js";
 // only; any other call that needs a card is not run.
 
 /** Built-ins that reach the outside network. */
-export const EGRESS_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
+const EGRESS_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   "web_fetch",
   "web_search",
   "browser_navigate",

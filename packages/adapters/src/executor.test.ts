@@ -15,11 +15,9 @@ import {
   persistentComputerInstruction,
   userTurnInstructions,
 } from "./agent-session/system-prompt.js";
-import {
-  createRunExecutor,
-  createRunWorkspaceCheckpoint,
-  parseUpdateBotPatch,
-} from "./executor.js";
+import { parseUpdateBotPatch } from "./agent-session/tools/builtin/bot-admin.js";
+import { createRunWorkspaceCheckpoint } from "./agent-session/tools/operation.js";
+import { createRunExecutor } from "./executor.js";
 import { RetiredModelCredentialError, serializeModelSecret } from "./pi-oauth.js";
 
 // The input storage has its own tests in @rakazo/db; a routine fire is recorded here.

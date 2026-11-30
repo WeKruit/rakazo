@@ -584,7 +584,7 @@ const reportOf = (name) => JSON.parse(fs.readFileSync(path.join(OUT, `${name}.js
 // Cases in one wave run side by side, like recruiters working at once; resume restarts the
 // server, so it runs alone after the others.
 // ui talks to Kruit too, so it waits for memory. approval stays out until staging has its own
-// Cal.com connection: today Scheduling asks to connect one instead of showing the booking card.
+// calendar connection: today Scheduling asks to connect one instead of showing the booking card.
 const STAGING_WAVES = [
   // The health wave: one sign-in, the pages and a remembered fact. When it fails the build cannot
   // pass, so the later waves are skipped instead of loading the shared test server for nothing.

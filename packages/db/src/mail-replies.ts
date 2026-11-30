@@ -241,12 +241,7 @@ export function isCandidateReply(effect: {
     catalogApprovalDetails(effect.request, "__rakazoCatalogTool")
   )?.route;
   const result = object(effect.result);
-  return (
-    !!route &&
-    REPLY_TOOLS.has(route.toolName) &&
-    !result?.schedulingApprovalEvidence &&
-    !result?.calendarApprovalEvidence
-  );
+  return !!route && REPLY_TOOLS.has(route.toolName) && !result?.schedulingApprovalEvidence;
 }
 
 const LIVE_RUN_STATUSES = ["queued", "leased", "running", "waiting_input", "waiting_takeover"];

@@ -1,29 +1,18 @@
-import { createHash } from "node:crypto";
-import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
 import type {
   Actor,
-  RecruitingArtifactRef,
   RecruitingFeedbackRecord,
   RecruitingSearchQualityOutput,
 } from "@rakazo/contracts";
 import { recruitingBriefClarifications } from "@rakazo/core";
-import type {
-  PrismaClient,
-  RecruitingVerdictFacet,
-  RecruitingVerdictPatterns,
-  ThreadEvents,
-} from "@rakazo/db";
+import type { PrismaClient, RecruitingVerdictFacet, RecruitingVerdictPatterns } from "@rakazo/db";
 import {
-  getRecruitingRoleSnapshot,
-  type getRecruitingWorkspace,
+  type getRecruitingRoleSnapshot,
   getRecruitingWorkspaceCrmSourceMaterial,
   IsolationError,
   listRecruitingFeedback,
   readRecruitingSearchQuality,
   readRecruitingVerdictPatterns,
-  recordRecruitingContextAdoption,
 } from "@rakazo/db";
-import type { LoadedAgentMemoryContext } from "./memory-context.js";
 import { requestCounts } from "./recruiting-round-check.js";
 
 /**

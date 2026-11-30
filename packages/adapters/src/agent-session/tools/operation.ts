@@ -28,7 +28,6 @@ import {
 } from "../../computer-network.js";
 import { checkpointRunComputerWorkspace } from "../../computer-workspace.js";
 import type { ExecutorDeps } from "../../executor.js";
-import { createRunWorkspaceCheckpoint } from "../../executor.js";
 import { newestRecruiterMessage } from "../../global-role-writes.js";
 import { lazyRunComputer } from "../../run-computer.js";
 import { takeoverContinuePlan } from "../../takeover-resume.js";
@@ -365,6 +364,31 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       operation.abort.abort(new Error("The run ended."));
       await operation.facts.catch(() => undefined);
       await operation.cleanup();
+    },
+  };
+}
+
+/** Avoid an expensive remote workspace export when a turn never touched the computer. */
+export function createRunWorkspaceCheckpoint(checkpoint: () => Promise<unknown>) {
+  let dirty = false;
+  return {
+    /** A flush would export the workspace; the final reply should not wait behind it. */
+    get pending() {
+      return dirty;
+    },
+    markDirty() {
+      dirty = true;
+    },
+    async flush() {
+      if (!dirty) return false;
+      dirty = false;
+      try {
+        await checkpoint();
+        return true;
+      } catch (error) {
+        dirty = true;
+        throw error;
+      }
     },
   };
 }

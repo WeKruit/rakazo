@@ -90,13 +90,6 @@ const GOOGLE_MCP_CALENDAR_WRITES = new Set([
   "delete_event",
   "respond_to_event",
 ]);
-const CAL_MCP_BOOKING_WRITES = new Set([
-  "create_booking",
-  "reschedule_booking",
-  "cancel_booking",
-  "confirm_booking",
-  "add_booking_attendee",
-]);
 
 /** Native non-sending mailbox writes; the executor must verify the assigned official endpoint. */
 export const INSTANTLY_MCP_ENDPOINT = "https://mcp.instantly.ai/mcp";
@@ -132,7 +125,6 @@ export function oneTimeMcpWriteEndpoint(toolName: string): string | undefined {
     (toolName.startsWith("calendar.") && GOOGLE_MCP_CALENDAR_WRITES.has(toolName.slice(9)))
   )
     return "https://calendarmcp.googleapis.com/mcp/v1";
-  if (CAL_MCP_BOOKING_WRITES.has(toolName)) return "https://mcp.cal.com/mcp";
   if (
     GOOGLE_MCP_GMAIL_SENDS.has(toolName) ||
     (toolName.startsWith("gmail.") && GOOGLE_MCP_GMAIL_SENDS.has(toolName.slice(6)))

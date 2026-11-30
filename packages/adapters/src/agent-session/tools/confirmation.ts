@@ -154,11 +154,11 @@ async function showCard(
     send.card.content,
   ].filter(Boolean);
   if (lines.length) block.detail = lines.join("\n\n");
-  // A card with scheduling or calendar evidence saves that evidence's hash, which holds the
-  // request hash; every other card saves the request hash itself (R1 `cardRequestHash`).
+  // A card with scheduling evidence saves that evidence's hash, which holds the request hash;
+  // every other card saves the request hash itself (R1 `cardRequestHash`).
   const evidence =
     send.evidence && typeof send.evidence === "object" && !Array.isArray(send.evidence)
-      ? (send.evidence.schedulingApprovalEvidence ?? send.evidence.calendarApprovalEvidence)
+      ? send.evidence.schedulingApprovalEvidence
       : undefined;
   block.approvalEvidenceHash =
     evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
