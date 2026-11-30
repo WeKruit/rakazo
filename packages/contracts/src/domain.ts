@@ -153,8 +153,6 @@ export const CreateGroupInput = z.object({
   name: z.string().trim().min(1).max(80),
   botIds: GroupBotIds,
   crmRoleReference: RecruitingCrmRoleReferenceSchema.optional(),
-  /** A role's conversation: its role is saved and linked as the conversation opens. */
-  role: z.boolean().optional(),
 });
 export type CreateGroupInput = z.infer<typeof CreateGroupInput>;
 

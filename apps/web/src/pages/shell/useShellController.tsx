@@ -1092,7 +1092,6 @@ export function useShellController() {
     roleSourceGroup?.id,
   ]);
   const shellCreation = useShellCreation({
-    showToolActivity,
     pendingAttachments,
     newRoleAttachmentKey,
     botsRefreshUser,
@@ -1119,6 +1118,7 @@ export function useShellController() {
     focusPromptBotIdRef,
     sendingRef,
     newRoleSourceId,
+    kruitGroupId: groups.find((group) => group.id.startsWith("recruiting-global-"))?.id,
     pendingGroupCreations,
     reopenRoleCreation: () => {
       setPanel("create-group");

@@ -47,7 +47,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     if (dataDir) await rm(dataDir, { recursive: true, force: true });
   });
 
-  async function setup(mode: "opened" | "unopened" = "opened", trigger = "user") {
+  async function setup(mode: "opened" | "unopened" = "opened") {
     const id = randomUUID();
     organizations.push(id);
     await prisma.user.create({
@@ -71,7 +71,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         botId: bot.id,
         threadId: thread.id,
         status: "waiting_takeover",
-        trigger,
+        trigger: "user",
       },
     });
     await prisma.computerExecutionLease.create({
@@ -133,14 +133,8 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         computerId: computer.id,
       });
     }
-    const queuedStates: Array<{ status: string; checkpoint: string | null }> = [];
-    const enqueue = vi.fn<JobPublisher["enqueue"]>(async (job) => {
-      if (job.name === "run.continue") {
-        queuedStates.push(await prisma.run.findUniqueOrThrow({ where: { id: job.payload.runId } }));
-      }
-    });
     const jobs: JobPublisher = {
-      enqueue,
+      enqueue: vi.fn(async () => undefined),
       cancel: vi.fn(async () => undefined),
       close: async () => undefined,
     };
@@ -175,8 +169,6 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       sandbox,
       events,
       jobs,
-      enqueue,
-      queuedStates,
       send,
       control,
       leaseId,
@@ -214,20 +206,6 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     ).toBe(0);
   });
 
-  it("does not release the takeover of a routine run that the reply does not steer", async () => {
-    const fixture = await setup("opened", "routine");
-    const before = await fixture.control();
-    const revoke = vi.spyOn(fixture.sandbox, "setScreenControl");
-    expect((await fixture.send({ clientNonce: "routine-reply" })).status).toBe(200);
-    expect(await fixture.control()).toEqual(before);
-    expect(revoke).not.toHaveBeenCalled();
-    expect(
-      await prisma.event.count({
-        where: { runId: fixture.run.id, type: "computer.takeover.released" },
-      }),
-    ).toBe(0);
-  });
-
   it("releases a takeover the user opens while the release is in flight", async () => {
     const fixture = await setup("unopened");
     const finalize = fixture.events.finalizeComputerControlRelease;
@@ -259,8 +237,14 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         where: { runId: fixture.run.id, type: "computer.takeover.released" },
       }),
     ).toBe(1);
-    expect(fixture.queuedStates).toContainEqual(
-      expect.objectContaining({ status: "queued", checkpoint: "takeover" }),
-    );
+    // The hand-back is one input into the session of the bot that asked.
+    const handBack = await prisma.sessionInput.findMany({
+      where: {
+        session: { threadId: fixture.thread.id, botId: fixture.bot.id },
+        kind: "cardAnswer",
+      },
+    });
+    expect(handBack).toHaveLength(1);
+    expect(handBack[0]!.payload).toMatchObject({ takeover: true, runId: fixture.run.id });
   });
 });

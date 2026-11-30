@@ -4,6 +4,8 @@ import path from "node:path";
 import { ComposioEmulator } from "@rakazo/adapters";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
+import type { DeploymentOwnerHarness } from "./deployment-owner.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
@@ -15,6 +17,7 @@ process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeWithDatabase = hasDb ? describe : describe.skip;
+let ownerHarness: DeploymentOwnerHarness | undefined;
 
 describeWithDatabase("structured @ mention targets", () => {
   let handles: AppHandles;
@@ -35,7 +38,17 @@ describeWithDatabase("structured @ mention targets", () => {
     });
     app = handles.app;
     prisma = handles.prisma;
+    ownerHarness = handles;
   });
+
+  /** The inputs a send or a routine put into agents' sessions: each is one wake. */
+  function inputs(where: { trigger: string }, session: { botId?: string; threadId?: string }) {
+    return prisma.sessionInput.findMany({
+      where: { ...where, session },
+      include: { session: { select: { botId: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+  }
 
   afterAll(async () => {
     await handles?.stop();
@@ -60,12 +73,11 @@ describeWithDatabase("structured @ mention targets", () => {
       notify: false,
       active: false,
     });
-    const tested = await rpc<{ runId: string }>(app, cookie, "routines/testRun", {
-      routineId: routine.id,
-    });
-    const run = await prisma.run.findUniqueOrThrow({ where: { id: tested.runId } });
-    expect(run.botId).toBe(bot.id);
-    expect(run.trigger).toBe("routine");
+    await rpc(app, cookie, "routines/testRun", { routineId: routine.id });
+    const wakes = await inputs({ trigger: "routine" }, { botId: bot.id });
+    expect(wakes.map((input) => (input.payload as { routineId?: string }).routineId)).toEqual([
+      routine.id,
+    ]);
   });
 
   it("replays routine testRun with the same clientNonce", async () => {
@@ -87,20 +99,9 @@ describeWithDatabase("structured @ mention targets", () => {
       active: false,
     });
     const nonce = `routine-mention:${stamp}:replay`;
-    const first = await rpc<{ runId: string }>(app, cookie, "routines/testRun", {
-      routineId: routine.id,
-      clientNonce: nonce,
-    });
-    const second = await rpc<{ runId: string }>(app, cookie, "routines/testRun", {
-      routineId: routine.id,
-      clientNonce: nonce,
-    });
-    expect(second.runId).toBe(first.runId);
-    expect(
-      await prisma.run.count({
-        where: { clientNonce: `routine-test:${nonce}` },
-      }),
-    ).toBe(1);
+    for (let attempt = 0; attempt < 2; attempt++)
+      await rpc(app, cookie, "routines/testRun", { routineId: routine.id, clientNonce: nonce });
+    expect(await inputs({ trigger: "routine" }, { botId: bot.id })).toHaveLength(1);
   });
 
   it("includes connector intent on a 1:1 send prompt", async () => {
@@ -118,13 +119,16 @@ describeWithDatabase("structured @ mention targets", () => {
     });
     await rpc(app, cookie, "connections/complete", { connectionId: started.connectionId });
 
-    const sent = await rpc<{ runId: string }>(app, cookie, "threads/send", {
+    await rpc(app, cookie, "threads/send", {
       botId: bot.id,
       text: "check my email",
       mentions: [{ kind: "connector", id: started.connectionId }],
     });
-    const run = await prisma.run.findUniqueOrThrow({ where: { id: sent.runId } });
-    expect(run.prompt).toContain("Use these connectors if relevant: Gmail");
+    const sent = await inputs({ trigger: "user" }, { botId: bot.id });
+    expect(sent).toHaveLength(1);
+    expect((sent[0]!.payload as { text?: string }).text).toContain(
+      "Use these connectors if relevant: Gmail",
+    );
   });
 
   it("lands a group-targeted send in the group transcript, not the 1:1 bot thread", async () => {
@@ -188,14 +192,8 @@ describeWithDatabase("structured @ mention targets", () => {
       name: "Squad",
       botIds: [botA.id, botB.id],
     });
-    const before = await prisma.run.count({
-      where: { threadId: group.threadId, trigger: "user" },
-    });
     await rpc(app, cookie, "threads/send", { groupId: group.id, text: "hello team" });
-    const after = await prisma.run.count({
-      where: { threadId: group.threadId, trigger: "user" },
-    });
-    expect(after - before).toBe(1);
+    expect(await inputs({ trigger: "user" }, { threadId: group.threadId })).toHaveLength(1);
   });
 
   it("wakes a mentioned group member from typed bot chips and ignores non-members", async () => {
@@ -225,7 +223,7 @@ describeWithDatabase("structured @ mention targets", () => {
       name: "Core",
       botIds: [botA.id, botB.id],
     });
-    const sent = await rpc<{ runId: string; runIds?: string[] }>(app, cookie, "threads/send", {
+    await rpc(app, cookie, "threads/send", {
       groupId: group.id,
       text: "@MemberB @Outsider please review",
       mentions: [
@@ -233,26 +231,22 @@ describeWithDatabase("structured @ mention targets", () => {
         { kind: "bot", id: outsider.id },
       ],
     });
-    const runIds = sent.runIds ?? [sent.runId];
-    const runs = await prisma.run.findMany({
-      where: { id: { in: runIds } },
-      select: { botId: true },
-    });
-    expect(runs.map((run) => run.botId).sort()).toEqual([botB.id].sort());
+    const woken = await inputs({ trigger: "user" }, { threadId: group.threadId });
+    expect(woken.map((input) => input.session.botId)).toEqual([botB.id]);
   });
 
   it("rejects another user's routine, connection, and group mentions", async () => {
-    const ada = await signup(app, `mention-auth-ada-${stamp}@rakazo.test`, "Ada Auth");
     const bob = await signup(app, `mention-auth-bob-${stamp}@rakazo.test`, "Bob Auth");
-    const adaBot = await rpc<{ id: string }>(app, ada, "bots/create", {
-      name: "AdaBot",
+    const bobBot = await rpc<{ id: string }>(app, bob, "bots/create", {
+      name: "BobBot",
       title: "",
       description: "",
       instructions: "",
       notifyOnFinish: true,
     });
-    const bobBot = await rpc<{ id: string }>(app, bob, "bots/create", {
-      name: "BobBot",
+    const ada = await signup(app, `mention-auth-ada-${stamp}@rakazo.test`, "Ada Auth");
+    const adaBot = await rpc<{ id: string }>(app, ada, "bots/create", {
+      name: "AdaBot",
       title: "",
       description: "",
       instructions: "",
@@ -300,8 +294,7 @@ describeWithDatabase("structured @ mention targets", () => {
     });
     expect(groupAttempt.status).toBeGreaterThanOrEqual(400);
 
-    const routineRuns = await prisma.run.count({ where: { botId: adaBot.id, trigger: "routine" } });
-    expect(routineRuns).toBe(0);
+    expect(await inputs({ trigger: "routine" }, { botId: adaBot.id })).toHaveLength(0);
   });
 });
 
@@ -317,6 +310,8 @@ async function signup(app: App, email: string, name: string) {
   if (res.status >= 400) {
     throw new Error(`signup failed ${res.status}: ${await res.text()}`);
   }
+  // Building bots is the deployment owner's; the new account is the one the case builds with.
+  if (ownerHarness) await makeDeploymentOwner(ownerHarness, email);
   return sessionCookieHeader(res);
 }
 

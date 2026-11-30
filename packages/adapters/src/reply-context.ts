@@ -1,7 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { truncateReplyQuote } from "@rakazo/contracts";
 import { blocksToAgentHistoryText, messageReaction } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
 
 type QuotedMessage = {
   id: string;
@@ -54,24 +53,4 @@ export function messageToAgentHistoryText(message: ReplyMessage): string {
   return [replyContext(message, message.threadId), blocksToAgentHistoryText(messageBlocks(message))]
     .filter(Boolean)
     .join("\n\n");
-}
-
-/** Fetch the explicit target even when it has fallen outside the history window. */
-export async function loadReplyContext(
-  prisma: PrismaClient,
-  threadId: string,
-  sourceMessageId: string | null | undefined,
-): Promise<string | undefined> {
-  if (!sourceMessageId) return undefined;
-  const selection = { id: true, threadId: true, role: true, botId: true, blocks: true } as const;
-  const source = await prisma.message.findFirst({
-    where: { id: sourceMessageId, threadId },
-    select: {
-      ...selection,
-      replyToMessageId: true,
-      replyQuote: true,
-      replyTo: { select: selection },
-    },
-  });
-  return source ? replyContext(source, threadId) : undefined;
 }

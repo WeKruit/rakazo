@@ -672,6 +672,8 @@ export const appContract = {
           recruitingFeedback: RecruitingCandidateFeedbackSelectionSchema.optional(),
           crmRoleReference: RecruitingCrmRoleReferenceSchema.optional(),
           recruitingContext: RecruitingChatContextSchema.optional(),
+          /** Sent with the New role form: the recruiter asked to open this as a new role. */
+          newRole: z.literal(true).optional(),
           mentions: z.array(Id).max(64).optional(),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
