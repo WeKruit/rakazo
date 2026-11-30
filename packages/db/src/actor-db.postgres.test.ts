@@ -46,7 +46,7 @@ suite("first-batch RLS with a real restricted role", () => {
         [table],
       );
       expect(policy.rows).toEqual([{ relrowsecurity: true }]);
-      await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_isolation ON "${table}"`);
       await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
     }
     await sql.query(
@@ -99,12 +99,30 @@ suite("first-batch RLS with a real restricted role", () => {
       )
     ).replace(/ALTER TABLE space_memory_configs ENABLE[\s\S]*?(?=\n\s*ALTER TABLE )/, "");
     for (const [, table] of userTablesMigration.matchAll(/ALTER TABLE (\w+) ENABLE/g)) {
-      await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_isolation ON "${table}"`);
       await sql.query(`DROP POLICY IF EXISTS rakazo_actor_share ON "${table}"`);
       await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
     }
     await sql.query("DROP FUNCTION public.rakazo_actor_shared_routine_bot(text)");
     await sql.query(userTablesMigration);
+    // The 11-29 tables: their migration alone reinstalls the policies the rollout made.
+    for (const table of [
+      "recruiting_role_campaigns",
+      "recruiting_sending_mailboxes",
+      "child_jobs",
+    ]) {
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
+    }
+    await sql.query(
+      await readFile(
+        new URL(
+          "../prisma/migrations/20261130040000_actor_rls_campaigns_mailboxes_child_jobs/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     await sql.query(
       await readFile(
         new URL(
@@ -258,6 +276,44 @@ suite("first-batch RLS with a real restricted role", () => {
         });
         await db.recruitingResearchTask.create({
           data: { id, roleId: id, mcpServerId: id, serverRevision: 1, createdByRunId: id },
+        });
+        await db.recruitingRoleCampaign.create({
+          data: {
+            id,
+            key: id,
+            ...owner,
+            roleId: id,
+            mcpServerId: id,
+            runId: id,
+            link: "synthetic",
+            campaignId: id,
+            eaccount: `${id}@example.test`,
+            state: {},
+          },
+        });
+        await db.recruitingSendingMailbox.create({
+          data: {
+            id,
+            email: `${id}@example.test`,
+            ...owner,
+            mcpServerId: id,
+            displayName: "Synthetic",
+            domain: "example.test",
+            createdAt: now,
+          },
+        });
+        await db.childJob.create({
+          data: {
+            id,
+            ...owner,
+            parentThreadId: id,
+            parentBotId: id,
+            childThreadId: id,
+            childBotId: id,
+            messageIds: [],
+            requestSeq: 1,
+            depth: 1,
+          },
         });
         await db.recruitingResearchAction.create({
           data: {
@@ -782,6 +838,22 @@ suite("first-batch RLS with a real restricted role", () => {
         SELECT * FROM "rakazo_sender_campaign_ownership"(${"x@example.test"}, ${b.userId}, ${b.spaceId}, ${"s"})`,
     );
     expect(ownership).toEqual([]);
+    // B's campaign binding is invisible to A, yet A learns that the campaign is taken.
+    const bound = (user: string, space: string) =>
+      run(0, async () =>
+        (
+          await restricted.prisma.$queryRaw<{ id: string }[]>`
+            SELECT "rakazo_campaigns_bound_elsewhere" AS "id"
+            FROM "rakazo_campaigns_bound_elsewhere"(${[a.userId, b.userId]}::text[], ${user}, ${space})`
+        ).map((row) => row.id),
+      );
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingRoleCampaign.count({ where: { campaignId: b.userId } }),
+      ),
+    ).toBe(0);
+    expect(await bound(a.userId, a.spaceId)).toEqual([b.userId]);
+    expect(await bound(b.userId, b.spaceId)).toEqual([]);
     // A person's spend in another Space counts toward their monthly cap.
     const now = new Date();
     await admin.prisma.usageRecord.createMany({

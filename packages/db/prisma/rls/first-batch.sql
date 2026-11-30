@@ -442,4 +442,19 @@ AS $shared$
 $shared$;
 DROP POLICY IF EXISTS rakazo_actor_share ON bots;
 CREATE POLICY rakazo_actor_share ON bots FOR SELECT USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND public.rakazo_actor_shared_routine_bot(id));
+ALTER TABLE recruiting_role_campaigns ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_role_campaigns;
+CREATE POLICY rakazo_actor_isolation ON recruiting_role_campaigns FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM mcp_servers m WHERE m.id=recruiting_role_campaigns."mcpServerId" AND m."userId"=recruiting_role_campaigns."userId" AND m."spaceId"=recruiting_role_campaigns."spaceId") AND (recruiting_role_campaigns."roleId" IS NULL OR EXISTS (SELECT 1 FROM recruiting_roles p WHERE p.id=recruiting_role_campaigns."roleId")) AND (recruiting_role_campaigns."runId" IS NULL OR EXISTS (SELECT 1 FROM runs p WHERE p.id=recruiting_role_campaigns."runId")));
+ALTER TABLE recruiting_sending_mailboxes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_sending_mailboxes;
+CREATE POLICY rakazo_actor_isolation ON recruiting_sending_mailboxes FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND (recruiting_sending_mailboxes."mcpServerId" IS NULL OR EXISTS (SELECT 1 FROM mcp_servers m WHERE m.id=recruiting_sending_mailboxes."mcpServerId" AND m."userId"=recruiting_sending_mailboxes."userId" AND m."spaceId"=recruiting_sending_mailboxes."spaceId")));
+ALTER TABLE child_jobs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON child_jobs;
+CREATE POLICY rakazo_actor_isolation ON child_jobs FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM threads p WHERE p.id=child_jobs."parentThreadId") AND EXISTS (SELECT 1 FROM threads p WHERE p.id=child_jobs."childThreadId"));
 COMMIT;
