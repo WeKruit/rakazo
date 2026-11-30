@@ -70,6 +70,35 @@ describe("requirementRows", () => {
 });
 
 describe("candidateSections", () => {
+  it("shows the saved judge levels even when the display text says something else", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Met - Spanish",
+        sourceUrls: [],
+        structuredValue: {
+          requirementChecks: [
+            { label: "Spanish", level: "not_checked", evidence: "" },
+            { label: "Certification", level: "opposite", evidence: "The record is explicit." },
+          ],
+        },
+      },
+    ]);
+    expect(sections.requirements.map(({ label, status, text }) => [label, status, text])).toEqual([
+      ["Spanish", "not_checked", ""],
+      ["Certification", "gap", "The record is explicit."],
+    ]);
+    const unchecked = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Met - example text",
+        sourceUrls: [],
+        structuredValue: { assessmentChecked: false },
+      },
+    ]);
+    expect(unchecked.requirements[0]?.status).toBe("not_checked");
+  });
+
   it("shows exact per-requirement evidence without attaching another row's quote", () => {
     const sections = candidateSections([
       {

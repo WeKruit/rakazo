@@ -47,3 +47,9 @@ P3 要求对完整履历逐项判断，并说明依据。E47 要求人多时明�
 123 人的身份、状态与公开 API 已全量对账，其中两人两项均完成核查，一人只完成一项，120 人资料未读。独立语言 Worker 的真实分级逻辑在本地执行；线上模型的判断质量、获取 123 份均可读长履历时的吞吐量与额外输入成本未在此轮测量。
 
 本轮隔离原件位于 `/tmp/rakazo-evidence-final`。原履历为 `profile-records.json`，通用与独立语言服务的原始选择为 `judge.jsonl`、`languages.jsonl`、`languages-returned.jsonl`。数据库与公开两页 Results 为 `saved-whole.json`、`api-whole.json`。四种详情状态见 `chrome-first-expanded.txt`、`chrome-opposite-after-next.txt`、`chrome-jordan.txt`、`chrome-unread.txt`。可在此目录运行 `python3 review.py` 复核全员身份、原文、状态、渲染结果。核对摘要为 `final-review.json`。
+
+## 页面显示已保存的逐条件判断
+
+正式 Results 从评审保存的条件、结论和证据构造详情。数据库标明整份资料尚未核查时，页面直接显示该状态。共享语言的展示文案可以修改；一条故意将摘要写为“满足”、将已存判断写为“未核查”的回归仍显示未核查。
+
+在隔离产品副本重新构建网页后，Chrome 逐人打开 123 份资料。123 个候选人身份和所有逐条状态均与此前核准的记录相同，120 人为整份资料未核查。在另一个岗位，两位同名 Alex 仍可区分。第一人的认证为 Match，引用“在第七车间主导了工业机器人的安全认证。”；第二人为 Gap，引用其门店招聘经历。首人的西语为 Partial，附原文；第二人为 Unknown，缺少原文。两人的引文均只出现在本人的详情中。
