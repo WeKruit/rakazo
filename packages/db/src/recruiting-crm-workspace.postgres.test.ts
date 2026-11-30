@@ -173,23 +173,12 @@ suite("verified legacy CRM workspace", () => {
     workspace: { roleId: string; threadId: string },
     selected: typeof target,
   ) {
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId: bots[0]!,
-        threadId: workspace.threadId,
-        prompt: "Synthetic",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId: bots[0]!,
         threadId: workspace.threadId,
-        taskId: task.id,
         // An earlier run that bound the CRM role; the workspace's own run is the live one.
         status: "completed",
         trigger: "user",

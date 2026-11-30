@@ -1,4 +1,3 @@
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma } from "./client.js";
 
 /** Runs one automation may start per minute; fires past this are skipped, never run. */
@@ -54,20 +53,13 @@ export async function automationRateLimited(
 
 /** Cancel a never-claimed run as a skipped fire. Returns false when the run already moved on. */
 export async function skipRateLimitedRun(
-  tx: Pick<Prisma.TransactionClient, "run" | "task">,
-  run: { id: string; taskId: string },
+  tx: Pick<Prisma.TransactionClient, "run">,
+  run: { id: string },
   now: Date,
 ): Promise<boolean> {
   const skipped = await tx.run.updateMany({
     where: { id: run.id, status: "queued" },
     data: { status: "cancelled", error: AUTOMATION_RATE_LIMITED_ERROR, completedAt: now },
   });
-  if (skipped.count !== 1) return false;
-  const sibling = await tx.run.count({
-    where: { taskId: run.taskId, id: { not: run.id }, status: { in: [...ACTIVE_RUN_STATUSES] } },
-  });
-  if (!sibling) {
-    await tx.task.updateMany({ where: { id: run.taskId }, data: { status: "cancelled" } });
-  }
-  return true;
+  return skipped.count === 1;
 }

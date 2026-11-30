@@ -49,7 +49,7 @@ async function endStaleRun(deps: Pick<SessionDriverDeps, "prisma" | "projection"
     const [run] = await tx.run.updateManyAndReturn({
       where: { id: runId, status: { in: ["queued", "leased", "running", "waiting_input"] } },
       data: { status: "cancelled", completedAt: now },
-      select: { id: true, taskId: true, spaceId: true, threadId: true, botId: true },
+      select: { id: true, spaceId: true, threadId: true, botId: true },
     });
     if (!run) return null;
     await cancelRunsInTransaction(tx, [run], now);

@@ -85,7 +85,6 @@ for (const width of [1440, 390]) {
       id: latest.runId!,
       botId,
       threadId: bootstrap.thread.threadId,
-      taskId: "synthetic-mail-task",
       status: latest.blocks.some((block) => block.kind === "ask" && block.status === "pending")
         ? "waiting_input"
         : "completed",

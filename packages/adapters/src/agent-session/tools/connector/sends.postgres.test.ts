@@ -78,22 +78,11 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       where: { threadId: scope.threadId, status: { in: ["running", "waiting_input"] } },
       data: { status: "completed", completedAt: new Date() },
     });
-    const task = await p.task.create({
-      data: {
-        spaceId: id,
-        botId: scope.botId,
-        threadId: scope.threadId,
-        userId: id,
-        prompt: "send",
-        status: "running",
-      },
-    });
     return p.run.create({
       data: {
         spaceId: id,
         botId: scope.botId,
         threadId: scope.threadId,
-        taskId: task.id,
         userId: id,
         status,
         trigger: "user",

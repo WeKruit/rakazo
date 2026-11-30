@@ -772,7 +772,6 @@ async function prepareRecruitingSourceShot() {
   );
   const rawSnapshot = {
     version: 1,
-    taskId: "task-demo",
     actionId: "action-demo",
     operation: "rows",
     effectId: "demo-read",

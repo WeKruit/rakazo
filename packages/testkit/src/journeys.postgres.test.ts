@@ -652,23 +652,12 @@ describeJourneys("required product journeys", () => {
       active: false,
     });
     const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: thread.spaceId,
-        userId: thread.userId,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "queued before clear",
-        status: "queued",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: thread.spaceId,
         userId: thread.userId,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
         status: "queued",
         trigger: "user",
       },
@@ -698,9 +687,6 @@ describeJourneys("required product journeys", () => {
     expect(clearedThread.historyCompactionSummary).toBeNull();
     expect(clearedThread.historyCompactionGeneration).toBe(4);
     expect(await prisma.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
-      status: "cancelled",
-    });
-    expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
       status: "cancelled",
     });
     expect(
@@ -2298,22 +2284,11 @@ describeJourneys("required product journeys", () => {
     expect(activeGroupSnapshot.members?.find((member) => member.botId === botD.id)?.status).toBe(
       "waiting_input",
     );
-    const concurrentTask = await prisma.task.create({
-      data: {
-        spaceId: botA.spaceId,
-        botId: botA.id,
-        threadId: group.threadId,
-        userId: adaMe.userId,
-        prompt: "concurrent work",
-        status: "running",
-      },
-    });
     const concurrentRun = await prisma.run.create({
       data: {
         spaceId: botA.spaceId,
         botId: botA.id,
         threadId: group.threadId,
-        taskId: concurrentTask.id,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -2355,25 +2330,13 @@ describeJourneys("required product journeys", () => {
         where: { id: concurrentRun.id },
         data: { status: "cancelled", completedAt: new Date() },
       }),
-      prisma.task.update({ where: { id: concurrentTask.id }, data: { status: "cancelled" } }),
     ]);
 
-    const staleTask = await prisma.task.create({
-      data: {
-        spaceId: botB.spaceId,
-        botId: botB.id,
-        threadId: group.threadId,
-        userId: adaMe.userId,
-        prompt: "stale handoff",
-        status: "running",
-      },
-    });
     const staleRun = await prisma.run.create({
       data: {
         spaceId: botB.spaceId,
         botId: botB.id,
         threadId: group.threadId,
-        taskId: staleTask.id,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -2562,22 +2525,11 @@ describeJourneys("required product journeys", () => {
       botIds: [archiveMember.id, archivePartner.id, archiveThird.id],
     });
     await rpc(app, ada, "bots/archive", { botId: archiveMember.id });
-    const dissolvingTask = await prisma.task.create({
-      data: {
-        spaceId: archivePartner.spaceId,
-        botId: archivePartner.id,
-        threadId: archiveThread.id,
-        userId: adaMe.userId,
-        prompt: "fake active work while deleting a group member",
-        status: "running",
-      },
-    });
     const dissolvingRun = await prisma.run.create({
       data: {
         spaceId: archivePartner.spaceId,
         botId: archivePartner.id,
         threadId: archiveThread.id,
-        taskId: dissolvingTask.id,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -2771,10 +2723,8 @@ describeJourneys("required product journeys", () => {
     expect(connector.records).toHaveLength(recordsBefore);
     await pressCard(app, cookie, bot.id, shown, "allow");
     expect(connector.records.length).toBeGreaterThan(recordsBefore);
-    const task = await prisma.task.findFirstOrThrow({
-      where: { runs: { some: { id: shown.run.id } } },
-    });
-    expect(task.prompt).toBe(crmAsk);
+    const asked = await prisma.run.findUniqueOrThrow({ where: { id: shown.run.id } });
+    expect(asked.prompt).toBe(crmAsk);
 
     const recordsAfterAllow = connector.records.length;
     const second = await sendAndWait(app, cookie, bot.id, againAsk);

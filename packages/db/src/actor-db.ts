@@ -44,7 +44,6 @@ export const actorRlsTables = [
   "recruiting_candidates",
   "recruiting_calibration_rounds",
   "threads",
-  "tasks",
   "runs",
   "external_effects",
   "events",

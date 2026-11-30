@@ -133,9 +133,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     const message = await prisma.message.create({
       data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire a manager" }] },
     });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Synthetic", status: "running" },
-    });
     runId = (
       await prisma.run.create({
         data: {
@@ -143,7 +140,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
           userId,
           botId,
           threadId,
-          taskId: task.id,
           status: "running",
           trigger: "user",
           sourceMessageId: message.id,

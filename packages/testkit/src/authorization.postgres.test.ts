@@ -315,23 +315,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const ownerThread = await handles.prisma.thread.findUniqueOrThrow({
       where: { botId: ownerBot.id },
     });
-    const ownerTask = await handles.prisma.task.create({
-      data: {
-        spaceId: ownerActor.spaceId,
-        userId: ownerActor.userId,
-        botId: ownerBot.id,
-        threadId: ownerThread.id,
-        prompt: "owner prompt",
-        status: "waiting_input",
-      },
-    });
     const ownerRun = await handles.prisma.run.create({
       data: {
         spaceId: ownerActor.spaceId,
         userId: ownerActor.userId,
         botId: ownerBot.id,
         threadId: ownerThread.id,
-        taskId: ownerTask.id,
         status: "waiting_input",
         trigger: "user",
       },
@@ -911,23 +900,12 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const originalThread = await handles.prisma.thread.findUniqueOrThrow({
       where: { botId: originalBot.id },
     });
-    const originalTask = await handles.prisma.task.create({
-      data: {
-        spaceId: original.spaceId,
-        userId: original.userId,
-        botId: originalBot.id,
-        threadId: originalThread.id,
-        prompt: "Original space fixture",
-        status: "waiting_input",
-      },
-    });
     const originalRun = await handles.prisma.run.create({
       data: {
         spaceId: original.spaceId,
         userId: original.userId,
         botId: originalBot.id,
         threadId: originalThread.id,
-        taskId: originalTask.id,
         status: "waiting_input",
         trigger: "user",
       },

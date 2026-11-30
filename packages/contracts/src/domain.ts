@@ -1140,7 +1140,6 @@ export const RunSchema = z.object({
   id: Id,
   botId: Id,
   threadId: Id,
-  taskId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
   routineId: Id.nullable(),

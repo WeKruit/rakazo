@@ -108,23 +108,12 @@ describePostgres("memory commits (PostgreSQL)", () => {
         blocks: [{ kind: "text", text: "Always show the complete prompt" }],
       },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: context.spaceId,
-        userId: context.userId,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "Recruiting preference",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: context.spaceId,
         userId: context.userId,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
         sourceMessageId: source.id,
         trigger: "user",
         status: "running",

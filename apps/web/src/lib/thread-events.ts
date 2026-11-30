@@ -39,7 +39,7 @@ export function activeThreadRuns(
  */
 export function applyThreadSendReceipt(
   snapshot: ThreadSnapshot | null,
-  receipt: { botId: string; runId: string; taskId: string; createdAt?: string },
+  receipt: { botId: string; runId: string; createdAt?: string },
   terminalRunIds: ReadonlySet<string> = new Set(),
 ): ThreadSnapshot | null {
   if (
@@ -58,7 +58,6 @@ export function applyThreadSendReceipt(
     id: receipt.runId,
     botId: receipt.botId,
     threadId: snapshot.threadId,
-    taskId: receipt.taskId,
     status: "queued",
     trigger: "user",
     routineId: null,

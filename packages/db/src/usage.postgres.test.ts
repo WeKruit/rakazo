@@ -76,9 +76,6 @@ describePostgres("usage ledger (PostgreSQL)", () => {
     const message = await prisma.message.create({
       data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire" }] },
     });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Synthetic", status: "running" },
-    });
     runId = (
       await prisma.run.create({
         data: {
@@ -86,7 +83,6 @@ describePostgres("usage ledger (PostgreSQL)", () => {
           userId,
           botId,
           threadId,
-          taskId: task.id,
           status: "running",
           trigger: "user",
           sourceMessageId: message.id,
@@ -342,23 +338,12 @@ describePostgres("usage ledger (PostgreSQL)", () => {
     const thread = await prisma.thread.create({
       data: { spaceId, userId: capUserId, botId: capBot.id },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId: capUserId,
-        botId: capBot.id,
-        threadId: thread.id,
-        prompt: "x",
-        status: "running",
-      },
-    });
     const capRun = await prisma.run.create({
       data: {
         spaceId,
         userId: capUserId,
         botId: capBot.id,
         threadId: thread.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
       },

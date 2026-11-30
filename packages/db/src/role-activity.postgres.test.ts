@@ -59,16 +59,12 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       where: { id: thread.id },
       data: { activeRecruitingRoleId: role.id },
     });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId: thread.id, prompt: "work", status: "completed" },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId,
         threadId: thread.id,
-        taskId: task.id,
         status: "completed",
         trigger: "user",
       },

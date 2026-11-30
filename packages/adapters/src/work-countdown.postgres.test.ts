@@ -68,23 +68,12 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
         blocks: [{ kind: "text", text: "再找 100 个人" }],
       },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "Find 100 more",
-        status: "completed",
-      },
-    });
     const turn = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
         status: "completed",
         trigger: "user",
         sourceMessageId: asked.id,

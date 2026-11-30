@@ -796,7 +796,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             ],
           },
           data: { status: "completed", completedAt: endedAt },
-          select: { id: true, taskId: true, startedAt: true, sourceMessageId: true },
+          select: { id: true, startedAt: true, sourceMessageId: true },
         });
         // A card's answer continues the card's run: the run acts for the message that run acted
         // for (and returns where it returned), whether or not the answer was also written as a
@@ -806,10 +806,6 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
           ? (waited[0]?.sourceMessageId ?? input.sourceMessageId ?? undefined)
           : (input.sourceMessageId ?? undefined);
         if (waited.length > 0) {
-          await tx.task.updateMany({
-            where: { id: { in: waited.map((row) => row.taskId) } },
-            data: { status: "completed" },
-          });
           await appendEventsInTransaction(
             tx,
             waited.map((row) => ({
@@ -829,19 +825,9 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             status: { in: ["queued", "leased", "running", "waiting_takeover"] },
           },
           data: { status: "cancelled", completedAt: endedAt },
-          select: { id: true, taskId: true },
+          select: { id: true },
         });
         await cancelRunsInTransaction(tx, orphans, endedAt);
-        const task = await tx.task.create({
-          data: {
-            spaceId: key.spaceId,
-            botId: key.botId,
-            threadId: key.threadId,
-            userId: key.userId,
-            prompt: input.prompt ?? "",
-            status: "running",
-          },
-        });
         // The role revision the run starts on, which scheduling and the inbox check the run's
         // reads and writes against.
         const role = await tx.thread.findUnique({
@@ -855,11 +841,11 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             spaceId: key.spaceId,
             botId: key.botId,
             threadId: key.threadId,
-            taskId: task.id,
             userId: key.userId,
             status: "running",
             trigger: input.trigger,
             sourceMessageId: sourceMessageId ?? undefined,
+            ...(input.prompt ? { prompt: input.prompt } : {}),
             ...(input.routineId ? { routineId: input.routineId } : {}),
             startedAt: run.startedAt,
           },
@@ -990,7 +976,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
         const row = await tx.run.findUnique({
           where: { id: event.runId },
-          select: { status: true, startedAt: true, taskId: true, trigger: true },
+          select: { status: true, startedAt: true, trigger: true },
         });
         if (
           !row ||
@@ -1026,7 +1012,6 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
             where: { id: event.runId },
             data: { status, error, completedAt: now },
           });
-          await tx.task.update({ where: { id: row.taskId }, data: { status } });
           events.push({
             spaceId: key.spaceId,
             threadId: key.threadId,

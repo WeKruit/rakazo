@@ -50,15 +50,13 @@ export async function summarizeWorkMetrics(
   const answeredBy = new Date(now.getTime() - UNANSWERED_AFTER_MS);
 
   const weeks = await prisma.$queryRaw<{ week: string; tasks: number; unrescued: number }[]>`
-    SELECT to_char(date_trunc('week', t."createdAt"), 'YYYY-MM-DD') AS "week",
-      COUNT(*)::int AS "tasks", COUNT(*) FILTER (WHERE r."ok")::int AS "unrescued"
-    FROM "tasks" t
-    JOIN LATERAL (
-      SELECT COUNT(*) > 0 AND bool_and(x."status" = 'completed') AS "ok",
-        COALESCE(bool_or(x."status" IN (${ACTIVE})), false) AS "active"
-      FROM "runs" x WHERE x."taskId" = t."id"
-    ) r ON TRUE
-    WHERE t."createdAt" >= ${weeksSince} AND t."createdAt" < ${now} AND NOT r."active"
+    SELECT to_char(date_trunc('week', r."createdAt"), 'YYYY-MM-DD') AS "week",
+      COUNT(*)::int AS "tasks",
+      COUNT(*) FILTER (WHERE r."status" = 'completed' AND NOT EXISTS (
+        SELECT 1 FROM "events" e WHERE e."runId" = r."id" AND e."type" = 'run.requeued'
+      ))::int AS "unrescued"
+    FROM "runs" r
+    WHERE r."createdAt" >= ${weeksSince} AND r."createdAt" < ${now} AND r."status" NOT IN (${ACTIVE})
     GROUP BY 1 ORDER BY 1`;
 
   const statuses = await prisma.$queryRaw<
@@ -94,14 +92,10 @@ export async function summarizeWorkMetrics(
     WHERE "createdAt" >= ${since} AND "createdAt" < ${now} AND "status" = 'completed'
       AND "startedAt" IS NOT NULL AND "completedAt" IS NOT NULL`;
   const [taskDuration] = await prisma.$queryRaw<Percentiles[]>`
-    SELECT ${PERCENTILES(Prisma.sql`d."ms"`)}
-    FROM (
-      SELECT EXTRACT(EPOCH FROM (MAX(r."completedAt") - MIN(r."createdAt"))) * 1000 AS "ms"
-      FROM "tasks" t JOIN "runs" r ON r."taskId" = t."id"
-      WHERE t."createdAt" >= ${since} AND t."createdAt" < ${now}
-      GROUP BY t."id"
-      HAVING bool_and(r."status" = 'completed') AND bool_and(r."completedAt" IS NOT NULL)
-    ) d`;
+    SELECT ${PERCENTILES(Prisma.sql`EXTRACT(EPOCH FROM ("completedAt" - "createdAt")) * 1000`)}
+    FROM "runs"
+    WHERE "createdAt" >= ${since} AND "createdAt" < ${now} AND "status" = 'completed'
+      AND "completedAt" IS NOT NULL`;
   const [compactions] = await prisma.$queryRaw<{ compactions: number; runs: number }[]>`
     SELECT COUNT(DISTINCT COALESCE("operationId", "id"))::int AS "compactions",
       COUNT(DISTINCT COALESCE("parentRunId", "runId"))::int AS "runs"

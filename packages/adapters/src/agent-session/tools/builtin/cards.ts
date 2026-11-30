@@ -108,7 +108,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           threadId: run.threadId,
           botId: run.botId,
           runId: run.id,
-          attemptId: run.attemptId,
           reason,
           computerId: computer.storedId,
         });
@@ -150,7 +149,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             threadId: run.threadId,
             botId: run.botId,
             runId: run.id,
-            attemptId: run.attemptId,
             blocks: [block],
           });
           if (!paused) throw new Error("Could not pause this run for the connection card.");
@@ -255,7 +253,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           threadId: run.threadId,
           botId: run.botId,
           runId: run.id,
-          attemptId: run.attemptId,
           blocks: [
             {
               kind: "ask",
