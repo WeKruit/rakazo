@@ -22,7 +22,6 @@ import { checkPeopleCriteria } from "../../../recruiting-criteria-check.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import { keepProfileText, searchThatFoundNobody } from "../../../recruiting-research.js";
 import {
-  inGroupOrder,
   requestCounts,
   requestTarget,
   roundCountLine,
@@ -37,7 +36,7 @@ import {
   RecruitingPeopleSearchError,
   saveRecruitingPeopleSearch,
 } from "../../../recruiting-tools.js";
-import { recruitingRoundListText } from "../../../turn-end-guard.js";
+import { recruitingRoundListText, roundOrder } from "../../../turn-end-guard.js";
 import { withWorkNote, workEstimateAfterAgentRun } from "../../../work-estimate.js";
 import { publishMessage } from "../../run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
@@ -128,16 +127,18 @@ async function repaired(
         : undefined;
     args = {
       ...args,
-      candidateKeys: inGroupOrder(
-        fresh.keys,
-        groups &&
+      candidateKeys: await roundOrder(deps.prisma, {
+        roleId,
+        candidateKeys: fresh.keys,
+        groupOf:
+          groups &&
           Object.fromEntries(
             Object.entries(groups).map(([key, value]) => [
               savedCandidateKeyForm(key),
               String(value),
             ]),
           ),
-      ),
+      }),
     };
   }
   return args;

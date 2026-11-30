@@ -86,6 +86,46 @@ export function roundVerdictLine(
   return open.length ? open.join(chinese ? "；" : "; ") : undefined;
 }
 
+type Verdicts = RoundPerson["verdicts"];
+
+/** A judged profile that does not show a must-have: one stated nowhere or contradicted (P16). */
+function missesMustHave(verdicts: Verdicts): boolean {
+  return !!verdicts?.some(
+    (item) => !item.avoid && (item.level === "silent" || item.level === "opposite"),
+  );
+}
+
+/**
+ * The agent's groups in the order they first appear, then everyone whose judged profile does not
+ * show a must-have, last (P16). Every requirement judged is a must-have (`roundCriteria`).
+ */
+function listOrder(
+  keys: readonly string[],
+  groupOf: Readonly<Record<string, string>> | undefined,
+  verdictsOf: (key: string) => Verdicts,
+): string[] {
+  const ordered = inGroupOrder(keys, groupOf);
+  const last = new Set(ordered.filter((key) => missesMustHave(verdictsOf(key))));
+  return [...ordered.filter((key) => !last.has(key)), ...last];
+}
+
+/** A round's keys in the order it is recorded and listed, so a number names one person in both. */
+export async function roundOrder(
+  prisma: Pick<PrismaClient, "recruitingAssessment">,
+  input: {
+    roleId: string;
+    candidateKeys: readonly string[];
+    groupOf?: Readonly<Record<string, string>>;
+  },
+): Promise<string[]> {
+  const assessments = await readRecruitingAssessments(prisma, input.roleId, input.candidateKeys);
+  return listOrder(
+    input.candidateKeys,
+    input.groupOf,
+    (key) => assessments.get(key)?.criteria as Verdicts,
+  );
+}
+
 /**
  * The ten of a recorded round as the chat lists them: name, title, company, location and the
  * profile passage the people search returned for each, read from this run's saved searches.
@@ -124,8 +164,17 @@ export async function recruitingRoundListText(
     : input.candidateKeys;
   if (input.knownOnly && !listed.length) return "";
   // A group's people stand together under its one heading, groups in the order they first appear
-  // (gate 11-26: a heading printed twice when its people were not next to each other).
-  const keys = inGroupOrder(listed, input.groupOf);
+  // (gate 11-26: a heading printed twice when its people were not next to each other); people
+  // whose profile does not show a must-have come last under the server's own heading (P16).
+  const verdictsOf = (key: string) => people.get(key)?.verdicts;
+  const keys = listOrder(listed, input.groupOf, verdictsOf);
+  const mustHaveMark = input.chinese ? "资料未显示必备条件" : "Profile does not show a must-have";
+  const groupOf = (key: string | undefined) =>
+    key === undefined
+      ? undefined
+      : missesMustHave(verdictsOf(key))
+        ? mustHaveMark
+        : input.groupOf?.[key]?.trim();
   const lines = keys.map((key, index) => {
     const person = people.get(key);
     // The saved key is the profile link, so the name opens the person's LinkedIn profile.
@@ -143,9 +192,9 @@ export async function recruitingRoundListText(
       : verdicts
         ? roundVerdictLine(verdicts, !!input.chinese)
         : roundPassage(person?.reason);
-    // The agent's own grouping of the people, in its words.
-    const group = input.groupOf?.[key]?.trim();
-    const previous = index ? input.groupOf?.[keys[index - 1]!]?.trim() : undefined;
+    // The agent's own grouping of the people, in its words, and the server's mark (P16).
+    const group = groupOf(key);
+    const previous = index ? groupOf(keys[index - 1]) : undefined;
     const groupLine = group && group !== previous ? `${index ? "\n" : ""}${group}\n` : "";
     return `${groupLine}${(input.firstNumber ?? 1) + index}. ${head}${passage ? `\n   > ${passage}` : ""}`;
   });
