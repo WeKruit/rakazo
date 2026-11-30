@@ -2,7 +2,7 @@
 # Release script for rakazo production (copied from the release session; cloud copy of the Mac release-main.sh) for rakazo production (Modal app wekruit-recruiting).
 #
 #   release-cloud.sh <SHA> check    # read-only: live revision, migration/infra diff, active-run gate
-#   release-cloud.sh <SHA> deploy   # check + unit tests (red blocks) + modal deploy --strategy recreate + readiness/revision proof
+#   release-cloud.sh <SHA> deploy   # check + unit tests (red blocks) + migrate step + modal deploy --strategy recreate + readiness/revision proof
 #   release-cloud.sh <SHA> test     # unit tests only, no prod access; run while prod is busy so the deploy skips them
 #   release-cloud.sh <SHA> prebuild # build the Modal image for SHA only, nothing deployed
 #   release-cloud.sh main watch     # keep running: test and prebuild each new origin/main head as it lands (background)
@@ -286,6 +286,11 @@ fi
 PROBE=$!; trap 'kill $PROBE 2>/dev/null || true' EXIT
 # Uses this script's own checkout, so the guard also covers older releases and rollbacks' targets.
 (cd "$(dirname "$0")/../.." && modal run -q infra/modal/db_url_check.py) || die "database URLs are misconfigured for $TARGET; fix the Secret before deploying"
+# Release phase: migrations run once here, before the new container starts; boot only checks
+# status. It refuses while a failed migration is present (resolve it first; never automatic).
+# --detach keeps it running if this client disconnects mid-migration.
+log "migrating for $SHORT"
+(cd "$DIR" && modal run --detach -q infra/modal/migrate.py) || die "release migration step failed or refused for $SHORT; nothing deployed"
 log "deploying $SHORT (recreate)"
 (cd "$DIR" && modal deploy --strategy recreate infra/modal/app.py) || die "modal deploy failed for $SHORT"
 
