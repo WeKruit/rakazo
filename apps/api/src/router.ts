@@ -345,6 +345,7 @@ import {
   readRecruitingCalibrationRound,
   readRecruitingSource,
   recordRecruitingProfileView,
+  restorePreviousRecruitingCriteria,
   reviseRecruitingRole,
   setRecruitingCandidateShortlist,
   updateRecruitingCandidateNote,
@@ -4188,6 +4189,13 @@ export function createRouter(deps: RouterDeps) {
         await notifyRecruitingChange(deps, context.actor, input.threadId);
         return saved;
       }),
+      restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
+        async ({ context, input }) => {
+          const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
+          await notifyRecruitingChange(deps, context.actor, input.threadId);
+          return saved;
+        },
+      ),
       createRole: authed.recruiting.createRole.handler(async ({ context, input }) => {
         const saved = await createRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.sourceThreadId);

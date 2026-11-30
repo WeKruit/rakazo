@@ -142,6 +142,7 @@ import {
   RecruitingRoleCandidatesOutputSchema,
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
+  RestorePreviousRecruitingCriteriaInput,
   ReviseRecruitingRoleInput,
   SetRecruitingCandidateShortlistInput,
   SetRecruitingCandidateShortlistOutput,
@@ -977,6 +978,9 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
+    restorePreviousCriteria: oc
+      .input(RestorePreviousRecruitingCriteriaInput)
+      .output(recruitingWorkspace),
     listResearch: oc
       .input(z.strictObject({ roleId: RecruitingId }).safeExtend(listPageFields))
       .output(
