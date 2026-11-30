@@ -158,6 +158,7 @@ function recruitingTools(
           body: z.string(),
         },
         async ({ recipients, subject, body }) => {
+          if (!mail.sender) return text({ sent: [], error: "This account has no sending mailbox connected." }, true);
           const api = `${mail.base}/instantly/api/v2`;
           const post = async (path: string, payload: unknown) => {
             const r = await fetch(`${api}${path}`, {

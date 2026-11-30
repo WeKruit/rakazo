@@ -48,9 +48,14 @@ type Journey = {
   goals: string[];
   candidates?: (r: string[], tag: string) => Array<{ name: string; address: string; persona: string }>;
   maxTurns?: number;
+  /** The fixture the journey plays on (simulated-journeys.mjs): "mailbox" and "batch" have a sending mailbox, "onboarded" and a new sign-up have none. */
+  account?: "mailbox" | "batch" | "onboarded";
+  /** The recruiter's calendar is connected. */
+  calendar?: boolean;
 };
 const journey = (JOURNEYS as Journey[]).find((j) => j.name === NAME);
 if (!journey) throw new Error(`no journey ${NAME}`);
+const HAS_MAILBOX = journey.account === "mailbox" || journey.account === "batch";
 if (!HARNESS) throw new Error(`no harness ${process.argv[3]}`);
 
 const t0 = Date.now();
@@ -94,7 +99,7 @@ async function main() {
   const { prisma, pool } = createDb(DATABASE_URL);
   const mail = await startEmulators(SENDER);
   const calendarToken = await mail.calendarToken();
-  const recruiting = await startRecruitingMcp(prisma, { base: mail.base, sender: SENDER });
+  const recruiting = await startRecruitingMcp(prisma, { base: mail.base, sender: HAS_MAILBOX ? SENDER : "" });
   const { actor, cwd } = await createAccount(prisma, ROOT, NAME.slice(0, 20));
   const role = await openRoleConversation(prisma, actor, "New role");
   note("setup", `harness ${HARNESS.name} account ${actor.userId} role ${role.roleId}`);
@@ -114,8 +119,9 @@ async function main() {
       mcp: {
         recruiting: { url: r.url, headers: { Authorization: `Bearer ${r.token}` } },
         "people-search": { url: "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run", headers: { Authorization: `Bearer ${process.env.EXA_API_KEY ?? ""}` } },
-        mail: { url: `${mail.base}/mail`, headers: { Authorization: "Bearer emulated" } },
-        calendar: { url: `${mail.base}/calendar`, headers: { Authorization: `Bearer ${calendarToken}` } },
+        // The account's connections, as the journey's fixture has them.
+        ...(HAS_MAILBOX ? { mail: { url: `${mail.base}/mail`, headers: { Authorization: "Bearer emulated" } } } : {}),
+        ...(journey.calendar ? { calendar: { url: `${mail.base}/calendar`, headers: { Authorization: `Bearer ${calendarToken}` } } } : {}),
       },
       async ask(question, options) {
         const a = await recruiterSays(transcript, `The assistant shows you a question card: "${question}" Options: ${options.join(" | ")}. Answer it as you would: an option label, or your own short words. Reply with only your answer.`);

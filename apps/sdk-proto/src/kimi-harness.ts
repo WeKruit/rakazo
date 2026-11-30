@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { client, methods, ndJsonStream } from "@agentclientprotocol/sdk";
@@ -126,7 +126,17 @@ export const kimiHarness: Harness = {
     );
 
     const memoryDir = join(input.cwd, "memory");
-    const toolInput = new Map<string, unknown>();
+    const trace = join(home, "acp-trace.jsonl");
+    const toolName = new Map<string, string>();
+    const argsText = new Map<string, string>();
+    const reported = new Set<string>();
+    const argsOf = (id: string): unknown => {
+      try {
+        return JSON.parse(argsText.get(id) ?? "{}");
+      } catch {
+        return { unparsed: argsText.get(id) };
+      }
+    };
     const typedAfterTurn: string[] = [];
     let text = "";
     const flush = () => {
@@ -141,21 +151,31 @@ export const kimiHarness: Harness = {
     const app = client({ name: "rakazo-sdk-proto" })
       .onNotification(methods.client.session.update, async (ctx) => {
         const u = ctx.params.update as Record<string, unknown> & { sessionUpdate: string };
+        if (u.sessionUpdate !== "agent_message_chunk") await appendFile(trace, `${JSON.stringify(u)}\n`);
         if (u.sessionUpdate === "agent_message_chunk") {
           const c = u.content as { type: string; text?: string };
           if (c.type === "text") text += c.text ?? "";
         }
+        // Kimi Code streams a call's arguments as the call's text content (cumulative) before asking
+        // for approval, and sends rawInput only once the call runs.
         if (u.sessionUpdate === "tool_call") {
           flush();
-          const name = String(u.title ?? "");
-          toolInput.set(String(u.toolCallId), u.rawInput);
-          const { server, tool } = split(name);
-          input.onTool(server, tool, u.rawInput);
+          toolName.set(String(u.toolCallId), String(u.title ?? ""));
         }
-        if (u.sessionUpdate === "tool_call_update" && u.rawInput !== undefined) toolInput.set(String(u.toolCallId), u.rawInput);
+        if (u.sessionUpdate === "tool_call_update") {
+          const id = String(u.toolCallId);
+          const streamed = (u.content as Array<{ content?: { text?: string } }> | undefined)?.[0]?.content?.text;
+          if (u.rawInput === undefined && u.status === "in_progress" && streamed) argsText.set(id, streamed);
+          if (u.rawInput !== undefined && !reported.has(id)) {
+            reported.add(id);
+            const { server, tool } = split(String(u.title ?? toolName.get(id) ?? ""));
+            input.onTool(server, tool, u.rawInput);
+          }
+        }
       })
       .onRequest(methods.client.session.requestPermission, async (ctx) => {
         const { toolCall, options } = ctx.params;
+        await appendFile(trace, `${JSON.stringify({ permission: ctx.params })}\n`);
         const allow = options.find((o) => o.kind === "allow_once")?.optionId ?? options[0].optionId;
         const reject = options.find((o) => o.kind === "reject_once")?.optionId ?? options.at(-1)?.optionId ?? "reject";
         const pick = (optionId: string) => ({ outcome: { outcome: "selected" as const, optionId } });
@@ -171,7 +191,7 @@ export const kimiHarness: Harness = {
           return pick(reject);
         }
         const name = String(toolCall.title ?? "");
-        const args = toolInput.get(String(toolCall.toolCallId)) ?? toolCall.rawInput;
+        const args = toolCall.rawInput ?? argsOf(String(toolCall.toolCallId));
         if (["Read", "Write", "Edit"].includes(name)) {
           const path = String((args as { path?: string; file_path?: string } | undefined)?.path ?? (args as { file_path?: string } | undefined)?.file_path ?? "");
           return pick(join(input.cwd, path).startsWith(memoryDir) || path.startsWith(memoryDir) ? allow : reject);
