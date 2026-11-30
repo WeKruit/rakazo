@@ -481,6 +481,9 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
         // card is its reply, with no words of its own.
         roleCard: Boolean(roleLinkOf(message)),
         roleCardTitle: roleLinkOf(message)?.title,
+        ...(includeReplySources && roleLinkOf(message)
+          ? { roleCardGroupId: roleLinkOf(message).groupId }
+          : {}),
         // The tool steps the message shows, with their structured outcome (a failed step), for
         // the gate's shared-failure stop; never their words.
         steps: (message.blocks ?? [])

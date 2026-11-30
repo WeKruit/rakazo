@@ -4,6 +4,7 @@ import type {
   JsonValue,
 } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { MailReply } from "@rakazo/contracts";
 import type { SendCardDisplay } from "../../approval-ask.js";
 
@@ -252,5 +253,8 @@ export interface SendConfirmation {
  */
 export interface ToolCatalog {
   family: ToolFamily;
-  load(scope: Omit<ToolScope, "roleId">): Promise<ToolDefinition[]>;
+  load(
+    scope: Omit<ToolScope, "roleId">,
+    discovered: readonly ConnectorTool[],
+  ): Promise<ToolDefinition[]>;
 }

@@ -200,7 +200,7 @@ describe("recruitingCatalog", () => {
       prisma: prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] }),
       events: {} as never,
     });
-    const names = (await catalog.load(scope)).map((definition) => definition.name).sort();
+    const names = (await catalog.load(scope, [])).map((definition) => definition.name).sort();
     expect(names).toEqual([
       "recruiting_candidates",
       "recruiting_crm_import",
@@ -225,7 +225,7 @@ describe("recruitingCatalog", () => {
       }),
       events: {} as never,
     });
-    const names = (await catalog.load(scope)).map((definition) => definition.name);
+    const names = (await catalog.load(scope, [])).map((definition) => definition.name);
     expect(names).not.toContain("recruiting_notes");
     expect(names).toContain("recruiting_role");
   });
@@ -235,7 +235,7 @@ describe("recruitingCatalog", () => {
       prisma: prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] }),
       events: {} as never,
     });
-    const definitions = await catalog.load(scope);
+    const definitions = await catalog.load(scope, []);
     // Only booking or confirming an interview reaches a person outside the product (P17).
     expect(
       definitions.filter((definition) => definition.effect === "send").map((d) => d.name),
@@ -290,7 +290,7 @@ describe("recruiting_role", () => {
         prisma: turnPrisma(),
         artifacts: {} as never,
         events: {} as never,
-      }).load(scope)
+      }).load(scope, [])
     ).find((definition) => definition.name === "recruiting_role");
     if (role?.effect !== "internal") throw new Error("no role tool");
     const result = await role.run(
@@ -322,9 +322,9 @@ describe("recruiting_feedback", () => {
   it("records nothing for a hold or pass the model only inferred", async () => {
     const prisma = turnPrisma();
     const effects = ledger();
-    const feedback = (await recruitingCatalog({ prisma, events: {} as never }).load(scope)).find(
-      (definition) => definition.name === "recruiting_feedback",
-    );
+    const feedback = (
+      await recruitingCatalog({ prisma, events: {} as never }).load(scope, [])
+    ).find((definition) => definition.name === "recruiting_feedback");
     if (feedback?.effect !== "internal") throw new Error("no feedback tool");
     const result = await feedback.run(
       {
@@ -347,7 +347,7 @@ describe("recruiting_feedback", () => {
 
 async function definitionNamed(name: string, prisma: PrismaClient, send?: never) {
   const definition = (
-    await recruitingCatalog({ prisma, events: {} as never }, send ? { send } : {}).load(scope)
+    await recruitingCatalog({ prisma, events: {} as never }, send ? { send } : {}).load(scope, [])
   ).find((candidate) => candidate.name === name);
   if (!definition) throw new Error(`no ${name}`);
   return definition;

@@ -259,3 +259,5 @@ that repeats into the existing line instead of adding another.
 - Changing recruiting runtimes must preserve the existing operator-authorized thinking setting on the first turn and subsequent turns. Verify the actual model and effort on the outgoing request.
 
 - Count a recruiting reply only when the admitted message or answered card leads to its visible output. In an active run, a queued steer can arrive before the earlier assistant finishes. Check the native frame ancestry and exercise overlapping roles and paginated chat history.
+
+- 11-30: Saving an outreach decision in role memory can leave only a paraphrase of the chosen email. Copy its exact public text into a versioned role artifact from the original message and read that saved version before claiming the draft is preserved.

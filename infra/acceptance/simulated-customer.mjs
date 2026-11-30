@@ -30,6 +30,7 @@
 // the others report without blocking.
 
 import { spawn } from "node:child_process";
+import { reviewerContext, reviewerEvidence } from "./reviewer-recruiting-evidence.mjs";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -1109,11 +1110,17 @@ async function play(journey, label, owner, mailbox, out) {
       const seen = await ui.view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
+    const chats = await transcripts(rpc, startedAt, journey.chinese, true);
+    const reviewEvidence = await reviewerEvidence({
+      rpc, chats, turns, previousGroupIds: groupsBefore, email: credentials[0],
+      cookie: user.cookie(), fresh: !journey.account || credentials.fresh, startedAt,
+    });
     return {
       turns,
       leftRunning: await runsLeft(rpc, startedAt),
       accountName: journey.account ? await user.name().catch(() => null) : ACCOUNT_NAME,
-      chats: await transcripts(rpc, startedAt, journey.chinese, true),
+      chats,
+      ...(reviewEvidence ? { reviewEvidence } : {}),
       records: await records(rpc, startedAt, before),
       roles: await rolesOpened(rpc, groupsBefore),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
@@ -1315,8 +1322,14 @@ async function judge(journey, result, requests = []) {
   const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats)}${result.roles?.length ? `\n\nRoles this play opened, as the product saved them (a role's name, its requirements at their priority, its brief):\n${result.roles.map((role) => `- "${role.name}": ${[...role.requirements, ...role.brief].join("; ") || "(nothing saved)"}`).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${result.mail.map((email) => `${String(email.timestamp_created).slice(11, 19)} ${email.ue_type === 2 ? `from ${email.lead}` : `to ${email.lead}`}: "${email.subject}" ${String(email.body?.text ?? "").slice(0, 600)}`).join("\n")}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
+  const instructions = result.reviewEvidence
+    ? JUDGE_RULES + "\nInclude separate short Chinese findings in review.business and review.wording. Describe what the records establish and the wording the customer saw. Score earlier turns against evidence available at that time. The measured reply times are reported separately."
+    : JUDGE_RULES;
+  const observations = reviewerContext(result.reviewEvidence) + (result.calendar
+    ? "\n\nFinal calendar service event records (UTC; check attendees, time and duration):\n" + JSON.stringify(result.calendar)
+    : "");
   const readings = (
-    await Promise.all([0, 1, 2].map(() => askJson(JUDGE_RULES, result.calendar ? prompt + "\n\nFinal calendar service event records (UTC; check attendees, time and duration):\n" + JSON.stringify(result.calendar) : prompt, JUDGE).catch(() => null)))
+    await Promise.all([0, 1, 2].map(() => askJson(instructions, prompt + observations, JUDGE).catch(() => null)))
   ).filter(Boolean);
   if (!readings.length) throw new InfraError("the judge gave no reading");
   return majority(readings);
@@ -1511,6 +1524,12 @@ async function runOne(journey, sample, owner, mailbox) {
     ...(blocking.length ? ["## 一票否决", ...blocking.map((b) => `- ${b}`), ""] : []),
     verdict?.verdict ?? `出错: ${error?.message}`,
     "",
+    ...(result?.reviewEvidence ? [
+      "## 业务记录", verdict?.review?.business ?? "未取得独立评语。",
+      `Gmail 连接（终局）：${result.reviewEvidence.account.gmailConnected ?? "未观测"}。岗位记忆：${result.reviewEvidence.role?.memory ? result.reviewEvidence.role.memory.length + " 份，核对了 " + result.reviewEvidence.role.referencedFiles.filter((file) => file.sha256).length + " 份引用文件原文" : "未观测"}。`, "",
+      "## 客户看到的措辞", verdict?.review?.wording ?? "未取得独立评语。", "",
+      "## 实测速度", latencyLine(result.turns), "",
+    ] : []),
     ...(verdict?.problems?.length ? ["## 问题", ...verdict.problems.map((p) => `- ${p}`), ""] : []),
     ...(verdict?.goals?.length
       ? ["## 目标", ...verdict.goals.map((g) => `- ${g.met ? "✓" : "✗"} ${g.goal}：${g.why}`), ""]

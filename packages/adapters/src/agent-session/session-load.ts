@@ -392,8 +392,13 @@ export async function loadSessionConfig(
   });
   // The guards are made once the tool set exists; a held call reads them when it runs.
   let guards: ReturnType<typeof createBeforeToolGuards> | undefined;
-  const runnerTools = await loadRunnerTools(deps.runner, key, hideVendors, tools, (toolCallId) =>
-    guards ? guards.heldByRule(toolCallId) : false,
+  const runnerTools = await loadRunnerTools(
+    deps.runner,
+    key,
+    hideVendors,
+    tools,
+    discovered,
+    (toolCallId) => (guards ? guards.heldByRule(toolCallId) : false),
   );
 
   const { exposed } = runnerTools;
@@ -563,6 +568,7 @@ async function loadRunnerTools(
   key: SessionKey,
   hideVendors: boolean,
   assigned: readonly ConnectorTool[],
+  discovered: readonly ConnectorTool[],
   heldByRule: (toolCallId: string) => boolean,
 ) {
   if (!key.sessionId) throw new Error("The runner's tools need the session id");
@@ -578,6 +584,7 @@ async function loadRunnerTools(
     runner.catalogs,
     scope,
     assigned.map((tool) => tool.name),
+    discovered,
   );
   // Pi receives the same saved-role or teammate choices used to assemble this conversation.
   const delegate = assigned.find((tool) => tool.name === "delegate_work");

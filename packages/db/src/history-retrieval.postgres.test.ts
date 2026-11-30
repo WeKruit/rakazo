@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "./client.js";
 import { PrismaClient } from "./client.js";
-import { readHistory, searchHistory } from "./history-retrieval.js";
+import { readHistory, roleMessageTextBlocks, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
 const enabled = process.env.VERIFY_DATABASE && process.env.DATABASE_URL;
@@ -27,13 +27,15 @@ postgres("history retrieval (PostgreSQL)", () => {
     await pool.query("SET TIME ZONE 'America/Los_Angeles'");
     await pool.query(`
       CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamp(3), name text);
-      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text);
+      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text, "activeRecruitingRoleId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamp(3), name text);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
-        "replyToMessageId" text, "createdAt" timestamp(3), blocks jsonb);
+        "replyToMessageId" text, "createdAt" timestamp(3), blocks jsonb, "botId" text);
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
-        "sourceMessageId" text, status text, "createdAt" timestamp(3), "completedAt" timestamp(3));
+        "sourceMessageId" text, status text, "createdAt" timestamp(3), "completedAt" timestamp(3), trigger text, "initialRecruitingRoleRevisionId" text);
+      CREATE TEMP TABLE recruiting_role_revisions (id text PRIMARY KEY, "roleId" text);
+      CREATE TEMP TABLE external_messages ("threadMessageId" text);
       CREATE TEMP TABLE artifacts (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "runId" text, name text, "mimeType" text, size integer, "createdAt" timestamp(3));
       INSERT INTO bots VALUES ('synthetic-bot','synthetic-space','synthetic-user',NULL);
@@ -52,6 +54,37 @@ postgres("history retrieval (PostgreSQL)", () => {
     await prisma?.$disconnect();
     await pool?.end();
   });
+  it("copies only a visible message from this role and conversation before its history boundary", async () => {
+    const threadId = "draft-thread";
+    await pool.query(`
+      INSERT INTO chat_groups VALUES ('draft-group','synthetic-space','synthetic-user',NULL,'Drafts');
+      INSERT INTO chat_group_members VALUES ('draft-group','synthetic-bot');
+      INSERT INTO threads VALUES ('draft-thread','synthetic-space','synthetic-user',NULL,'draft-group','role-A');
+      INSERT INTO messages (id,"threadId",seq,role,blocks) VALUES
+      ('draft-source','draft-thread',1,'user','[{"kind":"text","text":"chosen words"},{"kind":"handoff","text":"private"}]'),
+      ('external-source','draft-thread',2,'user','[{"kind":"text","text":"outside"}]'),
+      ('system-source','draft-thread',3,'system','[{"kind":"text","text":"private"}]');
+      INSERT INTO external_messages VALUES ('external-source');
+    `);
+    const here = { ...scope, threadId, searchBeforeSeq: 4 };
+    expect(await roleMessageTextBlocks(prisma, here, "role-A", "draft-source")).toEqual([
+      "chosen words",
+    ]);
+    for (const request of [
+      { scope: here, role: "role-B", message: "draft-source" },
+      { scope: { ...here, threadId: scope.threadId }, role: "role-A", message: "draft-source" },
+      { scope: { ...here, userId: "other" }, role: "role-A", message: "draft-source" },
+      { scope: { ...here, botId: "non-member" }, role: "role-A", message: "draft-source" },
+      { scope: { ...here, searchBeforeSeq: 1 }, role: "role-A", message: "draft-source" },
+      { scope: here, role: "role-A", message: "external-source" },
+      { scope: here, role: "role-A", message: "system-source" },
+    ]) {
+      expect(
+        await roleMessageTextBlocks(prisma, request.scope, request.role, request.message),
+      ).toEqual([]);
+    }
+  });
+
   it("finds a distant fact in 10,000 messages using the full text index", async () => {
     const querySpy = vi.spyOn(prisma, "$queryRaw");
     const results = await searchHistory(prisma, scope, { query: "exports batching" });

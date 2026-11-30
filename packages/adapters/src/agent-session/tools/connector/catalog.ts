@@ -513,8 +513,8 @@ export function connectorDefinitions(
 export function connectorCatalog(deps: ConnectorCatalogDeps): ToolCatalog {
   return {
     family: "connector",
-    async load(scope) {
-      const tools = await deps.connector.discoverTools(await deps.context(scope));
+    async load(scope, tools) {
+      // Assignment and definitions share one account-scoped discovery. Each actual call still reads its own live context.
       const resourceIds = [
         ...new Set(
           tools.flatMap((tool) =>

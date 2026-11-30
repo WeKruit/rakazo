@@ -144,7 +144,7 @@ describe("builtin and coordination catalogs", () => {
     const loaded = (
       await Promise.all(
         builtinCatalogs(builtinServices(), async () => offered).map((catalog) =>
-          catalog.load(scope),
+          catalog.load(scope, []),
         ),
       )
     ).flat();

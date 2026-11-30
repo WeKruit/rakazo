@@ -34,6 +34,16 @@ Conversations and judging: `simulated-customer.mjs` (the one LLM-driven customer
 people in `request-completion.mjs`, rule checks in `real-user-checks.mjs`), `real-user-session.mjs`
 (shared client), `replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
 
+For a staging release review, set `RAKAZO_SIM_REVIEW_STAGE=1` and, if needed,
+`RAKAZO_SIM_REVIEW_MODAL_BIN` to the authenticated Modal CLI. The observer is disabled by
+default. After the play it checks the throwaway recruiter's Gmail connection through their
+authenticated API. For the newly opened role associated with their final action, a read-only
+transaction in `test/wekruit-recruiting-test` verifies their live session and reads that role's
+`MEMORY.md` and effect counts. The same recruiter's `artifacts/get` verifies the exact bytes
+and version of any referenced text file. Only independent reviewers receive these observations.
+A missing session, unavailable read, or ambiguous role is recorded as unobserved. Existing
+shared and customer accounts are excluded.
+
 Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recruiting.mjs`,
 `global-recruiting-chat.mjs`, `tool-timing.mjs`, `slow-tool.mjs`.
 

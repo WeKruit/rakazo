@@ -5,7 +5,7 @@ import {
   inferAttachmentMimeType,
   redactSecrets,
 } from "@rakazo/core";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, roleMessageTextBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
@@ -20,7 +20,7 @@ import {
   searchChartCatalog,
 } from "../../../plot-tool.js";
 import { skillFileFromTool } from "../../../skill-tools.js";
-import { attachWorkspaceFileToThread } from "../../../thread-artifacts.js";
+import { attachWorkspaceFileToThread, selectMessageText } from "../../../thread-artifacts.js";
 import { textContentArg } from "../../../tool-text.js";
 import { publishMessage } from "../../run-projection.js";
 import type { ToolDefinition } from "../contract.js";
@@ -266,15 +266,54 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
         await recordComputerAction(services, call, env, "attach_file", filePath, { error });
         return { error, path: filePath };
       };
-      if (!deps.artifacts) return failAttach("artifact storage unavailable");
-      const storedPath = resolveBotWorkspacePath(computer.mode, bot.id, filePath);
+      const fromMessage = args.sourceMessageId !== undefined;
+      if (!deps.artifacts) {
+        if (fromMessage) throw new Error("Artifact storage unavailable.");
+        return failAttach("artifact storage unavailable");
+      }
       let bytes: Uint8Array;
-      try {
-        bytes = await deps.sandbox.readFile(await computer.get(), storedPath, context, {
-          maxBytes: ATTACHMENT_MAX_BYTES,
-        });
-      } catch {
-        return failAttach("file not found or unreadable");
+      if (fromMessage) {
+        if (
+          !thread.groupId ||
+          !thread.activeRecruitingRoleId ||
+          !/^[^/\\]+\.(?:md|txt)$/i.test(filePath)
+        )
+          throw new Error("Saving message text requires a role and a .md or .txt filename.");
+        if (typeof args.sourceMessageId !== "string" || !args.sourceMessageId)
+          throw new Error("A saved message ID is required.");
+        const { firstLine, lastLine } = args;
+        if (
+          (firstLine !== undefined || lastLine !== undefined) &&
+          (typeof firstLine !== "string" || typeof lastLine !== "string")
+        )
+          throw new Error("Supply both firstLine and lastLine to select an excerpt.");
+        const blocks = await roleMessageTextBlocks(
+          deps.prisma,
+          { ...run, channelId: env.channelId, searchBeforeSeq: env.historySearchBeforeSeq },
+          thread.activeRecruitingRoleId,
+          args.sourceMessageId,
+          run.sourceMessageId,
+        );
+        if (!blocks.length) throw new Error("Message unavailable in this role.");
+        bytes = new TextEncoder().encode(
+          selectMessageText(
+            blocks,
+            typeof firstLine === "string" && typeof lastLine === "string"
+              ? { firstLine, lastLine }
+              : undefined,
+          ),
+        );
+      } else {
+        if (args.firstLine !== undefined || args.lastLine !== undefined)
+          throw new Error("A message excerpt needs sourceMessageId.");
+        const storedPath = resolveBotWorkspacePath(computer.mode, bot.id, filePath);
+        try {
+          bytes = await deps.sandbox.readFile(await computer.get(), storedPath, context, {
+            maxBytes: ATTACHMENT_MAX_BYTES,
+          });
+        } catch {
+          return failAttach("file not found or unreadable");
+        }
       }
       const mimeType = inferAttachmentMimeType(filePath);
       if (!mimeType) return failAttach("unsupported attachment type");
@@ -295,13 +334,14 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
           },
         );
         await publishMessage(deps, run, "bot", [attached.block]);
-        await recordComputerAction(services, call, env, "attach_file", filePath);
+        if (!fromMessage) await recordComputerAction(services, call, env, "attach_file", filePath);
         return {
           ok: true,
           artifactId: attached.artifactId,
           path: filePath,
         };
       } catch (error) {
+        if (fromMessage) throw error;
         return failAttach(error instanceof Error ? error.message : "could not attach file");
       }
     }),
