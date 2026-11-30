@@ -28,7 +28,7 @@
 
 ## 哪些代码可以退役
 
-Claude 的正常招聘实验已从主聊天工具中移除宿主代投，再由宿主截取岗位最后一段文字送回主聊天的做法也一并移除。其余三组保留各自已测的入口，以便复现对照。产品 API 和 worker 当前仍调用同一个 Pi session driver，测试分支的原生 Claude 通信不能代表线上入口已经替换。[实验玩家](../../../../apps/sdk-proto/src/play.ts) · [API](../../../../apps/api/src/app.ts) · [worker](../../../../apps/worker/src/index.ts) · [现用 session driver](../../../../packages/adapters/src/agent-session/session-driver.ts)
+Claude 的正常招聘实验已从主聊天工具中移除宿主代投，再由宿主截取岗位最后一段文字送回主聊天的做法也一并移除。其余三组保留各自已测的入口，以便复现对照。原型比较时，生产 API 和 worker 的招聘会话还走 Pi。后续共享测试版本 `f23e5b31` 已在正式 API 和 worker 将 Kruit、绑定岗位的会话和招聘专职 agent 接上 Claude Agent SDK。非招聘通用会话仍有旧运行路径。生产版本 `78b09170` 继续使用 Pi，切换以产品验收为条件。[共享产品实测](launch-acceptance.md)[实验玩家](../../../../apps/sdk-proto/src/play.ts) · [API](../../../../apps/api/src/app.ts) · [worker](../../../../apps/worker/src/index.ts) · [现用 session driver](../../../../packages/adapters/src/agent-session/session-driver.ts)
 
 产品上的移除条件是从正常 API 发起同一条多岗位请求，经过一次 worker 更换，从原卡继续，在收件岗位核对原话和附件，最后在主聊天和邮件服务读到同一操作的结果；同时确认 API、worker 均已走 SDK，且没有调用旧的消息转发。招聘者对外联的授权、岗位归属、业务记忆、租约和数据库事务继续由 Kruit 的业务工具落实。只有消息和动作的证据对得上，剩余的措辞、选人和流程决定才适合直接归入招聘逻辑。
 
