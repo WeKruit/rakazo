@@ -342,7 +342,7 @@ export const AskUserInputSchema = z.union([
   z.strictObject({
     ...askQuestion,
     candidateMailInboxId: Id.describe(
-      "When an incoming email needs its role chosen, use the exact inbox ID from that notification. The card shows its eligible roles.",
+      "To let the recruiter identify the person and role of an incoming email, use the inbox ID from its notification. For an unknown or changed sender, first read the original using list_mailbox_emails in this request, then use its provider email ID here. The chosen role receives the original only after the recruiter chooses.",
     ),
     sourceMessageId: Id.optional().describe(
       "If the recruiter gave instructions for this email, use that exact recruiter message ID from conversation history. The role choice shares the displayed request and its attached files with the chosen role.",

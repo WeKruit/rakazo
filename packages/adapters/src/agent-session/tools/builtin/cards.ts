@@ -1,3 +1,4 @@
+import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
 import { candidateMailChoices } from "@rakazo/db";
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
@@ -53,7 +54,11 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             ? await candidateMailChoices(
                 services.deps.prisma,
                 env.run,
-                parsed.data.candidateMailInboxId,
+                await resolveCandidateMailInboxId(
+                  services.deps.prisma,
+                  env.run,
+                  parsed.data.candidateMailInboxId,
+                ),
                 parsed.data.sourceMessageId ??
                   (env.run.trigger === "user" ? env.run.sourceMessageId : null),
               )
@@ -63,10 +68,11 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           text: question,
           ...(mail && "candidateMailInboxId" in parsed.data
             ? {
-                candidateMailInboxId: parsed.data.candidateMailInboxId,
-                ...(mail.request
-                  ? { replyToMessageId: mail.request.id, detail: mail.request.description }
-                  : {}),
+                candidateMailInboxId: mail.inboxId,
+                ...(mail.request ? { replyToMessageId: mail.request.id } : {}),
+                detail: [mail.email.sender, mail.email.subject, mail.request?.description]
+                  .filter(Boolean)
+                  .join("\n"),
                 actions: mail.roles.map((role) => ({ id: role.id, label: role.title })),
               }
             : requestedSchema

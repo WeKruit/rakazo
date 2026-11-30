@@ -15,7 +15,7 @@ import { submitConversationWakeOnce, type SessionInputPayload } from "./session-
 type Owner = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };
 type Read = Pick<
   PrismaClient,
-  "sessionInput" | "recruitingRole" | "recruitingInboxMessage" | "message"
+  "sessionInput" | "recruitingRole" | "recruitingInboxMessage" | "message" | "externalEffect"
 >;
 
 /** Only the recruiter's own words and uploads in Kruit may be shared by a role choice. */
@@ -90,16 +90,39 @@ export async function candidateMailChoices(
     select: { payload: true },
   });
   const choice = (input?.payload as SessionInputPayload | null)?.candidateMailChoice;
-  if (!choice) throw new IsolationError("The candidate email is unavailable in this conversation");
   const inbox = await db.recruitingInboxMessage.findFirst({
     where: { ...owner, id: inboxId, threadId, roleId: null, direction: "received" },
-    select: { email: true },
+    select: { email: true, receiptId: true, sourceKind: true },
   });
-  if (!inbox) throw new IsolationError();
+  if (!inbox) throw new IsolationError("The candidate email is unavailable in this conversation");
+  // Unknown senders have no automatic arrival. Only a receipt for a recruiting-mailbox read
+  // made by this recruiter's Kruit session may instead open a human role choice.
+  if (!choice) {
+    if (!requestId || inbox.sourceKind !== "observed" || !inbox.receiptId)
+      throw new IsolationError("The candidate email is unavailable in this conversation");
+    const receipt = await db.externalEffect.findFirst({
+      where: {
+        id: inbox.receiptId,
+        spaceId,
+        status: "completed",
+        kind: { endsWith: "__list_mailbox_emails" },
+        run: {
+          ...owner,
+          threadId,
+          botId,
+          trigger: "user",
+          thread: { groupId: recruitingGlobalGroupId(owner) },
+        },
+      },
+      select: { id: true },
+    });
+    if (!receipt)
+      throw new IsolationError("The candidate email is unavailable in this conversation");
+  }
   const roles = await db.recruitingRole.findMany({
     where: {
       ...owner,
-      id: { in: choice.roles.map((r) => r.id) },
+      ...(choice ? { id: { in: choice.roles.map((r) => r.id) } } : {}),
       archivedAt: null,
       sourceThread: {
         ...owner,
@@ -116,6 +139,7 @@ export async function candidateMailChoices(
     ? await recruiterRequest(db, { ...owner, botId, threadId }, requestId)
     : null;
   return {
+    inboxId,
     roles,
     request,
     email: RecruitingCorrespondenceSchema.shape.emails.element.parse(inbox.email),

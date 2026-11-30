@@ -12,6 +12,7 @@ import {
   submitConversationInput,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { cardTools } from "./agent-session/tools/builtin/cards.js";
 import {
   admitCandidateArrival,
@@ -714,5 +715,136 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         },
       }),
     ).toBe(0);
+  });
+  it("shares a previously unknown sender only after a human chooses the role of the actual recruiting-mailbox read", async () => {
+    const key = { ...scope, threadId: main, botId: bot };
+    const row = email("new-address@candidate.example.test", "New sender", "received");
+    await ingest(row);
+    const original = await prisma.$transaction(async (tx) => {
+      const m = await createThreadMessageInTransaction(tx, {
+        threadId: main,
+        role: "user",
+        blocks: [{ kind: "text", text: "Which candidate and role does this email belong to?" }],
+      });
+      await submitConversationInput(tx, key, {
+        kind: "message",
+        trigger: "user",
+        messageId: m.id,
+        payload: { text: "Choose a role" },
+      });
+      return m;
+    });
+    const run = await prisma.run.create({
+      data: { ...key, status: "completed", trigger: "user", sourceMessageId: original.id },
+    });
+    const provider = {
+      id: row.providerMessageId!,
+      timestamp_created: row.date!,
+      timestamp_email: row.date!,
+      message_id: "<original@example.test>",
+      subject: row.subject!,
+      from_address_email: row.sender!,
+      to_address_email_list: sender,
+      body: { text: row.body },
+      organization_id: randomUUID(),
+      ue_type: 2,
+      eaccount: sender,
+      thread_id: row.providerThreadId!,
+    };
+    const request = [
+      "__rakazoCatalogTool",
+      "direct",
+      {
+        args: { eaccount: sender },
+        route: {
+          connectorId: "mcp",
+          resourceId: source,
+          resourceRevision: 1,
+          toolName: "native_instantly_list_mailbox_emails",
+        },
+      },
+    ];
+    const result = {
+      structuredContent: {
+        source: "local_native_instantly_rest",
+        coverage: { scope: "mailbox", account: sender },
+        page: { items: [provider] },
+      },
+    };
+    const mail = () => resolveCandidateMailInboxId(prisma, run, provider.id);
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId: run.id,
+        idempotencyKey: randomUUID(),
+        kind: "instantly__instantly__list_mailbox_emails",
+        status: "failed",
+        request,
+        result,
+      },
+    });
+    await expect(mail()).rejects.toThrow();
+    await prisma.externalEffect.update({ where: { id: effect.id }, data: { status: "completed" } });
+    await expect(
+      resolveCandidateMailInboxId(prisma, { ...run, threadId: analytics }, provider.id),
+    ).rejects.toThrow();
+    await expect(
+      resolveCandidateMailInboxId(prisma, { ...run, userId: randomUUID() }, provider.id),
+    ).rejects.toThrow();
+    await expect(resolveCandidateMailInboxId(prisma, run, randomUUID())).rejects.toThrow();
+    const originalRequest = request[2] as {
+      args: { eaccount: string };
+      route: {
+        connectorId: string;
+        resourceId: string;
+        resourceRevision: number;
+        toolName: string;
+      };
+    };
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: {
+        request: [
+          "__rakazoCatalogTool",
+          "direct",
+          {
+            ...originalRequest,
+            route: { ...originalRequest.route, toolName: "gmail_list_messages" },
+          },
+        ],
+      },
+    });
+    await expect(mail()).rejects.toThrow();
+    await prisma.externalEffect.update({ where: { id: effect.id }, data: { request } });
+    const inboxId = await mail();
+    await expect(
+      resolveCandidateMailInboxId(prisma, { ...run, trigger: "recruiting_checkin" }, inboxId),
+    ).rejects.toThrow();
+    const wakes = () =>
+      prisma.sessionInput.findMany({
+        where: {
+          session: scope,
+          payload: { path: ["checkinReplyIds"], array_contains: [provider.id] },
+        },
+        select: { session: { select: { threadId: true } } },
+      });
+    expect(await wakes()).toEqual([]);
+    const choice = await candidateMailChoices(prisma, key, inboxId, original.id);
+    expect(choice.roles.map((r) => r.id)).toEqual(expect.arrayContaining([platform, analytics]));
+    await prisma.$transaction((tx) =>
+      selectCandidateMailRole(tx, key, inboxId, analytics, original.id),
+    );
+    expect(await wakes()).toEqual([{ session: { threadId: analytics } }]);
+    expect(
+      (await roleCandidateMailHistory(prisma, actor, analytics, row.sender!)).messages.map(
+        (m) => m.providerMessageId,
+      ),
+    ).toEqual([provider.id]);
+    expect((await roleCandidateMailHistory(prisma, actor, platform, row.sender!)).messages).toEqual(
+      [],
+    );
+    await expect(
+      prisma.$transaction((tx) => selectCandidateMailRole(tx, key, inboxId, platform, original.id)),
+    ).rejects.toThrow("already assigned");
   });
 });
