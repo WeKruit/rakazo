@@ -2,7 +2,7 @@
 
 范围为交接的 97 条招聘旅程，以及本轮讨论中明确的候选人邮件规则。四个 harness 用同一份招聘预期。按场景去重，24 条四组均通过，45 条有的组通过、有的未通过，27 条四组均未完整通过，1 条只检查前端。某条旅程可能有多个目标，未通过的目标也可能因组而异。[原计划的 107 项预期](../expectations-journeys.md) · [97 条逐例结果](modal-results.md)
 
-本页记录初轮发现，后续已单独核对[候选人和 steer](candidate-mail-and-steer.md)、[原生 agent 传递及审批](verdict.md)。
+本页保留原型首轮发现。产品后续的真实 Sonnet 分数、现有上线条件，以及每项定向修复的环境和结果可在最新验收中查阅。[产品发布判定](launch-acceptance.md) · [419 项状态机清单](state-machine-acceptance.md) · [原生会话和审批选型](verdict.md)
 
 ## 按问题归属
 
