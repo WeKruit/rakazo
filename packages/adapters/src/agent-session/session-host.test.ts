@@ -1,5 +1,6 @@
 import type {
   AgentLane,
+  AgentMessage,
   AgentTool,
   HarnessEvent,
   Session,
@@ -36,6 +37,7 @@ vi.mock("../pi-current-models.js", () => ({ supplementPiModels: (models: unknown
 
 import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
+import { ROLE_CONTEXT_KEY } from "./role-context.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import { driveAsSessionAccount, NO_LONGER_AVAILABLE, runApprovedCall } from "./session-driver.js";
@@ -361,6 +363,46 @@ describe("session host", () => {
     await vi.waitFor(() => expect(read).toHaveLength(1));
     expect(prompts).toEqual([[input.id]]);
     expect(read[0]).toEqual(["find ten", "<run_facts>facts</run_facts>"]);
+  });
+  it("adds a context message once per session, not on every run", async () => {
+    const { faux, models, model } = fauxModels();
+    const read: string[][] = [];
+    const answer = (context: TranscriptContext) => {
+      read.push(userTexts(context));
+      return fauxAssistantMessage("ok");
+    };
+    await settle(faux, [answer, answer]);
+    const inputs = memoryInputs();
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () =>
+          buildSessionConfig({
+            models,
+            model,
+            systemPrompt: "Test agent.",
+            tools: [],
+            runFacts: async (_prompt, _signal, seen) =>
+              (await seen("role-1:revision-1"))
+                ? undefined
+                : ({
+                    role: "user",
+                    content: [{ type: "text", text: "<role>one</role>" }],
+                    timestamp: 0,
+                    [ROLE_CONTEXT_KEY]: "role-1:revision-1",
+                  } as AgentMessage),
+          }),
+      }),
+    );
+    inputs.submit("message", "find ten");
+    host.notify();
+    await vi.waitFor(() => expect(read).toHaveLength(1));
+    inputs.submit("message", "find more");
+    host.notify();
+    await vi.waitFor(() => expect(read).toHaveLength(2));
+    expect(read[0]).toEqual(["find ten", "<role>one</role>"]);
+    expect(read[1]).toEqual(["find ten", "<role>one</role>", "find more"]);
   });
   it("releases an idle session once its run has ended", async () => {
     const { faux, models, model } = fauxModels();
