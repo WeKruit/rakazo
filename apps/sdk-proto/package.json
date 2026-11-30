@@ -14,7 +14,11 @@
     "@rakazo/db": "workspace:*",
     "@modelcontextprotocol/sdk": "1.30.0",
     "pg": "8.23.0",
-    "zod": "4.6.2"
+    "zod": "4.6.2",
+    "@openai/agents": "0.22.0",
+    "@openai/agents-extensions": "0.22.0",
+    "@ai-sdk/anthropic": "4.0.112",
+    "openai": "7.45.1"
   },
   "devDependencies": {
     "@types/pg": "^8.11.0",
