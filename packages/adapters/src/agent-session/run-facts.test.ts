@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { RoleActivity } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
 import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";
@@ -31,10 +32,16 @@ interface Rows {
   /** The account's spend row as `accountSpend` reads it. */
   spend?: { owner: boolean; capUsd: number | null; ledgerUsd: number | null; lookupsUsd: number };
   previousStopKind?: string | null;
+  /** When the person's previous message in this conversation was written. */
+  previousPersonMessageAt?: string;
+  roles?: RoleActivity[];
 }
 
-function fakeDeps(rows: Rows): RunFactsDeps & { reads: string[] } {
+function fakeDeps(
+  rows: Rows,
+): RunFactsDeps & { reads: string[]; roleReads: { threadId: string; since?: Date }[] } {
   const reads: string[] = [];
+  const roleReads: { threadId: string; since?: Date }[] = [];
   const prisma = {
     sessionInput: {
       findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
@@ -49,6 +56,8 @@ function fakeDeps(rows: Rows): RunFactsDeps & { reads: string[] } {
           ? [{ blocks: [{ kind: "text", text: "hi", uiLocale: rows.recentLocale }] }]
           : [];
       },
+      findFirst: async () =>
+        rows.previousPersonMessageAt ? { createdAt: new Date(rows.previousPersonMessageAt) } : null,
     },
     chatGroup: { findMany: async () => [{ thread: { id: "thread" } }] },
     run: {
@@ -61,7 +70,12 @@ function fakeDeps(rows: Rows): RunFactsDeps & { reads: string[] } {
   } as unknown as RunFactsDeps["prisma"];
   return {
     reads,
+    roleReads,
     prisma,
+    async roleActivity(_actor, input) {
+      roleReads.push(input);
+      return rows.roles ?? [];
+    },
     memory: {
       async read(request) {
         reads.push(request.scope);
@@ -247,6 +261,57 @@ describe("run facts", () => {
     expect(facts.spend).toBeNull();
     expect(facts.previousRunLimit).toBeUndefined();
     expect(runFactsText(facts)).toContain("This account has no monthly spending cap.");
+  });
+
+  // R3b (E16, E17): what each role is doing and what changed since the person last wrote, from
+  // the roles' records, so the main chat and the role chat answer from the same facts.
+  it("states each role's counts and what changed since the person's previous message", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      previousPersonMessageAt: "2026-11-29T22:10:00Z",
+      roles: [
+        {
+          roleId: "r1",
+          title: "Staff Engineer",
+          threadId: "thread",
+          shown: 12,
+          search: { startedAt: "2026-11-30T08:02:00Z", estimateMs: 180_000 },
+          waitingOnRecruiter: true,
+          since: { at: "2026-11-29T22:10:00Z", shown: 4, emailsSent: 3, repliesReceived: 1 },
+        },
+        {
+          roleId: "r2",
+          title: "Designer",
+          threadId: "thread-2",
+          shown: 1,
+          search: null,
+          waitingOnRecruiter: false,
+          since: { at: "2026-11-29T22:10:00Z", shown: 0, emailsSent: 0, repliesReceived: 0 },
+        },
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(deps.roleReads).toEqual([
+      { threadId: "thread", since: new Date("2026-11-29T22:10:00Z") },
+    ]);
+    const text = runFactsText(facts);
+    expect(text).toContain(
+      '- "Staff Engineer": 12 people shown; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 more people shown, 3 emails sent, 1 candidate reply received.',
+    );
+    expect(text).toContain(
+      '- "Designer": 1 person shown.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+    );
+  });
+
+  it("reads the roles only for the person's own message, and with no since on a first message", async () => {
+    const routine = fakeDeps({
+      inputs: [{ ...person("a"), payload: { text: "x", routineId: "r" }, messageId: null }],
+    });
+    await loadRunFacts(routine, scope, prompt("a"), new AbortController().signal);
+    expect(routine.roleReads).toEqual([]);
+    const first = fakeDeps({ inputs: [person("a")] });
+    await loadRunFacts(first, scope, prompt("a"), new AbortController().signal);
+    expect(first.roleReads).toEqual([{ threadId: "thread" }]);
   });
 
   it("says the facts could not be read when even the run's inputs cannot be", async () => {
