@@ -10,31 +10,16 @@ import type {
   BillingCheckoutRequest,
   BillingPrice,
   BillingSubscriptionSnapshot,
-  BrowserActRequest,
-  BrowserActResult,
-  BrowserCapabilities,
-  BrowserNavigateRequest,
-  BrowserNavigateResult,
-  BrowserSnapshotRequest,
-  BrowserSnapshotResult,
   CloudAgentCapabilities,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
   CloudAgentReplyRequest,
   CloudAgentSnapshot,
-  CommandRequest,
-  ComputerActionRequest,
-  ComputerActionResult,
-  ComputerFileEntry,
-  ComputerInput,
-  ComputerObservation,
-  ComputerRef,
   ConnectorCall,
   ConnectorCapabilities,
   ConnectorCatalogItem,
   ConnectorEvent,
   ConnectorTool,
-  ControlLeaseRef,
   MemoryCapabilities,
   MemoryCommitRequest,
   MemoryExportRequest,
@@ -49,20 +34,12 @@ import type {
   MessagingSendRequest,
   MessagingSendResult,
   NotificationMessage,
-  PageBrowserCommand,
-  PageBrowserResult,
   PortableFile,
-  ProcessEvent,
-  SandboxCapabilities,
-  ScreenRequest,
-  ScreenSession,
   SecretChangeListener,
   SecretContext,
   SecretPutOptions,
   SecretRecord,
-  SnapshotRef,
   SpeechClip,
-  TerminalRequest,
   TransactionalEmail,
   VoiceCapabilities,
   VoiceInfo,
@@ -76,112 +53,6 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "./types.js";
-
-/**
- * Outbound network rules a provider enforces outside the computer, so code inside cannot see or
- * route around them.
- */
-export type SandboxNetworkPolicy = {
-  /** Hosts the computer may reach; absent means every public host. */
-  allowHosts?: string[];
-  /** Hosts the computer may never reach. */
-  denyHosts: string[];
-  /** Headers added to requests for a host at the provider's edge; the values never enter it. */
-  credentials: Array<{ host: string; headers: Record<string, string> }>;
-};
-
-export interface SandboxProvider {
-  describe(): AdapterDescriptor<SandboxCapabilities>;
-  /** Replace the computer's outbound rules; a provider without the method cannot enforce any. */
-  setNetworkPolicy?(
-    computer: ComputerRef,
-    policy: SandboxNetworkPolicy,
-    context: AdapterContext,
-  ): Promise<void>;
-  /** Optional live browser on the same leased screen as observe/act. */
-  pageBrowser?(
-    computer: ComputerRef,
-    request: PageBrowserCommand,
-    context: AdapterContext,
-  ): Promise<PageBrowserResult>;
-  /** Allocate or reconnect the computer, returning its reference before fallible setup. */
-  provision(
-    request: {
-      botId: string;
-      homePath: string;
-      providerRef?: string;
-      providerKind?: ComputerRef["kind"];
-    },
-    context: AdapterContext,
-  ): Promise<ComputerRef>;
-  /** Read-only probe: true only when this exact reference is already running. */
-  isRunning?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
-  /** Perform idempotent provider setup after the lifecycle has captured the reference. */
-  prepare(computer: ComputerRef, context: AdapterContext): Promise<void>;
-  execute(
-    computer: ComputerRef,
-    request: CommandRequest,
-    context: AdapterContext,
-  ): AsyncIterable<ProcessEvent>;
-  inspectBackgroundWork?(
-    computer: ComputerRef,
-    markerId: string,
-    context: AdapterContext,
-  ): Promise<"active" | "idle" | "unknown">;
-  connectScreen(
-    computer: ComputerRef,
-    request: ScreenRequest,
-    context: AdapterContext,
-  ): Promise<ScreenSession>;
-  /** Open a user shell bound to the current control lease; it closes when control is released. */
-  connectTerminal?(
-    computer: ComputerRef,
-    request: TerminalRequest,
-    context: AdapterContext,
-  ): Promise<{ url: string }>;
-  setScreenControl?(
-    computer: ComputerRef,
-    interactive: boolean,
-    context: AdapterContext,
-    controlToken?: string,
-  ): Promise<void>;
-  sendInput(
-    computer: ComputerRef,
-    input: ComputerInput,
-    lease: ControlLeaseRef,
-    context: AdapterContext,
-  ): Promise<void>;
-  observe(computer: ComputerRef, context: AdapterContext): Promise<ComputerObservation>;
-  act(
-    computer: ComputerRef,
-    request: ComputerActionRequest,
-    context: AdapterContext,
-  ): Promise<ComputerActionResult>;
-  listFiles(
-    computer: ComputerRef,
-    path: string,
-    context: AdapterContext,
-  ): Promise<ComputerFileEntry[]>;
-  readFile(
-    computer: ComputerRef,
-    path: string,
-    context: AdapterContext,
-    options?: { maxBytes?: number },
-  ): Promise<Uint8Array>;
-  writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext): Promise<void>;
-  exportWorkspace(computer: ComputerRef, context: AdapterContext): AsyncIterable<PortableFile>;
-  importWorkspace(
-    computer: ComputerRef,
-    files: AsyncIterable<PortableFile>,
-    context: AdapterContext,
-  ): Promise<void>;
-  snapshot(computer: ComputerRef, context: AdapterContext): Promise<SnapshotRef>;
-  keepAlive?(computer: ComputerRef): Promise<void>;
-  /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
-  releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
-  stop(computer: ComputerRef, context: AdapterContext): Promise<void>;
-  destroy(computer: ComputerRef, context: AdapterContext): Promise<void>;
-}
 
 export interface ConnectorProvider {
   describe(): AdapterDescriptor<ConnectorCapabilities>;
@@ -255,41 +126,6 @@ export interface JobPublisher {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
-}
-
-export interface AgentHomeStore {
-  describe(): AdapterDescriptor<{ revisions: boolean }>;
-  checkout(botId: string, dest: string, context: AdapterContext): Promise<string>;
-  commit(
-    botId: string,
-    src: string,
-    context: AdapterContext,
-    expectedRevision?: string,
-  ): Promise<string>;
-  /** Capture before exporting an external workspace so stale exports cannot overwrite a new revision. */
-  captureRevision?(botId: string, context: AdapterContext): Promise<string | undefined>;
-  restore(botId: string, revision: string, dest: string, context: AdapterContext): Promise<void>;
-  /**
-   * Paths are relative to `directory`; a missing or linked directory exports nothing.
-   * `skipHidden` leaves out hidden entries at the top of the directory, also behind links.
-   */
-  exportHome(
-    botId: string,
-    context: AdapterContext,
-    options?: { directory?: string; skipHidden?: boolean },
-  ): AsyncIterable<PortableFile>;
-  readFile(
-    botId: string,
-    path: string,
-    context: AdapterContext,
-    options?: { maxBytes?: number },
-  ): Promise<string>;
-  writeFile(botId: string, path: string, content: string, context: AdapterContext): Promise<void>;
-  list(
-    botId: string,
-    path: string,
-    context: AdapterContext,
-  ): Promise<Array<{ path: string; kind: "file" | "dir"; size: number }>>;
 }
 
 export interface ArtifactStore {
@@ -434,32 +270,6 @@ export interface WebFetchProvider {
 /** Convenience when one adapter owns both search and fetch. */
 export interface WebProvider extends WebSearchProvider, WebFetchProvider {
   describe(): AdapterDescriptor<WebSearchCapabilities & WebFetchCapabilities>;
-}
-
-/**
- * Provider-neutral page browser on the bot computer. Builtin browser_* tools
- * route here so backends (in-process page session, CDP against the computer's
- * Chrome, future adapters) can swap without changing tool names. Not a second
- * hosted browser product. Prefer this for web pages; use computer_act when the
- * page tool cannot operate or the task needs the desktop itself.
- */
-export interface BrowserProvider {
-  describe(): AdapterDescriptor<BrowserCapabilities>;
-  navigate(
-    computer: ComputerRef,
-    request: BrowserNavigateRequest,
-    context: AdapterContext,
-  ): Promise<BrowserNavigateResult>;
-  snapshot(
-    computer: ComputerRef,
-    request: BrowserSnapshotRequest,
-    context: AdapterContext,
-  ): Promise<BrowserSnapshotResult>;
-  act(
-    computer: ComputerRef,
-    request: BrowserActRequest,
-    context: AdapterContext,
-  ): Promise<BrowserActResult>;
 }
 
 /**
