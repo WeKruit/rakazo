@@ -3207,7 +3207,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
   }
 
   let researchRounds = 0;
-  /** One round of the retired research provider; after 20261130010000 only its pages remain. */
+  /** One round of the retired research provider; after 20261130050000 only its pages remain. */
   async function seedResearchAction(
     f: Awaited<ReturnType<typeof researchFixture>>,
     options: { clientNonce?: string } = {},

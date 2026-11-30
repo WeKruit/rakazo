@@ -140,7 +140,7 @@ describe("resolveRecruitingContact", () => {
       null,
     );
     expect(unresolvedContactEmailError("run-resolve", "sumeet.parekh@gmail.com", "Sumeet")).toBe(
-      "No stored email for Sumeet; resolve the contact first, never guess an address",
+      "No stored email for Sumeet in this run.",
     );
   });
 

@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { recruitingRoundListText, roundPassage } from "./turn-end-guard.js";
+import { recruitingRoundListText, roundOrder, roundPassage } from "./turn-end-guard.js";
 
 describe("recruitingRoundListText", () => {
   it("lists the ten with each search's own reason for the person", async () => {
@@ -158,6 +158,50 @@ describe("recruitingRoundListText", () => {
     });
     expect(text).toBe(
       "3 people this round:\n\nMeet everything asked\n1. **A**\n2. **B**\n\nYears not stated\n3. **C**",
+    );
+  });
+
+  it("lists people whose profile does not show a must-have last, under the server's own mark", async () => {
+    const judged = (candidateKey: string, level: string) => ({
+      candidateKey,
+      requirementsRevision: 1,
+      summary: "",
+      locationTag: null,
+      criteria: [
+        { id: "go", statement: "Go", level: "strong" },
+        { id: "mandarin", statement: "Mandarin", level },
+      ],
+    });
+    const prisma = {
+      recruitingAssessment: {
+        findMany: vi.fn(async () => [
+          judged("a", "silent"),
+          judged("b", "strong"),
+          judged("c", "opposite"),
+          judged("d", "partial"),
+        ]),
+      },
+      recruitingCandidateOccurrence: {
+        findMany: vi.fn(async () =>
+          ["a", "b", "c", "d"].map((key) => ({ candidateKey: key, name: key.toUpperCase() })),
+        ),
+      },
+    } as never;
+    const input = {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["a", "b", "c", "d"],
+      groupOf: { a: "Strong on Go", b: "Strong on Go", c: "Strong on Go", d: "Strong on Go" },
+    };
+    // The record keeps the order the list prints, so "number 3" is the same person in both.
+    expect(await roundOrder(prisma, input)).toEqual(["b", "d", "a", "c"]);
+    expect(await recruitingRoundListText(prisma, input)).toBe(
+      "4 people this round:\n\nStrong on Go\n1. **B**\n2. **D**\n   > partly: Mandarin\n\n" +
+        "Profile does not show a must-have\n3. **A**\n   > not stated: Mandarin\n4. **C**\n   > does not meet: Mandarin",
+    );
+    expect(await recruitingRoundListText(prisma, { ...input, chinese: true })).toContain(
+      "资料未显示必备条件\n3. **A**",
     );
   });
 

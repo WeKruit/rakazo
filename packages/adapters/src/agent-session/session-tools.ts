@@ -664,7 +664,7 @@ function toPlainAgentTool(
             const parsed = AskUserInputSchema.safeParse(args);
             if (!parsed.success)
               throw new Error(
-                "ask_user requires two to four unique, non-empty options or a valid requestedSchema. Add two to four short options (the card already offers a custom answer) and ask again; never ask in plain text instead.",
+                "ask_user requires two to four unique, non-empty options or a valid requestedSchema; the card already offers a custom answer.",
               );
             const { question } = parsed.data;
             const options = "options" in parsed.data ? parsed.data.options : undefined;

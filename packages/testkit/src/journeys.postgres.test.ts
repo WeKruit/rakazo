@@ -783,8 +783,7 @@ describeJourneys("required product journeys", () => {
       instructions: "",
       notifyOnFinish: true,
     });
-    // The Team Computer is running before both turns start; a cold boot is one bot's at a time.
-    await rpc(app, cookie, "computer/boot", { botId: writer.id });
+    // Both turns start on a cold Team Computer: one boots it and the other waits for that boot.
     const [writerSnap, researcherSnap] = await Promise.all([
       sendAndWait(app, cookie, writer.id, "observe your screen and type writer-desk"),
       sendAndWait(app, cookie, researcher.id, "observe your screen and type researcher-desk"),
@@ -2638,9 +2637,9 @@ describeJourneys("required product journeys", () => {
     });
     await rpc(app, cookie, "computer/boot", { botId: bot.id });
     await rpc(app, cookie, "computer/takeover", { botId: bot.id });
-    void rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
-    // Teaching starts while the bot's run is live; starting it stops that run.
-    const working = await waitFor(app, cookie, bot.id, (snap) => snap.run?.status === "running");
+    // Teaching starts right after a message, before its run has started; starting it stops the
+    // run that message starts.
+    await rpc(app, cookie, "threads/send", { botId: bot.id, text: keepWorkingAsk });
     const skill = await rpc<{
       id: string;
       status: string;
@@ -2651,9 +2650,11 @@ describeJourneys("required product journeys", () => {
       goal: "Export weekly CRM list",
     });
     expect(skill.status).toBe("recording");
-    expect((await prisma.run.findUniqueOrThrow({ where: { id: working.run!.id } })).status).toBe(
-      "cancelled",
-    );
+    const working = await prisma.run.findFirstOrThrow({
+      where: { botId: bot.id, sourceMessage: { role: "user" } },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(working.status).toBe("cancelled");
     await rpc(app, cookie, "computer/input", {
       botId: bot.id,
       kind: "pointer",

@@ -1,6 +1,6 @@
 import type { RecruitingCriterion, RecruitingCriterionExpression } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { readRecruitingResultsMarks } from "@rakazo/db";
+import { readRecruitingResultsMarks, roleShownCount } from "@rakazo/db";
 
 /**
  * What the recruiter asked for on a role, as the agent saved it: the role's requirement memory.
@@ -95,29 +95,6 @@ export async function withoutShownBefore(
   return { keys: fresh, shownBefore: keys.length - fresh.length };
 }
 
-/** P5's one count for a role: the people shown to the recruiter, less those they turned down. */
-async function shownCount(
-  prisma: Parameters<typeof readRecruitingResultsMarks>[0],
-  role: { roleId: string; userId: string; spaceId: string },
-) {
-  const [rounds, marks] = await Promise.all([
-    prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: role.roleId },
-      select: { candidateKeys: true },
-    }),
-    readRecruitingResultsMarks(
-      prisma,
-      { userId: role.userId, spaceId: role.spaceId, email: "", isDeploymentOwner: false },
-      { roleId: role.roleId },
-    ),
-  ]);
-  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
-  const notAFit = new Set(
-    marks.filter((mark) => mark.mark === "not a fit").map((mark) => mark.candidateKey),
-  );
-  return shown.size - [...shown].filter((key) => notAFit.has(key)).length;
-}
-
 /**
  * Where a request for N people stands, given with every search, list and round result so the
  * agent never keeps a tally of its own. `counted` is P5's one count, the one a request is
@@ -128,7 +105,7 @@ export async function requestCounts(
   prisma: PrismaClient,
   role: { roleId: string; userId: string; spaceId: string },
 ) {
-  return { counted: await shownCount(prisma, role) };
+  return { counted: await roleShownCount(prisma, role) };
 }
 
 /**

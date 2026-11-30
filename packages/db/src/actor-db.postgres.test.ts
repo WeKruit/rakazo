@@ -11,6 +11,7 @@ import {
 } from "./actor-db.js";
 import { createDb } from "./client.js";
 import { createSpaceForMember } from "./spaces.js";
+import { accountSpend } from "./usage.js";
 
 const url = process.env.RLS_TEST_DATABASE_URL;
 const suite = url ? describe.sequential : describe.skip;
@@ -45,7 +46,7 @@ suite("first-batch RLS with a real restricted role", () => {
         [table],
       );
       expect(policy.rows).toEqual([{ relrowsecurity: true }]);
-      await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_isolation ON "${table}"`);
       await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
     }
     await sql.query(
@@ -98,12 +99,39 @@ suite("first-batch RLS with a real restricted role", () => {
       )
     ).replace(/ALTER TABLE space_memory_configs ENABLE[\s\S]*?(?=\n\s*ALTER TABLE )/, "");
     for (const [, table] of userTablesMigration.matchAll(/ALTER TABLE (\w+) ENABLE/g)) {
-      await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_isolation ON "${table}"`);
       await sql.query(`DROP POLICY IF EXISTS rakazo_actor_share ON "${table}"`);
       await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
     }
     await sql.query("DROP FUNCTION public.rakazo_actor_shared_routine_bot(text)");
     await sql.query(userTablesMigration);
+    // The 11-29 tables: their migration alone reinstalls the policies the rollout made.
+    for (const table of [
+      "recruiting_role_campaigns",
+      "recruiting_sending_mailboxes",
+      "child_jobs",
+    ]) {
+      await sql.query(`DROP POLICY IF EXISTS rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
+    }
+    await sql.query(
+      await readFile(
+        new URL(
+          "../prisma/migrations/20261130040000_actor_rls_campaigns_mailboxes_child_jobs/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    await sql.query(
+      await readFile(
+        new URL(
+          "../prisma/migrations/20261130030000_actor_cross_account_facts/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     await sql.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS`);
     await sql.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await sql.query(
@@ -244,6 +272,44 @@ suite("first-batch RLS with a real restricted role", () => {
             name: "Synthetic",
             transport: "http",
             endpoint: "https://example.test",
+          },
+        });
+        await db.recruitingRoleCampaign.create({
+          data: {
+            id,
+            key: id,
+            ...owner,
+            roleId: id,
+            mcpServerId: id,
+            runId: id,
+            link: "synthetic",
+            campaignId: id,
+            eaccount: `${id}@example.test`,
+            state: {},
+          },
+        });
+        await db.recruitingSendingMailbox.create({
+          data: {
+            id,
+            email: `${id}@example.test`,
+            ...owner,
+            mcpServerId: id,
+            displayName: "Synthetic",
+            domain: "example.test",
+            createdAt: now,
+          },
+        });
+        await db.childJob.create({
+          data: {
+            id,
+            ...owner,
+            parentThreadId: id,
+            parentBotId: id,
+            childThreadId: id,
+            childBotId: id,
+            messageIds: [],
+            requestSeq: 1,
+            depth: 1,
           },
         });
         await db.recruitingAssessment.create({
@@ -724,6 +790,84 @@ suite("first-batch RLS with a real restricted role", () => {
     } finally {
       await admin.prisma.routine.update({ where: { id: other.userId }, data: { shared: false } });
       await admin.prisma.member.delete({ where: { id } });
+    }
+  });
+  it("answers cross-account facts for the asking account only", async () => {
+    const [a, b] = actors as [(typeof actors)[0], (typeof actors)[0]];
+    const held = (key: string, user: string, space: string) =>
+      run(0, async () => {
+        const [row] = await restricted.prisma.$queryRaw<{ held: boolean | null }[]>`
+          SELECT "rakazo_effect_key_held_elsewhere"(${key}, ${user}, ${space}) AS "held"`;
+        return row?.held ?? null;
+      });
+    // B's receipt is invisible to A, yet A learns that the key is taken.
+    expect(
+      await run(0, () =>
+        restricted.prisma.externalEffect.count({ where: { idempotencyKey: `${b.userId}-page` } }),
+      ),
+    ).toBe(0);
+    expect(await held(`${b.userId}-page`, a.userId, a.spaceId)).toBe(true);
+    expect(await held(`${a.userId}-page`, a.userId, a.spaceId)).toBe(false);
+    expect(await held("synthetic-unused-key", a.userId, a.spaceId)).toBe(false);
+    // A cannot ask on B's behalf.
+    expect(await held(`${a.userId}-page`, b.userId, b.spaceId)).toBeNull();
+    const ownership = await run(
+      0,
+      () =>
+        restricted.prisma.$queryRaw<unknown[]>`
+        SELECT * FROM "rakazo_sender_campaign_ownership"(${"x@example.test"}, ${b.userId}, ${b.spaceId}, ${"s"})`,
+    );
+    expect(ownership).toEqual([]);
+    // B's campaign binding is invisible to A, yet A learns that the campaign is taken.
+    const bound = (user: string, space: string) =>
+      run(0, async () =>
+        (
+          await restricted.prisma.$queryRaw<{ id: string }[]>`
+            SELECT "rakazo_campaigns_bound_elsewhere" AS "id"
+            FROM "rakazo_campaigns_bound_elsewhere"(${[a.userId, b.userId]}::text[], ${user}, ${space})`
+        ).map((row) => row.id),
+      );
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingRoleCampaign.count({ where: { campaignId: b.userId } }),
+      ),
+    ).toBe(0);
+    expect(await bound(a.userId, a.spaceId)).toEqual([b.userId]);
+    expect(await bound(b.userId, b.spaceId)).toEqual([]);
+    // A person's spend in another Space counts toward their monthly cap.
+    const now = new Date();
+    await admin.prisma.usageRecord.createMany({
+      data: [
+        {
+          id: `${a.userId}-own-spend`,
+          userId: a.userId,
+          spaceId: a.spaceId,
+          provider: "synthetic",
+          model: "synthetic",
+          unit: "tokens",
+          costUsd: 1,
+          createdAt: now,
+        },
+        {
+          id: `${a.userId}-other-space-spend`,
+          userId: a.userId,
+          spaceId: b.spaceId,
+          provider: "synthetic",
+          model: "synthetic",
+          unit: "tokens",
+          costUsd: 2.5,
+          createdAt: now,
+        },
+      ],
+    });
+    try {
+      expect(await run(0, () => accountSpend(restricted.prisma, a.userId, now))).toMatchObject({
+        spentUsd: 3.5,
+      });
+    } finally {
+      await admin.prisma.usageRecord.deleteMany({
+        where: { id: { in: [`${a.userId}-own-spend`, `${a.userId}-other-space-spend`] } },
+      });
     }
   });
   it("revokes all first-batch access when organization membership is removed", async () => {

@@ -14,6 +14,7 @@ import {
   roleCampaignKey,
   roleHistoryKey,
   roleSequenceKey,
+  Prisma as Sql,
   saveRoleCampaign,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -1327,7 +1328,12 @@ export async function bindImportedCampaigns(prisma: PrismaClient, userId: string
       where: { OR: [{ key }, { campaignId }] },
       select: { id: true },
     });
-    if (taken) continue;
+    if (
+      taken ||
+      (await campaignsBoundElsewhere(prisma, [campaignId], { userId, spaceId: history.spaceId }))
+        .length
+    )
+      continue;
     const eaccount = [...history.mailboxes].sort((a, b) => b[1] - a[1])[0]![0];
     const binding = {
       campaignId,
@@ -2404,6 +2410,22 @@ async function hasLeads(rest: InstantlyRest, campaignId: unknown) {
  * suffix is ignored), ordered best first: with leads, then newest.
  */
 /**
+ * The campaigns among these that another account's role is bound to. Row-level security hides
+ * other accounts' bindings from the restricted role, so a definer function answers (plan 11c).
+ */
+async function campaignsBoundElsewhere(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  campaignIds: string[],
+  account: { userId: string; spaceId: string },
+): Promise<string[]> {
+  if (!campaignIds.length) return [];
+  const rows = await prisma.$queryRaw<{ id: string }[]>(
+    Sql.sql`SELECT "rakazo_campaigns_bound_elsewhere" AS "id" FROM "rakazo_campaigns_bound_elsewhere"(${campaignIds}::text[], ${account.userId}, ${account.spaceId})`,
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
  * Unbound campaigns named like the role, those with leads first. A campaign another role is already
  * bound to stays that role's: a test copy or a second role with the same title must never take over
  * (and add people to) a live campaign.
@@ -2428,8 +2450,16 @@ async function sameTitleCampaigns(
     },
     select: { campaignId: true },
   });
-  const boundElsewhere = new Set<unknown>(otherRoles.map((row) => row.campaignId));
-  const matches = (Array.isArray(found.items) ? (found.items as Record<string, unknown>[]) : [])
+  const items = Array.isArray(found.items) ? (found.items as Record<string, unknown>[]) : [];
+  const boundElsewhere = new Set<unknown>([
+    ...otherRoles.map((row) => row.campaignId),
+    ...(await campaignsBoundElsewhere(
+      prisma,
+      items.flatMap((campaign) => (typeof campaign.id === "string" ? [campaign.id] : [])),
+      context,
+    )),
+  ]);
+  const matches = items
     .filter(
       (campaign) =>
         typeof campaign.id === "string" &&

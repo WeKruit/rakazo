@@ -405,7 +405,7 @@ describe("browser tools", () => {
     });
     expect(result).toMatchObject({
       fallback: "computer_act",
-      note: expect.stringMatching(/computer_act/i),
+      note: expect.stringMatching(/could not complete this step/i),
     });
   });
 

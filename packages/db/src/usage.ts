@@ -294,6 +294,8 @@ export async function accountSpend(
   now = new Date(),
 ): Promise<AccountSpend | null> {
   const since = accountSpendPeriodStart(now);
+  // The total spans every Space the person uses, which row-level security hides from the
+  // restricted role; a definer function answers it for this person only (plan step 11c).
   const [row] = await prisma.$queryRaw<
     Array<{
       owner: boolean;
@@ -303,19 +305,9 @@ export async function accountSpend(
     }>
   >`
     SELECT COALESCE(s."ownerUserId" = a."id", false) AS "owner",
-      s."accountMonthlySpendCapUsd" AS "capUsd",
-      (SELECT SUM(u."costUsd") FROM "usage_records" u
-        WHERE u."userId" = a."id" AND ${SPEND_UNITS} AND u."createdAt" >= ${since}) AS "ledgerUsd",
-      (SELECT SUM("usage_service_cost"('fullenrich', 'credits', u."model",
-          ("usage_mcp_body"(e."result")->'summary'->>'paid_lookups')::float8))
-        FROM "usage_records" u
-        JOIN "external_effects" e ON e."id" = substr(u."callId", 6)
-        WHERE u."userId" = a."id" AND u."unit" = 'calls' AND u."provider" = 'fullenrich'
-          AND u."model" = 'native_find_emails' AND u."callId" LIKE 'call:%'
-          AND u."createdAt" >= ${since}
-          AND jsonb_typeof("usage_mcp_body"(e."result")->'summary'->'paid_lookups') = 'number'
-      ) AS "lookupsUsd"
+      s."accountMonthlySpendCapUsd" AS "capUsd", t."ledgerUsd", t."lookupsUsd"
     FROM "user" a LEFT JOIN "deployment_settings" s ON s."id" = ${"default"}
+    LEFT JOIN LATERAL "rakazo_account_spend"(a."id", ${since}) t ON true
     WHERE a."id" = ${userId}`;
   if (!row || row.owner || (await seesOperatorSpend(prisma, userId))) return null;
   const capUsd = row.capUsd ?? ACCOUNT_MONTHLY_SPEND_CAP_USD;

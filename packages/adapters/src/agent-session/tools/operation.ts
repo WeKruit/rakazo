@@ -15,7 +15,7 @@ import type { ComputerExecutionLease } from "../../computer-lifecycle.js";
 import {
   acquireComputerExecutionLease,
   ComputerBusyError,
-  provisionComputer,
+  provisionComputerAfterBoot,
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
   screenLeaseIdForRun,
@@ -276,7 +276,7 @@ export function createRunOperations(deps: RunOperationsDeps): RunOperations {
       }
       if (!(await live())) throw new Error("This run has ended.");
       context.signal.throwIfAborted();
-      const started = await provisionComputer(deps, stored.id, context, "bot");
+      const started = await provisionComputerAfterBoot(deps, stored.id, context, "bot");
       screen = started;
       await applyNetwork(started);
       scheduleComputerSleep(deps.jobs, stored.id);

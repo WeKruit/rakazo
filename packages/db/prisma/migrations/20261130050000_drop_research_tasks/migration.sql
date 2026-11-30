@@ -69,16 +69,23 @@ DROP COLUMN "version";
 ALTER TABLE "recruiting_candidate_pages" DROP COLUMN "actionId",
 DROP COLUMN "taskId";
 
--- The retired actions' role-context and request records hold private memory. Tools were refused
--- them through this table and nothing else reads them, so they go with it (their storage objects
--- stay listed in the artifacts backup).
+-- The retired actions' records (role context, request, receipt, outputs) are internal: listings and
+-- tools were refused them only through this table, and nothing else reads them. They go with it,
+-- versions included, unless a page holds one (their storage objects stay listed in the artifacts
+-- backup).
 DELETE FROM "artifacts" a
 WHERE EXISTS (
     SELECT 1 FROM "recruiting_research_actions" r
     WHERE (r."contextArtifactId" = a.id AND r."contextArtifactHash" = a.hash)
        OR (r."requestArtifactId" = a.id AND r."requestArtifactHash" = a.hash)
+       OR (r."receiptArtifactId" = a.id AND r."receiptArtifactHash" = a.hash)
+       OR r."outputArtifacts" @> jsonb_build_array(jsonb_build_object('artifactId', a.id, 'sha256', a.hash))
   )
-  AND NOT EXISTS (SELECT 1 FROM "recruiting_candidate_pages" p WHERE p."artifactId" = a.id);
+  AND NOT EXISTS (
+    SELECT 1 FROM "recruiting_candidate_pages" p
+    JOIN "artifacts" held ON held.id = p."artifactId"
+    WHERE a.id IN (held.id, held."rootArtifactId")
+  );
 
 -- DropTable
 DROP TABLE "recruiting_research_tasks";

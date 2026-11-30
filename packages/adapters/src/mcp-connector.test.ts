@@ -759,7 +759,7 @@ describe("local native Instantly thread history", () => {
       ).toEqual([
         {
           type: "error",
-          message: "No stored email for Sumeet; resolve the contact first, never guess an address",
+          message: "No stored email for Sumeet in this run.",
         },
       ]);
       expect(f.rest).not.toHaveBeenCalled();
@@ -4927,6 +4927,29 @@ describe("local native Instantly campaign and lead tools", () => {
     f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-original`, {
       campaignId: "with-leads",
     });
+    const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
+    expect(ensured).toMatchObject({ created: true });
+    expect(ensured.campaignId).not.toBe("with-leads");
+  });
+
+  it("never adopts a same-title campaign another account's role is bound to, though its binding is hidden", async () => {
+    const f = fixture();
+    f.state.campaigns = [
+      {
+        id: "with-leads",
+        name: "Founding Engineer",
+        status: 2,
+        timestamp_created: "2026-10-01",
+        stop_on_reply: true,
+      },
+    ];
+    // Row-level security hides the other account's binding; only the definer function knows.
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) =>
+      JSON.stringify(query).includes("rakazo_campaigns_bound_elsewhere")
+        ? [{ id: "with-leads" }]
+        : lookups,
+    );
     const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(ensured).toMatchObject({ created: true });
     expect(ensured.campaignId).not.toBe("with-leads");

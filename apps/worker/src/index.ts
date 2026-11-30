@@ -157,8 +157,8 @@ async function main() {
   if (secrets.describe().capabilities.degraded)
     logger.warn("Secret storage degraded; encrypted credentials remain available");
   prisma = withSecretPersistence(prisma, secrets);
-  // Tools run on the restricted, row-level-secured role as the session's own account (plan step
-  // 11b); the job queue, leases, projection and background work keep the worker's client.
+  // Sessions run on the restricted, row-level-secured role as their own account (plan steps 11b
+  // and 11c); the job queue, background work and start-up provisioning keep the worker's client.
   const actorDatabaseUrl = process.env.ACTOR_DATABASE_URL?.trim() || undefined;
   if (
     actorDatabaseUrl &&
@@ -222,6 +222,8 @@ async function main() {
     prisma,
     secrets,
     {
+      // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
+      jobs: { enqueue: (job) => jobs.enqueue(job) },
       stdioEnabled: process.env.MCP_STDIO_ENABLED === "true",
       allowedCommands: (process.env.MCP_STDIO_ALLOWED_COMMANDS ?? "")
         .split(",")
@@ -393,7 +395,18 @@ async function main() {
       workerId: process.pid.toString(),
       projection: { events, jobs, notifications },
       afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
-      ...(actorPrisma ? { actorPrisma } : {}),
+      ...(actorPrisma
+        ? {
+            actor: {
+              prisma: actorPrisma,
+              events: createThreadEvents(actorPrisma, realtime, {
+                runSecretWriter: createRunSecretWriter(secrets),
+                jobs: { enqueue: (job) => jobs.enqueue(job) },
+              }),
+              memory: new MarkdownMemoryStore(actorPrisma),
+            },
+          }
+        : {}),
     }),
     sessionHostSignal: sessionHosts.signal,
   });

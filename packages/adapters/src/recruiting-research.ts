@@ -386,8 +386,8 @@ export async function prepareAgentRun(
       if (!owned.has(String(args[field])))
         throw new IsolationError(
           owned.size
-            ? `No agent run with that ${field}. Your latest runs, newest first: ${[...owned].slice(0, 3).join(", ")}. Copy one unchanged, or start a new run with query.`
-            : "This agent run is not available in your workspace. Start a new run with query.",
+            ? `No agent run with that ${field}. Your latest runs, newest first: ${[...owned].slice(0, 3).join(", ")}.`
+            : "This agent run is not available in your workspace.",
         );
   }
   if (args.runId !== undefined) return args;

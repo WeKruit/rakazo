@@ -350,6 +350,7 @@ export async function createApp(
     secrets,
     {
       deferSequenceObservation,
+      jobs,
       stdioEnabled: env.mcpStdioEnabled,
       allowedCommands: env.mcpStdioAllowedCommands,
       network: remoteConnectors,
@@ -591,6 +592,14 @@ export async function createApp(
     : undefined;
   const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : prisma;
   if (actorDb) await actorDb.prisma.$connect();
+  const actorEvents = actorDb
+    ? createThreadEvents(actorPrisma, realtime, {
+        runSecretWriter: createRunSecretWriter(secrets),
+        // The publisher is made below; sessions are only woken once requests arrive.
+        jobs: { enqueue: (job) => jobs.enqueue(job) },
+      })
+    : events;
+  const actorMemory = actorDb ? new MarkdownMemoryStore(actorPrisma) : memory;
   const jobHandlers = createBackgroundJobHandlers({
     executor,
     prisma,
@@ -614,7 +623,11 @@ export async function createApp(
       workerId: "api",
       projection: { events, jobs, notifications },
       afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
-      ...(actorDb ? { actorPrisma } : {}),
+      ...(actorDb
+        ? {
+            actor: { prisma: actorPrisma, events: actorEvents, memory: actorMemory },
+          }
+        : {}),
     }),
     sessionHostSignal: shutdown.signal,
   });
@@ -639,13 +652,6 @@ export async function createApp(
     signal: shutdown.signal,
   });
 
-  const actorEvents = actorDb
-    ? createThreadEvents(actorPrisma, realtime, {
-        runSecretWriter: createRunSecretWriter(secrets),
-        // The publisher is made below; sessions are only woken once requests arrive.
-        jobs: { enqueue: (job) => jobs.enqueue(job) },
-      })
-    : events;
   const router = createRouter({
     deferSequenceObservation,
     cloudAgent,
@@ -658,7 +664,7 @@ export async function createApp(
     auth,
     jobs,
     sandbox,
-    memory: actorDb ? new MarkdownMemoryStore(actorPrisma) : memory,
+    memory: actorMemory,
     home,
     secrets,
     oauthLogins,

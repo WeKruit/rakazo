@@ -73,6 +73,21 @@ export async function ownMailboxSendingAllowed(
   return (await confirmedSendingMailboxes(prisma, context)).length === 0;
 }
 const key = (email: string) => `instantly-sender-mailbox:${email.trim().toLowerCase()}`;
+
+/**
+ * Whether another account's receipt already holds this address. Row-level security hides other
+ * accounts' receipts from the restricted role, so a definer function answers it (plan step 11c).
+ */
+async function heldElsewhere(
+  db: Pick<PrismaClient, "$queryRaw">,
+  email: string,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
+  const [row] = await db.$queryRaw<{ held: boolean }[]>(
+    Sql.sql`SELECT "rakazo_effect_key_held_elsewhere"(${key(email)}, ${context.userId}, ${context.spaceId}) AS "held"`,
+  );
+  return row?.held === true;
+}
 const own = (context: AdapterContext) => ({ userId: context.userId, spaceId: context.spaceId });
 const receiptScope = (context: AdapterContext) => ({
   spaceId: context.spaceId,
@@ -233,7 +248,8 @@ export async function requireSendingMailboxReady(
   if (!state.usable)
     throw new SendingMailboxError(
       "sender_not_ready",
-      "This sending address is not active yet. The draft is saved; sending must wait.",
+      `Nothing was sent: the sending address ${email} is not active yet (${state.state}). The draft is saved and can still be read and edited; this conversation is told once when the address is active.`,
+      email,
     );
   if (!("displayName" in state) || state.displayName !== mine.displayName)
     throw new SendingMailboxError(
@@ -248,6 +264,8 @@ export class SendingMailboxError extends Error {
   constructor(
     readonly code: "sender_not_ready" | "sender_changed",
     message: string,
+    /** The mailbox that is not active yet. */
+    readonly email?: string,
   ) {
     super(message);
   }
@@ -404,29 +422,11 @@ async function ownedLegacySender(
   email: string,
   displayName: string,
 ): Promise<Sender> {
-  const claim = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: key(email) },
-    include: { run: { select: { userId: true, spaceId: true } } },
-  });
-  if (
-    claim &&
-    (claim.spaceId !== context.spaceId ||
-      claim.run.userId !== context.userId ||
-      claim.run.spaceId !== context.spaceId)
-  )
+  if (await heldElsewhere(prisma, email, context))
     throw new IsolationError("That sending address belongs to another account.");
+  // Other accounts' campaigns are invisible to the restricted role; the definer function sees all.
   const [proof] = await prisma.$queryRaw<{ owned: boolean; foreign: boolean }[]>(Sql.sql`
-    SELECT coalesce(bool_or(c."spaceId"=${context.spaceId} AND c."runSpaceId"=${context.spaceId} AND c."userId"=${context.userId} AND c."serverId"=${serverId}),false) AS "owned",
-      coalesce(bool_or(c."spaceId"<>${context.spaceId} OR c."runSpaceId"<>${context.spaceId} OR c."userId"<>${context.userId}),false) AS "foreign"
-    FROM (
-      SELECT "spaceId","spaceId" AS "runSpaceId","userId","mcpServerId" AS "serverId"
-      FROM recruiting_role_campaigns WHERE lower(eaccount)=${email}
-      UNION ALL
-      -- One-off campaigns from before every email belonged to a role are still receipts.
-      SELECT e."spaceId",r."spaceId",r."userId",e.request->>'serverId'
-      FROM external_effects e JOIN runs r ON r.id=e."runId"
-      WHERE e.kind='instantly_role_campaign' AND e.status='completed' AND lower(e.result->>'eaccount')=${email}
-    ) c
+    SELECT "owned", "foreign" FROM "rakazo_sender_campaign_ownership"(${email}, ${context.userId}, ${context.spaceId}, ${serverId})
   `);
   if (!proof?.owned || proof.foreign)
     throw new IsolationError(
@@ -517,12 +517,12 @@ export async function adoptAssignedSenders(
   return adopted;
 
   /** Whether a receipt already holds this mailbox, and for which account. */
-  async function heldBy(db: Pick<PrismaClient, "externalEffect">, email: string) {
+  async function heldBy(db: Pick<PrismaClient, "externalEffect" | "$queryRaw">, email: string) {
     const receipt = await db.externalEffect.findUnique({
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
     });
-    if (!receipt) return undefined;
+    if (!receipt) return (await heldElsewhere(db, email, context)) ? ("other" as const) : undefined;
     return receipt.spaceId === context.spaceId &&
       receipt.status === "completed" &&
       (receipt.request as { serverId?: unknown } | null)?.serverId === serverId &&
@@ -565,7 +565,10 @@ export async function adoptLegacySender(
   const runId = context.runId;
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
-    if (await tx.externalEffect.findUnique({ where: { idempotencyKey: key(value.email) } }))
+    if (
+      (await tx.externalEffect.findUnique({ where: { idempotencyKey: key(value.email) } })) ||
+      (await heldElsewhere(tx, value.email, context))
+    )
       return null;
     const receipt = await tx.externalEffect.create({
       data: {
@@ -765,6 +768,7 @@ export async function ensureSendingIdentity(
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
     });
+    if (!existing && (await heldElsewhere(tx, email, context))) throw new IsolationError();
     if (existing) {
       if (
         existing.run.userId !== context.userId ||

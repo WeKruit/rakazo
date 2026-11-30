@@ -120,8 +120,6 @@ export function useShellThreads({
   readVisibleGroups,
   setGroups,
   computerBotIdRef,
-  groupsRef,
-  newRoleNames,
   setQuery,
   setSearchHits,
   navigate,
@@ -213,8 +211,6 @@ export function useShellThreads({
   readVisibleGroups: RefObject<Set<string>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
   computerBotIdRef: RefObject<string | undefined>;
-  groupsRef: RefObject<Group[]>;
-  newRoleNames: RefObject<string[]>;
   setQuery: Dispatch<SetStateAction<string>>;
   setSearchHits: Dispatch<SetStateAction<SearchHit[]>>;
   navigate: NavigateFunction;
@@ -583,24 +579,11 @@ export function useShellThreads({
           pinnedAroundRef.current = null;
           historyEpoch.current += 1;
         }
-        if (event.type === "bot.archived") {
-          void refreshBots(true).catch(() => undefined);
-        } else if (
-          event.type === "bot.spawned" ||
-          event.type === "bot.deleted" ||
-          event.type === "bot.updated" ||
-          isRunTerminalEvent(event) ||
-          event.type === "thread.cleared"
-        ) {
-          void refreshBots().catch(() => undefined);
-        }
-        if (event.type === "thread.message.created") {
-          const blocks = (event.payload.blocks as Array<{ kind?: string }>) ?? [];
-          if (blocks.some((block) => block.kind === "child_bot" || block.kind === "role_link")) {
-            void refreshBots().catch(() => undefined);
-          }
-          if (event.payload.role === "bot") markBotReadIfVisible(active.id);
-        }
+        // Run state, previews, names and new bots or roles come on the account stream; an
+        // archived bot also moves to the archived list, which that stream does not carry.
+        if (event.type === "bot.archived") void refreshBots(true).catch(() => undefined);
+        if (event.type === "thread.message.created" && event.payload.role === "bot")
+          markBotReadIfVisible(active.id);
         if (sync?.snapshotStale || event.type === "skill.teaching.stopped") {
           // The event log already holds the run's final state unless something was not folded.
           void refreshThread(active.id).catch(() => undefined);
@@ -744,22 +727,6 @@ export function useShellThreads({
         if (event.type === "thread.message.created" && event.payload.role === "bot") {
           readVisibleGroups.current.delete(groupId);
           markVisibleGroupRead();
-        }
-        // A new role's group is renamed when its title is saved; show the title at once.
-        const listed = groupsRef.current.find((group) => group.id === groupId);
-        const placeholderName =
-          event.type === "recruiting.changed" && newRoleNames.current.includes(listed?.name ?? "");
-        // The sidebar marks a role that waits on the recruiter, and clears it once answered.
-        const inputChanged =
-          event.type === "run.waiting_input" ||
-          (event.type === "run.started" && Boolean(listed?.needsInput));
-        if (
-          event.type === "bot.updated" ||
-          isRunTerminalEvent(event) ||
-          placeholderName ||
-          inputChanged
-        ) {
-          void refreshBots().catch(() => undefined);
         }
         if (sync?.snapshotStale) void refreshGroupThread(groupId).catch(() => undefined);
         else if (isRunBoundaryEvent(event)) saveOpenThread({ groupId });
