@@ -506,6 +506,10 @@ msgstr "全部状态"
 msgid "All time"
 msgstr "全部时间"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Allow contact again"
+msgstr "恢复联系"
+
 #: src/pages/Auth.tsx
 msgid "Already have an account?"
 msgstr "已有账户？"
@@ -1240,6 +1244,10 @@ msgstr ""
 msgid "Could not attach files. Use a supported file up to 10 MB, with at most 4 attachments, and retry."
 msgstr "无法附加文件。请使用支持的格式，每个文件不超过 10 MB、最多 4 个附件，然后重试。"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Could not change this. Try again."
+msgstr "没能更改，请再试一次。"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Could not check stored credentials."
 msgstr "无法检查已存储的凭据。"
@@ -1809,6 +1817,10 @@ msgstr "显示列"
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
 msgstr "Docker 已配置，但电脑没有响应。请确认沙盒管理程序正在运行，修改 .env 后重新创建服务。"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Don't contact again"
+msgstr "不再联系"
 
 #: src/pages/Auth.tsx
 msgid "Don’t have an account?"
@@ -5683,6 +5695,10 @@ msgstr "何时使用"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Won"
 msgstr "已成交"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Won't be contacted again."
+msgstr "不会再联系此人。"
 
 #: src/pages/recruiting/KruitWorkMenu.tsx
 msgid "Work"

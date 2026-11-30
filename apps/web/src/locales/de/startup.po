@@ -506,6 +506,10 @@ msgstr ""
 msgid "All time"
 msgstr ""
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Allow contact again"
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Already have an account?"
 msgstr "Du hast bereits ein Konto?"
@@ -1240,6 +1244,10 @@ msgstr ""
 msgid "Could not attach files. Use a supported file up to 10 MB, with at most 4 attachments, and retry."
 msgstr ""
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Could not change this. Try again."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "Could not check stored credentials."
 msgstr "Gespeicherte Zugangsdaten konnten nicht geprüft werden."
@@ -1808,6 +1816,10 @@ msgstr ""
 
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
+msgstr ""
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Don't contact again"
 msgstr ""
 
 #: src/pages/Auth.tsx
@@ -5682,6 +5694,10 @@ msgstr "Einsatzzeitpunkt"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Won"
+msgstr ""
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Won't be contacted again."
 msgstr ""
 
 #: src/pages/recruiting/KruitWorkMenu.tsx

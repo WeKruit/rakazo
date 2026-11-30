@@ -90,3 +90,19 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
     .nullable(),
 });
 export type RecruitingSequenceOutput = z.infer<typeof RecruitingSequenceOutputSchema>;
+
+/** The candidate page's "don't contact again" control for one person of the conversation's role. */
+export const CandidateContactInputSchema = z.strictObject({
+  roleId: z.string().min(1),
+  candidateKey: z.string().min(1).max(500),
+  action: z.enum(["read", "stop", "allow_again"]),
+});
+export type CandidateContactInput = z.infer<typeof CandidateContactInputSchema>;
+export const CandidateContactOutputSchema = z.strictObject({
+  candidateKey: z.string(),
+  /** The addresses the role's records hold for this person. */
+  addresses: z.array(z.string()),
+  /** Whether every one of them is stopped for good. */
+  stopped: z.boolean(),
+});
+export type CandidateContactOutput = z.infer<typeof CandidateContactOutputSchema>;

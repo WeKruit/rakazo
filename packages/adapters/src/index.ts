@@ -149,6 +149,7 @@ export {
   isRecruitingCandidateReportField,
   projectRecruitingCandidateReport,
 } from "./recruiting-research.js";
+export * from "./candidate-contact.js";
 export * from "./recruiting-sequences.js";
 export * from "./release-watch.js";
 export * from "./remote-mcp.js";
