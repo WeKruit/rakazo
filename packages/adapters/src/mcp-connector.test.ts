@@ -759,7 +759,7 @@ describe("local native Instantly thread history", () => {
       ).toEqual([
         {
           type: "error",
-          message: "No stored email for Sumeet; resolve the contact first, never guess an address",
+          message: "No stored email for Sumeet in this run.",
         },
       ]);
       expect(f.rest).not.toHaveBeenCalled();

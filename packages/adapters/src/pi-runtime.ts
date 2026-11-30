@@ -259,8 +259,7 @@ const DEFAULT_PAGE_STATE_RESULTS_TO_KEEP = 3;
  * them saves nothing, and counting them would push real page state out of the kept set.
  */
 const STALE_PAGE_STATE_MIN_CHARS = 1_000;
-const STALE_PAGE_STATE_NOTE =
-  "[Earlier page state trimmed to save context. Facts you still need from that page should already be in your notes or tracker; otherwise take a fresh snapshot.]";
+const STALE_PAGE_STATE_NOTE = "[Earlier page state cleared to save context.]";
 
 /**
  * Replace all but the most recent large page-state tool results with a short note. Runs on

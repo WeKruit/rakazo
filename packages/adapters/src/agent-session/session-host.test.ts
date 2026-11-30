@@ -241,6 +241,7 @@ function startHost(options: {
     },
     openSession: options.openSession,
     buildConfig: async () => options.config(),
+    reloadConfig: async () => options.config(),
     onEvent(event, context) {
       lane = context.lane;
       events.push(event);
@@ -403,6 +404,43 @@ describe("session host", () => {
     await vi.waitFor(() => expect(read).toHaveLength(2));
     expect(read[0]).toEqual(["find ten", "<role>one</role>"]);
     expect(read[1]).toEqual(["find ten", "<role>one</role>", "find more"]);
+  });
+  it("starts each run on the agent's configuration as it is now", async () => {
+    const { faux, models, model } = fauxModels();
+    const prompts: string[] = [];
+    const answer = (context: TranscriptContext) => {
+      prompts.push(
+        JSON.stringify(context.messages.filter((message) => (message.role as string) === "system")),
+      );
+      return fauxAssistantMessage("ok");
+    };
+    await settle(faux, [answer, answer]);
+    const inputs = memoryInputs();
+    let version = 0;
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: () => {
+          version += 1;
+          return buildSessionConfig({
+            models,
+            model,
+            systemPrompt: `Instructions v${version}.`,
+            tools: [],
+          });
+        },
+      }),
+    );
+    inputs.submit("message", "first");
+    host.notify();
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    inputs.submit("message", "second");
+    host.notify();
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    expect(prompts[0]).toContain("Instructions v1.");
+    expect(prompts[1]).toContain("Instructions v2.");
+    expect(prompts[1]).not.toContain("Instructions v1.");
   });
   it("releases an idle session once its run has ended", async () => {
     const { faux, models, model } = fauxModels();

@@ -779,7 +779,7 @@ export function rememberResolvedContactEmails(runId: string, matches: ResolvedRe
 export function unresolvedContactEmailError(runId: string, email: string, name?: string) {
   const stored = resolvedEmails.get(runId)?.get(fold(email));
   return stored === undefined || (name && stored && !personNameMatches(stored, name))
-    ? `No stored email for ${name ?? email}; resolve the contact first, never guess an address`
+    ? `No stored email for ${name ?? email} in this run.`
     : null;
 }
 

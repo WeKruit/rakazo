@@ -295,7 +295,10 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           ...deps.projection,
           prisma: deps.prisma,
           secrets,
-          ...(config.storedToolName ? { storedToolName: config.storedToolName } : {}),
+          // The configuration in use, which a new run may have read again.
+          ...(config.storedToolName
+            ? { storedToolName: (name: string) => config?.storedToolName?.(name) ?? name }
+            : {}),
         },
         key,
       );
@@ -374,6 +377,11 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         openSession,
         buildConfig,
+        // A new run reads the agent as it is now: its instructions, tools, skills and guards.
+        reloadConfig: async () => {
+          config = undefined;
+          return buildConfig();
+        },
         endStaleRun: (runId) => endStaleRun(deps, runId),
         // A run its previous owner left unfinished: its projection and tools are set up again
         // from the run row, so the continued turn can call tools and its reply is posted.
