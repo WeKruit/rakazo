@@ -188,8 +188,27 @@ function recruitingTools(
         },
       ),
       tool(
+        "add_people",
+        "Save people the recruiter gave you (by name with their LinkedIn URL or email) to this role's Results, so they can be emailed, put on hold or passed. Saving is not a round and gives no grade.",
+        { people: z.array(z.object({ name: z.string(), email: z.string().optional(), linkedinUrl: z.string().optional(), headline: z.string().optional() })).min(1) },
+        async ({ people }) => {
+          const saved = [];
+          for (const p of people) {
+            if (!p.email && !p.linkedinUrl) return text({ error: `${p.name}: give an email or a LinkedIn URL` }, true);
+            const key = p.linkedinUrl ? linkedinKey(p.linkedinUrl.startsWith("http") ? p.linkedinUrl : `https://${p.linkedinUrl}`) : `email:${p.email!.toLowerCase()}`;
+            await prisma.recruitingCandidate.upsert({
+              where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: key } },
+              create: { roleId: role.roleId, candidateKey: key, consideration: { name: p.name, email: p.email, url: p.linkedinUrl, headline: p.headline } as never },
+              update: {},
+            });
+            saved.push({ name: p.name, candidateKey: key });
+          }
+          return text({ saved });
+        },
+      ),
+      tool(
         "recruiting_feedback",
-        "Record the recruiter's own decision or feedback, in their words. target candidate: operation hold (pause consideration), pass (stop for this role), resume (undo a hold or pass), feedback (a remark about these people); candidateKeys are the people's saved keys, LinkedIn URLs or full names. target round: operation approve when the recruiter accepts this round and wants more like it. It never changes requirements (that is recruiting_role) and never sends anything.",
+        "Record the recruiter's own decision or feedback, in their words. target candidate: operation hold (pause consideration), pass (stop for this role), resume (undo a hold or pass), feedback (a remark about these people); candidateKeys are the people's saved keys, LinkedIn URLs, emails or full names. target round: operation approve when the recruiter accepts this round and wants more like it. It never changes requirements (that is recruiting_role) and never sends anything.",
         {
           target: z.enum(["candidate", "round"]),
           operation: z.enum(["hold", "pass", "resume", "feedback", "approve"]),
@@ -200,7 +219,7 @@ function recruitingTools(
           if (target === "round") return text({ recorded: true, target, operation });
           const all = await prisma.recruitingCandidate.findMany({ where: { roleId: role.roleId } });
           const match = (ref: string) =>
-            all.find((c) => c.candidateKey === ref || (ref.includes("linkedin.com") && c.candidateKey === linkedinKey(ref.startsWith("http") ? ref : `https://${ref}`)) || String((c.consideration as { name?: string } | null)?.name ?? "").toLowerCase() === ref.toLowerCase());
+            all.find((c) => c.candidateKey === ref || (ref.includes("linkedin.com") && c.candidateKey === linkedinKey(ref.startsWith("http") ? ref : `https://${ref}`)) || String((c.consideration as { name?: string } | null)?.name ?? "").toLowerCase() === ref.toLowerCase() || String((c.consideration as { email?: string } | null)?.email ?? "").toLowerCase() === ref.toLowerCase());
           const recorded: string[] = [];
           const unknown: string[] = [];
           for (const ref of candidateKeys ?? []) {
