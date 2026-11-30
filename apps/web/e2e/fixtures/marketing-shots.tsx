@@ -239,7 +239,6 @@ function ApprovalShot({ recruiting = false }: { recruiting?: boolean }) {
 }
 
 const subscriptionMe: Me = {
-  ticketBoardEnabled: false,
   userId: "user-demo",
   email: "ada@example.test",
   name: "Ada",

@@ -137,7 +137,6 @@ describe("builtin and coordination catalogs", () => {
       trigger: "user",
       cloudAgentEnabled: true,
       messagingChannelRun: false,
-      ticketBoardEnabled: true,
       historyRetrievalEnabled: true,
       ...options,
     }).map((tool) => tool.name);

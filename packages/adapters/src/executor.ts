@@ -32,7 +32,6 @@ import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./silent-reply.js";
 import { listAgentSkillRecords } from "./skill-tools.js";
-import type { TicketChangeNotifier } from "./ticket-changes.js";
 
 export interface ExecutorDeps {
   contextStrategy?: AgentContextStrategy;
@@ -57,9 +56,6 @@ export interface ExecutorDeps {
   /** Web app origin for links in those emails. */
   webOrigin?: string;
   jobs: JobPublisher;
-  /** Publishes board-change signals and wakes ticket owners; absent disables both. */
-  onTicketChange?: TicketChangeNotifier;
-  ticketBoardEnabled?: boolean;
   /** Messaging surface; absent means zero identity queries and no chat prompts. */
   messaging?: { hasIdentity(botId: string): Promise<boolean> };
   listConnectedPluginSlugs?: (userId: string) => Promise<string[]>;

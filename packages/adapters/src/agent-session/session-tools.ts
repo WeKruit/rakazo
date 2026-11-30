@@ -3,7 +3,6 @@ import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
-  isBackgroundRunTrigger,
   recruiterService,
   recruitingAgentScope,
   shortQuestion,
@@ -113,7 +112,6 @@ export async function persistLivePluginConnections(
 }
 
 export function selectBuiltinToolsForRun(options: {
-  ticketBoardEnabled?: boolean;
   historyRetrievalEnabled?: boolean;
   graphicalToolsAllowed: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
@@ -144,18 +142,6 @@ export function selectBuiltinToolsForRun(options: {
     (tool) =>
       !disabled.has(tool.name) &&
       (!allowed || allowed.has(tool.name)) &&
-      (options.ticketBoardEnabled ||
-        (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
-      (!isBackgroundRunTrigger(options.trigger) ||
-        ![
-          "message_user",
-          "delegate_work",
-          "stop_work",
-          "create_poll",
-          "vote_poll",
-          "render_view",
-          "canvas_write",
-        ].includes(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (options.historyRetrievalEnabled ||
         !["search_history", "read_history"].includes(tool.name)) &&
@@ -170,15 +156,13 @@ export function selectBuiltinToolsForRun(options: {
           "recruiting_crm_target",
           "recruiting_crm_import",
           "task_catalog",
-          "board_tickets",
           "create_poll",
           "vote_poll",
           "render_view",
           "canvas_write",
           "canvas_read",
           "scratchpad",
-        ].includes(tool.name) &&
-          !tool.name.startsWith("ticket_"))),
+        ].includes(tool.name))),
   );
 }
 
@@ -252,7 +236,6 @@ export async function loadRunConnections<
 
 export interface RunToolsInput {
   prisma: PrismaClient;
-  ticketBoardEnabled?: boolean;
   /** The deployment can send completion emails. */
   email: boolean;
   historyRetrievalEnabled: boolean;
@@ -280,7 +263,6 @@ export interface RunToolsInput {
 export async function assembleRunTools(input: RunToolsInput) {
   const {
     prisma,
-    ticketBoardEnabled,
     email,
     historyRetrievalEnabled,
     graphical,
@@ -307,7 +289,6 @@ export async function assembleRunTools(input: RunToolsInput) {
   const disabledBuiltinTools = disabledBuiltinToolSet(runDisabledBuiltinTools);
   const builtins = [
     ...selectBuiltinToolsForRun({
-      ticketBoardEnabled: ticketBoardEnabled,
       historyRetrievalEnabled: historyRetrievalEnabled,
       graphicalToolsAllowed,
       pageBrowserAllowed,

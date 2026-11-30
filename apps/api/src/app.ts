@@ -39,7 +39,6 @@ import {
   createRunSandbox,
   createRunSecretWriter,
   createSecretStore,
-  createTicketChangeNotifier,
   createWebProvider,
   DurablePiOAuthLogins,
   deletePushToken,
@@ -92,7 +91,6 @@ import type { Pool, PrismaClient } from "@rakazo/db";
 import {
   closePoolSessions,
   createActorDb,
-  createBoardEvents,
   createDb,
   createPool,
   createSpaceForMember,
@@ -144,7 +142,6 @@ import {
   settleWithTimeout,
   TEAM_CHAT_STARTUP_SHUTDOWN_MS,
 } from "./team-chat-startup.js";
-import { mountVoiceHttpRoutes } from "./voice.js";
 import { mountWebhookHttpRoutes } from "./webhook.js";
 
 /**
@@ -237,8 +234,6 @@ export async function createApp(
     // The publisher is made below; sessions are only woken once requests arrive.
     jobs: { enqueue: (job) => jobs.enqueue(job) },
   });
-  const ticketBoardEnabled = env.ticketBoardEnabled;
-  const boardEvents = createBoardEvents(realtime);
   const environmentSignupPolicy = signupPolicyFromEnv(env);
   const deploymentSettings = await prisma.deploymentSettings.upsert({
     where: { id: "default" },
@@ -299,12 +294,6 @@ export async function createApp(
             throw new Error("Graphile job publisher requires a PostgreSQL pool");
           })(),
       );
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    ticketBoardEnabled,
-  });
   const sandbox: SandboxProvider =
     sandboxOverride ??
     createRunSandbox(env.sandboxProvider, {
@@ -573,8 +562,6 @@ export async function createApp(
     webOrigin: env.webOrigin,
     jobs,
     events,
-    onTicketChange: ticketChanges,
-    ticketBoardEnabled,
     messaging: messaging ? createMessagingContextLoader(prisma) : undefined,
     web: createWebProvider(),
     profileReader: createExaPageReader(),
@@ -660,8 +647,6 @@ export async function createApp(
     createSpaceForMember: (input) => createSpaceForMember(prisma, input),
     deploymentOwnerPrisma: prisma,
     events: actorEvents,
-    ticketChanges,
-    boardEvents,
     auth,
     jobs,
     sandbox,
@@ -684,7 +669,6 @@ export async function createApp(
       openSignup: env.messagingOpenSignup,
     },
     env: {
-      ticketBoardEnabled,
       agentRuntime: env.agentRuntime,
       defaultProvider: env.defaultProvider,
       defaultModel: env.defaultModel,
@@ -854,11 +838,6 @@ export async function createApp(
     });
     if (matched) return c.newResponse(response.body, response);
     await next();
-  });
-  mountVoiceHttpRoutes(app, { prisma, secrets }, async (c) => {
-    const actor = await sessionActor(c.req.raw);
-    if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
-    return actor;
   });
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
   mountMailPush(app, {

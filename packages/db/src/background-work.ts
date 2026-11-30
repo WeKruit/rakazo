@@ -20,8 +20,8 @@ const WAITING_RUN_STATUSES = ["waiting_input", "waiting_takeover"] as const;
 /**
  * A run that is a live turn of a conversation: every agent's turn doing real work (a person's
  * turn, a teammate's request, a handed-off stage, a routine), or any turn paused on a person's
- * answer or takeover. Ticket work and the retired quality check run beside the conversation
- * and are not its work; their asks stay answerable.
+ * answer or takeover. Runs of the retired ticket board and quality check ran beside the
+ * conversation and are not its work; their asks stay answerable.
  */
 export const liveTurnWhere = {
   OR: [

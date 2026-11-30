@@ -25,9 +25,6 @@ export const actorSpaceRlsTables = [
   "computers",
   "computer_updates",
   "computer_execution_leases",
-  "boards",
-  "tickets",
-  "ticket_comments",
 ] as const;
 export const actorRlsTables = [
   ...actorPreferenceRlsTables,

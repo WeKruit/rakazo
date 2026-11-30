@@ -339,7 +339,6 @@ const bootstrap: AppBootstrap = {
     sandboxProvider: "none",
     avatarStyle: "organic",
     billingEnabled: false,
-    ticketBoardEnabled: false,
   },
   bots: [bot],
   groups: [group],

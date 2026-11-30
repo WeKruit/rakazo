@@ -36,7 +36,6 @@ export type LiveThreadMessage = {
   blocks: MessageBlock[];
   botId?: string;
   runId?: string;
-  callId?: string;
   replyToMessageId?: string;
   replyQuote?: string;
   replyPreview?: ReplyPreview | null;
@@ -385,7 +384,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     if (typeof event.seq === "number" && event.seq > 0 && event.seq < (prev.cursor ?? -1))
       return prev;
     const trigger = typeof payload.trigger === "string" ? payload.trigger : undefined;
-    // Background runs (ticket work) stay invisible in the transcript; the server
+    // Background runs stay invisible in the transcript; the server
     // already filters their events and snapshots, this guards a late arrival.
     if (isBackgroundRunTrigger(trigger)) return { ...prev, cursor };
     if (!event.runId) {
@@ -673,9 +672,6 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     const next = liveMessage(event, id, blocks, {
       role: (payload.role as LiveThreadMessage["role"] | undefined) ?? "bot",
       botId: event.botId ?? (typeof payload.botId === "string" ? payload.botId : undefined),
-      // An update can leave the call id out (the end_call marker does), so keep the one
-      // the message already carries instead of dropping it out of its call.
-      callId: typeof payload.callId === "string" ? payload.callId : known?.callId,
       ...replyMetadata(payload, known),
       createdAt: known?.createdAt ?? event.createdAt,
       ...(payload.internal === true || known?.internal ? { internal: true } : {}),

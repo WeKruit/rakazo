@@ -64,7 +64,7 @@ export async function listSpaceRuns(
       spaceId: actor.spaceId,
       userId: actor.userId,
       bot: { archivedAt: null },
-      // Background ticket work belongs on the board, not in the activity list.
+      // Stored background runs stay out of the activity list.
       trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
       ...(filter === "active"
         ? { status: { in: [...ACTIVE_RUN_STATUSES] } }
