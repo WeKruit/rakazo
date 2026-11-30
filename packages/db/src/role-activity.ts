@@ -1,8 +1,10 @@
 import type { Actor } from "@rakazo/contracts";
+import type { ConversationWork } from "./background-work.js";
 import { conversationWorkFor } from "./background-work.js";
 import type { PrismaClient } from "./client.js";
+import { Prisma } from "./client.js";
 import { campaignSendReceipt } from "./mail-replies.js";
-import { readRecruitingResultsMarks } from "./recruiting-search-quality.js";
+import { recruiterDecision, resultsMark } from "./recruiting-search-quality.js";
 
 // What each role is doing and what changed in it, as counts read from its records (P9: no stage
 // is derived, nothing reads words). The run facts and the role link read this one source, so
@@ -10,52 +12,82 @@ import { readRecruitingResultsMarks } from "./recruiting-search-quality.js";
 
 type ActivityDb = Pick<
   PrismaClient,
-  | "$queryRaw"
-  | "run"
-  | "thread"
-  | "externalEffect"
-  | "sessionInput"
-  | "recruitingCandidate"
-  | "recruitingCandidateOccurrence"
-  | "recruitingCalibrationRound"
+  "$queryRaw" | "run" | "thread" | "externalEffect" | "sessionInput" | keyof ShownDb
 >;
 
+type ShownDb = Pick<PrismaClient, "recruitingCandidate" | "recruitingCalibrationRound">;
+
 /**
- * P5's one count: the people rounds have listed for the recruiter, without those they turned
- * down. With `upTo`, the same count over the rounds listed by then, so "shown since" is a
- * difference of this one number, never a second count.
+ * P5's one count, for several roles at once: the people rounds have listed for the recruiter,
+ * without those marked "not a fit" on Results. With `upTo`, the same count over the rounds
+ * listed by then, so "shown since" is a difference of this one number, never a second count.
  */
-export async function roleShownCount(
-  prisma: Pick<
-    PrismaClient,
-    | "$queryRaw"
-    | "recruitingCandidate"
-    | "recruitingCandidateOccurrence"
-    | "recruitingCalibrationRound"
-  >,
-  role: { roleId: string; userId: string; spaceId: string },
+export async function roleShownCounts(
+  prisma: ShownDb,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  roleIds: readonly string[],
   upTo?: Date,
-): Promise<number> {
-  const [rounds, marks] = await Promise.all([
+): Promise<Map<string, number>> {
+  const counts = new Map(roleIds.map((id) => [id, 0]));
+  if (!roleIds.length) return counts;
+  const owned = { userId: actor.userId, spaceId: actor.spaceId };
+  const [rounds, candidates] = await Promise.all([
     prisma.recruitingCalibrationRound.findMany({
       where: {
-        roleId: role.roleId,
+        roleId: { in: [...roleIds] },
+        role: owned,
         status: "shown",
         ...(upTo ? { createdAt: { lte: upTo } } : {}),
       },
-      select: { candidateKeys: true },
+      select: { roleId: true, candidateKeys: true },
     }),
-    readRecruitingResultsMarks(
-      prisma,
-      { userId: role.userId, spaceId: role.spaceId, email: "", isDeploymentOwner: false },
-      { roleId: role.roleId },
-    ),
+    prisma.recruitingCandidate.findMany({
+      where: {
+        roleId: { in: [...roleIds] },
+        role: owned,
+        OR: [{ verdict: { not: Prisma.AnyNull } }, { consideration: { not: Prisma.AnyNull } }],
+      },
+      select: { roleId: true, candidateKey: true, verdict: true, consideration: true },
+    }),
   ]);
-  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
   const notAFit = new Set(
-    marks.filter((mark) => mark.mark === "not a fit").map((mark) => mark.candidateKey),
+    candidates.flatMap((candidate) => {
+      const fit = (candidate.verdict as { fit?: unknown } | null)?.fit;
+      const mark = resultsMark(
+        recruiterDecision(candidate.consideration, actor),
+        fit === "not_fit",
+      );
+      return mark === "not a fit" ? [`${candidate.roleId}\u0000${candidate.candidateKey}`] : [];
+    }),
   );
-  return shown.size - [...shown].filter((key) => notAFit.has(key)).length;
+  const shown = new Map<string, Set<string>>();
+  for (const round of rounds) {
+    const people = shown.get(round.roleId) ?? new Set<string>();
+    for (const key of round.candidateKeys) people.add(key);
+    shown.set(round.roleId, people);
+  }
+  for (const [roleId, people] of shown)
+    counts.set(roleId, [...people].filter((key) => !notAFit.has(`${roleId}\u0000${key}`)).length);
+  return counts;
+}
+
+/** P5's one count for one role; see `roleShownCounts`. */
+export async function roleShownCount(
+  prisma: ShownDb,
+  role: { roleId: string; userId: string; spaceId: string },
+  upTo?: Date,
+): Promise<number> {
+  return (await roleShownCounts(prisma, role, [role.roleId], upTo)).get(role.roleId) ?? 0;
+}
+
+/** The people search running for a conversation, from the one work read, if any. */
+export function roleSearch(
+  work: ConversationWork | undefined,
+): { startedAt: string | null; estimateMs: number | null } | null {
+  const search = work?.background.find((task) => task.kind === "agent_run");
+  return search
+    ? { startedAt: search.startedAt ?? null, estimateMs: search.estimateMs ?? null }
+    : null;
 }
 
 export interface RoleActivity {
@@ -161,27 +193,31 @@ export async function readRoleActivity(
     take: own?.activeRecruitingRoleId ? 1 : (input.limit ?? 20),
     select: { id: true, activeRecruitingRole: { select: { id: true, title: true } } },
   });
-  const work = await conversationWorkFor(
-    prisma,
-    threads.map((thread) => thread.id),
-  );
+  const [work, counts] = await Promise.all([
+    conversationWorkFor(
+      prisma,
+      threads.map((thread) => thread.id),
+    ),
+    roleShownCounts(
+      prisma,
+      actor,
+      threads.flatMap((thread) => thread.activeRecruitingRole?.id ?? []),
+    ),
+  ]);
   return Promise.all(
     threads.flatMap((thread) => {
       const role = thread.activeRecruitingRole;
       if (!role) return [];
       return [
         (async (): Promise<RoleActivity> => {
-          const shown = await roleShownCount(prisma, { roleId: role.id, ...actor });
+          const shown = counts.get(role.id) ?? 0;
           const conversation = work.get(thread.id);
-          const search = conversation?.background.find((task) => task.kind === "agent_run");
           return {
             roleId: role.id,
             title: role.title,
             threadId: thread.id,
             shown,
-            search: search
-              ? { startedAt: search.startedAt ?? null, estimateMs: search.estimateMs ?? null }
-              : null,
+            search: roleSearch(conversation),
             waitingOnRecruiter: conversation?.waitingInput ?? false,
             ...(input.since
               ? {

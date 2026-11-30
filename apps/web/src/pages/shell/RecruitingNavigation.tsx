@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotSection, Group, RecruitingCrmDataOutput } from "@rakazo/contracts";
 import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { Button, cn, Input, Skeleton } from "@rakazo/ui-web";
@@ -268,6 +268,31 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   const currentCrm = crm?.key === crmKey ? crm : undefined;
   // Routing uses only this conversation's own (or cached) roles, never a stale placeholder.
   const routableCrmRoles = currentCrm?.stale ? [] : (currentCrm?.roles ?? []);
+  // E16: the role's facts in one line, read from the same records as the run facts.
+  const activityOf = (group: Group) => {
+    if (creating(group)) return null;
+    const state = waitsOnUser(group)
+      ? group.attention === "approval"
+        ? t`Needs confirmation`
+        : t`Needs input`
+      : group.searching
+        ? t`Searching…`
+        : null;
+    const shown = group.shown ? (
+      <Plural value={group.shown} one="# person shown" other="# people shown" />
+    ) : null;
+    if (!state && !shown) return null;
+    return (
+      <span
+        data-testid="role-activity"
+        className="block truncate text-xs font-normal text-muted-foreground"
+      >
+        {state}
+        {state && shown ? " · " : null}
+        {shown}
+      </span>
+    );
+  };
   // Roles waiting on the recruiter come first; the rest keep their order.
   const clientOf = (group: Group) => clients.find((client) => client.id === group.sectionId)?.name;
   const visibleGroups = groups
@@ -611,6 +636,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                       {clientOf(group)}
                     </span>
                   ) : null}
+                  {activityOf(group)}
                   {(titleCounts.get(group.name.trim().toLocaleLowerCase()) ?? 0) > 1 ? (
                     <time
                       dateTime={group.createdAt}

@@ -59,7 +59,10 @@ const FRAME_STATUS = {
  */
 export function applyAccountFrame<
   B extends Pick<Bot, "id" | "status" | "name" | "unread" | "preview" | "runErrorId">,
-  G extends Pick<Group, "id" | "name" | "unread" | "preview" | "working" | "needsInput">,
+  G extends Pick<
+    Group,
+    "id" | "name" | "unread" | "preview" | "working" | "needsInput" | "shown" | "searching"
+  >,
 >(
   lists: { bots: B[]; groups: G[] },
   frame: SidebarBotState,
@@ -96,6 +99,8 @@ export function applyAccountFrame<
       needsInput: frame.needsInput,
       unread: frame.unread,
       preview: frame.preview,
+      shown: frame.shown,
+      searching: frame.searching,
     } as Partial<G>);
     if (next === group) return { ...lists, known: true };
     const groups = [...lists.groups];
@@ -103,4 +108,23 @@ export function applyAccountFrame<
     return { ...lists, groups, known: true };
   }
   return { ...lists, known: true };
+}
+
+/**
+ * A role's sidebar facts (people shown, a running search) from a fresh read of the roles, for a
+ * recruiting change the account stream passes on without the roster. Everything else stays.
+ */
+export function applyRoleFacts<G extends Pick<Group, "id" | "shown" | "searching">>(
+  groups: G[],
+  fresh: readonly Pick<Group, "id" | "shown" | "searching">[],
+): G[] {
+  const facts = new Map(fresh.map((group) => [group.id, group]));
+  let changed = false;
+  const next = groups.map((group) => {
+    const read = facts.get(group.id);
+    if (!read || (read.shown === group.shown && read.searching === group.searching)) return group;
+    changed = true;
+    return { ...group, shown: read.shown, searching: read.searching };
+  });
+  return changed ? next : groups;
 }

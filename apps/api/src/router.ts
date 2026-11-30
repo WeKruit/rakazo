@@ -6753,6 +6753,9 @@ function sidebarGroupState(group: Group, updatedAt: string): SidebarBotState {
     needsInput: group.needsInput === true,
     unread: group.unread,
     preview: group.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),
+    ...(group.shown === undefined
+      ? {}
+      : { shown: group.shown, searching: group.searching === true }),
     updatedAt,
   };
 }
