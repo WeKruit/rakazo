@@ -6,6 +6,8 @@ import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
+import * as candidateArrival from "./candidate-mail-arrival.js";
+import * as calendarApproval from "./google-calendar-approval.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
@@ -1042,6 +1044,15 @@ describe("local native Instantly thread history", () => {
     "completed-cancel",
     "uncertain-reschedule",
     "executing-cancel",
+    "outside-time",
+    "outside-guests",
+    "candidate-declined-in-calendar",
+    "outside-deletion",
+    "wrong-event",
+    "unimported-cancellation",
+    "unrelated-role-letter",
+    "same-thread-without-direction",
+    "another-page",
   ])(
     "revalidates scheduling confirmation after native anchor/account reads: %s",
     async (mutation) => {
@@ -1116,6 +1127,7 @@ describe("local native Instantly thread history", () => {
         bookingEffectId: plan.bookingEffectId,
       };
       const confirmationEffect = {
+        createdAt: new Date("2026-10-23T00:00:00Z"),
         id: "confirmation-1",
         runId: actor.runId,
         spaceId: actor.spaceId,
@@ -1141,8 +1153,50 @@ describe("local native Instantly thread history", () => {
           expect(nativeReads).toBeGreaterThanOrEqual(2);
           if (changed)
             throw new IsolationError("Booking changed while native reply evidence was read");
-          return plan;
+          return { ...plan, verifiedEventId: "calendar-event" };
         });
+      const guests = [plan.candidate.email, plan.interviewer.email];
+      const live = vi
+        .spyOn(calendarApproval, "readCalendarResult")
+        .mockImplementation(async (connector, call, context) => {
+          expect(connector).toBe(f.connector);
+          expect(context).toMatchObject({
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: actor.botId,
+          });
+          expect(call.route).toMatchObject({
+            resourceId: plan.calendar.sourceId,
+            resourceRevision: plan.calendar.sourceRevision,
+          });
+          expect([call.tool, call.args]).toEqual(["get_event", { eventId: "calendar-event" }]);
+          if (mutation === "outside-deletion") throw new Error("Event not found");
+          return {
+            id: mutation === "wrong-event" ? "other" : "calendar-event",
+            status: "confirmed",
+            start: {
+              dateTime: mutation === "outside-time" ? "2026-11-01T07:30:00Z" : plan.calendar.start,
+            },
+            end: { dateTime: plan.calendar.end },
+            attendees: (mutation === "outside-guests"
+              ? [guests[0], "other@example.test"]
+              : guests
+            ).map((email) => ({
+              email,
+              responseStatus:
+                mutation === "candidate-declined-in-calendar" && email === plan.candidate.email
+                  ? "declined"
+                  : "needsAction",
+            })),
+          };
+        });
+      const roles = vi.spyOn(candidateArrival, "matchingCandidateMailRoles").mockResolvedValue([
+        {
+          id: mutation === "unrelated-role-letter" ? "other-role" : plan.roleId,
+          title: "Test role",
+          sourceThreadId: "test-thread",
+        },
+      ]);
       vi.spyOn(
         f.connector as unknown as { instantlyCampaignScope: () => Promise<unknown> },
         "instantlyCampaignScope",
@@ -1153,8 +1207,41 @@ describe("local native Instantly thread history", () => {
         if (request.method === "POST") return Response.json({ id: "sent-confirmation" });
         nativeReads++;
         if (path.includes("/accounts/")) {
-          changed = !["current", "legacy-key"].includes(mutation);
+          changed = ["completed-cancel", "uncertain-reschedule", "executing-cancel"].includes(
+            mutation,
+          );
           return Response.json({ email: anchor.eaccount });
+        }
+        if (path.endsWith("/emails")) {
+          if (
+            mutation === "another-page" &&
+            !new URL(request.url).searchParams.has("starting_after")
+          )
+            return Response.json({
+              items: [{ ...anchor, ue_type: 3 }],
+              next_starting_after: anchor.id,
+            });
+          const arrived = [
+            "unimported-cancellation",
+            "unrelated-role-letter",
+            "same-thread-without-direction",
+          ].includes(mutation);
+          return Response.json({
+            items: arrived
+              ? [
+                  {
+                    ...anchor,
+                    id: "0193a5f0-0000-7000-8000-000000000055",
+                    thread_id:
+                      mutation === "same-thread-without-direction"
+                        ? anchor.thread_id
+                        : "new-subject",
+                    ue_type: mutation === "same-thread-without-direction" ? null : 2,
+                    timestamp_created: "2026-10-23T01:00:00Z",
+                  },
+                ]
+              : [],
+          });
         }
         return Response.json(anchor);
       });
@@ -1188,13 +1275,20 @@ describe("local native Instantly thread history", () => {
             },
           );
         const posts = f.rest.mock.calls.filter((call) => new Request(...call).method === "POST");
-        expect(posts).toHaveLength(
-          ["current", "ordinary", "legacy-key"].includes(mutation) ? 1 : 0,
-        );
+        const shouldSend = [
+          "current",
+          "ordinary",
+          "legacy-key",
+          "unrelated-role-letter",
+          "another-page",
+        ].includes(mutation);
+        expect(posts).toHaveLength(shouldSend ? 1 : 0);
         expect(events[0]).toMatchObject({
-          type: ["current", "ordinary", "legacy-key"].includes(mutation) ? "result" : "error",
+          type: shouldSend ? "result" : "error",
         });
       } finally {
+        roles.mockRestore();
+        live.mockRestore();
         load.mockRestore();
         bind.mockRestore();
         await f.connector.close();

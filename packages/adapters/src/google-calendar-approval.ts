@@ -1,5 +1,10 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
-import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ConnectorCall,
+  ConnectorProvider,
+  ConnectorRoute,
+} from "@rakazo/adapter-kit";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { assertConnectorToolArgs } from "./lazy-tool-catalog.js";
 
@@ -112,8 +117,17 @@ async function readSameCalendar(
   )
     throw new Error("Calendar read unavailable");
   assertConnectorToolArgs(resolved.tool.inputSchema, args);
+  return readCalendarResult(input.connector, resolved.call, input.context);
+}
+
+/** Execute one known calendar route through its normal assignment check and read its provider result. */
+export async function readCalendarResult(
+  connector: ConnectorProvider,
+  call: ConnectorCall,
+  context: AdapterContext,
+): Promise<Row> {
   const results: unknown[] = [];
-  for await (const event of input.connector.execute(resolved.call, input.context)) {
+  for await (const event of connector.execute(call, context)) {
     if (event.type === "error") throw new Error("Calendar read failed");
     if (event.type === "result") results.push(event.data);
   }

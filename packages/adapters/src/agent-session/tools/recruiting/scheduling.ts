@@ -233,6 +233,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       const effect = await storedEffect(deps, call, effectId);
       let operation: Operation;
       let target: ReturnType<typeof boundTarget>;
+      let schedulingCandidate: string | undefined;
       try {
         // The time booked is the time on the card: the plan, its hash and this request are the
         // ones the card showed, or nothing is sent (R4 E20).
@@ -248,6 +249,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         )
           throw new IsolationError();
         operation = evidence.operation;
+        if (operation === "confirm") schedulingCandidate = plan.candidate.email;
         target = boundTarget(request, effect.kind);
         assertSchedulingCall(plan, operation, target.route, target.args);
         await bindRecruitingSchedulingOperation(deps.prisma, turn.actor, {
@@ -261,7 +263,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
       }
       return send(
         call,
-        { tool: target.tool, args: target.args },
+        {
+          tool: target.tool,
+          args: target.args,
+          ...(schedulingCandidate ? { schedulingCandidate } : {}),
+        },
         effectId,
         operation === "confirm" ? { schedulingConfirmationEffectId: effectId } : {},
       );

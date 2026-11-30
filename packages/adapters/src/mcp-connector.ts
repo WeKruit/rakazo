@@ -35,6 +35,7 @@ import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-ke
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   bindRecruitingSchedulingOperation,
+  googleEventMatches,
   getRecruitingWorkspaceCrmTarget,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
@@ -46,9 +47,9 @@ import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
-import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
+import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
-import { googleCalendarToolResult } from "./google-calendar-approval.js";
+import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import { readBoundedText } from "./connector-http.js";
 import {
   providerRefusesConnection,
@@ -82,6 +83,7 @@ import type { InstantlyEmail } from "./instantly-reply.js";
 import {
   readInstantlyEmail,
   readInstantlyEmailPage,
+  receivedInstantlyAnchor,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
 import { ownMailboxSendingAllowed, SendingMailboxError } from "./instantly-senders.js";
@@ -1768,7 +1770,11 @@ export class McpConnector implements ConnectorProvider {
   }
 
   /** Recheck scheduling proof after native anchor/account awaits, at the actual send boundary. */
-  private async assertSchedulingConfirmationDispatch(call: ConnectorCall, context: AdapterContext) {
+  private async assertSchedulingConfirmationDispatch(
+    call: ConnectorCall,
+    context: AdapterContext,
+    rest: ReturnType<typeof instantlyRest>,
+  ) {
     if (!context.schedulingConfirmationEffectId) return;
     if (!context.runId) throw new IsolationError();
     const effect = await this.prisma.externalEffect.findUnique({
@@ -1822,12 +1828,94 @@ export class McpConnector implements ConnectorProvider {
     )
       throw new IsolationError();
     assertSchedulingCall(plan, "confirm", call.route, call.args);
-    await bindRecruitingSchedulingOperation(this.prisma, actor, {
+    const { verifiedEventId } = await bindRecruitingSchedulingOperation(this.prisma, actor, {
       threadId: effect.run.threadId,
       planId: plan.id,
       operation: "confirm",
       effectId: effect.id,
     });
+    if (!verifiedEventId || !plan.originalEmail?.eaccount) throw new IsolationError();
+    // A candidate may have replied in a new thread since the card, before the push is imported.
+    const query = new URLSearchParams({
+      lead: plan.candidate.email,
+      eaccount: plan.originalEmail.eaccount,
+      min_timestamp_created: effect.createdAt.toISOString(),
+      sort_order: "desc",
+      limit: "100",
+      mode: "emode_all",
+      latest_of_thread: "false",
+      preview_only: "false",
+    });
+    const cursors = new Set<string>();
+    for (;;) {
+      const page = readInstantlyEmailPage(await rest("GET", `/emails?${query}`));
+      if (!page || (page.next_starting_after && cursors.has(page.next_starting_after)))
+        throw new IsolationError(
+          "The latest candidate correspondence could not be verified. Read it before preparing a new confirmation.",
+        );
+      for (const email of page.items) {
+        if (
+          !sameInstantlyAddresses(email.eaccount, plan.originalEmail.eaccount) ||
+          (email.lead && !sameInstantlyAddresses(email.lead, plan.candidate.email))
+        )
+          throw new IsolationError();
+        if (
+          !receivedInstantlyAnchor(email) ||
+          !sameInstantlyAddresses(email.from_address_email, plan.candidate.email) ||
+          email.id === plan.originalEmail.providerMessageId ||
+          Date.parse(email.timestamp_created) < effect.createdAt.getTime()
+        )
+          continue;
+        const sameThread =
+          !!email.thread_id && email.thread_id === plan.originalEmail.providerThreadId;
+        const roles = sameThread
+          ? []
+          : await matchingCandidateMailRoles(this.prisma, actor, {
+              sourceId: plan.originalEmail.sourceId,
+              providerMessageId: email.id,
+              providerThreadId: email.thread_id ?? null,
+              eaccount: email.eaccount,
+              campaignId: email.campaign_id ?? null,
+              direction: "received",
+              sender: email.from_address_email ?? null,
+            });
+        if (sameThread || roles.some((role) => role.id === plan.roleId))
+          throw new IsolationError(
+            "The candidate sent another message after this approval was prepared. Read the latest correspondence and check the calendar before requesting a new approval.",
+          );
+      }
+      if (!page.next_starting_after) break;
+      cursors.add(page.next_starting_after);
+      query.set("starting_after", page.next_starting_after);
+    }
+    const route = {
+      resourceId: plan.calendar.sourceId,
+      resourceRevision: plan.calendar.sourceRevision,
+      toolName: "get_event",
+      connectorId: "mcp",
+    };
+    const live = await readCalendarResult(
+      this,
+      {
+        tool: "get_event",
+        route,
+        args: { eventId: verifiedEventId },
+        executionId: `${context.operationId}:confirm-event`,
+      },
+      context,
+    ).catch(() => {
+      throw new IsolationError(
+        "The booked calendar event could not be verified. Read the current calendar and candidate correspondence before preparing a new confirmation.",
+      );
+    });
+    if (
+      live.id !== verifiedEventId ||
+      live.status !== "confirmed" ||
+      !googleEventMatches(plan, live, { forConfirmation: true })
+    )
+      throw new IsolationError(
+        "The current calendar event differs from the approved interview. Read its current time, guests, responses and the latest candidate correspondence before requesting a new approval.",
+      );
   }
 
   private async *writeInstantly(
@@ -1927,7 +2015,7 @@ export class McpConnector implements ConnectorProvider {
           if (method !== "GET") {
             await assertScope();
             if (call.route!.toolName === "native_instantly_reply_to_email")
-              await this.assertSchedulingConfirmationDispatch(call, context);
+              await this.assertSchedulingConfirmationDispatch(call, context, rest);
             wrote = true;
           }
           return rest(method, path, body);

@@ -384,7 +384,12 @@ async function cardInput(
  */
 export type ConnectorSend = (
   call: ToolCall,
-  target: { tool: ConnectorTarget; args: Record<string, unknown>; ownGmail?: boolean },
+  target: {
+    tool: ConnectorTarget;
+    args: Record<string, unknown>;
+    ownGmail?: boolean;
+    schedulingCandidate?: string;
+  },
   effectId: string,
   extra?: Partial<AdapterContext>,
   /** `begun`: a domain service already moved the effect to `executing` in its own transaction. */
@@ -392,7 +397,13 @@ export type ConnectorSend = (
 ) => Promise<SendOutcome>;
 
 export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
-  return async (call, { tool, args, ownGmail }, effectId, extra = {}, options = {}) => {
+  return async (
+    call,
+    { tool, args, ownGmail, schedulingCandidate },
+    effectId,
+    extra = {},
+    options = {},
+  ) => {
     const effect = await deps.prisma.externalEffect.findUniqueOrThrow({
       where: { id: effectId },
       select: { idempotencyKey: true, spaceId: true, status: true, result: true, createdAt: true },
@@ -404,7 +415,9 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
-      recipients: approvedMailRecipients(ownGmail ? { gmailSend: true } : effect.result, args),
+      recipients: schedulingCandidate
+        ? [schedulingCandidate]
+        : approvedMailRecipients(ownGmail ? { gmailSend: true } : effect.result, args),
     });
   };
 }

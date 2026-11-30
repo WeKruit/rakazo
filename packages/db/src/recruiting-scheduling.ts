@@ -681,7 +681,11 @@ export function googleEventArguments(plan: RecruitingSchedulingPlan) {
   };
 }
 /** The saved event must cover the exact reviewed guests. Calendar may also include its organizer. */
-function googleEventMatches(plan: RecruitingSchedulingPlan, event: Record<string, unknown>) {
+export function googleEventMatches(
+  plan: RecruitingSchedulingPlan,
+  event: Record<string, unknown>,
+  options?: { forConfirmation: true },
+) {
   if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
   const requested = new Set(
     googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
@@ -693,6 +697,7 @@ function googleEventMatches(plan: RecruitingSchedulingPlan, event: Record<string
     if (typeof attendee?.email !== "string") return false;
     const email = attendee.email.toLowerCase();
     if (requested.has(email)) {
+      if (options?.forConfirmation && attendee.responseStatus === "declined") return false;
       observed.add(email);
       continue;
     }
@@ -1108,13 +1113,14 @@ async function verifyBookingReadback(
     )
       continue;
     await grant(tx, actor, read);
-    readback = googleEventMatches(plan, successful(read));
+    readback = googleEventMatches(plan, successful(read), { forConfirmation: true });
     break;
   }
   if (!readback)
     throw new IsolationError(
       "Read the booked event with get_event after its last calendar change before sending a confirmation.",
     );
+  return booked.uid;
 }
 export async function loadVerifiedRecruitingSchedulingPlan(
   prisma: PrismaClient,
@@ -1350,6 +1356,7 @@ export async function bindRecruitingSchedulingOperation(
       throw new IsolationError("Only a new reviewed operation may be linked");
     if (plan[key] && plan[key] !== operation.id)
       throw new IsolationError("This plan already has an operation");
+    let verifiedEventId: string | null = null;
     if (input.operation === "book") {
       if (
         native.route.toolName !== "create_event" ||
@@ -1359,7 +1366,13 @@ export async function bindRecruitingSchedulingOperation(
       )
         throw new IsolationError();
     } else {
-      await verifyBookingReadback(tx, actor, plan, row.result, workspace.role.currentRevisionId);
+      verifiedEventId = await verifyBookingReadback(
+        tx,
+        actor,
+        plan,
+        row.result,
+        workspace.role.currentRevisionId,
+      );
       if (
         !plan.originalEmail ||
         !["reply_to_email", "native_instantly_reply_to_email"].includes(native.route.toolName) ||
@@ -1370,7 +1383,7 @@ export async function bindRecruitingSchedulingOperation(
       )
         throw new IsolationError();
     }
-    return projection(
+    const boundPlan = projection(
       await tx.externalEffect.update({
         where: { id: row.id },
         data: {
@@ -1391,5 +1404,6 @@ export async function bindRecruitingSchedulingOperation(
         },
       }),
     );
+    return { ...boundPlan, verifiedEventId };
   });
 }
