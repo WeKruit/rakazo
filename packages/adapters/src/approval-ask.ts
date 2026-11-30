@@ -17,6 +17,7 @@ type CrmApprovalOperation =
 
 /** A send card's structured body: the campaign it sends, the reply, or the sending address. */
 export type SendCardDisplay = {
+  calendar?: Record<string, unknown>;
   instantlyActivation?: InstantlyActivationDisplay;
   instantlyReply?: InstantlyReplyDisplay;
   instantlySender?: { email: string; displayName: string; select: boolean };

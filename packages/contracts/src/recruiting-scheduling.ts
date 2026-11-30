@@ -131,6 +131,13 @@ export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operati
   z.strictObject({
     operation: z.literal("confirm"),
     planId: Id,
+    open_questions: z
+      .array(z.string().trim().min(1).max(500))
+      .max(20)
+      .optional()
+      .describe(
+        "Any questions in the candidate’s mail that the recruiter has not answered. List their exact words for the approval card.",
+      ),
     subject: z
       .string()
       .trim()

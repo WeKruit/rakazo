@@ -75,7 +75,7 @@ class ServiceRuntimeTests(unittest.TestCase):
         spawn.assert_not_called()
         self.assertTrue(any("migrate.py" in " ".join(map(str, call.args)) for call in printed.call_args_list))
 
-    def release(self, ledger, deploy_exit=0):
+    def release(self, ledger, deploy_exit=0, activate=False):
         calls = []
 
         def fake_run(command, **kwargs):
@@ -86,9 +86,11 @@ class ServiceRuntimeTests(unittest.TestCase):
 
         env = {"DATABASE_URL": "postgres://synthetic@localhost/queries",
                "REALTIME_DATABASE_URL": "postgres://synthetic@localhost/session"}
+        if activate:
+            env["ACTOR_DATABASE_URL"] = "postgres://rakazo_actor@localhost/queries"
         with patch("infra.modal.service_runtime.subprocess.run", side_effect=fake_run):
             try:
-                outcome = service_runtime.release_migrate(Path("/synthetic"), "production", env)
+                outcome = service_runtime.release_migrate(Path("/synthetic"), "production", env, activate_actor_policies=activate)
             except RuntimeError as error:
                 outcome = error
         return outcome, calls
@@ -106,6 +108,14 @@ class ServiceRuntimeTests(unittest.TestCase):
         # lifts its own statement_timeout with `SET statement_timeout = 0;` (infra/modal/README.md).
         for _, kwargs in calls:
             self.assertEqual(kwargs["env"]["DATABASE_URL"], "postgres://synthetic@localhost/session")
+
+    def test_actor_cutover_only_activates_policies_after_successful_migration(self):
+        passed, calls = self.release((0, "[]\n", ""), activate=True)
+        self.assertEqual(passed["exit_code"], 0)
+        self.assertEqual(calls[-1][0], ["../../node_modules/.bin/tsx", "prisma/rls/activate.ts"])
+        failed, calls = self.release((0, "[]\n", ""), deploy_exit=1, activate=True)
+        self.assertEqual(failed["exit_code"], 1)
+        self.assertEqual(len(calls), 2)
 
     def test_release_step_refuses_while_a_failed_migration_is_present(self):
         outcome, calls = self.release((0, '["20261129213000_person_assessments"]\n', ""))

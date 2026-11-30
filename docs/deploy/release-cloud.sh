@@ -24,6 +24,7 @@
 #   RELEASE_SKIP_TEST_ENV=<short> ... deploy  # production without a test-environment pass (emergency)
 #   RELEASE_SCHEMA_CUTOVER=<short> ... deploy  # quiesce the old app before incompatible schema
 #                                   # changes. The same mode must pass on test before production.
+#   RELEASE_ACTOR_CUTOVER=<short>   # install and verify the restricted API role policies in this schema cutover
 #   RELEASE_TEST_DATABASE_URL=postgresql://…@localhost/scratch  # also run the real-Postgres journeys
 #                                   # (pnpm test:integration) after the unit tests; local scratch DB only
 #
@@ -302,6 +303,14 @@ PROBE=$!; trap 'kill $PROBE 2>/dev/null || true' EXIT
 # application stop used by sync-test-data.sh, before touching those tables. A failed cutover
 # cannot roll the old binary onto the new schema. The encrypted pre-release copy stays available.
 SCHEMA_CUTOVER=0
+ACTOR_CUTOVER=0
+if [ -n "${RELEASE_ACTOR_CUTOVER:-}" ]; then
+  [ "$RELEASE_ACTOR_CUTOVER" = "$SHORT" ] && [ "${RELEASE_SCHEMA_CUTOVER:-}" = "$SHORT" ] || die "actor policy rollout requires the named schema cutover"
+  if [ "$TARGET" = prod ]; then
+    passed_on_test "$PASSED/actor" || die "the actor policy rollout must pass on the test environment first"
+  fi
+  ACTOR_CUTOVER=1
+fi
 if [ -n "${RELEASE_SCHEMA_CUTOVER:-}" ]; then
   [ "$RELEASE_SCHEMA_CUTOVER" = "$SHORT" ] || die "schema cutover must name the candidate revision"
   if [ "$TARGET" = prod ]; then
@@ -336,7 +345,14 @@ if [ -n "${RELEASE_SCHEMA_CUTOVER:-}" ]; then
   fi
 fi
 log "migrating for $SHORT"
-(cd "$DIR" && modal run --detach -q infra/modal/migrate.py) || die "release migration step failed or refused for $SHORT; nothing deployed"
+migrate_release() {
+  if [ "$ACTOR_CUTOVER" = 1 ]; then
+    modal run --detach -q infra/modal/migrate.py --activate-actor-policies
+  else
+    modal run --detach -q infra/modal/migrate.py
+  fi
+}
+(cd "$DIR" && migrate_release) || die "release migration step failed or refused for $SHORT; nothing deployed"
 log "deploying $SHORT (recreate)"
 (cd "$DIR" && modal deploy --strategy recreate infra/modal/app.py) || die "modal deploy failed for $SHORT"
 
@@ -444,5 +460,6 @@ if [ "$TARGET" = test ]; then
   mkdir -p "$PASSED"
   touch "$PASSED/$SHA"
   if [ "$SCHEMA_CUTOVER" = 1 ]; then mkdir -p "$PASSED/schema"; touch "$PASSED/schema/$SHA"; fi
+  if [ "$ACTOR_CUTOVER" = 1 ]; then mkdir -p "$PASSED/actor"; touch "$PASSED/actor/$SHA"; fi
 fi
 echo "RELEASE OK ($TARGET) $SHORT live=$SHA previous=$LIVE health_non200≈${DOWN}s"

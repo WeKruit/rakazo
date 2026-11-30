@@ -18,6 +18,7 @@ import {
   schedulingPlanHash,
   schedulingPlanReview,
 } from "../../../recruiting-scheduling.js";
+import { takeOpenQuestions } from "../../../reply-open-questions.js";
 import type { SendToolDefinition, ToolCall } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
@@ -173,6 +174,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 reply_to_uuid: original!.providerMessageId,
                 subject: input.subject,
                 body: input.body,
+                open_questions: input.open_questions ?? [],
               };
         assertSchedulingCall(plan, operation, route, providerArgs);
         const assigned = await requireMcpToolAssignment(
@@ -188,12 +190,18 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         const resolved = await resolveSend(deps, turn.context, route, providerArgs, {
           exactArgs: true,
         });
+        const { args: sendArgs, open } = takeOpenQuestions(resolved.args);
         return boundSend(
-          resolved,
+          { ...resolved, args: sendArgs },
           {
             title: operation === "book" ? "Interview" : "Interview confirmation",
             recipients: [plan.candidate.email].filter((email): email is string => Boolean(email)),
-            content: schedulingPlanReview(plan, operation),
+            content: [
+              schedulingPlanReview(plan, operation),
+              ...(input.operation === "confirm"
+                ? [input.subject, input.body.text ?? input.body.html ?? "", ...open]
+                : []),
+            ].join("\n\n"),
             sendAt: plan.calendar.start,
           },
           (request) =>

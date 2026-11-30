@@ -3,7 +3,12 @@ import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
 import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
-import { parseComputerMode, readRoleActivity, seesOperatorSpend } from "@rakazo/db";
+import {
+  type accountSpend,
+  parseComputerMode,
+  readRoleActivity,
+  seesOperatorSpend,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   decryptAgentEnvironment,
@@ -68,6 +73,11 @@ export type SessionLoadDeps = ModelDeps &
     | "contextStrategy"
     | "listConnectedPluginSlugs"
   > & {
+    /** Only the account's cap and measured spend leave the worker's billing service. */
+    readAccountSpend?: (userId: string, now?: Date) => ReturnType<typeof accountSpend>;
+    isAccountOperator?: (userId: string) => Promise<boolean>;
+    /** The session owner's public signing name from the authenticated account store. */
+    readAccountName?: (userId: string) => Promise<{ name: string } | null>;
     /** The runner's tools (plan step 5): each family's catalog, run by its own definition. */
     runner: SessionRunnerTools;
     /** Receives secret values that must never reach a projected row. */
@@ -163,7 +173,9 @@ export async function loadSessionConfig(
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
     }),
     loadBotCommandEnvironment(deps.prisma, deps.secretStore, botScope),
-    deps.prisma.user.findUnique({ where: { id: key.userId }, select: { name: true } }),
+    deps.readAccountName
+      ? deps.readAccountName(key.userId)
+      : deps.prisma.user.findUnique({ where: { id: key.userId }, select: { name: true } }),
   ]);
   if (!bot.computer) throw new Error("Bot has no computer");
   const agentEnvironment = await decryptAgentEnvironment(agentSecretRows, deps.secretStore);
@@ -312,6 +324,7 @@ export async function loadSessionConfig(
 
   const { exposed } = runnerTools;
   const toolGateInput = {
+    readAccountSpend: deps.readAccountSpend,
     prisma: deps.prisma,
     spaceId: key.spaceId,
     userId: key.userId,
@@ -372,6 +385,7 @@ export async function loadSessionConfig(
     agentSkills,
     runFactsFor(
       {
+        readAccountSpend: deps.readAccountSpend,
         prisma: deps.prisma,
         memory: deps.memory,
         roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
@@ -459,7 +473,10 @@ export async function loadSessionConfig(
         const mode = resolveEffortMode(
           chat?.effortMode,
           Boolean(chat?.effortMode) &&
-            (await seesOperatorSpend(deps.prisma, key.userId).catch(() => false)),
+            (await (deps.isAccountOperator
+              ? deps.isAccountOperator(key.userId)
+              : seesOperatorSpend(deps.prisma, key.userId)
+            ).catch(() => false)),
           botChosen,
         );
         thinkingLevel = (effortThinkingLevel(mode, thinkingLevel) ?? null) as ThinkingLevel | null;

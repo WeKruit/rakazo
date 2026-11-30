@@ -72,9 +72,9 @@ function fakeDeps(
       findUnique: async () => ({
         email: "r@agency.test",
         emailVerified: true,
-        _count: { sendingMailboxAssignments: 0 },
       }),
     },
+    sendingMailboxAssignment: { findMany: async () => [] },
     mcpServer: { findMany: async () => rows.servers ?? [] },
     recruitingSendingMailbox: {
       findMany: async () =>

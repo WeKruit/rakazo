@@ -14,6 +14,7 @@ import type { ExecutorDeps } from "./executor.js";
 
 /** The message a new role's conversation opens with: a copy of the recruiter's words elsewhere. */
 const ROLE_START_NONCE = "start-role:";
+export const roleSourceNonce = (deliveryKey: string) => ROLE_START_NONCE + deliveryKey;
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {
@@ -233,7 +234,7 @@ export async function copyRecruiterMessageToRole(
     `New role${title ? `: ${title}` : ""}. The recruiter's message above, copied from the main conversation, is the request${title ? "; any other roles it mentions have their own conversations" : ""}.`,
     ...(files.length ? [`Files the recruiter attached: ${files.join(", ")}.`] : []),
   ].join("\n\n");
-  const clientNonce = `${ROLE_START_NONCE}${role.deliveryKey}`;
+  const clientNonce = roleSourceNonce(role.deliveryKey);
   const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${role.threadId} FOR UPDATE`;

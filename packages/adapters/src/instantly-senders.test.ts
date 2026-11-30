@@ -716,8 +716,8 @@ it("does not send an account with a hand-assigned mailbox to its own Gmail", asy
   // gate 63c860bb, send-through-blip: a new account's first line said Gmail was needed while its
   // assigned mailbox, adopted later that turn, sent the campaign.
   const prisma = (assigned: number) => ({
-    user: {
-      findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: assigned } })),
+    sendingMailboxAssignment: {
+      findMany: vi.fn(async () => (assigned ? [{ email: "recruiter@example.test" }] : [])),
     },
     recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
   });
@@ -730,9 +730,7 @@ it("sends from the recruiter's own Gmail whenever no outreach mailbox is set up"
   // Staging one-off-email 11-29: an account without a mailbox was told it had none, while its
   // connected Gmail could send. The maintainer's rule: send with whichever is connected.
   const prisma = {
-    user: {
-      findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })),
-    },
+    sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
     recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
   };
   expect(

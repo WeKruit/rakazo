@@ -132,7 +132,7 @@ async function showCard(
   const block = buildApprovalAskBlock(
     effectId,
     toolName,
-    args,
+    { ...args, ...send.display?.calendar },
     secrets,
     send.ownerRule ? {} : { oneTimeOnly: true, emailSend: true, ...send.display },
   );

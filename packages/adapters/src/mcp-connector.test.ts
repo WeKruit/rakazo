@@ -245,7 +245,7 @@ describe("local native Instantly thread history", () => {
     }));
     f.assignment.allowedTools = ["get_message", "send_message", "reply", "forward"];
     Object.assign(f.prisma, {
-      user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     });
     try {
@@ -1241,10 +1241,10 @@ describe("local native Instantly thread history", () => {
       f.state.callResult = { content: [], structuredContent: reply };
       // The reply's campaign is the account's own, not the role's.
       Object.assign(f.prisma, {
-        run:{findFirst:vi.fn(async()=>({thread:{activeRecruitingRoleId:"my-role"}}))},
+        run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "my-role" } })) },
         $queryRaw: vi.fn(async () => []),
         recruitingRoleCampaign: {
-          findFirst:vi.fn(async()=>null),
+          findFirst: vi.fn(async () => null),
           findMany: vi.fn(async () => [{ campaignId: anchor.campaign_id }]),
         },
         recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
@@ -1271,7 +1271,7 @@ describe("local native Instantly thread history", () => {
         const events = await f.collect(
           { id: anchor.id },
           { ...route, toolName: "native_instantly_get_email" },
-          {...f.context,runId:"run-1"} as typeof f.context,
+          { ...f.context, runId: "run-1" } as typeof f.context,
         );
         expect(events.at(-1)).toMatchObject({ type: emailed ? "result" : "error" });
         const asked = f.rest.mock.calls
@@ -3956,7 +3956,7 @@ describe("local native Instantly campaign and lead tools", () => {
       recruitingRoleCampaign: roles.delegate,
       recruitingSendingMailbox: senders.delegate,
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
-      user: { findUnique: vi.fn(async () => ({ _count: { sendingMailboxAssignments: 0 } })) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
       mcpServer: {
         findFirst: vi.fn(async () => server),
@@ -4482,8 +4482,8 @@ describe("local native Instantly campaign and lead tools", () => {
       },
       { method: "GET", path: `/api/v2/campaigns/${CAMPAIGN}` },
       { method: "POST", path: `/api/v2/campaigns/${CAMPAIGN}/activate` },
-      // What the mail service says once the send started, before promising a time.
-      { method: "GET", path: `/api/v2/campaigns/${CAMPAIGN}/sending-status` },
+      // Check the post-activation lead receipts from this campaign.
+      { method: "POST", path: "/api/v2/leads/list", body: { campaign: CAMPAIGN, limit: 100 } },
     ]);
   });
 
@@ -5137,6 +5137,7 @@ describe("local native Instantly campaign and lead tools", () => {
     /** The role campaign of the acceptance run: Abe plus 15 people added but never sent to. */
     async function roleWithSixteen() {
       const f = fixture();
+      f.state.addToCampaign = true;
       f.state.activeRoleId = "role-1";
       await f.run("ensure_role_campaign", {});
       f.state.campaignLeads = [{ ...ABE }, ...OTHERS.map((lead) => ({ ...lead }))];
@@ -5246,11 +5247,64 @@ describe("local native Instantly campaign and lead tools", () => {
       const deletes = paths.filter((path) => path.startsWith("DELETE"));
       expect(deletes).toEqual(OTHERS.map((lead) => `DELETE /api/v2/leads/${lead.id}`));
       // Every removal and a re-read showing only Abe come before the one activation.
-      expect(paths.indexOf(`POST /api/v2/campaigns/${CAMPAIGN}/activate`)).toBe(paths.length - 2);
-      expect(paths.at(-3)).toBe("POST /api/v2/leads/list");
+      const activation = paths.indexOf(`POST /api/v2/campaigns/${CAMPAIGN}/activate`);
+      expect(paths[activation - 1]).toBe("POST /api/v2/leads/list");
+      expect(paths[activation + 1]).toBe("POST /api/v2/leads/list");
       expect(f.state.campaignLeads.map((lead) => lead.email)).toEqual(["abe@x.test"]);
       // The role's lead map drops them too, so a later send adds them again from saved emails.
       expect(Object.keys((binding.state as { leads: object }).leads)).toEqual(["key-abe@x.test"]);
+    });
+
+    it("reads actual post-activation receipts only for the approved recipients", async () => {
+      const { f } = await roleWithSixteen();
+      const at = "2026-11-30T15:43:40.471Z";
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const response = await fetch(input, init);
+        if (String(input).endsWith("/activate")) {
+          f.state.campaignLeads[0]!.timestamp_last_contact = at;
+          f.state.campaignLeads.push({
+            id: "unrelated",
+            email: "unrelated@x.test",
+            timestamp_last_contact: at,
+          });
+        }
+        return response;
+      });
+      const result = f.result(
+        await f.run("activate_campaign", { recipients: ["abe@x.test", "p0@x.test"] }),
+      );
+      expect(result).toMatchObject({
+        emailed: ["abe@x.test"],
+        emailedAt: { "abe@x.test": at },
+        delivery: "partially_sent",
+        remainingDelivery: "on_its_way",
+        notEmailedYet: ["p0@x.test"],
+        unconfirmed: [],
+      });
+      expect(sends(f)).toHaveLength(1);
+    });
+
+    it("keeps an accepted activation and reports unknown recipients when its post-write read fails", async () => {
+      const { f } = await roleWithSixteen();
+      const fetch = globalThis.fetch;
+      let activated = false;
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        if (activated && String(input).endsWith("/leads/list"))
+          return Response.json({}, { status: 400 });
+        const response = await fetch(input, init);
+        if (String(input).endsWith("/activate")) activated = true;
+        return response;
+      });
+      const result = f.result(await f.run("activate_campaign", { recipients: ["abe@x.test"] }));
+      expect(result).toMatchObject({
+        activated: true,
+        delivery: "unconfirmed",
+        emailed: [],
+        notEmailedYet: [],
+        unconfirmed: ["abe@x.test"],
+      });
+      expect(sends(f)).toHaveLength(1);
     });
 
     it("never activates when someone unnamed is still in the campaign after the removals", async () => {
@@ -5386,7 +5440,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(out).toMatchObject({
         queued: true,
         recipients: ["abe.new@x.test"],
-        state: expect.stringContaining("Nobody is emailed at this moment"),
+        notEmailedYet: ["abe.new@x.test"],
       });
       expect(f.state.requests.some((r) => r.method === "DELETE")).toBe(false);
       const saved = binding.state as { leads: object; staged: object };
@@ -5532,7 +5586,8 @@ describe("local native Instantly campaign and lead tools", () => {
         // queued answer back; the result names this campaign and says 0 means still queued.
         expect(out).toMatchObject({
           campaignId: CAMPAIGN,
-          state: expect.stringContaining("nobody listed as emailed in this campaign"),
+          emailed: [],
+          notEmailedYet: ["abe@x.test"],
         });
       } finally {
         vi.useRealTimers();
@@ -6515,7 +6570,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({}) },
+      sendingMailboxAssignment: { findMany: vi.fn().mockResolvedValue([]) },
       recruitingSendingMailbox: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });

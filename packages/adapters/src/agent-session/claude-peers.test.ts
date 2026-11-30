@@ -15,11 +15,19 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const dataDir = await mkdtemp(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "kruit-peer-"));
+  const dataDir = await mkdtemp(
+    join(process.platform === "darwin" ? "/tmp" : tmpdir(), "kruit-peer-"),
+  );
   cleanup.push(() => rm(dataDir, { recursive: true, force: true }));
   const actor = { spaceId: "space", userId: "recruiter" },
     role = { id: "pl", title: "Platform", sourceThreadId: "role-thread" };
-  const message = { id: "some-message", blocks: [{ kind: "text", text: "  原话\n  第二行  " }] };
+  const message = {
+    id: "some-message",
+    role: "user",
+    botId: null,
+    clientNonce: null,
+    blocks: [{ kind: "text", text: "  原话\n  第二行  " }],
+  };
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
     thread: {
@@ -34,8 +42,20 @@ async function fixture() {
     },
     recruitingRole: { findFirst: vi.fn(async () => role), findMany: vi.fn(async () => [role]) },
     chatGroup: { findFirst: vi.fn(async () => ({ thread: { id: "lead-thread" } })) },
-    conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
-    message: { findMany: vi.fn(async () => [message]) },
+    conversationSession: {
+      createMany: vi.fn(async () => ({ count: 0 })),
+      findUniqueOrThrow: vi.fn(async () => ({ id: "saved-role-session" })),
+    },
+    message: {
+      findMany: vi.fn(async () => [message]),
+      findFirst: vi.fn(async () => ({ id: "local-source" })),
+    },
+    $transaction: vi.fn(async (fn) =>
+      fn({
+        $queryRaw: vi.fn(async () => []),
+        message: { findUnique: vi.fn(async () => ({ id: "local-source" })) },
+      }),
+    ),
   };
   const wake = vi.fn<(_: string) => Promise<void>>(async () => {});
   const open = (threadId: string, userId = actor.userId) =>
@@ -86,7 +106,7 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
     }),
   );
   expect(await lead.prepareSend("role-pl")).toBe(true);
-  expect(f.wake).toHaveBeenCalledWith("role-thread:bot");
+  expect(f.wake).toHaveBeenCalledWith("saved-role-session");
   expect(await role.verifiedOrigin(process.pid)).toBe("kruit");
   expect(await lead.verifiedOrigin(child.pid)).toBe("role-pl");
   expect(await foreign.verifiedOrigin(child.pid)).toBeUndefined();
@@ -103,9 +123,32 @@ it("restores the same identity and attaches the precise words from the sender's 
     restored = await f.open("lead-thread");
   expect(restored.nativeSessionId).toBe(lead.nativeSessionId);
   expect((await f.open("role-thread")).nativeSessionId).not.toBe(lead.nativeSessionId);
-  expect(await lead.sourceFor("role-pl", "Review the request.", { messageId: f.message.id })).toBe(
+  const role = await f.open("role-thread");
+  const original = await lead.sourceFor("role-pl", "Review the request.", {
+    messageId: f.message.id,
+  });
+  expect(original).toContain(
     "Review the request.\n\nOriginal recruiter input:\n\n  原话\n  第二行  ",
   );
+  await expect(role.receivedRecruiterSource("kruit", original)).resolves.toEqual({
+    messageId: "local-source",
+  });
+  expect(f.prisma.message.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        threadId: "role-thread",
+        thread: { userId: "recruiter", spaceId: "space" },
+        clientNonce: "start-role:sdk-source:some-message",
+        role: "user",
+        botId: null,
+      }),
+    }),
+  );
+  await expect(role.receivedRecruiterSource("role-other", original)).resolves.toBeUndefined();
+  const unsourced = await lead.sourceFor("role-pl", original);
+  await expect(role.receivedRecruiterSource("kruit", unsourced)).resolves.toBeUndefined();
+  f.prisma.message.findFirst.mockResolvedValueOnce(null as never);
+  await expect(role.receivedRecruiterSource("kruit", original)).rejects.toThrow("unavailable");
   await expect(
     lead.sourceFor("role-unknown", "Review the request.", { messageId: f.message.id }),
   ).rejects.toThrow();

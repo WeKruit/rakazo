@@ -139,6 +139,8 @@ export async function refreshRecruitingCorrespondence(
     pageEnd?: number;
     message?: RecruitingCorrespondence["emails"][number];
     contactEmails?: readonly string[];
+    /** One participant whose role-scoped campaign history is being refreshed. */
+    contactEmail?: string;
   },
   sources: Source[],
   output: RecruitingCorrespondence,
@@ -191,6 +193,15 @@ export async function refreshRecruitingCorrespondence(
     campaignId: string,
   ) => {
     const row = instantlyInboxRow(source, email, campaignId, !!scope.message);
+    if (
+      scope.contactEmail &&
+      ![row.sender ?? "", ...row.recipients].some((field) =>
+        addressparser(field).some(
+          (entry) => entry.address?.trim().toLowerCase() === scope.contactEmail!.toLowerCase(),
+        ),
+      )
+    )
+      return null;
     if (!(await roleMayReadCandidateMail(deps.prisma, actor, scope.roleId, row))) return null;
     const attachments = await inboxAttachments(source, email);
     if (attachments.length) row.attachments = attachments;
@@ -500,6 +511,7 @@ export async function refreshRecruitingCorrespondence(
                   ? { id: scope.message.providerMessageId }
                   : {
                       campaign_id: campaignId,
+                      ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
                       limit: 100,
                       ...(cursor ? { starting_after: cursor } : {}),
                     },
@@ -584,7 +596,11 @@ export async function refreshRecruitingCorrespondence(
               await execute(
                 source,
                 tool,
-                { campaign_id: campaignId, limit: 100 },
+                {
+                  campaign_id: campaignId,
+                  ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
+                  limit: 100,
+                },
                 (observedAt, botId, operationId) => {
                   read.value = { observedAt, botId, operationId };
                 },

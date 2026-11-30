@@ -21,7 +21,7 @@ import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { getRecruitingWorkspace } from "./recruiting.js";
 import { roleCampaignBinding, roleCampaignKey } from "./role-campaigns.js";
-import { IsolationError, requireMembership } from "./scope.js";
+import { assertSpaceMembership, IsolationError } from "./scope.js";
 
 type Tx = Prisma.TransactionClient;
 const KIND = "recruiting_scheduling_plan";
@@ -70,7 +70,7 @@ function successful(effect: { status: string; result: unknown }) {
   return value;
 }
 async function scope(prisma: PrismaClient, actor: Actor, threadId: string) {
-  await requireMembership(prisma, actor.userId, actor.spaceId);
+  await assertSpaceMembership(prisma, actor);
   const workspace = await getRecruitingWorkspace(prisma, actor, { threadId });
   // A booking belongs to a saved role; this conversation has none (play schedule-interview,
   // b323fcb6: the bare "Resource not found" led Kruit to ask the recruiter to "link a role").
@@ -85,7 +85,7 @@ async function lockScope(
   actor: Actor,
   input: { threadId: string; roleId: string; expectedRoleRevision: number },
 ) {
-  await requireMembership(tx, actor.userId, actor.spaceId);
+  await assertSpaceMembership(tx, actor);
   await tx.$queryRaw(
     Prisma.sql`SELECT id FROM threads WHERE id=${input.threadId} AND "spaceId"=${actor.spaceId} AND "userId"=${actor.userId} FOR UPDATE`,
   );
@@ -1284,8 +1284,11 @@ export async function bindRecruitingSchedulingOperation(
         readback = googleEventMatches(plan, successful(read));
         break;
       }
+      if (!readback)
+        throw new IsolationError(
+          "Read the booked event with get_event after its last calendar change before sending a confirmation.",
+        );
       if (
-        !readback ||
         !plan.originalEmail ||
         !["reply_to_email", "native_instantly_reply_to_email"].includes(native.route.toolName) ||
         native.route.resourceId !== plan.mailSourceId ||

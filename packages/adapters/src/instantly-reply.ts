@@ -143,6 +143,21 @@ export function readInstantlyEmailPage(payload: unknown): InstantlyEmailPage | n
   return parsed.success ? parsed.data : null;
 }
 
+/** The reply endpoint addresses the sender of the selected message. Old records can omit ue_type. */
+export function receivedInstantlyAnchor(email: {
+  ue_type?: unknown;
+  eaccount?: unknown;
+  from_address_email?: unknown;
+}): boolean {
+  return (
+    (email.ue_type == null || email.ue_type === 2) &&
+    typeof email.eaccount === "string" &&
+    typeof email.from_address_email === "string" &&
+    EmailAddress.safeParse(email.from_address_email.trim()).success &&
+    canonicalAddress(email.from_address_email) !== canonicalAddress(email.eaccount)
+  );
+}
+
 export function instantReplyAnchorMatches(request: unknown, anchorEmail: unknown): boolean {
   const args = readInstantlyReplyRequest(request);
   const anchor = readInstantlyEmail(anchorEmail);
@@ -150,6 +165,7 @@ export function instantReplyAnchorMatches(request: unknown, anchorEmail: unknown
     args &&
     anchor &&
     anchor.ue_type === 2 &&
+    receivedInstantlyAnchor(anchor) &&
     anchor.id === args.reply_to_uuid &&
     anchor.thread_id &&
     anchor.from_address_email &&

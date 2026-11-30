@@ -9,7 +9,7 @@ vi.mock("./recruiting.js", () => ({
 }));
 vi.mock("./scope.js", async (original) => ({
   ...(await original<typeof Scope>()),
-  requireMembership: async () => ({}),
+  assertSpaceMembership: async () => undefined,
 }));
 const { listRecruitingSchedulingPlans } = await import("./recruiting-scheduling.js");
 

@@ -29,6 +29,7 @@ import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-ow
 import { confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import type { FoundEmail } from "./contact-lookup.js";
+import { receivedInstantlyAnchor } from "./instantly-reply.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -244,7 +245,7 @@ const EmailIdInput = z.strictObject({
 });
 const ReplyToEmailInput = z.strictObject({
   reply_to_uuid: Uuid.describe(
-    "Provider id of the email being answered (from list_mailbox_emails, search_contact_emails or get_thread_history).",
+    "Provider id of the email received from the candidate. Read get_thread_history for the incoming message to answer. The provider sends to its original sender.",
   ),
   eaccount: Email.optional().describe(
     "Your connected mailbox that sends the reply; omit to use the mailbox that holds the original email.",
@@ -1778,7 +1779,7 @@ export async function describeReplyToEmail(
       )
     : [];
   return {
-    to: text(original?.from_address_email),
+    to: original && receivedInstantlyAnchor(original) ? text(original.from_address_email) : null,
     ...(cc.length ? { cc } : {}),
     from: text(wanted?.eaccount) ?? text(original?.eaccount),
     subject:
@@ -1901,6 +1902,10 @@ async function replyToEmail(
   ready?: (email: string, original: Record<string, unknown>) => Promise<unknown>,
 ) {
   const original = await readEmail(rest, input.reply_to_uuid);
+  if (!receivedInstantlyAnchor(original))
+    throw new Error(
+      "Select the provider ID of an email received from the candidate. No reply was sent.",
+    );
   const eaccount =
     input.eaccount ?? (typeof original.eaccount === "string" ? original.eaccount : "");
   if (!eaccount) throw new Error("The original email names no mailbox; pass eaccount");
@@ -2921,43 +2926,68 @@ async function sendCampaign(
       sendingToday: campaign.sendingToday,
     };
   }
-  // Inside sending hours a confirmed send is queued, not sent: say until when. What the mail
-  // service says is read after the send started: before it, a draft reports only that it is a
-  // draft, which hid a mailbox that cannot send (audit 11-26). Any hold it reports is the state.
-  const paced = async (count: number) => {
+  const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
+  const delivery = async (recipients: string[]) => {
+    // Activation/enrollment can send immediately. Read exactly the approved people after the
+    // write; an unavailable receipt cannot undo the write or safely authorize another send.
+    const leads = await allLeads(rest, campaignId).catch(() => []);
+    const matches = leads.filter((lead) =>
+      recipients.some((email) => sameAddress(email, lead.email)),
+    );
+    const waiting = matches.filter((person) => !person.contacted);
+    const pending = waiting.map((person) => person.email);
+    const missing = recipients.filter(
+      (email) => !matches.some((lead) => sameAddress(email, lead.email)),
+    );
+    const receipt = {
+      emailed: matches.filter((person) => person.contacted).map((person) => person.email),
+      emailedAt: Object.fromEntries(
+        matches.flatMap((person) =>
+          person.contactedAt ? [[person.email, person.contactedAt]] : [],
+        ),
+      ),
+      notEmailedYet: pending,
+      unconfirmed: missing,
+    };
+    const deliveryState = (remaining: string) =>
+      receipt.emailed.length
+        ? { delivery: "partially_sent", remainingDelivery: remaining }
+        : { delivery: remaining };
+    if (!pending.length)
+      return {
+        ...receipt,
+        ...(missing.length || !matches.length
+          ? deliveryState("unconfirmed")
+          : { delivery: "sent" }),
+      };
+    const later = nextSendWindow(campaign);
+    if (later && !later.now)
+      return {
+        ...receipt,
+        ...deliveryState("scheduled"),
+        firstEmailAt: later.at,
+        state: `The recipients in notEmailedYet are waiting for the sending hours the recruiter chose (${describeSchedule(campaign)}); their first email goes out ${later.local}.`,
+      };
     const held = await sendingHeld(rest, campaignId);
-    const mailbox = (Array.isArray(campaign.email_list) ? campaign.email_list : []).join(", ");
+    const mailbox = sendingMailbox.join(", ");
     return held
       ? {
-          delivery: "held" as const,
+          ...receipt,
+          ...deliveryState("held"),
           mailServiceSays: held,
-          state: `Nobody is emailed and nobody will be yet: the mail service says "${held.message}" for this campaign${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
+          state: `The mail service is holding the recipients in notEmailedYet: "${held.message}"${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
         }
       : {
-          delivery: "on_its_way" as const,
-          state: `Nobody is emailed at this moment: these people are ${queuePace(campaign, count)}. Until that time, nobody listed as emailed in this campaign means still on its way, not failed.`,
+          ...receipt,
+          ...deliveryState("on_its_way"),
+          state: `The recipients in notEmailedYet are ${queuePace(campaign, pending.length, firstQueued(waiting))}.`,
         };
   };
+  const recipients = plan.recipients.map((person) => person.email);
   if (plan.send === "now") {
     if (resume) await rest("POST", `/campaigns/${campaignId}/activate`);
-    return {
-      sendingNow: true,
-      campaignId,
-      recipients: plan.recipients.map((person) => person.email),
-      ...(await paced(plan.recipients.length)),
-    };
+    return { sendingNow: true, campaignId, recipients, ...(await delivery(recipients)) };
   }
-  const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
-  // Hours the recruiter asked for: the people wait for them, and the result says until when.
-  const later = nextSendWindow(campaign);
-  const when =
-    later && !later.now
-      ? {
-          delivery: "scheduled" as const,
-          firstEmailAt: later.at,
-          state: `Outside the sending hours the recruiter chose (${describeSchedule(campaign)}): these people are waiting and their first email goes out ${later.local}. Not a failure.`,
-        }
-      : {};
   const save = async (binding: RoleBinding) => {
     if (bound) await saveBinding(prisma, bound.row.id, binding);
   };
@@ -2995,12 +3025,13 @@ async function sendCampaign(
     } else
       for (const created of (report.created_leads ?? []) as { index: number }[])
         if (plan.recipients[created.index]) sent.push(plan.recipients[created.index]!.email);
+    const receipt = await delivery(sent);
     return {
-      queued: sent.length > 0,
+      queued: receipt.notEmailedYet.length > 0,
       campaignId,
       sendingMailbox,
       recipients: sent,
-      ...(later && !later.now ? when : await paced(sent.length)),
+      ...receipt,
       notCreatedByProvider: plan.recipients
         .filter((person) => !sent.includes(person.email))
         .map((person) => person.email),
@@ -3041,8 +3072,8 @@ async function sendCampaign(
     activated: true,
     campaignId,
     sendingMailbox: Array.isArray(activated.email_list) ? activated.email_list : sendingMailbox,
-    recipients: plan.recipients.map((person) => person.email),
-    ...(later && !later.now ? when : await paced(plan.recipients.length)),
+    recipients,
+    ...(await delivery(recipients)),
   };
 }
 

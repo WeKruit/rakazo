@@ -2,6 +2,7 @@ import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/a
 import {
   boundDirectApprovalRequest,
   GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
   INSTANTLY_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
@@ -43,6 +44,30 @@ describe("connectorToolEffect", () => {
       "choosing a sending address",
       tool("native_instantly_ensure_sender"),
       INSTANTLY_MCP_ENDPOINT,
+      "send",
+    ],
+    [
+      "only reads availability on the assigned Google Calendar",
+      tool("suggest_time"),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "read",
+    ],
+    [
+      "a tool called suggest_time on an unknown source",
+      tool("suggest_time"),
+      "https://other.example/mcp",
+      "send",
+    ],
+    [
+      "an explicitly mutating suggestion",
+      tool("suggest_time", { readOnly: false }),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "send",
+    ],
+    [
+      "a calendar move needs approval even when marked read-only",
+      tool("update_event", { readOnly: true }),
+      GOOGLE_CALENDAR_ENDPOINT,
       "send",
     ],
     ["a Gmail send", tool("send_message"), "https://gmailmcp.googleapis.com/mcp/v1", "send"],

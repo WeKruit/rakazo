@@ -50,17 +50,22 @@ export interface SessionInputRow {
 
 type Sql = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 
-/** The session of one agent in one conversation; the id is `<threadId>:<botId>`. */
+/** Concurrent inputs share one live session. Clearing it retires its input topic and every outstanding lease. */
 export async function ensureConversationSession(
   db: Pick<PrismaClient, "conversationSession">,
   key: ConversationSessionKey,
 ): Promise<{ id: string; created: boolean }> {
-  const id = `${key.threadId}:${key.botId}`;
+  const id = randomUUID();
   const { count } = await db.conversationSession.createMany({
     data: [{ id, ...key, storageVersion: SESSION_STORAGE_VERSION }],
     skipDuplicates: true,
   });
-  return { id, created: count === 1 };
+  if (count) return { id, created: true };
+  const existing = await db.conversationSession.findUniqueOrThrow({
+    where: { threadId_botId: { threadId: key.threadId, botId: key.botId } },
+    select: { id: true },
+  });
+  return { id: existing.id, created: false };
 }
 
 /**

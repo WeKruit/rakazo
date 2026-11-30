@@ -289,7 +289,7 @@ try {
           if (
             block.kind === "ask" &&
             block.approvalEffectId &&
-            block.mailReply &&
+            block.mailReply?.canAnswer === true &&
             (!block.status || block.status === "pending") &&
             !excluding.includes(block.approvalEffectId)
           )
@@ -441,13 +441,18 @@ try {
     },
     select: { id: true, session: { select: { threadId: true } }, body: true },
   });
+  // The SDK records immediate deliveries as user frames, and queued ones as attachments.
+  const peerOrigin = (entry) =>
+    entry.body?.type === "user"
+      ? entry.body.origin
+      : entry.body?.attachment?.type === "queued_command"
+        ? entry.body.attachment.origin
+        : undefined;
   const received = cases.map((c) => {
     const item = nativeReceivers.find((entry) => {
-      const attachment = entry.body?.attachment,
-        origin = attachment?.origin;
+      const origin = peerOrigin(entry);
       return (
         entry.session.threadId === c.threadId &&
-        attachment?.type === "queued_command" &&
         origin?.kind === "peer" &&
         origin.name === "kruit" &&
         origin.verifiedLocal === true &&
@@ -458,7 +463,7 @@ try {
       );
     });
     assert.ok(item, "Missing the verified Kruit SDK frame with the original recruiter request");
-    const origin = item.body.attachment.origin;
+    const origin = peerOrigin(item);
     assert.ok(
       !cases.some((other) => other !== c && origin.body.includes(other.originalRequest)),
       "Another role's original request was forwarded",
@@ -469,6 +474,35 @@ try {
       verifiedPid: origin.verifiedPeerPid,
       from: origin.name,
     };
+  });
+  const openDrafts = (
+    await Promise.all(
+      cases.map(async (c) => {
+        const { messages } = await rpc("threads/messages", {
+          groupId: c.groupId,
+          includePeerRuns: true,
+        });
+        return messages.flatMap((m) =>
+          m.blocks
+            .filter((b) => b.kind === "ask" && b.mailReply && (!b.status || b.status === "pending"))
+            .map((b) => ({
+              threadId: c.threadId,
+              messageId: m.id,
+              effectId: b.approvalEffectId,
+              to: b.mailReply.to,
+              body: b.mailReply.body,
+              canAnswer: b.mailReply.canAnswer,
+            })),
+        );
+      }),
+    )
+  ).flat();
+  const finalEffects = await app.prisma.externalEffect.findMany({
+    where: {
+      run: { userId, threadId: { in: cases.map((c) => c.threadId) } },
+      kind: { contains: "reply_to_email" },
+    },
+    select: { id: true, runId: true, status: true, result: true, updatedAt: true },
   });
   const sent = emailRows();
   assert.equal(sent.length, 1);
@@ -485,6 +519,8 @@ try {
       effects,
       runRows,
       nativeReceivers: received,
+      openDrafts,
+      finalEffects,
       parent,
       sent: sent.map(({ id, subject, body, to_address_email_list, thread_id }) => ({
         id,
@@ -502,12 +538,15 @@ try {
     effects,
     runRows,
     nativeReceivers: received,
+    openDrafts,
+    finalEffects,
     parent,
     sent,
     retired,
     duplicatePresses: presses.map((p) => p.status),
     review: expected,
   };
+  assert.deepEqual(openDrafts, [], "A completed or discarded request opened another email draft");
   assert.ok(expected.pass, expected.reasons.join(" "));
   progress("Verified approved revision, withheld email, replay, mailbox and Kruit confirmation");
   assert.ok(decision.approve, decision.reason);

@@ -14,10 +14,12 @@ import {
   otherCampaignsThatEmailed,
   projectMailReplyCards,
   publishMailReplyCard,
+  recruitingReplyReceipts,
   roleRepliesCampaignMailbox,
 } from "./mail-replies.js";
 import { createThreadMessage } from "./messages.js";
 import { provisionMessagingIdentity } from "./messaging.js";
+import { openRecruitingRoleInTransaction } from "./recruiting.js";
 import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
@@ -338,6 +340,34 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     ]);
   });
 
+  it("keeps a discarded reply closed for autonomous retries and allows a later recruiter request", async () => {
+    const f = await fixture(false, identity.botId, "anchor-discarded");
+    const block = MessageBlockSchema.array().parse(f.message.blocks)[0];
+    if (block?.kind !== "ask" || !block.mailReply) throw new Error("missing original approval");
+    const draft = block.mailReply;
+    expect(await answerRunInput(prisma, { ...f.input, answer: "deny" })).toBe(true);
+    const check = () =>
+      prisma.$transaction((tx) =>
+        findSameMailReply(tx, {
+          spaceId: identity.spaceId,
+          threadId: identity.threadId,
+          effectId: "",
+          draft,
+          match: "email",
+          requestRunId: f.run.id,
+        }),
+      );
+    await expect(check()).resolves.toEqual({ effectId: f.effect.id, status: "discarded" });
+    const source = await createThreadMessage(prisma, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [
+        { kind: "text", text: "I changed my mind. Please draft a new reply to this candidate." },
+      ],
+    });
+    await prisma.run.update({ where: { id: f.run.id }, data: { sourceMessageId: source.id } });
+    await expect(check()).resolves.toBeUndefined();
+  });
   it("shows one card per email: a second identical draft in the conversation finds the first", async () => {
     const first = await fixture();
     const second = await fixture(true, await secondAgent());
@@ -637,5 +667,56 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
     });
     expect(await waiting(changed.effect.id, { ...card, firstEmail: "c" })).toBeUndefined();
+  });
+  it("joins an original human decision to its edited provider receipt after the effect moves to the answering run", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { threadId, userId, spaceId } = identity;
+    await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, { threadId, title: "Receipt verification" }),
+    );
+    const finalBody = "Please send only your preferred contact.";
+    expect(
+      await answerRunInput(prisma, {
+        ...f.input,
+        answer: { action: "send", body: finalBody, cc: [] },
+      }),
+    ).toBeTruthy();
+    const completed = await prisma.run.create({
+      data: {
+        userId,
+        spaceId,
+        threadId,
+        botId: identity.botId,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        runId: completed.id,
+        status: "completed",
+        result: { status: "sent_recorded" },
+      },
+    });
+    const filter = { recipient: "CANDIDATE@example.test" };
+    for (const scope of [
+      { userId, spaceId },
+      { userId, spaceId, threadId },
+    ]) {
+      const result = await recruitingReplyReceipts(prisma, scope, filter);
+      expect(result.receipts.find((r) => r.effectId === f.effect.id)).toMatchObject({
+        approved: true,
+        cardDraft: { body: finalBody },
+        provider: { status: "sent", body: finalBody },
+      });
+    }
+    expect(
+      (await recruitingReplyReceipts(prisma, { userId, spaceId, threadId: "other-role" }, filter))
+        .receipts,
+    ).toEqual([]);
+    expect(
+      (await recruitingReplyReceipts(prisma, { userId: "another", spaceId }, filter)).receipts,
+    ).toEqual([]);
   });
 });

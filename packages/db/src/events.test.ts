@@ -713,7 +713,10 @@ describe("ordinary native Ask answer provenance", () => {
     ]);
     await expect(answerRunInput(f.prisma, { ...f.input, answer: "one" })).resolves.toBe(true);
     expect(sessionInputs(f.tx.$queryRaw)).toMatchObject([
-      { kind: "cardAnswer", payload: { toolCallId: "model-ask-city", result: { answer: "Paris" } } },
+      {
+        kind: "cardAnswer",
+        payload: { toolCallId: "model-ask-city", result: { answer: "Paris" } },
+      },
     ]);
     expect(f.rows.find((row) => row.id === "created-human")).toMatchObject({
       role: "user",
@@ -1878,9 +1881,14 @@ describe("sendUserMessage", () => {
       data: { lastRunAt: expect.any(Date) },
     });
     expect(tx.run.create).not.toHaveBeenCalled();
+    const sessionId = sessionInputs(tx.$queryRaw)[0]?.sessionId;
+    expect(tx.conversationSession.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: sessionId, threadId: "crew-1", botId: "bot-1" })],
+      skipDuplicates: true,
+    });
     expect(sessionInputs(tx.$queryRaw)).toEqual([
       {
-        sessionId: "crew-1:bot-1",
+        sessionId,
         kind: "message",
         messageId: "message-1",
         trigger: "webhook",
@@ -1965,8 +1973,13 @@ describe("sendUserMessage", () => {
       ...input,
       routineEvent: { routineId: "routine-1", source: "messaging", provider: "slack" },
     });
+    const sessionId = sessionInputs(tx.$queryRaw)[0]?.sessionId;
+    expect(tx.conversationSession.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: sessionId, threadId: input.threadId, botId: "bot-1" })],
+      skipDuplicates: true,
+    });
     expect(sessionInputs(tx.$queryRaw)).toMatchObject([
-      { sessionId: `${input.threadId}:bot-1`, payload: { routineId: "routine-1" } },
+      { sessionId, payload: { routineId: "routine-1" } },
     ]);
     expect(tx.routine.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ OR: [{ threadId: input.threadId }, { threadId: null }] }),

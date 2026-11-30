@@ -2,9 +2,9 @@ import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID, type UUID } from "node:crypto";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { query, type ModelUsage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { type ModelUsage, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   RECRUITING_DEFAULT_BOTS,
   RUN_COST_LIMIT_USD,
@@ -13,26 +13,27 @@ import {
 } from "@rakazo/core";
 import {
   acquireSessionLease,
+  type ConversationSessionKey,
   markSessionInputDelivered,
-  recordTypedCardAnswers,
   pendingSessionInputs,
+  recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
   sessionTopic,
-  type ConversationSessionKey,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { openClaudePeer } from "./claude-peers.js";
-import { claudeTranscript } from "./claude-transcript.js";
 import {
-  createClaudeToolServer,
-  listenClaudeTools,
   type ClaudeCardAnswer,
   type ClaudeToolRun,
+  createClaudeToolServer,
+  listenClaudeTools,
 } from "./claude-tool-server.js";
-import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
+import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
+import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
+import { runApprovedCall, runInputOf, type SessionDriverDeps } from "./session-driver.js";
 import {
   inputMessage,
   SESSION_HOST_TIMING,
@@ -40,14 +41,26 @@ import {
   type SessionInputRow,
 } from "./session-host.js";
 import { loadSessionConfig, RECRUITING_CLAUDE_MODEL } from "./session-load.js";
-import { runApprovedCall, runInputOf, type SessionDriverDeps } from "./session-driver.js";
 
 const STATE = "claude-agent-sdk";
-type Source = { messageId: string; originalRequestId?: string | null; words?: string };
-type Input = SessionInputRow & {
-  payload: { runId?: string; text?: string; originalRequestId?: string } & ClaudeCardAnswer;
+type Source = {
+  messageId: string;
+  originalRequestId?: string | null;
+  words?: string;
 };
-type Run = { id: string; input?: Input; source?: Source; answer?: ClaudeCardAnswer };
+type Input = SessionInputRow & {
+  payload: {
+    runId?: string;
+    text?: string;
+    originalRequestId?: string;
+  } & ClaudeCardAnswer;
+};
+type Run = {
+  id: string;
+  input?: Input;
+  source?: Source;
+  answer?: ClaudeCardAnswer;
+};
 type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
 
 function modelEnvironment(peer: Peer) {
@@ -89,6 +102,7 @@ export async function driveClaudeRecruitingSession(
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
+  let humanDecisionConsumed = false;
   const inputWritten = new Map<string, () => void>();
   let wake: (() => void) | undefined;
   let scheduleTimer: ReturnType<typeof setInterval> | undefined;
@@ -101,6 +115,8 @@ export async function driveClaudeRecruitingSession(
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
   let run: Run | undefined;
+  let openingRun: Promise<void> | undefined;
+  let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome = "released";
   let fatal: Error | undefined;
   let pumping: Promise<void> | undefined;
@@ -130,10 +146,13 @@ export async function driveClaudeRecruitingSession(
       () => fail(new Error("The recruiting run reached its time limit.")),
       RUN_WALL_CLOCK_LIMIT_MS,
     );
-    await projection.openRun(r.id, {
-      ...(r.input ? runInputOf(r.input) : { trigger: "bot_message" }),
+    openingRun = projection.openRun(r.id, {
+      ...(r.input
+        ? runInputOf(r.input)
+        : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
       model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
     });
+    await openingRun;
     return r;
   };
   const finish = async (error?: Error) => {
@@ -148,7 +167,11 @@ export async function driveClaudeRecruitingSession(
     run = undefined;
     clearTimeout(turnTimeout);
   };
-  const getKey = (name: string) => ({ sessionId: key.sessionId, namespace: STATE, key: name });
+  const getKey = (name: string) => ({
+    sessionId: key.sessionId,
+    namespace: STATE,
+    key: name,
+  });
   const getValue = async (name: string) =>
     (
       await db.sessionValue.findUnique({
@@ -159,7 +182,11 @@ export async function driveClaudeRecruitingSession(
     const json = JSON.parse(JSON.stringify(value));
     await db.$transaction(async (tx) => {
       const held = await tx.conversationSession.updateMany({
-        where: { id: key.sessionId, leaseFence: lease.fence, leaseOwner: lease.workerId },
+        where: {
+          id: key.sessionId,
+          leaseFence: lease.fence,
+          leaseOwner: lease.workerId,
+        },
         data: { nextSeq: { increment: 1 } },
       });
       if (!held.count) throw new Error("The recruiting session lost its lease.");
@@ -179,7 +206,10 @@ export async function driveClaudeRecruitingSession(
     });
   };
   async function mark(input: Input, operationId: string) {
-    await markSessionInputDelivered(db, lease!, input.id, { operationId, piEntryId: input.id });
+    await markSessionInputDelivered(db, lease!, input.id, {
+      operationId,
+      piEntryId: input.id,
+    });
     submitted.delete(input.id);
     const seen = seenWhenConsumed.get(input.id);
     if (seen !== undefined) {
@@ -259,7 +289,11 @@ export async function driveClaudeRecruitingSession(
       const cardRun =
         input.kind === "cardAnswer" && input.payload.runId
           ? await db.run.findFirst({
-              where: { id: input.payload.runId, threadId: key.threadId, botId: key.botId },
+              where: {
+                id: input.payload.runId,
+                threadId: key.threadId,
+                botId: key.botId,
+              },
               select: { sourceMessageId: true },
             })
           : null;
@@ -309,7 +343,11 @@ export async function driveClaudeRecruitingSession(
           where: {
             id: answer.effectId,
             spaceId: key.spaceId,
-            run: { userId: key.userId, threadId: key.threadId, botId: key.botId },
+            run: {
+              userId: key.userId,
+              threadId: key.threadId,
+              botId: key.botId,
+            },
           },
           select: { result: true },
         });
@@ -330,7 +368,12 @@ export async function driveClaudeRecruitingSession(
         });
         if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
       }
-      await start({ id: first.id, input: first, source: await source(first), answer });
+      await start({
+        id: first.id,
+        input: first,
+        source: await source(first),
+        answer,
+      });
       if (answer.typed && deferred.effectId && first.messageId)
         await offerCardConfirmation(db, key, {
           runId: first.id,
@@ -345,6 +388,10 @@ export async function driveClaudeRecruitingSession(
       }
     }
     const effective = async (): Promise<ClaudeToolRun> => {
+      // SDK hooks execute concurrently with user/peer stream consumption. A published
+      // in-memory turn is not writable until its scoped run transaction commits.
+      await admittingPeer;
+      await openingRun;
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
       return {
@@ -352,7 +399,11 @@ export async function driveClaudeRecruitingSession(
         showRole: (role) =>
           publishMessage(
             { prisma: db, events: deps.projection.events },
-            { ...key, id: current.id, trigger: current.input?.trigger ?? "bot_message" },
+            {
+              ...key,
+              id: current.id,
+              trigger: current.input?.trigger ?? "bot_message",
+            },
             "bot",
             [{ kind: "role_link", ...role }],
             undefined,
@@ -386,9 +437,8 @@ export async function driveClaudeRecruitingSession(
           const text = answer.typed
             ? answer.text
             : JSON.stringify({
-                action: answer.approvedDraft
-                  ? answer.approved ? "send" : "discard"
-                  : answer.approved ? "approve" : "deny",
+                source: "recruiter_card",
+                approved: answer.approved === true,
                 originalToolCallId: answer.toolCallId,
                 ...(answer.approvedDraft ? { draft: answer.approvedDraft } : {}),
               });
@@ -482,7 +532,12 @@ export async function driveClaudeRecruitingSession(
       let legacyAnswer: unknown;
       if (i.kind === "cardAnswer" && i.payload.effectId && i.payload.approved && !deferred) {
         legacyAnswer = await runApprovedCall(
-          { prisma: db, services: deps.runner.services, config, signal: allSignals },
+          {
+            prisma: db,
+            services: deps.runner.services,
+            config,
+            signal: allSignals,
+          },
           run!.id,
           i,
           i.payload.effectId,
@@ -494,7 +549,10 @@ export async function driveClaudeRecruitingSession(
           ? [
               {
                 type: "text" as const,
-                text: JSON.stringify({ conversationContext: prior, resolvedCard: legacyAnswer }),
+                text: JSON.stringify({
+                  conversationContext: prior,
+                  resolvedCard: legacyAnswer,
+                }),
               },
             ]
           : [];
@@ -507,7 +565,10 @@ export async function driveClaudeRecruitingSession(
         ...(i.trigger === "user" && i.messageId && !(i.payload as { internal?: boolean }).internal
           ? { origin: { kind: "human" as const } }
           : {}),
-        message: { role: "user", content: [...context, { type: "text", text }] },
+        message: {
+          role: "user",
+          content: [...context, { type: "text", text }],
+        },
       });
       seenWhenConsumed.set(i.id, caught.seenThrough);
       wake?.();
@@ -534,7 +595,9 @@ export async function driveClaudeRecruitingSession(
             run &&
             !submitted.has(row.id) &&
             row.kind !== "stop" &&
-            (await db.run.count({ where: { id: run.id, status: "waiting_input" } }))
+            (await db.run.count({
+              where: { id: run.id, status: "waiting_input" },
+            }))
           )
             continue;
           await add(row, skip);
@@ -634,23 +697,27 @@ export async function driveClaudeRecruitingSession(
           ...(roleAgent ? ["Agent"] : []),
         ],
         mcpServers: { recruiting: toolEndpoint.config },
-        canUseTool: async (name, args, request) =>
-          (run &&
-            (await tools.resumePermission(
-              name,
-              args,
-              request.toolUseID,
-              endpoint.nativeSessionId,
-              request.signal,
-            ))) || {
-            behavior: "deny",
-            message: "This capability is outside the assigned recruiting tools.",
-          },
+        canUseTool: async (name, args, request) => {
+          await admittingPeer;
+          return (
+            (run &&
+              (await tools.resumePermission(
+                name,
+                args,
+                request.toolUseID,
+                endpoint.nativeSessionId,
+                request.signal,
+              ))) || {
+              behavior: "deny",
+              message: "This capability is outside the assigned recruiting tools.",
+            }
+          );
+        },
         maxBudgetUsd: RUN_COST_LIMIT_USD,
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
-          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Use your assigned Skill tools when relevant. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. A role returns the actual result to Kruit once. On receiving the result Kruit tells the recruiter and ends its turn. Current peers:",
+          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Use your assigned Skill tools when relevant. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For a status check, ask each relevant role for its latest recruiter direction and card outcome through SendMessage or read the joined card and provider evidence with read_send_receipts. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns the actual result to Kruit once. On receiving the result Kruit tells the recruiter and ends its turn. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -737,15 +804,17 @@ export async function driveClaudeRecruitingSession(
                           "Only this recruiting session can address a peer.",
                       },
                     };
-                  const raw = event.tool_input as { to?: string; message?: string };
+                  const raw = event.tool_input as {
+                    to?: string;
+                    message?: string;
+                  };
                   const ok =
                     typeof raw.to === "string" &&
                     typeof raw.message === "string" &&
                     (await endpoint.prepareSend(raw.to, allSignals));
-                  const text =
-                    ok && run?.source
-                      ? await endpoint.sourceFor(raw.to!, raw.message!, run.source)
-                      : raw.message;
+                  const text = ok
+                    ? await endpoint.sourceFor(raw.to!, raw.message!, run?.source)
+                    : raw.message;
                   return {
                     hookSpecificOutput: {
                       hookEventName: "PreToolUse",
@@ -778,13 +847,30 @@ export async function driveClaudeRecruitingSession(
         if (m.type === "system" && ["mirror_error", "session_writes_lost"].includes(m.subtype))
           throw new Error("The recruiting session transcript could not be persisted.");
         if (m.type === "user" && m.origin?.kind === "peer" && !m.parent_tool_use_id && m.uuid) {
-          const sender = await endpoint.verifiedOrigin(m.origin.verifiedPeerPid);
-          if (!sender)
-            throw new Error("The incoming agent message did not originate from this account.");
-          await recordInterleavedTurn();
-          if (!run) await start({ id: parked && deferred?.runId ? deferred.runId : m.uuid });
+          const origin = m.origin;
+          const deliveryId = m.uuid;
+          admittingPeer = (async () => {
+            const sender = await endpoint.verifiedOrigin(origin.verifiedPeerPid);
+            if (!sender)
+              throw new Error("The incoming agent message did not originate from this account.");
+            const source = await endpoint.receivedRecruiterSource(sender, origin.body);
+            await recordInterleavedTurn();
+            if (!run) {
+              await start({ id: parked && deferred?.runId ? deferred.runId : deliveryId, source });
+            } else if (source) {
+              await deps.runner.operations?.steered(run.id, source.messageId);
+            }
+          })();
+          await admittingPeer;
+          admittingPeer = undefined;
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
+          if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
+            humanDecisionConsumed =
+              m.user_message_uuid === resumeInput.id ||
+              Boolean(m.user_message_uuids?.includes(resumeInput.id));
+            if (!humanDecisionConsumed) continue;
+          }
           const text = m.message.content
             .flatMap((b) => (b.type === "text" ? [b.text] : []))
             .join("");

@@ -66,6 +66,26 @@ describe("account preferences", () => {
     return { update, deps, actor, handler: new RPCHandler(createRouter(deps)) };
   }
 
+  it("reads only the authenticated profile and the deployment's public model defaults", async () => {
+    const { deps, actor } = preferencesDeps("organic");
+    const read = vi.fn(async () => ({ name: "Own recruiter", avatarStyle: "robot" }));
+    deps.ownProfile = { read, setAvatar: vi.fn() };
+    const client = createRouterClient(createRouter(deps), { context: { actor } });
+    const me = await client.me({});
+    expect(me).toMatchObject({
+      userId: actor.userId,
+      email: actor.email,
+      name: "Own recruiter",
+      avatarStyle: "robot",
+    });
+    expect(read).toHaveBeenCalledWith(actor);
+    expect(deps.prisma.user.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(deps.prisma.deploymentSettings.findUnique).toHaveBeenCalledWith({
+      where: { id: "default" },
+      select: { defaultModelProvider: true, defaultModelId: true, computerHost: true },
+    });
+  });
+
   function bootstrapDeps() {
     const f = preferencesDeps("robot");
     const stamp = new Date("2026-01-01T00:00:00Z");
@@ -385,6 +405,7 @@ describe("account preferences", () => {
     expect(update).toHaveBeenCalledWith({
       where: { id: "user-1" },
       data: { avatarStyle: "organic" },
+      select: { name: true, avatarStyle: true },
     });
     await expect(response.json()).resolves.toEqual({
       json: expect.objectContaining({ avatarStyle: "organic" }),

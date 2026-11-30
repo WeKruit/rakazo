@@ -70,6 +70,38 @@ def row_counts(connection, tables):
         return result
 
 
+def verify_recruiter_isolation(local_dsn, migration_dsn, password):
+    """Validate the release policy files and both sides of a real account boundary on loopback."""
+    import psycopg2
+
+    with psycopg2.connect(local_dsn) as admin:
+        with admin.cursor() as cursor:
+            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname='rakazo_actor'")
+            if not cursor.fetchone():
+                cursor.execute("CREATE ROLE rakazo_actor NOLOGIN NOSUPERUSER NOCREATEROLE NOBYPASSRLS")
+            cursor.execute("ALTER ROLE rakazo_actor LOGIN PASSWORD %s", (password,))
+    with psycopg2.connect(migration_dsn) as owner:
+        with owner.cursor() as cursor:
+            for script in ("first-batch.sql", "recruiting-grants.sql"):
+                cursor.execute((Path("/rehearse/prisma/rls") / script).read_text())
+            cursor.execute("""SELECT DISTINCT ON (r."userId") r."userId",r."spaceId",r.id FROM public.recruiting_roles r
+                              JOIN public."user" u ON u.id=r."userId"
+                              JOIN public.space_members sm ON sm."userId"=r."userId" AND sm."spaceId"=r."spaceId"
+                              WHERE lower(u.email) LIKE '%@wekruit.com' ORDER BY r."userId",r.id""")
+            identities = cursor.fetchmany(2)
+    if len(identities) != 2:
+        raise RuntimeError("The snapshot needs two internal accounts for the recruiting isolation check")
+    actor_dsn = f"postgresql://rakazo_actor:{password}@127.0.0.1:55432/rehearsal"
+    for user, space, role in identities:
+        with psycopg2.connect(actor_dsn) as actor:
+            with actor.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.space_id',%s,true)", (user, space))
+                cursor.execute("SELECT id FROM public.recruiting_roles WHERE id=ANY(%s)", ([it[2] for it in identities],))
+                if cursor.fetchall() != [(role,)]:
+                    raise RuntimeError("Recovered recruiter could not read exactly its own role")
+    return len(identities)
+
+
 @app.function(image=image, secrets=[config], volumes={"/vault": volume}, region="us-west",
               timeout=3600, memory=6144)
 def verify():
@@ -151,7 +183,8 @@ def verify():
     with psycopg2.connect(local_dsn) as local:
         if row_counts(local, stable) != {k: before[k] for k in stable}:
             raise RuntimeError("A durable business record count changed during the rehearsal")
-    return {"snapshot": name, "restoredTables": sorted(tables), "jobQueueIncluded": queue,
+    accounts = verify_recruiter_isolation(local_dsn, migration_dsn, password)
+    return {"isolatedAccountsChecked": accounts, "snapshot": name, "restoredTables": sorted(tables), "jobQueueIncluded": queue,
             "appliedInCopy": migrations.count(b"Applying migration")}
 
 

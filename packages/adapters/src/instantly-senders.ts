@@ -61,15 +61,16 @@ export function noSelfSetup(ownEmail: boolean) {
  * own connected email.
  */
 export async function ownMailboxSendingAllowed(
-  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "user">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { id: context.userId },
-    select: { _count: { select: { sendingMailboxAssignments: true } } },
+  const assigned = await prisma.sendingMailboxAssignment.findMany({
+    where: { userId: context.userId },
+    select: { email: true },
+    take: 1,
   });
   // A mailbox we assigned by hand is this account's sender even before a run adopts it.
-  if (user?._count?.sendingMailboxAssignments) return false;
+  if (assigned.length) return false;
   return (await confirmedSendingMailboxes(prisma, context)).length === 0;
 }
 /**
@@ -78,7 +79,10 @@ export async function ownMailboxSendingAllowed(
  * ensure_sender read's sendsFrom says; undefined where the recruiter may still set up an address.
  */
 export async function accountSendRoute(
-  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "user" | "deploymentSettings">,
+  prisma: Pick<
+    PrismaClient,
+    "recruitingSendingMailbox" | "sendingMailboxAssignment" | "deploymentSettings"
+  >,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ): Promise<"outreach_mailbox" | "own_gmail" | undefined> {
   if (!(await ownMailboxSendingAllowed(prisma, context))) return "outreach_mailbox";

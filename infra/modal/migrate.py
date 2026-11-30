@@ -34,20 +34,20 @@ app = modal.App(f"{APP_NAME}-migrate")
     # Bounds only a hung run; the data migrations that broke boot took a little over 2 minutes.
     timeout=3600,
 )
-def migrate():
+def migrate(activate_actor_policies: bool = False):
     from infra.modal.service_runtime import release_migrate
-    return release_migrate(ROOT, RELEASE_PROFILE, os.environ)
+    return release_migrate(ROOT, RELEASE_PROFILE, os.environ, activate_actor_policies=activate_actor_policies)
 
 
 @app.local_entrypoint()
-def main():
-    outcome = migrate.remote()
+def main(activate_actor_policies: bool = False):
+    outcome = migrate.remote(activate_actor_policies)
     if outcome["failed"]:
         print("MIGRATE REFUSED: the database has failed migration(s): " + ", ".join(outcome["failed"]))
         print("Resolve each one first: check what it changed, then run `prisma migrate resolve --applied <name>` "
               "if it fully applied or `--rolled-back <name>` if it was undone. This step never resolves one.")
         raise SystemExit(1)
     if outcome["exit_code"]:
-        print(f"MIGRATE FAILED: prisma migrate deploy exited {outcome['exit_code']}; nothing was deployed")
+        print(f"MIGRATE FAILED: release database step exited {outcome['exit_code']}; nothing was deployed")
         raise SystemExit(1)
     print(f"migrations applied ({outcome['migrate_ms']} ms)")

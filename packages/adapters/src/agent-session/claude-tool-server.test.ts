@@ -1,9 +1,9 @@
+import type { PreToolUseHookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { PreToolUseHookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it, vi } from "vitest";
+import { type ClaudeCardAnswer, createClaudeToolServer } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
-import { createClaudeToolServer, type ClaudeCardAnswer } from "./claude-tool-server.js";
 
 async function fixture(answer?: ClaudeCardAnswer) {
   const id = "toolu_original";
@@ -114,7 +114,9 @@ describe("product tools on the Claude SDK", () => {
         type: "object",
         anyOf: expect.any(Array),
       });
-      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "defer" });
+      expect(await f.before(f.id)).toMatchObject({
+        permissionDecision: "defer",
+      });
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
       expect(f.execute).toHaveBeenCalledTimes(1);
       expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
@@ -131,11 +133,15 @@ describe("product tools on the Claude SDK", () => {
       approved: true,
     });
     try {
-      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "allow" });
+      expect(await f.before(f.id)).toMatchObject({
+        permissionDecision: "allow",
+      });
       expect(f.runApproved).not.toHaveBeenCalled();
       await expect(f.send("toolu_other")).rejects.toThrow("no matching permitted call");
       expect((await f.send(f.id)).content).toEqual([
-        expect.objectContaining({ text: expect.stringContaining("recruiter_approved") }),
+        expect.objectContaining({
+          text: expect.stringContaining("recruiter_approved"),
+        }),
         { type: "text", text: "mailbox id" },
       ]);
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
@@ -146,7 +152,11 @@ describe("product tools on the Claude SDK", () => {
   });
 
   it("permits an original approval through the CLI permission callback on automatic resume", async () => {
-    const f = await fixture({ toolCallId: "toolu_original", effectId: "old-card", approved: true });
+    const f = await fixture({
+      toolCallId: "toolu_original",
+      effectId: "old-card",
+      approved: true,
+    });
     try {
       expect(
         await f.endpoint.resumePermission(
@@ -181,13 +191,29 @@ describe("product tools on the Claude SDK", () => {
       text: "Change the time to Friday.",
     });
     try {
-      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "allow" });
+      expect(await f.before(f.id)).toMatchObject({
+        permissionDecision: "allow",
+      });
       const result = await f.send(f.id);
       expect(result.isError).toBeFalsy();
       expect(result.content).toEqual([
-        expect.objectContaining({ text: expect.stringContaining("Change the time to Friday.") }),
+        expect.objectContaining({
+          text: expect.stringContaining("Change the time to Friday."),
+        }),
       ]);
       expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(f.run.ended).toHaveBeenCalledWith(
+        "send_mail",
+        f.id,
+        expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              text: expect.stringContaining('"source":"recruiter_chat"'),
+            }),
+          ],
+        }),
+        false,
+      );
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally {

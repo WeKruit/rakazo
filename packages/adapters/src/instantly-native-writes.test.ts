@@ -102,6 +102,25 @@ describe("native reply_to_email", () => {
     expect(isNativeInstantlyWrite("native_instantly_get_email")).toBe(true);
   });
 
+  it("rejects a previously sent message as the anchor before the provider sends anything", async () => {
+    const rest = vi.fn(async () => ({
+      ...ORIGINAL,
+      ue_type: 3,
+      from_address_email: ORIGINAL.eaccount,
+    }));
+    await expect(
+      runInstantlyWrite(
+        {} as never,
+        rest as never,
+        context,
+        "server",
+        "native_instantly_reply_to_email",
+        { reply_to_uuid: ORIGINAL.id, body: { text: "Follow up" } },
+      ),
+    ).rejects.toThrow(/received/i);
+    expect(rest).toHaveBeenCalledExactlyOnceWith("GET", `/emails/${ORIGINAL.id}`);
+  });
+
   it("reads the original, checks the mailbox and posts the documented reply body", async () => {
     const rest = vi.fn(async (method: string, path: string) => {
       if (method === "GET" && path === `/emails/${ORIGINAL.id}`) return ORIGINAL;

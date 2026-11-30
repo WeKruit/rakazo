@@ -440,9 +440,7 @@ async function nativeRecruitingCorrespondence(
     if (!items.length) return;
     await prisma.$transaction(
       async (tx) => {
-        const member = await recruiting.requireMembership(tx, actor.userId, actor.spaceId);
-        if (member.userId !== actor.userId || member.spaceId !== actor.spaceId)
-          throw new IsolationError();
+        await recruiting.assertSpaceMembership(tx, actor);
         // Only current thread/role/binding can publish the captured evidence after pure parsing.
         const current = await tx.thread.findFirst({
           where: {
@@ -1104,6 +1102,8 @@ export async function getRecruitingCorrespondence(
     cursor?: string;
     /** Server-selected owned stored row, never an unverified provider ID from the UI. */
     message?: RecruitingCorrespondence["emails"][number];
+    /** Exact participant lookup from a role's live inbox, with the same assignment fences. */
+    contactEmail?: string;
     /** Internal: return every contact in one read instead of one page. */
     allContacts?: boolean;
     /** The workspace this same request just read for the thread, so it is not read again. */
@@ -1214,6 +1214,22 @@ export async function getRecruitingCorrespondence(
       ),
     };
     timer?.mark("mailConnectionsMs");
+    if (page.contactEmail) {
+      if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
+      await refreshRecruitingCorrespondence(
+        { prisma, ...crmReads },
+        actor,
+        {
+          threadId: target.threadId,
+          roleId: workspace.role.id,
+          view,
+          contactEmail: page.contactEmail,
+        },
+        sourceRows,
+        output,
+      );
+      return output;
+    }
     if (page.message) {
       if (!workspace || !crmReads || page.message.crm) throw new ORPCError("NOT_FOUND");
       await refreshRecruitingCorrespondence(
@@ -2712,17 +2728,8 @@ export async function getRecruitingCrmData(
       signal.throwIfAborted();
       actorChecked ??= (async () => {
         if (deps.stillAuthorized && !(await deps.stillAuthorized())) throw new IsolationError();
-        const freshActor = await recruiting.requireMembership(
-          deps.prisma,
-          actor.userId,
-          actor.spaceId,
-        );
-        if (
-          freshActor.userId !== actor.userId ||
-          freshActor.spaceId !== actor.spaceId ||
-          targetKey(await deps.reauthorize()) !== targetScope
-        )
-          throw new IsolationError();
+        await recruiting.assertSpaceMembership(deps.prisma, actor);
+        if (targetKey(await deps.reauthorize()) !== targetScope) throw new IsolationError();
       })();
       return actorChecked;
     };

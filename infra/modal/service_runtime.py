@@ -37,7 +37,7 @@ def session_environment(env):
     return {**env, "DATABASE_URL": env.get("REALTIME_DATABASE_URL") or env["DATABASE_URL"]}
 
 
-def release_migrate(root, release_profile, environ):
+def release_migrate(root, release_profile, environ, *, activate_actor_policies=False):
     """The release step: apply pending migrations once, before new containers start.
 
     Refuses while a failed migration is present; resolving one is a person's decision.
@@ -49,6 +49,8 @@ def release_migrate(root, release_profile, environ):
         check_staging_database(env, root)
     else:
         env = dict(environ)
+    if activate_actor_policies and not env.get("ACTOR_DATABASE_URL"):
+        raise RuntimeError("Actor policy activation requires the restricted database connection")
     env = session_environment(env)
     ledger = subprocess.run(["node", "--input-type=module", "-e", FAILED_MIGRATIONS], cwd=root / "packages/db",
                             env=env, capture_output=True, text=True, timeout=60)
@@ -60,6 +62,8 @@ def release_migrate(root, release_profile, environ):
     started = time.monotonic()
     # No timeout: a killed `migrate deploy` leaves a committed migration unrecorded (P3009).
     result = subprocess.run([PRISMA, "migrate", "deploy"], cwd=root / "packages/db", env=env)
+    if activate_actor_policies and result.returncode == 0:
+        result = subprocess.run(["../../node_modules/.bin/tsx", "prisma/rls/activate.ts"], cwd=root / "packages/db", env=env)
     return {"failed": [], "exit_code": result.returncode, "migrate_ms": int((time.monotonic() - started) * 1000)}
 
 

@@ -98,14 +98,13 @@ describe("Gmail send from the recruiter's own mailbox", () => {
       server: GMAIL,
     };
     // An account with no product sending mailbox.
-    const account = {};
     const mailboxes: Record<string, unknown>[] = [];
     /** Earlier sends from this mailbox, as their effects record them. */
     const ownSends: { result: unknown; updatedAt: Date }[] = [];
     const prisma = {
       mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
-      user: { findUnique: vi.fn(async () => account) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       recruitingSendingMailbox: { findMany: vi.fn(async () => mailboxes) },
       externalEffect: {
         findMany: vi.fn(async ({ where }: { where: { kind?: unknown } }) =>
@@ -271,7 +270,7 @@ describe("Gmail send outcome and reply threading", () => {
     const prisma = {
       mcpServer: { count: vi.fn(async () => 1), findFirst: vi.fn(async () => ({ slug: "gmail" })) },
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
-      user: { findUnique: vi.fn(async () => ({})) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
       externalEffect: {
         findMany: vi.fn(async ({ where }: { where: { kind?: unknown; status?: unknown } }) =>

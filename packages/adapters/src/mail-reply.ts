@@ -3,6 +3,7 @@ import type { MailReply } from "@rakazo/contracts";
 import { inboxThreadKey, MailReplySchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
+import { receivedInstantlyAnchor } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -35,12 +36,26 @@ export async function mailReplyFromKnownAnchor(
   original: Record<string, unknown>,
   roleId: string | null | undefined,
 ): Promise<MailReply> {
-  if (route.resourceId && typeof original.id === "string")
-    return mailReplyFromAnchor(route, args, original);
+  const found = route.resourceId && typeof original.id === "string";
+  if (found && receivedInstantlyAnchor(original)) return mailReplyFromAnchor(route, args, original);
+  const threadKey =
+    found && typeof original.eaccount === "string" && typeof original.thread_id === "string"
+      ? inboxThreadKey({
+          sourceId: route.resourceId!,
+          organizationId: null,
+          mailbox: original.eaccount,
+          threadId: original.thread_id,
+        })
+      : undefined;
   const received =
     roleId && route.resourceId
       ? await prisma.recruitingInboxMessage.findMany({
-          where: { roleId, sourceId: route.resourceId, direction: "received" },
+          where: {
+            roleId,
+            sourceId: route.resourceId,
+            direction: "received",
+            ...(threadKey ? { threadKey } : {}),
+          },
           orderBy: { messageAt: "desc" },
           take: 10,
           select: { email: true },
@@ -54,7 +69,9 @@ export async function mailReplyFromKnownAnchor(
   });
   throw new Error(
     [
-      `No email in this mailbox has the id "${String(args.reply_to_uuid ?? "")}".`,
+      found
+        ? `The selected email ${String(original.id)} was not received from the candidate. Read their latest incoming message in this thread and use its provider ID.`
+        : `No email in this mailbox has the id "${String(args.reply_to_uuid ?? "")}".`,
       known.length ? `Emails this role received there, newest first: ${known.join("; ")}.` : "",
     ]
       .filter(Boolean)
@@ -69,6 +86,8 @@ export function mailReplyFromAnchor(
 ): MailReply {
   if (!route.resourceId || typeof original.id !== "string")
     throw new Error("The original email is unavailable.");
+  if (!receivedInstantlyAnchor(original))
+    throw new Error("Select an email received from the candidate in this mailbox.");
   const body = object(args.body);
   const from =
     typeof args.eaccount === "string"

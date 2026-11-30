@@ -1,12 +1,17 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
-import { PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
+import { GOOGLE_CALENDAR_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { campaignSendCardHash, earlierConfirmedSends } from "@rakazo/db";
 import type { SendCardDisplay } from "./approval-ask.js";
 import { describeSend, sendCard } from "./campaign-send-card.js";
 import { repeatedSendRefusal } from "./campaign-send-record.js";
 import { gmailReplyCard, isGmailReplySend } from "./gmail-reply-approval.js";
+import {
+  GOOGLE_CALENDAR_EVENT_WRITES,
+  googleCalendarApprovalFacts,
+} from "./google-calendar-approval.js";
 import { senderApprovalDisplay } from "./instantly-senders.js";
+import { requireMcpToolAssignment } from "./mcp-connector.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
 /**
@@ -25,6 +30,7 @@ export interface SendCardInput {
   connector: ConnectorProvider;
   context: AdapterContext;
   route: ConnectorRoute | undefined;
+  endpoint?: string;
   args: Record<string, unknown>;
   threadId: string;
   roleId: string | null;
@@ -43,6 +49,25 @@ export interface PreparedSendCard {
 export async function prepareSendCard(input: SendCardInput): Promise<PreparedSendCard | undefined> {
   const { route, args } = input;
   if (route?.connectorId !== "mcp") return undefined;
+  if (
+    input.endpoint === GOOGLE_CALENDAR_ENDPOINT &&
+    GOOGLE_CALENDAR_EVENT_WRITES.includes(route.toolName)
+  ) {
+    const calendar = await googleCalendarApprovalFacts({
+      connector: input.connector,
+      context: input.context,
+      route,
+      args,
+      authorize: async (read) => {
+        await requireMcpToolAssignment(input.prisma, input.context, read, read.toolName);
+      },
+    });
+    if (route.toolName !== "create_event" && !calendar.originalEvent)
+      throw new Error(
+        "The original calendar event could not be read. Open the linked event before changing it.",
+      );
+    return { request: args, display: { calendar } };
+  }
   if (route.toolName === ACTIVATE && route.resourceId)
     return activationCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === SENDER) {

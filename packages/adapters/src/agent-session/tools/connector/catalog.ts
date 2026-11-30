@@ -10,6 +10,8 @@ import {
   boundDirectApprovalRequest,
   connectorToolRequiresApproval,
   exposedConnectorToolName,
+  GOOGLE_CALENDAR_ENDPOINT,
+  GOOGLE_CALENDAR_READ_TOOLS,
   internalMcpWriteEndpoint,
   platformToolGroup,
   toolRequiresExplicitApproval,
@@ -135,6 +137,13 @@ export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | nul
     return "read";
   const official = officialEndpoint(endpoint);
   const operation = route?.toolName ?? tool.name;
+  if (
+    route?.connectorId === "mcp" &&
+    official === GOOGLE_CALENDAR_ENDPOINT &&
+    GOOGLE_CALENDAR_READ_TOOLS.includes(operation) &&
+    tool.readOnly !== false
+  )
+    return "read";
   if (route?.connectorId === "mcp" && official) {
     const internal = internalMcpWriteEndpoint(route.toolName);
     // Choosing a sending address is confirmed on its card (toolRequiresExplicitApproval).
@@ -289,6 +298,7 @@ function sendDefinition(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTool,
   exposedName: string,
+  endpoint?: string,
 ): SendToolDefinition {
   // Choosing a sending address is confirmed on its card; setting one up or reading it is an
   // internal write (toolRequiresExplicitApproval: only `confirm` and `select`).
@@ -309,11 +319,14 @@ function sendDefinition(
       if (reply) return reply;
       // The sending tools' own cards (campaign, sending address, Gmail reply); any other send
       // shows its arguments.
-      const prepared = await prepareSendCard(
-        await cardInput(deps, tool, args, call, effectKey(call.invocationId)),
-      );
+      const prepared = await prepareSendCard({
+        ...(await cardInput(deps, tool, args, call, effectKey(call.invocationId))),
+        endpoint: officialEndpoint(endpoint),
+      });
       return {
-        request: (prepared?.request ?? args) as JsonValue,
+        request: prepared?.display?.calendar
+          ? storedRequest(tool, prepared.request)
+          : ((prepared?.request ?? args) as JsonValue),
         card: { title: "", recipients: [], content: "" },
         ...(prepared?.display ? { display: prepared.display } : {}),
         ...(prepared?.evidence ? { evidence: prepared.evidence as JsonValue } : {}),
@@ -491,7 +504,7 @@ export function connectorDefinitions(
           (call, args, effectId) => createConnectorSend(deps)(call, { tool, args }, effectId),
         ),
       );
-    if (effect === "send") return named(sendDefinition(deps, tool, exposed));
+    if (effect === "send") return named(sendDefinition(deps, tool, exposed, endpoint));
     if (effect === "internal") return named(internalDefinition(deps, tool, exposed));
     return named(readDefinition(deps, tool, exposed, endpoint));
   });

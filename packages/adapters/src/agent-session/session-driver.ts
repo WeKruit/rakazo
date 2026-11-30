@@ -5,6 +5,7 @@ import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient, SessionLease } from "@rakazo/db";
 import {
+  accountSpend,
   acquireSessionLease,
   appendEventInTransaction,
   cancelRunsInTransaction,
@@ -13,6 +14,7 @@ import {
   recordTypedCardAnswers,
   releaseSessionLease,
   renewSessionLease,
+  seesOperatorSpend,
   sessionTopic,
   withDatabaseActor,
 } from "@rakazo/db";
@@ -533,7 +535,18 @@ export function bindSessionRunner(deps: {
     realtime: deps.realtime,
     workerId: deps.workerId,
     dataDir: sessionLoadDeps.dataDir,
-    load,
+    load: {
+      ...load,
+      isAccountOperator: (userId) =>
+        seesOperatorSpend(deps.executor.sessionLoadDeps.prisma, userId),
+      readAccountSpend: (userId, now) =>
+        accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now),
+      readAccountName: (userId) =>
+        deps.executor.sessionLoadDeps.prisma.user.findUnique({
+          where: { id: userId },
+          select: { name: true },
+        }),
+    },
     projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
     runner,
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),

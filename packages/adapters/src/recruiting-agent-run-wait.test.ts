@@ -34,7 +34,10 @@ function fixture(options: {
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
     run: { findFirst: vi.fn(async () => null) },
     sessionInput: { findFirst: vi.fn(async () => (options.woken ? { id: "input" } : null)) },
-    conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
+    conversationSession: {
+      createMany: vi.fn(async () => ({ count: 0 })),
+      findUniqueOrThrow: vi.fn(async () => ({ id: "existing-search-session" })),
+    },
     $queryRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
       submitted.push({
         sessionId: String(values[0]),
@@ -113,14 +116,14 @@ describe("people-search agent runs that outlive their turn", () => {
     await waitForRecruitingAgentRun(test, payload, now);
     expect(test.submitted).toHaveLength(1);
     expect(test.submitted[0]).toMatchObject({
-      sessionId: "thread:sourcer",
+      sessionId: "existing-search-session",
       kind: "followUp",
       trigger: "recruiting_research",
       payload: { wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}agent_run_1:ended` },
     });
     expect(test.submitted[0]?.payload.text).toContain("agent_run_1");
     expect(test.submitted[0]?.payload.text).toContain("completed");
-    expect(test.events.wakeSessions).toHaveBeenCalledWith(["thread:sourcer"]);
+    expect(test.events.wakeSessions).toHaveBeenCalledWith(["existing-search-session"]);
     expect(test.jobs.enqueue).not.toHaveBeenCalled();
   });
 

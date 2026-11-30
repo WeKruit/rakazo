@@ -11,6 +11,7 @@ import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../own-mailb
 
 /** One call as the checks see it: the tool, its arguments, its connector route and its run. */
 export interface ToolCheckCall {
+  readAccountSpend?: (userId: string, now: Date) => ReturnType<typeof accountSpend>;
   prisma: PrismaClient;
   spaceId: string;
   userId: string;
@@ -96,7 +97,9 @@ const accountSpendCap: ToolCheck = async (call) => {
   });
   if (!server || !PAID_SERVICES.has(server.slug)) return undefined;
   const now = new Date();
-  const spend = await accountSpend(call.prisma, call.userId, now);
+  const spend = await (call.readAccountSpend
+    ? call.readAccountSpend(call.userId, now)
+    : accountSpend(call.prisma, call.userId, now));
   if (!spend?.reached) return undefined;
   const next = accountSpendPeriodStart(
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),

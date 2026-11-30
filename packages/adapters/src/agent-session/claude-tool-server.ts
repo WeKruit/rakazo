@@ -2,28 +2,28 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import type { HookCallback, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { RECRUITING_DEFAULT_BOTS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { reserveSessionSeqs } from "@rakazo/db";
+import { recruitingReplyReceipts, reserveSessionSeqs } from "@rakazo/db";
 import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
-import { toolResultError } from "./tool-result-error.js";
-import type { ClaudeRecruitingConfig } from "./session-load.js";
-import type { ApprovedCallOutcome } from "./session-host.js";
 import type { openClaudePeer } from "./claude-peers.js";
-import type { ToolScope } from "./tools/contract.js";
+import type { ApprovedCallOutcome } from "./session-host.js";
+import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
+import { toolResultError } from "./tool-result-error.js";
+import type { ToolScope } from "./tools/contract.js";
 
 const PREFIX = "mcp__recruiting__";
 const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
@@ -56,7 +56,10 @@ function converted(output: AgentToolResult<unknown>): CallToolResult {
       ? { type: "image" as const, data: block.data, mimeType: block.mimeType }
       : { type: "text" as const, text: block.text },
   );
-  return { content, ...(toolResultError(output) === undefined ? {} : { isError: true }) };
+  return {
+    content,
+    ...(toolResultError(output) === undefined ? {} : { isError: true }),
+  };
 }
 
 export function createClaudeToolServer(
@@ -89,6 +92,20 @@ export function createClaudeToolServer(
       ...(peer.recruiting
         ? [
             {
+              name: "read_send_receipts",
+              description:
+                "Read each candidate email reply card, the recruiter's actual decision, the exact edited draft and the provider's send record. Scope by candidate email or role. For campaign outreach check its send records. Follow nextCursor with before for older replies.",
+              _meta: { "anthropic/alwaysLoad": true },
+              inputSchema: {
+                type: "object" as const,
+                properties: {
+                  recipient: { type: "string" },
+                  roleId: { type: "string" },
+                  before: { type: "string" },
+                },
+              },
+            },
+            {
               name: "open_recruiting_chat",
               description:
                 "Open the selected existing recruiting conversation so its SDK process can receive a native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
@@ -117,10 +134,15 @@ export function createClaudeToolServer(
           ]
         : []),
       ...[...toolMap.values()].map((t) => ({
-        _meta: { "anthropic/alwaysLoad": config.toolSet.activeTools.includes(t.name) },
+        _meta: {
+          "anthropic/alwaysLoad": config.toolSet.activeTools.includes(t.name),
+        },
         name: t.name,
         description: t.description,
-        inputSchema: { ...t.parameters, type: "object" as const } as Tool["inputSchema"],
+        inputSchema: {
+          ...t.parameters,
+          type: "object" as const,
+        } as Tool["inputSchema"],
       })),
     ],
   };
@@ -137,7 +159,11 @@ export function createClaudeToolServer(
     const scope: ToolScope = await config.toolContext();
     const context = { ...BACKGROUND_CONTEXT, abortSignal: run.signal };
     const invocationId = JSON.stringify([scope.sessionId, toolId]);
-    const memoKey = (key: string) => ({ sessionId: scope.sessionId, namespace: invocationId, key });
+    const memoKey = (key: string) => ({
+      sessionId: scope.sessionId,
+      namespace: invocationId,
+      key,
+    });
     const result = await t.execute(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
@@ -149,14 +175,18 @@ export function createClaudeToolServer(
         turnId: run.id,
         async getMemo(key) {
           return (
-            await db.sessionValue.findUnique({ where: { sessionId_namespace_key: memoKey(key) } })
+            await db.sessionValue.findUnique({
+              where: { sessionId_namespace_key: memoKey(key) },
+            })
           )?.value as JsonValue | undefined;
         },
         async setMemo(key, value) {
           await db.$transaction(async (tx) => {
             const { firstSeq: seq } = await reserveSessionSeqs(tx, scope.sessionId, fence, 1);
             if (value === undefined)
-              return void (await tx.sessionValue.deleteMany({ where: memoKey(key) }));
+              return void (await tx.sessionValue.deleteMany({
+                where: memoKey(key),
+              }));
             const json = JSON.parse(JSON.stringify(value));
             await tx.sessionValue.upsert({
               where: { sessionId_namespace_key: memoKey(key) },
@@ -216,13 +246,21 @@ export function createClaudeToolServer(
         return decision("deny", "This specialist can only read its assigned recruiting tools.");
       }
     }
-    if (name === "open_recruiting_chat" && peer.recruiting) {
-      permitted.set(id, { name, args: tool_input as Record<string, unknown>, run: await active() });
+    if ((name === "open_recruiting_chat" || name === "read_send_receipts") && peer.recruiting) {
+      permitted.set(id, {
+        name,
+        args: tool_input as Record<string, unknown>,
+        run: await active(),
+      });
       return decision("allow");
     }
     if (name === "new_role" && peer.title === "kruit") {
       if (!source()) return decision("deny", "A new role needs the original recruiter request.");
-      permitted.set(id, { name, args: tool_input as Record<string, unknown>, run: await active() });
+      permitted.set(id, {
+        name,
+        args: tool_input as Record<string, unknown>,
+        run: await active(),
+      });
       return decision("allow");
     }
     const t = toolMap.get(name);
@@ -256,7 +294,8 @@ export function createClaudeToolServer(
             {
               type: "text",
               text: JSON.stringify({
-                decision: answer.typed ? "recruiter_changed_request" : "recruiter_declined",
+                source: answer.typed ? "recruiter_chat" : "recruiter_card",
+                decision: answer.typed ? "recruiter_replied" : "recruiter_declined",
                 toolCallId: id,
                 dispatched: false,
                 recruiterMessage: answer.text,
@@ -269,7 +308,10 @@ export function createClaudeToolServer(
       } else {
         item.result = {
           content: [
-            { type: "text", text: JSON.stringify({ answer: answer.text, ...answer.result }) },
+            {
+              type: "text",
+              text: JSON.stringify({ answer: answer.text, ...answer.result }),
+            },
           ],
         };
       }
@@ -303,11 +345,36 @@ export function createClaudeToolServer(
     if (!item || typeof id !== "string" || item.name !== request.params.name)
       throw new Error("The SDK tool request has no matching permitted call.");
     permitted.delete(id);
+    if (item.name === "read_send_receipts") {
+      const scope = await config.toolContext();
+      const { recipient, roleId, before } = item.args;
+      const records = await recruitingReplyReceipts(
+        db,
+        {
+          userId: scope.userId,
+          spaceId: scope.spaceId,
+          ...(peer.title === "kruit" ? {} : { threadId: scope.threadId }),
+        },
+        {
+          recipient: typeof recipient === "string" ? recipient.trim() : undefined,
+          roleId: typeof roleId === "string" ? roleId : undefined,
+          before: typeof before === "string" ? before : undefined,
+        },
+      );
+      return { content: [{ type: "text", text: JSON.stringify(records) }] };
+    }
     if (item.name === "open_recruiting_chat") {
       const to = item.args.address;
       if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
-      return { content: [{ type: "text", text: JSON.stringify({ address: to, ready: true }) }] };
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ address: to, ready: true }),
+          },
+        ],
+      };
     }
     if (item.name === "new_role") {
       const req = source();
@@ -315,7 +382,9 @@ export function createClaudeToolServer(
         throw new Error("A role needs its title and original request.");
       const role = await peer.openRole(item.args.title, req, item.run.showRole);
       const ready = await peer.prepareSend(role.address, item.run.signal);
-      return { content: [{ type: "text", text: JSON.stringify({ ...role, ready }) }] };
+      return {
+        content: [{ type: "text", text: JSON.stringify({ ...role, ready }) }],
+      };
     }
     if (item.approvedEffectId) {
       const approved = await item.run.runApproved(item.approvedEffectId);
@@ -338,8 +407,18 @@ export function createClaudeToolServer(
       return { content, isError: approved.isError };
     }
     if (item.result) {
-      if (item.run.answer?.effectId && item.run.answer.toolCallId === id)
-        await item.run.recordRecruiterDecision();
+      if (item.run.answer?.toolCallId === id) {
+        if (item.run.answer.effectId) await item.run.recordRecruiterDecision();
+        await item.run.ended(
+          item.name,
+          id,
+          {
+            content: item.result.content.filter((b) => b.type === "text"),
+            details: {},
+          },
+          item.result.isError === true,
+        );
+      }
       return item.result;
     }
     return converted(await invoke(item.name, id, item.args, item.run));

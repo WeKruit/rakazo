@@ -120,6 +120,7 @@ export const RecruitingAccountViewOutputSchema = z.strictObject({
       status: z
         .strictObject({
           savedPeople: z.number().int().min(0),
+          grades: z.record(z.string(), z.number().int().nonnegative()),
           shortlisted: z.number().int().min(0),
           lastActivityAt: IsoDate.nullable(),
           /** What the recruiter owes this role's team, with the open card's exact text. */

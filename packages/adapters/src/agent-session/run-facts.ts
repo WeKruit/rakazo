@@ -189,6 +189,7 @@ export function runFactsMessage(facts: RunFacts, now = new Date()): AgentMessage
 }
 
 export interface RunFactsDeps {
+  readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
     PrismaClient,
     | "sessionInput"
@@ -199,6 +200,7 @@ export interface RunFactsDeps {
     | "$queryRaw"
     | "mcpServer"
     | "recruitingSendingMailbox"
+    | "sendingMailboxAssignment"
     | "deploymentSettings"
   >;
   memory: Pick<MemoryStore, "read">;
@@ -316,7 +318,14 @@ export async function loadRunFacts(
         )
       : Promise.resolve([]),
     scope.recruiting
-      ? attempt("the account's spending", () => accountSpend(deps.prisma, scope.userId), undefined)
+      ? attempt(
+          "the account's spending",
+          () =>
+            deps.readAccountSpend
+              ? deps.readAccountSpend(scope.userId)
+              : accountSpend(deps.prisma, scope.userId),
+          undefined,
+        )
       : Promise.resolve(undefined),
     scope.recruiting
       ? attempt(
