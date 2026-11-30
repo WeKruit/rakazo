@@ -31,7 +31,6 @@ export type BuiltinDeps = Pick<
   | "embedder"
   | "email"
   | "webOrigin"
-  | "onTicketChange"
   | "mcpAllowPrivateEndpoint"
   | "notifications"
 >;

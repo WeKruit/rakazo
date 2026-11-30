@@ -466,7 +466,7 @@ async function withoutPeerRunMessages<
     if (!row.runId) return true;
     const blocks = row.blocks as MessageBlock[];
     if (backgroundRunIds.has(row.runId)) {
-      // Ticket work stays off the transcript except existing user-input cards.
+      // Background work stays off the transcript except existing user-input cards.
       return blocks.some(isBackgroundInputBlock);
     }
     if (!peerRunIds.has(row.runId)) return true;

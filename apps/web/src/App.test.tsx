@@ -16,7 +16,7 @@ const capability = vi.hoisted(() => {
     resetBootstrap: vi.fn(),
     discardCall: vi.fn(),
     bootstrap: vi.fn(async () => ({
-      me: { userId: "user-a", spaceId: "space-a", ticketBoardEnabled: false },
+      me: { userId: "user-a", spaceId: "space-a" },
     })),
     shellOwners: [] as Array<{ current: string; owner: string }>,
   };
@@ -115,7 +115,7 @@ it("recreates authenticated state during render when the account or selected spa
   const staleResponse = new Promise<AppBootstrap>((resolve) => {
     resolveStale = resolve;
   });
-  const oldBootstrap = { me: { ticketBoardEnabled: true } } as AppBootstrap;
+  const oldBootstrap = { me: { userId: "user-stale" } } as AppBootstrap;
   capability.bootstrap.mockImplementation(() => staleResponse);
   const actualBootstrap = await vi.importActual<typeof BootstrapApi>("./lib/bootstrap");
   let staleRequest: Promise<AppBootstrap> | undefined;
@@ -170,7 +170,7 @@ it("preloads a cold chat or sign-in page, and knows which pages read the session
   const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
   for (const path of ["/app", "/app/bot-a", "/app/g/group-a"])
     expect(preloadFirstPage(path)).toBe(true);
-  for (const path of ["/", "/app/artifacts", "/app/board", "/onboarding", "/sign-in/extra"])
+  for (const path of ["/", "/app/artifacts", "/onboarding", "/sign-in/extra"])
     expect(preloadFirstPage(path)).toBe(false);
   expect(fetch).not.toHaveBeenCalled();
   expect(preloadFirstPage("/sign-in")).toBe(true);

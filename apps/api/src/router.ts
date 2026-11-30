@@ -34,7 +34,6 @@ import type {
   PiOAuthConnected,
   PiOAuthLogins,
   RemoteConnectorDependencies,
-  TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
@@ -188,7 +187,7 @@ import {
   routineIntervalError,
   streamRecruitingOverview,
 } from "@rakazo/core";
-import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   authorizeRecruitingCrmRoleReference,
@@ -663,8 +662,6 @@ export interface RouterDeps {
     input: Parameters<typeof createSpaceForMember>[1],
   ) => ReturnType<typeof createSpaceForMember>;
   events: ThreadEvents;
-  boardEvents: BoardEvents;
-  ticketChanges: TicketChangeNotifier;
   auth: Auth;
   jobs: JobPublisher;
   /** Tracked derived-cache writes; never delay a verified provider response. */
@@ -704,7 +701,6 @@ export interface RouterDeps {
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
   billing?: BillingService;
   env: {
-    ticketBoardEnabled?: boolean;
     agentRuntime: string;
     defaultProvider: string;
     defaultModel: string;
@@ -6919,7 +6915,6 @@ async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     modelSetup(deps, actor),
   ]);
   return {
-    ticketBoardEnabled: deps.env.ticketBoardEnabled === true,
     userId: actor.userId,
     email: user.email,
     name: user.name,

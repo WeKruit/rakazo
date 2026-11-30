@@ -185,7 +185,6 @@ export async function recruitingChatFixture(
     userId: "user-fixture",
     spaceId: bot.spaceId,
     isDeploymentOwner: options.developer ?? false,
-    ticketBoardEnabled: false,
     billingEnabled: false,
   };
   const spaces = [

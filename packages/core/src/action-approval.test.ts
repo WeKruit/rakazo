@@ -487,7 +487,6 @@ describe("unattendedMemoryWrite", () => {
   it.each([
     ["recruiting_checkin", { confirm: true }],
     ["routine", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
-    ["tickets", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["recruiting_research", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["cloud_agent", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
   ])("holds memory and skill writes in a %s run after external text", async (trigger, held) => {
