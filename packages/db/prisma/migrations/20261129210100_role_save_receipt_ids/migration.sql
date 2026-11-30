@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A completed role save keeps only its outcome and which role revision it saved; the role is
 -- read from its own record. Rewrites older receipts that carried a full copy of the role.
 UPDATE "external_effects"

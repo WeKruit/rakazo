@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A role's cards are shown only in its own conversation (the maintainer's decision 11-29). The
 -- copies once shown in the conversation that gave the role its work close; each source card stays
 -- open in the role's conversation.

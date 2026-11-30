@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A role's campaign is stored once, in its own row (plan step 16 class D, audit 11 D12), instead of
 -- as an `instantly_role_campaign` receipt whose JSON every reader queried.
 -- Back up external_effects before applying; down.sql puts the receipts back from these rows.

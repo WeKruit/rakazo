@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "billing_accounts" (
     "organizationId" TEXT NOT NULL,

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Row-level security for the user-data tables added on 11-29 (plan step 11c): a role's campaigns,
 -- an account's sending mailboxes and delegated child jobs. Owner rows by user and Space, with
 -- parents that must belong to the same account. Cross-account facts about campaigns stay with

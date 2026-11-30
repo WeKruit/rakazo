@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "artifacts" ADD COLUMN "description" TEXT;
 
 ALTER TABLE "artifacts" ADD COLUMN "rootArtifactId" TEXT;

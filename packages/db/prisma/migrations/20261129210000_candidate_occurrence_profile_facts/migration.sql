@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A saved person's profile facts and the search's reason get their own columns, so readers stop
 -- reading them from the save's effect result. IF NOT EXISTS: staging may have it applied by hand.
 -- Reverse:

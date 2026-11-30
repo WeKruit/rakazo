@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A person's verdict and grade for a role are stored once, on their recruiting_candidates row
 -- (plan step 16 class E, audit 11 D8 and D9). Back up recruiting_candidates before applying;
 -- down.sql drops the columns again (receipts and messages are untouched, so nothing is lost).

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Facts the restricted role cannot see under row-level security, because they span accounts
 -- (plan step 11c). Each is a SECURITY DEFINER function that answers only for the account that
 -- asks: when the request carries an actor identity (`app.user_id`/`app.space_id`), a call for any

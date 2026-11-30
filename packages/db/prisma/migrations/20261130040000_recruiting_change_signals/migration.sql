@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Every write to a table the recruiting screens read announces itself on the account's own
 -- change stream (the user+space topic that spaces.subscribe follows), so an open screen re-reads
 -- whatever wrote it: a tool, a page action, a worker or a migration. The row says what changed;

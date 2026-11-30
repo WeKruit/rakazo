@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Archive is the safe default. Permanent deletion keeps a workspace-scoped audit
 -- record and can optionally preserve bot memory as shared user memory.
 ALTER TABLE "bots" ADD COLUMN "archivedAt" TIMESTAMP(3);

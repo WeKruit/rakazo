@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Each saved row's facts move from the save's effect result (candidateRows) onto the row, so no
 -- reader takes the effect body as the record of a person. Copies only into empty cells.
 -- Reverse:

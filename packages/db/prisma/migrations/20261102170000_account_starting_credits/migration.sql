@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- ADD COLUMN, the trigger and the index each need a strong lock on a hot table. Fail the deploy
 -- promptly under contention instead of queueing every sign-in and message behind this migration.
 BEGIN;

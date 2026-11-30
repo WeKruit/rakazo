@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Mobile push tokens move from files on the container volume into the database, so more than one
 -- container can register and deliver them. Devices register again on app start; no copy needed.
 CREATE TABLE "push_tokens" (

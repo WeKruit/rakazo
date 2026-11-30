@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Drop the old research task/action tables and the calibration round status.
 -- Back up first: pg_dump -t recruiting_research_tasks -t recruiting_research_actions
 --   -t recruiting_candidate_pages -t recruiting_calibration_rounds -t artifacts

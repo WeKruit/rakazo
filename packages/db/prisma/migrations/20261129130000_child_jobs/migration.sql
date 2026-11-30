@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- One record per delegate_work job (Workloop PRD M4): its end and output are returned once from
 -- here instead of being rebuilt from the conversation's messages.
 CREATE TABLE "child_jobs" (

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- What a save showed the agent about each person moves onto the person's row, so a later save
 -- rebuilds reused rows from the rows instead of the save's effect result. Copies into empty cells.
 -- Reverse:

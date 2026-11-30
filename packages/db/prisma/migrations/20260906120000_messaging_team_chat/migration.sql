@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Provider-neutral team/external room conversations on the messaging surface.
 -- Slack (and later Teams/Discord) are adapters; this schema is not Slack-shaped.
 

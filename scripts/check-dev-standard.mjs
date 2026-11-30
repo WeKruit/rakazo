@@ -42,6 +42,8 @@ const isAgentBehaviour = (path) =>
  * text is how code starts deciding what someone meant.
  */
 export const PRODUCT_CODE = /^(?:packages|apps)\/.+\.(?:[cm]?[jt]sx?)$/;
+const MIGRATION_FILE = /^packages\/db\/prisma\/migrations\/[^/]+\/migration\.sql$/;
+const LIFTS_TIMEOUT = /^\s*set\s+statement_timeout\s*=\s*0\s*;/im;
 const TEST_CODE = /\.test\.[cm]?[jt]sx?$|\/e2e\/|^packages\/testkit\//;
 const REGEX_LITERAL =
   /(?<![\w)\]])\/(?![/*\s])((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+)\/[dgimsuvy]*/g;
@@ -80,7 +82,7 @@ export function exceptions(body) {
 
 /**
  * @param {object} pr
- * @param {{path: string, status: string, added: number, deleted: number, baseLines: number, addedLines?: string[]}[]} pr.files
+ * @param {{path: string, status: string, added: number, deleted: number, baseLines: number, addedLines?: string[], text?: string}[]} pr.files
  * @param {string | undefined} pr.body PR description; undefined when checking a local branch.
  * @param {(path: string) => boolean} pr.isReferenced whether another tracked file names this file.
  * @returns {{rule: string, message: string}[]}
@@ -120,6 +122,22 @@ export function evaluate({ files, body, isReferenced }) {
         "rewrite",
         `${file.path} has ${file.deleted} of its ${file.baseLines} lines replaced. Other threads ` +
           "edit this file too: keep the diff to the lines you mean to change (format only what you touched).",
+      );
+    }
+  }
+
+  // The database's statement_timeout (2 min) cancels a long statement mid-migration and leaves a
+  // failed ledger row; the pooler drops a URL's options, so only a SET in the file lifts it.
+  for (const file of files) {
+    if (file.status !== "A" || !MIGRATION_FILE.test(file.path)) continue;
+    // A CONCURRENTLY or VACUUM statement must be the file's only statement (Postgres runs a multi-statement
+    // file in one implicit transaction, which both refuse).
+    if (/\b(concurrently|vacuum)\b/i.test(file.text ?? "")) continue;
+    if (!LIFTS_TIMEOUT.test(file.text ?? "")) {
+      fail(
+        "migration-timeout",
+        `${file.path} has no "SET statement_timeout = 0;". Start every migration with it, so a ` +
+          "long statement is never cancelled halfway through a release.",
       );
     }
   }
@@ -204,6 +222,7 @@ function changedFiles(base, head) {
       baseLines,
       addedLines,
       syntaxError: status === "D" ? undefined : syntaxError(head, path),
+      text: status === "A" && MIGRATION_FILE.test(path) ? git("show", `${head}:${path}`) : undefined,
     });
   }
   return files;

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "threads"
 ADD COLUMN "nextEventSeq" INTEGER NOT NULL DEFAULT 0,
 ADD COLUMN "nextMessageSeq" INTEGER NOT NULL DEFAULT 0;

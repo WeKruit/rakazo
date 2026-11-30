@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Keep a bot's token spend, and the knowledge of which bot spent it, after the bot is deleted.
 --
 -- usage_records_botId_fkey was ON DELETE CASCADE, so `bots/remove` erased the bot's usage rows
