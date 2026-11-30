@@ -7,15 +7,30 @@
 -- The bucket objects of the deleted artifacts are removed after deploy, through the storage API,
 -- from the key list saved before it (see the pull request).
 
+-- One bulk delete over the whole table: the pooler's statement timeout does not apply to it.
+SET statement_timeout = 0;
+
+-- Plain equality joins on (spaceId, id) and (spaceId, rootArtifactId), so each side hash-joins.
+WITH named AS (
+  SELECT DISTINCT e."spaceId", e.payload->'contextArtifact'->>'artifactId' AS id
+  FROM "events" e
+  WHERE e.type = 'recruiting.context.adopted'
+),
+targets AS (
+  SELECT a.id FROM "artifacts" a
+  JOIN named n ON n."spaceId" = a."spaceId" AND n.id = a.id
+  UNION
+  SELECT a.id FROM "artifacts" a
+  JOIN named n ON n."spaceId" = a."spaceId" AND n.id = a."rootArtifactId"
+),
+kept AS (
+  SELECT held.id FROM "recruiting_candidate_pages" p JOIN "artifacts" held ON held.id = p."artifactId"
+  UNION
+  SELECT held."rootArtifactId" FROM "recruiting_candidate_pages" p
+  JOIN "artifacts" held ON held.id = p."artifactId"
+  WHERE held."rootArtifactId" IS NOT NULL
+)
 DELETE FROM "artifacts" a
-WHERE EXISTS (
-    SELECT 1 FROM "events" e
-    WHERE e.type = 'recruiting.context.adopted'
-      AND e."spaceId" = a."spaceId"
-      AND e.payload->'contextArtifact'->>'artifactId' IN (a.id, a."rootArtifactId")
-  )
-  AND NOT EXISTS (
-    SELECT 1 FROM "recruiting_candidate_pages" p
-    JOIN "artifacts" held ON held.id = p."artifactId"
-    WHERE a.id IN (held.id, held."rootArtifactId")
-  );
+USING targets t
+WHERE a.id = t.id
+  AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.id = a.id);
