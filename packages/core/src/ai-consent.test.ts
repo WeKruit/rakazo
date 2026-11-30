@@ -20,14 +20,6 @@ const status: AiConsentStatus = {
       privacyUrl: "https://example.com/privacy",
       allowed: false,
     },
-    {
-      key: "voice",
-      name: "Example Voice",
-      use: "voice",
-      detail: "",
-      privacyUrl: "https://example.com/privacy",
-      allowed: false,
-    },
   ],
 };
 
@@ -102,7 +94,6 @@ describe("foreground AI consent", () => {
     expect(prompt).not.toHaveBeenCalled();
     expect(aiDataUsesForProcedure("threads/get")).toEqual([]);
     expect(aiDataUsesForProcedure("threads/send")).toEqual(["model"]);
-    expect(aiDataUsesForProcedure("voice/prepare")).toEqual(["voice"]);
     expect(
       aiDataUsesForProcedure("routines/update", { routineId: "routine", active: false }),
     ).toEqual([]);
@@ -159,14 +150,14 @@ describe("foreground AI consent", () => {
       {
         ...status,
         scope: "account-a-space",
-        recipients: [status.recipients[1]!],
+        recipients: [{ ...status.recipients[0]!, key: "model-2" }],
       },
     ];
 
     await Promise.all(
       statuses.map((current) =>
         ensureAiDataConsent({
-          uses: ["model", "voice"],
+          uses: ["model"],
           status: async () => current,
           prompt,
           allow,

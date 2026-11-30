@@ -144,7 +144,6 @@ import {
   settleWithTimeout,
   TEAM_CHAT_STARTUP_SHUTDOWN_MS,
 } from "./team-chat-startup.js";
-import { mountVoiceHttpRoutes } from "./voice.js";
 import { mountWebhookHttpRoutes } from "./webhook.js";
 
 /**
@@ -854,11 +853,6 @@ export async function createApp(
     });
     if (matched) return c.newResponse(response.body, response);
     await next();
-  });
-  mountVoiceHttpRoutes(app, { prisma, secrets }, async (c) => {
-    const actor = await sessionActor(c.req.raw);
-    if (actor) enrichLogContext({ "user.id": actor.userId, "space.id": actor.spaceId });
-    return actor;
   });
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
   mountMailPush(app, {
