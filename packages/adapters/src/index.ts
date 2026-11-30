@@ -153,6 +153,7 @@ export * from "./candidate-contact.js";
 export * from "./recruiting-sequences.js";
 export * from "./release-watch.js";
 export * from "./remote-mcp.js";
+export * from "./routine-update.js";
 export * from "./run-secret.js";
 export * from "./sandbox-factory.js";
 export * from "./sandbox-provider-env.js";

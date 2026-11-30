@@ -1410,7 +1410,7 @@ describeJourneys("required product journeys", () => {
       threadId: group.threadId,
       name: "Group ping",
       prompt: "say group-reminder-ok",
-      schedule: { delaySeconds: 30 },
+      schedule: { delayMinutes: 1 },
     });
     expect(groupCreated).toMatchObject({ ok: true });
     if (!("ok" in groupCreated) || !groupCreated.ok)
@@ -1450,7 +1450,7 @@ describeJourneys("required product journeys", () => {
       threadId: dmThread.id,
       name: "DM ping",
       prompt: "say dm-reminder-ok",
-      schedule: { delaySeconds: 30 },
+      schedule: { delayMinutes: 1 },
     });
     expect(dmCreated).toMatchObject({ ok: true });
     if (!("ok" in dmCreated) || !dmCreated.ok) throw new Error("dm schedule create failed");

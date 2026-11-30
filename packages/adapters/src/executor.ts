@@ -494,6 +494,7 @@ import { nextRoleContactBatch } from "./role-contact-batch.js";
 import { roleLinkBlocks } from "./role-links.js";
 import { ROLE_START_NONCE } from "./role-start.js";
 import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "./routine-probe.js";
+import { RoutineUpdateError } from "./routine-update.js";
 import { lazyRunComputer } from "./run-computer.js";
 import {
   commitConsumedRunSecret,
@@ -511,7 +512,6 @@ import {
   createScheduleFromTool,
   listSchedulesFromTool,
   prepareScheduleUpdateFromTool,
-  RoutineUpdateError,
   updateScheduleFromTool,
 } from "./schedule-tools.js";
 import { writeScratchpadFromTool } from "./scratchpad-tools.js";
@@ -5773,7 +5773,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                     botId: bot.id,
                     threadId: thread.id,
                     groupId: thread.groupId,
-                    runId,
                   },
                   args,
                 );
@@ -7537,11 +7536,8 @@ export function createRunExecutor(deps: ExecutorDeps) {
               timezone: args.timezone ? String(args.timezone) : undefined,
               schedule: compactScheduleInput({
                 cron: args.cron,
-                every: args.every,
-                unit: args.unit,
                 runAt: args.runAt,
                 delayMinutes: args.delayMinutes,
-                delaySeconds: args.delaySeconds,
               }),
             });
             return finish(created);
@@ -7563,7 +7559,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
                   botId: bot.id,
                   threadId: thread.id,
                   groupId: thread.groupId,
-                  runId,
                 },
                 args,
               ),
