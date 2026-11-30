@@ -27,7 +27,7 @@ import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
-import { confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
+import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import type { FoundEmail } from "./contact-lookup.js";
 import { receivedInstantlyAnchor } from "./instantly-reply.js";
@@ -329,7 +329,7 @@ export const nativeInstantlyWrites = [
     "get_campaign",
     CampaignIdInput,
     true,
-    "Reads one campaign's name, status (0 draft, 1 active, 2 paused, 3 completed), stop_on_reply, send hours, the sending mailbox and the recipients (its leads).",
+    "Reads one campaign's name, status (0 draft, 1 active, 2 paused, 3 completed), stop_on_reply, send hours, the sending mailbox and the first-email status of each recipient. unconfirmed lists approved recipients whose delivery the provider cannot verify. A new send requires its own approval.",
   ),
   tool(
     "update_lead_interest",
@@ -1620,7 +1620,7 @@ const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): 
 
 /**
  * What the activate_campaign approval card shows: live name, status, the people this call would
- * email (up to 100 leads read) and sending mailbox, read through the read-only native tools. Reads
+ * email and sending mailbox, read through the read-only native tools. Reads
  * that fail leave fields null; a send to named people that cannot be read or made exact is refused.
  */
 export async function describeCampaignActivation(
@@ -1644,9 +1644,9 @@ export async function describeCampaignActivation(
   );
   const [campaign, leads] = await Promise.all([
     read("native_instantly_get_campaign", { campaign_id: campaignId }).catch(() => undefined),
-    read("native_instantly_list_leads", { campaign_id: campaignId, limit: 100 }).catch(
-      () => undefined,
-    ),
+    readCampaignPeople((paging) =>
+      read("native_instantly_list_leads", { campaign_id: campaignId, ...paging }),
+    ).catch(() => undefined),
   ]);
   // get_campaign names the sending mailbox sendingMailbox; the raw provider read calls it email_list.
   const emails = Array.isArray(campaign?.sendingMailbox)
@@ -1654,15 +1654,15 @@ export async function describeCampaignActivation(
     : Array.isArray(campaign?.email_list)
       ? campaign.email_list
       : [];
-  const items = Array.isArray(leads?.items) ? (leads.items as Record<string, unknown>[]) : null;
   const templated = isTemplated(campaign);
-  const people = (items ?? []).flatMap(asPerson);
+  const people = leads?.people ?? [];
   const plan =
-    campaign && items
+    campaign && leads
       ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow)
-      : wanted
-        ? { refusal: "This campaign could not be read, so nothing was sent." }
-        : { send: "activate" as const, recipients: people, remove: [] };
+      : {
+          refusal:
+            "This campaign's complete recipient list could not be read, so nothing was sent.",
+        };
   // The card shows what each person actually gets: an email with variables is shown filled in
   // for each recipient from the lead data the send uses (audit 11-26: raw {{firstName}}).
   const roleEmail = !campaign
@@ -1735,7 +1735,7 @@ export async function describeCampaignActivation(
         : null,
     mailbox: typeof emails[0] === "string" ? emails[0] : fallbackMailbox,
     recipients,
-    recipientCount: items ? recipients.length : null,
+    recipientCount: leads ? recipients.length : null,
     stopOnReply: typeof campaign?.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
     schedule: sendTime(campaign, binding, sendNow),
     ...shownEmail,
@@ -2749,22 +2749,63 @@ async function addShortlistLeads(
   };
 }
 
-/** Every lead of a campaign, paged; a send never acts on a partial list. */
-async function allLeads(rest: InstantlyRest, campaignId: string) {
-  const people: Person[] = [];
-  let after: unknown;
-  for (let page = 0; page < 10; page++) {
-    const listed = await rest("POST", "/leads/list", {
-      campaign: campaignId,
-      limit: 100,
-      ...(typeof after === "string" ? { starting_after: after } : {}),
-    });
-    const items = Array.isArray(listed.items) ? (listed.items as Record<string, unknown>[]) : [];
-    people.push(...items.flatMap(asPerson));
-    after = listed.next_starting_after;
-    if (items.length < 100 || typeof after !== "string" || !after) return people;
+/** Follow the provider's cursor even on short pages. Only reporting can use partial data. */
+async function readCampaignPeople(
+  read: (paging: {
+    limit: number;
+    starting_after?: string;
+  }) => Promise<Record<string, unknown> | undefined>,
+  allowPartial = false,
+) {
+  const people = new Map<string, Person>();
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  try {
+    do {
+      const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
+      if (!Array.isArray(page?.items)) throw new Error("The campaign lead page could not be read.");
+      for (const row of page.items)
+        for (const person of asPerson(row)) {
+          const key = person.email.trim().toLowerCase();
+          if (!people.get(key)?.contacted || person.contacted) people.set(key, person);
+        }
+      const next = page.next_starting_after;
+      if (next == null || next === "") return { people: [...people.values()], complete: true };
+      if (typeof next !== "string" || cursors.has(next))
+        throw new Error("The mail service returned an invalid campaign lead cursor.");
+      if (!allowPartial && people.size >= 1_000)
+        throw new Error("This campaign has more than 1,000 people; nothing was sent.");
+      cursors.add(next);
+      after = next;
+    } while (after);
+  } catch (error) {
+    if (!allowPartial || error instanceof IsolationError) throw error;
   }
-  throw new Error("This campaign has more than 1,000 people; nothing was sent");
+  return { people: [...people.values()], complete: false };
+}
+
+function campaignPeople(rest: InstantlyRest, campaignId: string, allowPartial = false) {
+  return readCampaignPeople(
+    (paging) => rest("POST", "/leads/list", { campaign: campaignId, ...paging }),
+    allowPartial,
+  );
+}
+
+/** A write needs the whole campaign before deciding whom it affects. */
+async function allLeads(rest: InstantlyRest, campaignId: string) {
+  return (await campaignPeople(rest, campaignId)).people;
+}
+
+function deliveryReceipt(people: Person[], expected: Iterable<string>) {
+  const observed = new Set(people.map((p) => p.email.trim().toLowerCase()));
+  return {
+    emailed: people.filter((p) => p.contacted).map((p) => p.email),
+    emailedAt: Object.fromEntries(
+      people.flatMap((p) => (p.contactedAt ? [[p.email, p.contactedAt]] : [])),
+    ),
+    notEmailedYet: people.filter((p) => !p.contacted).map((p) => p.email),
+    unconfirmed: [...expected].filter((email) => !observed.has(email.trim().toLowerCase())),
+  };
 }
 
 /** The active role's binding when it is bound to this campaign. */
@@ -2933,25 +2974,13 @@ async function sendCampaign(
   const delivery = async (recipients: string[]) => {
     // Activation/enrollment can send immediately. Read exactly the approved people after the
     // write; an unavailable receipt cannot undo the write or safely authorize another send.
-    const leads = await allLeads(rest, campaignId).catch(() => []);
+    const { people: leads } = await campaignPeople(rest, campaignId, true);
     const matches = leads.filter((lead) =>
       recipients.some((email) => sameAddress(email, lead.email)),
     );
     const waiting = matches.filter((person) => !person.contacted);
-    const pending = waiting.map((person) => person.email);
-    const missing = recipients.filter(
-      (email) => !matches.some((lead) => sameAddress(email, lead.email)),
-    );
-    const receipt = {
-      emailed: matches.filter((person) => person.contacted).map((person) => person.email),
-      emailedAt: Object.fromEntries(
-        matches.flatMap((person) =>
-          person.contactedAt ? [[person.email, person.contactedAt]] : [],
-        ),
-      ),
-      notEmailedYet: pending,
-      unconfirmed: missing,
-    };
+    const receipt = deliveryReceipt(matches, recipients);
+    const { notEmailedYet: pending, unconfirmed: missing } = receipt;
     const deliveryState = (remaining: string) =>
       receipt.emailed.length
         ? { delivery: "partially_sent", remainingDelivery: remaining }
@@ -3080,32 +3109,26 @@ async function sendCampaign(
   };
 }
 
-/**
- * Who a campaign sends to (up to 100 leads), split into those it has emailed and those still
- * queued, with when the queued people's first email goes out.
- */
 /** A paused campaign emails nobody until it is activated again. */
 const PAUSED_STATE =
   "Paused: nobody still waiting is emailed while it stays paused; anyone not emailed yet did not get it.";
-async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknown>) {
+async function leadDelivery(
+  rest: InstantlyRest,
+  campaign: Record<string, unknown>,
+  approved: Iterable<string>,
+) {
   const mailbox = Array.isArray(campaign.email_list) ? campaign.email_list.join(", ") : "";
-  const leads = await rest("POST", "/leads/list", { campaign: String(campaign.id), limit: 100 });
-  const people = (
-    Array.isArray(leads.items) ? (leads.items as Record<string, unknown>[]) : []
-  ).flatMap(asPerson);
+  const { people, complete } = await campaignPeople(rest, String(campaign.id), true);
+  const receipt = deliveryReceipt(people, approved);
   const waiting = people.filter((person) => !person.contacted);
-  const queued = waiting.map((person) => person.email);
+  const queued = receipt.notEmailedYet;
   const window = campaign.status === ACTIVE && queued.length ? nextSendWindow(campaign) : null;
   const status = window?.now ? await sendingHeld(rest, String(campaign.id)) : null;
   const held = status ? { ...status, ...(mailbox ? { mailbox } : {}) } : null;
   return {
-    recipients: people.map((person) => person.email),
-    emailed: people.filter((person) => person.contacted).map((person) => person.email),
-    // When each one went out, so "is it sent and when" is answered from the mail service.
-    emailedAt: Object.fromEntries(
-      people.flatMap((person) => (person.contactedAt ? [[person.email, person.contactedAt]] : [])),
-    ),
-    notEmailedYet: queued,
+    recipients: [...people.map((p) => p.email), ...receipt.unconfirmed],
+    ...receipt,
+    deliveryReadComplete: complete,
     ...(isTemplated(campaign) ? { firstEmails: ownFirstEmails(people) } : {}),
     ...(window ? { firstEmailGoesOut: window.now ? "now" : window.local } : {}),
     ...(held ? { mailServiceSays: held } : {}),
@@ -3119,7 +3142,7 @@ async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknow
           }
         : window
           ? {
-              state: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${people.some((person) => person.contacted) ? "" : " None of them has been emailed yet."}`,
+              state: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${receipt.emailed.length || receipt.unconfirmed.length || !complete ? "" : " None of them has been emailed yet."}`,
             }
           : campaign.status === PAUSED && queued.length
             ? { state: PAUSED_STATE }
@@ -3822,7 +3845,8 @@ export async function runInstantlyWrite(
       const mailbox = typeof senders[0] === "string" ? senders[0] : binding?.binding.eaccount;
       const senderState =
         owned && mailbox ? await sendingMailboxState(accountRest, mailbox) : undefined;
-      const delivery = await leadDelivery(rest, campaign);
+      const approved = owned ? await confirmedRecipients(prisma, context, String(campaign.id)) : [];
+      const delivery = await leadDelivery(rest, campaign, approved);
       return {
         id: campaign.id,
         observedAt,
@@ -3876,8 +3900,10 @@ export async function runInstantlyWrite(
       const input = PauseCampaignInput.parse(args);
       const { email } = input;
       if (email)
-        return oneAtATime(prisma, [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]], () =>
-          stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
+        return oneAtATime(
+          prisma,
+          [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
+          () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
         );
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),

@@ -295,3 +295,7 @@ that repeats into the existing line instead of adding another.
 
 - The reply skill directed every recruiter answer into role memory. Preserve the authorized scope when saving a sent answer: a named person’s exception belongs with that person in that role, and an explicitly shared policy belongs with the role.
 - A product role reported zero contacted people after its sole approved recipient received the email. Verify Contacts against the provider receipt, the role-scoped mailbox and an uncontacted person after a worker restart.
+
+- An SDK result omitted a queued peer input when it shared a turn with a human. Correlate the authenticated native journal entry through its ancestry, then verify the next human answer appears under its own run in the public conversation after re-login.
+
+- A paginated campaign read left one previously approved recipient out of the recruiter’s status. Reconcile against the approval, preserve a per-person unknown if the provider page fails and compare a restarted worker’s report with the mailbox.

@@ -467,6 +467,71 @@ it("says queued people wait for the mailbox's daily limit once it is used up tod
   }
 });
 
+it.each(["success", "503"])(
+  "reconciles every approved recipient when the next campaign page returns %s",
+  async (outcome) => {
+    const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
+    const roster = ["riley@example.test", "jules@example.test", "sam@example.test"];
+    const sentAt = "2030-01-01T00:00:00.000Z";
+    const prisma = {
+      $queryRaw: vi.fn(async (parts: TemplateStringsArray) =>
+        parts[0]?.includes("SELECT result")
+          ? [{ result: { campaignId: id, recipients: roster } }]
+          : [],
+      ),
+    };
+    const rest = vi.fn(async (_method: string, path: string, args?: Record<string, unknown>) => {
+      if (path === `/campaigns/${id}`) return { id, status: 2 };
+      if (path !== "/leads/list") throw new Error("Unexpected provider path");
+      if (!args?.starting_after)
+        return {
+          items: [
+            { email: roster[0], timestamp_last_contact: sentAt },
+            { email: roster[2], timestamp_last_contact: null },
+          ],
+          next_starting_after: "next",
+        };
+      if (outcome === "503") throw new Error("Provider page unavailable (503)");
+      return {
+        items: [{ email: roster[1], timestamp_last_contact: sentAt }],
+        next_starting_after: null,
+      };
+    });
+    const result = await runInstantlyWrite(
+      prisma as never,
+      rest as never,
+      context,
+      "server",
+      "native_instantly_get_campaign",
+      { campaign_id: id },
+      { campaigns: new Set([id]), mailboxes: new Set() },
+    );
+    expect(rest).toHaveBeenCalledWith("POST", "/leads/list", {
+      campaign: id,
+      limit: 100,
+      starting_after: "next",
+    });
+    expect(result).toMatchObject({
+      emailed: outcome === "503" ? [roster[0]] : roster.slice(0, 2),
+      notEmailedYet: [roster[2]],
+      unconfirmed: outcome === "503" ? [roster[1]] : [],
+      deliveryReadComplete: outcome === "success",
+    });
+  },
+);
+
+it("withholds a send card when its next provider lead page is unavailable", async () => {
+  const read = async (tool: string, args: Record<string, unknown>) => {
+    if (tool === "native_instantly_get_campaign")
+      return { id: "c", status: 0, email_list: ["team@example.test"] };
+    if (args.starting_after) throw new Error("Service unavailable");
+    return { items: [{ email: "seen@example.test" }], next_starting_after: "next" };
+  };
+  const display = await describeCampaignActivation(read, "c");
+  expect(display.recipients).toEqual([]);
+  expect(display.refusal).toMatch(/could not be read/i);
+});
+
 it("timestamps a campaign GET before slower lead reads finish", async () => {
   vi.useFakeTimers();
   const started = "2030-01-01T00:00:00.000Z";
