@@ -1030,7 +1030,7 @@ export function ShellConversation({
                   onDismissError={dismissComposerError}
                   onRetry={() => {
                     dismissComposerError();
-                    if (runErrorNeedsReconnect) {
+                    if (runErrorNeedsReconnect && bootstrapMe?.isDeploymentOwner === true) {
                       openSettings("models");
                       return;
                     }
@@ -1081,7 +1081,10 @@ export function ShellConversation({
                     Boolean(activeSnapshot?.activeRuns?.length)
                   }
                   onVoice={
-                    !emptyCrmChat && !inGroup && active
+                    !emptyCrmChat &&
+                    !inGroup &&
+                    active &&
+                    (voiceStatus?.ready || bootstrapMe?.isDeploymentOwner === true)
                       ? () => {
                           if (!userId || !bootstrapMe?.spaceId) return;
                           if (!voiceStatus?.ready) {
