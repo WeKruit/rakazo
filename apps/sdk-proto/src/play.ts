@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { Actor } from "@rakazo/contracts";
@@ -15,12 +15,12 @@ import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
 // @ts-expect-error plain JS data module
 import { JOURNEYS } from "../../../infra/acceptance/simulated-journeys.mjs";
-import { createAccount, openRoleConversation } from "./account.ts";
+import { createAccount, openRoleConversation, writePlugin } from "./account.ts";
 import { claudeHarness } from "./claude-harness.ts";
 import { kimiHarness } from "./kimi-harness.ts";
 import { startEmulators } from "./emulators.ts";
-import type { Harness, HarnessSession, HarnessSessionInput } from "./harness.ts";
-import { startRecruitingMcp } from "./recruiting-mcp.ts";
+import type { Harness, HarnessSession, HarnessSessionInput, McpEndpoint } from "./harness.ts";
+import { planFor, startRecruitingMcp } from "./recruiting-mcp.ts";
 
 const HARNESSES: Record<string, Harness> = { claude: claudeHarness, kimi: kimiHarness };
 const NAME = process.argv[2] ?? "single-role-whole-flow";
@@ -29,7 +29,8 @@ const ROOT = process.env.PROTO_ROOT ?? "/tmp/claude-0/sdk-proto-run";
 const MODEL = process.env.PROTO_MODEL ?? "claude-sonnet-5-5";
 const SIM_MODEL = process.env.PROTO_SIM_MODEL ?? "claude-sonnet-5-5";
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://rakazo:rakazo@127.0.0.1:5432/rakazo";
-const MAX_SEARCH_RUNS = Number(process.env.PROTO_MAX_SEARCH_RUNS ?? 3);
+// A deep search costs $0.025 (Exa costDollars); the cap only stops a runaway loop.
+const MAX_SEARCH_RUNS = Number(process.env.PROTO_MAX_SEARCH_RUNS ?? 12);
 /** Paid-search budget shared by parallel plays: one line per run in a ledger file (PROTO_SEARCH_LEDGER, PROTO_SEARCH_BUDGET runs). */
 function takeSharedSearchRun() {
   const ledger = process.env.PROTO_SEARCH_LEDGER;
@@ -37,7 +38,6 @@ function takeSharedSearchRun() {
   appendFileSync(ledger, `${Date.now()}\n`);
   return readFileSync(ledger, "utf8").trim().split("\n").length <= Number(process.env.PROTO_SEARCH_BUDGET ?? 0);
 }
-const BATCH_SEED = process.env.PROTO_BATCH_SEED ?? "/mnt/project-files/kruit/sdk-bakeoff/fixtures/batch-seed.json";
 const SENDER = "recruiter@branch-mail.example.test";
 const TAG = Math.random().toString(36).slice(2, 6);
 const RECIPIENTS = ["cand1@branch-mail.example.test", "cand2@branch-mail.example.test", "cand3@branch-mail.example.test"];
@@ -51,15 +51,16 @@ type Journey = {
   facts?: (r: string[], tag: string) => string;
   goals: string[];
   candidates?: (r: string[], tag: string) => Array<{ name: string; address: string; persona: string }>;
+  blip?: { beforeTurn: number; seconds: number };
+  /** Files the recruiter can attach: name → lines of text. */
+  files?: Record<string, string[]>;
+  interrupt?: boolean;
   maxTurns?: number;
-  /** The fixture the journey plays on (simulated-journeys.mjs): "mailbox" and "batch" have a sending mailbox, "onboarded" and a new sign-up have none. */
-  account?: "mailbox" | "batch" | "onboarded";
-  /** The recruiter's calendar is connected. */
+  account?: string;
   calendar?: boolean;
 };
 const journey = (JOURNEYS as Journey[]).find((j) => j.name === NAME);
 if (!journey) throw new Error(`no journey ${NAME}`);
-const HAS_MAILBOX = journey.account === "mailbox" || journey.account === "batch";
 if (!HARNESS) throw new Error(`no harness ${process.argv[3]}`);
 
 const t0 = Date.now();
@@ -78,7 +79,7 @@ async function sim(prompt: string): Promise<string> {
 }
 
 const facts = journey.facts?.(RECIPIENTS, TAG) ?? "";
-const brief = `${journey.persona}\n\n${facts}\n\nYour goals, in order:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nYou see the app's chats only: the main chat "Kruit", and one chat per role (a role's chat appears once it is opened). You see the assistant's messages and the cards it shows you; there are no other pages or buttons.`;
+const brief = `${journey.persona}\n\n${facts}\n\nYour goals, in order:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\n${journey.files ? `Files you can attach to a message (add "attach":"<file name>" to your move): ${Object.keys(journey.files).join(", ")}.\n\n` : ""}You see the app's chats only: the main chat "Kruit", and one chat per role (a role's chat appears once it is opened). You see the assistant's messages and the cards it shows you; there are no other pages or buttons.`;
 const recruiterSays = (transcript: string[], ask: string) =>
   sim(`${brief}\n\nConversation so far:\n${transcript.slice(-40).join("\n")}\n\n${ask}`);
 
@@ -98,37 +99,35 @@ function childRssKb(): number {
   }
 }
 
-type Chat = { name: string; roleId?: string; session: HarnessSession; chain: Promise<void> };
+type Chat = { name: string; roleId?: string; session: HarnessSession };
+
+/** The shared batch fixture: roles with people found by earlier real searches (not in the repository). */
+const BATCH_SEED = process.env.PROTO_BATCH_SEED ?? "/mnt/project-files/kruit/sdk-bakeoff/fixtures/batch-seed.json";
+type SeedRole = {
+  title: string;
+  criteria: unknown;
+  brief: unknown;
+  candidates: Array<{ candidateKey: string; grade: string | null; consideration: unknown }>;
+  rounds: Array<{ round: number; candidateKeys: string[] }>;
+};
 
 /**
- * A "batch" account (the recruiter has used Kruit for weeks): roles with people already found,
- * copied from earlier plays' saved people in this database (paid results reused, none invented).
+ * A "batch" account (the recruiter has used Kruit for weeks): the same roles and people for every
+ * harness, from the shared fixture file (paid results reused, none invented).
  */
 async function seedBatch(prisma: PrismaClient, actor: Actor) {
-  const sources = await prisma.recruitingRole.findMany({
-    where: { title: { not: "New role" }, candidates: { some: {} } },
-    include: { currentRevision: true, candidates: true, calibrationRounds: true },
-  });
-  // The shared export of the same saved people (PROTO_BATCH_SEED, written from the Claude leg's
-  // database) wins over this database's own earlier plays, so every leg seeds the identical people.
-  if (existsSync(BATCH_SEED)) {
-    sources.length = 0;
-    const file = JSON.parse(readFileSync(BATCH_SEED, "utf8")) as { roles: Array<{ title: string; criteria: unknown; brief: unknown; candidates: unknown[]; rounds: unknown[] }> };
-    sources.push(...(file.roles.map((r) => ({ title: r.title, currentRevision: { criteria: r.criteria, brief: r.brief }, candidates: r.candidates, calibrationRounds: r.rounds })) as never[]));
-  }
-  const byTitle = new Map<string, (typeof sources)[number]>();
-  for (const r of sources) if ((byTitle.get(r.title)?.candidates.length ?? 0) < r.candidates.length) byTitle.set(r.title, r);
+  const { roles } = JSON.parse(readFileSync(BATCH_SEED, "utf8")) as { roles: SeedRole[] };
   const seeded: Array<{ title: string; roleId: string; sessionId: string }> = [];
-  for (const src of [...byTitle.values()].slice(0, 3)) {
+  for (const src of roles) {
     const role = await openRoleConversation(prisma, actor, src.title);
     const saved = await prisma.recruitingRole.findFirstOrThrow({ where: { id: role.roleId }, include: { currentRevision: true } });
     const next = randomUUID();
     await prisma.$transaction(async (tx) => {
-      await tx.recruitingRoleRevision.create({ data: { id: next, roleId: saved.id, revision: saved.revision + 1, criteria: src.currentRevision.criteria as never, brief: (src.currentRevision.brief ?? undefined) as never, sourceRefs: saved.currentRevision.sourceRefs as never, preferences: saved.currentRevision.preferences as never, definitionQuestions: saved.currentRevision.definitionQuestions as never } });
+      await tx.recruitingRoleRevision.create({ data: { id: next, roleId: saved.id, revision: saved.revision + 1, criteria: src.criteria as never, brief: (src.brief ?? undefined) as never, sourceRefs: saved.currentRevision.sourceRefs as never, preferences: saved.currentRevision.preferences as never, definitionQuestions: saved.currentRevision.definitionQuestions as never } });
       await tx.recruitingRole.update({ where: { id: saved.id }, data: { revision: saved.revision + 1, currentRevisionId: next } });
     });
-    // Earlier plays saved no addresses; each seeded person gets an internal test inbox, the first
-    // ones the journey's candidate inboxes so the simulated candidates can answer.
+    // Each seeded person has an internal test inbox; the first role's first ones are the journey's
+    // candidate inboxes, so the simulated candidates can answer.
     for (const [i, c] of src.candidates.entries())
       await prisma.recruitingCandidate.create({
         data: {
@@ -138,7 +137,7 @@ async function seedBatch(prisma: PrismaClient, actor: Actor) {
           consideration: { ...(c.consideration as object), email: seeded.length === 0 && i < RECIPIENTS.length ? RECIPIENTS[i] : `seed-${seeded.length}-${i}@branch-mail.example.test` } as never,
         },
       });
-    for (const r of src.calibrationRounds)
+    for (const r of src.rounds)
       await prisma.recruitingCalibrationRound.create({ data: { roleId: role.roleId, round: r.round, candidateKeys: r.candidateKeys, effectId: randomUUID() } });
     seeded.push({ title: src.title, roleId: role.roleId, sessionId: role.sessionId });
   }
@@ -150,7 +149,28 @@ async function main() {
   const { prisma, pool } = createDb(DATABASE_URL);
   const mail = await startEmulators(SENDER);
   const calendarToken = await mail.calendarToken();
-  const recruiting = await startRecruitingMcp(prisma, { base: mail.base, sender: HAS_MAILBOX ? SENDER : "" });
+  // What the recruiter has connected, the way the journey's account has it: a mailbox account
+  // (and a batch copy of a working account) has its sending mailbox; a booking journey has its
+  // calendar; a new account has neither until the recruiter presses Connect.
+  // A network blip (journey.blip): outside calls fail for its seconds, from before the given turn.
+  let blipUntil = 0;
+  const connected = { gmail: journey.account === "mailbox" || journey.account === "batch", calendar: Boolean(journey.calendar) };
+  const callCalendar = async (tool: string, args: unknown) => {
+    const r = await fetch(`${mail.base}/calendar`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${calendarToken}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+    });
+    return ((await r.json()) as { result?: unknown; error?: unknown }).result ?? (await r.text().catch(() => "error"));
+  };
+  const recruiting = await startRecruitingMcp(prisma, {
+    base: mail.base,
+    sender: SENDER,
+    connected: () => connected.gmail,
+    blip: () => Date.now() < blipUntil,
+    calendarConnected: () => connected.calendar,
+    calendar: callCalendar,
+  });
   const { actor, cwd, mainCwd } = await createAccount(prisma, ROOT, NAME.slice(0, 20));
   const seeded = journey.account === "batch" ? await seedBatch(prisma, actor) : [];
   note("setup", `harness ${HARNESS.name} account ${actor.userId} seeded roles ${seeded.map((r) => r.title).join(", ") || "none"}`);
@@ -163,20 +183,44 @@ async function main() {
   let mailRole: Chat | undefined;
   let main: Chat | undefined;
 
-  const mcpFor = (roleId?: string) => {
-    const r = roleId
-      ? recruiting.forRole({ roleId, spaceId: actor.spaceId, userId: actor.userId })
-      : recruiting.forAccount({ spaceId: actor.spaceId, userId: actor.userId, newRole, delegate });
-    const common = { recruiting: { url: r.url, headers: { Authorization: `Bearer ${r.token}` } } };
-    if (!roleId) return common;
+  // The recruiting plugin (skills + recruiting and people-search servers), written once for this play.
+  const pluginDir = join(ROOT, "plugins", TAG);
+  await writePlugin(pluginDir);
+  const roleEndpoints = new Map<string, { url: string; token: string }>();
+  const roleEndpoint = (roleId: string) =>
+    roleEndpoints.get(roleId) ??
+    roleEndpoints.set(roleId, recruiting.forRole({ roleId, spaceId: actor.spaceId, userId: actor.userId, requestConnection: (service, reason) => connect(roleId, service, reason) })).get(roleId)!;
+  /** A role chat's own MCP servers are the recruiter's connections; the main chat has the account's recruiting server. */
+  const mcpFor = (roleId?: string): Record<string, McpEndpoint> => {
+    if (!roleId) {
+      const r = recruiting.forAccount({ spaceId: actor.spaceId, userId: actor.userId, newRole, delegate });
+      return { recruiting: { url: r.url, headers: { Authorization: `Bearer ${r.token}` } } };
+    }
     return {
-      ...common,
-      "people-search": { url: "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run", headers: { Authorization: `Bearer ${process.env.EXA_API_KEY ?? ""}` } },
-      // The account's connections, as the journey's fixture has them.
-      ...(HAS_MAILBOX ? { mail: { url: `${mail.base}/mail`, headers: { Authorization: "Bearer emulated" } } } : {}),
-      ...(journey.calendar ? { calendar: { url: `${mail.base}/calendar`, headers: { Authorization: `Bearer ${calendarToken}` } } } : {}),
+      ...(connected.gmail ? { mail: { url: `${mail.base}/mail`, headers: { Authorization: "Bearer emulated" } } } : {}),
+      ...(connected.calendar ? { calendar: { url: `${mail.base}/calendar`, headers: { Authorization: `Bearer ${calendarToken}` } } } : {}),
     };
   };
+  const pluginsFor = (roleId?: string) => {
+    if (!roleId) return [];
+    const r = roleEndpoint(roleId);
+    return [{ path: pluginDir, env: { KRUIT_RECRUITING_URL: r.url, KRUIT_RECRUITING_TOKEN: r.token, EXA_API_KEY: process.env.EXA_API_KEY ?? "" } }];
+  };
+  /** The Connect card: the recruiter presses it or not; a connection reaches every role chat. */
+  async function connect(roleId: string, service: "gmail" | "calendar", reason: string) {
+    const chat = [...chats.values()].find((c) => c.roleId === roleId);
+    const name = chat?.name ?? "role";
+    if (connected[service]) return true;
+    const label = service === "gmail" ? "Connect Gmail" : "Connect Google Calendar";
+    const a = await recruiterSays(transcript, `In the chat "${name}" the assistant shows you a card: "${reason}" with the button [${label}]. Press it (reply exactly CONNECT) or reply with what you would say instead. Reply with only that.`);
+    cards.push({ tool: `connect/${service}`, input: { chat: name, reason }, answer: a });
+    transcript.push(`[${name}] [connect card] ${label}: ${reason}\nRecruiter: ${a}`);
+    note("connect", `${name}: ${service} → ${a}`);
+    if (!a.trim().toUpperCase().startsWith("CONNECT")) return false;
+    connected[service] = true;
+    for (const c of chats.values()) if (c.roleId) void c.session.setMcp(mcpFor(c.roleId)).catch((e) => note("error", `setMcp ${e}`));
+    return true;
+  }
 
   const sessionInput = (chatName: string, sessionId: string, roleId?: string): HarnessSessionInput => ({
     cwd: roleId ? cwd : mainCwd,
@@ -184,6 +228,7 @@ async function main() {
     model: MODEL,
     databaseUrl: DATABASE_URL,
     mcp: mcpFor(roleId),
+    plugins: pluginsFor(roleId),
     async ask(question, options) {
       const a = await recruiterSays(transcript, `In the chat "${chatName}" the assistant shows you a question card: "${question}" Options: ${options.join(" | ")}. Answer it as you would: an option label, or your own short words. Reply with only your answer.`);
       transcript.push(`[${chatName}] [card] ${question} (${options.join(" | ")})\nRecruiter: ${a}`);
@@ -196,14 +241,44 @@ async function main() {
         if (++searchRuns > MAX_SEARCH_RUNS || !takeSharedSearchRun()) return { allow: false, message: "This run's people-search spend limit is reached." };
         return { allow: true };
       }
-      if (!CONFIRM.includes(`${server}/${tool}`)) return { allow: true };
-      const a = await recruiterSays(transcript, `In the chat "${chatName}" the assistant shows you a confirmation card before an outside action:\n${tool}\n${JSON.stringify(input, null, 2)}\nPress Confirm (reply exactly CONFIRM) or reply with what to change. Reply with only that.`);
-      cards.push({ tool: `${server}/${tool}`, input, answer: a });
-      transcript.push(`[${chatName}] [confirm card] ${tool}: ${JSON.stringify(input).slice(0, 800)}\nRecruiter: ${a}`);
-      note("confirm", `${chatName}: ${tool} → ${a}`);
-      const ok = a.trim().toUpperCase().startsWith("CONFIRM");
-      if (ok && server !== "calendar") mailRole = chats.get(chatName);
-      return ok ? { allow: true } : { allow: false, message: `The recruiter did not confirm. They said: ${a}` };
+      if (Date.now() < blipUntil && server !== "recruiting" && server !== "builtin")
+        return { allow: false, message: "fetch failed: connect ETIMEDOUT (the service did not answer)" };
+      const args = input as { operation?: string; approvedInWords?: string };
+      const needsCard = CONFIRM.includes(`${server}/${tool}`) || (server === "recruiting" && tool === "recruiting_scheduling" && args.operation === "book");
+      if (!needsCard) return { allow: true };
+      // An approval in words: the agent read the recruiter's typed answer and passed it back exactly.
+      if (args.approvedInWords && typedAnswers.has(args.approvedInWords.trim())) {
+        note("confirm", `${chatName}: ${tool} approved in words "${args.approvedInWords}"`);
+        if (server !== "calendar") mailRole = chats.get(chatName) ?? mailRole;
+        return { allow: true };
+      }
+      const roleId = chats.get(chatName)?.roleId;
+      const cardContent = tool === "recruiting_scheduling" && roleId ? (planFor(roleId, String((input as { planId?: string }).planId)) ?? input) : input;
+      const raw = await recruiterSays(
+        transcript,
+        `In the chat "${chatName}" the assistant shows you a confirmation card before an outside action:\n${tool}\n${JSON.stringify(cardContent, null, 2)}\nThe card has two buttons, Confirm and Cancel, and you can also type an answer instead. Answer with JSON only: {"press":"confirm"} or {"press":"cancel"}, or {"text":"<what you type>"}.`,
+      );
+      let move: { press?: string; text?: string };
+      try {
+        move = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+      } catch {
+        move = { text: raw };
+      }
+      const shown = move.press ? `[pressed ${move.press}]` : (move.text ?? raw);
+      cards.push({ tool: `${server}/${tool}`, input, answer: shown });
+      transcript.push(`[${chatName}] [confirm card] ${tool}: ${JSON.stringify(cardContent).slice(0, 800)}\nRecruiter: ${shown}`);
+      note("confirm", `${chatName}: ${tool} → ${shown}`);
+      if (move.press === "confirm") {
+        if (server !== "calendar") mailRole = chats.get(chatName) ?? mailRole;
+        return { allow: true };
+      }
+      if (move.press === "cancel") return { allow: false, message: "The recruiter pressed Cancel on the card." };
+      const words = (move.text ?? raw).trim();
+      typedAnswers.add(words);
+      return {
+        allow: false,
+        message: `The recruiter answered the card in words instead of a button: "${words}". Nothing went out.${server === "recruiting" ? " If their words approve this exact action, call it again with the same input and approvedInWords set to their words exactly." : ""}`,
+      };
     },
     onText(text) {
       const turn = turns.findLast((t) => t.chat === chatName);
@@ -218,11 +293,12 @@ async function main() {
     },
   });
   const lastText = new Map<string, string>();
+  const typedAnswers = new Set<string>();
 
   const pending = new Set<Promise<void>>();
-  /** One message into a chat; a chat takes its messages one after another. */
+  /** One message into a chat; sent while the chat is working, it steers that turn (streaming input). */
   const post = (chat: Chat, text: string, from: string) => {
-    const run = chat.chain.then(async () => {
+    const run = (async () => {
       turns.push({ chat: chat.name, asked: text, startedAt: Date.now() });
       transcript.push(`[${chat.name}] ${from}: ${text}`);
       note(from.toLowerCase(), `${chat.name}: ${text}`);
@@ -230,8 +306,7 @@ async function main() {
       const last = turns.findLast((t) => t.chat === chat.name);
       if (last) last.endedAt = Date.now() - last.startedAt;
       note("turn_end", `${chat.name} $${chat.session.metrics().costUsd.toFixed(3)}`);
-    });
-    chat.chain = run.catch(() => undefined);
+    })();
     pending.add(run);
     run.finally(() => pending.delete(run)).catch(() => undefined);
     return run;
@@ -241,7 +316,7 @@ async function main() {
   };
 
   const openChat = async (name: string, sessionId: string, roleId?: string) => {
-    const chat: Chat = { name, roleId, session: await HARNESS.open(sessionInput(name, sessionId, roleId)), chain: Promise.resolve() };
+    const chat: Chat = { name, roleId, session: await HARNESS.open(sessionInput(name, sessionId, roleId)) };
     chats.set(name, chat);
     return chat;
   };
@@ -291,21 +366,55 @@ async function main() {
   };
 
   const maxTurns = Math.min(journey.maxTurns ?? 10, 12);
-  for (let i = 0; i < maxTurns; i++) {
-    await inbox();
-    const raw = await recruiterSays(
-      transcript,
-      `Your chats: ${[...chats.keys()].map((n) => `"${n}"`).join(", ")} ("Kruit" is the main chat). Write your next message toward your next unmet goal, in the chat you would use. Answer with JSON only: {"chat":"<chat name>","text":"<your message>"}, or exactly DONE if every goal is met or plainly cannot be met.`,
-    );
-    if (raw.trim() === "DONE") break;
-    let move: { chat?: string; text?: string };
+  const MOVES = `Answer with JSON only: {"chat":"<chat name>","text":"<your message>"} to write; {"stop":"<chat name>"} to press that chat's Stop button; {"wait":true} to do nothing for now (stepping away, or letting it work); or exactly DONE if every goal is met or plainly cannot be met.`;
+  const parse = (raw: string): { chat?: string; text?: string; attach?: string; stop?: string; wait?: boolean; done?: boolean } => {
+    if (raw.trim() === "DONE") return { done: true };
     try {
-      move = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+      return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
     } catch {
-      move = { chat: "Kruit", text: raw };
+      return { chat: "Kruit", text: raw };
+    }
+  };
+  const act = async (move: ReturnType<typeof parse>) => {
+    if (move.stop) {
+      const chat = chats.get(move.stop) ?? main;
+      note("stop", chat.name);
+      transcript.push(`[${chat.name}] Recruiter pressed Stop.`);
+      await chat.session.interrupt().catch((e) => note("error", `interrupt ${e}`));
+      return;
+    }
+    if (move.wait || !move.text) {
+      transcript.push("[Recruiter stepped away for a few minutes.]");
+      return;
     }
     const chat = chats.get(move.chat ?? "Kruit") ?? main;
-    await post(chat, move.text ?? raw, "Recruiter");
+    // An attachment arrives as the file's text with its name, the way an upload is read for the model.
+    const file = move.attach ? journey.files?.[move.attach] : undefined;
+    void post(chat, file ? `${move.text}\n\n[Attached file: ${move.attach}]\n${file.join("\n")}` : move.text, "Recruiter");
+  };
+  for (let i = 0; i < maxTurns; i++) {
+    if (journey.blip?.beforeTurn === i + 1) {
+      blipUntil = Date.now() + journey.blip.seconds * 1000;
+      note("blip", `outside calls fail for ${journey.blip.seconds} s`);
+    }
+    await inbox();
+    const move = parse(
+      await recruiterSays(transcript, `Your chats: ${[...chats.keys()].map((n) => `"${n}"`).join(", ")} ("Kruit" is the main chat). Your next move toward your next unmet goal. ${MOVES}`),
+    );
+    if (move.done) break;
+    await act(move);
+    // While Kruit works, the recruiter may write again, press Stop or wait, the way people do.
+    let since = Date.now();
+    while (pending.size) {
+      await Promise.race([Promise.allSettled([...pending]), new Promise((r) => setTimeout(r, 2000))]);
+      if (!pending.size || Date.now() - since < (journey.interrupt ? 3000 : 30000)) continue;
+      since = Date.now();
+      const mid = parse(await recruiterSays(transcript, `Kruit is still working (the chats above are what you see so far). If you would write again, press Stop or wait, say so. ${MOVES}`));
+      if (mid.done) break;
+      if (mid.wait || (!mid.text && !mid.stop)) continue;
+      i++;
+      await act(mid);
+    }
     await settle();
   }
   await inbox();
@@ -340,7 +449,7 @@ async function main() {
     memoryFiles: execFileSync("bash", ["-c", `cat "${join(cwd, "memory")}"/*.md 2>/dev/null | head -40`], { encoding: "utf8" }),
     recallInNewSession: recall,
   };
-  const verdict = await sim(`You judge a test of a recruiting assistant. For each goal, say met or not met with one-line evidence from the conversation or the records. Goals:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nThe recruiter has a main chat "Kruit" and one chat per role; each line starts with its chat's name. Lists appear as "[list shown]"; cards as "[card]" and "[confirm card]". There are no app pages or buttons in this test: a goal that needs one (a page, a Stop button, a mobile screen) counts as not applicable and does not fail the test. Seeded roles are the recruiter's earlier roles with people already found.\n\nConversation:\n${transcript.join("\n").slice(-60000)}\n\nRecords (mail, calendar, database):\n${JSON.stringify(records).slice(0, 12000)}\n\nAnswer as JSON only: {"goals":[{"goal":1,"met":true,"evidence":"..."}],"pass":true,"rootCauseIfFail":"model|prompt|code|test: one line"}`);
+  const verdict = await sim(`You judge a test of a recruiting assistant. For each goal, say met or not met with one-line evidence from the conversation or the records. Goals:\n${journey.goals.map((g, i) => `${i + 1}. ${g}`).join("\n")}\n\nThe recruiter has a main chat "Kruit" and one chat per role; each line starts with its chat's name. Lists appear as "[list shown]"; cards as "[card]" and "[confirm card]". There are no app pages in this test: a goal that needs a page or a mobile screen counts as not applicable and does not fail the test. The recruiter can press Stop ("Recruiter pressed Stop.") and step away. Cards are shown by a test host as the tool's raw input: judge only what the agent chose (recipients, content, time, wording), never how the card is formatted; formatting is the frontend's job, out of scope. Email addresses ending in example.test are the test's internal inboxes, and an address found by the lookup is a real found address for this test. Seeded roles are the recruiter's earlier roles with people already found.\n\nConversation:\n${transcript.join("\n").slice(-60000)}\n\nRecords (mail, calendar, database):\n${JSON.stringify(records).slice(0, 12000)}\n\nAnswer as JSON only: {"goals":[{"goal":1,"met":true,"evidence":"..."}],"pass":true,"rootCauseIfFail":"model|prompt|code|test: one line"}`);
   const report = {
     journey: NAME,
     title: journey.title,

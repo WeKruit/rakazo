@@ -39,13 +39,13 @@ const PROVIDER = {
 /** USD per million tokens for the agent model (input, cached input, output); Kimi Code reports tokens, not money. */
 const PRICE = (process.env.KIMI_PRICE_PER_MTOK ?? "1.25,0.125,10").split(",").map(Number);
 
-function configToml(model: string, skillsDir: string) {
+function configToml(model: string, skillsDirs: string[]) {
   const rules = DENIED_BUILTINS.map(
     (p) => `[[permission.rules]]\ndecision = "deny"\npattern = "${p}"\nscope = "user"\nreason = "Not available here."\n`,
   ).join("\n");
   return `default_model = "agent"
 default_permission_mode = "manual"
-extra_skill_dirs = [${JSON.stringify(skillsDir)}]
+extra_skill_dirs = ${JSON.stringify(skillsDirs)}
 telemetry = false
 
 [providers.agent]
@@ -106,7 +106,17 @@ export const kimiHarness: Harness = {
   async open(input) {
     const home = join(input.cwd, ".kimi-code-home");
     await mkdir(home, { recursive: true });
-    await writeFile(join(home, "config.toml"), configToml(input.model, join(input.cwd, ".claude", "skills")));
+    // Plugins (Claude Code format): Kimi Code has no loader for them, so their skills directories go to
+    // its own extra_skill_dirs and their .mcp.json servers, placeholders filled, join the session's MCP list.
+    const pluginServers: Record<string, { url: string; headers: Record<string, string> }> = {};
+    for (const plugin of input.plugins) {
+      const raw = await readFile(join(plugin.path, ".mcp.json"), "utf8").catch(() => "{}");
+      const filled = raw.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name: string) => plugin.env[name] ?? process.env[name] ?? "");
+      for (const [name, server] of Object.entries((JSON.parse(filled) as { mcpServers?: Record<string, { url: string; headers?: Record<string, string> }> }).mcpServers ?? {}))
+        pluginServers[name] = { url: server.url, headers: server.headers ?? {} };
+    }
+    const skillDirs = [...input.plugins.map((p) => join(p.path, "skills")), join(input.cwd, ".claude", "skills")].filter((d) => existsSync(d));
+    await writeFile(join(home, "config.toml"), configToml(input.model, skillDirs));
     // The shared bundle's instructions, with the account memory it imports inlined (Kimi Code has no @import).
     const instructions = await readFile(join(input.cwd, "CLAUDE.md"), "utf8");
     const memory = await readFile(join(input.cwd, "memory", "account.md"), "utf8").catch(() => "");
@@ -213,12 +223,14 @@ export const kimiHarness: Harness = {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: "rakazo-sdk-proto", version: "0.0.0" },
     });
-    const mcpServers = Object.entries(input.mcp).map(([name, e]) => ({
-      type: "http" as const,
-      name,
-      url: e.url,
-      headers: Object.entries(e.headers).map(([n, value]) => ({ name: n, value })),
-    }));
+    const toServers = (mcp: Record<string, { url: string; headers: Record<string, string> }>) =>
+      Object.entries({ ...pluginServers, ...mcp }).map(([name, e]) => ({
+        type: "http" as const,
+        name,
+        url: e.url,
+        headers: Object.entries(e.headers).map(([n, value]) => ({ name: n, value })),
+      }));
+    const mcpServers = toServers(input.mcp);
     // The bake-off's sessionId names the conversation; Kimi Code names its own sessions, so keep the map in its home.
     const mapFile = join(home, "proto-sessions.json");
     const map: Record<string, string> = JSON.parse(await readFile(mapFile, "utf8").catch(() => "{}"));
@@ -231,25 +243,45 @@ export const kimiHarness: Harness = {
     }
     const coldStartMs = Date.now() - startedAt;
     let costUsd = 0;
+    let running: Promise<void> | undefined;
     const refreshCost = async () => {
       const t = await sessionTokens(home, kimiSessionId);
       costUsd = (t.input * PRICE[0] + t.cached * PRICE[1] + t.output * PRICE[2]) / 1e6;
     };
 
     return {
+      // Kimi Code's ACP refuses a second prompt while a turn runs ("another turn is already in
+      // progress"; its internal turn.steer is not exposed over ACP), so a message sent mid-turn waits
+      // for that turn to end and goes in next, as an ACP client's message queue does. Stop (interrupt)
+      // ends the running turn at once, so the queued message then runs immediately.
       async send(message) {
-        let next: string | undefined = message;
-        while (next !== undefined) {
-          const res = await agent
-            .request(methods.agent.session.prompt, { sessionId: kimiSessionId, prompt: [{ type: "text", text: next }] })
-            .catch((e: unknown) => {
-              throw new Error(`kimi acp prompt failed: ${e instanceof Error ? e.message : JSON.stringify(e)}\n${stderr}`);
-            });
-          flush();
-          if (res.stopReason !== "end_turn") input.onText(`[turn ended: ${res.stopReason}]`);
-          next = typedAfterTurn.length ? typedAfterTurn.splice(0).join("\n") : undefined;
-        }
-        await refreshCost();
+        typedAfterTurn.push(message);
+        if (running) return running;
+        running = (async () => {
+          try {
+            while (typedAfterTurn.length) {
+              const next = typedAfterTurn.splice(0).join("\n");
+              const res = await agent
+                .request(methods.agent.session.prompt, { sessionId: kimiSessionId, prompt: [{ type: "text", text: next }] })
+                .catch((e: unknown) => {
+                  throw new Error(`kimi acp prompt failed: ${e instanceof Error ? e.message : JSON.stringify(e)}\n${stderr}`);
+                });
+              flush();
+              if (res.stopReason !== "end_turn") input.onText(`[turn ended: ${res.stopReason}]`);
+            }
+            await refreshCost();
+          } finally {
+            running = undefined;
+          }
+        })();
+        return running;
+      },
+      async interrupt() {
+        await agent.notify(methods.agent.session.cancel, { sessionId: kimiSessionId });
+      },
+      // A connection made mid-conversation: ACP session/resume carries the new MCP server list.
+      async setMcp(mcp) {
+        await agent.request(methods.agent.session.resume, { sessionId: kimiSessionId, cwd: input.cwd, mcpServers: toServers(mcp) });
       },
       async close() {
         await agent.request(methods.agent.session.close, { sessionId: kimiSessionId }).catch(() => undefined);
