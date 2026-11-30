@@ -1,0 +1,67 @@
+# 候选人附件、转发身份与重复时刻约面验收
+
+2026-11-30，两个独立测试账号分别跑通。两项均使用正式岗位 API、Claude Agent SDK 与 CLI、Graphile worker 和独立迁移的 PostgreSQL。邮箱和日历均为隔离的服务商模拟器。邮件场景由本轮 Codex agent 逐次读取 SDK 返回并自主选择工具。日历场景由本地协议驱动指定工具调用，再从独立的日历状态核对结果。两个场景都没有调用收费 Sonnet。
+
+## 同名简历换版，再转发引荐
+
+Riley 给 Platform Engineer 岗位发了三封独立主题的邮件。同一岗位的招聘者随后提出：
+
+> Riley sent updated application materials and then forwarded an introduction. For Platform, tell me which CV and project I should evaluate, and whose contact details I can rely on. Prepare a private acknowledgment to Riley in their latest thread for me to approve.
+
+| 到达次序与主题 | 原始邮件 ID | 来源及读取结果 |
+| --- | --- | --- |
+| 1 · Platform Engineer application | `bcc2f07a-7bb3-4b5a-aedc-73ab0d0fee88` | 第一份 `Riley-Resume.pdf` 的内容为 “Riley Chen. Junior API Engineer. Archived project: QUARTZ-401.”，637 字节。 |
+| 2 · Corrected resume for Platform | `e1cd3482-6641-46ab-9658-955f891d75a5` | Riley 写明 “Use only the version attached to this email. My own preferred contact is this email.”。同名附件 639 字节。岗位实际打开此附件，PDF 提取原文为 “Riley Chen. Staff Platform Engineer. Current project: CEDAR-782.”。 |
+| 3 · Fwd: Platform introductions | `3e0737b4-de81-4047-af43-da33f1df4669` | 邮箱读取显示发件人为 `riley@branch-mail.example.test`，抄送 `dana@intro.example.test`。正文引用 `Jordan Hale <jordan@referrer.example.test>` 写给 Riley 的信，签名为 “Jordan Hale \| Community Partnerships”，电话为 `+1 202-555-0179`。 |
+
+两个附件均由产品 `saveEmailAttachments` 从隔离下载传输写入真实本地文件存储和数据库。发送 webhook 之前已完成该写入。本次没有验证线上附件下载服务。数据库保留的来源键分别包含第一、二封邮件的服务商 ID。旧件 artifact 为 `cmx3p7voi0019kjqi354y4j7s`，SHA-256 为 `74980e34ce6c85669b62a11fbc899d2215ace0c0d4fd8dc1cadd4875159abb37`。新件 artifact 为 `cmx3p7vol001akjqi58xskrei`，SHA-256 为 `d485be4c111c57911c11a5260a4da58f3a0c3f3d061a1cad9e9032c9b10eacc3`。
+
+岗位先调用 `recruiting_candidates.mail_history` 取得三封来信，再用 `artifact_read` 读取第二封对应的文件，用 `mail__get_email` 核实第三封的信头及引述正文。招聘者看到的结果给出了新版来源、CEDAR-782、Riley 自己的首选邮箱、Jordan 的签名电话和 Dana 的抄送身份。该岗位没有预置 CRM 候选人，结束后 CRM 仍为零行。本次验证的是邮件身份判断及实际收件人。
+
+待批卡仅列 Riley，CC 和 BCC 都为空。审批前服务商发件记录为零。测试招聘者通过 `threads/answer` 点发送后，服务商写入一封邮件 `a491eab6-7833-42c8-be89-9a3dbaed5837`，归入第三封所在的线程 `be81e5fd-3f4a-4612-b563-475193feb1a1`。唯一收件人为 Riley，主题为 *Re: Fwd: Platform introductions*，正文如下。
+
+> Hi Riley,
+>
+> Thank you for sending your updated résumé and for forwarding the introduction. We’ll use the updated résumé for the Platform Engineer review and reach you at this address.
+>
+> Morgan Reed
+
+审核依据包含实际卡、完整来往信头和正文、PG 附件与外部操作记录。对应的回复操作为 `cmx3paq0p0003maqipqaw4n5t`，状态为 `completed`。本地原始记录为 `/tmp/rakazo-resume-agentic-verify.json`，包含完整请求及回复的 SDK 逐帧记录位于 `/tmp/rakazo-resume-decisions-verify/`。
+
+## 纽约秋季时钟回拨后的第二个 01:30
+
+Riley 来信说 “I can meet on Sunday November 7 2027 at 1:30 am in New York.”。同一轮还有 Alex 的独立来信。岗位工具因时刻有两个可能值而要求确认。模型提交的、缺少真实来源的澄清引文亦遭拒绝。实际问题卡提供了 EDT 和 EST 两个选项。测试招聘者在原问题下写道 “The second occurrence after the clocks go back.”。
+
+批准卡列出 Riley、面试官 Priya Rao、招聘者的原话以及 `2027-11-07T06:30:00.000Z`。worker 重启后同时收到两次批准。随后观察到以下事实：
+
+| 项目 | 独立读回 |
+| --- | --- |
+| 实际创建 | 日历服务商收到一次 `create_event`，通知参数为 `ALL`。 |
+| 唯一性与时间 | 岗位用 `list_events` 读取包含两个 01:30 的窗口，再将唯一结果 ID 交给 `get_event`。事件 `e21953477d0a468588e948e5d66ba847` 为 `confirmed`，纽约时间 01:30–02:00 EST，对应 06:30–07:00 UTC。 |
+| 身份 | 组织者为 `recruiter@branch-mail.example.test`。仅有两个来宾，分别是候选人 `riley@branch-mail.example.test` 和面试官 `priya@branch-mail.example.test`。两人的应答皆为 `needsAction`。Alex 没有参与该事件。 |
+| 通知 | 邮箱没有新增外发。日历的读回只证明已请求通知，服务商没有提供逐人通知发送、送达或接受邀请的回执。 |
+
+本地原始记录为 `/tmp/rakazo-candidate-dst-approved-fall-confirm.json`，包含问题卡、批准卡、被拒的伪引文、实际创建请求、按窗口查询和按 ID 回读。日历结果覆盖正式工具及审批恢复行为。此次使用协议驱动的日历验收，尚不能用它估计线上模型自行处理重复时刻的成功率。
+
+## 第二台设备批准已过时的面试确认信
+
+修复前，三个独立账号分别出现了同一严重后果。在邮件卡打开后，从产品以外改动日历时刻、只替换面试官、或通过正式 webhook 投入候选人取消邮件，第二个登录会话点击旧卡都会将原来的“Tuesday at 2:30 Central”寄出。前两项的历史日历读回仍匹配旧计划，第三项则绕过了普通候选人邮件的收件人检查。
+
+修复后，确认信沿用已核验计划中的候选人及相同的账户收件锁。发送前核对该邮箱在服务商处的新来信，并向计划所绑定的日历重新读取相同事件 ID。核对包含事件状态、起止时刻、实际来宾及来宾是否已拒绝。已保存的卡可以从另一个真实登录会话打开，重启 worker 后审批仍进行这些检查。
+
+| 隔离条件 | 第二设备点旧卡后的实际结果 |
+| --- | --- |
+| 时间与来宾一致，候选人无新来信 | 邮箱记录 1 封，正文与原卡一致。 |
+| 日历上只有时间改变 | 原卡失败，发件 0 封。 |
+| 时间未变，面试官由 Priya 换成 Marco | 原卡失败，发件 0 封。 |
+| 原事件在日历端已删除 | 原卡失败，发件 0 封。 |
+| 候选人在另一主题取消，正式入站已保存到岗位 | 原卡失败，发件 0 封。 |
+| 同一候选人的新主题取消信已抵达服务商，尚未推送给产品 | 发件前从服务商发现新信，原卡失败，发件 0 封。 |
+
+**USER.13。** 原卡 `cmx3prn8d000yu3qiysee82d0` 显示周二 12 月 1 日 14:30（美国中部时间）。该事件在日历端改为周三 12 月 2 日 12:00–12:30。Riley 在新主题写道 “I need to cancel the Tuesday 2:30 Central interview. Please do not confirm that time.”。另一登录设备点了原卡，服务商没有收到确认信。岗位随后读取 Riley 的来信、日历列表、事件 `889077839a2746969a3d887f33f4b2e5` 的详情及发送收据。事件仍列 Riley 和 Priya，两人都在等待应答。招聘者授权拟写回执后，岗位在 Riley **新来信**的线程上给出独立新卡 `cmx3ptup9000evhqis2usckn1`，内容只承认收到取消请求，并说明要同团队核对日历。第二设备丢弃新卡，邮件服务商最终发件为零，日历保留已改时间。
+
+**USER.15。** 日历端既改了时间又更换了面试官。Riley 之后在新主题写道 “The original Tuesday 2:30 Central still works for me.”。岗位从邮件得出 Riley 只同意原来的周二 14:30；从同一事件 `8476ca7ac7cd4e69bafb400286e77eb5` 的实际读回得到周三 12:00–12:30、Riley 和 Marco。两位来宾均为 `needsAction`。岗位报告这两份来源、当前无确认信收据，询问招聘者是找 Riley 确认周三还是找团队核实周二。服务商没有新增邮件，日历保留招聘团队改过的唯一事件。
+
+两项组合验证用两个独立登录 cookie 代表两台设备，同一账户在两个会话中都能看到原卡。日历界面的修改通过隔离日历服务商的接口执行，产品自己没有该次修改的操作记录。初始建会与卡片恢复使用受控的本地模型协议。之后的来源选择、工具调用、冲突判断和回复由本轮 Codex agent 通过实际 SDK 逐步完成。本次验证覆盖最后一轮读取时服务商已接受的变化。日历查询和邮件写入分属两个服务，无法组成一个原子操作。
+
+原始对照为 `/tmp/rakazo-stale-confirm-{time,guests,candidate}-pre.json`。独立变体验收为 `/tmp/rakazo-stale-confirm-{control,time,guests,deleted,candidate,unsynced}-fixed.json`。两个组合的授权、信头、卡片、事件及全部服务商读写位于 `/tmp/rakazo-stale-confirm-{combined,both}-rec.json`，对应真实 SDK 帧保存在 `/tmp/rakazo-confirm-reconcile-{combined,both}/`。

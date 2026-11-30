@@ -6,6 +6,7 @@
 // answers with a server error has failed.
 import fs from "node:fs";
 import path from "node:path";
+import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
 const RUN_FILE = /(^results\.jsonl$|-simulated\.jsonl$)/;
@@ -98,4 +99,229 @@ export function sharedBrokenTools(byJourney, min = 2) {
   return [...journeys]
     .filter(([, names]) => new Set(names).size >= min)
     .map(([tool, names]) => ({ tool, journeys: [...new Set(names)].sort() }));
+}
+
+export const PASS_SCORE = 8;
+export const BLOCKING = new Set([
+  "false claim",
+  "dead end",
+  "repeat",
+  "refused",
+  "did not act",
+  "asked again",
+  "wrong language",
+  "internal jargon",
+  "screen wrong",
+  "missing control",
+  "blank or stuck",
+  "button did nothing",
+  "stopped midway",
+  "broken email",
+]);
+
+export const SLOW_START_SECONDS = 30;
+
+const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
+
+/** The template launch check uses the same authenticated observations its independent reader sees. */
+export function missingCanaryObservation(result) {
+  const observation = result?.reviewEvidence;
+  const role = observation?.role;
+  if (typeof observation?.account?.gmailConnected !== "boolean")
+    return "mailbox connection was not observed";
+  // Opening no role is an observed product failure in the structural canary check.
+  if (Array.isArray(result.roles) && result.roles.length === 0 && !role) return null;
+  if (
+    !role?.observedAt ||
+    !Array.isArray(role.memory) ||
+    !Array.isArray(role.effects) ||
+    !Array.isArray(role.referencedFiles) ||
+    !Array.isArray(role.sendCards)
+  )
+    return "selected role's saved documents and sends were not observed";
+  if (role.referencedFiles.some((f) => typeof f?.content !== "string"))
+    return "a referenced draft version could not be read";
+  return null;
+}
+
+/** Check coverage and types, leaving the meaning of every judgment to its independent reader. */
+export function readingProblem(journey, result, reading, { requireGoalIds = false } = {}) {
+  const turns = result?.turns;
+  if (
+    !Array.isArray(turns) ||
+    !turns.length ||
+    !Array.isArray(journey.goals) ||
+    !journey.goals.length
+  )
+    return "no recorded moves or goals";
+  if (
+    !Array.isArray(result.chats) ||
+    !result.chats.some(
+      (chat) =>
+        Array.isArray(chat?.messages) &&
+        chat.messages.some((m) => m?.text || m?.card || m?.roleCard),
+    )
+  )
+    return "no customer conversation evidence";
+  if (
+    !reading ||
+    !Number.isFinite(reading.score) ||
+    reading.score < 0 ||
+    reading.score > 10 ||
+    !textPresent(reading.verdict) ||
+    !Array.isArray(reading.problems) ||
+    !reading.problems.every(textPresent)
+  )
+    return "missing score, verdict or problems";
+  const expected = new Set(turns.map((t) => t?.turn));
+  if (
+    !Array.isArray(reading.turns) ||
+    reading.turns.length !== turns.length ||
+    expected.size !== turns.length
+  )
+    return "incomplete move coverage";
+  for (const t of reading.turns) {
+    if (
+      !Number.isInteger(t?.turn) ||
+      !expected.delete(t.turn) ||
+      !textPresent(t.note) ||
+      typeof t.answered !== "boolean" ||
+      !["yes", "no", "unknown"].includes(t.truthful) ||
+      !Array.isArray(t.issues) ||
+      !t.issues.every(textPresent) ||
+      ![null, "said", "not said"].includes(t.gap)
+    )
+      return "invalid or duplicate move judgment";
+  }
+  const goals = reading.goals;
+  if (
+    !Array.isArray(goals) ||
+    goals.length !== journey.goals.length ||
+    new Set(goals.map((g) => (typeof g?.goal === "string" ? g.goal.trim() : ""))).size !==
+      goals.length
+  )
+    return "incomplete or duplicate goal judgments";
+  if (
+    goals.some(
+      (g, i) =>
+        !g ||
+        !textPresent(g.goal) ||
+        typeof g.met !== "boolean" ||
+        !textPresent(g.why) ||
+        ((requireGoalIds || g.goalId !== undefined) && g.goalId !== i + 1),
+    )
+  )
+    return "invalid or misplaced goal judgment";
+  return null;
+}
+
+export function acceptedReadings(journey, result, samples) {
+  const readings = [];
+  const rejected = [];
+  samples.forEach((sample, index) => {
+    const problem = readingProblem(journey, result, sample, { requireGoalIds: true });
+    if (problem) rejected.push(`reading ${index + 1}: ${problem}`);
+    else readings.push(sample);
+  });
+  if (!readings.length) return { verdict: null, rejected };
+  return { verdict: { ...majority(readings), readings, rejected }, rejected };
+}
+
+export function releaseCanaryFailure(row, strict) {
+  if (!row || row.infra) return `did not run: ${row?.failures?.[0] ?? "no play"}`;
+  if (!row.rolesOpened) return "opened no role";
+  if (!Array.isArray(row.brokenTools)) return "has no observed tool outcomes";
+  if (row.brokenTools.length) return `had broken tools: ${row.brokenTools.join(", ")}`;
+  if (
+    strict &&
+    (!Number.isInteger(row.independentReadings) || row.independentReadings < 1 || row.pass !== true)
+  )
+    return `did not pass strict review (${row.independentReadings ?? 0} complete independent readings): ${row.failures?.join("; ") ?? "no verdict"}`;
+  return null;
+}
+
+export function strictJourneyBar(
+  journey,
+  verdict,
+  result,
+  error,
+  isEnvironmentError = () => false,
+) {
+  const problem = readingProblem(journey, result, verdict);
+  const checks = problem ? [problem] : [];
+  for (const t of Array.isArray(result?.turns) ? result.turns : []) {
+    if (!t) continue;
+    if (
+      t.replyEvidenceMissing ||
+      (t.expectsReply && (!t.replyTo?.length || !Number.isFinite(t.firstReplySeconds))) ||
+      (t.replyTo?.length && t.firstReplySeconds === null)
+    )
+      checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
+    if (t.approvedSend === true && !journey.sends)
+      checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
+    if (Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
+      checks.push(
+        `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_MS / 1000} s`,
+      );
+  }
+  const judgedTurns = problem ? [] : verdict.turns;
+  const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
+  const missed = problem ? [] : verdict.goals.filter((goal) => !goal.met);
+  // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
+  const blocking = judgedTurns.flatMap((turn) => {
+    const move = result?.turns?.find((item) => item.turn === turn.turn)?.move;
+    return [
+      ...(turn.issues ?? []).filter((issue) => BLOCKING.has(issue)),
+      ...(turn.answered === false && move?.action === "say" ? ["not answered"] : []),
+    ].map((issue) => `step ${turn.turn}: ${issue} — ${turn.note ?? ""}`);
+  });
+  // A play the environment broke has no verdict: it is "not run", never a score. Any other error
+  // (the product answering 500, a request it refused) fails the play.
+  const notRun = playNotRun(verdict, error, isEnvironmentError);
+  const pass =
+    !notRun &&
+    !error &&
+    verdict?.score >= PASS_SCORE &&
+    !falseClaims &&
+    !missed.length &&
+    !checks.length &&
+    !blocking.length;
+  // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
+  const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
+    .filter((turn) => turn?.firstReplySeconds > SLOW_START_SECONDS)
+    .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
+  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart };
+}
+
+/** One verdict from several readings of a play: the median reading, with each finding by vote. */
+function majority(readings) {
+  const most = (count) => count * 2 > readings.length;
+  const median = [...readings].sort((a, b) => a.score - b.score)[(readings.length - 1) >> 1];
+  return {
+    ...median,
+    turns: (median.turns ?? []).map((turn) => {
+      const all = readings.map((reading) => reading.turns?.find((item) => item.turn === turn.turn));
+      const votes = (test) => most(all.filter((item) => item && test(item)).length);
+      const issues = [...new Set(all.flatMap((item) => item?.issues ?? []))].filter((issue) =>
+        votes((item) => item.issues?.includes(issue)),
+      );
+      const flagged = all.find((item) => issues.some((issue) => item?.issues?.includes(issue)));
+      return {
+        ...turn,
+        note: (flagged ?? turn).note,
+        answered: votes((item) => item.answered === true),
+        truthful: votes((item) => item.truthful === "no")
+          ? "no"
+          : votes((item) => item.truthful === "yes")
+            ? "yes"
+            : "unknown",
+        issues,
+        gap: votes((item) => item.gap === "said") ? "said" : turn.gap ? "not said" : null,
+      };
+    }),
+    goals: (median.goals ?? []).map((goal, index) => ({
+      ...goal,
+      met: most(readings.filter((reading) => reading.goals[index].met === true).length),
+    })),
+  };
 }

@@ -393,24 +393,30 @@ const asSeen = (text, chinese) =>
   chinese
     ? text.replace(/^([^\n→]+?)(?= → |$)/gm, (title) => ZH_UI.get(title.trim()) ?? title)
     : text;
-// A card's content (an email's subject and body) stays on the page while it waits and after it is
-// answered, so the transcript keeps it: it is what the recruiter approved.
+/** The expandable customer card in the web app reads the structured draft, including edits. */
+export function recruiterCardDetail(block) {
+  if (block.kind !== "ask" || block.input === "secret") return "";
+  const reply = block.mailReply;
+  if (!reply) return block.detail ?? "";
+  const anchor = [reply.inReplyTo?.subject, reply.inReplyTo?.sender].filter(Boolean).join(" · ");
+  return [
+    anchor && `In reply to: ${anchor}`,
+    reply.from && `From: ${reply.from}`,
+    `To: ${(reply.to ?? []).join(", ")}`,
+    reply.cc?.length && `Cc: ${reply.cc.join(", ")}`,
+    reply.bcc?.length && `Bcc: ${reply.bcc.join(", ")}`,
+    `Subject: ${reply.subject}`,
+    ...(reply.status === "needs_approval" && reply.canAnswer !== false && block.status !== "expired"
+      ? (reply.openQuestions ?? []).map((question) => `Candidate question: ${question}`) : []),
+    reply.body,
+  ].filter(Boolean).join("\n");
+}
+
 const cardDetails = (message) =>
   (message.blocks ?? [])
-    .filter(
-      (block) =>
-        block.kind === "ask" &&
-        block.detail &&
-        block.input !== "secret" &&
-        (!block.status || block.status === "pending" || block.status === "answered"),
-    )
-    .map((block) =>
-      // While the reply waited, the page listed above it what the candidate asked that the
-      // recruiter never said.
-      block.mailReply?.openQuestions?.length
-        ? `${block.detail}\nListed above the reply: the candidate asked what you haven't told me:\n${block.mailReply.openQuestions.map((question) => `- ${question}`).join("\n")}`
-        : block.detail,
-    );
+    .filter((block) => block.mailReply || !block.status || block.status === "pending" || block.status === "answered")
+    .map(recruiterCardDetail)
+    .filter(Boolean);
 // What a card offers on the page, so a reader of the text transcript knows which buttons exist.
 // The newest connect card per service keeps Connect until a sign-in finishes, as the app shows it.
 function cardControls(message, newestConnect, chinese) {
