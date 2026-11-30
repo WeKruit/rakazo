@@ -253,16 +253,25 @@ async function main() {
       }
       const roleId = chats.get(chatName)?.roleId;
       const cardContent = tool === "recruiting_scheduling" && roleId ? (planFor(roleId, String((input as { planId?: string }).planId)) ?? input) : input;
-      const raw = await recruiterSays(
-        transcript,
-        `In the chat "${chatName}" the assistant shows you a confirmation card before an outside action:\n${tool}\n${JSON.stringify(cardContent, null, 2)}\nThe card has two buttons, Confirm and Cancel, and you can also type an answer instead. Answer with JSON only: {"press":"confirm"} or {"press":"cancel"}, or {"text":"<what you type>"}.`,
-      );
-      let move: { press?: string; text?: string };
-      try {
-        move = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
-      } catch {
-        move = { text: raw };
+      // The card stays open while the recruiter is away (the paused tool call simply waits).
+      let raw = "";
+      let move: { press?: string; text?: string; later?: boolean } = {};
+      for (let away = 0; away < 3; away++) {
+        raw = await recruiterSays(
+          transcript,
+          `In the chat "${chatName}" the assistant shows you a confirmation card before an outside action:\n${tool}\n${JSON.stringify(cardContent, null, 2)}\nThe card has two buttons, Confirm and Cancel, and you can also type an answer instead, or leave it open and step away. Answer with JSON only: {"press":"confirm"} or {"press":"cancel"}, or {"text":"<what you type>"}, or {"later":true}.`,
+        );
+        try {
+          move = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+        } catch {
+          move = { text: raw };
+        }
+        if (!move.later) break;
+        note("card_open", `${chatName}: ${tool} left open`);
+        transcript.push(`[${chatName}] [confirm card left open; the recruiter stepped away for a while and is back now. The card is still open.]`);
+        await new Promise((r) => setTimeout(r, 90_000));
       }
+      if (move.later) move = { text: raw };
       const shown = move.press ? `[pressed ${move.press}]` : (move.text ?? raw);
       cards.push({ tool: `${server}/${tool}`, input, answer: shown });
       transcript.push(`[${chatName}] [confirm card] ${tool}: ${JSON.stringify(cardContent).slice(0, 800)}\nRecruiter: ${shown}`);
