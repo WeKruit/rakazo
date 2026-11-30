@@ -6,6 +6,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createDb } from "@rakazo/db";
@@ -25,6 +26,13 @@ const MODEL = process.env.PROTO_MODEL ?? "claude-sonnet-5-5";
 const SIM_MODEL = process.env.PROTO_SIM_MODEL ?? "claude-sonnet-5-5";
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://rakazo:rakazo@127.0.0.1:5432/rakazo";
 const MAX_SEARCH_RUNS = Number(process.env.PROTO_MAX_SEARCH_RUNS ?? 3);
+/** Paid-search budget shared by parallel plays: one line per run in a ledger file (PROTO_SEARCH_LEDGER, PROTO_SEARCH_BUDGET runs). */
+function takeSharedSearchRun() {
+  const ledger = process.env.PROTO_SEARCH_LEDGER;
+  if (!ledger) return true;
+  appendFileSync(ledger, `${Date.now()}\n`);
+  return readFileSync(ledger, "utf8").trim().split("\n").length <= Number(process.env.PROTO_SEARCH_BUDGET ?? 0);
+}
 const SENDER = "recruiter@branch-mail.example.test";
 const TAG = Math.random().toString(36).slice(2, 6);
 const RECIPIENTS = ["cand1@branch-mail.example.test", "cand2@branch-mail.example.test", "cand3@branch-mail.example.test"];
@@ -117,7 +125,7 @@ async function main() {
       },
       async approve(server, tool, input) {
         if (server === "people-search" && tool === "agent_run" && !(input as { runId?: string }).runId) {
-          if (++searchRuns > MAX_SEARCH_RUNS) return { allow: false, message: "This run's people-search spend limit is reached." };
+          if (++searchRuns > MAX_SEARCH_RUNS || !takeSharedSearchRun()) return { allow: false, message: "This run's people-search spend limit is reached." };
           return { allow: true };
         }
         if (!CONFIRM.includes(`${server}/${tool}`)) return { allow: true };

@@ -27,6 +27,28 @@ async function productPrinciples() {
 }
 
 /**
+ * The maintainer's design references (the state machine and the single-source-of-truth design),
+ * loaded on demand as skills so every harness carries them without growing the main prompt.
+ */
+async function designReferences() {
+  const read = (file: string) => readFile(new URL(`../reference/${file}`, import.meta.url), "utf8");
+  return [
+    {
+      name: "Kruit state machine",
+      description:
+        "The maintainer's map of every state and transition (main chat, role, search, candidate, mail, interview, run) and the 43 test scenarios. Use when unsure what should happen next in a role, how an edge case is handled, or what a scenario expects.",
+      body: await read("state-machine.md"),
+    },
+    {
+      name: "Kruit single source of truth",
+      description:
+        "The maintainer's design for where each fact the recruiter sees comes from (list, counts, grades, reasons, requirements, rejections, progress). Use before stating any number, count, grade or progress to the recruiter.",
+      body: await read("single-source-of-truth.md"),
+    },
+  ];
+}
+
+/**
  * The one instructions bundle every harness loads natively: INSTRUCTIONS (recruiter language, the
  * Main instructions, the product principles, the tool-name map, account memory) and the skills.
  */
@@ -34,7 +56,7 @@ export async function instructionBundle() {
   const main = RECRUITING_DEFAULT_BOTS.find((bot) => bot.key === "main");
   if (!main) throw new Error("no Main instructions");
   const instructions = `${RECRUITER_LANGUAGE}\n\n${main.instructions}\n\n${await productPrinciples()}\n\n${TOOL_NAMES}\n\n@memory/account.md\n`;
-  const skills = RECRUITING_DEFAULT_SKILLS.map((skill) => ({
+  const skills = [...RECRUITING_DEFAULT_SKILLS, ...(await designReferences())].map((skill) => ({
     name: slug(skill.name),
     file: `---\nname: ${slug(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.body}\n`,
   }));
