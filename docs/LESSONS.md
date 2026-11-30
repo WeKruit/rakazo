@@ -261,3 +261,5 @@ that repeats into the existing line instead of adding another.
 - Count a recruiting reply only when the admitted message or answered card leads to its visible output. In an active run, a queued steer can arrive before the earlier assistant finishes. Check the native frame ancestry and exercise overlapping roles and paginated chat history.
 
 - 11-30: Saving an outreach decision in role memory can leave only a paraphrase of the chosen email. Copy its exact public text into a versioned role artifact from the original message and read that saved version before claiming the draft is preserved.
+
+- 11-30: A role may finish a delegated request while the recruiter sees only the earlier promise in Kruit. Read both conversations after the role finishes and verify the return belongs to the original request. A browser pass also needs evidence that the requested control existed and the interaction took place.
