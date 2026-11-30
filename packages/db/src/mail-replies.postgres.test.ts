@@ -58,7 +58,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     });
     return bot.id;
   }
-  async function fixture(keepRuns = false, botId = identity.botId) {
+  async function fixture(keepRuns = false, botId = identity.botId, emailId = "anchor") {
     const { userId, spaceId, threadId } = identity;
     // One live run per agent and conversation: this agent's earlier card run has ended (kept:
     // it completed when the next run started). Otherwise every earlier card is cancelled.
@@ -100,7 +100,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       body: "Original draft",
       inReplyTo: {
         sourceId: "mail",
-        emailId: "anchor",
+        emailId,
         threadId: "mail-thread",
         subject: "Original",
         sender: "candidate@example.test",
@@ -111,7 +111,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const request = boundDirectApprovalRequest(
       { connectorId: "mcp", resourceId: "mail", resourceRevision: 1, toolName: "reply_to_email" },
       {
-        reply_to_uuid: "anchor",
+        reply_to_uuid: emailId,
         eaccount: draft.from,
         to: draft.to[0],
         subject: draft.subject,
@@ -386,8 +386,9 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(await same("Original draft")).toBeUndefined();
   });
   it("sends one email once: a second card for a sent reply cannot send it again", async () => {
-    const first = await fixture();
-    const second = await fixture(true);
+    // Its own candidate email: earlier tests in this conversation answered "anchor".
+    const first = await fixture(false, identity.botId, "anchor-once");
+    const second = await fixture(true, identity.botId, "anchor-once");
     const answer = { action: "send" as const, body: "Sent once", cc: [] };
     expect(await answerRunInput(prisma, { ...first.input, answer })).toBeTruthy();
     await prisma.externalEffect.update({
@@ -398,10 +399,10 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(
       await prisma.externalEffect.findUniqueOrThrow({ where: { id: second.effect.id } }),
     ).toMatchObject({ status: "intended" });
-    // A different text is a different email.
+    // A candidate's email gets one reply: a different text to the same email cannot send either.
     expect(
       await answerRunInput(prisma, { ...second.input, answer: { ...answer, body: "Another" } }),
-    ).toBeTruthy();
+    ).toBe(false);
   });
   it("finds people this account already sent a confirmed first email to from another campaign", async () => {
     const earlier = await fixture(true);

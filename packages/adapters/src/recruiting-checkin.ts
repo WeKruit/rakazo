@@ -15,6 +15,8 @@ import {
   submitConversationWakeOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { CandidateRecord } from "./candidate-record.js";
+import { candidateRecordLine, readCandidateRecords } from "./candidate-record.js";
 import {
   conversationCalls,
   directCampaigns,
@@ -151,6 +153,7 @@ const UNREAD_SOURCES: Record<string, string> = {
 export function recruitingCheckinPrompt(
   replies: readonly RecruitingRoleReply[],
   facts: { setAside: number; notListed: number; unread: readonly string[] },
+  records?: ReadonlyMap<string, CandidateRecord> | "unread",
 ): string {
   const { setAside, notListed, unread } = facts;
   return [
@@ -171,6 +174,11 @@ export function recruitingCheckinPrompt(
     ...replies.flatMap((reply) => [
       `- ${reply.name ?? reply.email ?? reply.from ?? "Unknown sender"}${reply.email ? ` <${reply.email}>` : ""}, ${reply.at}, subject "${oneLine(reply.subject, 160)}"${reply.automatic === "delivery_report" ? " (a delivery status report)" : ""} (reply id: ${reply.id})`,
       `  > ${oneLine(reply.body, PREVIEW_CHARS)}`,
+      ...[
+        records === "unread"
+          ? "  Record: not read."
+          : candidateRecordLine(records?.get(reply.email?.trim().toLowerCase() ?? "")),
+      ].filter(Boolean),
     ]),
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
@@ -475,11 +483,26 @@ export async function startRecruitingCheckin(
   if (!left.length && !(unread.length && unreadChanged))
     return skipped(fresh.length ? "only automatic replies" : "nothing new");
   const named = recipientNames(calls);
+  // Each replier's record in the role, so the reply is drafted against it.
+  const records = role
+    ? await readCandidateRecords(deps.prisma, actor, {
+        roleId: role.id,
+        threadId: thread.id,
+        emails: left.flatMap((reply) => (reply.email ? [reply.email] : [])),
+      }).catch((error: unknown) => {
+        getLogger().warn("recruiting.checkin.record_unread", {
+          threadId: thread.id,
+          error: String(error),
+        });
+        return "unread" as const;
+      })
+    : undefined;
   const prompt = recruitingCheckinPrompt(
     left.map((reply) =>
       reply.name ? reply : { ...reply, name: named.get(reply.email?.toLowerCase() ?? "") ?? null },
     ),
     { setAside: automatic.length, notListed: people.length - left.length, unread },
+    records,
   );
   const batch = createHash("sha256")
     .update(

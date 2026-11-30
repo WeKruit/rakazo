@@ -9,14 +9,14 @@ import type { MailReply } from "@rakazo/contracts";
 import { MailReplySchema } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { mailReplyState, publishMailReplyCard } from "@rakazo/db";
+import { findSameMailReply, mailReplyState, publishMailReplyCard } from "@rakazo/db";
 import { connectorRead } from "../../campaign-send-card.js";
 import { describeReplyToEmail } from "../../instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "../../mail-reply.js";
 import { mcpObject } from "../../recruiting-research.js";
 import { openQuestionsForEmail, takeOpenQuestions } from "../../reply-open-questions.js";
-import type { SendOutcome, SendRequest, ToolCall, ToolScope } from "./contract.js";
+import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "./contract.js";
 
 // A reply to a candidate's email, around the connector send (moved from the executor's
 // applyToolNow reply case): its card shows the original email and the exact reply, with the
@@ -86,7 +86,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       call: ToolCall,
       tool: Target,
       raw: Record<string, unknown>,
-    ): Promise<SendRequest | undefined> {
+    ): Promise<SendRequest | SettledSend | undefined> {
       const kind = replyKind(tool.route);
       if (!kind || !tool.route?.resourceId) return undefined;
       const context = await deps.context(call.scope, call);
@@ -128,6 +128,26 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       if (roleId) draft.inReplyTo.roleId = roleId;
       if (open.length) draft.openQuestions = open;
+      // A candidate's email gets one reply: a re-wake or a retry that answers it again gets the
+      // earlier reply's state instead of a second card (findSameMailReply, match "email").
+      const earlier = await deps.prisma.$transaction((tx) =>
+        findSameMailReply(tx, {
+          spaceId: call.scope.spaceId,
+          threadId: call.scope.threadId,
+          effectId: "",
+          draft,
+          match: "email",
+        }),
+      );
+      if (earlier)
+        return {
+          settled: {
+            sent: false,
+            reason: "this email already has a reply",
+            inReplyTo: { emailId: draft.inReplyTo.emailId },
+            earlierReply: { status: earlier.status },
+          },
+        };
       return {
         request: bound(route, args),
         card: {

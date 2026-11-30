@@ -709,8 +709,10 @@ async function candidatesAnswer(journey, tag, label) {
     const address = candidate.address.toLowerCase();
     const thread = mail.filter((email) => String(email.lead).toLowerCase() === address);
     const last = thread.at(-1);
-    // The newest email is the recruiter's (1 a campaign step, 3 a reply), so the candidate answers it.
-    if (![1, 3].includes(last?.ue_type)) continue;
+    // The newest email is the recruiter's (1 a campaign step, 3 a reply), so the candidate answers
+    // it; a candidate who `followsUp` also writes once more before any answer comes.
+    const followUp = candidate.followsUp && last?.ue_type === 2 && thread.at(-2)?.ue_type !== 2;
+    if (![1, 3].includes(last?.ue_type) && !followUp) continue;
     const text = thread
       .map(
         (email) =>
