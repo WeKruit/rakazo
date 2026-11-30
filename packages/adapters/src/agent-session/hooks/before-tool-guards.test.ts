@@ -149,7 +149,7 @@ describe("before_tool guards: parity with the executor closure", () => {
     }
   });
 
-  it("4. owner rules: a block rule refuses; a require-approval rule needs a card, which only a send tool shows", async () => {
+  it("4. owner rules: a block rule refuses; a require-approval rule holds the call for its card", async () => {
     const rules: ActionApprovalRule[] = [
       { effect: "block", matchKind: "tool", matchValue: "web_fetch" },
       { effect: "require_approval", matchKind: "tool", matchValue: "crm__update_record" },
@@ -158,12 +158,16 @@ describe("before_tool guards: parity with the executor closure", () => {
     const guards = createBeforeToolGuards(input);
     expect((await guards.checkTool(call("web_fetch", {})))?.reason).toBe(BLOCKED_TOOL_REFUSAL);
     expect((await createToolGate(input)(call("web_fetch", {})))?.reason).toBe(BLOCKED_TOOL_REFUSAL);
-    // Old: `plan === "ask"` shows the approval card; the call does not run before its answer.
-    expect((await guards.checkTool(call("crm__update_record", {})))?.reason).toBe(
-      CARD_NOT_AVAILABLE_REFUSAL,
-    );
+    // `plan === "ask"` shows the approval card (Claude Code PreToolUse "ask"): the call reaches
+    // its own execute, which shows the card, and does not run before its answer.
+    expect(await guards.checkTool(call("crm__update_record", {}))).toBeUndefined();
+    expect(guards.heldByRule("crm__update_record-call")).toBe(true);
+    expect(guards.heldByRule("crm__update_record-call")).toBe(false);
+    expect(await guards.checkTool(call("web_search", {}))).toBeUndefined();
+    expect(guards.heldByRule("web_search-call")).toBe(false);
     const sending = createBeforeToolGuards({ ...input, toolEffect: () => "send" });
     expect(await sending.checkTool(call("crm__update_record", {}))).toBeUndefined();
+    expect(sending.heldByRule("crm__update_record-call")).toBe(false);
     // Auto review on (`plan === "judge"`): the checker reviews outside sends only, so a
     // consequential write or delete_bot that is not a send runs.
     const reviewed = createBeforeToolGuards(

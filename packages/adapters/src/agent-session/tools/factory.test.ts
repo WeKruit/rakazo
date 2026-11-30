@@ -233,6 +233,75 @@ describe("buildToolSet", () => {
     expect(ledger.confirmation.decide).toHaveBeenCalledTimes(1);
   });
 
+  it("holds a call an owner's rule asks about on its card, and runs it once when pressed", async () => {
+    const run = vi.fn(async (args: Record<string, unknown>) => ({ saved: args.note }));
+    const noteTool: ToolDefinition = {
+      name: "save_note",
+      description: "Saves a note.",
+      parameters: Type.Object({ note: Type.String() }),
+      family: "recruiting",
+      effect: "internal",
+      run,
+    };
+    const held = services({
+      kind: "card",
+      effectId: "effect-1",
+      result: { content: [{ type: "text", text: "Card shown." }], details: {} },
+    });
+    const set = buildToolSet([noteTool], {
+      services: held,
+      heldByRule: (toolCallId) => toolCallId === "held-call",
+    });
+    const paused = await set.tools[0]!.execute(
+      "held-call",
+      { note: "hi" },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(paused.terminate).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    expect(held.confirmation.decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: "save_note",
+        send: expect.objectContaining({ request: { note: "hi" }, ownerRule: true }),
+      }),
+    );
+    // Not held: the call runs as it is.
+    await set.tools[0]!.execute(
+      "free-call",
+      { note: "a" },
+      () => undefined,
+      scope,
+      invocation,
+      context,
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+
+    const call = {
+      scope,
+      invocationId: "inv-1",
+      operationId: "run-2",
+      signal: new AbortController().signal,
+      progress: () => undefined,
+      memo: invocation,
+      services: held,
+    };
+    const result = await dispatchApproved(
+      set,
+      { id: "effect-1", kind: "save_note", request: { note: "hi" }, result: { ownerRule: true } },
+      call,
+    );
+    expect(result.details).toEqual({ saved: "hi" });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(held.effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { saved: "hi" });
+    // A card no rule held for this tool is never replayed.
+    await expect(
+      dispatchApproved(set, { id: "effect-2", kind: "save_note", request: { note: "x" } }, call),
+    ).rejects.toThrow("No send tool");
+  });
+
   it("refuses a second definition under one stored name", () => {
     expect(() =>
       buildToolSet([readTool, readTool], { services: services({ kind: "settled", result: {} }) }),

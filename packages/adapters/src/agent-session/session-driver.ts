@@ -36,7 +36,7 @@ import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
 import { prismaSeedSource, seedSession } from "./session-seed.js";
 import type { ToolScope, ToolServices } from "./tools/contract.js";
-import { dispatchApproved } from "./tools/factory.js";
+import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
 
 /** A stopped run whose operation no lane is running ends here, as Stop asked. */
@@ -202,13 +202,15 @@ export async function runApprovedCall(
     request: effect.request as JsonValue,
     result: effect.result as JsonValue | null,
   };
-  // Only an outside send shows a card now. A card kept from before (a retired tool, one that no
-  // longer asks, or one this agent no longer has) is closed and nothing runs: its stored request
-  // is never replayed out of its turn.
+  // An outside send shows a card, and so does a call an owner's rule held. A card kept from
+  // before (a retired tool, one that no longer asks, or one this agent no longer has) is closed
+  // and nothing runs: its stored request is never replayed out of its turn.
   const sends = [...toolSet.byName.values()].some(
     (definition) => definition.effect === "send" && definition.dispatches?.(stored) === true,
   );
-  if (!sends && toolSet.byName.get(effect.kind)?.effect !== "send") {
+  const own = toolSet.byName.get(effect.kind);
+  const held = own !== undefined && own.effect !== "send" && heldByOwnerRule(stored.result);
+  if (!sends && own?.effect !== "send" && !held) {
     await deps.prisma.externalEffect.updateMany({
       where: { id: effect.id, spaceId: scope.spaceId, status: { in: ["intended", "approved"] } },
       data: { status: "cancelled", result: { error: NO_LONGER_AVAILABLE, dispatched: false } },

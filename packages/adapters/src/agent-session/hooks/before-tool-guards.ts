@@ -36,8 +36,9 @@ import type { ToolEffect } from "../tools/contract.js";
 // Code PreToolUse / PostToolUse hooks). Same checks, same order, same refusal text as on the
 // session path today, where `createToolGate` runs in `before_tool` and the closure after it.
 // A check that would show a card cannot pause the call here: a send tool shows its card in its
-// own `execute` (tools/confirmation.ts). Auto review and a built-in's one-time decision
-// (create_space) apply to sends only; any other call that needs a card is not run.
+// own `execute` (tools/confirmation.ts), and so does a call an owner's require-approval rule
+// holds (`heldByRule`). Auto review and a built-in's one-time decision (create_space) apply to
+// sends only; any other call that needs a card is not run.
 
 /** Built-ins that reach the outside network (executor.ts `EGRESS_BUILTIN_TOOLS`). */
 export const EGRESS_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
@@ -105,12 +106,19 @@ export interface BeforeToolGuards {
   afterTool: HookHandler<"after_tool">;
   /** Whether this run read outside text in this process. */
   readExternalText(runId: string): boolean;
+  /**
+   * Whether an owner's require-approval rule holds this checked call for a card, read once by
+   * its own `execute` (Claude Code PreToolUse "ask"; OpenAI Agents SDK `needsApproval`).
+   */
+  heldByRule(toolCallId: string): boolean;
 }
 
 interface RunState {
   runId: string;
   readExternalText: boolean;
   credits: ReturnType<typeof createCreditGuard>;
+  /** Calls an owner's rule holds for a card, until their `execute` reads it. */
+  held: Set<string>;
 }
 
 export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeToolGuards {
@@ -119,7 +127,7 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
   let state: RunState | undefined;
   const stateFor = (runId: string): RunState => {
     if (state?.runId !== runId)
-      state = { runId, readExternalText: false, credits: createCreditGuard() };
+      state = { runId, readExternalText: false, credits: createCreditGuard(), held: new Set() };
     return state;
   };
   const readExternalText = (runId: string) =>
@@ -161,12 +169,17 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
     if (card === EXTERNAL_TEXT_TRIGGER_REFUSAL) return { reason: card };
     if (!card || input.toolEffect?.(name) === "send" || cardlessOutsideSends(card, name))
       return undefined;
+    if (card === "owner_rule") {
+      run.held.add(call.toolCallId);
+      return undefined;
+    }
     return { reason: CARD_NOT_AVAILABLE_REFUSAL };
   };
 
   return {
     checkTool,
     readExternalText,
+    heldByRule: (toolCallId) => state?.held.delete(toolCallId) === true,
     beforeTool: async (event) => {
       const block = await checkTool({
         runId: event.runId,
@@ -200,7 +213,8 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
 /**
  * The cards the runner shows only for an outside send: auto review checks sends alone, and a
  * built-in's one-time decision (create_space) runs without one. An owner's require-approval
- * rule, an unattended run and a memory save after outside text still refuse the call.
+ * rule holds any call for its card; an unattended run and a memory save after outside text still
+ * refuse the call.
  */
 function cardlessOutsideSends(card: CardRequirement, name: string): boolean {
   return (
