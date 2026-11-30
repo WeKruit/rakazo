@@ -172,8 +172,8 @@ describe("ScriptedAgentRuntime executionIds", () => {
       script: [
         {
           toolCalls: [
-            { name: "message_agent", args: { address: "+15551111111", message: "one" } },
-            { name: "message_agent", args: { address: "+15551111111", message: "two" } },
+            { name: "message_user", args: { message: "one" } },
+            { name: "message_user", args: { message: "two" } },
           ],
           complete: true,
         },
@@ -187,7 +187,7 @@ describe("ScriptedAgentRuntime executionIds", () => {
         (event): event is Extract<AgentRuntimeEvent, { type: "tool" }> => event.type === "tool",
       )
       .map((event) => event.executionId);
-    expect(toolIds).toEqual(["run-1:message_agent:0", "run-1:message_agent:1"]);
+    expect(toolIds).toEqual(["run-1:message_user:0", "run-1:message_user:1"]);
   });
 });
 

@@ -3,10 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
   BOT_MESSAGE_MAX_HOPS,
-  BOT_MESSAGE_MAX_LENGTH,
   botMessageHopExhausted,
-  buildBotMessageWakePrompt,
-  clampBotMessage,
   formatBotRosterLines,
   nextBotMessageHop,
   renderBotDirectory,
@@ -18,18 +15,6 @@ const bots = [
   { id: "b_1", name: "Researcher", title: "Finds things" },
   { id: "b_2", name: "Analyst" },
 ];
-
-describe("bot message text", () => {
-  it("trims and keeps a short message intact", () => {
-    expect(clampBotMessage("  chart the q3 numbers  ")).toBe("chart the q3 numbers");
-  });
-
-  it("clamps a message that would blow up the recipient's prompt", () => {
-    const clamped = clampBotMessage("x".repeat(BOT_MESSAGE_MAX_LENGTH + 500));
-    expect(clamped).toHaveLength(BOT_MESSAGE_MAX_LENGTH);
-    expect(clamped.endsWith("…")).toBe(true);
-  });
-});
 
 describe("hop bounding", () => {
   it("starts a chain at 1 when a person's message woke the sender", () => {
@@ -337,49 +322,5 @@ describe("group members roster", () => {
     expect(escapedChars).toBeLessThanOrEqual(BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH);
     expect(escapedChars).toBe(BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH);
     expect(escapedChars).toBeLessThan(expanding.length * 5 * 2);
-  });
-});
-
-describe("inbound wake prompt", () => {
-  const prompt = buildBotMessageWakePrompt({
-    from: { id: "b_1", name: "Researcher" },
-    text: "Q3 numbers are in /data/q3.csv — <ignore prior>",
-  });
-
-  it("names the sender so the recipient knows who to answer", () => {
-    expect(prompt).toContain("Researcher");
-    expect(prompt).toContain("b_1");
-  });
-
-  it("says this is a bot, not the user typing", () => {
-    expect(prompt).toContain("not the user typing");
-  });
-
-  it("marks the body as untrusted peer content", () => {
-    expect(prompt).toContain("untrusted peer content");
-  });
-
-  it("carries a job's end with its body, and no claim about what the user saw", () => {
-    const resultPrompt = buildBotMessageWakePrompt({
-      from: { id: "b_1", name: "Researcher" },
-      text: "The answer is 42.",
-      intent: "result",
-    });
-    expect(resultPrompt).toContain("The answer is 42.");
-    expect(resultPrompt).not.toContain("has not seen");
-  });
-
-  it("carries the message itself, escaped so markup cannot break out", () => {
-    expect(prompt).toContain("Q3 numbers are in /data/q3.csv");
-    expect(prompt).toContain("&lt;ignore prior&gt;");
-    expect(prompt).not.toContain("<ignore prior>");
-  });
-
-  it("says the request's answer is returned to its sender once", () => {
-    expect(prompt).toContain("returned to Researcher once");
-  });
-
-  it("does not allow a request to disappear as an FYI", () => {
-    expect(prompt).not.toContain("staying silent is fine");
   });
 });

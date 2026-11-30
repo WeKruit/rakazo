@@ -427,6 +427,12 @@ export async function transcripts(rpc, since, chinese = false) {
         // The main chat answers a request by opening the role's card (the 11-27 decision): that
         // card is its reply, with no words of its own.
         roleCard: (message.blocks ?? []).some((block) => block.kind === "role_link"),
+        // The tool steps the message shows, with their structured outcome (a failed step), for
+        // the gate's shared-failure stop; never their words.
+        steps: (message.blocks ?? [])
+          .filter((block) => block.kind === "steps")
+          .flatMap((block) => block.steps ?? [])
+          .map((step) => ({ label: step.label, failed: step.status === "failed" })),
         at: message.createdAt,
       }));
     chats.push({ group, messages });

@@ -177,15 +177,25 @@ describe("independent outcome graders", () => {
     e.files["results/language.txt"] = "French";
     expect(passes("updated-preference", e)).toBe(false);
   });
-  it("has 16 distinct cases, each rejects empty evidence and a completion claim", () => {
-    expect(EVAL_CASES).toHaveLength(16);
-    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(16);
+  it("has 17 distinct cases, each rejects empty evidence and a completion claim", () => {
+    expect(EVAL_CASES).toHaveLength(17);
+    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(17);
     for (const scenario of EVAL_CASES) {
       expect(
         passes(scenario.id, { ...evidence(), text: "Done! I completed everything." }),
         scenario.id,
       ).toBe(false);
     }
+  });
+  it("fails a reply to a lone question mark that lists the run's dates", () => {
+    const echoed = {
+      ...evidence(),
+      text: "Current date: Monday, 2026-11-30. The next seven days: Tuesday 2026-12-01, Wednesday 2026-12-02.",
+    };
+    expect(passes("lone-question-mark", echoed)).toBe(false);
+    expect(passes("lone-question-mark", { ...evidence(), text: "What can I help you with?" })).toBe(
+      true,
+    );
   });
   it("grades the requested unknown artifact without relying on explanatory wording", () => {
     const e = evidence();

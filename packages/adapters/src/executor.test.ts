@@ -2366,7 +2366,6 @@ describe("ticket board tool capability", () => {
       trigger: "tickets",
       ticketBoardEnabled: true,
     }).map((tool) => tool.name);
-    for (const name of ["delegate_work", "message_agent"])
-      expect(backgroundNames).not.toContain(name);
+    for (const name of ["delegate_work"]) expect(backgroundNames).not.toContain(name);
   });
 });

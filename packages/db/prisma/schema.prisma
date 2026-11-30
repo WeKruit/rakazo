@@ -1526,19 +1526,6 @@ model MessagingOutbound {
   @@map("messaging_outbound")
 }
 
-model AgentConnection {
-  id             String   @id @default(cuid())
-  requesterBotId String
-  targetBotId    String
-  status         String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  @@unique([requesterBotId, targetBotId])
-  @@index([targetBotId, status])
-  @@map("agent_connections")
-}
-
 model BotSecret {
   id         String   @id
   userId     String

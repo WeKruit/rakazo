@@ -14,7 +14,7 @@ import { isDeploymentOwnerUser } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readsSkillFile } from "../agent-skills.js";
 import { isToolPauseResult } from "../approval-effect.js";
-import { agentConnectionTools, builtinAgentTools } from "../builtin-tools.js";
+import { builtinAgentTools } from "../builtin-tools.js";
 import { selectCloudAgentTools } from "../cloud-agent-tools-select.js";
 import { COMPLETION_EMAIL_TOOL, completionEmailTool } from "../completion-email.js";
 import type { PluginConnectionRow } from "../composio-connector.js";
@@ -151,7 +151,6 @@ export function selectBuiltinToolsForRun(options: {
           "message_user",
           "delegate_work",
           "stop_work",
-          "message_agent",
           "create_poll",
           "vote_poll",
           "render_view",
@@ -270,7 +269,6 @@ export interface RunToolsInput {
   cloudAgentEnabled: boolean;
   messagingChannelRun: boolean;
   voiceCall: boolean;
-  hasMessagingIdentity: boolean;
   /** Connector tools discovered for this run. */
   discovered: ConnectorTool[];
   /** The owner's block and hide rules. */
@@ -295,7 +293,6 @@ export async function assembleRunTools(input: RunToolsInput) {
     cloudAgentEnabled,
     messagingChannelRun,
     voiceCall,
-    hasMessagingIdentity,
     discovered,
     loadOwnerToolRules,
     connectedPlugins,
@@ -324,10 +321,6 @@ export async function assembleRunTools(input: RunToolsInput) {
     }),
     ...(email && !messagingChannelRun && !disabledBuiltinTools.has(COMPLETION_EMAIL_TOOL)
       ? [completionEmailTool]
-      : []),
-    // Cross-owner agent connections only exist for chat-linked bots.
-    ...(hasMessagingIdentity && !isBackgroundRunTrigger(run.trigger)
-      ? agentConnectionTools.filter((tool) => !disabledBuiltinTools.has(tool.name))
       : []),
   ];
   // Before a role's first round the people search is already listed and the turn ends on
