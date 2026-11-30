@@ -43,6 +43,13 @@ const payloadSchemas = {
     botId: z.string().min(1),
     agentRunId: z.string().min(1),
   }),
+  "sending_mailbox.wait": z.object({
+    threadId: z.string().min(1),
+    botId: z.string().min(1),
+    serverId: z.string().min(1),
+    email: z.email(),
+    since: z.iso.datetime({ offset: true }),
+  }),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
   "notification.retry": z.object({
     runId: z.string().min(1),
@@ -224,6 +231,20 @@ export function recruitingAgentRunWaitJob(
     name: "recruiting_agent_run.wait",
     payload,
     replaceKey: `recruiting_agent_run.wait:${payload.agentRunId}`,
+    availableAt,
+  };
+}
+
+/** One wait per conversation and mailbox: a later failed send keeps the waiting one and its start. */
+export function sendingMailboxWaitJob(
+  payload: BackgroundJobPayloads["sending_mailbox.wait"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "sending_mailbox.wait",
+    payload,
+    replaceKey: `sending_mailbox.wait:${payload.threadId}:${payload.email}`,
+    keepExisting: true,
     availableAt,
   };
 }
