@@ -59,7 +59,10 @@ const FRAME_STATUS = {
  */
 export function applyAccountFrame<
   B extends Pick<Bot, "id" | "status" | "name" | "unread" | "preview" | "runErrorId">,
-  G extends Pick<Group, "id" | "name" | "unread" | "preview" | "working" | "needsInput">,
+  G extends Pick<
+    Group,
+    "id" | "name" | "unread" | "preview" | "working" | "needsInput" | "shown" | "searching"
+  >,
 >(
   lists: { bots: B[]; groups: G[] },
   frame: SidebarBotState,
@@ -96,6 +99,8 @@ export function applyAccountFrame<
       needsInput: frame.needsInput,
       unread: frame.unread,
       preview: frame.preview,
+      shown: frame.shown,
+      searching: frame.searching,
     } as Partial<G>);
     if (next === group) return { ...lists, known: true };
     const groups = [...lists.groups];

@@ -5,6 +5,7 @@ import {
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
+  recruiterService,
   recruitingAgentScope,
   screenLanguage,
   screenNote,
@@ -118,5 +119,16 @@ describe("recruitingAgentScope", () => {
     for (const bot of RECRUITING_DEFAULT_BOTS)
       for (const developer of ["shell", "write_file", "allow_computer_site"])
         expect(recruitingAgentScope(key(bot.key), "role-group")?.tools).not.toContain(developer);
+  });
+});
+
+describe("recruiterService", () => {
+  it("keeps the recruiter's mailbox, calendar and platform services, not other apps", () => {
+    const at = (endpoint: string, slug = "app") => recruiterService({ slug, name: slug, endpoint });
+    expect(at("https://gmailmcp.googleapis.com/mcp/v1/")).toBe(true);
+    expect(at("https://calendarmcp.googleapis.com/mcp/v1")).toBe(true);
+    expect(at("https://mcp.exa.ai/mcp?tools=web_search_exa")).toBe(true);
+    expect(at("https://records.example.test/mcp", "recruiting-crm")).toBe(true);
+    expect(at("https://mcp.notion.com/mcp")).toBe(false);
   });
 });

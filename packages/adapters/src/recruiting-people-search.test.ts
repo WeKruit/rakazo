@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveRecruitingPeopleSearch } from "./recruiting-tools.js";
+import { savedSearchPeople, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
 const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
@@ -168,26 +168,30 @@ describe("saveRecruitingPeopleSearch", () => {
   });
 
   it("returns the rows already saved as searches returned instead of saving them again", async () => {
-    const result = await saveRecruitingPeopleSearch(
-      deps(null, [autoSave("search-1", 2, "first"), autoSave("search-2", 6, "second")]),
-      trusted,
-      {} as never,
-      context,
-    );
+    const saving = deps(null, [
+      autoSave("search-1", 2, "first"),
+      autoSave("search-2", 6, "second"),
+    ]);
+    const result = await saveRecruitingPeopleSearch(saving, trusted, {} as never, context);
     expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
+    // The save names who it holds; each person is read back from their saved row.
+    expect(result).toEqual({
       status: "saved",
       newPeople: 2,
       candidateRows: [
-        {
-          candidateKey: "first",
-          name: "Saved autosave-search-1",
-          reason: "Why the search returned them",
-          snippet: "From the saved row",
-        },
-        { candidateKey: "second", name: "Saved autosave-search-2" },
+        { rowIndex: 0, candidateKey: "first", alreadyInPool: false, pageId: "autosave-search-1" },
+        { rowIndex: 0, candidateKey: "second", alreadyInPool: false, pageId: "autosave-search-2" },
       ],
     });
+    expect(await savedSearchPeople((saving as { prisma: never }).prisma, result)).toMatchObject([
+      {
+        candidateKey: "first",
+        name: "Saved autosave-search-1",
+        reason: "Why the search returned them",
+        snippet: "From the saved row",
+      },
+      { candidateKey: "second", name: "Saved autosave-search-2" },
+    ]);
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "save-2", status: "executing" } }),
     );

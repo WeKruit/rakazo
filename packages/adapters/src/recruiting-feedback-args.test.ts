@@ -5,7 +5,7 @@ import {
   feedbackSaveRefused,
   filledRecruitingFeedbackArgs,
   recruitingFeedbackRole,
-} from "./executor.js";
+} from "./agent-session/tools/recruiting/feedback.js";
 import { recruitingFeedbackInputError } from "./recruiting-feedback.js";
 
 const people = [

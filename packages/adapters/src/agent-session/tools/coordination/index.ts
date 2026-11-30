@@ -1,11 +1,6 @@
 import { redactSecrets } from "@rakazo/core";
-import {
-  connectAgent,
-  messageConnectedAgent,
-  respondAgentConnection,
-} from "../../../agent-connections.js";
 import { waitForBackgroundWork } from "../../../background-wait.js";
-import { agentConnectionTools, builtinAgentTools } from "../../../builtin-tools.js";
+import { builtinAgentTools } from "../../../builtin-tools.js";
 import { delegateWork } from "../../../delegate-work.js";
 import { newestRecruiterMessage } from "../../../global-role-writes.js";
 import { stopConversationWork } from "../../../stop-work.js";
@@ -21,13 +16,12 @@ import { defineBuiltin, sourceTool } from "../builtin/define.js";
 import type { BuiltinServices } from "../builtin/services.js";
 import type { ToolDefinition } from "../contract.js";
 
-// Coordination: giving work out, waiting for it, stopping it, a progress note to the person, and
-// agents connected across owners (moved from the executor closure, `applyToolNow`; Workloop
+// Coordination: giving work out, waiting for it, stopping it, and a progress note to the person
+// (moved from the executor closure, `applyToolNow`; Workloop
 // agent / wait / job_cancel, Claude Code Agent). The hand-off code itself stays in its modules
 // (delegate-work.ts, child-jobs.ts, background-wait.ts, stop-work.ts).
 
 const tool = (name: string) => sourceTool(builtinAgentTools, name);
-const connectionTool = (name: string) => sourceTool(agentConnectionTools, name);
 const coordination = { family: "coordination" } as const;
 
 export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
@@ -162,61 +156,6 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
               note: "This progress update was cut off at 500 characters and the user only saw the truncated version above.",
             }
           : { ok: true };
-      },
-      coordination,
-    ),
-    defineBuiltin(
-      connectionTool("connect_agent"),
-      "internal",
-      async (args, call) => {
-        const { deps } = services;
-        const { run, bot } = await services.operation(call);
-        const result = await connectAgent(
-          deps,
-          { ...run, sourceMessageId: run.sourceMessageId },
-          { id: bot.id, name: bot.name },
-          { address: args.address ? String(args.address) : undefined },
-        );
-        if (!result.ok) return { error: result.error };
-        return result;
-      },
-      coordination,
-    ),
-    defineBuiltin(
-      connectionTool("respond_agent_connection"),
-      "internal",
-      async (args, call) => {
-        const { deps } = services;
-        const { run, bot } = await services.operation(call);
-        const result = await respondAgentConnection(
-          deps,
-          { ...run, sourceMessageId: run.sourceMessageId },
-          { id: bot.id, name: bot.name },
-          { accept: Boolean(args.accept) },
-        );
-        if (!result.ok) return { error: result.error };
-        return result;
-      },
-      coordination,
-    ),
-    defineBuiltin(
-      connectionTool("message_agent"),
-      "internal",
-      async (args, call) => {
-        const { deps } = services;
-        const { run, bot, secrets } = await services.operation(call);
-        const result = await messageConnectedAgent(
-          deps,
-          { ...run, sourceMessageId: run.sourceMessageId },
-          { id: bot.id, name: bot.name },
-          {
-            address: args.address ? String(args.address) : undefined,
-            message: redactSecrets(String(args.message ?? ""), secrets.values),
-            deliveryKey: call.invocationId,
-          },
-        );
-        if (!result.ok) return { error: result.error };
-        return result;
       },
       coordination,
     ),

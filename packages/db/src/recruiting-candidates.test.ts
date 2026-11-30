@@ -281,7 +281,6 @@ describe("candidate listing and shortlist boundaries", () => {
               rankingGroup: "worth_talking",
               query: "",
               shortlisted: null,
-              actionId: null,
               sourceEffectId: null,
             }),
           )
@@ -430,7 +429,6 @@ describe("candidate listing and shortlist boundaries", () => {
         expect(sql.sql).toContain('AND page."effectId" = ?');
         expect(sql.sql).toContain('b."sourcePageId" IS NOT NULL');
         expect(sql.values).toContain("native-read");
-        expect(sql.sql).not.toContain('page."actionId" =');
       }
       const totals = f.tx.$queryRaw.mock.calls[0]![0] as { sql: string };
       expect(totals.sql).toContain('(SELECT count(*) FROM filtered) AS "total"');
@@ -444,7 +442,6 @@ describe("candidate listing and shortlist boundaries", () => {
             sourceProjection: 2,
             query: search,
             shortlisted: null,
-            actionId: null,
             sourceEffectId: "native-read",
           }),
         )
@@ -466,7 +463,6 @@ describe("candidate listing and shortlist boundaries", () => {
         { query: "Different" },
         { sourceEffectId: "other-read" },
         { sourceEffectId: undefined },
-        { actionId: "action" },
       ])
         await expect(
           recruiting.listRecruitingCandidates(f.prisma, actor, {
@@ -522,11 +518,7 @@ describe("candidate listing and shortlist boundaries", () => {
     expect(query.sql).toContain('AND page."effectId" = ?');
     expect(f.tx.recruitingCandidatePage.findMany).not.toHaveBeenCalled();
   });
-  it.each([
-    { sourceEffectId: "historical-page" },
-    { actionId: "historical-action" },
-    { sourceEffectId: "historical-page", actionId: "historical-action" },
-  ])(
+  it.each([{ sourceEffectId: "historical-page" }])(
     "uses one explicit observation scope for profile, primary source and matches: %j",
     async (filters) => {
       const f = fixture();
@@ -573,8 +565,7 @@ describe("candidate listing and shortlist boundaries", () => {
           query.sql.indexOf(") match ON true"),
         );
         for (const field of Object.keys(filters)) {
-          const column = field === "sourceEffectId" ? "effectId" : "actionId";
-          const predicate = `AND page."${column}" = ?`;
+          const predicate = `AND page."effectId" = ?`;
           for (const section of [primary, profile, matches]) expect(section).toContain(predicate);
           expect(query.values).toContain(filters[field as keyof typeof filters]);
         }
@@ -586,42 +577,6 @@ describe("candidate listing and shortlist boundaries", () => {
       }
     },
   );
-  it("binds original-rank comparability to the selected action's saved pages", async () => {
-    const f = fixture();
-    f.tx.recruitingCandidatePage.findMany.mockResolvedValue([{ effectId: "action-only-page" }]);
-    f.tx.$queryRaw.mockResolvedValueOnce(
-      candidateProjectionRows(
-        [
-          {
-            total: 0n,
-            rankAvailable: false,
-            tierAvailable: false,
-            scoreAvailable: false,
-            sourceRows: 0n,
-            candidates: 0n,
-            identifiedCandidates: 0n,
-            shortlisted: 0n,
-          },
-        ],
-        [],
-      ) as never,
-    );
-    await recruiting.listRecruitingCandidates(f.prisma, actor, {
-      roleId: "role",
-      actionId: "action",
-      sort: "rank",
-    });
-    expect(f.tx.recruitingCandidatePage.findMany).toHaveBeenCalledExactlyOnceWith({
-      where: { roleId: "role", actionId: "action" },
-      select: { effectId: true },
-      orderBy: [{ observedAt: "desc" }, { effectId: "desc" }],
-      take: 1,
-    });
-    const query = f.tx.$queryRaw.mock.lastCall![0] as { sql: string; values: unknown[] };
-    expect(query.values).toContain("action-only-page");
-    expect(query.sql).toContain('AND page."actionId" = ?');
-    expect(query.sql).not.toContain('AND page."effectId" = ?');
-  });
   it.each(["name", "recent", "rank", "tier"] as const)(
     "rejects a pre-source-projection %s cursor before reading a historical view",
     async (sort) => {
@@ -635,7 +590,6 @@ describe("candidate listing and shortlist boundaries", () => {
             ...(sort === "rank" ? { rankProjection: 2 } : {}),
             query: "",
             shortlisted: null,
-            actionId: null,
             sourceEffectId: "historical-page",
           }),
         )
@@ -696,7 +650,6 @@ describe("candidate listing and shortlist boundaries", () => {
             ...(sourceEffectId !== undefined ? { sourceProjection: 2 } : {}),
             query: "",
             shortlisted: null,
-            actionId: null,
             sourceEffectId: sourceEffectId ?? null,
           }),
         )
@@ -746,7 +699,6 @@ describe("candidate listing and shortlist boundaries", () => {
             sourceProjection: 2,
             query: "",
             shortlisted: null,
-            actionId: null,
             sourceEffectId: "selected-result",
           }),
         )
@@ -1238,15 +1190,6 @@ function observationFixture(rows: readonly unknown[] | undefined) {
     },
     run: { findFirst: vi.fn(async () => run), findUniqueOrThrow: vi.fn(async () => run) },
     recruitingRoleRevision: { findFirst: vi.fn(async () => revision) },
-    recruitingResearchAction: {
-      findFirst: vi.fn(async () => action),
-      findUniqueOrThrow: vi.fn(async () => action),
-      update: vi.fn(async ({ data }) => ({ ...action, ...data })),
-    },
-    recruitingResearchTask: {
-      findUnique: vi.fn(async () => task),
-      findUniqueOrThrow: vi.fn(async () => task),
-    },
     mcpServer: { findFirst: vi.fn(async () => ({ ...actor, id: "server", revision: 1 })) },
     message: { findMany: vi.fn(async () => [human]), findUnique: vi.fn(async () => human) },
     artifact: {
@@ -4893,7 +4836,7 @@ async function nativeSourceFixture(additionalRows: readonly unknown[] = []) {
     hash: createHash("sha256").update(bytes).digest("hex"),
     size: bytes.length,
   });
-  Object.assign(f.page, { taskId: null, actionId: null, artifactHash: artifact.hash });
+  Object.assign(f.page, { artifactHash: artifact.hash });
   const event = {
     id: "native-saved",
     seq: 3,
@@ -5154,7 +5097,6 @@ describe("native candidate source provenance", () => {
     const f = await nativeSourceFixture();
     const tx = {
       ...f.tx,
-      recruitingResearchTask: { findMany: vi.fn(async () => []) },
       recruitingCandidatePage: {
         ...f.tx.recruitingCandidatePage,
         findMany: vi.fn(async () => [{ ...f.page, effect: f.read }]),
@@ -5167,8 +5109,6 @@ describe("native candidate source provenance", () => {
     } as unknown as PrismaClient;
     const result = await recruiting.listRecruitingResearch(prisma, actor, { roleId: "role" });
     expect(result).toEqual({
-      tasks: [],
-      actions: [],
       observations: [
         {
           effectId: "read",
@@ -5183,7 +5123,7 @@ describe("native candidate source provenance", () => {
       ],
     });
     expect(tx.recruitingCandidatePage.findMany).toHaveBeenCalledWith({
-      where: { roleId: "role", taskId: null, actionId: null },
+      where: { roleId: "role" },
       orderBy: [{ observedAt: "asc" }, { effectId: "asc" }],
       include: { effect: { select: { runId: true, request: true } } },
     });
@@ -5207,8 +5147,6 @@ describe("native candidate source provenance", () => {
     });
     expect(sources.items[0]).toMatchObject({
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       effectId: "read",
       roleRevisionId: "revision",
       artifactRef: { artifactId: f.artifact.id, sha256: f.artifact.hash },
@@ -5219,7 +5157,6 @@ describe("native candidate source provenance", () => {
       take: 26,
       include: { page: { include: { effect: { select: { request: true } } } } },
     });
-    expect(f.tx.recruitingResearchAction.findFirst).not.toHaveBeenCalled();
   });
   it("loads source imports once and keeps each receipt on its exact source page", async () => {
     const f = await nativeSourceFixture();
@@ -5448,8 +5385,6 @@ describe("native candidate source provenance", () => {
       expect((await result).items[0]?.latestSource).toMatchObject({
         effectId: pageId,
         rowIndex,
-        taskId: null,
-        actionId: null,
         roleRevisionId: "revision",
         artifactRef: { artifactId: f.artifact.id, sha256: f.artifact.hash },
       });
@@ -5464,18 +5399,6 @@ describe("native candidate source provenance", () => {
       );
     },
   );
-  it("keeps the exact provider task separate from historical custom task/action links", async () => {
-    const f = crmFixture();
-    const sources = await recruiting.listRecruitingCandidateSources(f.prisma, actor, {
-      roleId: "role",
-      candidateKey: f.occurrence.candidateKey,
-    });
-    expect(sources.items[0]).toMatchObject({
-      providerTaskId: "provider-task",
-      taskId: "task",
-      actionId: "action",
-    });
-  });
   it.each([{ userId: "other" }, { spaceId: "other" }])(
     "rejects an actor mismatch before reading source metadata: %j",
     async (mismatch) => {
@@ -5591,8 +5514,6 @@ describe("recruiter CSV candidate import", () => {
       data: expect.objectContaining({
         effectId: "save",
         roleId: "role",
-        taskId: null,
-        actionId: null,
         roleRevisionId: "revision",
         artifactId: "observation-artifact",
         artifactHash: f.outputArtifact.hash,
@@ -5732,25 +5653,26 @@ describe("people search candidate save", () => {
     const f = peopleSearchFixture();
     const result = (await f.save()) as Record<string, unknown>;
     expect(f.tx.recruitingCandidatePage.create).toHaveBeenCalledExactlyOnceWith({
-      data: expect.objectContaining({ effectId: "save", taskId: null, rowCount: 1 }),
+      data: expect.objectContaining({ effectId: "save", rowCount: 1 }),
     });
+    // The receipt names who it saved; the person's row holds what the search returned.
     expect(result).toMatchObject({
       status: "saved",
       source: { kind: "people_search", searchedBy: { userId: actor.userId, runId: "run" } },
-      candidateRows: [
-        {
-          rowIndex: 0,
-          candidateKey: "linkedin:/in/example",
-          alreadyInPool: false,
-          name: "Ada Example",
-          title: "Sort Center Manager",
-          company: "Example Co",
-          location: "Edison, NJ",
-        },
-      ],
+      candidateRows: [{ rowIndex: 0, candidateKey: "linkedin:/in/example", alreadyInPool: false }],
       truncated: false,
     });
     expect(f.saveEffect).toMatchObject({ status: "completed", result });
+    const occurrences = f.tx.recruitingCandidateOccurrence.createMany.mock.calls[0]![0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(occurrences.data[0]).toMatchObject({
+      candidateKey: "linkedin:/in/example",
+      name: "Ada Example",
+      title: "Sort Center Manager",
+      company: "Example Co",
+      location: "Edison, NJ",
+    });
   });
 
   it("marks people already in the pool so a later round can skip them", async () => {
@@ -5788,9 +5710,13 @@ describe("people search candidate save", () => {
     const occurrences = f.tx.recruitingCandidateOccurrence.createMany.mock.calls[0]![0] as {
       data: Array<Record<string, unknown>>;
     };
-    expect(occurrences.data[0]).toMatchObject({ matchFields: {} });
-    expect(result.candidateRows[0]).toMatchObject({ alreadyGraded: true });
-    expect(result.candidateRows[0]).not.toHaveProperty("grade");
+    expect(occurrences.data[0]).toMatchObject({ matchFields: {}, shown: { alreadyGraded: true } });
+    expect(occurrences.data[0]!.shown).not.toHaveProperty("grade");
+    expect(result.candidateRows[0]).toEqual({
+      rowIndex: 0,
+      candidateKey: "linkedin:/in/example",
+      alreadyInPool: false,
+    });
   });
 
   it("keeps the people a paid search returned after Stop everything too", async () => {
@@ -5845,8 +5771,6 @@ describe("recruiter CSV page provenance on read", () => {
     expect(sources.items).toHaveLength(1);
     expect(sources.items[0]).toMatchObject({
       providerTaskId: null,
-      taskId: null,
-      actionId: null,
       effectId: f.read.id,
       artifactRef: { artifactId: f.artifact.id, sha256: f.artifact.hash },
     });

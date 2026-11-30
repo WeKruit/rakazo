@@ -1,10 +1,3 @@
-import type {
-  RecruitingArtifactRef,
-  RecruitingResearchAction,
-  RecruitingResearchTask,
-} from "@rakazo/contracts";
-import { RecruitingResearchReadArtifactSchema } from "@rakazo/contracts";
-
 export async function verifyRecruitingArtifactBytes(bytes: Uint8Array, expectedSha256: string) {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
   const hash = Array.from(new Uint8Array(digest), (byte) =>
@@ -51,38 +44,6 @@ export function validateRecruitingTextSelection(
     text.slice(start, end) !== quote
   )
     throw new Error("Material selection does not match its source");
-}
-
-/** Read an exact native report snapshot; the caller obtains its references through authorized API reads. */
-export async function readRecruitingResearchReadArtifact(
-  bytes: Uint8Array,
-  expected: {
-    task: Pick<RecruitingResearchTask, "id" | "providerTaskId">;
-    action: Pick<RecruitingResearchAction, "id" | "taskId" | "outputArtifacts">;
-    artifact: RecruitingArtifactRef;
-  },
-) {
-  const { task, action, artifact } = expected;
-  await verifyRecruitingArtifactBytes(bytes, artifact.sha256);
-  if (
-    action.taskId !== task.id ||
-    !action.outputArtifacts.some(
-      (ref) => ref.artifactId === artifact.artifactId && ref.sha256 === artifact.sha256,
-    )
-  )
-    throw new Error("Recruiting result snapshot does not match its source");
-  const snapshot = RecruitingResearchReadArtifactSchema.parse(
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
-  );
-  if (
-    snapshot.taskId !== task.id ||
-    snapshot.actionId !== action.id ||
-    !task.providerTaskId ||
-    snapshot.request.task_id !== task.providerTaskId ||
-    snapshot.observation.providerTaskId !== task.providerTaskId
-  )
-    throw new Error("Recruiting result snapshot does not match its source");
-  return snapshot;
 }
 
 function splitsSurrogatePair(content: string, index: number): boolean {

@@ -211,6 +211,7 @@ function startHost(options: {
   offerConfirmation?: SessionHostDeps["offerConfirmation"];
   answeredInChat?: SessionHostDeps["answeredInChat"];
   routineCheck?: SessionHostDeps["routineCheck"];
+  catchUp?: SessionHostDeps["catchUp"];
   abortRun?: SessionHostDeps["abortRun"];
   resumeRun?: SessionHostDeps["resumeRun"];
   /** How the lease before this owner's ended. */
@@ -253,6 +254,7 @@ function startHost(options: {
     ...(options.offerConfirmation ? { offerConfirmation: options.offerConfirmation } : {}),
     ...(options.answeredInChat ? { answeredInChat: options.answeredInChat } : {}),
     ...(options.routineCheck ? { routineCheck: options.routineCheck } : {}),
+    ...(options.catchUp ? { catchUp: options.catchUp } : {}),
     ...(options.abortRun ? { abortRun: options.abortRun } : {}),
     ...(options.resumeRun ? { resumeRun: options.resumeRun } : {}),
     timing: {
@@ -314,15 +316,17 @@ function track(host: HostHandle): HostHandle {
 
 describe("session host", () => {
   // Branch play 11-29, candidate-conversation: without the date, "Tuesday" became 11-30 (a Monday).
-  it("gives each input the date and the next seven days beside the person's words", () => {
-    const message = inputMessage(
-      { id: "i", seq: 1, kind: "message", payload: { text: "Tuesday 2:30" }, trigger: "user" },
-      new Date("2026-11-29T13:00:00Z"),
-    );
-    expect(message.content).toEqual([
-      { type: "text", text: "Tuesday 2:30" },
-      { type: "text", text: expect.stringContaining("Tuesday 2026-12-01") },
-    ]);
+  // Gate 5e7c736: the date written beside a lone "？" was read as the person's question; the date
+  // is a run fact now (run-facts.test.ts).
+  it("gives the model only the person's words as their message", () => {
+    const message = inputMessage({
+      id: "i",
+      seq: 1,
+      kind: "message",
+      payload: { text: "Tuesday 2:30" },
+      trigger: "user",
+    });
+    expect(message.content).toEqual([{ type: "text", text: "Tuesday 2:30" }]);
   });
   it("places each run's facts after its prompt, where the model reads them", async () => {
     const { faux, models, model } = fauxModels();
@@ -566,6 +570,68 @@ describe("session host", () => {
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
     expect(ofType(host.events, "run_start")).toHaveLength(1);
     expect(userTexts(seen[0]!)).toEqual(["find five engineers", "only in Berlin"]);
+  });
+
+  // Workloop room catch-up (PRD §2.10): what the session has not seen goes in first, as context,
+  // whether the message starts a run or is steered into one, and is seen only once delivered.
+  it("the messages a session has not seen go before the input that starts or steers a run", async () => {
+    const { faux, models, model } = fauxModels();
+    const gate = deferred();
+    const seen: TranscriptContext[] = [];
+    await settle(faux, [
+      async (context) => {
+        seen.push(context);
+        await gate.promise;
+        return fauxAssistantMessage("first answer");
+      },
+      (context) => {
+        seen.push(context);
+        return fauxAssistantMessage("second answer");
+      },
+    ]);
+    const inputs = memoryInputs();
+    const marked: string[] = [];
+    const skipped: string[][] = [];
+    const host = track(
+      startHost({
+        openSession: memorySessions(),
+        inputs,
+        config: simpleConfig(models, model),
+        async catchUp(input, skip) {
+          skipped.push([...skip]);
+          return {
+            messages: [
+              {
+                role: "user",
+                content: [{ type: "text", text: `unseen before ${input.messageId}` }],
+                timestamp: Date.now(),
+              },
+            ],
+            seen: async () => {
+              marked.push(input.messageId!);
+            },
+          };
+        },
+      }),
+    );
+    inputs.submit("message", "find five engineers");
+    host.notify();
+    await vi.waitFor(() => expect(faux.state.callCount).toBe(1));
+    expect(marked).toEqual(["message-1"]);
+    const steer = inputs.submit("message", "only in Berlin");
+    host.notify();
+    await vi.waitFor(() => expect(inputs.delivered.has(steer.id)).toBe(true));
+    gate.resolve();
+
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(userTexts(seen[1]!)).toEqual([
+      "unseen before message-1",
+      "find five engineers",
+      "unseen before message-2",
+      "only in Berlin",
+    ]);
+    expect(marked).toEqual(["message-1", "message-2"]);
+    expect(skipped[0]).toEqual(["message-1"]);
   });
 
   it("a routine whose check printed nothing starts no run; its output is the run's data", async () => {
@@ -1871,6 +1937,45 @@ describe("account models", () => {
     await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
     expect(main.state.callCount).toBe(1);
     expect(JSON.stringify(lastReply(host.events))).toContain("the agent's own model");
+  });
+
+  it("a run after a reload starts on the agent's changed model", async () => {
+    const first = fauxProvider({
+      provider: "acct-first",
+      models: [{ id: "f1", cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }],
+    });
+    const changed = fauxProvider({
+      provider: "acct-changed",
+      models: [{ id: "c1", cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }],
+    });
+    const shared = sharedCatalog();
+    shared.setProvider(first.provider);
+    shared.setProvider(changed.provider);
+    first.setResponses([fauxAssistantMessage("on the first model")]);
+    changed.setResponses([fauxAssistantMessage("on the changed model")]);
+    // Each load builds its models from the agent's setting as it is then (session-load.ts).
+    let setting = { provider: "acct-first", id: "f1" };
+    const config = () => {
+      const account = createAccountModels(accountRequest(setting.provider, setting.id))!;
+      return accountConfig(account, async () => {
+        const model = account.add({ ...setting, apiKey: "test-key" });
+        return model ? { model } : undefined;
+      })();
+    };
+    const inputs = memoryInputs();
+    const host = track(startHost({ openSession: memorySessions(), inputs, config }));
+    inputs.submit("message", "hello");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(1));
+    expect(first.state.callCount).toBe(1);
+
+    setting = { provider: "acct-changed", id: "c1" };
+    inputs.submit("message", "again");
+    host.notify();
+    await vi.waitFor(() => expect(ofType(host.events, "run_end")).toHaveLength(2));
+    expect(ofType(host.events, "run_end")[1]?.status).toBe("completed");
+    expect(changed.state.callCount).toBe(1);
+    expect(JSON.stringify(lastReply(host.events))).toContain("on the changed model");
   });
 
   it("leaves repeating the same model to the lane's own retry", async () => {

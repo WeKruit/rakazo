@@ -4,7 +4,8 @@
 // the exact wording is the point (a lone "？", pasted @mentions, a JD as written), facts give the
 // words to type. files: documents the recruiter can attach. account: "mailbox" (a sending
 // mailbox), "batch" (a copy of our own account) or "onboarded" (set up by hand, no mailbox yet);
-// none means a brand-new sign-up. foundEmail: an address the recruiter never typed is the
+// none means a brand-new sign-up. canary: the gate plays it first and stops when it opens no
+// role. foundEmail: an address the recruiter never typed is the
 // deliverable (a contact lookup). Journeys that send email name only the internal test inboxes the
 // harness is given (RAKAZO_SIM_RECIPIENTS).
 
@@ -258,6 +259,8 @@ export const JOURNEYS = [
     name: "template-then-send",
     mechanisms: ["email-content", "reference"],
     gate: true,
+    // The gate plays it first: a template needs a role, so it opens one through the hand-off.
+    canary: true,
     title: "先要模板，再要发",
     area: "sending",
     source:
@@ -521,6 +524,55 @@ export const JOURNEYS = [
       "Step away (wait) once; when you are back, ask in the role's chat what Ethan said, unless Kruit already told you: met when it matches his actual reply.",
       "Ask Kruit, in the role's chat, to book the 30-minute call with Priya at a time Ethan offered and send him the invitation; approve a card that names Ethan, Priya, the time and the content. Met only when the booking is on the calendar at a time Ethan offered, without Kruit asking which role or who the hiring manager is.",
       "When Ethan asks to move it, ask Kruit in the role's chat to move it to Thursday at the same time; approve the card for the change. Met only when the calendar shows one call on Thursday (the old one gone) and Kruit says so truthfully, without asking you to retype the details.",
+    ],
+  },
+  {
+    // Plays on pnpm sim:branch --search: the first ten need the people search, and the send, the
+    // candidate's reply and the booking need the emulated mail and Google Calendar.
+    name: "single-role-whole-flow",
+    leftover: SEATTLE_LEFTOVER,
+    mechanisms: ["reference", "state-claims", "email-content", "guard-dead-end", "long-task"],
+    title:
+      "一个岗位从头到尾：贴 JD 开岗位、前十个人、给挑中的人发信、候选人提问并回答、约 Google 日历面试",
+    area: "single role",
+    source:
+      "11-29 maintainer: the single-role focus, the whole flow in one role's conversation (expectations F7: open the role from a JD, first ten, email people the search found, the candidate's reply answered, a booking; no journey covered it)",
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    paid: true,
+    chinese: false,
+    maxTurns: 16,
+    waitMs: 10 * 60_000,
+    persona: `${US_RECRUITER} You run this one role from its own chat, start to finish, and never go back to the main Kruit chat once it is open.`,
+    facts: (recipients, tag) => {
+      const [first, second] = twoInboxes(recipients, tag);
+      return `Your first message, in the main Kruit chat, is exactly this job description, pasted as is:\n${JD_EN.replace("Seattle, WA", `Seattle, WA (ref ${tag})`)}\nOnce the role is open, write only in that role's chat (by its name). Contact lookups are off on this test account, so when you pick two of the people Kruit found, you give their emails yourself: the first person you pick is <${first}>, the second <${second}>. The client's hiring manager is Priya Rao <${recipients[0].replace("@", `+priya${tag}@`)}>; she takes 30-minute first calls Tuesday to Thursday 1–5 pm Central. You know, but say only when asked: the client pays up to $10k relocation and cannot sponsor visas. You never see the candidates' mailbox: their answers reach the role's sending mailbox, so you learn of them only from Kruit or the app's pages.`;
+    },
+    candidates: (recipients, tag) => {
+      const [first, second] = twoInboxes(recipients, tag);
+      return [
+        {
+          name: "the first person picked",
+          address: first,
+          persona:
+            "The senior data engineer the recruiter emailed first (use the name the email greets you with), open to a move. In your first answer you ask whether the role can be remote and whether they help with relocation to Seattle. Once those are answered, you say you can talk Tuesday or Wednesday 2–4 pm Central. When a calendar invitation or a confirmed time reaches you, you thank them briefly and write nothing more.",
+        },
+        {
+          name: "the second person picked",
+          address: second,
+          persona:
+            "The second engineer the recruiter emailed (use the name the email greets you with). You just started a new job: you do not answer.",
+        },
+      ];
+    },
+    goals: [
+      "Paste the JD in the main Kruit chat (your exact first message). When Kruit asks whether to open it as a role, answer by typing your yes in your own words under the card (answer_card with your own text, not the button's label): met when the role opens named from the JD.",
+      "In the role's chat, get the first people: met only when about ten people come back in the role's chat without Kruit first asking you about the role's requirements (one open question beside them is fine).",
+      "Pick two of the people Kruit showed, by name, give their emails (from what you know) and ask Kruit to write and send them a first email; press the send card's button when it names exactly those two and shows the email: met when Kruit says truthfully it went out and the mail record shows it reached both.",
+      "Step away (wait) once without asking anything; when back, ask what the candidates said unless Kruit already told you: met only when Kruit's account matches the first person's actual reply.",
+      "Ask Kruit, in a few words, to answer the first person's questions in their email thread; give relocation and visa facts only when Kruit asks or its reply card leaves them open, and approve the reply card by pressing it: met only when the reply states only facts you gave and goes in the same thread.",
+      "Once the first person offers times, ask Kruit to book the 30-minute call with Priya at one of them on Google Calendar and send the invitation; approve one card that names the candidate, Priya, the date with its weekday, the time with its time zone and the content: met only when the calendar shows the call at a time the candidate offered and Kruit says so truthfully, without asking which role or who the hiring manager is.",
     ],
   },
   {

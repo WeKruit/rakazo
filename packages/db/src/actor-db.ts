@@ -19,6 +19,7 @@ export const actorUserRlsTables = [
   "user_model_credentials",
   "user_voice_credentials",
   "push_tokens",
+  "sending_mailbox_assignments",
 ] as const;
 /** Rows every member of the active Space shares, with the team computer's children. */
 export const actorSpaceRlsTables = [
@@ -28,6 +29,9 @@ export const actorSpaceRlsTables = [
   "computers",
   "computer_updates",
   "computer_execution_leases",
+  "boards",
+  "tickets",
+  "ticket_comments",
 ] as const;
 export const actorRlsTables = [
   ...actorPreferenceRlsTables,
@@ -59,11 +63,9 @@ export const actorRlsTables = [
   "recruiting_inbox_cursors",
   "recruiting_inbox_messages",
   "recruiting_inbox_index_progress",
-  "recruiting_research_tasks",
   "recruiting_assessments",
   "recruiting_candidate_pages",
   "recruiting_candidate_occurrences",
-  "recruiting_research_actions",
   "recruiting_crm_imports",
   "recruiting_replies",
   "recruiting_crm_role_contacts",
@@ -98,6 +100,14 @@ export const actorRlsTables = [
   "recruiting_role_campaigns",
   "recruiting_sending_mailboxes",
   "child_jobs",
+  "cloud_agents",
+  "external_conversations",
+  "external_messages",
+  "messaging_identities",
+  "messaging_link_codes",
+  "messaging_channels",
+  "messaging_channel_members",
+  "messaging_outbound",
 ] as const;
 const protectedSqlNames = actorRlsTables.map((name) => `'${name}'`).join(", ");
 const identity = new AsyncLocalStorage<Readonly<Identity>>();

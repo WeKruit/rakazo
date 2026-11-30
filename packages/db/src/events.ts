@@ -790,30 +790,11 @@ async function commitAnswerRunInput(
       approvalEffect.result &&
       typeof approvalEffect.result === "object" &&
       !Array.isArray(approvalEffect.result)
-        ? (approvalEffect.result.calendarApprovalEvidence ??
-          approvalEffect.result.schedulingApprovalEvidence)
+        ? approvalEffect.result.schedulingApprovalEvidence
         : undefined;
-    if (
-      answerText !== "deny" &&
-      !evidence &&
-      approvedRoute?.connectorId === "mcp" &&
-      ["reschedule_booking", "cancel_booking"].includes(approvedRoute.toolName)
-    ) {
-      const source = await tx.mcpServer.findFirst({
-        where: {
-          id: approvedRoute.resourceId,
-          spaceId: input.spaceId,
-          userId: run.userId,
-        },
-        select: { endpoint: true },
-      });
-      const url = source?.endpoint ? URL.parse(source.endpoint) : null;
-      if (url && `${url.origin}${url.pathname.replace(/\/$/, "")}` === "https://mcp.cal.com/mcp")
-        return null;
-    }
     const requestHash = (request: unknown) =>
       createHash("sha256").update(stableJsonValue(request)).digest("hex");
-    // A send card without calendar or scheduling evidence saves its request's own hash.
+    // A send card without scheduling evidence saves its request's own hash.
     if (
       answerText !== "deny" &&
       !evidence &&
@@ -827,8 +808,7 @@ async function commitAnswerRunInput(
         !evidence ||
         typeof evidence !== "object" ||
         Array.isArray(evidence) ||
-        (evidence.kind !== "cal_booking_original" &&
-          !RecruitingSchedulingApprovalEvidenceSchema.safeParse(evidence).success) ||
+        !RecruitingSchedulingApprovalEvidenceSchema.safeParse(evidence).success ||
         evidence.version !== 1 ||
         evidence.requestHash !==
           createHash("sha256").update(stableJsonValue(approvalEffect.request)).digest("hex") ||
@@ -907,12 +887,9 @@ async function commitAnswerRunInput(
             emailId: pendingAsk.mailReply.inReplyTo.emailId,
           };
         }
-        const previous = editedApprovalResult as Prisma.InputJsonObject;
         editedApprovalResult = {
-          ...previous,
-          ...(previous.schedulingApprovalEvidence
-            ? { schedulingApprovalEvidence: changed }
-            : { calendarApprovalEvidence: changed }),
+          ...(editedApprovalResult as Prisma.InputJsonObject),
+          schedulingApprovalEvidence: changed,
         } as Prisma.InputJsonValue;
         pendingAsk.approvalEvidenceHash = createHash("sha256")
           .update(stableJsonValue(changed))

@@ -2485,16 +2485,21 @@ export const editRecruitingCriteria = (
   input: Parameters<typeof recruiting.editRecruitingCriteria>[2],
 ) => authenticated(() => recruiting.editRecruitingCriteria(prisma, actor, input));
 
+export const restorePreviousRecruitingCriteria = (
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.restorePreviousRecruitingCriteria>[2],
+) => authenticated(() => recruiting.restorePreviousRecruitingCriteria(prisma, actor, input));
+
 async function hydrateRecruitingCandidateReports(
   deps: RecruitingReadDeps,
   actor: Actor,
-  roleId: string,
   all: Omit<RecruitingCandidateSource, "crmImports">[],
 ) {
   // Rows saved with their report need no page read; older rows read the saved page.
   const sources = all.filter((source) => !source.report);
   const artifacts = new Map<string, Awaited<ReturnType<typeof readActorArtifact>>>();
-  const readReport = createRecruitingCandidateReportReader(deps, actor, roleId, { artifacts });
+  const readReport = createRecruitingCandidateReportReader(deps, actor, { artifacts });
   const byArtifact = new Map<string, typeof sources>();
   for (const source of sources) {
     const group = byArtifact.get(source.artifactRef.artifactId) ?? [];
@@ -2539,7 +2544,6 @@ export const listRecruitingCandidates = (
       await hydrateRecruitingCandidateReports(
         deps,
         actor,
-        input.roleId,
         page.items.flatMap((candidate) => (candidate.latestSource ? [candidate.latestSource] : [])),
       );
     }
@@ -2552,7 +2556,7 @@ export const listRecruitingCandidateSources = (
 ) =>
   authenticated(async () => {
     const page = await recruiting.listRecruitingCandidateSources(deps.prisma, actor, input);
-    await hydrateRecruitingCandidateReports(deps, actor, input.roleId, page.items);
+    await hydrateRecruitingCandidateReports(deps, actor, page.items);
     return page;
   });
 export const setRecruitingCandidateShortlist = (
@@ -4330,7 +4334,7 @@ export async function indexSavedRecruitingInbox(
   await prisma.$executeRaw`UPDATE recruiting_inbox_index_progress SET native_cursor=NULL WHERE user_id=${actor.userId} AND space_id=${actor.spaceId}`;
 }
 
-export function isRecruitingInboxRead(route: ConnectorRoute | undefined): boolean {
+function isRecruitingInboxRead(route: ConnectorRoute | undefined): boolean {
   return Boolean(
     route?.connectorId === "mcp" &&
       route.resourceId &&

@@ -73,3 +73,29 @@ export function playNotRun(verdict, error, isEnvironmentError) {
   if (verdict) return false;
   return !error || isEnvironmentError(error);
 }
+
+/**
+ * The tools that failed in a play and never worked there, from the structured outcome of the steps
+ * its chats show (a step's status, never words). One tool broken like that in two journeys is a
+ * shared cause, not two product failures (gate 5e7c736: one missing database identity failed 53 of
+ * 61 hand-offs, and the gate played on for an hour).
+ */
+export function brokenTools(chats) {
+  const outcome = new Map();
+  for (const step of chats.flatMap((chat) => chat.messages ?? []).flatMap((m) => m.steps ?? [])) {
+    const seen = outcome.get(step.label) ?? { failed: 0, worked: 0 };
+    seen[step.failed ? "failed" : "worked"] += 1;
+    outcome.set(step.label, seen);
+  }
+  return new Set([...outcome].filter(([, seen]) => seen.failed && !seen.worked).map(([l]) => l));
+}
+
+/** Each tool broken in at least `min` journeys, with those journeys (`byJourney`: name → tools). */
+export function sharedBrokenTools(byJourney, min = 2) {
+  const journeys = new Map();
+  for (const [name, tools] of byJourney)
+    for (const tool of tools) journeys.set(tool, [...(journeys.get(tool) ?? []), name]);
+  return [...journeys]
+    .filter(([, names]) => new Set(names).size >= min)
+    .map(([tool, names]) => ({ tool, journeys: [...new Set(names)].sort() }));
+}

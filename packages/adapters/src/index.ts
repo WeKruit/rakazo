@@ -1,4 +1,3 @@
-export * from "./agent-connections.js";
 export * from "./agent-environment.js";
 export { submitRoutineInput } from "./agent-session/routine-input.js";
 export * from "./agent-session/session-cutover.js";
@@ -14,7 +13,6 @@ export * from "./auto-review-factory.js";
 export * from "./background-job-handlers.js";
 export * from "./billing-emulator.js";
 export * from "./bot-avatar.js";
-export * from "./bot-messages.js";
 export {
   BotSecretInputError,
   forgetBotSecret,
@@ -30,6 +28,7 @@ export * from "./browser-provider-factory.js";
 export * from "./browser-tools.js";
 export * from "./builtin-skills.js";
 export * from "./builtin-tools.js";
+export * from "./candidate-contact.js";
 export * from "./cartesia-voice.js";
 export * from "./chat-sdk-surface.js";
 export * from "./child-bots.js";
@@ -149,10 +148,10 @@ export {
   isRecruitingCandidateReportField,
   projectRecruitingCandidateReport,
 } from "./recruiting-research.js";
-export * from "./candidate-contact.js";
 export * from "./recruiting-sequences.js";
 export * from "./release-watch.js";
 export * from "./remote-mcp.js";
+export * from "./routine-update.js";
 export * from "./run-secret.js";
 export * from "./sandbox-factory.js";
 export * from "./sandbox-provider-env.js";

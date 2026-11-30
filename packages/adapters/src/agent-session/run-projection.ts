@@ -41,8 +41,7 @@ import { TAKEOVER_RESUME_CHECKPOINTS } from "../takeover-resume.js";
 
 /**
  * Agent output projected into the rows the web app reads: `tasks`, `runs`, `messages`, `events`
- * and `usage_records`. The runtime-event writers the run loop in executor.ts uses live here too,
- * so both paths write the same shapes.
+ * and `usage_records`.
  */
 
 export interface RunProjectionDeps {
@@ -62,6 +61,8 @@ export interface RunProjectionKey {
   userId: string;
   threadId: string;
   botId: string;
+  /** The Pi session the lane writes, so each reply names its entry and can be replayed. */
+  sessionId?: string;
 }
 
 /** The input that started a run: its trigger and the message it answers. */
@@ -103,7 +104,7 @@ export interface ToolStepStart {
 }
 
 /** The topic a step may show beside its label, as a payload field. */
-export function stepDetail(name: string, args: unknown): { detail?: string } {
+function stepDetail(name: string, args: unknown): { detail?: string } {
   const detail = workStepDetail(name, args);
   return detail ? { detail } : {};
 }
@@ -223,7 +224,7 @@ export function toolCompletionAuditPayload(
 }
 
 /** Timing shares the existing audit log; a missing diagnostic must never fail paid work. */
-export async function appendUsageTimingAudit(
+async function appendUsageTimingAudit(
   deps: { events: Pick<ThreadEvents, "append"> },
   target: { spaceId: string; threadId: string; botId: string; runId: string },
   event: Extract<AgentRuntimeEvent, { type: "usage" }>,
@@ -387,7 +388,7 @@ export function sendRunNotification(
 const ARGS_SUMMARY_SECRET_KEY = /secret|token|password|credential|authorization|api[_-]?key/i;
 
 /** One bounded line of top-level scalar arguments for audit; secret-like keys and payloads stay out. */
-export function toolArgsSummary(args: unknown, secrets: string[] = []): string | undefined {
+function toolArgsSummary(args: unknown, secrets: string[] = []): string | undefined {
   if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
   const parts: string[] = [];
   for (const [key, value] of Object.entries(args)) {
@@ -464,6 +465,7 @@ export async function persistMessageInTransaction(
   blocks: MessageBlock[],
   markUnread?: boolean,
   clientNonce?: string,
+  piEntryId?: string,
 ) {
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
@@ -473,6 +475,7 @@ export async function persistMessageInTransaction(
     runId: run.id,
     markUnread,
     clientNonce,
+    piEntryId,
   });
   const event = await appendEventInTransaction(tx, {
     spaceId: run.spaceId,
@@ -488,6 +491,59 @@ export async function persistMessageInTransaction(
     },
   });
   return { message, eventSeq: event.seq };
+}
+
+/** The Pi session entry a projected write comes from. */
+export interface ProjectionSource {
+  sessionId: string;
+  entryId: string;
+}
+
+/**
+ * A reply Pi committed, written once per session entry. The session's projected seq moves to
+ * that entry in the same commit, only forward (Workloop M5 §5.1: the projection is a CAS on the
+ * last event seq), so a new lane owner replays exactly what is missing.
+ */
+export async function publishProjectedReply(
+  deps: Pick<RunProjectionDeps, "prisma" | "events">,
+  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
+  blocks: MessageBlock[],
+  source: ProjectionSource,
+): Promise<boolean> {
+  const visible = isBackgroundRunTrigger(run.trigger)
+    ? blocks.filter((block) => block.kind === "ask" || block.kind === "computer")
+    : blocks;
+  const committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      const projected = await tx.message.findUnique({
+        where: { threadId_piEntryId: { threadId: run.threadId, piEntryId: source.entryId } },
+        select: { id: true },
+      });
+      const written =
+        projected || visible.length === 0
+          ? null
+          : await persistMessageInTransaction(
+              tx,
+              run,
+              "bot",
+              visible,
+              undefined,
+              undefined,
+              source.entryId,
+            );
+      await tx.$executeRaw`
+        UPDATE conversation_sessions s SET "projectedSeq" = e.seq
+        FROM session_entries e
+        WHERE s.id = ${source.sessionId} AND e."sessionId" = s.id AND e.id = ${source.entryId}
+          AND s."projectedSeq" < e.seq`;
+      return written;
+    }),
+  );
+  if (!committed) return false;
+  await deps.events.notify(run.threadId, committed.eventSeq).catch((error) => {
+    getLogger().error("thread message realtime notification", error);
+  });
+  return true;
 }
 
 /** The `agent.tool.called` row a step and the activity feed are drawn from. */
@@ -512,12 +568,17 @@ export async function appendToolCalledEvent(
   });
 }
 
-/** One model call's usage row, then its timing audit. A failure is logged and never thrown. */
+/**
+ * One model call's usage row, then its timing audit. Pi's usage row id is the call id, so a
+ * replay writes it once. A call no run is known for is still spend: it is kept on the agent with
+ * no run. A failure is logged and never thrown.
+ */
 export async function recordRunUsage(
   deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "append"> },
-  target: RunTarget & { userId: string },
+  target: Omit<RunTarget, "runId"> & { runId: string | null; userId: string },
   event: Extract<AgentRuntimeEvent, { type: "usage" }>,
 ): Promise<void> {
+  const { runId } = target;
   await recordUsage(
     deps.prisma,
     event,
@@ -525,27 +586,24 @@ export async function recordRunUsage(
       spaceId: target.spaceId,
       botId: target.botId,
       userId: target.userId,
-      runId: target.runId,
-      parentRunId: target.runId,
-      operationId: target.runId,
+      runId: runId ?? undefined,
+      parentRunId: runId ?? undefined,
+      operationId: runId ?? undefined,
     },
     estimateCatalogTokenCostUsd,
   )
     .then(() =>
-      appendUsageTimingAudit(
-        deps,
-        {
-          spaceId: target.spaceId,
-          threadId: target.threadId,
-          botId: target.botId,
-          runId: target.runId,
-        },
-        event,
-      ),
+      runId
+        ? appendUsageTimingAudit(
+            deps,
+            { spaceId: target.spaceId, threadId: target.threadId, botId: target.botId, runId },
+            event,
+          )
+        : undefined,
     )
     .catch((error) =>
       getLogger().warn("usage record failed", {
-        runId: target.runId,
+        runId,
         error: String(error),
       }),
     );
@@ -849,7 +907,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
    * never reads it again (pi-ai transform-messages drops it), and a retry's answer would follow it
    * (Claude Code and the OpenAI Agents SDK keep only completed output).
    */
-  const postReply = async (run: LiveRun, message: AssistantMessage) => {
+  const postReply = async (run: LiveRun, message: AssistantMessage, entryId?: string) => {
     if (message.stopReason === "error" || message.stopReason === "aborted") return;
     const text = assistantText(message);
     if (!text) return;
@@ -862,7 +920,12 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     run.steps = [];
     run.posted.push(...blocks);
     run.lastText = blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("");
-    await publishMessage(deps, messageRun(run), "bot", blocks);
+    if (key.sessionId && entryId)
+      await publishProjectedReply(deps, messageRun(run), blocks, {
+        sessionId: key.sessionId,
+        entryId,
+      });
+    else await publishMessage(deps, messageRun(run), "bot", blocks);
   };
 
   const startTool = async (run: LiveRun, event: Extract<AgentRuntimeEvent, { type: "tool" }>) => {
@@ -1031,13 +1094,13 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       }
       if (event.type === "usage") {
         const entry = event.row.entryId ? entryModels.get(event.row.entryId) : undefined;
-        const runId = entry?.runId ?? current?.id;
+        const runId = entry?.runId ?? current?.id ?? null;
         const [usage] = harnessEventToRuntimeEvents(event, entry ?? lastModel);
-        if (!runId || usage?.type !== "usage") {
+        if (usage?.type !== "usage") {
           getLogger().warn("run projection usage not recorded", {
             threadId: key.threadId,
             usageId: event.row.id,
-            reason: runId ? "model unknown" : "no run",
+            reason: "model unknown",
           });
           return;
         }
@@ -1069,7 +1132,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       if (!run) return;
       if (event.type === "message_end") {
         if (event.message.role === "user") return linkInput(run.id, event.message);
-        if (event.message.role === "assistant") return postReply(run, event.message);
+        if (event.message.role === "assistant") return postReply(run, event.message, event.entryId);
         return;
       }
       if (event.type === "tool_end") return endTool(run, event);
@@ -1083,4 +1146,114 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       }
     },
   };
+}
+
+type UsageEventOf = Extract<HarnessEvent, { type: "usage" }>;
+
+/**
+ * Writes what a lane's previous owner committed to Pi but never wrote to the UI tables: the
+ * replies and usage rows after the session's projected seq. Pi sends each event only after its
+ * commit (Workloop M5 §5.1: a projection can be rebuilt from the log), so the log holds all of
+ * it. A reply is written once by its entry id and a usage row once by its call id, so replaying
+ * twice changes nothing. A replayed reply carries its text; the steps before it lived only in
+ * the previous owner's memory.
+ */
+export async function replayProjection(
+  deps: Pick<RunProjectionDeps, "prisma" | "events" | "secrets">,
+  key: RunProjectionKey & { sessionId: string },
+): Promise<{ replies: number; usage: number }> {
+  const { prisma } = deps;
+  const session = await prisma.conversationSession.findUnique({
+    where: { id: key.sessionId },
+    select: { projectedSeq: true, nextSeq: true },
+  });
+  if (!session || session.projectedSeq >= session.nextSeq) return { replies: 0, usage: 0 };
+  const after = {
+    sessionId: key.sessionId,
+    seq: { gt: session.projectedSeq, lte: session.nextSeq },
+  };
+  const [entries, usageRows] = await Promise.all([
+    prisma.sessionEntry.findMany({
+      where: { ...after, type: "message" },
+      orderBy: { seq: "asc" },
+      select: { id: true, timestamp: true, body: true },
+    }),
+    prisma.sessionUsage.findMany({ where: after, orderBy: { seq: "asc" } }),
+  ]);
+  const assistantOf = (body: unknown) => {
+    const message = (body as { message?: AgentMessage } | null)?.message;
+    return message?.role === "assistant" ? message : undefined;
+  };
+  // The run an entry belongs to: the agent's last run here that had started by then.
+  const runAt = (timestamp: bigint) =>
+    prisma.run.findFirst({
+      where: {
+        threadId: key.threadId,
+        botId: key.botId,
+        startedAt: { lte: new Date(Number(timestamp)) },
+      },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, trigger: true },
+    });
+  let replies = 0;
+  for (const entry of entries) {
+    const message = assistantOf(entry.body);
+    if (!message || message.stopReason === "error" || message.stopReason === "aborted") continue;
+    const text = assistantText(message);
+    const run = text ? await runAt(entry.timestamp) : null;
+    if (!run) continue;
+    const blocks = redactBlocks(appendTextSegment([], text), deps.secrets ?? []);
+    try {
+      if (
+        await publishProjectedReply(deps, { ...key, id: run.id, trigger: run.trigger }, blocks, {
+          sessionId: key.sessionId,
+          entryId: entry.id,
+        })
+      )
+        replies++;
+    } catch (error) {
+      // A run that was cancelled refuses history, live or replayed.
+      getLogger().warn("projection replay skipped a reply", {
+        threadId: key.threadId,
+        entryId: entry.id,
+        error: String(error),
+      });
+    }
+  }
+  let usage = 0;
+  for (const row of usageRows) {
+    const source = row.entryId
+      ? await prisma.sessionEntry.findUnique({
+          where: { sessionId_id: { sessionId: key.sessionId, id: row.entryId } },
+          select: { timestamp: true, body: true },
+        })
+      : null;
+    const message = source ? assistantOf(source.body) : undefined;
+    const event = {
+      type: "usage",
+      row: {
+        id: row.id,
+        seq: row.seq,
+        usage: row.usage,
+        ...(row.entryId ? { entryId: row.entryId } : {}),
+        adjustment: row.adjustment,
+      },
+    } as unknown as UsageEventOf;
+    const [recorded] = harnessEventToRuntimeEvents(
+      event,
+      message ? { provider: message.provider, model: message.model } : undefined,
+    );
+    if (recorded?.type !== "usage") continue;
+    const run = source ? await runAt(source.timestamp) : null;
+    await recordRunUsage(
+      { prisma, events: deps.events },
+      { ...key, runId: run?.id ?? null },
+      recorded,
+    );
+    usage++;
+  }
+  await prisma.$executeRaw`
+    UPDATE conversation_sessions SET "projectedSeq" = ${session.nextSeq}::int
+    WHERE id = ${key.sessionId} AND "projectedSeq" < ${session.nextSeq}::int`;
+  return { replies, usage };
 }

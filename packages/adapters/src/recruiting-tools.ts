@@ -475,23 +475,17 @@ const PEOPLE_SEARCH_PAGE_LIMIT = 500;
 /** Idempotency prefix of the save the server makes the moment one people search returns. */
 export const PEOPLE_SEARCH_AUTOSAVE_KEY = "people-search-autosave:";
 
-function withoutProfileMetadata(result: unknown) {
-  if (
-    !result ||
-    typeof result !== "object" ||
-    !("candidateRows" in result) ||
-    !Array.isArray(result.candidateRows)
-  )
-    return result;
-  return {
-    ...result,
-    candidateRows: result.candidateRows.map((row: Record<string, unknown>) =>
-      Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("_profile"))),
-    ),
-  };
-}
-
-type SavedSearchRow = { candidateKey: string; alreadyInPool: boolean } & Record<string, unknown>;
+/**
+ * Who a search save holds, in order: each person's row on its page (`pageId` for a person an
+ * earlier save returned, else the save's own page) and whether they were new to the role. The
+ * save's effect keeps only these; the people themselves are their saved rows.
+ */
+type SavedSearchRow = {
+  rowIndex: number;
+  candidateKey: string;
+  alreadyInPool: boolean;
+  pageId?: string;
+};
 
 function savedRows(result: unknown): SavedSearchRow[] {
   const rows =
@@ -504,6 +498,53 @@ function savedRows(result: unknown): SavedSearchRow[] {
           Boolean(row) && typeof (row as { candidateKey?: unknown }).candidateKey === "string",
       )
     : [];
+}
+
+/**
+ * A search save's people, each rebuilt from their saved row (its columns and what the save showed
+ * beside them), in the save's order. The same read serves a fresh save and a replayed one.
+ */
+export async function savedSearchPeople(
+  prisma: Pick<PrismaClient, "recruitingCandidateOccurrence">,
+  saved: unknown,
+): Promise<Array<Record<string, unknown>>> {
+  const refs = savedRows(saved);
+  const ownPage =
+    saved && typeof saved === "object" && !Array.isArray(saved)
+      ? (saved as { sourceEffectId?: unknown }).sourceEffectId
+      : undefined;
+  const pageOf = (row: SavedSearchRow) =>
+    row.pageId ?? (typeof ownPage === "string" ? ownPage : undefined);
+  const pageIds = [...new Set(refs.flatMap((row) => pageOf(row) ?? []))];
+  const people = new Map(
+    (pageIds.length
+      ? await prisma.recruitingCandidateOccurrence.findMany({
+          where: { pageId: { in: pageIds } },
+          select: {
+            pageId: true,
+            rowIndex: true,
+            name: true,
+            title: true,
+            company: true,
+            location: true,
+            reason: true,
+            email: true,
+            shown: true,
+          },
+        })
+      : []
+    ).map(({ pageId, rowIndex, shown, ...row }) => [
+      `${pageId}:${rowIndex}`,
+      { ...row, ...(shown && typeof shown === "object" ? shown : {}) },
+    ]),
+  );
+  // An older save's effect still holds whole rows: only its references are read.
+  return refs.map((row) => ({
+    rowIndex: row.rowIndex,
+    candidateKey: row.candidateKey,
+    alreadyInPool: row.alreadyInPool,
+    ...people.get(`${pageOf(row)}:${row.rowIndex}`),
+  }));
 }
 
 /**
@@ -566,30 +607,7 @@ export async function saveRecruitingPeopleSearch(
       .filter((save) => savedRows(save.result).length)
       .map((save) => save.idempotencyKey.slice(PEOPLE_SEARCH_AUTOSAVE_KEY.length).split(":")[0]),
   );
-  // Each reused person's row is rebuilt from their saved row; the save keeps who and in which
-  // order, and whether they were new to the role.
-  const savedPeople = new Map(
-    (autoSaved.length
-      ? await deps.prisma.recruitingCandidateOccurrence.findMany({
-          where: { pageId: { in: autoSaved.map((save) => save.id) } },
-          select: {
-            pageId: true,
-            rowIndex: true,
-            name: true,
-            title: true,
-            company: true,
-            location: true,
-            reason: true,
-            email: true,
-            shown: true,
-          },
-        })
-      : []
-    ).map(({ pageId, rowIndex, shown, ...row }) => [
-      `${pageId}:${rowIndex}`,
-      { ...row, ...(shown && typeof shown === "object" ? shown : {}) },
-    ]),
-  );
+  // A reused person is named by their row on the page that saved them (`savedSearchPeople`).
   const reused = new Map<string, SavedSearchRow>();
   for (const save of autoSaved)
     for (const row of savedRows(save.result))
@@ -598,7 +616,7 @@ export async function saveRecruitingPeopleSearch(
           rowIndex: row.rowIndex,
           candidateKey: row.candidateKey,
           alreadyInPool: row.alreadyInPool,
-          ...savedPeople.get(`${save.id}:${String(row.rowIndex)}`),
+          pageId: row.pageId ?? save.id,
         });
   // Oldest call first, so the page keeps the order the searches returned people in.
   const calls = (await listRunToolResults(deps.prisma, trusted.actor, trusted.runId)).reverse();
@@ -638,7 +656,7 @@ export async function saveRecruitingPeopleSearch(
       !(await completeExternalEffect(deps.prisma, trusted.effectId, "executing", result as never))
     )
       throw new IsolationError();
-    return withoutProfileMetadata(result);
+    return result;
   }
   if (!rows.length)
     throw new RecruitingPeopleSearchError(
@@ -673,14 +691,14 @@ export async function saveRecruitingPeopleSearch(
       },
     },
   );
-  if (!reused.size) return withoutProfileMetadata(saved);
+  if (!reused.size) return saved;
   const fresh = savedRows(saved).filter((row) => !reused.has(row.candidateKey));
   const candidateRows = [...reused.values(), ...fresh];
-  return withoutProfileMetadata({
+  return {
     ...(saved as Record<string, unknown>),
     newPeople: candidateRows.filter((row) => !row.alreadyInPool).length,
     candidateRows,
-  });
+  };
 }
 
 const fold = (text: string) =>

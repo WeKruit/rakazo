@@ -630,6 +630,8 @@ model ConversationSession {
   nextSeq        Int       @default(0)
   /// Last input sequence handed out.
   nextInputSeq   Int       @default(0)
+  /// Last storage sequence written to the UI tables; a new lane owner projects what follows.
+  projectedSeq   Int       @default(0)
   /// Session totals kept by each commit: message entries and the usage ledger sum.
   messageCount   Int       @default(0)
   usage          Json?
@@ -754,7 +756,6 @@ model SessionInput {
 
 model Message {
   recruitingShortlists RecruitingCandidate[] @relation("RecruitingCandidateShortlist")
-  recruitingActions RecruitingResearchAction[]
   id               String    @id @default(cuid())
   threadId         String
   thread           Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -768,6 +769,8 @@ model Message {
   replies          Message[] @relation("MessageReplies")
   runId            String?
   clientNonce      String?
+  /// The Pi session entry this message projects, so replaying the session writes it once.
+  piEntryId        String?
   sourceRuns            Run[]             @relation("RunSourceMessage")
   externalTranscriptFor  ExternalMessage?
   embedding        MessageEmbedding?
@@ -778,6 +781,7 @@ model Message {
 
   @@unique([threadId, seq])
   @@unique([threadId, clientNonce])
+  @@unique([threadId, piEntryId])
   @@index([threadId, seq])
   @@index([replyToMessageId])
   @@index([createdAt])
@@ -858,8 +862,6 @@ model Run {
   recruitingRoleCampaigns RecruitingRoleCampaign[]
   initialRecruitingRoleRevisionId String?
   initialRecruitingRoleRevision RecruitingRoleRevision? @relation(fields: [initialRecruitingRoleRevisionId], references: [id], onDelete: SetNull)
-  recruitingTasks RecruitingResearchTask[]
-  recruitingActions RecruitingResearchAction[]
   id                   String           @id @default(cuid())
   spaceId              String
   space                Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -968,7 +970,6 @@ model ExternalEffect {
   recruitingCrmImport RecruitingCrmImport? @relation("RecruitingCrmImportEffect")
   recruitingCrmBoundImports RecruitingCrmImport[] @relation("RecruitingCrmImportBinding")
   recruitingCandidatePage RecruitingCandidatePage?
-  recruitingActions RecruitingResearchAction[]
   id             String   @id @default(cuid())
   spaceId        String
   space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -1247,9 +1248,6 @@ model ComputerExecutionLease {
 
 model Artifact {
   recruitingCandidatePages RecruitingCandidatePage[]
-  recruitingRequests RecruitingResearchAction[] @relation("RecruitingRequest")
-  recruitingContexts RecruitingResearchAction[] @relation("RecruitingContext")
-  recruitingReceipts RecruitingResearchAction[] @relation("RecruitingReceipt")
   id         String     @id @default(cuid())
   spaceId    String
   space      Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -1376,7 +1374,6 @@ model McpServer {
   recruitingRoleCampaigns RecruitingRoleCampaign[]
   recruitingSendingMailboxes RecruitingSendingMailbox[]
   recruitingCrmLeads RecruitingCrmLead[]
-  recruitingTasks RecruitingResearchTask[]
   recruitingCrmRoles RecruitingCrmRole[]
   recruitingCrmContacts RecruitingCrmContact[]
   recruitingCrmMessages RecruitingCrmMessage[]
@@ -1527,19 +1524,6 @@ model MessagingOutbound {
 
   @@index([status, nextAttemptAt])
   @@map("messaging_outbound")
-}
-
-model AgentConnection {
-  id             String   @id @default(cuid())
-  requesterBotId String
-  targetBotId    String
-  status         String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  @@unique([requesterBotId, targetBotId])
-  @@index([targetBotId, status])
-  @@map("agent_connections")
 }
 
 model BotSecret {
@@ -1731,7 +1715,6 @@ model RecruitingRole {
   activeThreads Thread[] @relation("ActiveRecruitingRole")
   candidates RecruitingCandidate[]
   sourcePages RecruitingCandidatePage[]
-  researchTasks RecruitingResearchTask[]
   reminders RecruitingReminder[]
   candidateNotes RecruitingCandidateNote[]
   calibrationRounds RecruitingCalibrationRound[]
@@ -1755,13 +1738,8 @@ model RecruitingCalibrationRound {
   approvedByUserId String?
   /// What carried the human decision: {kind:"control"} or {kind:"message",messageId} or {kind:"approval",effectId}.
   approvalSource Json?
-  /// Always "shown": the hold for the retired quality check wrote the other values. Stored rows keep theirs.
-  status String @default("shown")
   /// The bot whose run recorded the round; only it shows the checked round.
   ownerBotId String?
-  /// Bumped on every status change; a change applies only to the version it read.
-  version Int @default(0)
-  statusAt DateTime @default(now())
 
   @@unique([roleId, round])
   @@map("recruiting_calibration_rounds")
@@ -1781,71 +1759,10 @@ model RecruitingRoleRevision {
   createdAt DateTime @default(now())
   currentFor RecruitingRole? @relation("CurrentRecruitingRevision")
   initialRuns Run[]
-  actions RecruitingResearchAction[]
   candidatePages RecruitingCandidatePage[]
 
   @@unique([roleId, revision])
   @@map("recruiting_role_revisions")
-}
-
-model RecruitingResearchTask {
-  id String @id @default(cuid())
-  roleId String
-  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  mcpServerId String
-  mcpServer McpServer @relation(fields: [mcpServerId], references: [id], onDelete: NoAction)
-  serverRevision Int
-  providerTaskId String?
-  pendingActionId String? @unique
-  pendingAction RecruitingResearchAction? @relation("RecruitingPendingAction", fields: [pendingActionId], references: [id], onDelete: SetNull)
-  state String @default("active")
-  createdByRunId String
-  createdByRun Run @relation(fields: [createdByRunId], references: [id], onDelete: Cascade)
-  actions RecruitingResearchAction[] @relation("RecruitingTaskActions")
-  candidatePages RecruitingCandidatePage[]
-
-  @@unique([mcpServerId, serverRevision, providerTaskId])
-  @@index([roleId])
-  @@map("recruiting_research_tasks")
-}
-
-model RecruitingResearchAction {
-  id String @id @default(cuid())
-  taskId String
-  task RecruitingResearchTask @relation("RecruitingTaskActions", fields: [taskId], references: [id], onDelete: Cascade)
-  pendingFor RecruitingResearchTask? @relation("RecruitingPendingAction")
-  roleRevisionId String
-  roleRevision RecruitingRoleRevision @relation(fields: [roleRevisionId], references: [id], onDelete: NoAction)
-  runId String
-  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
-  sourceMessageId String
-  sourceMessage Message @relation(fields: [sourceMessageId], references: [id], onDelete: NoAction)
-  clientNonce String @unique
-  kind String
-  purpose String?
-  candidateOutputSchema String?
-  candidatePages RecruitingCandidatePage[]
-  approvalEffectId String?
-  deliveryState String @default("prepared")
-  observedProviderState String?
-  requestArtifactId String
-  requestArtifact Artifact @relation("RecruitingRequest", fields: [requestArtifactId], references: [id], onDelete: NoAction)
-  requestArtifactHash String
-  contextArtifactId String
-  contextArtifact Artifact @relation("RecruitingContext", fields: [contextArtifactId], references: [id], onDelete: NoAction)
-  contextArtifactHash String
-  recallScope String?
-  receiptArtifactId String?
-  receiptArtifact Artifact? @relation("RecruitingReceipt", fields: [receiptArtifactId], references: [id], onDelete: NoAction)
-  receiptArtifactHash String?
-  outputArtifacts Json @default("[]")
-  cursor String?
-  effectId String?
-  effect ExternalEffect? @relation(fields: [effectId], references: [id], onDelete: NoAction)
-  usage Json?
-
-  @@index([taskId])
-  @@map("recruiting_research_actions")
 }
 
 /// The judge's verdicts on a person for one revision of the role's requirements (P3): one row per
@@ -1900,10 +1817,6 @@ model RecruitingCandidatePage {
   effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
   roleId String
   role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  taskId String?
-  task RecruitingResearchTask? @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  actionId String?
-  action RecruitingResearchAction? @relation(fields: [actionId], references: [id], onDelete: Cascade)
   roleRevisionId String
   roleRevision RecruitingRoleRevision @relation(fields: [roleRevisionId], references: [id], onDelete: NoAction)
   artifactId String
@@ -1917,7 +1830,6 @@ model RecruitingCandidatePage {
   occurrences RecruitingCandidateOccurrence[]
 
   @@index([roleId, observedAt, effectId])
-  @@index([actionId])
   @@map("recruiting_candidate_pages")
 }
 

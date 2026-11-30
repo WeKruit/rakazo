@@ -1,13 +1,16 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { isAttachmentImageMimeType } from "@rakazo/contracts";
+import {
+  BOT_DESCRIPTION_MAX_LENGTH,
+  BOT_NAME_MAX_LENGTH,
+  BOT_TITLE_MAX_LENGTH,
+  isAttachmentImageMimeType,
+} from "@rakazo/contracts";
 import { createSpaceForMember, InvalidSpaceNameError, SpaceLimitError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../../../bot-avatar.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { archiveSpawnedBot, spawnBot } from "../../../child-bots.js";
 import { completionEmailTool, recordCompletionEmailChoice } from "../../../completion-email.js";
-// The update_bot argument check stays in executor.ts with its tests until the delete PR moves both.
-import { parseUpdateBotPatch } from "../../../executor.js";
 import { publishMessage } from "../../run-projection.js";
 import type { ToolDefinition } from "../contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
@@ -223,4 +226,69 @@ export function botAdminTools(services: BuiltinServices): ToolDefinition[] {
       return archived;
     }),
   ];
+}
+
+type UpdateBotPatch = {
+  name?: string;
+  title?: string;
+  description?: string;
+  color?: string;
+  notifyOnFinish?: boolean;
+};
+
+function hasUpdateBotAvatarArgs(args: Record<string, unknown>): boolean {
+  return (
+    args.color !== undefined || args.artifact_id !== undefined || args.use_attached_image === true
+  );
+}
+
+export function parseUpdateBotPatch(
+  args: Record<string, unknown>,
+): { error: string } | { patch: UpdateBotPatch } {
+  const patch: UpdateBotPatch = {};
+  if (args.name !== undefined) patch.name = String(args.name);
+  if (args.title !== undefined) patch.title = String(args.title);
+  if (args.description !== undefined) patch.description = String(args.description);
+  const notifyRaw = args.notifyOnFinish !== undefined ? args.notifyOnFinish : args.notify_on_finish;
+  if (notifyRaw !== undefined) {
+    if (typeof notifyRaw !== "boolean") {
+      return { error: "notifyOnFinish must be true or false." };
+    }
+    patch.notifyOnFinish = notifyRaw;
+  }
+  if (Object.keys(patch).length === 0 && !hasUpdateBotAvatarArgs(args)) {
+    return {
+      error:
+        "Provide at least one of name, title, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
+    };
+  }
+  if (patch.name !== undefined) {
+    const nextName = patch.name.trim();
+    if (!nextName) return { error: "name cannot be empty." };
+    if (nextName.length > BOT_NAME_MAX_LENGTH) {
+      return {
+        error: `name must be at most ${BOT_NAME_MAX_LENGTH} characters.`,
+      };
+    }
+    patch.name = nextName;
+  }
+  if (patch.title !== undefined) {
+    const nextTitle = patch.title.trim();
+    if (nextTitle.length > BOT_TITLE_MAX_LENGTH) {
+      return {
+        error: `title must be at most ${BOT_TITLE_MAX_LENGTH} characters.`,
+      };
+    }
+    patch.title = nextTitle;
+  }
+  if (patch.description !== undefined) {
+    const nextDescription = patch.description.trim();
+    if (nextDescription.length > BOT_DESCRIPTION_MAX_LENGTH) {
+      return {
+        error: `description must be at most ${BOT_DESCRIPTION_MAX_LENGTH} characters.`,
+      };
+    }
+    patch.description = nextDescription;
+  }
+  return { patch };
 }

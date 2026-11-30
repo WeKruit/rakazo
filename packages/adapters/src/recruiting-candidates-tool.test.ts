@@ -154,8 +154,6 @@ describe("native saved candidate reads", () => {
     const source = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: "old-revision",
       effectId: "source-effect",
       rowIndex: 0,

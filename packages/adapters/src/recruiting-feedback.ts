@@ -34,7 +34,7 @@ async function latestRoundPeople(prisma: PrismaClient, roleId: string): Promise<
   return Promise.resolve()
     .then(async () => {
       const round = await prisma.recruitingCalibrationRound.findFirst({
-        where: { roleId, status: "shown" },
+        where: { roleId },
         orderBy: { round: "desc" },
         select: { candidateKeys: true },
       });
@@ -82,7 +82,7 @@ export function recruitingFeedbackInputError(error: ZodError): string {
   ].join(" ");
 }
 
-export type RecruitingFeedbackResult = {
+type RecruitingFeedbackResult = {
   feedback: RecruitingFeedbackInput;
   source: RecruitingSourceRef;
   workspace: { role: RecruitingRole; revision: RecruitingRoleRevision } | null;

@@ -192,7 +192,7 @@ export async function runTrial(
       seededThreadId = thread.id;
       // The bot's intro opened its session; clearing ends that session with its transcript, so the
       // seeded messages are the thread's history when the first ask opens a new one, as on a
-      // thread that predates sessions (session-seed.ts).
+      // thread that predates sessions (room-catchup.ts).
       await rpc(app, cookie, "threads/clear", { botId });
       // Direct synthetic fixture setup, never pay a model to author filler.
       for (let offset = 0; offset < scenario.history.messages.length; offset += 500) {

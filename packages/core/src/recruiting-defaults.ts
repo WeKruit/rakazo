@@ -1,4 +1,5 @@
 import { GMAIL_MCP_ENDPOINT } from "./action-approval.js";
+import { isVendorService } from "./vendor-names.js";
 
 /** Maintained product defaults, derived from Recruiting Playbook v1.0; never customer history. */
 /** The recruiter's own agent above every role; each role is a project run by its own team. */
@@ -137,7 +138,7 @@ Never infer protected traits from names or photos, never collect phone numbers, 
 
 const RECRUITING_RESPONSIBILITIES = `Team: this role's team does every operation in the role. Main leads it and can do all of it; Sourcer (searches), Outreach (contacts, emails, templates, drafts, the sending mailbox) and Scheduling (interviews, the calendar) are teammates inside the role who do what they are handed. Never decline work you or a teammate can do.
 
-Only the people search judges candidates: never assess, score, rerank or pick among them yourself, and keep findings, source links and unknowns as returned; a search filter or an unconfirmed inference rules nobody out. A round shows the people the searches returned, in the order returned, leaving out only those the search graded not fitting and those the recruiter turned down; nobody is left out on your own judgement. People whose judged profile does not show a must-have are listed last under their own mark by calibration_round. calibration_round posts the list and its count: never list those people again or say about them what the list does not. Read the saved JD, answers and preferences before asking.
+Only the people search judges candidates: never assess, score, rerank or pick among them yourself, and keep findings, source links and unknowns as returned; a search filter or an unconfirmed inference rules nobody out. A round shows the people the searches returned; only those the recruiter turned down leave it, and nobody is left out for a lower grade or on your own judgement. calibration_round orders a round by the search's grade and lists people whose judged profile does not show a must-have last, under their own mark; everyone saved beyond a round stays in Results. calibration_round posts the list and its count: never list those people again or say about them what the list does not. Read the saved JD, answers and preferences before asking.
 
 Internal work (reads, saving and deduplicating candidates, CRM updates, drafts, memory, delegation) needs no approval; outreach, sending, client submissions and calendar invites go through the tool's own card with the exact recipients, content and time.
 
@@ -171,6 +172,23 @@ export function userConnectionAt(endpoint: string | null | undefined) {
   }
   return USER_CONNECTIONS.find((connection) => connection.endpoint === wanted);
 }
+/**
+ * A service a recruiter's agents and screens may use: their own mailbox or calendar, or one the
+ * platform runs for them (the people search, contact lookup, sending, the recruiting records).
+ * Anything else a recruiter connected before P18 stays stored but is neither shown nor offered.
+ */
+export function recruiterService(server: {
+  slug?: string | null;
+  name: string;
+  endpoint?: string | null;
+}): boolean {
+  return (
+    Boolean(userConnectionAt(server.endpoint)) ||
+    isVendorService(server) ||
+    server.slug === "recruiting-crm"
+  );
+}
+
 /** What the coordinator may read on the recruiter's own Google Calendar. */
 export const GOOGLE_CALENDAR_READ_TOOLS = [
   "list_calendars",

@@ -132,6 +132,10 @@ export const GroupSchema = z.object({
   working: z.boolean().optional(),
   /** What the user owes: a confirmation of an exact action, or an answer to a question. */
   attention: z.enum(["approval", "question"]).nullable().optional(),
+  /** For a role's conversation: P5's one count, the people shown to the recruiter. */
+  shown: z.number().int().nonnegative().optional(),
+  /** For a role's conversation: a people search is running for the role. */
+  searching: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });
@@ -1133,16 +1137,6 @@ export const MessagingChannelMembershipSchema = z.object({
   memberCount: z.number().int().nonnegative(),
 });
 export type MessagingChannelMembership = z.infer<typeof MessagingChannelMembershipSchema>;
-
-export const MessagingAgentConnectionSchema = z.object({
-  id: Id,
-  peerBotName: z.string(),
-  peerOwnerLabel: z.string(),
-  status: z.enum(["pending", "approved", "declined", "revoked"]),
-  /** true when the caller's bot is the target (only the target can respond). */
-  incoming: z.boolean(),
-});
-export type MessagingAgentConnection = z.infer<typeof MessagingAgentConnectionSchema>;
 
 export const RunSchema = z.object({
   id: Id,

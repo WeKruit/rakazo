@@ -169,12 +169,6 @@ function internalRecruitingFamily() {
                 AND event.payload->'outputArtifact'->>'sha256' = internal.hash)
             )
         ) OR EXISTS (
-          SELECT 1 FROM "recruiting_research_actions" action
-          WHERE (action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)
-            OR (action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)
-            OR (action."receiptArtifactId" = internal.id AND action."receiptArtifactHash" = internal.hash)
-            OR action."outputArtifacts" @> jsonb_build_array(jsonb_build_object('artifactId', internal.id, 'sha256', internal.hash))
-        ) OR EXISTS (
           SELECT 1 FROM "recruiting_candidate_pages" page
           WHERE page."artifactId" = internal.id AND page."artifactHash" = internal.hash
         )

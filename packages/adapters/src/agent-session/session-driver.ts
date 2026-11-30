@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
-import { BACKGROUND_CONTEXT, StorageBackedSession, value } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { PrismaClient, SessionLease } from "@rakazo/db";
@@ -20,10 +20,14 @@ import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
+import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
-import { createRunProjection, rakazoMessageId, toolResultError } from "./run-projection.js";
-import type { OpenRunTurn } from "./run-turns.js";
-import { createRunTurns } from "./run-turns.js";
+import {
+  createRunProjection,
+  rakazoMessageId,
+  replayProjection,
+  toolResultError,
+} from "./run-projection.js";
 import type { SessionConfig } from "./session-config.js";
 import type {
   ApprovedCallOutcome,
@@ -34,7 +38,6 @@ import type {
 import { runSessionHost } from "./session-host.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
-import { prismaSeedSource, seedSession } from "./session-seed.js";
 import type { ToolScope, ToolServices } from "./tools/contract.js";
 import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
@@ -74,63 +77,12 @@ export interface SessionDriverDeps {
   /** Loads a (thread, bot) session's prompt, tools and models. */
   load: Omit<SessionLoadDeps, "toolHost" | "runner" | "registerSecrets" | "trigger" | "prisma">;
   projection: Omit<RunProjectionDeps, "prisma" | "secrets" | "storedToolName">;
-  /**
-   * Who runs the tools: the executor's per-operation setup on the run row (`openRunTurn`), or
-   * the runner's own definitions (plan step 5). The composition root passes exactly one.
-   */
-  tools: { openRunTurn: OpenRunTurn } | { runner: SessionRunnerTools };
+  /** The runner's tools: each family's catalog, run by its own definition (plan step 5). */
+  runner: SessionRunnerTools;
   /** After a run's terminal row is written: routine bookkeeping and the messaging mirror. */
   afterRun?(runId: string): Promise<void>;
   /** Deployment-wide secret values never written to a projected row. */
   secrets?: readonly string[];
-}
-
-/** Written last by the one-time import: a session without it has no complete seed. */
-const SEEDED = value<true>("rakazo.seed", "done");
-
-async function isSeeded(prisma: PrismaClient, sessionId: string): Promise<boolean> {
-  const rows = await prisma.$queryRaw<{ found: number }[]>`
-    SELECT 1 AS found FROM session_values
-    WHERE "sessionId" = ${sessionId} AND namespace = ${SEEDED.namespace} AND key = ${SEEDED.key}
-    LIMIT 1`;
-  return rows.length > 0;
-}
-
-/**
- * Removes what an interrupted import left behind. Safe only before a harness opens the session:
- * without the seed marker no lane has ever run on it. Fenced so a stale owner removes nothing.
- */
-async function clearPartialSeed(prisma: PrismaClient, lease: SessionLease): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const owned = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM conversation_sessions
-      WHERE id = ${lease.sessionId} AND "leaseFence" = ${lease.fence}::int FOR UPDATE`;
-    if (owned.length === 0) return;
-    await tx.$executeRaw`DELETE FROM session_usage WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`DELETE FROM session_list_elements WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`DELETE FROM session_values WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`DELETE FROM session_entries WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`
-      UPDATE conversation_sessions SET "messageCount" = 0, usage = NULL WHERE id = ${lease.sessionId}`;
-  });
-}
-
-/** Messages before the first undelivered input are history; that input and later ones are not. */
-async function seedBeforeSeq(prisma: PrismaClient, sessionId: string, threadId: string) {
-  const first = await prisma.sessionInput.findFirst({
-    where: { sessionId, deliveredAt: null, messageId: { not: null } },
-    orderBy: { seq: "asc" },
-    select: { messageId: true },
-  });
-  const message = first?.messageId
-    ? await prisma.message.findUnique({ where: { id: first.messageId }, select: { seq: true } })
-    : null;
-  if (message) return message.seq;
-  const thread = await prisma.thread.findUniqueOrThrow({
-    where: { id: threadId },
-    select: { nextMessageSeq: true },
-  });
-  return thread.nextMessageSeq;
 }
 
 function runInputOf(input: SessionInputRow | undefined): RunInput {
@@ -253,7 +205,7 @@ export async function runApprovedCall(
 /**
  * `session.drive`: owns one conversation session while it has work. Binds the session host to
  * the database lease and outbox, the realtime notify, Postgres storage, the run projection and
- * the executor's tool setup.
+ * the runner's tools.
  */
 export function createSessionDriver(deps: SessionDriverDeps) {
   return async (sessionId: string, signal: AbortSignal): Promise<SessionHostOutcome> => {
@@ -268,11 +220,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
     let config: SessionConfig | undefined;
-    const runner = "runner" in deps.tools ? deps.tools.runner : undefined;
-    const turns =
-      "openRunTurn" in deps.tools
-        ? createRunTurns(deps.tools.openRunTurn, (call) => config?.checkTool?.(call))
-        : undefined;
+    const { runner } = deps;
     let lease: SessionLease | null = null;
     /** Stop for an approved tool the runner is dispatching, by its operation. */
     const approvedStops = new Map<string, AbortController>();
@@ -283,8 +231,7 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         {
           ...deps.load,
           prisma: deps.prisma,
-          ...(turns ? { toolHost: (models) => turns.host(models) } : {}),
-          ...(runner ? { runner } : {}),
+          runner,
           registerSecrets: (values) => secrets.push(...values),
           trigger: (runId) => triggers.get(runId) ?? "user",
         },
@@ -300,33 +247,37 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             ? { storedToolName: (name: string) => config?.storedToolName?.(name) ?? name }
             : {}),
         },
-        key,
+        { ...key, sessionId },
       );
       return config;
     };
 
+    let session: Session | undefined;
     const openSession = async (): Promise<Session> => {
       if (!lease) throw new Error("Session lease is not held");
-      const loaded = await buildConfig();
-      const seeded = await isSeeded(deps.prisma, sessionId);
-      if (!seeded) await clearPartialSeed(deps.prisma, lease);
-      const session = new StorageBackedSession(
+      await buildConfig();
+      session = new StorageBackedSession(
         { id: sessionId, createdAt: row.createdAt.getTime(), storageVersion: row.storageVersion },
         new PostgresSessionStorage(deps.prisma, sessionId, lease.fence),
       );
-      if (!seeded) {
-        const beforeSeq = await seedBeforeSeq(deps.prisma, sessionId, key.threadId);
-        await seedSession(
-          session,
-          prismaSeedSource(deps.prisma),
-          { ...key, model: loaded.model },
-          beforeSeq,
-          BACKGROUND_CONTEXT,
-        );
-        await session.setValue(SEEDED, true, BACKGROUND_CONTEXT);
+      // A session from before catch-up holds the thread up to now in its own transcript.
+      if (row.messageCount > 0 && !(await session.getValue(SEEN_SEQ, BACKGROUND_CONTEXT))) {
+        const thread = await deps.prisma.thread.findUniqueOrThrow({
+          where: { id: key.threadId },
+          select: { nextMessageSeq: true },
+        });
+        await session.setValue(SEEN_SEQ, thread.nextMessageSeq - 1, BACKGROUND_CONTEXT);
       }
+      // A previous owner may have stopped between Pi's commit and its projection.
+      const replayed = await replayProjection(
+        { ...deps.projection, prisma: deps.prisma, secrets },
+        { ...key, sessionId },
+      );
+      if (replayed.replies || replayed.usage)
+        getLogger().info("session.projection.replayed", { sessionId, ...replayed });
       return session;
     };
+    const catchUpSource = prismaCatchupSource(deps.prisma);
 
     return runSessionHost(
       {
@@ -377,6 +328,20 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         openSession,
         buildConfig,
+        async catchUp(input, skip) {
+          if (!session) return undefined;
+          const held = session;
+          const seen = (await held.getValue(SEEN_SEQ, BACKGROUND_CONTEXT))?.value ?? null;
+          const caught = await roomCatchup(catchUpSource, key, {
+            messageId: input.messageId,
+            seen,
+            skip,
+          });
+          return {
+            messages: caught.messages,
+            seen: () => held.setValue(SEEN_SEQ, caught.seenThrough, BACKGROUND_CONTEXT),
+          };
+        },
         // A new run reads the agent as it is now: its instructions, tools, skills and guards.
         reloadConfig: async () => {
           config = undefined;
@@ -397,7 +362,6 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             trigger: run.trigger,
             sourceMessageId: run.sourceMessageId,
           });
-          turns?.start(runId);
         },
         // An allowed approval's run starts first, so its setup runs the approved tool and the
         // outcome becomes the card call's result.
@@ -443,27 +407,23 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             },
             data: { runId: operationId },
           });
-          if (!turns) {
-            const stop = new AbortController();
-            approvedStops.set(operationId, stop);
-            try {
-              return await runApprovedCall(
-                {
-                  prisma: deps.prisma,
-                  services: runner!.services,
-                  config: loaded,
-                  signal: AbortSignal.any([signal, stop.signal]),
-                },
-                operationId,
-                input,
-                effectId,
-              );
-            } finally {
-              approvedStops.delete(operationId);
-            }
+          const stop = new AbortController();
+          approvedStops.set(operationId, stop);
+          try {
+            return await runApprovedCall(
+              {
+                prisma: deps.prisma,
+                services: runner.services,
+                config: loaded,
+                signal: AbortSignal.any([signal, stop.signal]),
+              },
+              operationId,
+              input,
+              effectId,
+            );
+          } finally {
+            approvedStops.delete(operationId);
           }
-          turns.start(operationId);
-          return turns.approvedCall(operationId, effectId);
         },
         offerConfirmation: (offer) => offerCardConfirmation(deps.prisma, key, offer),
         async answeredInChat(answer) {
@@ -474,20 +434,17 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             });
         },
         // Stop pressed while that approved tool runs: it hears the stop before reaching out.
-        abortRun: (runId) =>
-          turns ? turns.abort(runId) : approvedStops.get(runId)?.abort(new Error("Stopped")),
+        abortRun: (runId) => approvedStops.get(runId)?.abort(new Error("Stopped")),
         async onEvent(event, context) {
           if (!projection) return;
           if (event.type === "run_start") {
             const input = runInputOf(context.input);
             triggers.set(event.runId, input.trigger);
             await projection.onEvent(event, { input });
-            turns?.start(event.runId);
             return;
           }
           if (event.type === "run_end") {
-            await turns?.end(event.runId, event.status !== "completed");
-            await runner?.operations
+            await runner.operations
               ?.end(event.runId)
               .catch((error: unknown) =>
                 getLogger().error("session.operation.end_failed", error, { runId: event.runId }),
@@ -511,12 +468,10 @@ export function createSessionDriver(deps: SessionDriverDeps) {
             }
             return;
           }
-          if (event.type === "operation_abort") turns?.abort(event.operationId);
           if (event.type === "message_end") {
             const messageId = rakazoMessageId(event.message);
             if (messageId && event.runId) {
-              turns?.consumed(event.runId, messageId);
-              await runner?.operations?.steered(event.runId, messageId).catch(() => undefined);
+              await runner.operations?.steered(event.runId, messageId).catch(() => undefined);
             }
           }
           await projection.onEvent(event);
@@ -559,7 +514,7 @@ export function bindSessionRunner(deps: {
     workerId: deps.workerId,
     load,
     projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
-    tools: { runner },
+    runner,
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });

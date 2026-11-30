@@ -88,7 +88,7 @@ const server = (id: string, extra: Record<string, unknown> = {}) => ({
   hasSecret: false,
   platformCredentialConfigured: false,
   oauthStatus: "none",
-  endpoint: "https://private-service.example.test/mcp",
+  endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
   ...extra,
 });
 const assignment = (serverId: string, botId = "main", allowedTools = ["read_saved"]) => ({
@@ -162,7 +162,12 @@ function button(host: HTMLElement, text: string) {
 it("shows assigned native services without a managed catalog or internal configuration", async () => {
   api.servers.mockResolvedValue([
     server("Research", { platformCredentialConfigured: true }),
-    server("Calendar", { oauthStatus: "connected", hasSecret: true }),
+    server("Calendar", { endpoint: "https://calendarmcp.googleapis.com/mcp/v1" }),
+    server("Older app", {
+      endpoint: "https://private-service.example.test/mcp",
+      oauthStatus: "connected",
+      hasSecret: true,
+    }),
     server("No access", { platformCredentialConfigured: true }),
     server("Other specialist", { platformCredentialConfigured: true }),
     server("Unassigned", { platformCredentialConfigured: true }),
@@ -171,6 +176,7 @@ it("shows assigned native services without a managed catalog or internal configu
   api.assignments.mockResolvedValue([
     assignment("Research"),
     assignment("Calendar"),
+    assignment("Older app"),
     assignment("No access", "main", []),
     assignment("Other specialist", "sourcer"),
   ]);
@@ -182,6 +188,8 @@ it("shows assigned native services without a managed catalog or internal configu
     "Configured",
   );
   expect(host.textContent).not.toContain("Other specialist");
+  // Connected before only Gmail and Google Calendar were offered: kept, not shown (P18).
+  expect(host.querySelector('[data-service-id="Older app"]')).toBeNull();
   expect(host.querySelector('[data-service-id="Unassigned"]')?.textContent).toContain(
     "Not available to this assistant",
   );
@@ -192,7 +200,21 @@ it("shows assigned native services without a managed catalog or internal configu
     /plugin catalog|MCP|private-service|read_saved|Tool sources/,
   );
   expect(api.capabilities).not.toHaveBeenCalled();
-  // No Gmail or calendar connected yet, so the apps to connect are already open.
+  // Gmail is already connected, so the apps to connect stay closed.
+  expect(host.querySelector('[data-testid="app-search"]')).toBeNull();
+});
+
+it("opens the apps to connect while only an app connected before P18 is set up", async () => {
+  api.servers.mockResolvedValue([
+    server("Older app", {
+      endpoint: "https://private-service.example.test/mcp",
+      oauthStatus: "connected",
+      hasSecret: true,
+    }),
+  ]);
+  api.assignments.mockResolvedValue([assignment("Older app")]);
+  const host = await open();
+  expect(host.textContent).not.toContain("Older app");
   expect(host.querySelector('[data-testid="app-search"]')?.getAttribute("data-product-view")).toBe(
     "true",
   );
@@ -235,33 +257,6 @@ it("shows and explicitly connects an existing unassigned personal service withou
   expect(api.search).not.toHaveBeenCalled();
 });
 
-it.each(["platform", "static"])(
-  "connects an unassigned service using its existing %s credential without claiming OAuth completed",
-  async (kind) => {
-    let granted = false;
-    api.servers.mockResolvedValue([
-      server("App", {
-        platformCredentialConfigured: kind === "platform",
-        hasSecret: kind === "static",
-      }),
-    ]);
-    api.assignments.mockImplementation(async () => (granted ? [assignment("App")] : []));
-    api.connect.mockResolvedValue("authorization_not_requested");
-    api.approve.mockImplementation(async (input) => {
-      granted = true;
-      return { ...input, allowAllTools: true, allowedTools: [] };
-    });
-    const host = await open("main", false, { coordinatorBotId: "main" });
-    expect(host.querySelector('[data-service-id="App"]')?.textContent).toContain(
-      "Needs connection",
-    );
-    await act(async () => button(host, "Connect").click());
-    expect(api.approve).toHaveBeenCalledExactlyOnceWith({ botId: "main", serverId: "App" });
-    expect(host.querySelector('[data-service-id="App"]')?.textContent).toContain("Configured");
-    expect(host.querySelector('[role="alert"]')).toBeNull();
-  },
-);
-
 it("does not report a service connected when its assignment was revoked before the final read", async () => {
   let revoked = false;
   api.servers.mockResolvedValue([server("App", { oauthStatus: "connected" })]);
@@ -299,12 +294,20 @@ it("checks fresh native state after OAuth rather than treating its completion si
   expect(api.approve).not.toHaveBeenCalled();
 });
 
-it("disconnects a personal service, shows each service's logo and leaves built-in records out", async () => {
+it("disconnects a personal service, shows its logo and leaves platform services out", async () => {
   const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
   api.servers.mockResolvedValue([
     server("Mailbox", { endpoint, oauthStatus: "connected", hasSecret: true }),
-    server("Research", { platformCredentialConfigured: true }),
-    server("Records", { slug: "recruiting-crm", oauthStatus: "connected", hasSecret: true }),
+    server("Research", {
+      endpoint: "https://private-service.example.test/mcp",
+      platformCredentialConfigured: true,
+    }),
+    server("Records", {
+      slug: "recruiting-crm",
+      endpoint: "https://private-service.example.test/mcp",
+      oauthStatus: "connected",
+      hasSecret: true,
+    }),
   ]);
   api.assignments.mockResolvedValue([
     assignment("Mailbox"),
@@ -316,9 +319,7 @@ it("disconnects a personal service, shows each service's logo and leaves built-i
   const mailbox = () => host.querySelector('[data-service-id="Mailbox"]')!;
   expect(host.querySelector('[data-service-id="Records"]')).toBeNull();
   expect(mailbox().querySelector("img")?.getAttribute("src")).toBe("/connectors/gmail.png");
-  expect(host.querySelector('[data-service-id="Research"]')?.textContent).not.toContain(
-    "Disconnect",
-  );
+  expect(host.querySelector('[data-service-id="Research"]')).toBeNull();
   api.servers.mockResolvedValue([server("Mailbox", { endpoint })]);
   await act(async () => button(host, "Disconnect").click());
   expect(api.disconnect).toHaveBeenCalledWith({ serverId: "Mailbox" });

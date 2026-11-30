@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   reads.workspace.mockResolvedValue(workspace);
   reads.candidates.mockResolvedValue(page);
-  reads.research.mockResolvedValue({ tasks: [], actions: [], observations: [] });
+  reads.research.mockResolvedValue({ observations: [] });
 });
 
 it("returns a candidate view only after a fresh scoped post-read binding check", async () => {
@@ -104,23 +104,6 @@ it("rejects role overrides and unbounded candidate reads at the contract boundar
     false,
   );
 });
-it("does not return research tasks from a different role", async () => {
-  reads.research.mockResolvedValue({
-    tasks: [{ id: "task", roleId: "other" }],
-    actions: [],
-    observations: [],
-  });
-  expect(
-    (
-      await readRecruitingView(deps, actor, {
-        kind: "research",
-        threadId: "thread",
-        roleId: "role",
-        roleRevisionId: "revision",
-      })
-    ).data,
-  ).toBeNull();
-});
 it("rechecks session authorization after data reads before returning any view", async () => {
   const stillAuthorized = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   await expect(readRecruitingView(deps, actor, input, stillAuthorized)).rejects.toMatchObject({
@@ -144,15 +127,15 @@ it("requests bounded research pages and revalidates authorization on each page",
     roleRevisionId: "revision",
   };
   reads.research.mockImplementation(async (_prisma, _actor, { offset }) => ({
-    tasks: [],
-    actions: Array.from({ length: offset === 0 ? 200 : 5 }, (_, id) => ({ id: `${offset + id}` })),
-    observations: [],
+    observations: Array.from({ length: offset === 0 ? 200 : 5 }, (_, id) => ({
+      effectId: `${offset + id}`,
+    })),
   }));
   const authorized = vi.fn(async () => true);
   const first = await readRecruitingView(deps, actor, researchInput, authorized);
   const next = await readRecruitingView(deps, actor, { ...researchInput, offset: 200 }, authorized);
-  expect(first.data?.actions).toHaveLength(200);
-  expect(next.data?.actions).toHaveLength(5);
+  expect(first.data?.observations).toHaveLength(200);
+  expect(next.data?.observations).toHaveLength(5);
   expect(reads.research).toHaveBeenNthCalledWith(1, deps.prisma, actor, {
     roleId: "role",
     offset: 0,

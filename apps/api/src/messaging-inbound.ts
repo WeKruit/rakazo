@@ -401,79 +401,26 @@ async function applyOwnerCommand(
     where: { identityId: identity.id, status: "invited" },
     orderBy: { updatedAt: "desc" },
   });
-  const connection = await deps.prisma.agentConnection.findFirst({
-    where: { targetBotId: identity.botId, status: "pending" },
-    orderBy: { updatedAt: "desc" },
-  });
-  // YES/NO answers whichever pending item is newest, channel invite or
-  // agent connection.
-  const target =
-    membership && (!connection || membership.updatedAt >= connection.updatedAt)
-      ? ({ kind: "channel", membership } as const)
-      : connection
-        ? ({ kind: "connection", connection } as const)
-        : null;
-  if (!target) return false;
+  if (!membership) return false;
   const approved = command === "approve";
-
-  if (target.kind === "channel") {
-    const key = `command:${command}:${target.membership.id}`;
-    const claimed = await deps.prisma.$transaction(async (tx) => {
-      // The claim holds the membership row lock through commit, so the
-      // participant sweep can never interleave with the confirmation write.
-      const { count } = await tx.messagingChannelMember.updateMany({
-        where: { id: target.membership.id, status: "invited" },
-        data: { status: approved ? "approved" : "declined" },
-      });
-      // Swept out or answered elsewhere since the read: not ours to write.
-      if (count === 0) return false;
-      await writeConfirmation(
-        tx,
-        identity,
-        key,
-        approved
-          ? "You're in. Your agent will now see and reply to that group."
-          : "No problem, your agent will stay out of that group.",
-      );
-      return true;
-    });
-    if (!claimed) return false;
-    await enqueueDeliverJob(deps);
-    return true;
-  }
-
-  const connectedKey = `command:connected:${target.connection.id}`;
-  const requesterIdentity = approved
-    ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: target.connection.requesterBotId },
-      })
-    : null;
-  const key = `command:${command}:${target.connection.id}`;
+  const key = `command:${command}:${membership.id}`;
   const claimed = await deps.prisma.$transaction(async (tx) => {
-    // The claim holds the connection row lock through commit, so a revoke
-    // can never interleave with the confirmation writes.
-    const { count } = await tx.agentConnection.updateMany({
-      where: { id: target.connection.id, status: "pending" },
+    // The claim holds the membership row lock through commit, so the
+    // participant sweep can never interleave with the confirmation write.
+    const { count } = await tx.messagingChannelMember.updateMany({
+      where: { id: membership.id, status: "invited" },
       data: { status: approved ? "approved" : "declined" },
     });
-    // Revoked or answered elsewhere since the read: not ours to write.
+    // Swept out or answered elsewhere since the read: not ours to write.
     if (count === 0) return false;
     await writeConfirmation(
       tx,
       identity,
       key,
       approved
-        ? "Connection approved. Your agents can now message each other."
-        : "Connection declined.",
+        ? "You're in. Your agent will now see and reply to that group."
+        : "No problem, your agent will stay out of that group.",
     );
-    if (requesterIdentity) {
-      await writeConfirmation(
-        tx,
-        requesterIdentity,
-        connectedKey,
-        "Your connection request was accepted. Your agents can now message each other.",
-      );
-    }
     return true;
   });
   if (!claimed) return false;
@@ -508,7 +455,7 @@ async function enqueueConfirmation(
   key: string,
   body: string,
 ): Promise<void> {
-  // Keys are stable per membership/connection across approval cycles; clear
+  // Keys are stable per membership across approval cycles; clear
   // the prior cycle's row or skipDuplicates would swallow the new text.
   await deps.prisma.messagingOutbound.deleteMany({ where: { idempotencyKey: key } });
   await deps.prisma.messagingOutbound.createMany({

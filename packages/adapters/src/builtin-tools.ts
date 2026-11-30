@@ -91,19 +91,12 @@ const scheduleCreateProperties = {
   prompt: {
     type: "string",
     description:
-      "Concrete steps for when the schedule fires: name the connected plugin tools to call (e.g. GITHUB_LIST_RELEASES for owner/repo), what to extract, and how to report. Prefer plugin tools over computer browser or web search for app data.",
+      "What to do when the schedule fires, written as the message this conversation will receive then.",
   },
   timezone: { type: "string", description: "IANA timezone (default UTC)." },
 };
 
-const scheduleTimingNames = [
-  "cron",
-  "every",
-  "unit",
-  "runAt",
-  "delayMinutes",
-  "delaySeconds",
-] as const;
+const scheduleTimingNames = ["cron", "runAt", "delayMinutes"] as const;
 
 /**
  * Model serializers often emit unused optional fields as null or "". Those are
@@ -114,21 +107,11 @@ const blankScheduleTiming = {
 };
 
 const scheduleTimingSpecs = {
-  cron: { type: "string", description: "5-field cron for repeating schedules." },
-  every: { type: "number", description: "Repeat interval amount for repeating schedules." },
-  unit: {
-    type: "string",
-    enum: ["minutes", "hours", "days"],
-    description: "Unit for every (minimum 1 minute).",
-  },
+  cron: { type: "string", description: "5-field cron in timezone, for repeating schedules." },
   runAt: { type: "string", description: "ISO datetime for a one-shot schedule." },
   delayMinutes: {
     type: "number",
     description: "Minutes from now for a one-shot schedule.",
-  },
-  delaySeconds: {
-    type: "number",
-    description: "Seconds from now for a one-shot schedule (may be under one minute).",
   },
 };
 
@@ -150,10 +133,8 @@ function scheduleCreateBranch(active: readonly (keyof typeof scheduleTimingSpecs
 const scheduleCreateInputSchema = {
   oneOf: [
     scheduleCreateBranch(["cron"]),
-    scheduleCreateBranch(["every", "unit"]),
     scheduleCreateBranch(["runAt"]),
     scheduleCreateBranch(["delayMinutes"]),
-    scheduleCreateBranch(["delaySeconds"]),
   ],
 };
 
@@ -690,7 +671,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_research",
     description:
-      "Record the exact saved people a round shows the recruiter: {operation:\"calibration_round\",expectedRoleRevision,candidateKeys:[up to 10 saved candidateKeys, in the order to show them],groupOf?:{candidateKey: your heading for that person's group},asked?:<on the first round of a request only, the number of people the recruiter's words ask for>}. From the rounds that gave asked the server works out where the request started, the list itself says whether the search goes on and the result gives stillMissing. Record every batch they see; never list unrecorded people. Call it instead of presenting the round: it posts the list, each person with what was looked up about them. After the first round every person must be new (never shown before); people already shown are left out, and a round of only such people is refused. No approval. groupOf headings are your own short headings in the recruiter's language, from how the people were judged, each naming the point. A heading is shared by everyone in its group and says only what every person under it shows in requirements_assessment (their full profile judged on each saved requirement); where a person has none yet, as in the first round, the heading says what the search returned and never that a requirement is confirmed. The tool posts the list, each person with their looked-up line, and the count; people whose judged profile does not show a must-have are listed last, under the list's own heading, and the round is recorded in that order. " +
+      "Record the exact saved people a round shows the recruiter: {operation:\"calibration_round\",expectedRoleRevision,candidateKeys:[up to 10 saved candidateKeys, in the order to show them],groupOf?:{candidateKey: your heading for that person's group},asked?:<on the first round of a request only, the number of people the recruiter's words ask for>}. From the rounds that gave asked the server works out where the request started, the list itself says whether the search goes on and the result gives stillMissing. Record every batch they see; never list unrecorded people. Call it instead of presenting the round: it posts the list, each person with what was looked up about them. After the first round every person must be new (never shown before); people already shown are left out, and a round of only such people is refused. No approval. groupOf headings are your own short headings in the recruiter's language, from how the people were judged, each naming the point. A heading is shared by everyone in its group and says only what every person under it shows in requirements_assessment (their full profile judged on each saved requirement); where a person has none yet, as in the first round, the heading says what the search returned and never that a requirement is confirmed. The tool posts the list, each person with their looked-up line, and the count; the list is ordered by the search's grade, people whose judged profile does not show a must-have last under the list's own heading, and the round is recorded in that order. " +
       'People a search returns are saved to the current role as the search returns, and its result already holds their saved rows: no save step follows a search. {operation:"save_search",expectedRoleRevision} saves only what this run fetched another way (profile records read one by one) and returns candidateRows in the same form. Internal record keeping, no approval. ' +
       'Import a recruiter-supplied candidate list (a text/csv artifact) into the current role pool: {operation:"import_csv",roleId,expectedRoleRevision,artifactId,mapping:{name:<column>,linkedinUrl?,company?,title?,location?,resumeUrl?,email?}} using exact header names from artifact_read csv:true; map an email column whenever the list has one, and its addresses are then the people’s known contact emails (never looked up or asked for again). Rows are saved unassessed with LinkedIn dedup; rows with neither name nor LinkedIn are skipped and reported; truncated is reported. Internal record keeping, no approval.',
     inputSchema: z.toJSONSchema(RecruitingResearchToolInputSchema, { io: "input" }),
@@ -1057,7 +1038,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_create",
     description:
-      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Each run of a recurring job sees the replies of its previous runs and reports what changed since them. Repeats: cron or every/unit (min 1 minute). One-shot: runAt, delayMinutes, or delaySeconds.',
+      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Each run of a recurring job sees the replies of its previous runs and reports what changed since them. Repeats: cron. One-shot: runAt or delayMinutes.',
     inputSchema: scheduleCreateInputSchema,
   },
   {
@@ -1249,54 +1230,5 @@ export const builtinAgentTools: ConnectorTool[] = [
     description:
       "When the person asks you to stop, stop the work running for them: every other turn in this conversation and the people searches still running for it, with their follow-ups. It also stops the jobs this conversation gave with delegate_work, and the jobs those gave in turn. Call it before you answer, then say in one line that it stopped. Reminders they set stay.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
-  },
-];
-
-/** Agent-connection tools, exposed only when the messaging surface is enabled. */
-export const agentConnectionTools: ConnectorTool[] = [
-  {
-    name: "connect_agent",
-    description:
-      "Request a standing connection to another person's agent by their owner's chat address. The other owner must approve before either agent can message the other. Only for agents whose owner messaged the deployment's chat line.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        address: {
-          type: "string",
-          description:
-            "The owner's address on the chat surface: an E.164 phone number (e.g. +15551234567) or platform user id.",
-        },
-      },
-      required: ["address"],
-    },
-  },
-  {
-    name: "respond_agent_connection",
-    description:
-      "Approve or decline the newest pending agent connection request addressed to you. Use only on your owner's explicit instruction.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        accept: { type: "boolean", description: "true to approve, false to decline." },
-      },
-      required: ["accept"],
-    },
-  },
-  {
-    name: "message_agent",
-    description:
-      "Send a useful update, question, or result to another person's agent over an approved connection. Delivery is async and does not end your turn. Continue independent work; do not poll or send ack-only messages.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        address: {
-          type: "string",
-          description:
-            "Chat address (phone number or platform user id) of the connected agent's owner.",
-        },
-        message: { type: "string", description: "What to send." },
-      },
-      required: ["address", "message"],
-    },
   },
 ];
