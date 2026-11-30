@@ -388,6 +388,34 @@ describe("recruiting_scheduling", () => {
     );
   });
 
+  it("on a repeated booking reports the verified plan outcome when a completed write omitted guests", async () => {
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValueOnce({
+      ...plan,
+      bookingEffectId: "booking",
+      bookingStatus: "uncertain",
+    } as never);
+    const prisma = Object.assign(turnPrisma(), {
+      externalEffect: {
+        findFirst: vi.fn(async () => ({ id: "booking", runId: "prior", status: "completed" })),
+      },
+      mcpServer: { findFirst: vi.fn(async () => ({ id: "cal", revision: 1 })) },
+    });
+    const send = vi.fn();
+    const scheduling = (await definitionNamed(
+      "recruiting_scheduling",
+      prisma,
+      send as never,
+    )) as SendToolDefinition;
+    const result = await scheduling.prepareSend(
+      { operation: "book", planId: "plan-1" },
+      callWith(ledger()),
+    );
+    expect(result).toMatchObject({
+      settled: { status: "uncertain", automaticRetry: false, effectId: "booking" },
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   function withEvidence(requestHash: string) {
     const prisma = turnPrisma() as unknown as Record<string, unknown>;
     prisma.externalEffect = {

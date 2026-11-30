@@ -48,6 +48,7 @@ import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
 import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
+import { googleCalendarToolResult } from "./google-calendar-approval.js";
 import { readBoundedText } from "./connector-http.js";
 import {
   providerRefusesConnection,
@@ -1686,6 +1687,8 @@ export class McpConnector implements ConnectorProvider {
         setupMs: calledAt - startedAt,
         callMs: Date.now() - calledAt,
       });
+      if (endpointBase(assignment.server.endpoint) === GOOGLE_CALENDAR_ENDPOINT)
+        result = googleCalendarToolResult(call.route.toolName, args, result);
       const roleMail =
         assignment.server.endpoint?.replace(/\/$/, "") === GMAIL_MCP &&
         call.route.toolName === "search_threads" &&

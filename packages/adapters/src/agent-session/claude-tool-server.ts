@@ -94,7 +94,7 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read each candidate email reply card, the recruiter's actual decision, the exact edited draft and the provider's send record. Scope by candidate email or role. For campaign outreach check its send records. Follow nextCursor with before for older replies.",
+                "Read each candidate email reply card, the recruiter's actual decision, the exact edited draft, any later recruiter message that closed it, and the provider's send record. Use this read for a status question. Scope by candidate email or role. For campaign outreach check its send records. Follow nextCursor with before for older replies.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,

@@ -545,7 +545,7 @@ describe("buildApprovalAskBlock", () => {
         "Length: 30 min",
         "Title: Interview – Front Desk Supervisor",
         "",
-        "Every guest gets a calendar invitation once you confirm.",
+        "Use the calendar’s default guest notification setting.",
       ].join("\n"),
     );
     expect(`${block.text}\n${block.detail}`).not.toMatch(/google|Google|primary/);
@@ -595,7 +595,7 @@ describe("buildApprovalAskBlock", () => {
         "Title: Ethan Park · Senior Data Engineer",
         "Already busy then: Tue, Dec 1, 2026, 2:15 PM CST (America/Chicago) – Tue, Dec 1, 2026, 3:00 PM CST (America/Chicago)",
         "",
-        "Every guest gets a calendar invitation once you confirm.",
+        "Use the calendar’s default guest notification setting.",
       ].join("\n"),
     );
   });
@@ -625,6 +625,7 @@ describe("buildApprovalAskBlock", () => {
       "mcp__google-calendar__update_event",
       {
         eventId: "event-1",
+        notificationLevel: "ALL",
         startTime: "2026-12-02T20:00:00Z",
         endTime: "2026-12-02T20:30:00Z",
         removedAttendeeEmails: ["priya@client.example.test"],
@@ -642,8 +643,9 @@ describe("buildApprovalAskBlock", () => {
         calendarConflicts: [],
       },
       [],
-      { oneTimeOnly: true },
+      { oneTimeOnly: true, emailSend: true },
     );
+    expect(block.actions?.[0]).toMatchObject({ id: "allow", label: "Confirm calendar change" });
     expect(block.text).toBe("Confirm interview change → Ethan Park");
     expect(block.detail).toBe(
       [
@@ -656,7 +658,7 @@ describe("buildApprovalAskBlock", () => {
         "Title: Interview",
         "Your calendar is free then.",
         "",
-        "Every guest gets the change once you confirm.",
+        "Ask the calendar to notify all guests.",
       ].join("\n"),
     );
   });
@@ -667,6 +669,7 @@ describe("buildApprovalAskBlock", () => {
       "mcp__google-calendar__delete_event",
       {
         eventId: "event-1",
+        notificationLevel: "EXTERNAL_ONLY",
         originalEvent: {
           summary: "Interview",
           start: "2026-12-01T20:00:00.000Z",
@@ -684,7 +687,7 @@ describe("buildApprovalAskBlock", () => {
         "Cancel: Interview, Tue, Dec 1, 2026, 2:00 PM CST (America/Chicago)",
         "Guests: Ethan Park <ethan@candidate.example.test>",
         "",
-        "Every guest is told it is cancelled once you confirm.",
+        "Ask the calendar to notify external guests only.",
       ].join("\n"),
     );
   });

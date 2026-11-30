@@ -163,7 +163,10 @@ export function buildApprovalAskBlock(
         ]
       : options?.emailSend || options?.instantlyActivation || options?.instantlyReply
         ? [
-            { id: "allow", label: "Confirm and send" },
+            {
+              id: "allow",
+              label: calendarEvent(toolName) ? "Confirm calendar change" : "Confirm and send",
+            },
             { id: "deny", label: "Cancel" },
           ]
         : !crmOperation && toolName === "create_space"
@@ -593,8 +596,7 @@ const guestLabel = (guest: CalendarGuest) =>
   guest.name ? `${guest.name} <${guest.email}>` : guest.email;
 
 /**
- * A calendar event the recruiter confirms, without the calendar's name or ids: every guest who
- * gets the invitation, the time (a move shows the current time and the new one, a cancellation
+ * A calendar event the recruiter confirms, without the calendar's name or ids: the listed guests, the time (a move shows the current time and the new one, a cancellation
  * what is cancelled), what the invite says and what the calendar already holds then.
  */
 function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
@@ -686,13 +688,13 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
           : ["Your calendar is free then."]
         : []),
     "",
-    args.notificationLevel === "NONE"
-      ? "Guests are not notified."
-      : operation === "delete"
-        ? "Every guest is told it is cancelled once you confirm."
-        : operation === "update"
-          ? "Every guest gets the change once you confirm."
-          : "Every guest gets a calendar invitation once you confirm.",
+    args.notificationLevel === "ALL"
+      ? "Ask the calendar to notify all guests."
+      : args.notificationLevel === "EXTERNAL_ONLY"
+        ? "Ask the calendar to notify external guests only."
+        : args.notificationLevel === "NONE"
+          ? "Guest notifications are turned off for this change."
+          : "Use the calendar’s default guest notification setting.",
   ].join("\n");
 }
 

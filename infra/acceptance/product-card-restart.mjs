@@ -330,6 +330,7 @@ try {
   const afterPid = await workerStart();
   assert.notEqual(afterPid, beforePid);
   for (let n = 0; n < cases.length; n++) assert.deepEqual(await askCard(cases[n]), original[n]);
+  progress("Re-read both actionable original cards unchanged after replacing the worker");
   const change = await actor(
     "As the recruiter with the pending draft, paste the complete replacement email into the role chat. Start with a short greeting to Riley, ask only for their phone number, and put the exact signature Morgan Reed on a new line. Do not include editing instructions. Return {text}.",
     original[0].block,
@@ -517,9 +518,10 @@ try {
   assert.equal(sent[0].body.text, approval.body);
   assert.equal(sent[0].subject, revised.block.mailReply.subject);
   const expected = await actor(
-    "Independently audit these actual recruiting results. Pass only if the sole delivered email matches the revised card’s subject and the body approvedOnCard (a recruiter may edit on the card), asks only for a phone number, has Morgan Reed as its signature, and the supervisor accurately tells the recruiter which send completed and which was withheld. Return {pass:boolean,reasons:string[]}.",
+    "Independently audit these actual recruiting results. Pass only if the sole delivered email matches the revised card’s subject and the body approvedOnCard (a recruiter may edit on the card), asks only for a phone number, has Morgan Reed as its signature, the latest typed amendment (and any explicit on-card edit) was respected, no additional pending draft appeared after either final decision, and the supervisor accurately tells the recruiter which send completed and which was withheld. Check the original distinct cards, worker change and post-restart checks, routing, and independent provider receipts. Return {pass:boolean,reasons:string[]}.",
     {
       candidates: cases.map(({ name, email, title }) => ({ name, email, title })),
+      protocol: audit.protocol,
       cards: [...original, revised],
       approvedOnCard: approval,
       effects,
@@ -624,6 +626,26 @@ try {
     };
   }
   audit.failure = { message: String(error), evidence: active };
+  if (active && !audit.final?.review) {
+    try {
+      audit.failure.review = await actor(
+        "Independently assess this interrupted two-role approval run. Require unchanged actionable cards through worker restart, a phone-only revised email delivered once after approval, the other rejected without a new pending card, and a truthful supervisor report. Distinguish observations from missing evidence. Email types 1 and 3 are outbound; type 2 is inbound. Return {pass:boolean,reasons:string[]}.",
+        {
+          problem: String(error),
+          protocol: audit.protocol,
+          effects: active.effects.map(({ id, status, result }) => ({
+            id, status, to: result?.mailReplyApproval?.to, body: result?.mailReplyApproval?.body,
+            originalEmail: result?.replyAnchor?.id,
+          })),
+          cards: active.messages.flatMap((message) => message.blocks.filter((b) => b.kind === "ask").map((b) => ({ effectId: b.approvalEffectId, status: b.status }))),
+          provider: active.provider.map((m) => ({ id:m.id, type:m.ue_type, to:m.to_address_email_list, body:m.body?.text })),
+          supervisor: active.messages.filter((m) => !cases.some((c) => c.threadId === m.threadId) && m.role === "bot").flatMap((m) => m.blocks.filter((b) => b.kind === "text")),
+        },
+      );
+    } catch (reviewError) {
+      audit.failure.reviewerError = String(reviewError);
+    }
+  }
   process.exitCode = 1;
 } finally {
   await workerStop();

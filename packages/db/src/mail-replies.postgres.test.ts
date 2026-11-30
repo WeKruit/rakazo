@@ -751,14 +751,33 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         result: { status: "sent_recorded" },
       },
     });
+    const withdrawn = await fixture(false, identity.botId, randomUUID());
+    const correction = await createThreadMessage(prisma, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Only ask for a phone number." }],
+    });
+    await prisma.externalEffect.update({
+      where: { id: withdrawn.effect.id },
+      data: {
+        status: "failed",
+        result: { dispatched: false, cardConfirmation: { closed: true, messageId: correction.id } },
+      },
+    });
     const filter = { recipient: "CANDIDATE@example.test" };
     for (const scope of [
       { userId, spaceId },
       { userId, spaceId, threadId },
     ]) {
       const result = await recruitingReplyReceipts(prisma, scope, filter);
+      expect(result.receipts.find((r) => r.effectId === withdrawn.effect.id)).toMatchObject({
+        approved: null,
+        closedByRecruiterMessageId: correction.id,
+        provider: { status: "not_dispatched" },
+      });
       expect(result.receipts.find((r) => r.effectId === f.effect.id)).toMatchObject({
         approved: true,
+        closedByRecruiterMessageId: null,
         cardDraft: { body: finalBody },
         provider: { status: "sent", body: finalBody },
       });

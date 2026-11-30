@@ -593,6 +593,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const plan = await createRecruitingSchedulingPlan(prisma, actor, {
       ...confirmationInput,
       interviewer: { ...confirmationInput.interviewer, name: "Confirmation test" },
+      requests: { guests: ["panel@example.test"], notes: "" },
     });
     const booking = await effect(calendarId, "create_event", googleEventArguments(plan));
     await bindRecruitingSchedulingOperation(prisma, actor, {
@@ -601,7 +602,13 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       operation: "book",
       effectId: booking.id,
     });
-    const booked = calendarEvent(plan);
+    const event = calendarEvent(plan);
+    const organizer = { email: "organizer@example.test", organizer: true };
+    const booked = {
+      ...event,
+      organizer,
+      attendees: [...event.attendees, { email: "panel@example.test" }, organizer],
+    };
     await prisma.externalEffect.update({
       where: { id: booking.id },
       data: { status: "completed", result: { structuredContent: booked } },
@@ -653,6 +660,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     for (const [result, expected] of [
       [{ status: "error", message: "Synthetic failure" }, "failed"],
       [{ ...booked, attendees: [] }, "uncertain"],
+      [event, "uncertain"],
+      [{ ...booked, attendeesOmitted: true }, "uncertain"],
+      [
+        { ...booked, attendees: [...booked.attendees, { email: "someone-else@example.test" }] },
+        "uncertain",
+      ],
     ] as const) {
       await prisma.externalEffect.update({
         where: { id: booking.id },

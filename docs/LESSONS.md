@@ -244,3 +244,7 @@ that repeats into the existing line instead of adding another.
 - 11-30: A role received Kruit’s copy of an earlier recruiter request after the recruiter discarded its email card. Compare the original human timestamp in that account’s Kruit conversation with the discard before opening another card.
 
 - When reviewing a human-approved tool, include the public messages of the run that consumed the exact card answer. Calendar read-back establishes the updated event and its attendees. A notify-all request alone cannot establish per-attendee delivery or acceptance.
+
+- A recruiter asking which messages were sent requests an observation. Kruit should retain the original approval outcome and cannot promise another card after the provider-facing tool refused to create it.
+
+- 11-30: Verify every guest on the reviewed interview plan against the returned event, including panel members. A completed calendar write can return an incomplete guest list. A repeat must surface the verified plan outcome and preserve the original booking.

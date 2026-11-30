@@ -594,6 +594,11 @@ export async function recruitingReplyReceipts(
         effectId: row.effectId,
         toolCallId: row.toolCallId,
         cardStatus: row.cardStatus,
+        closedByRecruiterMessageId:
+          object(object(row.result)?.cardConfirmation)?.closed === true &&
+          object(row.result)?.dispatched === false
+            ? row.laterMessageId
+            : null,
         approved: row.decision,
         answeredAt: row.decisionAt,
         recruiterInstructionForThisDraft: row.requestMessageId && {

@@ -138,7 +138,11 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
               settled: {
                 plan,
                 operation,
-                status: linked.status,
+                status: ["completed", "uncertain"].includes(linked.status)
+                  ? operation === "book"
+                    ? plan.bookingStatus
+                    : plan.confirmationStatus
+                  : linked.status,
                 effectId: linked.id,
                 automaticRetry: false,
               } as unknown as JsonValue,
@@ -150,7 +154,7 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           (!original || !plan.mailSourceId || !plan.mailSourceRevision)
         )
           throw new IsolationError(
-            "This candidate never wrote, so there is no email to confirm in: the calendar's invitation already told them.",
+            "This candidate has no original email thread for a confirmation reply.",
           );
         const route =
           operation === "book"

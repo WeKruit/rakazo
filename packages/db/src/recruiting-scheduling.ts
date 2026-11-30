@@ -662,8 +662,7 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
 }
 /**
  * The create_event arguments a reviewed Google Calendar plan allows: the plan's own slot, with the
- * candidate, the interviewer and each requested guest invited by name, and the calendar sending
- * the invitations.
+ * candidate, the interviewer and each requested guest, with notifications requested for all.
  */
 export function googleEventArguments(plan: RecruitingSchedulingPlan) {
   return {
@@ -679,18 +678,34 @@ export function googleEventArguments(plan: RecruitingSchedulingPlan) {
     notificationLevel: "ALL",
   };
 }
-/** A Google Calendar event that is the plan's booking: its slot, live, with candidate and interviewer. */
+/** The saved event must cover the exact reviewed guests. Calendar may also include its organizer. */
 function googleEventMatches(plan: RecruitingSchedulingPlan, event: Record<string, unknown>) {
-  const guests = Array.isArray(event.attendees)
-    ? event.attendees.map((value) => String(obj(value)?.email ?? "").toLowerCase())
-    : [];
+  if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
+  const requested = new Set(
+    googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
+  );
+  const observed = new Set<string>();
+  const organizer = obj(event.organizer)?.email;
+  for (const row of event.attendees) {
+    const attendee = obj(row);
+    if (typeof attendee?.email !== "string") return false;
+    const email = attendee.email.toLowerCase();
+    if (requested.has(email)) {
+      observed.add(email);
+      continue;
+    }
+    if (
+      attendee.organizer !== true &&
+      !(typeof organizer === "string" && email === organizer.toLowerCase())
+    )
+      return false;
+  }
   return (
     typeof event.id === "string" &&
     event.status !== "cancelled" &&
     Date.parse(String(obj(event.start)?.dateTime)) === Date.parse(plan.calendar.start) &&
     Date.parse(String(obj(event.end)?.dateTime)) === Date.parse(plan.calendar.end) &&
-    guests.includes(plan.candidate.email.toLowerCase()) &&
-    guests.includes(plan.interviewer.email.toLowerCase())
+    observed.size === requested.size
   );
 }
 /**
