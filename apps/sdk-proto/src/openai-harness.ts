@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { anthropic } from "@ai-sdk/anthropic";
 import type { AgentInputItem, Model, Session } from "@openai/agents";
@@ -145,7 +145,8 @@ export const openaiHarness: Harness = {
       mcpServers: servers,
       defaultManifest: new Manifest({
         entries: {
-          memory: localDir({ src: join(input.cwd, "memory") }),
+          // The main chat's memory directory is a symlink to the account's; the sandbox copies real paths only.
+          memory: localDir({ src: await realpath(join(input.cwd, "memory")) }),
           "CLAUDE.md": localFile({ src: join(input.cwd, "CLAUDE.md") }),
         },
         // The account directory is the only host path the workspace is copied from.
@@ -161,6 +162,9 @@ export const openaiHarness: Harness = {
     let outputTokens = 0;
     return {
       async send(text) {
+        // The main chat and role chats share one account memory file; start from its current text.
+        const current = Buffer.from(await readFile(memoryPath)).toString("base64");
+        await sandbox.exec({ cmd: `echo ${current} | base64 -d > memory/account.md` }).catch(() => undefined);
         const result = await run(agent, text, { stream: true, session, maxTurns: 100, sandbox: { session: sandbox } });
         for await (const ev of result) {
           if (ev.type !== "run_item_stream_event") continue;
