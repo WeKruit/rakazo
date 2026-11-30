@@ -18,9 +18,10 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { approvedMailRecipients, candidateMailDispatchLock } from "@rakazo/db";
-import { oneAtATime } from "../../../one-at-a-time.js";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
+import { oneAtATime } from "../../../one-at-a-time.js";
+import { beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
@@ -415,6 +416,7 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
+      ownGmail,
       recipients: schedulingCandidate
         ? [schedulingCandidate]
         : approvedMailRecipients(ownGmail ? { gmailSend: true } : effect.result, args),
@@ -436,9 +438,14 @@ async function dispatchOnce(
   key: string,
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
-  approval?: { result: unknown; createdAt: Date; recipients: string[] },
+  approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean },
 ): Promise<SendOutcome> {
-  if (from !== "begun" && !(await deps.effects.begin(effectId, from))) {
+  const began =
+    from === "begun" ||
+    (approval?.ownGmail
+      ? await beginOwnMailboxDelivery(deps.prisma, call.scope, effectId, from)
+      : await deps.effects.begin(effectId, from));
+  if (!began) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
     const current = await deps.effects.outcome(effectId, tool.name);
     if (current.status === "uncertain") return { status: "unknown", result: current.result };
@@ -546,6 +553,7 @@ export function connectorDefinitions(
               {
                 result: null,
                 createdAt,
+                ownGmail: true,
                 recipients: approvedMailRecipients({ gmailSend: true }, args),
               },
             ),
