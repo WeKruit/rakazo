@@ -284,7 +284,7 @@ function recruitingTools(
       ),
       tool(
         "pause_campaign",
-        "Stop outreach. With email: never email that person again from this role's sends (do not contact), and stop their pending follow-ups. With campaignId: pause that whole campaign. allow_again with email lifts a do-not-contact.",
+        "Stop outreach. With email: never email that person again from this role's sends (do not contact), and stop their pending follow-ups. With campaignId: pause that whole campaign. allow_again with email lifts a do-not-contact; allow_again with campaignId resumes the paused campaign.",
         { email: z.string().optional(), campaignId: z.string().optional(), allow_again: z.boolean().optional() },
         async ({ email, campaignId, allow_again }) => {
           const blocked = doNotContact(role.roleId);
@@ -294,8 +294,9 @@ function recruitingTools(
             return text({ email, doNotContact: !allow_again });
           }
           if (!campaignId) return text({ error: "give an email or a campaignId" }, true);
-          const r = await fetch(`${mail.base}/instantly/api/v2/campaigns/${campaignId}/pause`, { method: "POST", headers: { authorization: "Bearer emulated", "content-type": "application/json" }, body: "{}" });
-          return text({ campaignId, paused: r.ok });
+          const r = await fetch(`${mail.base}/instantly/api/v2/campaigns/${campaignId}/${allow_again ? "activate" : "pause"}`, { method: "POST", headers: { authorization: "Bearer emulated", "content-type": "application/json" }, body: "{}" });
+          if (!r.ok) return text({ error: await r.text() }, true);
+          return text({ campaignId, paused: !allow_again });
         },
       ),
       tool(
