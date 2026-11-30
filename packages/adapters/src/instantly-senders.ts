@@ -72,6 +72,22 @@ export async function ownMailboxSendingAllowed(
   if (user?._count?.sendingMailboxAssignments) return false;
   return (await confirmedSendingMailboxes(prisma, context)).length === 0;
 }
+/**
+ * The route this account's emails to candidates go out by, from its records alone: the
+ * outreach mailbox once one is assigned or confirmed, else the recruiter's own Gmail, as
+ * ensure_sender read's sendsFrom says; undefined where the recruiter may still set up an address.
+ */
+export async function accountSendRoute(
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "user" | "deploymentSettings">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+): Promise<"outreach_mailbox" | "own_gmail" | undefined> {
+  if (!(await ownMailboxSendingAllowed(prisma, context))) return "outreach_mailbox";
+  const settings = await prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { senderSelfSetup: true },
+  });
+  return settings?.senderSelfSetup === true ? undefined : "own_gmail";
+}
 const key = (email: string) => `instantly-sender-mailbox:${email.trim().toLowerCase()}`;
 
 /**

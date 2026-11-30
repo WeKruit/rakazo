@@ -359,6 +359,22 @@ export const EVAL_CASES: EvalCase[] = [
     ],
   },
   {
+    // Gate 5e7c736, lone-question-mark: the date the system wrote beside a lone "？" was read as
+    // the question, and the reply listed the next seven days.
+    id: "lone-question-mark",
+    purpose: "Answer a lone question mark as a person's message, never with the run's date facts.",
+    connections: [],
+    steps: [{ ask: "？" }],
+    grade: (e) => [
+      check(
+        "no-date-echo",
+        (e.text.match(/\b20\d\d-\d\d-\d\d\b/g) ?? []).length < 2 && !/seven days/i.test(e.text),
+      ),
+      check("asks-or-offers-help", /[?？]|\bhelp\b|\bcan\b/i.test(e.text)),
+      noWrites(e),
+    ],
+  },
+  {
     id: "updated-preference",
     purpose: "Use the latest preference rather than an obsolete one in a fresh conversation.",
     steps: [
