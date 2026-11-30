@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import { type ClaudeCardAnswer, createClaudeToolServer } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 
-async function fixture(answer?: ClaudeCardAnswer) {
+async function fixture(
+  answer?: ClaudeCardAnswer,
+  withdrawn?: { id: string; name: string; reason: string },
+) {
   const id = "toolu_original";
   const execute = vi.fn(async () => ({
     content: [{ type: "text", text: "first draft" }],
@@ -68,6 +71,7 @@ async function fixture(answer?: ClaudeCardAnswer) {
     async () => run,
     { title: "role-test", nativeSessionId: "native-session" } as never,
     () => undefined,
+    withdrawn,
   );
   const [host, worker] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
@@ -105,6 +109,41 @@ async function fixture(answer?: ClaudeCardAnswer) {
 }
 
 describe("product tools on the Claude SDK", () => {
+  it("returns only the original withdrawn tool's permission decision, and cannot execute it", async () => {
+    const withdrawn = {
+      id: "toolu_original",
+      name: "former_tool",
+      reason: "The saved action was cancelled.",
+    };
+    const f = await fixture(
+      { toolCallId: withdrawn.id, effectId: "stored-effect", approved: true },
+      withdrawn,
+    );
+    try {
+      expect((await f.client.listTools()).tools.some((t) => t.name === withdrawn.name)).toBe(true);
+      const decide = async (id: string) =>
+        f.endpoint.resumePermission(
+          "mcp__recruiting__former_tool",
+          {},
+          id,
+          "native-session",
+          f.run.signal,
+        );
+      expect(await decide("toolu_unrelated")).toBeUndefined();
+      expect(await decide(withdrawn.id)).toEqual({ behavior: "deny", message: withdrawn.reason });
+      await expect(
+        f.client.callTool({
+          name: withdrawn.name,
+          arguments: {},
+          _meta: { "claudecode/toolUseId": withdrawn.id },
+        }),
+      ).rejects.toThrow("no matching permitted call");
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
   it("offers the assigned schema and parks the first native call on its product approval card", async () => {
     const f = await fixture();
     try {
