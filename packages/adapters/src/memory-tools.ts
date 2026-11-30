@@ -214,6 +214,12 @@ export type MemoryCallScope = {
   groupId?: string;
   runId: string;
   threadId: string;
+  /**
+   * The folders this conversation may write; every folder when absent. The recruiter's main chat
+   * writes only account memory: a role's memory is its own conversation's, and the agent folder
+   * belongs to the same bot leading every role.
+   */
+  writable?: readonly MemoryDocumentScope[];
 };
 
 type Document = { path: string; content: string; revision: number };
@@ -340,6 +346,13 @@ export async function runMemoryCommand(
   const expectedRevision = args.expectedRevision as number;
   const unavailable = noConversation(target.scope) ?? (write.to && noConversation(write.to.scope));
   if (unavailable) return unavailable;
+  const readOnly = [target, ...(write.to ? [write.to] : [])].find(
+    (file) => scope.writable && !scope.writable.includes(file.scope),
+  );
+  if (readOnly && scope.writable)
+    return {
+      error: `This conversation saves memory only in ${scope.writable.map((folder) => `${MEMORY_ROOT}/${FOLDER_OF[folder]}`).join(", ")}; ${memoryDisplayPath(readOnly.scope, readOnly.path)} is read-only here.`,
+    };
 
   if (command === "rename") {
     const to = write.to!;

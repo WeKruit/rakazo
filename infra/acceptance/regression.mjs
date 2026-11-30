@@ -25,7 +25,7 @@
 //                  expired (--expired-group <id>, a test chat with a question left unanswered for a day)
 //   --suite staging  the test environment's release gate (with --paid --staging): smoke, pages
 //                  (Home and the left-nav pages in a browser, no supplier names), memory (a preference told
-//                  to Kruit is saved and recalled in the <cases>/t5.json chat), progress, midwork,
+//                  to Kruit on a new account is saved and recalled in a new conversation), progress, midwork,
 //                  and resume (a find-20 whose server is restarted mid-search reaches its target,
 //                  reports at its countdown if one shows and answers a bare "再来点"). Cases in a
 //                  wave run side by side; resume runs alone. approval (--only approval: a new
@@ -41,6 +41,7 @@
 //   RAKAZO_EXPECT_SHA  passed to smoke.mjs so /ready must serve the released revision
 // Node 20+, no dependencies. Prints no credentials. Exit code 0 only when every case passes.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -49,6 +50,7 @@ import { assertFollowUpDelivery, replyAfterInput } from "./follow-up.mjs";
 import { verifyGlobalRecruiting } from "./global-recruiting.mjs";
 import { verifyGlobalRecruitingChat } from "./global-recruiting-chat.mjs";
 import { checkNotificationPolicy } from "./notification-policy.mjs";
+import { client } from "./real-user-session.mjs";
 import { restartTestApp } from "./restart-test-app.mjs";
 import { assertSlowToolPromotion } from "./slow-tool.mjs";
 import { checkBackgroundTiming, checkToolTiming } from "./tool-timing.mjs";
@@ -107,7 +109,12 @@ async function signIn() {
   cookie = (response.headers.getSetCookie?.() ?? []).map((line) => line.split(";")[0]).join("; ");
 }
 
+// A case that works as another account (memory, on a new account) runs inside `asAccount.run`:
+// every helper's rpc then goes to that account, while cases in the same wave keep this run's.
+const asAccount = new AsyncLocalStorage();
 async function rpc(route, json) {
+  const account = asAccount.getStore();
+  if (account) return account(route, json);
   if (EMAIL && !cookie) await signIn();
   // A read that failed on the server side is safe to ask again; a write is not.
   const read = /\/(get|messages|list)$/.test(route);
@@ -1496,40 +1503,23 @@ try {
   });
 
   define("memory", async (failures) => {
-    // A lasting preference told to Kruit is saved to memory and recalled in a role chat.
-    const kruit = (await allGroups()).find((group) => group.name === "Kruit");
-    if (!kruit) return failures.push("no Kruit chat on this account");
-    const fixture = await fixtureChat();
-    if (!fixture) return failures.push("memory needs <cases>/t5.json for the recall chat");
-    const team = `Aurora-${Math.random().toString(36).slice(2, 6)}`;
-    // Every earlier run's test name leaves memory first and again at the end, even when a check
-    // fails part way (gate edfa2b9e: a leftover Aurora-u0o5 line was rewritten into a second copy
-    // of the new name, and the role chat first recalled another leftover).
-    const TEST_NAME = /Aurora-[a-z0-9]{4}/;
-    const removeTestNames = async () => {
-      for (const doc of await memoryDocs())
-        if (TEST_NAME.test(doc.content))
-          await rpc("memory/update", {
-            documentId: doc.id,
-            expectedRevision: doc.revision,
-            content: doc.content
-              .split("\n")
-              .filter((line) => !TEST_NAME.test(line))
-              .join("\n"),
-          }).catch((error) => log(`memory: could not remove a test preference: ${error.message}`));
-    };
-    await removeTestNames();
-    try {
-      await memoryCase(team, kruit, fixture, failures);
-    } finally {
-      await removeTestNames();
-    }
+    // A lasting preference told to Kruit is saved to memory and recalled in a new conversation.
+    // It runs on a new account each time: the shared account's Kruit chat held every earlier
+    // run's test name, and the model then asked which one to keep (staging 11-29 and 11-30).
+    const email = `kruit-sim-memory-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const password = `Sim-${crypto.randomUUID()}`;
+    await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
+    const user = client();
+    await user.auth(email, password);
+    await asAccount.run(user.rpc, () => memoryCase(failures));
   });
 
-  async function memoryCase(team, kruit, fixture, failures) {
-    // An earlier check's card still waiting in Kruit would take the preference as its answer
-    // (gate 4250713f: it answered a city card and the resumed run stopped on a mail confirm).
-    await rpc("threads/stop", { groupId: kruit.id, scope: "all" }).catch(() => {});
+  async function memoryCase(failures) {
+    let kruit;
+    for (const end = Date.now() + 60_000; !kruit && Date.now() < end; await sleep(3_000))
+      kruit = (await allGroups()).find((group) => group.id.startsWith("recruiting-global-"));
+    if (!kruit) return failures.push("the new account has no Kruit chat");
+    const team = `Aurora-${Math.random().toString(36).slice(2, 6)}`;
     const told = await say(
       kruit.id,
       `记住一个长期偏好：以后给我汇报时，把我的团队叫做「${team}」组。`,
@@ -1553,17 +1543,17 @@ try {
         .filter((line) => line.includes(team)).length;
       if (copies > 1) failures.push(`the repeated preference was saved ${copies} times`);
     }
-    // The role agent may post a quick acknowledgement first; wait for the name, not any reply.
-    const recall = await say(fixture, "我让你怎么称呼我的团队？只回答名字。", {
+    // A cleared conversation starts a new session: only memory can carry the name into it.
+    await rpc("threads/clear", { groupId: kruit.id });
+    const recall = await say(kruit.id, "我让你怎么称呼我的团队？只回答名字。", {
       fixture: true,
       limitMs: 3 * 60_000,
       until: (replies) => recruiterSees(replies).some((message) => botText(message).includes(team)),
     });
-    // The server's own automatic continuation is an internal row the recruiter never sees.
     const recalled = recruiterSees(recall.replies);
     if (!recalled.some((message) => botText(message).includes(team)))
       failures.push(
-        `a role chat did not recall the team name: "${recalled.map(botText).join(" ").slice(0, 160)}"`,
+        `a new conversation did not recall the team name: "${recalled.map(botText).join(" ").slice(0, 160)}"`,
       );
   }
 
