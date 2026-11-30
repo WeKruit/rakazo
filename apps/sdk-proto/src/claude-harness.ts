@@ -27,10 +27,13 @@ export const claudeHarness: Harness = {
       }
     }
     const split = (name: string) => {
-      const m = name.match(/^mcp__(.+?)__(.+)$/);
+      // A plugin's server is named mcp__plugin_<plugin>_<server>__<tool>.
+      const m = name.replace(/^mcp__plugin_[^_]+_/, "mcp__").match(/^mcp__(.+?)__(.+)$/);
       return m ? { server: m[1], tool: m[2] } : { server: "builtin", tool: name };
     };
     const memoryDir = join(input.cwd, "memory");
+    const toServers = (mcp: typeof input.mcp) =>
+      Object.fromEntries(Object.entries(mcp).map(([name, e]) => [name, { type: "http" as const, url: e.url, headers: e.headers }]));
     const options: Options = {
       model: input.model,
       cwd: input.cwd,
@@ -41,10 +44,9 @@ export const claudeHarness: Harness = {
       tools: ["AskUserQuestion", "Skill", "Read", "Write", "Edit"],
       allowedTools: ["Skill"],
       maxBudgetUsd: 5,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: join(input.cwd, ".claude-config") } as Record<string, string>,
-      mcpServers: Object.fromEntries(
-        Object.entries(input.mcp).map(([name, e]) => [name, { type: "http" as const, url: e.url, headers: e.headers }]),
-      ),
+      plugins: input.plugins.map((p) => ({ type: "local" as const, path: p.path })),
+      env: { ...process.env, ...Object.assign({}, ...input.plugins.map((p) => p.env)), CLAUDE_CONFIG_DIR: join(input.cwd, ".claude-config") } as Record<string, string>,
+      mcpServers: toServers(input.mcp),
       canUseTool: async (name, args) => {
         if (name === "AskUserQuestion") {
           const qs = (args as { questions: Array<{ question: string; options?: Array<{ label: string }> }> }).questions;
@@ -63,7 +65,8 @@ export const claudeHarness: Harness = {
     const startedAt = Date.now();
     let coldStartMs: number | undefined;
     let costUsd = 0;
-    let turnDone: (() => void) | undefined;
+    // Messages sent while a turn runs steer it (streaming input); every waiting send resolves when the turn ends.
+    let turnDone: Array<() => void> = [];
     const q = query({ prompt: prompt(), options });
     const reader = (async () => {
       for await (const m of q as AsyncIterable<SDKMessage>) {
@@ -78,13 +81,13 @@ export const claudeHarness: Harness = {
           }
         if (m.type === "result") {
           costUsd = m.total_cost_usd;
-          turnDone?.();
+          for (const r of turnDone.splice(0)) r();
         }
       }
     })();
     return {
       async send(text) {
-        const done = new Promise<void>((r) => (turnDone = r));
+        const done = new Promise<void>((r) => turnDone.push(r));
         queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, session_id: input.sessionId });
         wake?.();
         await done;
@@ -95,6 +98,12 @@ export const claudeHarness: Harness = {
         q.close?.();
         await reader.catch(() => undefined);
         await pool.end();
+      },
+      async interrupt() {
+        await q.interrupt();
+      },
+      async setMcp(mcp) {
+        await q.setMcpServers(toServers(mcp));
       },
       metrics: () => ({ coldStartMs, costUsd }),
     };

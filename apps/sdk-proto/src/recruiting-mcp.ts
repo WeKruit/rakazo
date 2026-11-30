@@ -6,7 +6,24 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { PrismaClient } from "@rakazo/db";
 import * as z from "zod";
 
-export type RoleRef = { roleId: string; spaceId: string; userId: string };
+/** The recruiter's own mail and calendar, as this account has them connected. */
+export type MailSide = {
+  base: string;
+  sender: string;
+  connected(): boolean;
+  blip(): boolean;
+  calendarConnected(): boolean;
+  /** Calls a tool on the recruiter's connected calendar (its MCP server). */
+  calendar(tool: string, args: unknown): Promise<unknown>;
+};
+
+export type RoleRef = {
+  roleId: string;
+  spaceId: string;
+  userId: string;
+  /** The recruiter's Connect card for Gmail or Calendar; resolves true once they connected it. */
+  requestConnection?(service: "gmail" | "calendar", reason: string): Promise<boolean>;
+};
 /**
  * The account's main conversation: reads across the account's roles, opens a role, and gives a
  * request to a role's own conversation. Opening and handing over are the host's (the session per
@@ -26,7 +43,7 @@ export type AccountRef = {
  * The tools only store what the agent passes, in the product's existing tables; matching and
  * grading stay with the people search (P2).
  */
-export async function startRecruitingMcp(prisma: PrismaClient, mail: { base: string; sender: string }) {
+export async function startRecruitingMcp(prisma: PrismaClient, mail: MailSide) {
   const tokens = new Map<string, RoleRef>();
   const accounts = new Map<string, AccountRef>();
   const server = createServer(async (req, res) => {
@@ -38,7 +55,7 @@ export async function startRecruitingMcp(prisma: PrismaClient, mail: { base: str
       res.writeHead(401).end();
       return;
     }
-    const mcp = account ? accountTools(prisma, account) : recruitingTools(prisma, role as RoleRef, mail);
+    const mcp = account ? accountTools(prisma, account, mail) : recruitingTools(prisma, role as RoleRef, mail);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       transport.close();
@@ -70,7 +87,7 @@ export async function startRecruitingMcp(prisma: PrismaClient, mail: { base: str
 function recruitingTools(
   prisma: PrismaClient,
   role: RoleRef,
-  mail: { base: string; sender: string },
+  mail: MailSide,
 ) {
   const linkedinKey = (url: string) => {
     const path = new URL(url).pathname.replace(/\/+$/, "").toLowerCase();
@@ -79,6 +96,7 @@ function recruitingTools(
   const server = new McpServer({ name: "recruiting", version: "0.1.0" });
   const tool = (name: string, description: string, shape: z.ZodRawShape, run: (args: any) => Promise<unknown>) =>
     server.registerTool(name, { description, inputSchema: shape }, run as never);
+  const lookups = emailLookups(role.roleId);
   {
     [
       tool(
@@ -170,6 +188,121 @@ function recruitingTools(
         },
       ),
       tool(
+        "recruiting_feedback",
+        "Record the recruiter's own decision or feedback, in their words. target candidate: operation hold (pause consideration), pass (stop for this role), resume (undo a hold or pass), feedback (a remark about these people); candidateKeys are the people's saved keys, LinkedIn URLs or full names. target round: operation approve when the recruiter accepts this round and wants more like it. It never changes requirements (that is recruiting_role) and never sends anything.",
+        {
+          target: z.enum(["candidate", "round"]),
+          operation: z.enum(["hold", "pass", "resume", "feedback", "approve"]),
+          candidateKeys: z.array(z.string()).optional(),
+          words: z.string().describe("The recruiter's own words"),
+        },
+        async ({ target, operation, candidateKeys, words }) => {
+          if (target === "round") return text({ recorded: true, target, operation });
+          const all = await prisma.recruitingCandidate.findMany({ where: { roleId: role.roleId } });
+          const match = (ref: string) =>
+            all.find((c) => c.candidateKey === ref || (ref.includes("linkedin.com") && c.candidateKey === linkedinKey(ref.startsWith("http") ? ref : `https://${ref}`)) || String((c.consideration as { name?: string } | null)?.name ?? "").toLowerCase() === ref.toLowerCase());
+          const recorded: string[] = [];
+          const unknown: string[] = [];
+          for (const ref of candidateKeys ?? []) {
+            const c = match(ref);
+            if (!c) {
+              unknown.push(ref);
+              continue;
+            }
+            const decision = operation === "resume" ? null : operation === "feedback" ? ((c.verdict as { decision?: string } | null)?.decision ?? null) : operation;
+            await prisma.recruitingCandidate.update({ where: { id: c.id }, data: { verdict: { decision, words, at: new Date().toISOString() } as never } });
+            recorded.push(String((c.consideration as { name?: string } | null)?.name ?? c.candidateKey));
+          }
+          return text({ recorded, unknown, operation });
+        },
+      ),
+      tool(
+        "recruiting_scheduling",
+        "Book an interview on the recruiter's connected Google Calendar; this is the only way to book. operation prepare: the candidate {name, email, timeZone}, the interviewer {name, email, timeZone}, the agreed start (ISO with offset), lengthInMinutes and a title; returns a planId. operation read: this conversation's plans. operation book with planId: books the plan's exact time and people after the recruiter confirms on a card.",
+        {
+          operation: z.enum(["prepare", "read", "book"]),
+          planId: z.string().optional(),
+          candidate: z.object({ name: z.string(), email: z.string(), timeZone: z.string() }).optional(),
+          interviewer: z.object({ name: z.string(), email: z.string().optional(), timeZone: z.string() }).optional(),
+          start: z.string().optional(),
+          lengthInMinutes: z.number().int().optional(),
+          title: z.string().optional(),
+          approvedInWords: z.string().optional().describe("When the recruiter answered the booking card in words that approve it: their words, exactly"),
+        },
+        async (args) => {
+          if (!mail.calendarConnected()) return text({ error: "the recruiter's Google Calendar is not connected" }, true);
+          const plans = schedulingPlans(role.roleId);
+          if (args.operation === "read") return text({ plans: [...plans.values()] });
+          if (args.operation === "prepare") {
+            if (!args.candidate || !args.interviewer || !args.start || !args.lengthInMinutes) return text({ error: "prepare needs candidate, interviewer, start and lengthInMinutes" }, true);
+            const planId = randomUUID().slice(0, 8);
+            const end = new Date(new Date(args.start).getTime() + args.lengthInMinutes * 60000).toISOString();
+            plans.set(planId, { planId, status: "prepared", title: args.title ?? `Interview: ${args.candidate.name}`, candidate: args.candidate, interviewer: args.interviewer, start: args.start, end, lengthInMinutes: args.lengthInMinutes });
+            return text(plans.get(planId));
+          }
+          const plan = args.planId ? plans.get(args.planId) : undefined;
+          if (!plan) return text({ error: "no such plan" }, true);
+          if (plan.status === "booked") return text({ error: "already booked", plan }, true);
+          if (mail.blip()) return text({ error: "fetch failed: connect ETIMEDOUT (the calendar did not answer)" }, true);
+          const created = await mail.calendar("create_event", {
+            summary: plan.title,
+            startTime: plan.start,
+            endTime: plan.end,
+            timeZone: plan.interviewer.timeZone,
+            attendeeEmails: [plan.candidate.email, ...(plan.interviewer.email ? [plan.interviewer.email] : [])],
+          });
+          plan.status = "booked";
+          return text({ booked: true, plan, event: created });
+        },
+      ),
+      tool(
+        "ensure_sender",
+        "Read which mailbox sends for this role: sendsFrom outreach_mailbox (the connected sending mailbox) or none (nothing connected yet).",
+        { operation: z.enum(["read"]) },
+        async () => text({ sendsFrom: mail.connected() ? "outreach_mailbox" : "none", sender: mail.connected() ? mail.sender : null }),
+      ),
+      tool(
+        "pause_campaign",
+        "Stop outreach. With email: never email that person again from this role's sends (do not contact), and stop their pending follow-ups. With campaignId: pause that whole campaign. allow_again with email lifts a do-not-contact.",
+        { email: z.string().optional(), campaignId: z.string().optional(), allow_again: z.boolean().optional() },
+        async ({ email, campaignId, allow_again }) => {
+          const blocked = doNotContact(role.roleId);
+          if (email) {
+            if (allow_again) blocked.delete(email.toLowerCase());
+            else blocked.add(email.toLowerCase());
+            return text({ email, doNotContact: !allow_again });
+          }
+          if (!campaignId) return text({ error: "give an email or a campaignId" }, true);
+          const r = await fetch(`${mail.base}/instantly/api/v2/campaigns/${campaignId}/pause`, { method: "POST", headers: { authorization: "Bearer emulated", "content-type": "application/json" }, body: "{}" });
+          return text({ campaignId, paused: r.ok });
+        },
+      ),
+      tool(
+        "find_emails",
+        "Look up work emails for people by their LinkedIn URL. A lookup already made for a person is returned again instead of paying for a new one.",
+        { people: z.array(z.object({ name: z.string(), linkedinUrl: z.string() })).min(1) },
+        async ({ people }) => {
+          const found = [];
+          for (const person of people) {
+            const key = linkedinKey(person.linkedinUrl.startsWith("http") ? person.linkedinUrl : `https://${person.linkedinUrl}`);
+            const earlier = lookups.get(key);
+            // The email-lookup service is emulated here: an internal test inbox per person.
+            const email = earlier ?? `${key.split("/").pop()}@branch-mail.example.test`;
+            lookups.set(key, email);
+            const saved = await prisma.recruitingCandidate.findUnique({ where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: key } } });
+            if (saved) await prisma.recruitingCandidate.update({ where: { id: saved.id }, data: { consideration: { ...(saved.consideration as object), email } as never } });
+            found.push({ name: person.name, email, fromEarlierLookup: Boolean(earlier) });
+          }
+          return text({ found });
+        },
+      ),
+      tool(
+        "request_connection",
+        "Show the recruiter the Connect card for their Gmail (sending and replies) or their Google Calendar (bookings), with your one-line reason. Returns whether they connected it; once connected, its tools are yours.",
+        { provider: z.enum(["gmail", "calendar"]), reason: z.string() },
+        async ({ provider, reason }) => text({ provider, connected: (await role.requestConnection?.(provider, reason)) ?? false }),
+      ),
+      tool(
         "recruiting_candidates",
         "This role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page, with the total.",
         { cursor: z.number().int().optional() },
@@ -187,8 +320,13 @@ function recruitingTools(
           recipients: z.array(z.object({ email: z.string().email(), name: z.string() })).min(1),
           subject: z.string(),
           body: z.string(),
+          approvedInWords: z.string().optional().describe("When the recruiter answered the send card in words that approve it: their words, exactly"),
         },
         async ({ recipients, subject, body }) => {
+          const blocked = recipients.filter((r) => doNotContact(role.roleId).has(r.email.toLowerCase()));
+          if (blocked.length) return text({ error: "do not contact", recipients: blocked.map((r) => r.email) }, true);
+          if (!mail.connected()) return text({ error: "no sending mailbox is connected" }, true);
+          if (mail.blip()) return text({ error: "fetch failed: connect ETIMEDOUT (the mail service did not answer)" }, true);
           const api = `${mail.base}/instantly/api/v2`;
           const post = async (path: string, payload: unknown) => {
             const r = await fetch(`${api}${path}`, {
@@ -220,20 +358,30 @@ function recruitingTools(
   return server;
 }
 
-function accountTools(prisma: PrismaClient, account: AccountRef) {
+const lookupsByRole = new Map<string, Map<string, string>>();
+type Plan = { planId: string; status: string; title: string; candidate: { name: string; email: string; timeZone: string }; interviewer: { name: string; email?: string; timeZone: string }; start: string; end: string; lengthInMinutes: number };
+const plansByRole = new Map<string, Map<string, Plan>>();
+/** A prepared plan, for the host's booking card (the exact time and people being approved). */
+export const planFor = (roleId: string, planId: string) => plansByRole.get(roleId)?.get(planId);
+const schedulingPlans = (roleId: string) => plansByRole.get(roleId) ?? plansByRole.set(roleId, new Map()).get(roleId)!;
+const blockedByRole = new Map<string, Set<string>>();
+const doNotContact = (roleId: string) => blockedByRole.get(roleId) ?? blockedByRole.set(roleId, new Set()).get(roleId)!;
+const emailLookups = (roleId: string) => lookupsByRole.get(roleId) ?? lookupsByRole.set(roleId, new Map()).get(roleId)!;
+
+function accountTools(prisma: PrismaClient, account: AccountRef, mail: MailSide) {
   const server = new McpServer({ name: "recruiting", version: "0.1.0" });
   const tool = (name: string, description: string, shape: z.ZodRawShape, run: (args: any) => Promise<unknown>) =>
     server.registerTool(name, { description, inputSchema: shape }, run as never);
   const mine = { spaceId: account.spaceId, userId: account.userId };
   tool(
     "recruiting_candidates",
-    "Read the recruiter's roles. operation roles: every role with its title, saved requirements and how many people its Results hold. operation list: one role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page.",
+    "Read the recruiter's roles. operation roles: every role with its title, whether it is archived, saved requirements and how many people its Results hold. operation list: one role's saved people (name, headline, grade, reason, LinkedIn, email when found), 10 per page.",
     { operation: z.enum(["roles", "list"]), roleId: z.string().optional(), cursor: z.number().int().optional() },
     async ({ operation, roleId, cursor }) => {
       if (operation === "roles") {
         const roles = await prisma.recruitingRole.findMany({ where: mine, include: { currentRevision: true }, orderBy: { title: "asc" } });
         const counts = await prisma.recruitingCandidate.groupBy({ by: ["roleId"], where: { roleId: { in: roles.map((r) => r.id) } }, _count: true });
-        return text(roles.map((r) => ({ roleId: r.id, title: r.title, requirements: r.currentRevision.criteria, people: counts.find((c) => c.roleId === r.id)?._count ?? 0 })));
+        return text(roles.map((r) => ({ roleId: r.id, title: r.title, archived: Boolean(r.archivedAt), requirements: r.currentRevision.criteria, people: counts.find((c) => c.roleId === r.id)?._count ?? 0 })));
       }
       const role = await prisma.recruitingRole.findFirst({ where: { ...mine, id: roleId } });
       if (!role) return text({ error: "no such role" }, true);
@@ -241,6 +389,27 @@ function accountTools(prisma: PrismaClient, account: AccountRef) {
       const people = await prisma.recruitingCandidate.findMany({ where: { roleId: role.id }, orderBy: { candidateKey: "asc" }, skip, take: 10 });
       const total = await prisma.recruitingCandidate.count({ where: { roleId: role.id } });
       return text({ role: role.title, total, people: people.map((p) => ({ ...(p.consideration as object), grade: p.grade })), nextCursor: skip + 10 < total ? skip + 10 : null });
+    },
+  );
+  tool(
+    "recruiting_mail",
+    "Read the mail between the recruiter's sending mailbox and candidates, across all roles: each email's direction (sent, received reply, our reply), address, subject and time, newest first.",
+    { limit: z.number().int().optional() },
+    async ({ limit }) => {
+      if (!mail.connected()) return text({ connected: false, emails: [] });
+      const r = (await fetch(`${mail.base}/instantly/api/v2/emails?limit=${limit ?? 50}`, { headers: { authorization: "Bearer emulated" } }).then((x) => x.json())) as { items: Array<Record<string, unknown>> };
+      return text({ connected: true, emails: r.items.map((e) => ({ direction: ({ 1: "sent", 2: "received", 3: "our reply" } as Record<number, string>)[Number(e.ue_type)] ?? "sent", address: e.lead, subject: e.subject, at: e.timestamp_created })) });
+    },
+  );
+  tool(
+    "archive_role",
+    "Archive a role (archived true) or bring it back (archived false). Its people, rounds and conversation are kept either way.",
+    { roleId: z.string(), archived: z.boolean() },
+    async ({ roleId, archived }) => {
+      const role = await prisma.recruitingRole.findFirst({ where: { ...mine, id: roleId } });
+      if (!role) return text({ error: "no such role" }, true);
+      await prisma.recruitingRole.update({ where: { id: role.id }, data: { archivedAt: archived ? new Date() : null } });
+      return text({ role: role.title, archived, people: await prisma.recruitingCandidate.count({ where: { roleId: role.id } }) });
     },
   );
   tool("new_role", "Open a new role with its own conversation, under a short title.", { title: z.string() }, async ({ title }) => {
