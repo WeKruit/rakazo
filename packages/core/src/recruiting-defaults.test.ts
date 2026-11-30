@@ -72,12 +72,13 @@ describe("screenLanguage", () => {
 describe("recruitingAgentScope", () => {
   const key = (name: string) => ({ spawnKey: `recruiting:user-1:${name}` });
 
-  it("gives the account-wide conversation reads and the hand-off to a role only", () => {
+  it("gives the account-wide conversation reads, account memory and the hand-off to a role only", () => {
     const kruit = recruitingAgentScope(key("main"), "recruiting-global-abc");
     // Staging handoff3: "Write an email or template" listed there had Kruit draft in the main chat.
     expect(kruit?.skills).toEqual([]);
-    expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work"]));
-    for (const work of ["recruiting_feedback", "recruiting_role", "shell", "write_file", "memory"])
+    // Staging-quick memory check, 11-29: a standing preference told here had no tool to be saved.
+    expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory"]));
+    for (const work of ["recruiting_feedback", "recruiting_role", "shell", "write_file"])
       expect(kruit?.tools).not.toContain(work);
   });
 
