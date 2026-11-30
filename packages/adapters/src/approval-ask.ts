@@ -7,7 +7,6 @@ import type {
   InstantlyReplyDisplay,
 } from "./instantly-native-writes.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
-import { describeMemoryWrite } from "./memory-tools.js";
 
 const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -92,10 +91,7 @@ export function buildApprovalAskBlock(
     throw new Error("CRM import approval requires verified candidate facts and destination.");
   const crmOperation = options?.crmOperation;
   const oneTimeOnly = Boolean(crmTarget || crmImport || crmOperation || options?.oneTimeOnly);
-  const memoryWrite = toolName === "memory" ? describeMemoryWrite(args) : undefined;
-  const summary = memoryWrite
-    ? "changing memory"
-    : describeApprovalAction(toolName, args, redactSecrets(toolName, secrets));
+  const summary = describeApprovalAction(toolName, args, redactSecrets(toolName, secrets));
   const detail = options?.instantlySender
     ? `${options.instantlySender.displayName} <${options.instantlySender.email}>`
     : options?.instantlyActivation
@@ -106,7 +102,6 @@ export function buildApprovalAskBlock(
             toolName,
             redactToolArgsForReview(args, secrets),
             options?.reviewReason,
-            memoryWrite,
             crmOperation,
             considerationOperation,
             options?.crmImportTarget,
@@ -151,7 +146,7 @@ export function buildApprovalAskBlock(
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail:
-      safeDetail && !scheduleUpdate && !considerationOperation && !memoryWrite && !oneTimeOnly
+      safeDetail && !scheduleUpdate && !considerationOperation && !oneTimeOnly
         ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH)
         : safeDetail,
     status: "pending",
@@ -361,7 +356,6 @@ function formatApprovalDetail(
   toolName: string,
   args: Record<string, unknown>,
   reviewReason?: string,
-  memoryWrite?: string,
   crmOperation?: CrmApprovalOperation,
   considerationOperation?: "hold" | "pass" | "resume",
   crmImportTarget?: RecruitingCrmTarget,
@@ -440,10 +434,6 @@ function formatApprovalDetail(
           ? `Visible to organization members.\nNote to append:\n${args.note}`
           : `Stage: ${args.currentStage ?? "None"} → ${args.newStage ?? "None"}`,
     ].join("\n");
-  }
-  if (memoryWrite) {
-    lines.push(memoryWrite);
-    return lines.join("\n\n");
   }
   if (toolName === "create_space") {
     lines.push(
