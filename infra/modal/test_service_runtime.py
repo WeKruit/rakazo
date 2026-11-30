@@ -2,6 +2,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+import subprocess
+from infra.modal import service_runtime
 from infra.modal.service_runtime import ServiceRuntime
 
 
@@ -21,22 +23,97 @@ class ServiceRuntimeTests(unittest.TestCase):
                  patch("infra.modal.service_runtime.Path.write_text"), \
                  patch("infra.modal.service_runtime.subprocess.run") as migrate:
                 spawn.return_value.poll.return_value = None
-                self.runtime().start("https://synthetic.example.test", services=(service,), migrate=False,
+                self.runtime().start("https://synthetic.example.test", services=(service,), check_migrations=False,
                                      extra_env={"WORKER_HEALTH_PORT": "8001"})
                 self.assertEqual(spawn.call_count, 1)
                 self.assertEqual(spawn.call_args.kwargs["cwd"], f"/app/apps/{service}")
                 self.assertEqual([call.args[0][1] for call in connect.call_args_list], ports)
                 migrate.assert_not_called()
 
-    def test_failed_migration_never_starts_children(self):
-        with patch.dict("os.environ", {"DATABASE_URL": "postgres://synthetic@localhost/test"}), \
-             patch("infra.modal.service_runtime.subprocess.run") as migrate, \
-             patch("infra.modal.service_runtime.subprocess.Popen") as spawn:
-            migrate.return_value.returncode = 1
-            migrate.return_value.check_returncode.side_effect = RuntimeError("migration failed")
-            with self.assertRaisesRegex(RuntimeError, "migration failed"):
+    def boot(self, status_exit):
+        env = {"DATABASE_URL": "postgres://synthetic@localhost/queries",
+               "REALTIME_DATABASE_URL": "postgres://synthetic@localhost/session"}
+        with patch.dict("os.environ", env), \
+             patch("infra.modal.service_runtime.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], status_exit)) as run, \
+             patch("infra.modal.service_runtime.subprocess.Popen") as spawn, \
+             patch("infra.modal.service_runtime.threading.Thread"), \
+             patch("infra.modal.service_runtime.socket.create_connection"), \
+             patch("infra.modal.service_runtime.Path.write_text"), \
+             patch("builtins.print") as printed:
+            spawn.return_value.poll.return_value = None
+            try:
                 self.runtime().start("https://synthetic.example.test")
-            spawn.assert_not_called()
+                error = None
+            except RuntimeError as raised:
+                error = raised
+        return run, spawn, printed, error
+
+    def test_boot_only_reads_migration_status_and_never_writes_the_schema(self):
+        run, spawn, _, error = self.boot(0)
+        self.assertIsNone(error)
+        self.assertEqual([call.args[0] for call in run.call_args_list],
+                         [["node_modules/.bin/prisma", "migrate", "status"]])
+        self.assertEqual(run.call_args.kwargs["env"]["DATABASE_URL"], "postgres://synthetic@localhost/session")
+        self.assertEqual(spawn.call_count, 2)
+
+    def test_pending_or_failed_migrations_fail_boot_before_any_child_starts(self):
+        run, spawn, printed, error = self.boot(1)
+        self.assertRegex(str(error), "pending or failed")
+        self.assertNotIn("deploy", [arg for call in run.call_args_list for arg in call.args[0]])
+        spawn.assert_not_called()
+        self.assertTrue(any("migrate.py" in " ".join(map(str, call.args)) for call in printed.call_args_list))
+
+    def release(self, ledger, deploy_exit=0):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[0] == "node":
+                return subprocess.CompletedProcess(command, *ledger)
+            return subprocess.CompletedProcess(command, deploy_exit)
+
+        env = {"DATABASE_URL": "postgres://synthetic@localhost/queries",
+               "REALTIME_DATABASE_URL": "postgres://synthetic@localhost/session"}
+        with patch("infra.modal.service_runtime.subprocess.run", side_effect=fake_run):
+            try:
+                outcome = service_runtime.release_migrate(Path("/synthetic"), "production", env)
+            except RuntimeError as error:
+                outcome = error
+        return outcome, calls
+
+    def test_release_step_applies_migrations_once_without_a_short_timeout(self):
+        outcome, calls = self.release((0, "[]\n", ""))
+        self.assertEqual(outcome["failed"], [])
+        self.assertEqual(outcome["exit_code"], 0)
+        ledger, deploy = calls
+        self.assertIn("begin read only", ledger[0][-1])
+        self.assertEqual(deploy[0], ["node_modules/.bin/prisma", "migrate", "deploy"])
+        self.assertNotIn("timeout", deploy[1])
+        self.assertEqual(deploy[1]["cwd"], Path("/synthetic/packages/db"))
+        # Session connection, with the pooler's statement timeout lifted for this connection only.
+        for _, kwargs in calls:
+            self.assertEqual(kwargs["env"]["DATABASE_URL"],
+                             "postgres://synthetic@localhost/session?options=-c%20statement_timeout%3D0")
+
+    def test_release_url_lifts_statement_timeout_and_keeps_other_parameters(self):
+        self.assertEqual(
+            service_runtime.without_statement_timeout(
+                "postgresql://u:p@db.example.test:5432/app?sslmode=require&options=-c%20search_path%3Dpublic"),
+            "postgresql://u:p@db.example.test:5432/app?sslmode=require"
+            "&options=-c%20search_path%3Dpublic%20-c%20statement_timeout%3D0")
+
+    def test_release_step_refuses_while_a_failed_migration_is_present(self):
+        outcome, calls = self.release((0, '["20261129213000_person_assessments"]\n', ""))
+        self.assertEqual(outcome["failed"], ["20261129213000_person_assessments"])
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(any("resolve" in command or "deploy" in command for command, _ in calls))
+
+    def test_release_step_never_migrates_when_the_ledger_cannot_be_read(self):
+        outcome, calls = self.release((1, "", "private"))
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertNotIn("private", str(outcome))
+        self.assertEqual(len(calls), 1)
 
     def test_reaps_all_processes_before_committing_legacy_volume(self):
         events=[]

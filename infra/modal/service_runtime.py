@@ -1,6 +1,7 @@
 """Shared local process lifecycle; no Modal calls or resources are created here."""
 import contextlib
 import datetime
+import json
 import os
 import signal
 import socket
@@ -8,11 +9,72 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
-from infra.modal.release_config import public_origin, staging_environment, reject_staging_dotenv, check_staging_database
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from infra.modal.release_config import (public_origin, staging_environment, staging_database_environment,
+                                        reject_staging_dotenv, check_staging_database)
+
+PRISMA = "node_modules/.bin/prisma"
+# What makes later `migrate deploy` runs fail with P3009: a migration that started and never finished.
+FAILED_MIGRATIONS = """
+import pg from 'pg';
+const client = new pg.Client({connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10000});
+await client.connect();
+try {
+  await client.query('begin read only');
+  const {rows} = await client.query(
+    "select migration_name from _prisma_migrations where finished_at is null and rolled_back_at is null order by started_at");
+  console.log(JSON.stringify(rows.map((row) => row.migration_name)));
+} catch (error) {
+  if (error.code !== '42P01') throw error;
+  console.log('[]');  // A new database has no ledger yet.
+} finally { await client.end(); }
+"""
+
+
+def session_environment(env):
+    """Prisma migrate holds a session advisory lock, so it needs the session (or direct) connection."""
+    return {**env, "DATABASE_URL": env.get("REALTIME_DATABASE_URL") or env["DATABASE_URL"]}
+
+
+def without_statement_timeout(url):
+    """The pooler's statement_timeout cancelled a long backfill UPDATE (57014) after its ALTER had
+    committed, since Prisma does not wrap a migration in a transaction. Only the release step's
+    connection lifts it, through libpq's `options` startup parameter."""
+    parts = urlsplit(url)
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key != "options"]
+    options = " ".join(filter(None, [dict(parse_qsl(parts.query)).get("options", ""), "-c statement_timeout=0"]))
+    return urlunsplit(parts._replace(query=urlencode([*query, ("options", options)], quote_via=quote)))
+
+
+def release_migrate(root, release_profile, environ):
+    """The release step: apply pending migrations once, before new containers start.
+
+    Refuses while a failed migration is present; resolving one is a person's decision.
+    """
+    if release_profile == "staging":
+        env = staging_database_environment(environ)
+        Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
+        reject_staging_dotenv(root)
+        check_staging_database(env, root)
+    else:
+        env = dict(environ)
+    env = session_environment(env)
+    env["DATABASE_URL"] = without_statement_timeout(env["DATABASE_URL"])
+    ledger = subprocess.run(["node", "--input-type=module", "-e", FAILED_MIGRATIONS], cwd=root / "packages/db",
+                            env=env, capture_output=True, text=True, timeout=60)
+    if ledger.returncode:
+        raise RuntimeError("Could not read the migration ledger; nothing was migrated")
+    failed = json.loads(ledger.stdout.strip().splitlines()[-1])
+    if failed:
+        return {"failed": failed}
+    started = time.monotonic()
+    # No timeout: a killed `migrate deploy` leaves a committed migration unrecorded (P3009).
+    result = subprocess.run([PRISMA, "migrate", "deploy"], cwd=root / "packages/db", env=env)
+    return {"failed": [], "exit_code": result.returncode, "migrate_ms": int((time.monotonic() - started) * 1000)}
+
 
 class ServiceRuntime:
-    def start(self, public_url, services=("api", "worker"), migrate=True, commit_volume=None, extra_env=None):
+    def start(self, public_url, services=("api", "worker"), check_migrations=True, commit_volume=None, extra_env=None):
         boot = time.monotonic()
 
         def phase(name, **fields):
@@ -41,25 +103,24 @@ class ServiceRuntime:
         if self.release_profile == "staging":
             env = staging_environment(os.environ, origin, os.environ.get("RAKAZO_GIT_SHA", ""))
             Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
-            # Prisma loads dotenv independently. Verify isolation before any migration.
+            # Prisma loads dotenv independently. Verify isolation before reading migration status.
             reject_staging_dotenv(self.root)
             check_staging_database(env, self.root)
         env["WEB_STATIC_DIR"] = "/app/apps/web/dist"
         env.update(extra_env or {})
         self.commit_volume = commit_volume
-        # Same migration-before-API order as the upstream Compose entrypoint.
-        if migrate:
-            phase("migrate.start")
-            migrate = time.monotonic()
-            # Runs even with nothing pending; migrate.done shows what that costs.
-            # Prisma migrate holds a session advisory lock, so it needs the session connection.
-            migrate_env = {**env, "DATABASE_URL": env.get("REALTIME_DATABASE_URL") or env["DATABASE_URL"]}
-            result = subprocess.run(
-                ["node_modules/.bin/prisma", "migrate", "deploy"],
-                cwd="/app/packages/db", env=migrate_env, timeout=120,
-            )
-            phase("migrate.done", migrate_ms=int((time.monotonic() - migrate) * 1000), exit_code=result.returncode)
-            result.check_returncode()
+        # Migrations run once in the release step (infra/modal/migrate.py) before this container
+        # starts, like Heroku's release phase and Fly.io's release_command. Boot only reads status.
+        if check_migrations:
+            phase("migrations.check")
+            result = subprocess.run([PRISMA, "migrate", "status"], cwd="/app/packages/db",
+                                    env=session_environment(env), timeout=60)
+            phase("migrations.checked", exit_code=result.returncode)
+            if result.returncode:
+                print("boot.refused database migrations are pending or failed (prisma output above); boot never "
+                      "migrates. Run the release step `modal run infra/modal/migrate.py` for this build, then redeploy.",
+                      flush=True)
+                raise RuntimeError("Database migrations are pending or failed")
         services = [(package, ["node", "--enable-source-maps", "dist/index.mjs"]) for package in services]
         for package, command in services:
             phase(f"{package}.spawn")

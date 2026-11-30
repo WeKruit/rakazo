@@ -51,12 +51,16 @@ export MODAL_SECRET_NAME=rakazo-recruiting-config
 export MODAL_VOLUME_NAME=rakazo-recruiting-files
 modal billing summary --json
 modal secret create "$MODAL_SECRET_NAME" --from-dotenv /private/path/runtime.env
+modal run --detach -q infra/modal/migrate.py
 modal deploy --strategy recreate infra/modal/app.py
 ```
 
 The entrypoint obtains its registered public URL from Modal and gives that same
-origin to native authentication and Web/API configuration. It applies the unchanged
-upstream migrations before starting the API and worker services. The API owns both
+origin to native authentication and Web/API configuration. Containers never migrate:
+the release step `infra/modal/migrate.py` applies the unchanged upstream migrations once,
+before the deploy starts the new container (as Heroku's release phase and Fly.io's
+`release_command` do), and refuses while a failed migration is in the ledger. At boot the
+entrypoint only runs `prisma migrate status` and stops if anything is pending or failed. The API owns both
 the loopback port 3100 and the public port 8000. `WEB_STATIC_DIR` points at the
 built web directory; Vite is used at build time only. Public routes include
 `/api`, `/rpc`, `/ready`, `/health`, static files and the capability-checked
@@ -97,8 +101,8 @@ A deployment replaces the only container, so the site is unavailable from the ol
 container's exit until the new one listens. The image therefore precompiles the API
 and worker entrypoints (`scripts/bundle-server.mjs`): workspace packages are bundled
 into `apps/{api,worker}/dist/index.mjs` and npm dependencies stay external, pinned to
-the files each package resolves in the image. Startup runs migrations with the
-package's Prisma binary and then plain JavaScript, not tsx. The CPU limit lets
+the files each package resolves in the image. Startup checks migration status with the
+package's Prisma binary and then runs plain JavaScript, not tsx. The CPU limit lets
 startup burst above the idle request; it does not add containers. A rolling deploy
 still needs the shared-store and writer-lock work below before `max_containers` can
 rise above one.
