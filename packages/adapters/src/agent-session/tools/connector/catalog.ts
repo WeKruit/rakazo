@@ -331,9 +331,10 @@ function sendDefinition(
         endpoint: officialEndpoint(endpoint),
       });
       return {
-        request: prepared?.display?.calendar
-          ? storedRequest(tool, prepared.request)
-          : ((prepared?.request ?? args) as JsonValue),
+        request:
+          sender || prepared?.display?.calendar
+            ? storedRequest(tool, prepared?.request ?? args)
+            : ((prepared?.request ?? args) as JsonValue),
         card: { title: "", recipients: [], content: "" },
         ...(prepared?.display ? { display: prepared.display } : {}),
         ...(prepared?.evidence ? { evidence: prepared.evidence as JsonValue } : {}),

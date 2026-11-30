@@ -396,7 +396,8 @@ async function requireSenderApproval(
     where: {
       spaceId: context.spaceId,
       threadId: effect.run.threadId,
-      runId: context.runId,
+      // The human answered in the originating run. The native SDK resumes the same effect in a new run.
+      botId: effect.run.botId,
       type: "effect.approval.answered",
       payload: { path: ["effectId"], equals: effect.id },
     },

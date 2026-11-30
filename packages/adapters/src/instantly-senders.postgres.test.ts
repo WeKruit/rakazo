@@ -92,17 +92,17 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       const approval = async (args: Record<string, unknown>): Promise<AdapterContext> => {
         const eventSeq = ++seq;
         const runId = `${id}-${eventSeq}`;
-        await p.run.create({
-          data: {
-            id: runId,
+        const cardRunId = runId + "-card";
+        await p.run.createMany({
+          data: [cardRunId, runId].map((idOfRun) => ({
+            id: idOfRun,
             spaceId: id,
             userId: id,
             botId: id,
             threadId: id,
-            // One live run per agent and conversation; an approval does not need its run live.
-            status: "completed",
-            trigger: "user",
-          },
+            status: "completed" as const,
+            trigger: "user" as const,
+          })),
         });
         const request = boundDirectApprovalRequest(
           {
@@ -129,7 +129,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
             spaceId: id,
             threadId: id,
             botId: id,
-            runId,
+            runId: cardRunId,
             seq: eventSeq,
             type: "effect.approval.answered",
             payload: {
