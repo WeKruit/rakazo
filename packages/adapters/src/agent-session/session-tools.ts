@@ -4,6 +4,7 @@ import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   isBackgroundRunTrigger,
+  recruiterService,
   recruitingAgentScope,
   shortQuestion,
   withoutHiddenTools,
@@ -307,9 +308,8 @@ export async function assembleRunTools(input: RunToolsInput) {
   const pageBrowserAllowed = graphical && pageBrowser && !heldForTakeover;
   // A recruiting agent is offered its own tools and skills (Claude Code subagent `tools:`); any
   // other bot outside the deployment owner's account gets the recruiting base.
-  const agentScope = recruitingAgentScope(bot, thread.groupId, {
-    deploymentOwner: await isDeploymentOwnerUser(prisma, run.userId),
-  });
+  const deploymentOwner = await isDeploymentOwnerUser(prisma, run.userId);
+  const agentScope = recruitingAgentScope(bot, thread.groupId, { deploymentOwner });
   const runDisabledBuiltinTools = bot.disabledBuiltinTools;
   const disabledBuiltinTools = disabledBuiltinToolSet(runDisabledBuiltinTools);
   const builtins = [
@@ -379,9 +379,16 @@ export async function assembleRunTools(input: RunToolsInput) {
     }));
   // Kruit's own conversation manages roles; the work's connector tools belong to the roles
   // (branch play 11-28: woken by a role's answer, it read the role's campaign itself).
+  // One route per capability (P18): outside the owner's account an agent gets only services from
+  // `recruiterService`; anything else connected before stays stored, unused.
+  const recruiterServers = deploymentOwner
+    ? undefined
+    : await loadRecruiterServerIds(prisma, run, discovered);
   const exposedConnectorTools = discovered.filter(
     (tool) =>
       agentScope?.connectorTools !== false &&
+      (!recruiterServers ||
+        (tool.route?.connectorId === "mcp" && recruiterServers.has(tool.route.resourceId ?? ""))) &&
       !builtinAgentTools.some((builtin) => builtin.name === tool.name) &&
       !(hideCatalog && tool.deferred),
   );
@@ -810,4 +817,25 @@ function toPlainAgentTool(
       }
     },
   };
+}
+
+/** The MCP servers behind these tools that a recruiter's agent may use (`recruiterService`). */
+async function loadRecruiterServerIds(
+  prisma: PrismaClient,
+  run: { spaceId: string; userId: string },
+  discovered: readonly ConnectorTool[],
+): Promise<Set<string>> {
+  const ids = [
+    ...new Set(
+      discovered.flatMap((tool) =>
+        tool.route?.connectorId === "mcp" && tool.route.resourceId ? [tool.route.resourceId] : [],
+      ),
+    ),
+  ];
+  if (!ids.length) return new Set();
+  const servers = await prisma.mcpServer.findMany({
+    where: { id: { in: ids }, spaceId: run.spaceId, userId: run.userId },
+    select: { id: true, slug: true, name: true, endpoint: true },
+  });
+  return new Set(servers.filter(recruiterService).map((server) => server.id));
 }
