@@ -299,3 +299,7 @@ that repeats into the existing line instead of adding another.
 - An SDK result omitted a queued peer input when it shared a turn with a human. Correlate the authenticated native journal entry through its ancestry, then verify the next human answer appears under its own run in the public conversation after re-login.
 
 - A paginated campaign read left one previously approved recipient out of the recruiter’s status. Reconcile against the approval, preserve a per-person unknown if the provider page fails and compare a restarted worker’s report with the mailbox.
+
+- A Gmail reply approved under one OAuth mailbox was sent from a replacement mailbox that had the same thread. Bind the sender shown on the card to Gmail’s verified address, include it in the submitted message, and recheck both sender and original thread before sending.
+
+- Revoking a tool while its approval was open could leave the effect marked approved indefinitely. Return the permission decision for that original SDK call, close its effect and verify the recruiter sees the terminal result.

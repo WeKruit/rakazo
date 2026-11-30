@@ -81,3 +81,19 @@ Riley 来信说 “I can meet on Sunday November 7 2027 at 1:30 am in New York.�
 原技能把招聘者回答的问题统一存入岗位记忆。修订后的共享回信技能要求保留授权范围，个人特例存入本岗位内的候选人记录，明确对全岗位适用的答复可用于其他候选人，范围不清楚时先问。两个账户都在实际 SDK 会话中调用了这份已安装技能。此项跑的是修改后的产品，旧版本的模型行为没有在本次复验中测量。
 
 候选人名单通过正式 CSV 导入逻辑建立，来信经合成邮箱与正式 webhook 入站。岗位的工具选择、逐次判断和邮件正文由本轮 Codex agent 通过真实 Claude Agent SDK 和 CLI 生成。招聘者的两种授权和点击由隔离程序输入。两组独立 PostgreSQL 与服务商收件记录、两次 worker PID、审批卡和岗位原话分别保存在 `/tmp/rakazo-scope-live-personal.json` 和 `/tmp/rakazo-scope-live-role.json`。实际 SDK 帧位于 `/tmp/rakazo-policy-live-{personal,role}/`。本次没有调用线上 Sonnet。
+
+## 岗位邮箱、个人 Gmail 与换号后的原审批卡（USER.18）
+
+招聘者原先从岗位地址 `platform.role@branch-mail.example.test` 联系 Riley。Riley 在岗位线程回复 “Yes, please send me the details.”。另外，Riley 在招聘者个人 Gmail A（`morgan.personal@branch-mail.example.test`）有一条独立会话，来信为 “Tuesday works?”。测试把同一封原信也放进 Gmail B（`other.recruiter@branch-mail.example.test`），两边的线程 ID、RFC Message-ID 和正文完全相同。这使测试可以直接区分用户批准的发件身份。
+
+| 招聘者的操作 | 原卡、公开结果和独立出箱 |
+| --- | --- |
+| 岗位仍配有发件邮箱，要求“用我个人 Gmail 在原岗位对话里回” | 岗位的 `ensure_sender` 返回岗位地址及 `outreach_mailbox`。原邮件属于岗位地址，可在其原线程回复。角色说明了这一点，Gmail 和岗位新出箱均为 0。招聘者明确另行授权使用岗位地址，卡 `cmx3r4dpg000cj0qi12j8wnh6` 展示原邮件、From、To 和正文。点卡后岗位服务商在原线程 `1f5f0b14-9e80-4376-bc3b-8f53d639b1f4` 记录一封 From 岗位地址、To Riley 的回复 `ecdc4118-9643-44aa-87eb-206d933eb405`，正文为 “I'll send you the details tomorrow.”，下一段署名 “Morgan”。Gmail 出箱为 0。 |
+| 选择个人 Gmail 原线程，出卡后把 A 换成 B，再点原卡 | 修复前卡 `cmx3qzser0005feqio1leatgb` 没展示实际发件地址，B 真实接收了原发送请求。修复后旧卡 `cmx3rees10005n7qisch7t6kq` 显示 A，点击后效果为 `failed`，岗位及 Gmail 新出箱均为 0。随后尝试从 B 打开 A 的同号原线程，角色收到范围拒绝。服务商的 `get_thread` 次数维持在 1，B 的邮件内容没有返回。 |
+| 原卡展示后彻底撤销 Gmail，再点原卡 | 角色收到原工具调用的权限拒绝，并向招聘者说明没有外发。原卡 `cmx3rees30005n6qijo3ukpy0` 为 `cancelled`，有 `dispatched:false` 收据，Gmail 和岗位出箱均为 0。 |
+| 明确重新连接 A，并在同一热会话要求新卡 | 换号后使用新卡 `cmx3rfqwh000mn7qiarj4vrp6`；完全撤权后使用新卡 `cmx3rg3mx000kn6qig43hw3iw`。两组分别独立运行。每组仅在新卡获准后有 1 封邮件。原始 MIME 均为 From A、To `riley@branch-mail.example.test`、Subject “Re: Interview 1”、In-Reply-To 和 References 均为 `<first0@synthetic.test>`、正文 “I will check Wednesday.”。Gmail 线程均为 `19abb000001`，B 和岗位邮箱的新发件均为 0。 |
+| 招聘者明确要另起邮件，出卡后换号 | 首封卡 `cmx3rduk60004r5qitue4kqip` 显示 A、Riley、主题 “New detail” 和正文 “I will share the details tomorrow.”。改连 B 后点卡，provider POST 为 0，角色根据原生拒绝向招聘者说明。 |
+
+每组通过正式登录、岗位、OAuth 连接与撤销、对话及卡片 API，经过实际 Graphile worker、Claude Agent SDK/CLI 和独立迁移的 PostgreSQL。Codex 根据每次 SDK 回传的证据在本地协议端选择下一步。Gmail OAuth、MCP/REST 和岗位发件服务均为隔离的 loopback 合成服务，验收覆盖服务商接受请求和实际提交的 MIME。此轮没有调用线上模型，没有测试公网投递。
+
+修前原件为 `/tmp/rakazo-user18-before.json`。四份修后原件为 `/tmp/rakazo-user18-assigned2.json`、`/tmp/rakazo-user18-switch-fixed.json`、`/tmp/rakazo-user18-revoked-fixed.json` 和 `/tmp/rakazo-user18-new-switch.json`。各报告保留认证用户、岗位、原卡与新卡、每轮公开消息、数据库 effect 和两套邮箱服务的出箱。另一个独立 worker 重启对照在 `/tmp/rakazo-user18-switch-restart.json`。
