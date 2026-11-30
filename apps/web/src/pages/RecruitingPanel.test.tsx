@@ -39,6 +39,8 @@ const api = vi.hoisted(() => ({
   readSource: vi.fn(),
   listCandidates: vi.fn(),
   listFeedback: vi.fn(),
+  // A person the role holds no address for: no "don't contact again" control.
+  candidateContact: vi.fn(async () => ({ candidateKey: "", addresses: [], stopped: false })),
   searchQuality: vi.fn(),
   listCandidateSources: vi.fn(),
   setCandidateShortlist: vi.fn(),

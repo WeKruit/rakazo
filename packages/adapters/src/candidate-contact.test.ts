@@ -1,0 +1,110 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({ roleId: "role" as string | null }));
+vi.mock("@rakazo/db", async (original) => ({
+  ...(await original<typeof import("@rakazo/db")>()),
+  getRecruitingWorkspaceRoleId: vi.fn(async () => db.roleId),
+}));
+const stops = vi.hoisted(() => ({
+  stopped: new Set<string>(),
+  recordContactStop: vi.fn(async (_p: unknown, _c: unknown, email: string) => {
+    stops.stopped.add(email);
+  }),
+  liftContactStop: vi.fn(async (_p: unknown, _c: unknown, email: string) =>
+    stops.stopped.delete(email),
+  ),
+}));
+vi.mock("./outreach-stops.js", () => ({
+  roleAddressBook: vi.fn(async () => () => ["ada@x.test", "ada@work.test"]),
+  outreachStops: vi.fn(
+    async (_p: unknown, _c: unknown, _r: unknown, emails: string[]) =>
+      new Map(emails.filter((email) => stops.stopped.has(email)).map((e) => [e, "do_not_contact"])),
+  ),
+  recordContactStop: stops.recordContactStop,
+  liftContactStop: stops.liftContactStop,
+}));
+
+import { executeCandidateContact } from "./candidate-contact.js";
+
+const actor = { userId: "user", spaceId: "space" } as never;
+const target = { kind: "bot", botId: "bot", threadId: "thread" } as const;
+function setup(options: { candidate?: boolean; mail?: boolean } = {}) {
+  const calls: { tool: string; args: Record<string, unknown> }[] = [];
+  const execute = vi.fn(async function* (call: { tool: string; args: Record<string, unknown> }) {
+    calls.push(call);
+    const email = String(call.args.email);
+    if (call.args.allow_again) stops.stopped.delete(email);
+    else stops.stopped.add(email);
+    yield { type: "result" as const, data: {} };
+  });
+  const prisma = {
+    recruitingCandidate: {
+      findFirst: vi.fn(async () =>
+        options.candidate === false ? null : { candidateKey: "ada", occurrences: [] },
+      ),
+    },
+    run: { findFirst: vi.fn(async () => ({ id: "run", botId: "bot" })) },
+    botMcpServer: {
+      findFirst: vi.fn(async () =>
+        options.mail === false ? null : { botId: "bot", server: { id: "mail", revision: 1 } },
+      ),
+    },
+  };
+  const deps = {
+    prisma: prisma as never,
+    connectors: { execute } as never,
+    reauthorize: vi.fn(async () => target),
+    stillAuthorized: vi.fn(async () => true),
+  };
+  const run = (action: "read" | "stop" | "allow_again", candidateKey = "ada") =>
+    executeCandidateContact(deps, actor, target, { roleId: "role", candidateKey, action });
+  return { calls, run, prisma };
+}
+beforeEach(() => {
+  db.roleId = "role";
+  stops.stopped.clear();
+  vi.clearAllMocks();
+});
+
+// Plan R4 E25: "don't contact this person again" had no control on the page; it needed typing.
+it("stops every address of the role's person through the agent's own stop, and takes it back", async () => {
+  const { calls, run } = setup();
+  await expect(run("stop")).resolves.toEqual({
+    candidateKey: "ada",
+    addresses: ["ada@x.test", "ada@work.test"],
+    stopped: true,
+  });
+  expect(calls).toEqual([
+    expect.objectContaining({
+      tool: "native_instantly_pause_campaign",
+      args: { email: "ada@x.test" },
+    }),
+    expect.objectContaining({
+      tool: "native_instantly_pause_campaign",
+      args: { email: "ada@work.test" },
+    }),
+  ]);
+  await expect(run("allow_again")).resolves.toMatchObject({ stopped: false });
+  expect(calls.slice(2).map((call) => call.args)).toEqual([
+    { email: "ada@x.test", allow_again: true },
+    { email: "ada@work.test", allow_again: true },
+  ]);
+});
+
+it("records the stop itself when no mail connection can hold the person", async () => {
+  const { calls, run } = setup({ mail: false });
+  await expect(run("stop")).resolves.toMatchObject({ stopped: true });
+  expect(calls).toEqual([]);
+  expect(stops.recordContactStop).toHaveBeenCalledTimes(2);
+});
+
+it("refuses a person outside this conversation's role, or another role", async () => {
+  const outside = setup({ candidate: false });
+  await expect(outside.run("stop", "someone-else")).rejects.toThrow();
+  expect(outside.calls).toEqual([]);
+  db.roleId = "other-role";
+  const other = setup();
+  await expect(other.run("stop")).rejects.toThrow();
+  expect(other.calls).toEqual([]);
+  expect(other.prisma.recruitingCandidate.findFirst).not.toHaveBeenCalled();
+});
