@@ -2059,7 +2059,7 @@ export async function* followSidebar(
               hint = { botId: parsed.botId, type: parsed.type };
             } else if (parsed.type === "recruiting.changed") {
               // Sent by the recruiting tables' own trigger at commit (see the migration
-              // 20261130030000_recruiting_change_signals).
+              // 20261130040000_recruiting_change_signals).
               hint = {
                 type: parsed.type,
                 roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
