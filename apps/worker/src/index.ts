@@ -33,7 +33,6 @@ import {
   createRunExecutor,
   createRunSandbox,
   createRunSecretWriter,
-  createTicketChangeNotifier,
   createWebProvider,
   databaseCapacityBackoffMs,
   ExpoPushProvider,
@@ -76,7 +75,6 @@ import {
   backfillRecruitingCrews,
   closePoolSessions,
   createActorDb,
-  createBoardEvents,
   createDb,
   createPool,
   createThreadEvents,
@@ -181,8 +179,6 @@ async function main() {
     // The publisher is made below; sessions are only woken once jobs run.
     jobs: { enqueue: (job) => jobs.enqueue(job) },
   });
-  const ticketBoardEnabled = process.env.TICKET_BOARD_ENABLED === "true";
-  const boardEvents = createBoardEvents(realtime);
   const dataDir = process.env.DATA_DIR ?? "./data";
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"
@@ -296,12 +292,6 @@ async function main() {
   const inMemoryJobs = process.env.WAKEUP_DRIVER === "memory" ? new InMemoryJobQueue() : undefined;
   const jobs: JobPublisher = inMemoryJobs ?? new GraphileJobPublisher(pool);
   if (!inMemoryJobs) startJobQueueReporter(pool, workerConcurrency, shutdown.signal);
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    ticketBoardEnabled,
-  });
   const jobHost: JobWorkerHost =
     inMemoryJobs ??
     new GraphileJobWorkerHost(sessionPool, {
@@ -361,8 +351,6 @@ async function main() {
     webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
     jobs,
     events,
-    onTicketChange: ticketChanges,
-    ticketBoardEnabled,
     messaging: messaging ? createMessagingContextLoader(prisma) : undefined,
     web: createWebProvider(),
     embedder,

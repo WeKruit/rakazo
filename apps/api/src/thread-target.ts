@@ -414,7 +414,7 @@ async function readThreadSnapshot(
               select: { seq: true },
             }),
             // Waiting asks win over a concurrent busy run, including peer bot_message
-            // and ticket runs. Busy ticket work stays off the transcript below.
+            // and background runs. Busy background work stays off the transcript below.
             tx.run.findFirst({
               where: {
                 botId: target.botId,
@@ -427,7 +427,7 @@ async function readThreadSnapshot(
               where: {
                 botId: target.botId,
                 threadId: target.threadId,
-                // Hide peer bot_message and background ticket busy/failed noise; waiting is handled above.
+                // Hide peer bot_message and background busy/failed noise; waiting is handled above.
                 trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
                 status: { in: [...ACTIVE_RUN_STATUSES, "failed"] },
               },

@@ -218,7 +218,7 @@ WITH CHECK (user_id = NULLIF(current_setting('app.user_id', true), '') AND space
 -- spend. Owner rows by user and Space; Space-wide rows (team computer, approval rules, Space
 -- secrets) by Space; credentials and devices by user; child rows through their protected parent.
 -- Not here: auth and membership (Better Auth and the membership check read them), deployment
--- settings and billing (privileged by design), the messaging/agent-network, board and cloud-agent
+-- settings and billing (privileged by design), the messaging/agent-network and cloud-agent
 -- tables and the tables plan step 12c / class F removes.
 ALTER TABLE agent_skills ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON agent_skills;
@@ -476,21 +476,6 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON messaging_outbound;
 CREATE POLICY rakazo_actor_isolation ON messaging_outbound FOR ALL
 USING ((messaging_outbound."identityId" IS NOT NULL AND EXISTS (SELECT 1 FROM messaging_identities p WHERE p.id=messaging_outbound."identityId") OR messaging_outbound."threadId" IS NOT NULL AND EXISTS (SELECT 1 FROM threads p WHERE p.id=messaging_outbound."threadId")))
 WITH CHECK ((messaging_outbound."identityId" IS NOT NULL AND EXISTS (SELECT 1 FROM messaging_identities p WHERE p.id=messaging_outbound."identityId") OR messaging_outbound."threadId" IS NOT NULL AND EXISTS (SELECT 1 FROM threads p WHERE p.id=messaging_outbound."threadId")));
-ALTER TABLE boards ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON boards;
-CREATE POLICY rakazo_actor_isolation ON boards FOR ALL
-USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()));
-ALTER TABLE tickets ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON tickets;
-CREATE POLICY rakazo_actor_isolation ON tickets FOR ALL
-USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM boards p WHERE p.id=tickets."boardId"));
-ALTER TABLE ticket_comments ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS rakazo_actor_isolation ON ticket_comments;
-CREATE POLICY rakazo_actor_isolation ON ticket_comments FOR ALL
-USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
-WITH CHECK ("spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM tickets p WHERE p.id=ticket_comments."ticketId"));
 ALTER TABLE sending_mailbox_assignments ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON sending_mailbox_assignments;
 CREATE POLICY rakazo_actor_isolation ON sending_mailbox_assignments FOR ALL

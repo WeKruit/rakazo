@@ -36,7 +36,6 @@ const deferredPages = [
   "src/pages/ActivityList.tsx",
   "src/pages/Artifacts.tsx",
   "src/pages/BillingSettingsPanel.tsx",
-  "src/pages/Board.tsx",
   "src/pages/BotContextMenu.tsx",
   "src/pages/GroupPanel.tsx",
   "src/pages/HostComputerPrompt.tsx",

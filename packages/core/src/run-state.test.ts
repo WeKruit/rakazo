@@ -23,12 +23,12 @@ describe("run state machine", () => {
     expect(isConversationalRun("routine")).toBe(false);
     expect(isConversationalRun("webhook")).toBe(false);
     expect(isConversationalRun("created")).toBe(false);
-    expect(isConversationalRun("tickets")).toBe(false);
     expect(isConversationalRun("bot_message")).toBe(false);
   });
 
-  it("marks ticket runs as background work that stays out of the chat", () => {
+  it("keeps the stored runs of retired background work out of the chat", () => {
     expect(isBackgroundRunTrigger("tickets")).toBe(true);
+    expect(isBackgroundRunTrigger("recruiting_grade")).toBe(true);
     expect(isBackgroundRunTrigger("user")).toBe(false);
     expect(isBackgroundRunTrigger("routine")).toBe(false);
     expect(isBackgroundRunTrigger(null)).toBe(false);

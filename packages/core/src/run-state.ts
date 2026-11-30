@@ -18,7 +18,6 @@ const NON_CONVERSATIONAL_RUN_TRIGGERS = new Set([
   "routine",
   "webhook",
   "created",
-  "tickets",
   "bot_message",
   "tool_background",
   "recruiting_grade",
@@ -27,12 +26,12 @@ const NON_CONVERSATIONAL_RUN_TRIGGERS = new Set([
 ]);
 
 /**
- * Background triggers do internal work that must not leak into the chat: the
+ * Background triggers did internal work that must not leak into the chat: the
  * sidebar must not show them as activity and the bot transcript must not render
- * their steps/text. Ticket work reports through board comments and its status.
- * Nothing starts a recruiting_grade run any more; it stays listed so the stored
- * runs of the retired quality check keep out of old conversations. Existing ask
- * and approval cards can still request user input.
+ * their steps/text. Nothing starts a tickets (retired ticket board) or
+ * recruiting_grade (retired quality check) run any more; they stay listed so their
+ * stored runs keep out of old conversations. Existing ask and approval cards can
+ * still request user input.
  */
 export const BACKGROUND_RUN_TRIGGERS = ["tickets", "recruiting_grade"] as const;
 const BACKGROUND_RUN_TRIGGER_SET = new Set<string>(BACKGROUND_RUN_TRIGGERS);
@@ -50,7 +49,6 @@ export const AUTOMATION_RUN_TRIGGERS = [
   "bot_message",
   "routine",
   "webhook",
-  "tickets",
   "recruiting_research",
   "recruiting_grade",
   "recruiting_checkin",
@@ -93,12 +91,12 @@ export function isTerminal(status: RunStatus): boolean {
 }
 
 /**
- * Internal work that has no conversation to take a person's message into: grading, tickets and
- * polls run beside the person's own turn. Every other run, including a search's results turn, a
+ * Internal work that has no conversation to take a person's message into: grading and polls run
+ * beside the person's own turn. Every other run, including a search's results turn, a
  * teammate's report, a check-in or a routine working on the recruiter's request, takes the message
  * as steering, so it lands in the work already running instead of starting a second turn.
  */
-const RUNS_BESIDE_PERSON = new Set(["recruiting_grade", "tickets", "poll"]);
+const RUNS_BESIDE_PERSON = new Set(["recruiting_grade", "poll"]);
 export function runsBesidePerson(trigger: string | null | undefined): boolean {
   return RUNS_BESIDE_PERSON.has(trigger ?? "");
 }

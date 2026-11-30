@@ -55,7 +55,7 @@ export function usesSession(pathname: string) {
 /** On a cold chat or sign-in page, fetch what it renders first alongside the session. */
 export function preloadFirstPage(pathname: string) {
   const [, root, child] = pathname.split("/");
-  if (root === "app" && child !== "artifacts" && child !== "board") {
+  if (root === "app" && child !== "artifacts") {
     void loadShell().catch(() => undefined);
     return true;
   }

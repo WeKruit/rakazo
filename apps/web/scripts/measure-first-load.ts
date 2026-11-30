@@ -42,7 +42,6 @@ try {
         email: user.email,
         spaceId: "synthetic-space",
         isDeploymentOwner: process.env.MEASURE_SANDBOX_RECOVERY === "1",
-        ticketBoardEnabled: false,
         needsModel: false,
         billingEnabled: false,
         defaultProvider: "fake",

@@ -87,7 +87,7 @@ export async function wakeSessions(
 }
 
 /**
- * A wake that must reach the session once (a poll close, a finished child, a ticket change): the
+ * A wake that must reach the session once (a poll close, a finished child): the
  * thread row serializes it with the conversation's other starts, and an earlier input with the
  * same `wakeKey` makes it a no-op. Null when it was already submitted or the thread is gone.
  */

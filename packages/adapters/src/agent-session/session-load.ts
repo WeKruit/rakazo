@@ -63,7 +63,6 @@ export type SessionLoadDeps = ModelDeps &
     | "cloudAgent"
     | "messaging"
     | "email"
-    | "ticketBoardEnabled"
     | "contextStrategy"
     | "listConnectedPluginSlugs"
   > & {
@@ -201,7 +200,6 @@ export async function loadSessionConfig(
   };
   const assembled = await assembleRunTools({
     prisma: deps.prisma,
-    ticketBoardEnabled: deps.ticketBoardEnabled,
     email: Boolean(deps.email),
     historyRetrievalEnabled: (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) !== "current",
     graphical,

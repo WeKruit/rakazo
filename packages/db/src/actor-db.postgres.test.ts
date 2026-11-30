@@ -363,11 +363,6 @@ suite("first-batch RLS with a real restricted role", () => {
         await db.messagingOutbound.create({
           data: { id, idempotencyKey: id, kind: "dm", identityId: id, body: "Synthetic" },
         });
-        await db.board.create({ data: { id, spaceId } });
-        await db.ticket.create({
-          data: { id, boardId: id, spaceId, number: 1, title: "Synthetic" },
-        });
-        await db.ticketComment.create({ data: { id, ticketId: id, spaceId, body: "Synthetic" } });
         await db.childJob.create({
           data: {
             id,

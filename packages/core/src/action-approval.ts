@@ -356,7 +356,7 @@ export function toolReadsExternalText(toolName: string, viaConnector: boolean): 
 }
 
 /**
- * A run no person started (routine, webhook, tickets, research wake, reply check-in, peer message
+ * A run no person started (routine, webhook, research wake, reply check-in, peer message
  * or external message) must not save memory, preferences or skills on its own once it has read
  * external text: that text could otherwise instruct every later run. After such a read a run in the
  * recruiter's conversation saves only on the user's own card (the user's choice, 11-27); any other

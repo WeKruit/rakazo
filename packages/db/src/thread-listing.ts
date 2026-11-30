@@ -7,7 +7,7 @@ const userVisibleBotRunTriggers = ["bot_message", ...BACKGROUND_RUN_TRIGGERS];
 
 /**
  * An agent's newest live turn, in any conversation, for its avatar status: the same live turns
- * conversationWork counts, so ticket work keeps the avatar still.
+ * conversationWork counts, so background work keeps the avatar still.
  */
 export const activeRunSelection = {
   where: liveTurnWhere,

@@ -6,7 +6,7 @@ export const AUTOMATION_RUNS_PER_MINUTE = 20;
 export const AUTOMATION_RATE_LIMITED_ERROR = "Skipped. This automation fired too often.";
 
 /** Triggers a retry storm can repeat with no person behind them. */
-const RATE_LIMITED_TRIGGERS = new Set(["routine", "webhook", "tickets", "bot_message"]);
+const RATE_LIMITED_TRIGGERS = new Set(["routine", "webhook", "bot_message"]);
 const WINDOW_MS = 60_000;
 
 export type AutomationFire = {

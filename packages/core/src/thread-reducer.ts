@@ -384,7 +384,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     if (typeof event.seq === "number" && event.seq > 0 && event.seq < (prev.cursor ?? -1))
       return prev;
     const trigger = typeof payload.trigger === "string" ? payload.trigger : undefined;
-    // Background runs (ticket work) stay invisible in the transcript; the server
+    // Background runs stay invisible in the transcript; the server
     // already filters their events and snapshots, this guards a late arrival.
     if (isBackgroundRunTrigger(trigger)) return { ...prev, cursor };
     if (!event.runId) {

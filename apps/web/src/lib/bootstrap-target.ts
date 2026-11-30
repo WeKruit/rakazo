@@ -9,7 +9,7 @@ export function initialBootstrapTarget(
 
 function threadTargetFromPath(pathname: string) {
   const segments = pathname.split("/");
-  if (segments[2] === "artifacts" || segments[2] === "board") return { botId: undefined };
+  if (segments[2] === "artifacts") return { botId: undefined };
   const group = segments[2] === "g";
   const encoded = segments[group ? 3 : 2];
   if (!encoded) return { botId: undefined };
