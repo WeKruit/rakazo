@@ -120,6 +120,11 @@ export interface SessionHostDeps {
   /** A routine's check command, before its prompt starts a run (`RoutineCheck`). */
   routineCheck?: RoutineCheck;
   /**
+   * The thread messages the session has not seen, for a message input; `skip` holds the
+   * messages that reach the session as inputs of their own (`roomCatchup`).
+   */
+  catchUp?(input: SessionInputRow, skip: ReadonlySet<string>): Promise<CatchUp | undefined>;
+  /**
    * Stop named a run whose approved tool is still running before the run starts: its tools hear
    * the stop now, as a live operation's do through Pi's abort.
    */
@@ -504,6 +509,16 @@ export interface DeliveryHooks {
   offerConfirmation?: OfferConfirmation;
   answeredInChat?: AnsweredInChat;
   routineCheck?: RoutineCheck;
+  catchUp?(input: SessionInputRow): Promise<CatchUp | undefined>;
+}
+
+/**
+ * Context-only messages that go before a message input (Workloop room catch-up, PRD §2.10), and
+ * the write that records them as seen once they are delivered.
+ */
+export interface CatchUp {
+  messages: UserMessage[];
+  seen(): Promise<void>;
 }
 
 /**
@@ -572,6 +587,8 @@ export async function deliverInput(
             ],
           };
       }
+      const caught = await hooks.catchUp?.(input);
+      const before = caught?.messages ?? [];
       const answered = await messageAnswersCards(lane, input, context);
       if (answered) await hooks.answeredInChat?.({ text: inputText(input.payload) });
       if (answered?.cards.length && input.messageId)
@@ -580,16 +597,25 @@ export async function deliverInput(
           effectIds: answered.cards,
           messageId: input.messageId,
         });
-      const prompt = answered?.prompt ?? [message];
+      // Card results follow their calls, so the catch-up comes after them.
+      const prompt = answered ? [...answered.prompt, ...before] : [...before, message];
       const accepted = await lane.accept({ kind: "prompt", operationId, prompt }, context);
-      if (accepted.ok) return { operationId, started: operationId };
+      if (accepted.ok) {
+        await caught?.seen();
+        return { operationId, started: operationId };
+      }
       if (accepted.error._tag !== "LaneBusy") throw accepted.error;
       const busyOperation = accepted.error.operationId;
       // Steered into the live run: its own waiting send cards may be confirmed by this message.
       if (input.trigger === "user" && input.messageId)
         await hooks.offerConfirmation?.({ runId: busyOperation, messageId: input.messageId });
+      for (const note of before) {
+        const steeredContext = await lane.steer(note, undefined, context);
+        if (!steeredContext.ok) throw steeredContext.error;
+      }
       const steered = await lane.steer(message, undefined, context);
       if (!steered.ok) throw steered.error;
+      await caught?.seen();
       return { piEntryId: steered.value.entryId, operationId: busyOperation };
     }
     case "followUp": {
@@ -848,7 +874,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
   };
 
   const deliverPending = async () => {
-    for (const input of await deps.inputs.pending()) {
+    const pending = await deps.inputs.pending();
+    const inputMessages = new Set(pending.flatMap((input) => input.messageId ?? []));
+    for (const input of pending) {
       if (finished || quiescing) return;
       lastActivity = Date.now();
       if (delivered.has(input.id)) {
@@ -866,6 +894,9 @@ async function ownSession(own: Ownership): Promise<SessionHostOutcome> {
         ...(deps.offerConfirmation ? { offerConfirmation: deps.offerConfirmation } : {}),
         ...(deps.answeredInChat ? { answeredInChat: deps.answeredInChat } : {}),
         ...(deps.routineCheck ? { routineCheck: deps.routineCheck } : {}),
+        ...(deps.catchUp
+          ? { catchUp: (row: SessionInputRow) => deps.catchUp!(row, inputMessages) }
+          : {}),
       });
       if (result.started !== operationId) runInputs.delete(operationId);
       // That run's run_end schedules the next pass, which delivers it.

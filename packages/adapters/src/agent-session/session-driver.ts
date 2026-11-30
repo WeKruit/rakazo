@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
-import { BACKGROUND_CONTEXT, StorageBackedSession, value } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { PrismaClient, SessionLease } from "@rakazo/db";
@@ -34,7 +34,7 @@ import type {
 import { runSessionHost } from "./session-host.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
-import { prismaSeedSource, seedSession } from "./session-seed.js";
+import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { ToolScope, ToolServices } from "./tools/contract.js";
 import { dispatchApproved, heldByOwnerRule } from "./tools/factory.js";
 import { createSessionRunner } from "./tools/runner.js";
@@ -83,54 +83,6 @@ export interface SessionDriverDeps {
   afterRun?(runId: string): Promise<void>;
   /** Deployment-wide secret values never written to a projected row. */
   secrets?: readonly string[];
-}
-
-/** Written last by the one-time import: a session without it has no complete seed. */
-const SEEDED = value<true>("rakazo.seed", "done");
-
-async function isSeeded(prisma: PrismaClient, sessionId: string): Promise<boolean> {
-  const rows = await prisma.$queryRaw<{ found: number }[]>`
-    SELECT 1 AS found FROM session_values
-    WHERE "sessionId" = ${sessionId} AND namespace = ${SEEDED.namespace} AND key = ${SEEDED.key}
-    LIMIT 1`;
-  return rows.length > 0;
-}
-
-/**
- * Removes what an interrupted import left behind. Safe only before a harness opens the session:
- * without the seed marker no lane has ever run on it. Fenced so a stale owner removes nothing.
- */
-async function clearPartialSeed(prisma: PrismaClient, lease: SessionLease): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const owned = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM conversation_sessions
-      WHERE id = ${lease.sessionId} AND "leaseFence" = ${lease.fence}::int FOR UPDATE`;
-    if (owned.length === 0) return;
-    await tx.$executeRaw`DELETE FROM session_usage WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`DELETE FROM session_list_elements WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`DELETE FROM session_values WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`DELETE FROM session_entries WHERE "sessionId" = ${lease.sessionId}`;
-    await tx.$executeRaw`
-      UPDATE conversation_sessions SET "messageCount" = 0, usage = NULL WHERE id = ${lease.sessionId}`;
-  });
-}
-
-/** Messages before the first undelivered input are history; that input and later ones are not. */
-async function seedBeforeSeq(prisma: PrismaClient, sessionId: string, threadId: string) {
-  const first = await prisma.sessionInput.findFirst({
-    where: { sessionId, deliveredAt: null, messageId: { not: null } },
-    orderBy: { seq: "asc" },
-    select: { messageId: true },
-  });
-  const message = first?.messageId
-    ? await prisma.message.findUnique({ where: { id: first.messageId }, select: { seq: true } })
-    : null;
-  if (message) return message.seq;
-  const thread = await prisma.thread.findUniqueOrThrow({
-    where: { id: threadId },
-    select: { nextMessageSeq: true },
-  });
-  return thread.nextMessageSeq;
 }
 
 function runInputOf(input: SessionInputRow | undefined): RunInput {
@@ -305,28 +257,25 @@ export function createSessionDriver(deps: SessionDriverDeps) {
       return config;
     };
 
+    let session: Session | undefined;
     const openSession = async (): Promise<Session> => {
       if (!lease) throw new Error("Session lease is not held");
-      const loaded = await buildConfig();
-      const seeded = await isSeeded(deps.prisma, sessionId);
-      if (!seeded) await clearPartialSeed(deps.prisma, lease);
-      const session = new StorageBackedSession(
+      await buildConfig();
+      session = new StorageBackedSession(
         { id: sessionId, createdAt: row.createdAt.getTime(), storageVersion: row.storageVersion },
         new PostgresSessionStorage(deps.prisma, sessionId, lease.fence),
       );
-      if (!seeded) {
-        const beforeSeq = await seedBeforeSeq(deps.prisma, sessionId, key.threadId);
-        await seedSession(
-          session,
-          prismaSeedSource(deps.prisma),
-          { ...key, model: loaded.model },
-          beforeSeq,
-          BACKGROUND_CONTEXT,
-        );
-        await session.setValue(SEEDED, true, BACKGROUND_CONTEXT);
+      // A session from before catch-up holds the thread up to now in its own transcript.
+      if (row.messageCount > 0 && !(await session.getValue(SEEN_SEQ, BACKGROUND_CONTEXT))) {
+        const thread = await deps.prisma.thread.findUniqueOrThrow({
+          where: { id: key.threadId },
+          select: { nextMessageSeq: true },
+        });
+        await session.setValue(SEEN_SEQ, thread.nextMessageSeq - 1, BACKGROUND_CONTEXT);
       }
       return session;
     };
+    const catchUpSource = prismaCatchupSource(deps.prisma);
 
     return runSessionHost(
       {
@@ -377,6 +326,20 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         openSession,
         buildConfig,
+        async catchUp(input, skip) {
+          if (!session) return undefined;
+          const held = session;
+          const seen = (await held.getValue(SEEN_SEQ, BACKGROUND_CONTEXT))?.value ?? null;
+          const caught = await roomCatchup(catchUpSource, key, {
+            messageId: input.messageId,
+            seen,
+            skip,
+          });
+          return {
+            messages: caught.messages,
+            seen: () => held.setValue(SEEN_SEQ, caught.seenThrough, BACKGROUND_CONTEXT),
+          };
+        },
         // A new run reads the agent as it is now: its instructions, tools, skills and guards.
         reloadConfig: async () => {
           config = undefined;
