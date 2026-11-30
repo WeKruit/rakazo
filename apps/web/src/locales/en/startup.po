@@ -506,6 +506,10 @@ msgstr "All statuses"
 msgid "All time"
 msgstr "All time"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Allow contact again"
+msgstr "Allow contact again"
+
 #: src/pages/Auth.tsx
 msgid "Already have an account?"
 msgstr "Already have an account?"
@@ -1240,6 +1244,10 @@ msgstr "Cost"
 msgid "Could not attach files. Use a supported file up to 10 MB, with at most 4 attachments, and retry."
 msgstr "Could not attach files. Use a supported file up to 10 MB, with at most 4 attachments, and retry."
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Could not change this. Try again."
+msgstr "Could not change this. Try again."
+
 #: src/lib/model-connection-preflight.ts
 msgid "Could not check stored credentials."
 msgstr "Could not check stored credentials."
@@ -1809,6 +1817,10 @@ msgstr "Display columns"
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
 msgstr "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Don't contact again"
+msgstr "Don't contact again"
 
 #: src/pages/Auth.tsx
 msgid "Don’t have an account?"
@@ -5683,6 +5695,10 @@ msgstr "When to use"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Won"
 msgstr "Won"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Won't be contacted again."
+msgstr "Won't be contacted again."
 
 #: src/pages/recruiting/KruitWorkMenu.tsx
 msgid "Work"

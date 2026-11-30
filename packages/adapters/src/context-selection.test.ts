@@ -55,7 +55,7 @@ describe("bounded context selection", () => {
       expect(JSON.parse(projected)).toEqual({
         contextTruncated: true,
         ...(isError === undefined ? {} : { isError }),
-        notice: "Model excerpt omitted; original result unchanged. Never repeat writes.",
+        notice: "Model excerpt omitted; original result unchanged.",
       });
       expect(JSON.stringify(payload)).toBe(original);
     },

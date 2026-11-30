@@ -183,6 +183,8 @@ import {
   RecruitingSchedulingSlotSchema,
 } from "./recruiting-scheduling.js";
 import {
+  CandidateContactInputSchema,
+  CandidateContactOutputSchema,
   RecruitingSequenceInputSchema,
   RecruitingSequenceOutputSchema,
 } from "./recruiting-sequences.js";
@@ -782,6 +784,9 @@ export const appContract = {
     sequenceDraft: oc
       .input(threadTarget.safeExtend({ command: RecruitingSequenceInputSchema }))
       .output(RecruitingSequenceOutputSchema),
+    candidateContact: oc
+      .input(threadTarget.safeExtend({ command: CandidateContactInputSchema }))
+      .output(CandidateContactOutputSchema),
     accountView: oc
       .input(RecruitingAccountViewInputSchema)
       .output(RecruitingAccountViewOutputSchema),

@@ -87,7 +87,7 @@ function shortenHistoryResult(
         contextTruncated: true,
         needsRetry: true,
         error:
-          "History metadata does not fit. Retry the same request with limit 1; no evidence or paging cursor was consumed.",
+          "History metadata does not fit at this limit; it fits with limit 1. No evidence or paging cursor was consumed.",
         retry: {
           ...(tool.arguments && typeof tool.arguments === "object" ? tool.arguments : {}),
           limit: 1,
@@ -202,7 +202,7 @@ function shortenStructuredResult(source: string, size: number): string | undefin
     return JSON.stringify({
       contextTruncated: true,
       ...(typeof isError === "boolean" ? { isError } : {}),
-      notice: "Model excerpt omitted; original result unchanged. Never repeat writes.",
+      notice: "Model excerpt omitted; original result unchanged.",
     });
   }
   return JSON.stringify(holder.payload);

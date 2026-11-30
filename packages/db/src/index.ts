@@ -48,6 +48,7 @@ export * from "./recruiting-scheduling.js";
 export * from "./recruiting-search-quality.js";
 export * from "./recruiting-sequences.js";
 export * from "./repos.js";
+export * from "./role-activity.js";
 export * from "./role-campaigns.js";
 export * from "./routines-read.js";
 export * from "./scope.js";

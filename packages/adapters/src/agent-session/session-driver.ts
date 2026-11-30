@@ -295,7 +295,10 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           ...deps.projection,
           prisma: deps.prisma,
           secrets,
-          ...(config.storedToolName ? { storedToolName: config.storedToolName } : {}),
+          // The configuration in use, which a new run may have read again.
+          ...(config.storedToolName
+            ? { storedToolName: (name: string) => config?.storedToolName?.(name) ?? name }
+            : {}),
         },
         key,
       );
@@ -374,6 +377,11 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         },
         openSession,
         buildConfig,
+        // A new run reads the agent as it is now: its instructions, tools, skills and guards.
+        reloadConfig: async () => {
+          config = undefined;
+          return buildConfig();
+        },
         endStaleRun: (runId) => endStaleRun(deps, runId),
         // A run its previous owner left unfinished: its projection and tools are set up again
         // from the run row, so the continued turn can call tools and its reply is posted.
@@ -533,29 +541,29 @@ export function bindSessionRunner(deps: {
   projection: SessionDriverDeps["projection"];
   afterRun?: SessionDriverDeps["afterRun"];
   /**
-   * The restricted, row-level-secured client (`createActorDb`, plan step 11b). When given, every
-   * tool reads and writes through it as the session's own account; the session host, lease and
-   * projection keep the worker's client.
+   * The restricted, row-level-secured client (`createActorDb`) with the stores built on it (plan
+   * steps 11b and 11c). When given, the session's load, storage, lease, projection, memory and
+   * every tool read and write through it as the session's own account; only finding the session's
+   * account and the after-run work keep the worker's client.
    */
-  actorPrisma?: PrismaClient;
+  actor?: Pick<ExecutorDeps, "prisma" | "events" | "memory">;
 }): DriveSession {
-  const runner = createSessionRunner(
-    deps.actorPrisma
-      ? { ...deps.executor.sessionLoadDeps, prisma: deps.actorPrisma }
-      : deps.executor.sessionLoadDeps,
-  );
-  const { prisma, secrets, ...load } = deps.executor.sessionLoadDeps;
+  const sessionLoadDeps = deps.actor
+    ? { ...deps.executor.sessionLoadDeps, ...deps.actor }
+    : deps.executor.sessionLoadDeps;
+  const runner = createSessionRunner(sessionLoadDeps);
+  const { prisma, secrets, ...load } = sessionLoadDeps;
   const drive = createSessionDriver({
     prisma,
     realtime: deps.realtime,
     workerId: deps.workerId,
     load,
-    projection: deps.projection,
+    projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
     tools: { runner },
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
   });
-  return deps.actorPrisma ? driveAsSessionAccount(prisma, drive) : drive;
+  return deps.actor ? driveAsSessionAccount(deps.executor.sessionLoadDeps.prisma, drive) : drive;
 }
 
 /**

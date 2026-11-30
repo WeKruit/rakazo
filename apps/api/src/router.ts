@@ -74,6 +74,7 @@ import {
   enqueueTakeoverContinuation,
   ensureComputerWorkspaceLayout,
   estimateCatalogTokenCostUsd,
+  executeCandidateContact,
   executeRecruitingSequence,
   expandRoutineSkills,
   expireComputerControl,
@@ -3916,6 +3917,20 @@ export function createRouter(deps: RouterDeps) {
             signal: context.signal,
             stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
             deferSequenceObservation: deps.deferSequenceObservation,
+            reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
+          },
+          context.actor,
+          await resolveThreadTarget(deps.prisma, context.actor, input),
+          input.command,
+        ),
+      ),
+      candidateContact: authed.recruiting.candidateContact.handler(async ({ context, input }) =>
+        executeCandidateContact(
+          {
+            prisma: deps.prisma,
+            connectors: deps.connectors,
+            signal: context.signal,
+            stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
             reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
           },
           context.actor,

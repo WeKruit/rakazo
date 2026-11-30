@@ -288,7 +288,7 @@ const IRREVERSIBLE_CONNECTOR_PATTERN =
   /(^|_)(send|reply|forward|post|publish|delete|cancel|pay|charge|purchase|buy|invite|submit|activate|enroll|unsubscribe)(_|$)|send.*mail|gmail_send|outlook_send/i;
 
 export const EXTERNAL_TEXT_TRIGGER_REFUSAL =
-  "This conversation was opened by an external message, so sending or changing records is not allowed from it. The draft was prepared; a human must review and send it from an attended conversation.";
+  "This conversation was opened by an external message, so sending or changing records is not allowed from it. Nothing was sent or changed.";
 
 /**
  * A run triggered by external text (a messaging channel, an inbound email) may read and draft, but

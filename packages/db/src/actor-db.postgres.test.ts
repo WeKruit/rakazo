@@ -11,6 +11,7 @@ import {
 } from "./actor-db.js";
 import { createDb } from "./client.js";
 import { createSpaceForMember } from "./spaces.js";
+import { accountSpend } from "./usage.js";
 
 const url = process.env.RLS_TEST_DATABASE_URL;
 const suite = url ? describe.sequential : describe.skip;
@@ -104,6 +105,15 @@ suite("first-batch RLS with a real restricted role", () => {
     }
     await sql.query("DROP FUNCTION public.rakazo_actor_shared_routine_bot(text)");
     await sql.query(userTablesMigration);
+    await sql.query(
+      await readFile(
+        new URL(
+          "../prisma/migrations/20261130030000_actor_cross_account_facts/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     await sql.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS`);
     await sql.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await sql.query(
@@ -744,6 +754,68 @@ suite("first-batch RLS with a real restricted role", () => {
     } finally {
       await admin.prisma.routine.update({ where: { id: other.userId }, data: { shared: false } });
       await admin.prisma.member.delete({ where: { id } });
+    }
+  });
+  it("answers cross-account facts for the asking account only", async () => {
+    const [a, b] = actors as [(typeof actors)[0], (typeof actors)[0]];
+    const held = (key: string, user: string, space: string) =>
+      run(0, async () => {
+        const [row] = await restricted.prisma.$queryRaw<{ held: boolean | null }[]>`
+          SELECT "rakazo_effect_key_held_elsewhere"(${key}, ${user}, ${space}) AS "held"`;
+        return row?.held ?? null;
+      });
+    // B's receipt is invisible to A, yet A learns that the key is taken.
+    expect(
+      await run(0, () =>
+        restricted.prisma.externalEffect.count({ where: { idempotencyKey: `${b.userId}-page` } }),
+      ),
+    ).toBe(0);
+    expect(await held(`${b.userId}-page`, a.userId, a.spaceId)).toBe(true);
+    expect(await held(`${a.userId}-page`, a.userId, a.spaceId)).toBe(false);
+    expect(await held("synthetic-unused-key", a.userId, a.spaceId)).toBe(false);
+    // A cannot ask on B's behalf.
+    expect(await held(`${a.userId}-page`, b.userId, b.spaceId)).toBeNull();
+    const ownership = await run(
+      0,
+      () =>
+        restricted.prisma.$queryRaw<unknown[]>`
+        SELECT * FROM "rakazo_sender_campaign_ownership"(${"x@example.test"}, ${b.userId}, ${b.spaceId}, ${"s"})`,
+    );
+    expect(ownership).toEqual([]);
+    // A person's spend in another Space counts toward their monthly cap.
+    const now = new Date();
+    await admin.prisma.usageRecord.createMany({
+      data: [
+        {
+          id: `${a.userId}-own-spend`,
+          userId: a.userId,
+          spaceId: a.spaceId,
+          provider: "synthetic",
+          model: "synthetic",
+          unit: "tokens",
+          costUsd: 1,
+          createdAt: now,
+        },
+        {
+          id: `${a.userId}-other-space-spend`,
+          userId: a.userId,
+          spaceId: b.spaceId,
+          provider: "synthetic",
+          model: "synthetic",
+          unit: "tokens",
+          costUsd: 2.5,
+          createdAt: now,
+        },
+      ],
+    });
+    try {
+      expect(await run(0, () => accountSpend(restricted.prisma, a.userId, now))).toMatchObject({
+        spentUsd: 3.5,
+      });
+    } finally {
+      await admin.prisma.usageRecord.deleteMany({
+        where: { id: { in: [`${a.userId}-own-spend`, `${a.userId}-other-space-spend`] } },
+      });
     }
   });
   it("revokes all first-batch access when organization membership is removed", async () => {
