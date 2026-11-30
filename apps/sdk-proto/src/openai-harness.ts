@@ -1,4 +1,4 @@
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { anthropic } from "@ai-sdk/anthropic";
 import type { AgentInputItem, Model, Session } from "@openai/agents";
@@ -137,6 +137,9 @@ export const openaiHarness: Harness = {
       execute: async ({ question, options }) => input.ask(question, options),
     });
 
+    const memoryDir = await realpath(join(input.cwd, "memory"));
+    const skillsDir = join(input.cwd, ".claude", "skills");
+    const hasSkills = await stat(skillsDir).then(() => true, () => false);
     const agent = new SandboxAgent({
       name: "Kruit",
       model: modelFor(input.model),
@@ -146,13 +149,14 @@ export const openaiHarness: Harness = {
       defaultManifest: new Manifest({
         entries: {
           // The main chat's memory directory is a symlink to the account's; the sandbox copies real paths only.
-          memory: localDir({ src: await realpath(join(input.cwd, "memory")) }),
+          memory: localDir({ src: memoryDir }),
           "CLAUDE.md": localFile({ src: join(input.cwd, "CLAUDE.md") }),
         },
         // The account directory is the only host path the workspace is copied from.
-        extraPathGrants: [{ path: input.cwd, readOnly: true }],
+        extraPathGrants: [{ path: input.cwd, readOnly: true }, { path: memoryDir, readOnly: true }],
       }),
-      capabilities: [skills({ lazyFrom: localDirLazySkillSource({ src: join(input.cwd, ".claude", "skills"), baseDir: input.cwd }) }), shell(), filesystem()],
+      // The main chat's directory has no skills (its instructions are account-wide only).
+      capabilities: [...(hasSkills ? [skills({ lazyFrom: localDirLazySkillSource({ src: skillsDir, baseDir: input.cwd }) })] : []), shell(), filesystem()],
     });
     const client = new UnixLocalSandboxClient();
     const sandbox = await client.create({ manifest: agent.defaultManifest });
