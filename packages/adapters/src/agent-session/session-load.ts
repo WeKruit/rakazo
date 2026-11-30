@@ -26,6 +26,8 @@ import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { effortThinkingLevel, resolveEffortMode } from "../turn-model.js";
 import { createAccountModels } from "./harness-models.js";
 import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
+import type { ContextSeen } from "./role-context.js";
+import { roleContextFor } from "./role-context.js";
 import { runFactsFor } from "./run-facts.js";
 import type { SessionToolHost } from "./run-turns.js";
 import type { SessionConfig } from "./session-config.js";
@@ -421,6 +423,10 @@ export async function loadSessionConfig(
         { prisma: deps.prisma, memory: deps.memory },
         { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
       ),
+      // A recruiting agent's role, added once per session and again for a new revision.
+      hideVendors
+        ? roleContextFor(deps.prisma, { ...botScope, threadId: key.threadId })
+        : undefined,
     ),
     ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
     systemPrompt,
@@ -519,8 +525,13 @@ function withExposedName(
 function withForcedSkill(
   skills: readonly SkillRecord[],
   facts: (prompt: AgentMessage[], signal: AbortSignal) => Promise<AgentMessage | undefined>,
+  role?: (seen: ContextSeen) => Promise<AgentMessage | undefined>,
 ) {
-  return async (prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage[]> => {
+  return async (
+    prompt: AgentMessage[],
+    signal: AbortSignal,
+    seen: ContextSeen,
+  ): Promise<AgentMessage[]> => {
     const text = prompt
       .flatMap((message) =>
         message.role === "user" && Array.isArray(message.content)
@@ -532,8 +543,9 @@ function withForcedSkill(
       .join("\n")
       .trim();
     const skill = text ? forcedSkillInvocation(text, skills) : undefined;
-    const loaded = await facts(prompt, signal);
+    const [loaded, roleContext] = await Promise.all([facts(prompt, signal), role?.(seen)]);
     return [
+      ...(roleContext ? [roleContext] : []),
       ...(skill
         ? [
             {
