@@ -186,6 +186,30 @@ describe("run facts", () => {
     expect(runFactsText(facts)).toContain("The recruiter's screen is in Chinese.");
   });
 
+  it("states that the person's message came from the New role form, from its field only", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a"), person("b")],
+      messages: [
+        { id: "m-a", blocks: [{ kind: "text", text: "Senior PM, Berlin", newRole: true }] },
+        { id: "m-b", blocks: [{ kind: "text", text: "also remote ok" }] },
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a", "b"), new AbortController().signal);
+    expect(facts.newRoleForm).toBe(true);
+    expect(runFactsText(facts)).toContain("sent their message with the New role form");
+    const plain = await loadRunFacts(
+      fakeDeps({
+        inputs: [person("b")],
+        messages: [{ id: "m-b", blocks: [{ kind: "text", text: "open a new role" }] }],
+      }),
+      scope,
+      prompt("b"),
+      new AbortController().signal,
+    );
+    expect(plain.newRoleForm).toBeUndefined();
+    expect(runFactsText(plain)).not.toContain("New role form");
+  });
+
   it("falls back to the screen language of the recruiter's latest message anywhere", async () => {
     const deps = fakeDeps({
       inputs: [{ ...person("a"), payload: { text: "x", internal: true } }],

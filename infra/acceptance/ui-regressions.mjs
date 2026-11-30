@@ -561,22 +561,17 @@ try {
     await box.waitFor({ timeout: 20_000 });
     await box.fill(jd);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    // The page moves to the new role's chat; its id names the role this check made.
-    await page
-      .waitForURL(/\/app\/g\/(?!recruiting-global)[^/?]+/, { timeout: 30_000 })
-      .catch(() => {});
-    const id = page.url().match(/\/app\/g\/((?!recruiting-global)[^/?]+)/)?.[1];
+    // The form posts the JD to the main chat as the recruiter's message; Kruit opens the role
+    // from it (new_role), so the role this check made is the one new conversation.
     let created;
-    for (let end = Date.now() + 90_000; Date.now() < end; await sleep(3_000)) {
+    for (let end = Date.now() + 150_000; Date.now() < end; await sleep(3_000)) {
       const now = await groups().catch(() => []);
-      created = id
-        ? now.find((group) => group.id === id)
-        : now.find((group) => !before.has(group.id));
+      created = now.find((group) => !before.has(group.id));
       if (created && !/^new role$/i.test(created.name.trim())) break;
     }
-    if (!created) return failures.push("no new role chat appeared within 90 s");
+    if (!created) return failures.push("no new role chat appeared within 150 s");
     if (/^new role$/i.test(created.name.trim()))
-      failures.push('the new role is still called "New role" after 90 s');
+      failures.push('the new role is still called "New role" after 150 s');
     // Older untitled roles can still be listed, so look for this role's own name. Kruit names the
     // role from the JD itself (gate 76f64c91 saved "仓库主管" for the pasted first line), so the
     // sidebar is checked for the name the role was saved with, not the pasted line.
