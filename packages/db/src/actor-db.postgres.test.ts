@@ -105,6 +105,19 @@ suite("first-batch RLS with a real restricted role", () => {
     }
     await sql.query("DROP FUNCTION public.rakazo_actor_shared_routine_bot(text)");
     await sql.query(userTablesMigration);
+    // The remaining user tables: their migration alone reinstalls the policies the rollout made.
+    const remainingMigration = await readFile(
+      new URL(
+        "../prisma/migrations/20261130050000_actor_rls_remaining_user_tables/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const [, table] of remainingMigration.matchAll(/ALTER TABLE (\w+) ENABLE/g)) {
+      await sql.query(`DROP POLICY rakazo_actor_isolation ON "${table}"`);
+      await sql.query(`ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY`);
+    }
+    await sql.query(remainingMigration);
     // The 11-29 tables: their migration alone reinstalls the policies the rollout made.
     for (const table of [
       "recruiting_role_campaigns",
@@ -216,6 +229,15 @@ suite("first-batch RLS with a real restricted role", () => {
         },
       });
     }
+    // A person's assigned mailboxes are written by the deployment owner's privileged action.
+    for (const actor of actors)
+      await admin.prisma.sendingMailboxAssignment.create({
+        data: {
+          email: `${actor.userId}@assigned.example.test`,
+          userId: actor.userId,
+          assignedByUserId: actor.userId,
+        },
+      });
     target.username = role;
     target.password = "";
     restricted = createActorDb(target.href, { poolMax: 1 });
@@ -302,6 +324,57 @@ suite("first-batch RLS with a real restricted role", () => {
             createdAt: now,
           },
         });
+        await db.cloudAgent.create({
+          data: {
+            id,
+            operationKey: id,
+            providerKey: "synthetic",
+            ...owner,
+            botId: id,
+            threadId: id,
+            title: "Synthetic",
+            launchRequest: {},
+          },
+        });
+        await db.externalConversation.create({
+          data: {
+            id,
+            provider: "synthetic",
+            workspaceId: id,
+            externalKey: id,
+            conversationId: id,
+            ...owner,
+            botId: id,
+          },
+        });
+        await db.externalMessage.create({
+          data: {
+            id,
+            externalConversationId: id,
+            providerEventId: id,
+            senderId: "synthetic",
+            senderName: "Synthetic",
+            content: "Synthetic",
+          },
+        });
+        await db.messagingIdentity.create({
+          data: { id, provider: "synthetic", address: id, ...owner, botId: id },
+        });
+        await db.messagingLinkCode.create({
+          data: { id, code: id, ...owner, botId: id, expiresAt: now },
+        });
+        await db.messagingChannel.create({ data: { id, provider: "synthetic", threadId: id } });
+        await db.messagingChannelMember.create({
+          data: { id, channelId: id, address: id, identityId: id, status: "approved" },
+        });
+        await db.messagingOutbound.create({
+          data: { id, idempotencyKey: id, kind: "dm", identityId: id, body: "Synthetic" },
+        });
+        await db.board.create({ data: { id, spaceId } });
+        await db.ticket.create({
+          data: { id, boardId: id, spaceId, number: 1, title: "Synthetic" },
+        });
+        await db.ticketComment.create({ data: { id, ticketId: id, spaceId, body: "Synthetic" } });
         await db.childJob.create({
           data: {
             id,

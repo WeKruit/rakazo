@@ -658,6 +658,7 @@ export async function createApp(
     codexCatalog,
     prisma: actorPrisma,
     createSpaceForMember: (input) => createSpaceForMember(prisma, input),
+    deploymentOwnerPrisma: prisma,
     events: actorEvents,
     ticketChanges,
     boardEvents,
