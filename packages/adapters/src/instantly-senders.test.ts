@@ -606,6 +606,7 @@ it("keeps an account's exclusively used campaign mailbox as its sender without a
   });
   vi.mocked(f.prisma.$queryRaw)
     .mockResolvedValueOnce([{ email }])
+    .mockResolvedValueOnce([{ held: false }])
     .mockResolvedValueOnce([{ owned: true, foreign: false }]);
   expect(await adoptLegacySender(f.prisma, f.rest, context, "source")).toBe(email);
   expect(await defaultSendingMailbox(f.prisma, context)).toBe(email);
@@ -621,6 +622,7 @@ it("never adopts a campaign mailbox another account also used", async () => {
   const f = fixture();
   vi.mocked(f.prisma.$queryRaw)
     .mockResolvedValueOnce([{ email: "shared@product.test" }])
+    .mockResolvedValueOnce([{ held: false }])
     .mockResolvedValueOnce([{ owned: true, foreign: true }]);
   expect(await adoptLegacySender(f.prisma, f.rest, context, "source")).toBeNull();
   expect(f.rows.some((row) => row.kind === "instantly_sender_account")).toBe(false);
@@ -628,7 +630,9 @@ it("never adopts a campaign mailbox another account also used", async () => {
 it("refuses a legacy sender shared with another owner before altering its display name", async () => {
   const f = fixture();
   const email = "ambiguous@product.test";
-  vi.mocked(f.prisma.$queryRaw).mockResolvedValueOnce([{ owned: true, foreign: true }]);
+  vi.mocked(f.prisma.$queryRaw)
+    .mockResolvedValueOnce([{ held: false }])
+    .mockResolvedValueOnce([{ owned: true, foreign: true }]);
   await expect(
     ensureSendingIdentity(f.prisma, f.rest, context, "source", {
       operation: "propose",
@@ -638,6 +642,19 @@ it("refuses a legacy sender shared with another owner before altering its displa
   ).rejects.toThrow("not exclusively owned");
   expect(f.rest).not.toHaveBeenCalled();
   expect(f.orders()).toBe(0);
+});
+
+it("refuses an address another account holds even when row-level security hides its receipt", async () => {
+  const f = fixture();
+  vi.mocked(f.prisma.$queryRaw).mockResolvedValueOnce([{ held: true }]);
+  await expect(
+    ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+      operation: "propose",
+      display_name: "Acme",
+      existing_email: "taken@product.test",
+    }),
+  ).rejects.toThrow("belongs to another account");
+  expect(f.rest).not.toHaveBeenCalled();
 });
 
 it("never lets a recruiter set up or buy a sender unless the deployment allows self setup", async () => {
