@@ -1,19 +1,13 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkFavicon } from "@rakazo/chat-ui/web-contexts";
 import type {
   BotMcpServer,
   CapabilityInstall,
-  Connection,
-  ConnectionCatalogItem,
   IntegrationCatalogResult,
   IntegrationCatalogSurface,
   McpServer,
 } from "@rakazo/contracts";
 import {
-  abortableDelay,
-  buildFeaturedConnectorTiles,
-  CONNECTION_CATALOG_PAGE_SIZE,
-  filterConnectionCatalogItems,
   GMAIL_DRAFT_TOOLS,
   GMAIL_MCP_ENDPOINT,
   GMAIL_READ_TOOLS,
@@ -21,8 +15,6 @@ import {
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_READ_TOOLS,
   GOOGLE_CALENDAR_SCHEDULING_TOOLS,
-  humanizeToolName,
-  USER_CONNECTIONS,
   userConnectionAt,
 } from "@rakazo/core";
 import {
@@ -40,8 +32,8 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@rakazo/ui-web";
-import { ChevronDown, ChevronLeft, ChevronUp, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { IntegrationSetup } from "../components/integrations/IntegrationSetup";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { optionalCatalogFeedProbe } from "../lib/optional-catalog-feed";
@@ -49,39 +41,6 @@ import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
 
 type SourceKind = "treg" | "executor" | "mcp" | "api" | "graphql";
-
-type ConnectionTool = { name: string; description: string };
-
-function itemKey(item: Pick<ConnectionCatalogItem, "connectorId" | "slug">) {
-  return `${item.connectorId}:${item.slug}`;
-}
-
-function markConnected(
-  items: ConnectionCatalogItem[],
-  connectorId: string,
-  slug: string,
-  connected: boolean,
-) {
-  return items.map((entry) =>
-    entry.connectorId === connectorId && entry.slug === slug ? { ...entry, connected } : entry,
-  );
-}
-
-function activeAccounts(
-  connections: Connection[],
-  item: Pick<ConnectionCatalogItem, "connectorId" | "slug">,
-) {
-  return connections.filter(
-    (row) =>
-      row.connectorId === item.connectorId &&
-      row.provider === item.slug &&
-      (row.status === "connected" || row.status === "pending"),
-  );
-}
-
-function nextAccountLabel(itemName: string, existingCount: number) {
-  return existingCount <= 0 ? itemName : `${itemName} ${existingCount + 1}`;
-}
 
 function nativeServerConfigured(server: McpServer) {
   return (
@@ -155,11 +114,6 @@ export function PluginsOverlay({
 }) {
   const { t } = useLingui();
   const [setupOpen, setSetupOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(CONNECTION_CATALOG_PAGE_SIZE);
-  const [catalog, setCatalog] = useState<ConnectionCatalogItem[]>([]);
-  const [connections, setConnections] = useState<Connection[]>([]);
-  const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
   const [sources, setSources] = useState<CapabilityInstall[]>([]);
   const [sourceKind, setSourceKind] = useState<SourceKind | null>(null);
   const [sourceName, setSourceName] = useState("");
@@ -178,11 +132,6 @@ export function PluginsOverlay({
   const [catalogFeedPending, setCatalogFeedPending] = useState(false);
   const [catalogFeedSearched, setCatalogFeedSearched] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [detailKey, setDetailKey] = useState<{ connectorId: string; slug: string } | null>(null);
-  const [tools, setTools] = useState<ConnectionTool[]>([]);
-  const [toolsLoading, setToolsLoading] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(true);
-  const [toolsTick, setToolsTick] = useState(0);
   const connectionAttempt = useRef<AbortController | null>(null);
   const mounted = useRef(false);
   const refreshVersion = useRef(0);
@@ -201,11 +150,9 @@ export function PluginsOverlay({
 
   async function refresh() {
     const version = ++refreshVersion.current;
-    const [items, installs, rows, catalogFeed, nativeServers, nativeAssignments] =
+    const [installs, catalogFeed, nativeServers, nativeAssignments] =
       await Promise.all([
-        rpc.connections.catalog({}),
         developerView ? rpc.capabilities.list() : Promise.resolve([]),
-        rpc.connections.list(),
         developerView
           ? optionalCatalogFeedProbe(rpc.capabilities.catalogSearch({ query: "" }))
           : Promise.resolve({ enabled: false, results: [] }),
@@ -222,17 +169,6 @@ export function PluginsOverlay({
       !nativeServers.some((s) => personalService(s) && nativeServerConfigured(s))
     )
       setSetupOpen(true);
-    setCatalog(items);
-    setConnections(rows);
-    setLabelDrafts((current) => {
-      const next: Record<string, string> = {};
-      for (const row of rows) {
-        if (row.status === "connected" || row.status === "pending") {
-          next[row.id] = current[row.id] ?? row.displayName;
-        }
-      }
-      return next;
-    });
     setSources(
       installs.filter(
         (install) => install.kind === "mcp" || install.kind === "api" || install.kind === "graphql",
@@ -250,7 +186,6 @@ export function PluginsOverlay({
     setCatalogError(null);
     setServers([]);
     setAssignments([]);
-    setDetailKey(null);
     void refresh()
       .catch((err: unknown) => {
         if (active && mounted.current)
@@ -439,204 +374,6 @@ export function PluginsOverlay({
     if (current()) await refresh();
   }
 
-  const detailItem = useMemo(() => {
-    if (!detailKey) return null;
-    return (
-      catalog.find(
-        (entry) => entry.connectorId === detailKey.connectorId && entry.slug === detailKey.slug,
-      ) ?? null
-    );
-  }, [catalog, detailKey]);
-
-  useEffect(() => {
-    if (!developerView || !detailKey) {
-      setTools([]);
-      setToolsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setToolsLoading(true);
-    void rpc.connections
-      .tools({ connectorId: detailKey.connectorId, provider: detailKey.slug })
-      .then((list) => {
-        if (!cancelled) setTools(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTools([]);
-      })
-      .finally(() => {
-        if (!cancelled) setToolsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [developerView, detailKey, toolsTick]);
-
-  // A recruiter connects only their Gmail and calendar (P18); the rest of the catalog, and apps
-  // connected from it before, stay with the deployment owner's view.
-  const featuredTiles = useMemo(
-    () =>
-      buildFeaturedConnectorTiles(catalog).filter(
-        (tile) =>
-          developerView || USER_CONNECTIONS.some((connection) => connection.slug === tile.id),
-      ),
-    [catalog, developerView],
-  );
-  const showFeatured = !query.trim();
-
-  const visible = useMemo(
-    () => (developerView ? filterConnectionCatalogItems(catalog, query) : []),
-    [catalog, query, developerView],
-  );
-  const rendered = visible.slice(0, visibleCount);
-
-  function openDetail(item: ConnectionCatalogItem) {
-    setCatalogError(null);
-    setToolsOpen(true);
-    setDetailKey({ connectorId: item.connectorId, slug: item.slug });
-  }
-
-  function closeDetail() {
-    setDetailKey(null);
-    setTools([]);
-  }
-
-  function itemConnected(item: ConnectionCatalogItem) {
-    return (
-      item.connected || activeAccounts(connections, item).some((row) => row.status === "connected")
-    );
-  }
-
-  async function notifyAppConnected(item: ConnectionCatalogItem) {
-    if (!activeBotId) return;
-    await rpc.onboarding
-      .appConnected({ botId: activeBotId, provider: item.slug, connectorId: item.connectorId })
-      .catch(() => undefined);
-  }
-
-  function setItemConnected(item: ConnectionCatalogItem, connected: boolean) {
-    setCatalog((prev) => markConnected(prev, item.connectorId, item.slug, connected));
-  }
-
-  async function connect(item: ConnectionCatalogItem) {
-    connectionAttempt.current?.abort();
-    const controller = new AbortController();
-    connectionAttempt.current = controller;
-    setCatalogError(null);
-    const key = itemKey(item);
-    setPending(key);
-    try {
-      const existing = activeAccounts(connections, item).filter(
-        (row) => row.status === "connected",
-      );
-      const started = await rpc.connections.begin({
-        connectorId: item.connectorId,
-        provider: item.slug,
-        displayName: nextAccountLabel(item.name, existing.length),
-      });
-      if (started.authorizationUrl)
-        window.open(started.authorizationUrl, "rakazo-plugin-connect", "noopener,noreferrer");
-      if (item.noAuth && !started.authorizationUrl) {
-        if (controller.signal.aborted) return;
-        setItemConnected(item, true);
-        void notifyAppConnected(item);
-        await refresh().catch(() => undefined);
-        setToolsTick((tick) => tick + 1);
-        return;
-      }
-      for (let i = 0; i < 45; i += 1) {
-        if (controller.signal.aborted) return;
-        const row = await rpc.connections
-          .complete({ connectionId: started.connectionId })
-          .catch(() => undefined);
-        if (row?.status === "connected") {
-          if (controller.signal.aborted) return;
-          setItemConnected(item, true);
-          void notifyAppConnected(item);
-          await refresh().catch(() => undefined);
-          setToolsTick((tick) => tick + 1);
-          return;
-        }
-        await abortableDelay(2_000, controller.signal);
-      }
-      if (controller.signal.aborted) return;
-      setCatalogError(
-        t`Connection to ${item.name} is still pending. You can close this and check again.`,
-      );
-      await refresh().catch(() => undefined);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setCatalogError(errorText(err, t`Could not connect`));
-    } finally {
-      if (connectionAttempt.current === controller) {
-        connectionAttempt.current = null;
-        setPending(null);
-      }
-    }
-  }
-
-  async function revokeAccount(row: Connection, item: ConnectionCatalogItem) {
-    setCatalogError(null);
-    setPending(row.id);
-    try {
-      await rpc.connections.revoke({ connectionId: row.id });
-      const remaining = activeAccounts(connections, item).filter((entry) => entry.id !== row.id);
-      if (remaining.every((entry) => entry.status !== "connected")) {
-        setItemConnected(item, false);
-      }
-      await refresh().catch(() => undefined);
-      setToolsTick((tick) => tick + 1);
-    } catch (err) {
-      setCatalogError(errorText(err, t`Could not revoke connection`));
-    } finally {
-      setPending(null);
-    }
-  }
-
-  async function uninstall(item: ConnectionCatalogItem) {
-    const matches = activeAccounts(connections, item);
-    if (matches.length === 0) {
-      setItemConnected(item, false);
-      closeDetail();
-      return;
-    }
-    setCatalogError(null);
-    setPending(`uninstall:${itemKey(item)}`);
-    try {
-      for (const row of matches) {
-        await rpc.connections.revoke({ connectionId: row.id });
-      }
-      setItemConnected(item, false);
-      await refresh().catch(() => undefined);
-      closeDetail();
-    } catch (err) {
-      setCatalogError(errorText(err, t`Could not revoke connection`));
-      await refresh().catch(() => undefined);
-    } finally {
-      setPending(null);
-    }
-  }
-
-  async function renameAccount(row: Connection) {
-    const displayName = (labelDrafts[row.id] ?? row.displayName).trim();
-    if (!displayName || displayName === row.displayName) return;
-    setPending(`rename:${row.id}`);
-    setCatalogError(null);
-    try {
-      const updated = await rpc.connections.rename({ connectionId: row.id, displayName });
-      setConnections((current) =>
-        current.map((entry) =>
-          entry.id === row.id ? { ...entry, displayName: updated.displayName } : entry,
-        ),
-      );
-      setLabelDrafts((current) => ({ ...current, [row.id]: updated.displayName }));
-    } catch (err) {
-      setCatalogError(errorText(err, t`Could not rename connection`));
-    } finally {
-      setPending(null);
-    }
-  }
-
   function beginSource(kind: SourceKind) {
     setSourceKind(kind);
     setSourceError(null);
@@ -736,240 +473,6 @@ export function PluginsOverlay({
     }
   }
 
-  function renderCatalogActions(item: ConnectionCatalogItem) {
-    const key = itemKey(item);
-    const connected = itemConnected(item);
-    const connecting = pending === key;
-    if (connected) {
-      return (
-        <Button
-          type="button"
-          variant="secondary"
-          className="rounded-full"
-          size="sm"
-          disabled={connecting}
-          onClick={(event) => {
-            event.stopPropagation();
-            openDetail(item);
-          }}
-        >
-          {connecting ? <Trans>Adding…</Trans> : <Trans>Added</Trans>}
-        </Button>
-      );
-    }
-    return (
-      <Button
-        type="button"
-        variant="secondary"
-        className="rounded-full"
-        size="sm"
-        disabled={connecting}
-        onClick={(event) => {
-          event.stopPropagation();
-          void connect(item);
-        }}
-      >
-        {connecting ? <Trans>Adding…</Trans> : <Trans>Add</Trans>}
-      </Button>
-    );
-  }
-
-  function renderCatalogTile(
-    item: ConnectionCatalogItem,
-    label: string,
-    logo?: string | null,
-    opts?: { tileTestId?: boolean },
-  ) {
-    const connected = itemConnected(item);
-    const tileTestId = opts?.tileTestId !== false && connected;
-    const icon = logo ? (
-      <img
-        src={logo}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className="h-9 w-9 shrink-0 rounded-xl bg-accent object-contain"
-      />
-    ) : (
-      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-sm font-semibold text-foreground">
-        {label[0]}
-      </div>
-    );
-    const title = (
-      <div className="min-w-0 flex-1 text-start">
-        <div className="truncate text-[15px] font-medium text-foreground">{label}</div>
-      </div>
-    );
-    return (
-      <div
-        key={itemKey(item)}
-        data-testid={tileTestId ? `connection-tile-${item.slug.toLowerCase()}` : undefined}
-        className="flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2"
-      >
-        {connected ? (
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-start hover:bg-accent/60"
-            onClick={() => openDetail(item)}
-          >
-            {icon}
-            {title}
-          </button>
-        ) : (
-          <>
-            {icon}
-            {title}
-          </>
-        )}
-        {renderCatalogActions(item)}
-      </div>
-    );
-  }
-
-  function renderDetail(item: ConnectionCatalogItem) {
-    const accounts = activeAccounts(connections, item);
-    const key = itemKey(item);
-    const connecting = pending === key;
-    const uninstalling = pending === `uninstall:${key}`;
-    const toolCount = tools.length;
-
-    return (
-      <div data-testid="connection-detail" className="space-y-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              aria-label={t`Back`}
-              onClick={closeDetail}
-            >
-              <ChevronLeft />
-            </Button>
-            {item.logo ? (
-              <img
-                src={item.logo}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                className="h-9 w-9 shrink-0 rounded-xl bg-accent object-contain"
-              />
-            ) : (
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-sm font-semibold text-foreground">
-                {item.name[0]}
-              </div>
-            )}
-            <div className="truncate text-[17px] font-medium text-foreground">{item.name}</div>
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            className="rounded-full"
-            size="sm"
-            disabled={uninstalling || connecting}
-            onClick={() => void uninstall(item)}
-          >
-            {uninstalling ? <Trans>Removing…</Trans> : <Trans>Uninstall</Trans>}
-          </Button>
-        </div>
-
-        <Card data-testid="connection-accounts">
-          <CardHeader>
-            <CardTitle>
-              <Trans>Accounts</Trans>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {accounts.map((row) => (
-              <div key={row.id} className="flex items-center gap-2">
-                <Input
-                  value={labelDrafts[row.id] ?? row.displayName}
-                  aria-label={t`Account label`}
-                  className="h-9 rounded-lg px-3 text-[13px]"
-                  onChange={(event) =>
-                    setLabelDrafts((current) => ({ ...current, [row.id]: event.target.value }))
-                  }
-                  onBlur={() => void renameAccount(row)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.currentTarget.blur();
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-9 shrink-0 rounded-full px-2 text-[12px]"
-                  size="sm"
-                  disabled={pending === row.id || uninstalling}
-                  onClick={() => void revokeAccount(row, item)}
-                >
-                  {pending === row.id ? <Trans>Removing…</Trans> : <Trans>Remove</Trans>}
-                </Button>
-              </div>
-            ))}
-            <Button
-              type="button"
-              variant="secondary"
-              className="rounded-full"
-              size="sm"
-              disabled={connecting || uninstalling}
-              onClick={() => void connect(item)}
-            >
-              {connecting ? <Trans>Adding…</Trans> : <Trans>Add another</Trans>}
-            </Button>
-          </CardContent>
-        </Card>
-
-        {developerView ? (
-          <Card data-testid="connection-tools">
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left"
-              onClick={() => setToolsOpen((open) => !open)}
-              aria-expanded={toolsOpen}
-            >
-              <span className="text-base font-medium text-foreground">
-                {toolsLoading ? (
-                  <Trans>Tools</Trans>
-                ) : (
-                  <Plural value={toolCount} one="# tool" other="# tools" />
-                )}
-              </span>
-              {toolsOpen ? (
-                <ChevronUp className="size-4 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="size-4 text-muted-foreground" />
-              )}
-            </button>
-            {toolsOpen ? (
-              <CardContent className="border-t border-border pt-3">
-                {toolsLoading ? (
-                  <p className="text-sm text-muted-foreground">
-                    <Trans>Loading tools…</Trans>
-                  </p>
-                ) : tools.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    <Trans>No tools available.</Trans>
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {tools.map((tool) => (
-                      <li key={tool.name} className="text-sm text-foreground">
-                        {humanizeToolName(tool.name)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardContent>
-            ) : null}
-          </Card>
-        ) : null}
-      </div>
-    );
-  }
-
   return (
     <Dialog
       open
@@ -991,21 +494,6 @@ export function PluginsOverlay({
             <X />
           </DialogClose>
         </DialogHeader>
-
-        {!detailItem && developerView ? (
-          <div className="px-8 pt-4">
-            <Input
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
-              }}
-              aria-label={t`Search apps`}
-              placeholder={t`Search apps`}
-              className="h-11 rounded-xl px-4 md:text-[15px]"
-            />
-          </div>
-        ) : null}
 
         <div id="integration-list" className="rk-scroll flex-1 overflow-y-auto px-8 py-6">
           <Button
@@ -1041,7 +529,7 @@ export function PluginsOverlay({
             </div>
           ) : null}
 
-          {!detailItem && !loading && nativeServices.length > 0 ? (
+          {!loading && nativeServices.length > 0 ? (
             <div className="mb-6 grid grid-cols-2 gap-2">
               {nativeServices.map(({ server, allowed, unassigned }) => {
                 const accessible =
@@ -1103,94 +591,10 @@ export function PluginsOverlay({
             </div>
           ) : null}
 
-          {detailItem ? (
-            renderDetail(detailItem)
-          ) : (
-            <>
               {loading ? (
                 <p className="text-muted-foreground/80">
                   <Trans>Loading integrations…</Trans>
                 </p>
-              ) : null}
-
-              {showFeatured ? (
-                <div className="mb-6" data-testid="featured-connectors">
-                  {!loading && catalog.length === 0 && developerView ? (
-                    <p className="text-[13.5px] leading-6 text-muted-foreground/80">
-                      <Trans>Configure a plugin catalog on the server to connect apps.</Trans>
-                    </p>
-                  ) : catalog.length > 0 ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      {featuredTiles.map((tile) => {
-                        const item = tile.item;
-                        const key = item ? itemKey(item) : tile.id;
-                        const disabled = tile.missing || !item;
-                        if (item && !tile.missing) {
-                          // Featured is the stable hit target for connection-tile-* in E2E.
-                          return renderCatalogTile(item, tile.label, item.logo, {
-                            tileTestId: true,
-                          });
-                        }
-                        return (
-                          <div
-                            key={key}
-                            className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 ${
-                              disabled ? "opacity-70" : ""
-                            }`}
-                          >
-                            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-sm font-semibold text-foreground">
-                              {tile.label[0]}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[15px] font-medium text-foreground">
-                                {tile.label}
-                              </div>
-                              {disabled ? (
-                                <div className="truncate text-[12.5px] text-muted-foreground">
-                                  <Trans>Not in the plugin catalog</Trans>
-                                </div>
-                              ) : null}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {developerView && !loading && catalog.length === 0 && !showFeatured ? (
-                <p className="text-muted-foreground/80">
-                  <Trans>No managed app catalog is configured on this deployment.</Trans>
-                </p>
-              ) : null}
-              {!loading && catalog.length > 0 && visible.length === 0 && !showFeatured ? (
-                <p className="text-muted-foreground/80">
-                  <Trans>No apps match your search.</Trans>
-                </p>
-              ) : null}
-              {visible.length > 0 ? (
-                <div className="grid grid-cols-2 gap-2">
-                  {rendered.map((item) =>
-                    renderCatalogTile(item, item.name, item.logo, {
-                      // Avoid duplicate connection-tile-* ids while featured is also shown.
-                      tileTestId: !showFeatured,
-                    }),
-                  )}
-                </div>
-              ) : null}
-              {rendered.length < visible.length ? (
-                <div className="mt-4 flex justify-center">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="rounded-full"
-                    size="sm"
-                    onClick={() => setVisibleCount((count) => count + CONNECTION_CATALOG_PAGE_SIZE)}
-                  >
-                    <Trans>Show more</Trans>
-                  </Button>
-                </div>
               ) : null}
 
               {developerView ? (
@@ -1541,8 +945,6 @@ export function PluginsOverlay({
                   </div>
                 </details>
               ) : null}
-            </>
-          )}
         </div>
       </DialogContent>
     </Dialog>
