@@ -30,6 +30,7 @@ import {
   stopRuns,
   type TeachComputerInput,
   teachingControlLeaseExpiresAt,
+  untilInputsStarted,
 } from "@rakazo/adapters";
 import type { Actor, MessageBlock, TaughtSkill } from "@rakazo/contracts";
 import {
@@ -116,6 +117,8 @@ export async function assertTeachingSendAllowed(
  * (a session's run is aborted by its owner, so its call in flight ends), then their leases go.
  */
 async function stopActiveRuns(deps: TaughtSkillsDeps, actor: Actor, botId: string): Promise<void> {
+  // A message sent just before has no run row until its session starts it.
+  await untilInputsStarted(deps.prisma, botId);
   await stopRuns(deps, { botId, spaceId: actor.spaceId }, actor, { untilEnded: true });
   await expireComputerExecutionLeases(deps.prisma, { botId });
   await deps.prisma.computer.updateMany({

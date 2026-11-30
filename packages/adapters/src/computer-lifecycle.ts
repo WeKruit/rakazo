@@ -447,6 +447,30 @@ export async function provisionComputer(
   }
 }
 
+/**
+ * Provisions for a run that may find another caller's boot of the same computer in progress (two
+ * Team bots starting on a cold Team Computer): it waits for that one boot, bounded by the
+ * boot-wait window, and then takes the running computer, as a single-flight boot does. A boot
+ * still not finished after the wait, or any other busy state, stays "Computer is busy".
+ */
+export async function provisionComputerAfterBoot(
+  deps: Parameters<typeof provisionComputer>[0],
+  computerId: string,
+  context: AdapterContext,
+  controlHolder: "bot" | "none" = "none",
+): Promise<ComputerRef> {
+  try {
+    return await provisionComputer(deps, computerId, context, controlHolder);
+  } catch (error) {
+    if (!(error instanceof ComputerBusyError)) throw error;
+    const current = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
+    if (current.state !== "booting") throw error;
+    const ready = await waitForComputerReady(deps.prisma, computerId, context);
+    if (ready.state !== "running" || !ready.providerRef) throw error;
+    return provisionComputer(deps, computerId, context, controlHolder);
+  }
+}
+
 async function waitForComputerReady(
   prisma: PrismaClient,
   computerId: string,
