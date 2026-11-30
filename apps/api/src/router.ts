@@ -157,6 +157,7 @@ import type {
   ComputerReleaseReason,
   ComputerStatus,
   ExportManifest,
+  Group,
   McpServer,
   Me,
   ProductEvent,
@@ -1101,26 +1102,36 @@ export function createRouter(deps: RouterDeps) {
         spaceNavigationDto(deps, context.actor, repos, groupRepos, input?.offset ?? 0),
       ),
       subscribe: authed.spaces.subscribe.handler(async function* ({ context }) {
-        // Signals are hints only: every wake re-reads the actor-scoped roster (bots + latest run +
-        // unread + preview) and yields just the bots whose sidebar state changed. The first wake
-        // replays every bot, which is the durable catch-up a reconnecting client needs.
-        // ponytail: `since` is accepted for the client contract but not used to trim that replay;
-        // a roster is tens of rows, and bot.updatedAt does not move on run or unread changes.
+        // Signals are hints only: every wake re-reads the actor-scoped roster (bots and roles,
+        // each with its latest run, unread and preview) and yields just the rows whose state
+        // changed. The first wake replays every row, which is the durable catch-up a reconnecting
+        // client needs. A recruiting data change (sent by the tables' own trigger) is passed on.
+        // `since` is accepted for the client contract but not used to trim that replay; a roster
+        // is tens of rows, and bot.updatedAt does not move on run or unread changes.
         const follow = deps.events.followSidebar(context.actor, context.signal);
         const known = new Map<string, string>();
         const changed = async (): Promise<SidebarBotState[]> => {
           const frames: SidebarBotState[] = [];
           const updatedAt = new Date().toISOString();
-          for (const bot of await repos.listBots(context.actor)) {
-            const frame = sidebarBotState(bot, updatedAt);
-            const fingerprint = `${frame.status}|${frame.unread}|${frame.preview}`;
-            if (known.get(bot.id) === fingerprint) continue;
-            known.set(bot.id, fingerprint);
+          const [bots, groups] = await Promise.all([
+            repos.listBots(context.actor),
+            groupRepos.listGroups(context.actor, { limit: 200 }),
+          ]);
+          for (const frame of [
+            ...bots.map((bot) => sidebarBotState(bot, updatedAt)),
+            ...groups.map((group) => sidebarGroupState(group, updatedAt)),
+          ]) {
+            const key = frame.botId ?? `group:${frame.groupId}`;
+            const fingerprint = JSON.stringify({ ...frame, updatedAt: undefined });
+            if (known.get(key) === fingerprint) continue;
+            known.set(key, fingerprint);
             frames.push(frame);
           }
           return frames;
         };
-        let pending: Promise<IteratorResult<unknown>> | undefined;
+        let pending:
+          | Promise<IteratorResult<Awaited<ReturnType<typeof follow.next>>["value"]>>
+          | undefined;
         let authorizedAt = Date.now();
         const assertStillAuthorized = async () => {
           if (!context.stillAuthorized || Date.now() - authorizedAt < SESSION_RECHECK_MS) return;
@@ -1144,6 +1155,14 @@ export function createRouter(deps: RouterDeps) {
             }
             pending = undefined;
             if (next.done) return;
+            const hint = next.value;
+            if (hint && !hint.botId && hint.type === "recruiting.changed") {
+              yield {
+                recruiting: { roleId: hint.roleId ?? null },
+                updatedAt: new Date().toISOString(),
+              };
+              continue;
+            }
             for (const frame of await changed()) yield frame;
           }
         } finally {
@@ -6703,6 +6722,18 @@ function mapUpdaterError(error: unknown): never {
   });
 }
 
+function sidebarGroupState(group: Group, updatedAt: string): SidebarBotState {
+  return {
+    groupId: group.id,
+    name: group.name,
+    working: group.working === true,
+    needsInput: group.needsInput === true,
+    unread: group.unread,
+    preview: group.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),
+    updatedAt,
+  };
+}
+
 function sidebarBotState(bot: Bot, updatedAt: string): SidebarBotState {
   const status =
     bot.status === "running"
@@ -6714,7 +6745,9 @@ function sidebarBotState(bot: Bot, updatedAt: string): SidebarBotState {
           : "idle";
   return {
     botId: bot.id,
+    name: bot.name,
     status,
+    runErrorId: bot.runErrorId,
     unread: bot.unread,
     // listBots already redacts previews (plain text, peer/background runs skipped); only cap it.
     preview: bot.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),

@@ -73,6 +73,8 @@ const shellApi = vi.hoisted(() => ({
   updateBot: vi.fn(),
   reorderBots: vi.fn(),
   dropStreams: new Set<(reason: Error) => void>(),
+  /** Frames a test sends down the open account stream. */
+  accountFeed: new Set<(frame: unknown) => void>(),
   recruiting: {
     accountView: vi.fn().mockResolvedValue({ roles: [], items: [], nextCursor: null }),
     globalInboxSummary: vi.fn().mockResolvedValue({
@@ -194,7 +196,33 @@ vi.mock("../lib/rpc", async (importOriginal) => ({
       list: vi.fn().mockResolvedValue([]),
     },
     skills: { list: vi.fn().mockResolvedValue([]) },
-    spaces: { list: shellApi.listSpaces },
+    spaces: {
+      list: shellApi.listSpaces,
+      // The account stream stays open and quiet unless a test feeds it (shellApi.accountFeed).
+      subscribe: vi.fn(async (_input: unknown, options?: { signal?: AbortSignal }) => ({
+        async *[Symbol.asyncIterator]() {
+          const queue: unknown[] = [];
+          let wake = () => {};
+          const feed = (frame: unknown) => {
+            queue.push(frame);
+            wake();
+          };
+          shellApi.accountFeed.add(feed);
+          try {
+            while (!options?.signal?.aborted) {
+              if (!queue.length)
+                await new Promise<void>((resolve) => {
+                  wake = resolve;
+                  options?.signal?.addEventListener("abort", () => resolve(), { once: true });
+                });
+              while (queue.length) yield queue.shift();
+            }
+          } finally {
+            shellApi.accountFeed.delete(feed);
+          }
+        },
+      })),
+    },
     groups: {
       create: shellApi.createGroup,
       archive: shellApi.archiveGroup,
@@ -261,10 +289,20 @@ afterEach(() => {
   container = null;
   localStorage.clear();
   shellApi.dropStreams.clear();
+  shellApi.accountFeed.clear();
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.useRealTimers();
 });
+
+/** Send one frame down every open account stream, as the server does when rows change. */
+async function sendAccountFrame(frame: Record<string, unknown>) {
+  await act(async () => {
+    for (const feed of shellApi.accountFeed)
+      feed({ updatedAt: "2026-11-30T00:00:00.000Z", ...frame });
+    await Promise.resolve();
+  });
+}
 
 const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
 const summarize: AgentSkillCatalogEntry = {
@@ -1226,10 +1264,8 @@ it("refreshes a failed current-role CRM connection before reading its history", 
 });
 
 it("keeps an open profile working after a shortlist save refreshes the role", async () => {
-  let stream!: Parameters<typeof CoreModule.runThreadSubscription>[0];
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();
-    stream = options;
   });
   const view = await renderFeedbackShell("group", undefined, {
     openFeedback: false,
@@ -1269,21 +1305,8 @@ it("keeps an open profile working after a shortlist save refreshes the role", as
   expect(shellApi.recruiting.setCandidateShortlist).toHaveBeenCalledTimes(1);
   const reads = shellApi.recruiting.getWorkspace.mock.calls.length;
   // A search result saved meanwhile re-reads the role while the profile stays open.
-  await act(async () => {
-    stream.onEvent(
-      {
-        id: "saved-search",
-        type: "effect.recorded",
-        threadId: view.thread.threadId,
-        spaceId: "space-1",
-        seq: 90,
-        payload: { tool: "recruiting_research", status: "saved" },
-        createdAt: "2026-01-01T00:00:00Z",
-      } as never,
-      { threadId: view.thread.threadId, cursor: 90 },
-      { snapshotStale: false },
-    );
-  });
+  // The saved rows announce themselves on the account stream.
+  await sendAccountFrame({ recruiting: { roleId: "role-1" } });
   expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(reads);
   expect(container!.querySelector(".recruiting-workspace-main")).toBe(workbench);
   await act(async () => release());
@@ -1295,10 +1318,8 @@ it("keeps an open profile working after a shortlist save refreshes the role", as
 });
 
 it("keeps the role on screen when a shortlist save lands during its re-read", async () => {
-  let stream!: Parameters<typeof CoreModule.runThreadSubscription>[0];
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();
-    stream = options;
   });
   const view = await renderFeedbackShell("group", undefined, {
     openFeedback: false,
@@ -1341,21 +1362,8 @@ it("keeps the role on screen when a shortlist save lands during its re-read", as
     return workspace(input);
   });
   const reads = shellApi.recruiting.getWorkspace.mock.calls.length;
-  await act(async () => {
-    stream.onEvent(
-      {
-        id: "saved-shortlist",
-        type: "effect.recorded",
-        threadId: view.thread.threadId,
-        spaceId: "space-1",
-        seq: 90,
-        payload: { tool: "recruiting_research", status: "saved" },
-        createdAt: "2026-01-01T00:00:00Z",
-      } as never,
-      { threadId: view.thread.threadId, cursor: 90 },
-      { snapshotStale: false },
-    );
-  });
+  // The saved rows announce themselves on the account stream.
+  await sendAccountFrame({ recruiting: { roleId: "role-1" } });
   await vi.waitFor(() =>
     expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(reads),
   );
@@ -1713,29 +1721,12 @@ it("keeps the role list through a thread resync and drops a response for a previ
         finish = resolve;
       }),
   );
-  // The reconnect resumes from the cursor and replays a change it missed; that change, not the
-  // reconnect itself, reads the workbench again.
-  const subscribe = vi.mocked(rpc.threads.subscribe);
-  subscribe.mockImplementationOnce(
-    async () =>
-      (async function* () {
-        yield {
-          id: "missed",
-          type: "recruiting.changed",
-          threadId: view.group.threadId,
-          botId: "bot-1",
-          spaceId: "space-1",
-          seq: 50,
-          payload: {},
-          createdAt: "2026-01-01T00:00:00Z",
-        };
-        await new Promise(() => {});
-      })() as never,
-  );
+  // A thread reconnect alone reads nothing; a recruiting change on the account stream does.
   await act(async () => {
     for (const drop of shellApi.dropStreams) drop(new Error("Stream closed"));
     shellApi.dropStreams.clear();
   });
+  await sendAccountFrame({ recruiting: { roleId: null } });
   await vi.waitFor(() =>
     expect(
       shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships"),
@@ -2373,128 +2364,30 @@ it("keeps the native around-message read when a group bootstrap opens a search j
   expect(container?.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
 });
 
-it("waits for bootstrap before reconciling another client's navigation every fifteen active seconds", async () => {
+it("keeps the sidebar current from the account stream, with no polling", async () => {
   vi.useFakeTimers();
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
-  let finishBootstrap!: () => void;
-  const bootstrapReady = new Promise<void>((resolve) => {
-    finishBootstrap = resolve;
-  });
-  const view = await renderFeedbackShell("bot", undefined, {
-    openFeedback: false,
-    bootstrapReady,
-  });
-  shellApi.listSpaces.mockReturnValue(new Promise(() => {}));
-  await act(async () => {
-    window.dispatchEvent(new Event("focus"));
-    await vi.advanceTimersByTimeAsync(60_000);
-  });
-  expect(shellApi.listSpaces).not.toHaveBeenCalled();
-  await act(async () => finishBootstrap());
-  await act(async () => vi.advanceTimersByTimeAsync(14_999));
-  expect(shellApi.listSpaces).not.toHaveBeenCalled();
-  const updated = structuredClone(view.navigation);
-  updated.current.groups[0]!.name = "Role renamed in another window";
-  shellApi.listSpaces.mockResolvedValue(updated);
-  await act(async () => vi.advanceTimersByTimeAsync(1));
-  expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-  expect(container?.textContent).toContain("Role renamed in another window");
-  await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  expect(shellApi.listSpaces).toHaveBeenCalledTimes(2);
-  act(() => root!.unmount());
-  root = null;
-  await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(shellApi.listSpaces).toHaveBeenCalledTimes(2);
-});
-
-it.each(["success", "error"] as const)(
-  "waits fifteen seconds after a slow navigation %s instead of queueing timer work",
-  async (outcome) => {
-    vi.useFakeTimers();
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    const view = await renderFeedbackShell("bot", undefined, { openFeedback: false });
-    let finish!: (value: typeof view.navigation) => void;
-    let fail!: (error: Error) => void;
-    shellApi.listSpaces.mockReturnValueOnce(
-      new Promise((resolve, reject) => {
-        finish = resolve;
-        fail = reject;
-      }),
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
-    expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-      document.dispatchEvent(new Event("visibilitychange"));
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-    expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      if (outcome === "success") finish(view.navigation);
-      else fail(new Error("Navigation unavailable"));
-    });
-    expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(14_999));
-    expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(shellApi.listSpaces).toHaveBeenCalledTimes(2);
-  },
-);
-
-it("pauses hidden or unfocused navigation and coalesces active transitions without reviving disposed work", async () => {
-  vi.useFakeTimers();
-  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const view = await renderFeedbackShell("bot", undefined, { openFeedback: false });
-  visibility.mockReturnValue("hidden");
+  const send = async (frame: Record<string, unknown>) =>
+    act(async () => {
+      for (const feed of shellApi.accountFeed)
+        feed({ updatedAt: "2026-11-30T00:00:00.000Z", ...frame });
+      await vi.advanceTimersByTimeAsync(0);
+    });
   await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
     await vi.advanceTimersByTimeAsync(60_000);
   });
   expect(shellApi.listSpaces).not.toHaveBeenCalled();
-  visibility.mockReturnValue("visible");
-  focus.mockReturnValue(false);
-  await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(60_000);
-  });
+  // Another window renames the agent: the frame carries it, no navigation read.
+  await send({ botId: "bot-1", name: "Renamed in another window", status: "running" });
+  expect(container?.textContent).toContain("Renamed in another window");
   expect(shellApi.listSpaces).not.toHaveBeenCalled();
-  let finish!: (value: typeof view.navigation) => void;
-  shellApi.listSpaces.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  focus.mockReturnValue(true);
-  await act(async () => {
-    window.dispatchEvent(new Event("focus"));
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(50);
-  });
+  // A role this window has never seen means the roster changed: read it once.
+  shellApi.listSpaces.mockResolvedValue(view.navigation);
+  await send({ groupId: "role-from-another-window", working: false });
   expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-  focus.mockReturnValue(false);
-  await act(async () => {
-    window.dispatchEvent(new Event("blur"));
-    finish(view.navigation);
-    await vi.advanceTimersByTimeAsync(60_000);
-  });
-  expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
-  focus.mockReturnValue(true);
-  await act(async () => {
-    window.dispatchEvent(new Event("focus"));
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(50);
-  });
-  expect(shellApi.listSpaces).toHaveBeenCalledTimes(2);
-  act(() => root!.unmount());
-  root = null;
-  await act(async () => {
-    window.dispatchEvent(new Event("focus"));
-    await vi.advanceTimersByTimeAsync(60_000);
-  });
-  expect(shellApi.listSpaces).toHaveBeenCalledTimes(2);
 });
 
 it.each(["success", "error"] as const)(
@@ -2532,7 +2425,9 @@ it.each(["success", "error"] as const)(
         }),
       );
     await act(async () => {
-      window.dispatchEvent(new Event("focus"));
+      // A role this window does not know asks for the navigation read.
+      for (const feed of shellApi.accountFeed)
+        feed({ groupId: "unknown-role", updatedAt: "2026-11-30T00:00:00.000Z" });
       await vi.advanceTimersByTimeAsync(51);
     });
     expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
@@ -2556,7 +2451,9 @@ it.each(["success", "error"] as const)(
           stream.head,
         );
       }
-      window.dispatchEvent(new Event("focus"));
+      // A role this window does not know asks for the navigation read.
+      for (const feed of shellApi.accountFeed)
+        feed({ groupId: "unknown-role", updatedAt: "2026-11-30T00:00:00.000Z" });
       await vi.advanceTimersByTimeAsync(3_100);
     });
     expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
@@ -2612,8 +2509,9 @@ it.each(["success", "error"] as const)(
     expect(container?.querySelector('textarea[name="chat-message"]')).not.toBeNull();
     expect(shellApi.send).not.toHaveBeenCalled();
     expect(shellApi.answer).not.toHaveBeenCalled();
+    // Nothing polls: the account stream carries later changes.
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
-    expect(shellApi.listSpaces).toHaveBeenCalledTimes(3);
+    expect(shellApi.listSpaces).toHaveBeenCalledTimes(2);
     expect(shellApi.listArchivedGroups).toHaveBeenCalledTimes(2);
   },
 );
@@ -2689,7 +2587,9 @@ it.each(["archive", "order"] as const)(
         },
         stream.head,
       );
-      window.dispatchEvent(new Event("focus"));
+      // A role this window does not know asks for the navigation read.
+      for (const feed of shellApi.accountFeed)
+        feed({ groupId: "unknown-role", updatedAt: "2026-11-30T00:00:00.000Z" });
       await vi.advanceTimersByTimeAsync(51);
     });
     expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
@@ -2730,9 +2630,13 @@ it.each(["unmount", "user"] as const)(
       }),
     );
     await act(async () => {
-      window.dispatchEvent(new Event("focus"));
+      // A role this window does not know asks for the navigation read.
+      for (const feed of shellApi.accountFeed)
+        feed({ groupId: "unknown-role", updatedAt: "2026-11-30T00:00:00.000Z" });
       await vi.advanceTimersByTimeAsync(51);
-      window.dispatchEvent(new Event("focus"));
+      // A role this window does not know asks for the navigation read.
+      for (const feed of shellApi.accountFeed)
+        feed({ groupId: "unknown-role", updatedAt: "2026-11-30T00:00:00.000Z" });
       await vi.advanceTimersByTimeAsync(51);
     });
     expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
@@ -5047,146 +4951,18 @@ it("leaves missing candidate identity explicit in the reference", () => {
   );
 });
 
-it("refreshes persisted recruiting changes while ignoring ongoing catalog and source reads", () => {
-  const refreshes: string[] = [];
-  const receive = (label: string, type: ProductEvent["type"], payload = {}) => {
-    if (eventChangesRecruitingPanel({ type, payload })) refreshes.push(label);
-  };
-  receive("Catalog read", "agent.tool.completed", { name: "mcp_list_tools", outcome: "succeeded" });
-  receive("Source read", "agent.tool.completed", { name: "web_fetch", outcome: "succeeded" });
-  receive("History read", "agent.tool.completed", {
-    name: "read_chat_history",
-    outcome: "succeeded",
-  });
-  receive("Research read bound", "recruiting.read", { phase: "bound" });
-  receive("Material read", "recruiting.material.read", { reader: "web_fetch" });
-  receive("Context read adopted", "recruiting.context.adopted", {
-    roleId: "role",
-    roleRevisionId: "revision",
-    contextArtifact: { artifactId: "context", sha256: "a".repeat(64) },
-  });
-  receive("Role read", "agent.tool.completed", { name: "recruiting_role", outcome: "succeeded" });
-  receive("Unchanged role", "effect.recorded", {
-    tool: "recruiting_role",
-    operation: "bind",
-    status: "saved",
-    changed: false,
-  });
-  receive("Clarification", "effect.recorded", {
-    tool: "recruiting_role",
-    operation: "revise",
-    status: "needs_clarification",
-    changed: false,
-  });
-  receive("Role cleared", "effect.recorded", {
-    tool: "recruiting_role",
-    operation: "bind",
-    status: "saved",
-    changed: true,
-    roleId: null,
-  });
-  receive("CRM connected", "effect.recorded", {
-    tool: "recruiting_crm_target",
-    status: "connected",
-  });
-  receive("Shortlisted", "effect.recorded", {
-    tool: "recruiting_shortlist",
-    result: { kind: "saved", shortlisted: true },
-  });
-  receive("Removed from shortlist", "effect.recorded", {
-    tool: "recruiting_shortlist",
-    result: { kind: "saved", shortlisted: false },
-  });
-  receive("Shortlist conflict", "effect.recorded", {
-    tool: "recruiting_shortlist",
-    result: { kind: "conflict" },
-  });
-  receive("Shortlist pending", "effect.recorded", { tool: "recruiting_shortlist" });
-  for (const operation of ["hold", "pass", "resume"])
-    receive(`Consideration ${operation}`, "effect.recorded", {
-      tool: "recruiting_feedback",
-      result: { status: "recorded", feedback: { target: "candidate", operation } },
-    });
-  receive("Review feedback", "effect.recorded", {
-    tool: "recruiting_feedback",
-    result: { status: "recorded", feedback: { target: "candidate", operation: "review" } },
-  });
-  receive("Pending consideration", "effect.recorded", { tool: "recruiting_feedback" });
-  receive("Failed consideration", "effect.recorded", {
-    tool: "recruiting_feedback",
-    result: { status: "needs_clarification", feedback: { target: "candidate", operation: "hold" } },
-  });
-  receive("CRM lookup", "agent.tool.completed", {
-    name: "recruiting_crm_target",
-    outcome: "succeeded",
-  });
-  receive("CRM import pending", "agent.tool.completed", {
-    name: "recruiting_crm_import",
-    outcome: "paused",
-  });
-  receive("CRM import receipt", "agent.tool.completed", {
-    name: "recruiting_crm_import",
-    outcome: "succeeded",
-  });
-  receive("Connector read", "agent.tool.completed", {
-    name: "mcp__crm__list_candidates",
-    outcome: "succeeded",
-  });
-  receive("Connector write", "agent.tool.completed", {
-    name: "mcp__crm__update_candidate",
-    outcome: "succeeded",
-    wrote: true,
-  });
-  receive("Catalog email send", "agent.tool.completed", {
-    name: "connectors_execute_tool",
-    outcome: "succeeded",
-    wrote: true,
-  });
-  receive("Connector log", "effect.recorded", { tool: "mcp_execute_tool", logId: "log-1" });
-  receive("People search saved", "effect.recorded", {
-    tool: "recruiting_research",
-    status: "saved",
-    candidateRows: [],
-  });
-  receive("Candidate feedback saved", "thread.message.created", {
-    role: "user",
-    blocks: [{ kind: "text", text: "Not a fit", recruitingFeedback: { roleId: "role" } }],
-  });
-  receive("Research output recorded", "recruiting.read", { phase: "recorded" });
-  receive("Saved on another page", "recruiting.changed", { roleId: "role" });
-  receive("Candidates saved", "recruiting.candidates.saved");
-  receive("Question asked", "recruiting.question.asked");
-  receive("Assessment saved", "recruiting.assessment.saved");
-  receive("Preference saved", "memory.revised");
-  receive("Thread cleared", "thread.cleared");
-  receive("Run complete", "run.completed");
-  receive("Run failed", "run.failed");
-  receive("Run cancelled", "run.cancelled");
-  expect(refreshes).toEqual([
-    "Role cleared",
-    "CRM connected",
-    "Shortlisted",
-    "Removed from shortlist",
-    "Consideration hold",
-    "Consideration pass",
-    "Consideration resume",
-    "CRM import pending",
-    "CRM import receipt",
-    "Connector write",
-    "Catalog email send",
-    "People search saved",
-    "Candidate feedback saved",
-    "Research output recorded",
-    "Saved on another page",
-    "Candidates saved",
-    "Question asked",
-    "Assessment saved",
-    "Preference saved",
-    "Thread cleared",
-    "Run complete",
-    "Run failed",
-    "Run cancelled",
-  ]);
+it("re-reads the open role's panel at a run's end or a cleared conversation, never by tool name", () => {
+  const changes = (type: ProductEvent["type"], payload = {}) =>
+    eventChangesRecruitingPanel({ type, payload });
+  expect(changes("run.completed")).toBe(true);
+  expect(changes("thread.cleared")).toBe(true);
+  // Recruiting rows announce their own writes on the account stream instead.
+  expect(
+    changes("effect.recorded", { tool: "recruiting_shortlist", result: { kind: "saved" } }),
+  ).toBe(false);
+  expect(
+    changes("agent.tool.completed", { name: "recruiting_crm_import", outcome: "succeeded" }),
+  ).toBe(false);
 });
 
 describe("Composer", () => {
@@ -6049,8 +5825,8 @@ it("shows a sent message at once and finishes the turn from events without re-re
   expect(shellApi.get.mock.calls.length).toBe(reads);
   await act(async () => new Promise((resolve) => setTimeout(resolve, 3_100)));
   expect(shellApi.get.mock.calls.length).toBe(reads);
-  // One navigation read at run end for the sidebar preview; none for send or run start.
-  expect(shellApi.listSpaces.mock.calls.length).toBe(navigationReads + 1);
+  // No navigation read: the account stream carries the sidebar preview.
+  expect(shellApi.listSpaces.mock.calls.length).toBe(navigationReads);
 });
 
 it.each(["busy", "background", "card", "reconnect"] as const)(
@@ -6188,34 +5964,17 @@ it("tells a confirmation apart from a question in the sidebar", async () => {
   expect(nav.textContent).not.toContain("Needs input");
 });
 
-it("refreshes a new role's sidebar name when its title is saved", async () => {
-  const streams: Array<{
-    options: Parameters<typeof CoreModule.runThreadSubscription>[0];
-    head: { threadId: string; cursor: number };
-  }> = [];
-  vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
-    const head = await options.loadInitial();
-    if (head) streams.push({ options, head });
+it("shows a new role's saved title in the sidebar from the account stream", async () => {
+  setToolActivityPreference("off");
+  const view = await renderFeedbackShell("group", undefined, {
+    openFeedback: false,
+    groupName: "New role",
   });
-  await renderFeedbackShell("group", undefined, { openFeedback: false, groupName: "New role" });
-  const stream = streams.at(-1)!;
   const reads = shellApi.listSpaces.mock.calls.length;
-  await act(async () => {
-    stream.options.onEvent(
-      {
-        id: "role-saved",
-        type: "recruiting.changed",
-        threadId: stream.head.threadId,
-        spaceId: "space-1",
-        seq: 90,
-        payload: {},
-        createdAt: "2026-01-01T00:00:00Z",
-      } as never,
-      stream.head,
-      { snapshotStale: false },
-    );
-  });
-  expect(shellApi.listSpaces.mock.calls.length).toBeGreaterThan(reads);
+  await sendAccountFrame({ groupId: view.group.id, name: "Robotics lead" });
+  const nav = container!.querySelector('[data-testid="recruiting-navigation"]')!;
+  expect(nav.textContent).toContain("Robotics lead");
+  expect(shellApi.listSpaces.mock.calls.length).toBe(reads);
 });
 
 describe("chat open latency with 300 ms reads", () => {

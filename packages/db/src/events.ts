@@ -1980,8 +1980,11 @@ export const SIDEBAR_EVENT_TYPES: ReadonlySet<ProductEvent["type"]> = new Set<Pr
 );
 
 export interface SidebarSignal {
-  botId: string;
+  /** The bot whose run or messages changed; absent on a recruiting data change. */
+  botId?: string;
   type: ProductEvent["type"];
+  /** A recruiting data change: the role whose rows changed (null for account-wide rows). */
+  roleId?: string | null;
 }
 
 export function sidebarTopic(spaceId: string, userId: string): string {
@@ -2054,6 +2057,13 @@ export async function* followSidebar(
             const parsed = JSON.parse(payload) as Partial<SidebarSignal>;
             if (typeof parsed.botId === "string" && typeof parsed.type === "string") {
               hint = { botId: parsed.botId, type: parsed.type };
+            } else if (parsed.type === "recruiting.changed") {
+              // Sent by the recruiting tables' own trigger at commit (see the migration
+              // 20261130030000_recruiting_change_signals).
+              hint = {
+                type: parsed.type,
+                roleId: typeof parsed.roleId === "string" ? parsed.roleId : null,
+              };
             }
           } catch {
             hint = undefined;

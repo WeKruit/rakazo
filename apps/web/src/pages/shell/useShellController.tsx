@@ -121,8 +121,6 @@ export function useShellController() {
   const session: AuthSessionState = authClient.useSession();
   const userId = session.data?.user.id;
   // The placeholder name a new role's group carries until its title is saved.
-  const newRoleNames = useRef<string[]>([]);
-  newRoleNames.current = ["New role", t`New role`];
   const [recruitingTab, setRecruitingTab] = useState<{
     threadId: string;
     tab: RecruitingPanelState["tab"];
@@ -283,7 +281,6 @@ export function useShellController() {
   const {
     groups,
     setGroups,
-    groupsRef,
     bots,
     setBots,
     botsRef,
@@ -671,8 +668,6 @@ export function useShellController() {
     readVisibleGroups,
     setGroups,
     computerBotIdRef,
-    groupsRef,
-    newRoleNames,
     setQuery,
     setSearchHits,
     navigate,

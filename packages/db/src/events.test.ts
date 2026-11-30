@@ -2839,6 +2839,28 @@ describe("sidebar signal", () => {
     expect(f.fanout.subscribers.get("space:workspace-1:user:user-1")?.size ?? 0).toBe(0);
   });
 
+  it("passes on the recruiting tables' own change signal, which names a role and no bot", async () => {
+    const f = fixture();
+    const abort = new AbortController();
+    const stream = followSidebar(
+      { spaceId: "workspace-1", userId: "user-1" },
+      f.fanout,
+      abort.signal,
+    );
+    await stream.next();
+    // The shape the migration's trigger sends at commit.
+    await f.fanout.publish(
+      "space:workspace-1:user:user-1",
+      JSON.stringify({ type: "recruiting.changed", roleId: "role-1" }),
+    );
+    await expect(stream.next()).resolves.toEqual({
+      value: { type: "recruiting.changed", roleId: "role-1" },
+      done: false,
+    });
+    abort.abort();
+    await stream.return(undefined);
+  });
+
   it("ticks on its own when no signal arrives", async () => {
     const abort = new AbortController();
     const stream = followSidebar(
