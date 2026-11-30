@@ -59,7 +59,7 @@ function providerResult(saved: unknown): unknown {
 }
 
 /** Whether the bot still belongs to the conversation. */
-async function memberOf(
+export async function memberOf(
   prisma: PrismaClient,
   thread: { botId: string | null; groupId: string | null },
   botId: string,

@@ -222,6 +222,8 @@ async function main() {
     prisma,
     secrets,
     {
+      // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
+      jobs: { enqueue: (job) => jobs.enqueue(job) },
       stdioEnabled: process.env.MCP_STDIO_ENABLED === "true",
       allowedCommands: (process.env.MCP_STDIO_ALLOWED_COMMANDS ?? "")
         .split(",")

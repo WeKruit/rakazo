@@ -31,6 +31,7 @@ function handlers(): BackgroundJobHandlers {
     "cloud_agent.poll": vi.fn(async () => undefined),
     "recruiting_checkin.start": vi.fn(async () => undefined),
     "recruiting_agent_run.wait": vi.fn(async () => undefined),
+    "sending_mailbox.wait": vi.fn(async () => undefined),
     "recruiting_profile.project": vi.fn(async () => undefined),
     "recruiting_inbox.project": vi.fn(async () => undefined),
     "thread.reply_check": vi.fn(async () => undefined),

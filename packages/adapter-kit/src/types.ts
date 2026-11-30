@@ -703,6 +703,14 @@ export interface BackgroundJobPayloads {
   "recruiting_checkin.start": { threadId: string };
   /** Bring a people-search agent run that outlived its turn back to the agent that started it. */
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };
+  /** Tell a conversation once when the sending mailbox a send waited on becomes active. */
+  "sending_mailbox.wait": {
+    threadId: string;
+    botId: string;
+    serverId: string;
+    email: string;
+    since: string;
+  };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };
   /** Normalize a canonical native mailbox receipt without blocking its caller. */
