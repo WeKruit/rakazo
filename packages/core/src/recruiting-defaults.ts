@@ -106,14 +106,18 @@ export const EMAIL_VARIABLES: readonly string[] = [
 ];
 
 /**
- * A merge field in an email that is not one of EMAIL_VARIABLES ("{{회사명}}"), which would go out
- * as written.
+ * Return the first field this delivery route cannot expand. A literal email expands none.
  */
-export function unfilledPlaceholder(text: string): string | undefined {
+export function unfilledPlaceholder(text: string, supported = EMAIL_VARIABLES): string | undefined {
   for (const match of text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g))
-    if (!EMAIL_VARIABLES.includes(match[1]!)) return match[0];
+    if (!supported.includes(match[1]!)) return match[0];
   return undefined;
 }
+
+/** Gmail messages and individual replies are already addressed and sent verbatim. */
+export const literalEmailReady = (text: string) => !unfilledPlaceholder(text, []);
+export const LITERAL_EMAIL_NOTE =
+  "This message still contains a {{...}} field. Fill it with the known recipient details before asking to send.";
 
 /** Model-facing: why an email with an unknown merge field is refused. */
 export const PLACEHOLDER_NOTE =

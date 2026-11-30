@@ -6,6 +6,8 @@ import { MailReplyErrorCodeSchema } from "@rakazo/contracts";
 import {
   abortableDelay,
   INSTANTLY_MCP_ENDPOINT,
+  LITERAL_EMAIL_NOTE,
+  literalEmailReady,
   PLACEHOLDER_NOTE,
   unfilledPlaceholder,
 } from "@rakazo/core";
@@ -251,15 +253,21 @@ const ReplyToEmailInput = z.strictObject({
   eaccount: Email.optional().describe(
     "Your connected mailbox that sends the reply; omit to use the mailbox that holds the original email.",
   ),
-  subject: z.string().min(1).max(500).optional().describe('Omit for "Re: <original subject>".'),
+  subject: z
+    .string()
+    .min(1)
+    .max(500)
+    .refine(literalEmailReady, LITERAL_EMAIL_NOTE)
+    .optional()
+    .describe('Omit for "Re: <original subject>".'),
   cc_address_email_list: z
     .string()
     .max(10_000)
     .refine((value) => !/[\r\n\0]/.test(value))
     .optional(),
   body: z.strictObject({
-    text: z.string().min(1).max(20_000),
-    html: z.string().min(1).max(50_000).optional(),
+    text: z.string().min(1).max(20_000).refine(literalEmailReady, LITERAL_EMAIL_NOTE),
+    html: z.string().min(1).max(50_000).refine(literalEmailReady, LITERAL_EMAIL_NOTE).optional(),
   }),
 });
 
@@ -1765,18 +1773,16 @@ export async function describeReplyToEmail(
   ) => Promise<Record<string, unknown> | undefined>,
   args: Record<string, unknown>,
 ): Promise<InstantlyReplyDisplay> {
-  const input = ReplyToEmailInput.safeParse(args);
-  const original =
-    input.success && typeof args.reply_to_uuid === "string"
-      ? await read("native_instantly_get_email", {
-          id: args.reply_to_uuid,
-          check_sender: true,
-        }).catch(() => undefined)
-      : undefined;
+  const parsed = ReplyToEmailInput.safeParse(args);
+  if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
+  const wanted = parsed.data;
+  const original = await read("native_instantly_get_email", {
+    id: wanted.reply_to_uuid,
+    check_sender: true,
+  }).catch(() => undefined);
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
   const originalSubject = text(original?.subject);
-  const wanted = input.success ? input.data : undefined;
-  const cc = wanted?.cc_address_email_list
+  const cc = wanted.cc_address_email_list
     ? addressparser(wanted.cc_address_email_list, { flatten: true }).flatMap((entry) =>
         entry.address ? [entry.address] : [],
       )
@@ -1784,16 +1790,16 @@ export async function describeReplyToEmail(
   return {
     to: original && receivedInstantlyAnchor(original) ? text(original.from_address_email) : null,
     ...(cc.length ? { cc } : {}),
-    from: text(wanted?.eaccount) ?? text(original?.eaccount),
+    from: text(wanted.eaccount) ?? text(original?.eaccount),
     subject:
-      text(wanted?.subject) ??
+      text(wanted.subject) ??
       (originalSubject ? `Re: ${originalSubject.replace(/^(re:\s*)+/iu, "")}` : "unknown"),
     inReplyTo: original
       ? [originalSubject ?? "(no subject)", text(original.timestamp_email)]
           .filter(Boolean)
           .join(", ")
       : null,
-    body: input.success ? input.data.body.text : "",
+    body: wanted.body.text,
     original,
     ...((original?.replySenderCheck as { ready?: boolean } | undefined)?.ready === true
       ? {}

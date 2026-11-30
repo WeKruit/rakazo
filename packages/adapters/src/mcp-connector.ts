@@ -25,10 +25,10 @@ import {
   catalogApprovalDetails,
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
-  PLACEHOLDER_NOTE,
+  LITERAL_EMAIL_NOTE,
+  literalEmailReady,
   platformToolGroup,
   recruitingBotKey,
-  unfilledPlaceholder,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -520,7 +520,7 @@ const GmailSendFields = z.strictObject({
     .trim()
     .min(1)
     .max(500)
-    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE)
+    .refine(literalEmailReady, LITERAL_EMAIL_NOTE)
     .optional()
     .describe("A new email's subject. A reply (replyThreadId) carries its thread's subject."),
   body: z
@@ -529,7 +529,7 @@ const GmailSendFields = z.strictObject({
     .refine((body) => body.trim().length > 0, "The email needs a body.")
     .max(50_000)
     .describe("Plain-text body.")
-    .refine((body) => !unfilledPlaceholder(body), PLACEHOLDER_NOTE),
+    .refine(literalEmailReady, LITERAL_EMAIL_NOTE),
   replyThreadId: z
     .string()
     .regex(/^[0-9a-f]{6,64}$/i)
