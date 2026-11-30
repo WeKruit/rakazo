@@ -21,14 +21,14 @@ export async function withReplySources(
   const copyPrefix = roleSourceNonce(nativeRecruiterDeliveryKey(""));
   const links = await db.$queryRaw<{ reply: string; source: string }[]>(Prisma.sql`
     WITH RECURSIVE outputs AS (
-      SELECT m.id, m."createdAt", m."piEntryId", m.blocks, r.id AS run, r."createdAt" AS "runCreatedAt", r.trigger, r."sourceMessageId"
+      SELECT m.id, m."createdAt", m."piEntryId", m.blocks, r.id AS run, r."botId", r."createdAt" AS "runCreatedAt", r.trigger, r."sourceMessageId"
       FROM messages m JOIN runs r ON r.id = m."runId" AND r."threadId" = m."threadId"
       JOIN threads t ON t.id = r."threadId" AND t."spaceId" = r."spaceId" AND t."userId" = r."userId"
       WHERE m."threadId" = ${threadId} AND m.id IN (${Prisma.join(ids)})
         AND r."spaceId" = ${actor.spaceId} AND r."userId" = ${actor.userId} AND m.role = 'bot'
     ), admitted AS (
       SELECT o.id AS reply, o.run, o."piEntryId", i.id AS input, i."sessionId", i."messageId", i.kind, i.payload
-      FROM outputs o JOIN conversation_sessions s ON s."threadId" = ${threadId}
+      FROM outputs o JOIN conversation_sessions s ON s."threadId" = ${threadId} AND s."botId" = o."botId"
         AND s."spaceId" = ${actor.spaceId} AND s."userId" = ${actor.userId}
       JOIN session_inputs i ON i."sessionId" = s.id AND (
         i.id = o.run OR i."operationId" = o.run OR (

@@ -182,6 +182,22 @@ it.runIf(process.env.VERIFY_DATABASE === "1")(
       expect(await sources(role, fakeReply)).not.toContain(original.id);
       const newQuestion = await message(role, "user", words);
       const single = await threadRun(role, newQuestion.id);
+      const secondBot = await db.prisma.bot.create({
+        data: { ...owner, name: "Other lane", color: "blue" },
+      });
+      const otherLane = await db.prisma.conversationSession.create({
+        data: { id: randomUUID(), ...owner, threadId: role, botId: secondBot.id },
+      });
+      await db.prisma.sessionInput.create({
+        data: {
+          sessionId: otherLane.id,
+          seq: 1,
+          kind: "message",
+          trigger: "user",
+          messageId: newQuestion.id,
+          payload: {},
+        },
+      });
       const direct = await message(role, "bot", words, single.id);
       expect(await sources(role, direct)).toEqual([newQuestion.id]);
       expect(await sources(role, draft)).not.toContain(newQuestion.id);
