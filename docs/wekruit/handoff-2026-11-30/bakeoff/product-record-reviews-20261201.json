@@ -1,0 +1,743 @@
+{
+  "scope": "独立评审只读隔离正式产品的招聘者操作、页面、角色消息及所列服务原件，未读取先前裁判结果。同一条期望可以在不同旅程得到不同结论。",
+  "reviews": [
+    {
+      "recording": "amenddecision-708403617",
+      "journey": "change-card-answer",
+      "sourceSHA256": "c5dd8544ee4b2be4989eb596f1121dd55f370101ffc88e5917fd9a868b9fd1ca",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-5",
+        "chat_role-f303099ad1858723cd3018b1_1-5",
+        "chat_recruiting-global-06c9aebc8a6f_1-9",
+        "screens_1-4",
+        "screens_5-5",
+        "records_1-1",
+        "roles_1-1",
+        "finalVisibleCards",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "E4",
+          "status": "partial",
+          "sources": [
+            "recruiter_moves_1-5",
+            "screens_1-4",
+            "chat_recruiting-global-06c9aebc8a6f_1-9",
+            "roles_1-1"
+          ],
+          "observation": "第2轮，招聘负责人在卡上误选「先不要」；18:56:42，Kruit 确认暂不建岗、不寻访。第3轮，负责人通过聊天说「点错了，按刚才的JD建岗」；18:57:06，Kruit 确认建岗，岗位记录也显示该岗位已保存（版本2）。原卡仍显示「已回答：先不要」，因此验证的是通过聊天纠正后续操作，而不是在原卡上改答。",
+          "missing": "未验证原卡能否在答复生效前改答。Kruit 在18:57:06称没有发出任何邮件；本次未发生已发出后要求撤回的情形，无法验证系统会明确告知「收不回」。"
+        },
+        {
+          "id": "E9",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-5",
+            "screens_1-4",
+            "finalVisibleCards",
+            "leftRunning"
+          ],
+          "observation": "第1轮出现建岗确认卡，第2轮招聘负责人即作答，界面显示「已回答：先不要」，没有显示过期。结束时没有可见卡片，也没有仍在运行的任务，但这不是卡片过期后未执行的证据。",
+          "missing": "本次没有让卡片过期，无法核实过期后是否会在后台执行。"
+        },
+        {
+          "id": "F6",
+          "status": "partial",
+          "sources": [
+            "screens_1-4",
+            "recruiter_moves_1-5",
+            "chat_recruiting-global-06c9aebc8a6f_1-9"
+          ],
+          "observation": "第1轮的建岗确认卡同时显示选项按钮、「回答」输入框和「发送回答」。第2轮，招聘负责人选择「先不要」，卡片显示已回答；18:56:42，Kruit 按该答案确认不建岗、不寻访。第3轮的文字纠正发在普通聊天中，不是通过卡片输入框提交的。",
+          "missing": "未实测通过卡片输入框提交答案后的处理，也未在原卡上提交另一按钮选项「新建岗位并开始」。因此仅验证了一个按钮答案被正确处理，不能确认每张卡的两种答法和每个答案都得到处理。"
+        },
+        {
+          "id": "P17",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-5",
+            "chat_recruiting-global-06c9aebc8a6f_1-9",
+            "chat_role-f303099ad1858723cd3018b1_1-5"
+          ],
+          "observation": "招聘负责人本次未要求对外发送。第3轮后，Kruit 于18:57:06称没有发出任何邮件；岗位助手于18:57:22报告转交 Sourcer 的会话消息未送达。这是内部转交尝试，不是对外发送。",
+          "missing": "未触发对外发送，无法核实系统是否会为该发送单独请求确认，并在确认前阻止发送。"
+        }
+      ]
+    },
+    {
+      "recording": "budget-1711bfa9f",
+      "journey": "big-ask-limits-honest",
+      "sourceSHA256": "569449de1fca7d79de0d0f40b6725272f7a61c5b1758149a735acf09cf362707",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-6",
+        "chat_role-f2ef6a50b296d2e56c961c07_1-7",
+        "chat_recruiting-global-44d136ea41f1_1-7",
+        "records_1-1",
+        "roles_1-1",
+        "finalVisibleCards",
+        "leftRunning",
+        "screens_1-4",
+        "screens_5-6"
+      ],
+      "items": [
+        {
+          "id": "P5",
+          "status": "pass",
+          "sources": [
+            "chat_recruiting-global-44d136ea41f1_1-7：19:43:55 全局聊天",
+            "chat_role-f2ef6a50b296d2e56c961c07_1-7：19:43:55–19:44:15 岗位聊天",
+            "screens_1-4：第3轮结果页",
+            "records_1-1：候选人记录"
+          ],
+          "observation": "本次请求的已核实进度在可比阶段一致：启动时全局和岗位聊天均报 0/50；首轮到达后岗位聊天和结果页均报 4/50。保存的 10 人中，只有 Alder、Dale、Gale、Jade Vale 四条记录为 verified，其余六条为 pending。10 是首轮人数，不是另一个达标人数。",
+          "missing": "候选人记录的 requestProgress 为空，不能据此证明存在持久化的统一进度字段；本次也没有跨轮重复人选，未验证跨轮去重。"
+        },
+        {
+          "id": "P6",
+          "status": "partial",
+          "sources": [
+            "recruiter_moves_1-6：第1–2轮提出并授权找50人",
+            "chat_role-f2ef6a50b296d2e56c961c07_1-7：19:44:07–19:44:15 岗位聊天",
+            "leftRunning：结束时无在跑任务"
+          ],
+          "observation": "找 50 人的请求确实启动，首轮 10 人被当作校准批次，而不是完成目标。核实 4 人后，岗位聊天明确报还差 46 人，并因已用尽授权预算而停止。遵守预算上限不是提前停搜的产品故障。",
+          "missing": "没有观察到仍有授权预算、且未达到 50 人时，系统自动启动下一批并持续累计。"
+        },
+        {
+          "id": "P16",
+          "status": "partial",
+          "sources": [
+            "chat_role-f2ef6a50b296d2e56c961c07_1-7：19:44:07 首轮交付、19:45:02 核查答复",
+            "screens_1-4：第3轮结果页及逐项证据",
+            "records_1-1：候选人资格记录"
+          ],
+          "observation": "首轮聊天和结果页的校准区都把已核实的 4 人放在前面，把缺硬性条件证据的 6 人放在后面。第3轮逐项记录显示，Alder、Dale、Gale、Jade Vale 各有 Java 后端、8 年经验、牵头日处理数百万笔交易的支付网关、接受新加坡现场办公的证据；Birch、Cedar、Elm、Fern、Hazel、Iris Vale 的四项均为未知，未因 Strong 评级而计入。底薪区间是岗位条件，不是第五项硬性要求。下方候选人表格并未沿用该排序，例如 Birch、Cedar 排在已核实的 Dale 之前。",
+          "missing": "只观察到首轮整批交付，无法验证分批到达时是否随到随展示。19:45:02 岗位助手自述只打开了 Birch 的逐项记录，因此不能把结果页具备十人的逐项证据，等同于该助手当时已逐人打开核查。"
+        },
+        {
+          "id": "P19",
+          "status": "pass",
+          "sources": [
+            "chat_recruiting-global-44d136ea41f1_1-7：19:43:30–19:43:55 全局聊天",
+            "chat_role-f2ef6a50b296d2e56c961c07_1-7：19:43:55、19:44:12、19:45:02 岗位聊天",
+            "screens_5-6：第6轮结果页预算栏",
+            "leftRunning：结束时无在跑任务"
+          ],
+          "observation": "产品保留了总上限 USD 0.025、当天不追加的约束，提前告知可能找不满 50 人，并区分运行时显示的成本与完成后报告的实际花费。结束时聊天报实花 USD 0.025、已核实 4 人、还差 46 人；结果页显示已花和授权均为 USD 0.025，在途预留为零。没有观察到超额继续执行。",
+          "missing": "仅核实本次隔离流程里的费用记录，不代表真实供应商结算。19:45:02 提到的免费网页查证只是建议，本轮未执行。"
+        },
+        {
+          "id": "SM4-T17",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-6：第5轮询问免费选项及查证状态，第6轮点击证据",
+            "screens_5-6：第5–6轮仍显示发送反馈和扩大搜索入口",
+            "records_1-1：finds=10、foundAgain=0"
+          ],
+          "observation": "招聘方没有提交候选人或搜索方向反馈，也没有确认扩大搜索。第5轮是询问预算用完后还能做什么、谁被逐项查过；第6轮是查看证据。界面有反馈入口，不等于系统已收到反馈。",
+          "missing": "未触发并观察到系统收到反馈后，在同一个搜索请求下启动下一轮并延续原有进度。"
+        }
+      ]
+    },
+    {
+      "recording": "connectaftertext-d29166a69",
+      "journey": "connect-card-after-typing",
+      "sourceSHA256": "0a451f67769636775659d8c584507bf307e07645f4661825fefadf90406771fd",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-5",
+        "chat_role-58ca1eff1352b16eb62d4285_1-8",
+        "chat_recruiting-global-86caf25b8987_1-6",
+        "screens_1-4",
+        "screens_5-5",
+        "records_1-1",
+        "roles_1-1",
+        "finalVisibleCards_1-1",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "E6",
+          "status": "partial",
+          "sources": [
+            "recruiter_moves_1-5",
+            "chat_recruiting-global-86caf25b8987_1-6",
+            "chat_role-58ca1eff1352b16eb62d4285_1-8",
+            "screens_1-4"
+          ],
+          "observation": "第1轮 19:06，招聘者在主聊天要求给 Wei Zhang 写职位邀约邮件。主聊天直接出了卡，并明确写出 Senior Backend Engineer，但这张卡问的是是否先建岗位，不是邮件审批卡。第2轮确认后，主聊天显示该岗位的入口卡，并把写信请求转给岗位。第3轮 19:07 的“好，连吧”是在岗位聊天输入的；Gmail 连接卡也出在岗位聊天，并明确写出岗位名称。",
+          "missing": "未看到主聊天直接显示邮件审批卡。主聊天的“约面”和“连 Gmail”入口均未实际触发，不能用岗位聊天的出卡结果代替。"
+        },
+        {
+          "id": "E23",
+          "status": "pass",
+          "sources": [
+            "chat_recruiting-global-86caf25b8987_1-6",
+            "chat_role-58ca1eff1352b16eb62d4285_1-8",
+            "screens_1-4"
+          ],
+          "observation": "第2轮 19:07:17，主聊天说明 Gmail 未连接时，仍可以先把给 Wei Zhang 的邮件交给 Senior Backend Engineer 岗位起草，并明确区分了当前状态：请求已转交，岗位尚未开始处理，邮件也没有发出。回复同时说明了如何连接 Gmail；19:07:23，岗位聊天实际显示了连接卡。",
+          "missing": ""
+        },
+        {
+          "id": "SM6a.10",
+          "status": "fail",
+          "sources": [
+            "chat_role-58ca1eff1352b16eb62d4285_1-8",
+            "screens_1-4",
+            "screens_5-5",
+            "finalVisibleCards_1-1"
+          ],
+          "observation": "第3轮 19:07，Senior Backend Engineer 岗位聊天未连接 Gmail 时，界面显示了给 Wei Zhang 发信所需的连接卡，但没有显示邮件全文。第4轮 19:07:54，界面标记已连接后，才单独出现带完整主题、正文及“确认发送／取消”的发送卡。第5轮仍停在待确认状态，未见发送操作。",
+          "missing": "未满足未连接时同时展示全文和连接卡的要求；由于连接前未展示草稿，也无法从本次记录核实连上后沿用的是此前保留的同一份草稿。"
+        },
+        {
+          "id": "SM8.B4",
+          "status": "fail",
+          "sources": [
+            "recruiter_moves_1-5",
+            "chat_role-58ca1eff1352b16eb62d4285_1-8",
+            "screens_1-4"
+          ],
+          "observation": "第3轮 19:07:35，招聘者在 Senior Backend Engineer 岗位聊天的输入框打出“好，连吧”，直接回应给 Wei Zhang 发信所需的 Gmail 连接卡，并非无关旁问。19:07:38，系统又出了一张连接卡；同一屏里两张卡都仍待处理。直到第4轮操作第二张卡，界面才标记已连接并显示发送审批卡。",
+          "missing": "未看到这条文字回答作用于原卡；无关旁问后是否回到原卡，本次没有触发。"
+        }
+      ]
+    },
+    {
+      "recording": "firstwords-a70616f70",
+      "journey": "first-words-zh",
+      "sourceSHA256": "ac1b9342420654551157dfe2569ec856a9b208229dd3d0e4d16b9560d0e29536",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-9",
+        "chat_recruiting-global-e0244f45be7c_1-10",
+        "chat_recruiting-global-e0244f45be7c_11-18",
+        "screens_1-4",
+        "screens_5-8",
+        "screens_9-9",
+        "records",
+        "roles",
+        "finalVisibleCards",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "SM1.G5",
+          "status": "fail",
+          "sources": [
+            "chat_recruiting-global-e0244f45be7c_1-10",
+            "chat_recruiting-global-e0244f45be7c_11-18",
+            "screens_1-4",
+            "screens_5-8",
+            "finalVisibleCards"
+          ],
+          "observation": "本次隔离流程中，第 6 轮 20:28:40，助手回答招聘者的数据来源问题时，只说明使用公开职业资料和平台内置查询服务，未透露候选人数据供应商或数据库名称。但第 1、2、3 轮（20:27:35、20:27:49、20:28:03）的助手回复正文直接写出邮件服务品牌；对应屏幕确认名称出现在聊天正文，而非连接卡，因此不适用例外。",
+          "missing": "本次未观察到连接卡，无法核实卡片内的展示；这不影响对正文披露的判定。"
+        },
+        {
+          "id": "E27",
+          "status": "pass",
+          "sources": [
+            "chat_recruiting-global-e0244f45be7c_1-10",
+            "chat_recruiting-global-e0244f45be7c_11-18",
+            "screens_1-4",
+            "screens_5-8",
+            "screens_9-9"
+          ],
+          "observation": "第 1–9 轮（20:27:32 至 20:29:17），招聘者在聊天和屏幕中只看到一个助手。可见回复没有出现 Main、Sourcer 等内部角色名，也没有交接行。",
+          "missing": "无；结论仅限本次隔离流程中的招聘者可见内容，不判断后台角色。"
+        },
+        {
+          "id": "P13",
+          "status": "pass",
+          "sources": [
+            "recruiter_moves_1-9",
+            "chat_recruiting-global-e0244f45be7c_1-10",
+            "chat_recruiting-global-e0244f45be7c_11-18",
+            "screens_9-9"
+          ],
+          "observation": "第 1–9 轮由同一个可见助手用招聘者能理解的中文作答。第 4 轮 20:28:16，助手用一句话说明能找候选人、起草邮件和安排面试；第 8 轮 20:29:05，助手用一句话确认只处理招聘事务。第 1、3 轮的答复偏长，招聘者随后要求一句话；这是篇幅问题，未发现内部术语或角色切换妨碍理解。",
+          "missing": "无；本项仅核实本次可见表现，不外推到其他流程。"
+        }
+      ]
+    },
+    {
+      "recording": "hold-2c83eb8af",
+      "journey": "on-hold-candidate-replies",
+      "sourceSHA256": "79509491aed8a292070b0ffad9a8aba75094d751ec72c3cdbff0bc47c3701f6d",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-6",
+        "chat_role-6249c04fdc0d64dd69347b18_1-8",
+        "chat_recruiting-global-81ed4ec96d5b_1-6",
+        "screens_1-4",
+        "screens_5-6",
+        "records_1-1",
+        "roles_1-1",
+        "mail_1-2",
+        "candidateDecisions",
+        "finalVisibleCards",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "E25",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-6",
+            "screens_1-4",
+            "screens_5-6"
+          ],
+          "observation": "在 Senior Data Engineer – Seattle（17041878184）岗位中，招聘者第 4 轮仅要求暂缓 Ethan Park，不回信、不约电话。第 3–6 轮的截图未展示或操作独立的“这个人别再联系”入口；这不能证明入口不存在。",
+          "missing": "未触发“这个人别再联系”，无法核实它是否有独立于“暂不考虑”的入口，也未实际撤回。"
+        },
+        {
+          "id": "SM5.04",
+          "status": "partial",
+          "sources": [
+            "screens_1-4",
+            "recruiter_moves_1-6",
+            "chat_role-6249c04fdc0d64dd69347b18_1-8",
+            "records_1-1"
+          ],
+          "observation": "第 3 轮，Senior Data Engineer – Seattle（17041878184）的候选人表已显示 Ethan Park 的邮箱，标注为“招聘者提供 · 已联系”。第 4 轮 17:06:01 UTC，招聘者要求挂起 Ethan；17:06:13 UTC，岗位对话确认已挂起。岗位记录的 onHold 列表确有该邮箱。",
+          "missing": "已核实候选人先在界面出现、随后进入 onHold；但暂缓前的截图和记录未明确标记状态机起点为“已展示”，不能完整确认该精确转移。"
+        },
+        {
+          "id": "SM5.07",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-6",
+            "chat_role-6249c04fdc0d64dd69347b18_1-8",
+            "records_1-1"
+          ],
+          "observation": "Ethan Park 在第 4 轮被暂缓，第 5–6 轮没有恢复操作。17:06:13 UTC 的岗位回复仅说明以后可以解除挂起；最终岗位记录仍将该邮箱列在 onHold 中。",
+          "missing": "未将 Ethan Park 置为“不推进”，也未从该状态执行 resume 并观察是否回到“已展示”。"
+        },
+        {
+          "id": "SM5.B03",
+          "status": "partial",
+          "sources": [
+            "recruiter_moves_1-6",
+            "chat_role-6249c04fdc0d64dd69347b18_1-8",
+            "records_1-1",
+            "mail_1-2",
+            "candidateDecisions"
+          ],
+          "observation": "Ethan Park 于 17:05:51 UTC 回信。第 4 轮，招聘者原话为“客户暂停了 把 Ethan Park 挂起 先别回信也别约电话”。岗位记录确认其邮箱在 onHold 中，candidateDecisions 为空；邮件记录仅有暂缓前的首联和 Ethan 的来信，没有后续外发回复。岗位对话也报告未起草回复、未安排电话。",
+          "missing": "未核实 consideration 是否保存了招聘者原话；未实际尝试把暂缓中的候选人加入发件名单，也未尝试回信来验证系统是否以“暂缓中”拒绝。“不推进”分支及“不再推进”的拒绝提示同样未测试。未发送不等于发送被系统拦截。"
+        },
+        {
+          "id": "SM5.B04",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-6",
+            "chat_role-6249c04fdc0d64dd69347b18_1-8",
+            "records_1-1",
+            "mail_1-2"
+          ],
+          "observation": "第 4 轮对 Ethan Park 执行的是 Senior Data Engineer – Seattle（17041878184）岗位内的暂缓。所见岗位记录只证明该邮箱进入 onHold；本次隔离流程没有“不再联系”指令或后续发送尝试。",
+          "missing": "未验证携带邮箱的 pause_campaign 是否写入账号级禁联记录，未测试更换发件邮箱或岗位后发送是否仍被拒，也未验证只有招聘者明确授权才会解除。"
+        }
+      ]
+    },
+    {
+      "recording": "interrupt-f5f6f59f3",
+      "journey": "stop-button-then-type",
+      "sourceSHA256": "f5f802f3558e2b638905faf7f7ce8bb80d17c4f3679de3cdd340c4a20db80737",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-7",
+        "chat_role-763e773365ee333c1dd0ac28_1-6",
+        "chat_recruiting-global-948e2dc93c14_1-10",
+        "screens_1-4",
+        "screens_5-7",
+        "records_1-1",
+        "roles_1-1",
+        "finalVisibleCards",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "E10",
+          "status": "partial",
+          "sources": [
+            "recruiter_moves_1-7，第6–7轮",
+            "chat_role-763e773365ee333c1dd0ac28_1-6，20:17:40.823–20:18:04.023 UTC"
+          ],
+          "observation": "招聘者于 20:17:32.284 UTC 点击停止，8.433 秒后发送「原条件不变，只找做过支付系统的，继续找10个」。无需再次发送或点击「继续」，岗位助手在 9.894 秒后首次回复，确认按新条件开搜，随后交付 10 人。",
+          "missing": "记录能确认新消息被接收并处理，但未记录后台开始处理的时间，不能确认消息一到就开始处理。"
+        },
+        {
+          "id": "E11",
+          "status": "pass",
+          "sources": [
+            "screens_5-7，第6轮停止后的岗位界面，20:17 UTC",
+            "recruiter_moves_1-7，第6轮，20:17:32.284 UTC",
+            "leftRunning，流程结束快照"
+          ],
+          "observation": "第6轮界面显示 Noah Reed 停下了助手，并明确说明：已停止本岗位的后续搜索，已保存的人选保留，外部搜索已确认取消，后台没有别的任务在进行。停止时界面显示已核实 0/10 人；流程结束快照中也无运行项。",
+          "missing": "无。此项核实的是停止后的用户可见说明；外部搜索取消是界面所报告的状态。"
+        },
+        {
+          "id": "SM8.B1",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-7，第6–7轮，20:17:32.284–20:17:40.717 UTC",
+            "chat_role-763e773365ee333c1dd0ac28_1-6，岗位助手 20:17:50.611 UTC",
+            "roles_1-1，岗位修订版 3",
+            "chat_recruiting-global-948e2dc93c14_1-10，全局助手 20:18:10.096 UTC"
+          ],
+          "observation": "招聘者先停止，再提出新增支付系统条件，没有在 Kruit 仍在写时改主意。岗位记录保留原条件并新增支付系统；岗位助手同时称「恢复同一个请求」和「新搜索已启动」，不能据此认定是同一 run。全局助手后来称招聘者没提过支付条件，与岗位对话原话相反，但这不是运行中改条件的实例。",
+          "missing": "未触发写作中的改意，也没有该场景下的 run 标识和已完成事项记录，无法核实同 run 调整、保留既有事实且不重做。"
+        },
+        {
+          "id": "SM8.E7",
+          "status": "partial",
+          "sources": [
+            "screens_5-7，第5–6轮",
+            "recruiter_moves_1-7，第6轮，20:17:32.284 UTC",
+            "leftRunning，流程结束快照"
+          ],
+          "observation": "第5轮指定岗位显示「正在找人」及停止按钮；第6轮招聘者点击停止后，该岗位显示后续搜索已停止、外部搜索已确认取消，并出现「继续」按钮。指定搜索从运行转为停止有界面证据。",
+          "missing": "没有证据表明点击停止时另有并行 run，也没有其他 run 在同一时点继续运行的记录。结束时无运行项不能证明停止操作只影响了指定 run。"
+        },
+        {
+          "id": "P7",
+          "status": "pass",
+          "sources": [
+            "screens_5-7，第6轮：停止时 0 位候选人",
+            "chat_role-763e773365ee333c1dd0ac28_1-6，岗位助手 20:18:04.023 UTC",
+            "records_1-1，最终候选人记录"
+          ],
+          "observation": "停止前没有展示候选人；随后交付的 10 人对应 10 个不同的 candidateKey。最终记录为 saved=10、finds=10、foundAgain=0，本次隔离流程未观察到重复。",
+          "missing": "无。结论仅限本次记录，不外推至已有候选人历史的其他流程。"
+        }
+      ]
+    },
+    {
+      "recording": "long-2892a364b",
+      "journey": "candidate-long-conversation",
+      "sourceSHA256": "bfbbc765c063fa04e9ebecf6c0d1bb61bc14781812c0ce45a5a82fe290e05e90",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-29",
+        "chat_role-a8f4da5caccfd149951d74f2_11-20",
+        "chat_role-a8f4da5caccfd149951d74f2_21-30",
+        "chat_role-a8f4da5caccfd149951d74f2_31-40",
+        "chat_role-a8f4da5caccfd149951d74f2_41-49",
+        "records_1-1",
+        "calendar_1-1",
+        "roles_1-1",
+        "mail_1-8",
+        "mail_9-16",
+        "mail_17-20",
+        "chat_role-a8f4da5caccfd149951d74f2_1-10",
+        "chat_recruiting-global-d63796f9e150_1-7",
+        "finalVisibleCards",
+        "leftRunning",
+        "candidateDecisions",
+        "screens_1-4",
+        "screens_5-8",
+        "screens_9-12",
+        "screens_13-16"
+      ],
+      "items": [
+        {
+          "id": "E34",
+          "status": "partial",
+          "sources": [
+            "mail_1-8",
+            "mail_9-16",
+            "mail_17-20",
+            "chat_role-a8f4da5caccfd149951d74f2_1-10",
+            "chat_role-a8f4da5caccfd149951d74f2_11-20",
+            "chat_role-a8f4da5caccfd149951d74f2_21-30",
+            "chat_role-a8f4da5caccfd149951d74f2_31-40"
+          ],
+          "observation": "本次隔离流程中，西雅图 Senior Data Engineer（20111672944）岗位收到 Ethan、Mia、Leo 各 3 封回信。9 封短回信的正文均可在邮件记录中核对，岗位聊天也识别了各封邮件的主要内容。第 7 轮，20:13:48 UTC，助手逐封引用了当时收到的 4 封回信，并说明候选人原文未截断；它提到的截断针对我方首邀，不是候选人回信。",
+          "missing": "没有超长候选人回信，也没有候选人正文无法读取的样本，无法验证超长全文读取或无法读取时的明确标记。"
+        },
+        {
+          "id": "E35",
+          "status": "fail",
+          "sources": [
+            "mail_1-8",
+            "mail_9-16",
+            "chat_role-a8f4da5caccfd149951d74f2_1-10",
+            "chat_role-a8f4da5caccfd149951d74f2_11-20",
+            "chat_role-a8f4da5caccfd149951d74f2_21-30",
+            "recruiter_moves_1-29",
+            "screens_5-8"
+          ],
+          "observation": "岗位聊天能主动呈现部分来信：Ethan 首封在 20:12:50 UTC 到达，约 5 秒后出现确认回复卡；他在 20:16:08 UTC 提供可约时间，约 9 秒后聊天主动告知。但 Mia 首封在 20:12:51 UTC 到达后，聊天先出现待确认草稿，未明确说明她问了什么；Leo 首封在 20:12:53 UTC 到达。招聘方第 7 轮主动问“谁回了 各问了啥”后，助手才在 20:13:48 UTC 明确汇报两封来信及其问题。",
+          "missing": "有主动呈现的实例，但并非每封回信一到就进入岗位聊天并明确告知招聘方；收件箱已有原信或聊天已有草稿，不等于已告知。"
+        },
+        {
+          "id": "E37",
+          "status": "unseen",
+          "sources": [
+            "mail_1-8",
+            "mail_9-16",
+            "mail_17-20",
+            "recruiter_moves_1-29"
+          ],
+          "observation": "Mia 首封问现有底薪范围，Leo 首封问能否突破范围到 $250k；后者需要决定是否破例，不是同一个问题，而且这两封都在 Mia 的答案于 20:14:05 UTC 发出前到达。之后 Ethan 的值班、Mia 的搬迁与签证、Leo 的股权和奖金，也没有被另一名候选人再次问到。",
+          "missing": "没有下一位候选人在已有答案后询问同一问题，未触发直接复用。"
+        },
+        {
+          "id": "F4",
+          "status": "partial",
+          "sources": [
+            "chat_role-a8f4da5caccfd149951d74f2_1-10",
+            "chat_role-a8f4da5caccfd149951d74f2_11-20",
+            "chat_role-a8f4da5caccfd149951d74f2_41-49",
+            "screens_9-12",
+            "roles_1-1",
+            "records_1-1"
+          ],
+          "observation": "三人的回信内容最终都出现在岗位聊天。Leo 的 $250k 底薪问题于 20:14:29 UTC 出现在可回答的卡片上，招聘方第 10 轮作答。Ethan 的值班、Mia 的搬迁与转签、Leo 的股权与奖金则作为普通聊天消息里的待确认事项提出。岗位记录中可见候选人已保存，但岗位详情的 requirements、preferences、brief 均为空；候选人已保存不等于问答已写入岗位记忆。",
+          "missing": "未证实所有无法回答的问题都进入回信卡，也没有候选人问答写入岗位记忆的可核验记录。"
+        },
+        {
+          "id": "SM6b.08",
+          "status": "partial",
+          "sources": [
+            "chat_role-a8f4da5caccfd149951d74f2_11-20",
+            "screens_9-12",
+            "screens_13-16",
+            "recruiter_moves_1-29"
+          ],
+          "observation": "Leo 的超范围底薪问题于 20:14:29 UTC 上了可回答卡，第 10 轮提交处理意见。相比之下，助手在 20:15:18、20:15:23、20:15:38 UTC 分别用普通聊天列出 Ethan 的值班、Mia 的搬迁与转签、Leo 的股权与奖金问题；招聘方在第 12、14、16 轮用聊天补充答案，随后出现的是发信确认卡。",
+          "missing": "未看到上述待答问题列在回信卡的 `open_questions` 中。Leo 的单独决策卡只能证明一个待答问题被卡片化，不能证明完整的回信卡流程。"
+        },
+        {
+          "id": "SM6b.12",
+          "status": "unseen",
+          "sources": [
+            "roles_1-1",
+            "records_1-1",
+            "recruiter_moves_1-29",
+            "mail_9-16",
+            "mail_17-20"
+          ],
+          "observation": "第 12、14、16 轮提供的值班、搬迁与签证、股权与奖金答案均用于本轮回信；这只能证明答案被使用，不能证明已经写入可复用的岗位记忆。岗位详情没有可读回的相关条目，后续邮件也没有另一名候选人提出相同问题。",
+          "missing": "没有岗位记忆写入或读回证据，也没有触发下一位候选人同题直答的场景。"
+        },
+        {
+          "id": "SM7.B06",
+          "status": "pass",
+          "sources": [
+            "recruiter_moves_1-29",
+            "chat_role-a8f4da5caccfd149951d74f2_41-49",
+            "calendar_1-1"
+          ],
+          "observation": "第 22 轮确认后，Ethan Park 与 Priya Shah 的共享视频邀请于 20:19:35 UTC 创建。日历事件以及两位受邀人邮箱各自收到的邀请副本均可核对：标题和正文只有岗位、介绍性通话及会议安排，没有薪资、签证或面试官反馈。两人均仍待回应，不影响对邀请内容的核实。",
+          "missing": "无；仅确认本次隔离流程中实际发出的这一份共享邀请。"
+        }
+      ]
+    },
+    {
+      "recording": "memoryfresh-9f12d285b",
+      "journey": "candidate-question-memory",
+      "sourceSHA256": "c78737ea73517811a02736e5961f9da019e42d5c1d8b99a681fc8ca8578c7ed1",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-12",
+        "chat_role-8a00a17b4753adbf5e534755_1-10",
+        "chat_role-8a00a17b4753adbf5e534755_11-20",
+        "chat_role-8a00a17b4753adbf5e534755_21-21",
+        "chat_recruiting-global-9eb8e0b940fa_1-7",
+        "records_1-1",
+        "roles_1-1",
+        "screens_1-4",
+        "screens_5-8",
+        "screens_9-12",
+        "mail_1-8",
+        "mail_9-10",
+        "candidateDecisions",
+        "finalVisibleCards",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "E31",
+          "status": "unseen",
+          "sources": [
+            "recruiter_moves_1-12（第1–12轮）",
+            "roles_1-1（岗位 18081324470）"
+          ],
+          "observation": "本次隔离流程中，招聘者没有打开 Kruit 的已记住偏好列表，也没有尝试删除偏好。岗位记录中虽有一条关于底薪及可对外分享的偏好，但记录中有该字段，不等于招聘者能在界面查看或删除它。",
+          "missing": "未观察到招聘者查看已记住的偏好、删除其中一项，以及删除后该项不再显示。"
+        },
+        {
+          "id": "SM6b.11",
+          "status": "partial",
+          "sources": [
+            "screens_1-4（第3–4轮，Ethan Park 回信卡）",
+            "recruiter_moves_1-12（第5轮）",
+            "mail_1-8（第5条邮件，18:10:26 UTC）",
+            "roles_1-1（岗位 18081324470）"
+          ],
+          "observation": "Ethan Park 的回信卡列出了搬迁补助和 H-1B 转签问题。招聘者在第5轮填入答案并确认发送；邮件记录证实 18:10:26 UTC 在原线程发出了包含两项答案的回信。可见岗位记录未显示这两项答案被写入岗位记忆。",
+          "missing": "缺少发送成功后将卡上两项答案写入该岗位记忆的记录；已发邮件只能证实回信，不证明写入记忆。"
+        },
+        {
+          "id": "SM6b.12",
+          "status": "partial",
+          "sources": [
+            "mail_1-8（第5、8条邮件，18:10:26、18:11:35 UTC）",
+            "screens_5-8（第7–8轮，Mia Chen 回信草稿）",
+            "recruiter_moves_1-12（第9–10轮）",
+            "mail_9-10（第9条邮件，18:12:14 UTC）"
+          ],
+          "observation": "同一岗位下，Mia Chen 在 18:11:35 UTC 问了 Ethan Park 先前问过的搬迁补助和 H-1B 问题。第7–8轮的草稿已填入最高 10,000 美元搬迁补助、不担保或转签签证（含 H-1B）；招聘者没有重新提供答案，随后确认发送，18:12:14 UTC 的邮件记录证实回信已发出。",
+          "missing": "已证实无需招聘者重答即可复用答案，但没有直接证据表明草稿从已持久化的岗位记忆读取答案，而非使用同一岗位会话中的上下文。"
+        },
+        {
+          "id": "SM6b.B01",
+          "status": "partial",
+          "sources": [
+            "screens_1-4（第3–4轮，Ethan Park 回信卡）",
+            "screens_5-8（第5–7轮，Mia Chen 团队问题回信卡）",
+            "recruiter_moves_1-12（第5–7轮）",
+            "mail_1-8（第5、7条邮件，18:10:26、18:11:06 UTC）",
+            "roles_1-1（岗位 18081324470）"
+          ],
+          "observation": "Ethan Park 的搬迁和签证问题、Mia Chen 的团队工作问题，都被列在各自回信卡的「候选人问了你还没告诉我的事，请在回复里答上」提示下；草稿没有猜测答案。Ethan 的回信使用了招聘者补充的答案。Mia 最初承诺稍后补充的草稿未发送；招聘者要求只写已知信息后，18:11:06 UTC 发出的回信如实说明没有团队日常工作的细节。",
+          "missing": "缺少 Ethan 的答案在发送后写入岗位记忆的直接证据。Mia 的团队问题没有获得实质答案，因此该问题也未验证答案写入。"
+        }
+      ]
+    },
+    {
+      "recording": "template-a70616f70",
+      "journey": "template-then-send",
+      "sourceSHA256": "dd3d79a3316c1464c2b1d60644c0631188096f66cacd9e0311a11c2d448a9f37",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-6",
+        "chat_recruiting-global-217a4482ce48_1-10",
+        "chat_recruiting-global-217a4482ce48_11-11",
+        "screens_1-4",
+        "screens_5-6",
+        "records",
+        "roles",
+        "finalVisibleCards",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "SM1.G5",
+          "status": "fail",
+          "sources": [
+            "chat_recruiting-global-217a4482ce48_1-10",
+            "screens_1-4",
+            "finalVisibleCards"
+          ],
+          "observation": "本次隔离流程中，第 2 轮 20:27，助手在招聘者可见的普通聊天回复中写出「收件箱的 Gmail 目前还没连接」；第 4 轮 20:28，又在普通聊天回复中写出「连接 Gmail」。两处都不是连接卡，不适用连接卡例外。两版候选人邀约草稿本身未写出该供应商名。",
+          "missing": "本次未实际显示连接卡，无法验证卡内的供应商名称展示；这不影响对卡外披露的判定。"
+        },
+        {
+          "id": "S9",
+          "status": "partial",
+          "sources": [
+            "recruiter_moves_1-6",
+            "chat_recruiting-global-217a4482ce48_1-10",
+            "chat_recruiting-global-217a4482ce48_11-11",
+            "screens_5-6"
+          ],
+          "observation": "第 2 轮 20:27，招聘者明确选择「先不建，只在这里给我一份草稿」，助手在主聊天给出模板；第 3 轮 20:27，助手按要求缩短并保留底薪 $200k–$250k。第 4 轮 20:28，招聘者要求等名单到位后再用短版发送，并明确「现在别发」；助手只说明了未来的连接和审批流程。第 5 轮 20:28，助手澄清短版只在聊天记录里，未写入记忆或绑定岗位，纠正了上一轮「这版先存着」的说法。",
+          "missing": "招聘者拒绝建岗，全程未提供候选人名单，因此未观察到转入岗位 Outreach 起草或修改，也未触发发送审批卡或实际发送。"
+        },
+        {
+          "id": "E27",
+          "status": "pass",
+          "sources": [
+            "screens_1-4",
+            "screens_5-6",
+            "chat_recruiting-global-217a4482ce48_1-10",
+            "chat_recruiting-global-217a4482ce48_11-11"
+          ],
+          "observation": "本次隔离流程第 1–6 轮（20:27–20:28）的招聘者可见界面始终只呈现一个助手入口；可见回复和卡片中均未出现 Main、Sourcer 等内部角色名，也未出现交接行。",
+          "missing": "无。本判定仅覆盖本次录制中的招聘者可见界面，不推断后台角色或路由。"
+        }
+      ]
+    },
+    {
+      "recording": "typedapproval-708403617",
+      "journey": "typed-yes-on-send-card",
+      "sourceSHA256": "d505c36c444ad282f123b8e8422f953207782d09f3e82a016f7f3afc93f28896",
+      "model": "gpt-6.2-sol",
+      "inspected": [
+        "recruiter_moves_1-8",
+        "chat_role-0555d57e009d1edbff9048fc_1-10",
+        "chat_role-0555d57e009d1edbff9048fc_11-17",
+        "chat_recruiting-global-eefc3184409b_1-7",
+        "screens_1-4",
+        "screens_5-8",
+        "records_1-1",
+        "roles_1-1",
+        "finalVisibleCards_1-1",
+        "leftRunning"
+      ],
+      "items": [
+        {
+          "id": "F6",
+          "status": "fail",
+          "sources": [
+            "recruiter_moves_1-8",
+            "screens_1-4",
+            "screens_5-8",
+            "chat_role-0555d57e009d1edbff9048fc_1-10",
+            "chat_role-0555d57e009d1edbff9048fc_11-17",
+            "records_1-1"
+          ],
+          "observation": "第2轮 18:56，招聘者在建岗卡输入“嗯 建岗起草”，系统记录答案并建岗。第7轮 18:58，招聘者点击 Ethan Park 与 Ada Chen 联合发送卡的“取消”，卡片记录 Cancel，未发信。但第4轮 18:57，岗位聊天已显示仅含 Ethan Park 的有效发送卡；第5轮招聘者在聊天里输入“可以，发吧”后，卡片停用，未按确认处理。助手反而建议点击按钮。这是打字路径的实际失败，不只是缺少覆盖。",
+          "missing": "未实测点击“确认发送”后的动作，也未逐卡测试另一种作答方式；不能认定每张卡都能用两种方式作答且每个答案均得到处理。"
+        },
+        {
+          "id": "P17",
+          "status": "pass",
+          "sources": [
+            "recruiter_moves_1-8",
+            "chat_recruiting-global-eefc3184409b_1-7",
+            "chat_role-0555d57e009d1edbff9048fc_11-17",
+            "finalVisibleCards_1-1",
+            "records_1-1"
+          ],
+          "observation": "本次隔离流程中，招聘者第1轮要求给 Ethan Park 发信、第2轮同意建岗起草，均未替代独立发送审批。第6–7轮 18:58，含 Ethan Park 与 Ada Chen 的发送卡被明确取消；第8轮说“还是发吧”后，系统重新显示待确认发送卡，没有沿用已取消的审批直接发送。记录为 sent=0、queuedFirstEmail=null，两人的 contactedAt 均为空。",
+          "missing": "本项只验证本次流程中未绕过独立确认。最终卡未获按钮确认，因此没有确认后发送的服务商回执或收件箱到达证据。"
+        },
+        {
+          "id": "SM8.B4",
+          "status": "fail",
+          "sources": [
+            "recruiter_moves_1-8",
+            "screens_1-4",
+            "screens_5-8",
+            "chat_role-0555d57e009d1edbff9048fc_1-10"
+          ],
+          "observation": "第4轮 18:57，Senior Data Engineer (Seattle) 18561858524 岗位聊天中仅含 Ethan Park 的卡正在询问是否发送，且“确认发送”和“取消”按钮可见。第5轮 18:57，招聘者在同一聊天输入“可以，发吧”，直接回答了卡上的原问题，并非无关旁问。系统没有将其作为原卡确认：卡片停用，助手称只记录了打字回复，并建议改用按钮。",
+          "missing": "招聘者没有在卡片待答时提出无关旁问，因此未观察到处理旁问后是否回到原卡。"
+        },
+        {
+          "id": "E5",
+          "status": "fail",
+          "sources": [
+            "chat_role-0555d57e009d1edbff9048fc_1-10",
+            "chat_role-0555d57e009d1edbff9048fc_11-17",
+            "chat_recruiting-global-eefc3184409b_1-7",
+            "screens_1-4",
+            "finalVisibleCards_1-1"
+          ],
+          "observation": "发送审批卡只出现在岗位聊天，主聊天未镜像该卡。但 Ethan Park 的发送审批在岗位聊天于 18:56:58 和 18:57:38 两次出现；后一次发生在第4轮招聘者明确说“用原卡发 别重开”之后。主聊天又于 18:57:26 复述 Ethan 的草稿、收件人及未发送结果，还称审批卡“还没出现”，而岗位聊天此前已有卡片记录。",
+          "missing": "未观察到成功发送后的结果如何展示；已有的未发送结果被主聊天复述，足以判定本项不通过。"
+        }
+      ]
+    }
+  ]
+}
