@@ -937,8 +937,10 @@ async function play(journey, label, owner, mailbox, out) {
       const belongsToPlay = id => !journey.checkInterestReply || id === kruit.id || reviewRole({ id });
       const chats = (await transcripts(rpc, startedAt, journey.chinese)).filter(({group}) => belongsToPlay(group.id));
       noteBrokenTools(journey.name, chats);
-      const cards = (await cardsOpen(rpc)).filter(card => belongsToPlay(card.groupId));
       const screen = ui ? await ui.view() : null;
+      // A card can arrive while Chromium waits for the new role drawer to settle.
+      // Resolve actionable IDs after reading the page shown to the recruiter.
+      const cards = (await cardsOpen(rpc)).filter(card => belongsToPlay(card.groupId));
       // What the page showed after Kruit's reply to the last move, for the judge to check claims.
       if (screen && last && !last.screen)
         last.screen = { ...screen, text: screen.text.slice(-2500) };
