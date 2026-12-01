@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { RoleActivity } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
 import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";
 
@@ -94,6 +94,7 @@ function fakeDeps(
     roleReads,
     prisma,
     readRoleMail: async () => null,
+    readRecruiterMailHistory: async () => null,
     async roleActivity(_actor, input) {
       roleReads.push(input);
       return rows.roles ?? [];
@@ -522,4 +523,35 @@ describe("run facts", () => {
     expect(JSON.stringify(message)).toContain("could not be read");
     expect(JSON.stringify(message)).toContain("Current date and time:");
   });
+});
+
+it("grounds a new-mail wake in recruiter terms and leaves the full roster to an explicit chat request", async () => {
+  const deps = fakeDeps({
+    inputs: [
+      {
+        id: "a",
+        kind: "followUp",
+        trigger: "recruiting_checkin",
+        messageId: null,
+        payload: { internal: true, checkinReplyIds: ["one"] },
+      },
+    ],
+  });
+  const history = {
+    scope: "role recruiter",
+    earlierMessagesOmitted: false,
+    messages: [
+      {
+        at: "2026-12-01",
+        kind: "recruiter message",
+        text: "Base salary is $180k to $220k.",
+        textIsExcerpt: false,
+      },
+    ],
+  };
+  deps.readRecruiterMailHistory = vi.fn(async () => history);
+  deps.readRoleMail = vi.fn(async () => null);
+  const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+  expect(facts.recruiterMailHistory).toEqual(history);
+  expect(deps.readRoleMail).not.toHaveBeenCalled();
 });

@@ -2539,8 +2539,9 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       emails: [email(privateAddress, "Other opening", "sent")],
       observedAt: new Date(),
     });
+    const payMail = email(first, "Pay question", "received");
     await ingest({
-      ...email(first, "Pay question", "received"),
+      ...payMail,
       body: "Could you confirm the base range?",
     });
     await ingest(email(second, "Interview format", "received"));
@@ -2548,8 +2549,33 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ...email(privateAddress, "Other question", "received"),
       body: "Only visible in the other role.",
     });
+    await ingest({
+      ...email(first, "New question", "received"),
+      providerThreadId: payMail.providerThreadId,
+      body: "Does this include a bonus?",
+    });
     const key = { ...scope, botId: bot, threadId: platform };
     const evidence = await readRoleMailEvidence(prisma, key);
+    expect(evidence?.receivedMessagesInViewBySender).toMatchObject({ [first]: 2, [second]: 1 });
+    const original = await prisma.recruitingInboxMessage.findFirstOrThrow({
+      where: {
+        roleId: platform,
+        sourceId: source,
+        email: { path: ["providerMessageId"], equals: payMail.providerMessageId! },
+      },
+    });
+    const reply = await readRoleReplyApprovalEvidence(prisma, key, {
+      sourceId: source,
+      emailId: payMail.providerMessageId,
+      threadId: payMail.providerThreadId,
+      inboxKey: original.threadKey,
+      roleId: platform,
+      sender: first,
+      subject: payMail.subject,
+    });
+    expect(reply?.roleInbox.scope).toBe("original correspondence for this reply approval");
+    expect(reply?.roleInbox.receivedMessagesInViewBySender).toEqual({ [first]: 2 });
+    expect(JSON.stringify(reply)).not.toContain(second);
     expect(evidence?.messages).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -2582,9 +2608,20 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     for (let i = 1; i < 15; i++) await put(approvalRole, i, "user", "Review update " + i);
     await put(approvalRole, 15, "bot", "Invented answer from an interrupted attempt.");
     await put(approvalRole, 16, "user", "The rotation is one week in eight.", true);
+    const question = await put(approvalRole, 17, "user", "Who has replied?");
+    await prisma.message.create({
+      data: {
+        threadId: approvalRole,
+        seq: 18,
+        role: "bot",
+        replyToMessageId: question.id,
+        clientNonce: "approval-question:test:input",
+        blocks: [{ kind: "text", text: "Here are the original replies." }],
+      },
+    });
     await put(analytics, 9000, "user", "Only the other role has this visa exception.", true);
     const key = { ...scope, botId: bot, threadId: approvalRole };
-    const evidence = await readRoleReplyApprovalEvidence(prisma, key);
+    const evidence = await readRoleReplyApprovalEvidence(prisma, key, null);
     const history = evidence?.recruiterHistory;
     expect(history?.earlierMessagesOmitted).toBe(true);
     expect(history?.messages[0]).toMatchObject({
@@ -2592,12 +2629,18 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       text: "Base salary is capped at $220k.",
     });
     expect(history?.messages.at(-1)).toMatchObject({
+      text: "Who has replied?",
+      alreadyAnsweredInChat: true,
+    });
+    expect(history?.messages.at(-2)).toMatchObject({
       kind: "submitted card answer",
       text: "The rotation is one week in eight.",
       textIsExcerpt: false,
     });
     expect(JSON.stringify(evidence)).not.toMatch(/Invented answer|visa exception/);
-    expect(await readRoleReplyApprovalEvidence(prisma, { ...key, botId: randomUUID() })).toBeNull();
+    expect(
+      await readRoleReplyApprovalEvidence(prisma, { ...key, botId: randomUUID() }, null),
+    ).toBeNull();
     expect(await readRoleMailEvidence(prisma, key)).not.toHaveProperty("recruiterHistory");
   });
 });

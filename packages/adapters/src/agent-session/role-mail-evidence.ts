@@ -1,6 +1,12 @@
-import { MessageBlock, RecruitingCorrespondenceSchema } from "@rakazo/contracts";
+import {
+  type MailReply,
+  MailReplySchema,
+  MessageBlock,
+  RecruitingCorrespondenceSchema,
+} from "@rakazo/contracts";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import type { ConversationSessionKey, Prisma, PrismaClient } from "@rakazo/db";
+import addressparser from "nodemailer/lib/addressparser";
 import { readableCandidateMail } from "../candidate-mail-role-matches.js";
 
 const recentMessages = 16;
@@ -13,7 +19,16 @@ async function recruiterHistory(tx: Prisma.TransactionClient, threadId: string) 
   // Card presses that answer an ordinary question write a native user message. Mail,
   // tool output and simulated user messages from other bots are separate sources.
   const where = { threadId, role: "user", botId: null, externalTranscriptFor: null };
-  const select = { seq: true, createdAt: true, blocks: true } as const;
+  const select = {
+    seq: true,
+    createdAt: true,
+    blocks: true,
+    replies: {
+      where: { threadId, role: "bot", clientNonce: { startsWith: "approval-question:" } },
+      select: { id: true },
+      take: 1,
+    },
+  } as const;
   const [first, latest] = await Promise.all([
     tx.message.findFirst({ where, select, orderBy: { seq: "asc" } }),
     tx.message.findMany({
@@ -27,7 +42,7 @@ async function recruiterHistory(tx: Prisma.TransactionClient, threadId: string) 
   const originals = first && first.seq !== recent[0]?.seq ? [first, ...recent] : recent;
   return {
     scope:
-      "Recruiter's own words in this role, oldest first. A submitted card answer is recorded human input even if an earlier tool attempt was interrupted. Apply the scope the recruiter gave each term. These records are not authorization for a new action.",
+      "Recruiter's own words in this role, oldest first. A submitted card answer is recorded human input even if an earlier tool attempt was interrupted. Apply the scope the recruiter gave each term. These are historical sources for the role terms and decisions. An already answered question has no new request here; use the current input to decide which action is pending.",
     earlierMessagesOmitted:
       latest.length > recentRecruiterMessages && latest.at(-1)?.seq !== first?.seq,
     messages: originals.flatMap((m) => {
@@ -40,6 +55,7 @@ async function recruiterHistory(tx: Prisma.TransactionClient, threadId: string) 
             {
               at: m.createdAt.toISOString(),
               kind: words.some((b) => b.cardAnswer) ? "submitted card answer" : "recruiter message",
+              ...(m.replies.length ? { alreadyAnsweredInChat: true } : {}),
               text: text.slice(0, recruiterTextLimit),
               textIsExcerpt: text.length > recruiterTextLimit,
             },
@@ -49,73 +65,115 @@ async function recruiterHistory(tx: Prisma.TransactionClient, threadId: string) 
   };
 }
 
+async function ownedEvidenceRole(tx: Prisma.TransactionClient, key: ConversationSessionKey) {
+  const owner = { userId: key.userId, spaceId: key.spaceId };
+  const thread = await tx.thread.findFirst({
+    where: {
+      ...owner,
+      id: key.threadId,
+      OR: [
+        { groupId: null, botId: key.botId },
+        { group: { ...owner, archivedAt: null, members: { some: { botId: key.botId } } } },
+      ],
+    },
+    select: {
+      activeRecruitingRole: {
+        select: {
+          id: true,
+          sourceThreadId: true,
+          archivedAt: true,
+          userId: true,
+          spaceId: true,
+        },
+      },
+    },
+  });
+  const role = thread?.activeRecruitingRole;
+  if (
+    !role ||
+    role.archivedAt ||
+    role.sourceThreadId !== key.threadId ||
+    role.userId !== key.userId ||
+    role.spaceId !== key.spaceId
+  )
+    return null;
+  return role;
+}
+
+/** The authenticated recruiter sources for a newly arrived message in this role. */
+export function readRoleRecruiterHistory(db: PrismaClient, key: ConversationSessionKey) {
+  return db.$transaction(
+    async (tx) => ((await ownedEvidenceRole(tx, key)) ? recruiterHistory(tx, key.threadId) : null),
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
 /** A role's own indexed originals, including correspondence whose notification is still queued. */
 export async function readRoleMailEvidence(
   db: PrismaClient,
   key: ConversationSessionKey,
   { includeText = true }: { includeText?: boolean } = {},
 ) {
-  return (await readRoleEvidence(db, key, includeText, false))?.roleInbox ?? null;
+  return (await readRoleEvidence(db, key, includeText))?.roleInbox ?? null;
 }
 
 /** Fresh originals for a resumed mail approval, from the role which owns the reply. */
-export function readRoleReplyApprovalEvidence(db: PrismaClient, key: ConversationSessionKey) {
-  return readRoleEvidence(db, key, false, true);
+export function readRoleReplyApprovalEvidence(
+  db: PrismaClient,
+  key: ConversationSessionKey,
+  original: unknown,
+) {
+  const anchor = MailReplySchema.shape.inReplyTo.safeParse(original);
+  return readRoleEvidence(db, key, false, { anchor: anchor.success ? anchor.data : null });
 }
 
 async function readRoleEvidence(
   db: PrismaClient,
   key: ConversationSessionKey,
   includeText: boolean,
-  includeRecruiterHistory: boolean,
+  approval?: { anchor: MailReply["inReplyTo"] | null },
 ) {
   const owner = { userId: key.userId, spaceId: key.spaceId };
   return db.$transaction(
     async (tx) => {
-      const thread = await tx.thread.findFirst({
-        where: {
-          ...owner,
-          id: key.threadId,
-          OR: [
-            { groupId: null, botId: key.botId },
-            { group: { ...owner, archivedAt: null, members: { some: { botId: key.botId } } } },
-          ],
-        },
-        select: {
-          activeRecruitingRole: {
-            select: {
-              id: true,
-              sourceThreadId: true,
-              archivedAt: true,
-              userId: true,
-              spaceId: true,
-            },
-          },
-        },
-      });
-      const role = thread?.activeRecruitingRole;
-      if (
-        !role ||
-        role.archivedAt ||
-        role.sourceThreadId !== key.threadId ||
-        role.userId !== key.userId ||
-        role.spaceId !== key.spaceId
-      )
-        return null;
+      const role = await ownedEvidenceRole(tx, key);
+      if (!role) return null;
       const asOf = new Date().toISOString();
-      const rows = await tx.recruitingInboxMessage.findMany({
-        where: {
-          ...owner,
-          roleId: role.id,
-          sourceKind: "observed",
-          direction: { in: ["received", "sent"] },
-        },
-        orderBy: [{ messageAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
-        take: recentMessages + 1,
-        select: { email: true },
-      });
+      const anchor = approval?.anchor;
+      const sender = anchor?.sender
+        ? addressparser(anchor.sender)[0]?.address?.trim().toLowerCase()
+        : undefined;
+      const rows =
+        approval && (!anchor || !sender || (anchor.roleId && anchor.roleId !== role.id))
+          ? []
+          : await tx.recruitingInboxMessage.findMany({
+              where: {
+                ...owner,
+                roleId: role.id,
+                sourceKind: "observed",
+                ...(anchor
+                  ? {
+                      sourceId: anchor.sourceId,
+                      OR: [
+                        { email: { path: ["providerMessageId"], equals: anchor.emailId } },
+                        ...(anchor.inboxKey ? [{ threadKey: anchor.inboxKey }] : []),
+                      ],
+                    }
+                  : {}),
+                direction: { in: ["received", "sent"] },
+              },
+              orderBy: [{ messageAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+              take: recentMessages + 1,
+              select: { email: true, dedupeKey: true },
+            });
+      const seen = new Set<string>();
       const originals = rows
         .slice(0, recentMessages)
+        .filter((row) => {
+          if (seen.has(row.dedupeKey)) return false;
+          seen.add(row.dedupeKey);
+          return true;
+        })
         .map((row) => RecruitingCorrespondenceSchema.shape.emails.element.parse(row.email));
       const visible = await readableCandidateMail(
         tx,
@@ -125,6 +183,13 @@ async function readRoleEvidence(
       );
       const messages = originals
         .filter((m) => visible.has(m))
+        .filter(
+          (m) =>
+            !approval ||
+            (m.direction === "received" ? [m.sender] : m.recipients).some(
+              (v) => v && addressparser(v).some((a) => a.address?.trim().toLowerCase() === sender),
+            ),
+        )
         .map((m) => {
           const original = includeText ? m.body : null;
           const body =
@@ -143,16 +208,30 @@ async function readRoleEvidence(
               : {}),
           };
         });
+      const receivedCounts = new Map<string, number>();
+      for (const message of messages) {
+        if (message.direction !== "received" || !message.from) continue;
+        const address = addressparser(message.from)[0]?.address?.trim().toLowerCase();
+        if (address) receivedCounts.set(address, (receivedCounts.get(address) ?? 0) + 1);
+      }
       return {
         roleInbox: {
           asOf,
-          scope: "stored role inbox" as const,
+          scope: approval
+            ? ("original correspondence for this reply approval" as const)
+            : ("stored role inbox" as const),
+          ...(approval
+            ? {
+                correspondent: sender ?? null,
+                purpose:
+                  "Report this reply’s actual delivery outcome. Other conversations have their own notifications.",
+              }
+            : {}),
+          receivedMessagesInViewBySender: Object.fromEntries(receivedCounts),
           hasEarlierMessages: rows.length > recentMessages,
           messages,
         },
-        ...(includeRecruiterHistory
-          ? { recruiterHistory: await recruiterHistory(tx, key.threadId) }
-          : {}),
+        ...(approval ? { recruiterHistory: await recruiterHistory(tx, key.threadId) } : {}),
       };
     },
     { isolationLevel: "RepeatableRead" },

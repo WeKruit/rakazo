@@ -65,7 +65,9 @@ vi.mock("./recruiting-reads.js", () => ({
   getRecruitingCorrespondence: (...args: unknown[]) => getRecruitingCorrespondence(...args),
 }));
 
-const { startRecruitingCheckin, sweepRecruitingCheckins } = await import("./recruiting-checkin.js");
+const { recruitingCheckinPrompt, startRecruitingCheckin, sweepRecruitingCheckins } = await import(
+  "./recruiting-checkin.js"
+);
 
 const now = Date.parse("2026-10-30T12:00:00Z");
 const target = {
@@ -85,6 +87,19 @@ const reply = (id: string, body: string, subject = "Re: Platform lead"): Recruit
   from: `${id}@example.test`,
   subject,
   body,
+});
+
+it("counts separate incoming messages from the same candidate", () => {
+  const first = reply("one", "What is the salary range?");
+  const second = { ...first, id: "two", body: "How does on-call work?" };
+  const prompt = recruitingCheckinPrompt([first, second], {
+    setAside: 0,
+    notListed: 0,
+    unread: [],
+  });
+  expect(prompt).toContain("2 new incoming messages since the last check");
+  expect(prompt).toContain("(reply id: one)");
+  expect(prompt).toContain("(reply id: two)");
 });
 
 function fixture(options: {

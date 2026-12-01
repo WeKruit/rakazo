@@ -165,7 +165,7 @@ export function recruitingCheckinPrompt(
 ): string {
   const { setAside, notListed, unread } = facts;
   return [
-    `Hook: ${replies.length ? `${replies.length === 1 ? "a candidate replied" : `${replies.length} candidates replied`} to our email since the last check` : "the check of candidates' replies since the last one ran"}. Nobody asked for this message; you are writing first.`,
+    `Hook: ${replies.length ? `${replies.length === 1 ? "one new incoming message" : `${replies.length} new incoming messages`} since the last check` : "the check of candidates' replies since the last one ran"}. Nobody asked for this message; you are writing first.`,
     unread.length
       ? `This check did not read every reply: ${unread.map((source) => UNREAD_SOURCES[source] ?? source).join(" and ")} could not be read to the end of the time since the last check.`
       : "",

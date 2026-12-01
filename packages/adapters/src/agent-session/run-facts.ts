@@ -11,7 +11,7 @@ import {
   waitingApprovalCards,
 } from "@rakazo/core";
 import type { AccountSpend, PrismaClient, RoleActivity } from "@rakazo/db";
-import type { readRoleMailEvidence } from "./role-mail-evidence.js";
+import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
 import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
@@ -31,6 +31,7 @@ export type RunKind = "person" | "card_answer" | "routine" | "teammate_or_server
 
 export interface RunFacts {
   kinds: RunKind[];
+  recruiterMailHistory?: NonNullable<Awaited<ReturnType<typeof readRoleRecruiterHistory>>>;
   roleMail?: NonNullable<Awaited<ReturnType<typeof readRoleMailEvidence>>>;
   /** The recruiter's screen language, from the UI locale their client sent. */
   screen?: ReplyLanguage;
@@ -237,6 +238,11 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     );
     lines.push(JSON.stringify(facts.roleMail).replace(/</g, "\\u003c"));
   }
+  if (facts.recruiterMailHistory)
+    lines.push(
+      "The recruiter's previous role instructions and decisions for handling this incoming mail:",
+      JSON.stringify(facts.recruiterMailHistory).replace(/</g, "\\u003c"),
+    );
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
@@ -253,6 +259,7 @@ export function runFactsMessage(facts: RunFacts, now = new Date()): AgentMessage
 }
 
 export interface RunFactsDeps {
+  readRecruiterMailHistory: (scope: RunFactsScope) => ReturnType<typeof readRoleRecruiterHistory>;
   readRoleMail: (scope: RunFactsScope) => ReturnType<typeof readRoleMailEvidence>;
   readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
@@ -343,7 +350,30 @@ export async function loadRunFacts(
     : Promise.resolve(undefined);
   // An abort rejects it too; the reads below then throw first, so it must not be left unhandled.
   connectionsRead.catch(() => undefined);
-  const [memory, personBlocks, waitingCards, spend, previousRun, roles, roleMail] = await Promise.all([
+  const isMailWake = (input: RunInputFacts) =>
+    input.trigger === "recruiting_checkin" && input.kind === "followUp";
+  const mailWake = scope.recruiting && inputs.some(isMailWake);
+  const focusedMail = Boolean(
+    inputs.length &&
+      inputs.every(
+        (input) =>
+          isMailWake(input) ||
+          (input.kind === "cardAnswer" &&
+            (input.payload as { approved?: boolean; effectId?: string } | null)?.approved ===
+              true &&
+            (input.payload as { effectId?: string }).effectId),
+      ),
+  );
+  const [
+    memory,
+    personBlocks,
+    waitingCards,
+    spend,
+    previousRun,
+    roles,
+    roleMail,
+    recruiterMailHistory,
+  ] = await Promise.all([
     attempt(
       "the memory",
       async () =>
@@ -427,8 +457,15 @@ export async function loadRunFacts(
           undefined,
         )
       : Promise.resolve(undefined),
-    scope.recruiting
+    scope.recruiting && !focusedMail
       ? attempt("this role's stored inbox", () => deps.readRoleMail(scope), null)
+      : Promise.resolve(null),
+    mailWake
+      ? attempt(
+          "the recruiter's original role instructions",
+          () => deps.readRecruiterMailHistory(scope),
+          null,
+        )
       : Promise.resolve(null),
   ]);
   const connections = await connectionsRead;
@@ -455,6 +492,7 @@ export async function loadRunFacts(
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
     ...(roleMail ? { roleMail } : {}),
+    ...(recruiterMailHistory ? { recruiterMailHistory } : {}),
     ...(connections ? { connections } : {}),
     unread,
   };
