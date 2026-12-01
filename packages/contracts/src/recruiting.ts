@@ -1732,6 +1732,10 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
       end: IsoDate.nullable(),
       timeZone: z.string().nullable(),
       attendees: z.array(z.string()),
+      attendeeResponses: z.array(z.object({
+        email: z.string(),
+        status: z.enum(["needsAction", "tentative", "accepted", "declined"]),
+      })).optional(),
       status: RecruitingInterviewStatusSchema.nullable(),
       location: z.string().nullable(),
       url: z.httpUrl().nullable(),

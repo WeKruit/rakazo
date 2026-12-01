@@ -1,3 +1,4 @@
+import { InterviewAttendees } from "./recruiting/InterviewAttendees";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   RecruitingAccountViewOutput,
@@ -1131,7 +1132,7 @@ function SavedCorrespondenceView({
                   {event.timeZone ? ` · ${event.timeZone}` : ""}
                 </p>
                 {event.attendees.length ? (
-                  <p className="mt-2 break-words text-sm">{event.attendees.join(", ")}</p>
+                  <p className="mt-2 break-words text-sm"><InterviewAttendees event={event} /></p>
                 ) : null}
                 {event.location ? <p className="mt-2 text-sm">{event.location}</p> : null}
                 {event.url ? (

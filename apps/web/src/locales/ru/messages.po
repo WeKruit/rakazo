@@ -6501,3 +6501,15 @@ msgstr "Добавлен рекрутером · контакт установл
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Removed from Files"
 msgstr "Удалено из файлов"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "Ожидается ответ"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "Предварительно принято"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "Приглашение принято"

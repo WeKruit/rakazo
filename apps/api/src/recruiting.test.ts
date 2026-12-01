@@ -2654,7 +2654,7 @@ describe("saved recruiting correspondence", () => {
                   summary: "Interview",
                   start: { dateTime: "2026-10-31T12:00:00Z" },
                   end: { dateTime: "2026-10-31T13:00:00Z" },
-                  attendees: [{ email: "person@example.test" }],
+                  attendees: [{ email: "person@example.test", responseStatus: "accepted" }],
                 },
               ],
             },
@@ -2696,6 +2696,7 @@ describe("saved recruiting correspondence", () => {
           expect.objectContaining({
             id: `${calendar.id}:saved-contact-interview`,
             roleAssociation: "contact",
+            attendeeResponses: [{ email: "person@example.test", status: "accepted" }],
           }),
         ]);
         expect(execute).toHaveBeenCalledOnce();

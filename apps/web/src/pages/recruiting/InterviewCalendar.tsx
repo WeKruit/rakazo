@@ -1,3 +1,4 @@
+import { InterviewAttendees } from "./InterviewAttendees";
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Badge,
@@ -572,7 +573,7 @@ export function InterviewCalendar({
                   <dt className="text-xs text-muted-foreground">
                     <Trans>Attendees</Trans>
                   </dt>
-                  <dd className="break-words">{selected.attendees.join(", ")}</dd>
+                  <dd className="break-words"><InterviewAttendees event={selected} /></dd>
                 </div>
               ) : (
                 <div>

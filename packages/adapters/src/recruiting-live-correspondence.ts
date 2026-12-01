@@ -664,6 +664,23 @@ export async function refreshRecruitingCorrespondence(
               !attendees.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
+            const attendeeResponses = Array.isArray(row.attendees)
+              ? row.attendees.flatMap((value) => {
+                  const guest = record(value);
+                  const status = guest?.responseStatus;
+                  if (
+                    !guest ||
+                    guest.organizer === true ||
+                    typeof guest.email !== "string" ||
+                    (status !== "needsAction" &&
+                      status !== "tentative" &&
+                      status !== "accepted" &&
+                      status !== "declined")
+                  )
+                    return [];
+                  return [{ email: guest.email, status }];
+                })
+              : [];
             const start = record(row.start)?.dateTime;
             const end = record(row.end)?.dateTime;
             const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
@@ -675,6 +692,7 @@ export async function refreshRecruitingCorrespondence(
               end: end ?? null,
               timeZone: record(row.start)?.timeZone ?? null,
               attendees,
+              ...(attendeeResponses.length ? { attendeeResponses } : {}),
               status: recruitingInterviewStatus(row.status),
               location: typeof row.location === "string" ? row.location : null,
               url: row.htmlLink ?? null,
