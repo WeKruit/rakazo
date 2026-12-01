@@ -405,7 +405,7 @@ export function recipientsOf(title, detail) {
   const lines = detail.split("\n");
   // A calendar invitation names its guests, or the ones a change adds, on one line.
   const start = lines.findIndex((line) =>
-    /^(?:To|收件人|Guests|Adding)(?:\s*\(\d+\+?\))?\s*[:：]/i.test(line),
+    /^(?:To|收件人|Guests|Adding)(?:\s*[（(]\d+\+?[)）])?\s*[:：]/i.test(line),
   );
   let found = [];
   if (start >= 0) {
@@ -413,7 +413,7 @@ export function recipientsOf(title, detail) {
     found.push(...(lines[start].match(EMAIL) ?? []));
     for (const line of lines.slice(start + 1)) {
       if (/^\S/.test(line) && !line.startsWith("- ")) break;
-      if (/^- and \d+ more/.test(line)) return [];
+      if (/^- (?:and \d+ more|另有 \d+ 人)/.test(line)) return [];
       if (line.startsWith("- ")) found.push(...(line.match(EMAIL) ?? []));
     }
   } else found = (title.split("→")[1] ?? "").match(EMAIL) ?? [];
