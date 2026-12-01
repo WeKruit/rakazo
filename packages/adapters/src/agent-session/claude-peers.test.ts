@@ -7,7 +7,22 @@ import { join } from "node:path";
 import { type Prisma, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { recordSupervisorInput } from "./claude-peer-inbox.js";
-import { openClaudePeer } from "./claude-peers.js";
+import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
+
+it("binds a confirmed handoff to the authenticated original that opened its decision card", () => {
+  const approval = { messageId: "card-answer", originalRequestId: "role-request" };
+  const other = { messageId: "other-role-request" };
+  expect(selectRecruiterSource(approval, undefined, "role-request")).toBe(approval);
+  const active = new Map([
+    [other.messageId, other],
+    [approval.messageId, approval],
+  ]);
+  expect(selectRecruiterSource(other, active, "role-request")).toBe(approval);
+  expect(selectRecruiterSource(other, active, "card-answer")).toBe(approval);
+  expect(selectRecruiterSource(other, active, "other-role-request")).toBe(other);
+  expect(selectRecruiterSource(other, active, "unrelated")).toBeUndefined();
+  expect(selectRecruiterSource(other, active)).toBeUndefined();
+});
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

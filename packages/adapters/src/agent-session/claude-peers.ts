@@ -29,6 +29,20 @@ type PeerScope = {
 };
 
 type RecruiterSource = { messageId: string; originalRequestId?: string | null; words?: string };
+/** A card answer and the recruiter request that opened its card identify the same handoff. */
+export function selectRecruiterSource(
+  current: RecruiterSource | undefined,
+  active: ReadonlyMap<string, RecruiterSource> | undefined,
+  messageId?: string,
+) {
+  if (!messageId) return (active?.size ?? 0) > 1 ? undefined : current;
+  const exact = active?.get(messageId) ?? (current?.messageId === messageId ? current : undefined);
+  if (exact) return exact;
+  if (!active?.size) return current?.originalRequestId === messageId ? current : undefined;
+  const answers = [...active.values()].filter((source) => source.originalRequestId === messageId);
+  return answers.length === 1 ? answers[0] : undefined;
+}
+
 const sourceFooter = "\n\nRecruiter source reference: ";
 
 type Endpoint = { address: string; label: string; threadId: string };

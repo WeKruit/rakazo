@@ -47,7 +47,7 @@ import {
   peerSends,
   reservePeerReturn,
 } from "./claude-peer-return.js";
-import { openClaudePeer } from "./claude-peers.js";
+import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
@@ -844,14 +844,8 @@ export async function driveClaudeRecruitingSession(
     };
     // A native query can consume several recruiter messages in one model turn. The address
     // identifies the destination, while the authenticated message ID identifies its original.
-    const handoffSource = (messageId?: string) => {
-      if (messageId)
-        return (
-          run?.recruiterSources?.get(messageId) ??
-          (run?.source?.messageId === messageId ? run.source : undefined)
-        );
-      return (run?.recruiterSources?.size ?? 0) > 1 ? undefined : run?.source;
-    };
+    const handoffSource = (messageId?: string) =>
+      selectRecruiterSource(run?.source, run?.recruiterSources, messageId);
     const tools = createClaudeToolServer(
       config,
       db,
