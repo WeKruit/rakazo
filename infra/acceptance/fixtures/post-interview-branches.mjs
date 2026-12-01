@@ -19,7 +19,7 @@ export async function postInterviewProbe() {
         return;
       }
       const available = (d.tools ?? []).map((t) => t.name);
-      const step = typeof turn === "function" ? turn(d.messages) : turn;
+      const step = typeof turn === "function" ? await turn(d.messages) : turn;
       let block = { type: "text", text: step?.text ?? "Ready." };
       if (step && !step.done && step.tool && JSON.stringify(d.messages).includes(step.anchor)) {
         const tool = available.find((n) => n.endsWith("__" + step.tool));
@@ -45,6 +45,7 @@ export async function postInterviewProbe() {
           };
         }
       }
+      if (block.type === "tool_use" && step?.done) step.toolUseId = block.id;
       if (block.type === "tool_use") calls.push({ name: block.name, toolUseId: block.id });
       const reply = journeyModelResponse("local-controlled", d.stream, block);
       res.writeHead(reply.status, Object.fromEntries(reply.headers)).end(await reply.text());

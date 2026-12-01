@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { observeSweepBeforePush, recruiterObservation } from "./mail-observation.mjs";
+import {
+  observedMailMaterial,
+  observeSweepBeforePush,
+  recruiterObservation,
+} from "./mail-observation.mjs";
 
 const supplier = {
   id: "m",
@@ -87,4 +91,42 @@ test("participant projection includes only the recruiter's facts and public cont
     });
   assert.deepEqual(o.conversations[0].messages, [{ role: "bot", text: "public" }]);
   assert.ok(!JSON.stringify(o).includes(hidden));
+});
+
+test("material processing requires the exact original's disposition, archive and candidate profile readback", () => {
+  const original = { providerMessageId: "third", sourceId: "server", inboxId: "inbox" };
+  const candidateKey = "sourced:email:riley@example.test";
+  const phone = "+1 202-555-0142";
+  const material = {
+    ...original,
+    materialReceiptId: "receipt",
+    candidateKey,
+    category: "contact",
+    channel: "phone",
+    preferredContact: true,
+    source: { kind: "text", text: `Call me at ${phone}` },
+  };
+  const read = {
+    original,
+    candidateKey,
+    expected: { category: "contact", value: phone },
+    disposition: { ...original, outcome: "archived", materialReceiptIds: ["receipt"] },
+    receipts: [{ id: "receipt", result: material }],
+    profile: { status: "available", items: [material] },
+  };
+  assert.equal(observedMailMaterial(read), material);
+  for (const change of [
+    { disposition: null },
+    { disposition: { ...read.disposition, outcome: "no_new_material" } },
+    { receipts: [{ id: "other", result: material }] },
+    { profile: { status: "available", items: [] } },
+    { candidateKey: "sourced:someone-else" },
+    { profile: { status: "available", items: [{ ...material, materialReceiptId: "old" }] } },
+    { original: { ...original, providerMessageId: "earlier" } },
+    { original: { ...original, sourceId: "other" } },
+    { original: { ...original, inboxId: "other" } },
+    { expected: { category: "contact", value: "+1 202-555-0111" } },
+    { profile: { status: "available", items: [{ ...material, preferredContact: false }] } },
+  ])
+    assert.throws(() => observedMailMaterial({ ...read, ...change }));
 });

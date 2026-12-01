@@ -1,11 +1,66 @@
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { readCandidateMailDisposition } from "../../../packages/adapters/src/candidate-mail-disposition.ts";
 import { instantlyPushToken } from "../../../packages/adapters/src/index.ts";
+
+// Hold only this synthetic second draft’s native deferral frame. The assistant tool call and
+// the public card commit normally, exactly as they did in the observed interruption.
+async function holdSecondDeferral(originalId) {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.match(url.pathname, /^\/product_role_[a-zA-Z0-9_]+$/);
+  assert.match(originalId, /^[a-f0-9-]{36}$/);
+  const { Client } = createRequire(new URL("../../../packages/db/package.json", import.meta.url))(
+    "pg",
+  );
+  const client = new Client({ connectionString: url.href });
+  await client.connect();
+  client.unref();
+  await client.query("SELECT pg_advisory_lock(7509, 1)");
+  await client.query(`CREATE FUNCTION test_hold_second_deferral() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.body#>>'{attachment,type}'='hook_deferred_tool' AND
+         NEW.body#>>'{attachment,toolInput,reply_to_uuid}'='${originalId}' THEN
+        PERFORM pg_advisory_xact_lock(7509, 1);
+      END IF;
+      RETURN NEW;
+    END $$`);
+  await client.query(
+    "CREATE TRIGGER test_hold_second_deferral BEFORE INSERT ON session_entries FOR EACH ROW EXECUTE FUNCTION test_hold_second_deferral()",
+  );
+  return async () => {
+    await client.query("SELECT pg_advisory_unlock(7509, 1)");
+    await client.query("DROP TRIGGER test_hold_second_deferral ON session_entries");
+    await client.query("DROP FUNCTION test_hold_second_deferral()");
+    await client.end();
+  };
+}
 
 // A controlled local Messages responder. It can ask about the three originals only after the
 // SDK receives them. It can draft the policy only after it sees the recruiter's actual answer.
-function installResponse({ model, originals, sender, policy, privateTerms, question, report }) {
+function installResponse({
+  model,
+  originals,
+  serverId,
+  sender,
+  policy,
+  privateTerms,
+  question,
+  report,
+}) {
   const steps = [];
+  const intake = originals.map((m) => ({
+    anchor: m.id,
+    tool: "recruiting_notes",
+    input: {
+      operation: "resolve_mail_materials",
+      sourceId: serverId,
+      providerMessageId: m.id,
+      outcome: "no_new_material",
+      reason: "The candidate asks about compensation.",
+    },
+  }));
   model.turn((frames) => {
     const text = frames
       .filter((frame) => frame.role === "user")
@@ -19,6 +74,8 @@ function installResponse({ model, originals, sender, policy, privateTerms, quest
       if (text.includes(original.body.text) && text.includes(original.id))
         report.seenOriginals[original.id] = true;
     }
+    const unresolved = intake.find((step) => report.seenOriginals[step.anchor] && !step.done);
+    if (unresolved) return unresolved;
     if (text.includes(policy)) report.sawRecruiterAnswer = true;
     if (!report.sawRecruiterAnswer) {
       if (!report.asked && Object.keys(report.seenOriginals).length === originals.length) {
@@ -34,7 +91,7 @@ function installResponse({ model, originals, sender, policy, privateTerms, quest
           "Thanks for asking. " +
           policy +
           (original.body.text.includes(privateTerms)
-            ? ` Your private request for ${privateTerms} is still under review.`
+            ? ` The published range does not include an agreement to ${privateTerms}.`
             : "");
         steps.push({
           anchor: "",
@@ -63,7 +120,9 @@ export async function checkSharedQuestion({
   roleId,
   other,
   spaceId,
+  userId,
   localModel,
+  parkedRestart,
   evidence,
   startWorker,
   stopWorker,
@@ -175,6 +234,7 @@ export async function checkSharedQuestion({
   installResponse({
     model: localModel,
     originals,
+    serverId,
     sender,
     policy,
     privateTerms,
@@ -194,6 +254,24 @@ export async function checkSharedQuestion({
     "You may tell all three: " +
     policy +
     " I haven't agreed to an individual exception. Prepare each reply for my review.";
+  const decisions = () =>
+    Promise.all(
+      originals.map((mail) =>
+        readCandidateMailDisposition(
+          app.prisma,
+          { spaceId, userId },
+          { roleId, sourceId: serverId, providerMessageId: mail.id },
+        ),
+      ),
+    );
+  state.materialDecisions = await decisions();
+  for (const [i, decision] of state.materialDecisions.entries()) {
+    assert.equal(decision?.sourceId, serverId);
+    assert.equal(decision?.providerMessageId, originals[i].id);
+    assert.equal(decision?.outcome, "no_new_material");
+    assert.deepEqual(decision.materialReceiptIds, []);
+  }
+  const releaseDeferral = parkedRestart ? null : await holdSecondDeferral(originals[1].id);
   state.answerSeq = (await rpc("threads/send", { groupId: group.id, text: marketAnswer })).seq;
   log("One public policy clarification answered in the role chat");
   const approvalFor = async (original) => {
@@ -210,6 +288,7 @@ export async function checkSharedQuestion({
           messageId: m.id,
           runId: m.runId,
           effectId: block.approvalEffectId,
+          toolCallId: block.toolCallId,
           draft: block.mailReply,
         };
     }
@@ -237,7 +316,33 @@ export async function checkSharedQuestion({
     assert.equal(outgoing().length, i);
     if (i === 1) {
       state.beforeRestart = outgoing().map((m) => m.id);
+      const checkpoint = async () =>
+        (
+          await app.prisma.sessionValue.findFirst({
+            where: { key: "deferred", session: { threadId: group.threadId } },
+            select: { value: true },
+          })
+        )?.value;
+      if (parkedRestart)
+        await wait(
+          "native SDK checkpoint for the exact public approval",
+          async () => (await checkpoint())?.effectId === card.effectId,
+        );
       await stopWorker();
+      state.checkpointAtCrash = await checkpoint();
+      if (releaseDeferral) {
+        await releaseDeferral();
+        assert.notEqual(state.checkpointAtCrash?.effectId, card.effectId);
+        const toolCallId = card.toolCallId;
+        assert.ok(toolCallId);
+        const [native] = await app.prisma.$queryRaw`SELECT
+          count(*) FILTER (WHERE e.body->'message'->'content' @> jsonb_build_array(jsonb_build_object('type','tool_use','id',${toolCallId}::text)))::int AS calls,
+          count(*) FILTER (WHERE e.body#>>'{attachment,toolUseID}'=${toolCallId})::int AS attachments
+          FROM session_entries e JOIN conversation_sessions s ON s.id=e."sessionId" WHERE s."threadId"=${group.threadId}`;
+        assert.deepEqual(native, { calls: 1, attachments: 0 });
+        state.nativeCallAtCrash = native;
+      }
+      state.restartMode = parkedRestart ? "parked" : "public-card";
       state.replacementWorker = await startWorker();
       state.restartedAt = new Date().toISOString();
       assert.notEqual(state.replacementWorker, state.originalWorker);
@@ -406,6 +511,7 @@ export async function checkSharedQuestion({
     },
   });
   assert.equal(otherInputs, 0);
+  assert.deepEqual(await decisions(), state.materialDecisions);
   state.otherRole = {
     roleId: other.roleId,
     groupId: other.group.id,

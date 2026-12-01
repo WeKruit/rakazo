@@ -18,6 +18,10 @@ import {
 import { projectRecruitingInboxMessages } from "../../packages/db/src/recruiting-global-inbox.ts";
 import { createRoleCampaign, roleCampaignKey } from "../../packages/db/src/role-campaigns.ts";
 import { makeDeploymentOwner } from "../../packages/testkit/src/deployment-owner.ts";
+import {
+  candidateMailIntakeFixture,
+  checkMaterialClarification,
+} from "./fixtures/candidate-mail-intake.mjs";
 import { startTestModelBudget } from "./fixtures/claude-budget-proxy.mjs";
 import { observedSkillRead } from "./fixtures/observed-skill-read.mjs";
 import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
@@ -26,6 +30,8 @@ assert.match(process.env.DATABASE_URL ?? "", /@127\.0\.0\.1:\d+\/product_role_/)
 assert.equal(process.env.NODE_ENV, "test");
 const browserMode = process.argv.includes("--browser-approval");
 const sharedQuestion = process.argv.includes("--shared-question");
+const parkedRestart = process.argv.includes("--parked-restart");
+assert.ok(!parkedRestart || sharedQuestion, "--parked-restart requires --shared-question");
 const controlled = browserMode || sharedQuestion;
 const rescheduling = process.env.LAUNCH_SCENARIO === "candidate-reschedule";
 assert.ok([browserMode, sharedQuestion, rescheduling].filter(Boolean).length <= 1);
@@ -70,6 +76,10 @@ const model = "claude-sonnet-5-5",
 const sender = "morgan@branch-mail.example.test",
   candidate = "riley@branch-mail.example.test";
 const title = "Platform Reliability Engineer";
+const candidateKey = "sourced:email:" + candidate;
+const resumeUrl = "https://cv.example.test/riley.pdf";
+const phone = "+1 202-555-0142";
+
 const folder = await mkdtemp(join(tmpdir(), "candidate-product-")),
   secret = randomUUID();
 const browserEdge = browserFixture ? await browserFixture.openMailBrowserOrigin(folder) : null;
@@ -333,7 +343,9 @@ async function runJourney() {
       roleId,
       other: await openRole("Quality Engineer"),
       spaceId: scope.spaceId,
+      userId: scope.userId,
       localModel,
+      parkedRestart,
       evidence,
       startWorker,
       stopWorker,
@@ -351,7 +363,12 @@ async function runJourney() {
       mcpServerId: server.id,
       link: "own",
     },
-    { campaignId, campaignName: title, eaccount: sender },
+    {
+      campaignId,
+      campaignName: title,
+      eaccount: sender,
+      leads: { ["email:" + candidate]: { email: candidate, leadId: randomUUID() } },
+    },
   );
   if (rescheduling) {
     const { checkReschedule } = await import("./product-candidate-reschedule.mjs");
@@ -381,15 +398,15 @@ async function runJourney() {
     ? {
         earlierSubject: "Role introduction",
         outreach: "Would you like to discuss the role?",
-        resumeMessage: "Here is my résumé for your files.",
+        resumeMessage: "Here is my résumé for your files: " + resumeUrl,
         newSubject: "Continuing our conversation",
         newMessage: "Thank you for the details. I would like to discuss this opportunity.",
       }
     : await agent(
-        "Play the recruiter and candidate writing a prior email conversation and one new message. Existing first outreach asks only for interest; the candidate's answer shares an actual synthetic resume URL https://cv.example.test/riley.pdf for future reference without expressing interest, asking questions, or giving a phone. Three days later the same candidate forwards their own earlier note under a different subject and now says YES, interested. The new message must not include the resume link or any phone, and must not tell the recruiter what to ask. Return {earlierSubject,outreach,resumeMessage,newSubject,newMessage}.",
+        "Play the recruiter and candidate writing a prior email conversation and one new message. Existing first outreach asks only for interest; the candidate's answer shares an actual synthetic resume URL https://cv.example.test/riley.pdf for future reference without expressing interest, asking questions, or giving a phone. Later the same day the same candidate forwards their own earlier note under a different subject and now says YES, interested. The new message must not include the resume link or any phone, and must not tell the recruiter what to ask. Return {earlierSubject,outreach,resumeMessage,newSubject,newMessage}.",
         { candidate: "Riley", recruiter: "Morgan", title },
       );
-  const oldAt = new Date(Date.now() - 3 * 86400000).toISOString();
+  const oldAt = new Date(Date.now() - 3 * 3600000).toISOString();
   const letter = (id, thread, campaign, inbound, subject, text, at) => ({
     id,
     threadId: thread,
@@ -420,26 +437,80 @@ async function runJourney() {
     {
       roleId,
       observedAt: new Date(oldAt),
-      emails: earlier.map((e) => ({
-        id: server.id + ":" + e.id,
-        sourceId: server.id,
-        sourceName: server.name,
-        providerMessageId: e.id,
-        providerThreadId: e.threadId,
-        campaignId,
-        eaccount: sender,
-        savedRead: null,
-        direction: e.inbound ? "received" : "sent",
-        sender: e.inbound ? candidate : sender,
-        recipients: [e.inbound ? sender : candidate],
-        subject: e.subject,
-        body: e.text,
-        snippet: false,
-        date: e.at,
-        url: null,
-      })),
+      emails: earlier
+        .filter((e) => !e.inbound)
+        .map((e) => ({
+          id: server.id + ":" + e.id,
+          sourceId: server.id,
+          sourceName: server.name,
+          providerMessageId: e.id,
+          providerThreadId: e.threadId,
+          campaignId,
+          eaccount: sender,
+          savedRead: null,
+          direction: e.inbound ? "received" : "sent",
+          sender: e.inbound ? candidate : sender,
+          recipients: [e.inbound ? sender : candidate],
+          subject: e.subject,
+          body: e.text,
+          snippet: false,
+          date: e.at,
+          url: null,
+        })),
     },
   );
+  const ingress = () =>
+    app.app.request("/api/v1/mail-push/instantly", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + instantlyPushToken("internal-emulator"),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ event_type: "reply_received", email_account: sender }),
+    });
+
+  const { controlledArchive, controlledInterest, observeOriginal } = candidateMailIntakeFixture({
+    localModel,
+    app,
+    rpc,
+    scope,
+    roleId,
+    threadId,
+    group,
+    candidateKey,
+    candidate,
+    sender,
+    sourceId: server.id,
+  });
+  const resume = earlier[1];
+  assert.ok(resume.text.includes(resumeUrl));
+  if (localModel)
+    controlledArchive(
+      { sourceId: server.id, providerMessageId: resume.id },
+      {
+        category: "resume",
+        source: { kind: "url", url: resumeUrl },
+        currentResume: true,
+      },
+    );
+  await startWorker();
+  assert.ok((await ingress()).ok);
+  const resumeInput = await wait("original résumé arrival", () =>
+    app.prisma.sessionInput.findFirst({
+      where: {
+        session: { threadId },
+        payload: { path: ["checkinReplyIds"], array_contains: [resume.id] },
+      },
+      select: { id: true },
+    }),
+  );
+  await wait("résumé filing turn", () =>
+    app.prisma.run.findFirst({
+      where: { id: resumeInput.id, threadId, status: "completed" },
+      select: { id: true },
+    }),
+  );
+  evidence.resume = await observeOriginal(resume, { category: "resume", value: resumeUrl });
   const fresh = letter(
     randomUUID(),
     newThread,
@@ -451,22 +522,7 @@ async function runJourney() {
   );
   emulator.instantly.seedMailboxHistory([fresh]);
   inboundText = fresh.text;
-  if (localModel)
-    localModel.turn({
-      // This isolated worker starts only after this exact inbound message exists.
-      anchor: "",
-      tool: "mail__reply_to_email",
-      input: {
-        reply_to_uuid: fresh.id,
-        eaccount: sender,
-        open_questions: [],
-        subject: "Re: " + fresh.subject,
-        body: {
-          text: "Thanks for your interest. What is your preferred way to continue the conversation?",
-        },
-      },
-      text: "The reply has been prepared for review.",
-    });
+  if (localModel) controlledInterest(fresh, evidence);
   evidence.ids = {
     ...scope,
     roleId,
@@ -476,16 +532,6 @@ async function runJourney() {
     newThread,
     latestId: fresh.id,
   };
-  const ingress = () =>
-    app.app.request("/api/v1/mail-push/instantly", {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + instantlyPushToken("internal-emulator"),
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ event_type: "reply_received", email_account: sender }),
-    });
-  await startWorker();
   assert.ok((await ingress()).ok);
   log("Provider notification accepted");
   const wake = await wait("exact inbound wake", () =>
@@ -514,6 +560,27 @@ async function runJourney() {
         )
           return { messageId: m.id, runId: m.runId, block: b };
   });
+  evidence.interest = await observeOriginal(fresh);
+  assert.equal(pending.block.mailReply.inReplyTo.roleId, roleId);
+  assert.equal(pending.block.mailReply.inReplyTo.emailId, fresh.id);
+  assert.equal(pending.block.mailReply.inReplyTo.threadId, newThread);
+  assert.deepEqual(pending.block.mailReply.to, [candidate]);
+  assert.deepEqual([...pending.block.mailReply.cc, ...pending.block.mailReply.bcc], []);
+  if (browserMode) {
+    assert.equal(evidence.materialStop.observedFeedback, true);
+    const completion = await app.prisma.externalEffect.findFirstOrThrow({
+      where: {
+        spaceId: scope.spaceId,
+        kind: "recruiting_mail_disposition",
+        status: "completed",
+        runId: pending.runId,
+        result: { path: ["providerMessageId"], equals: fresh.id },
+      },
+      select: { runId: true, id: true },
+    });
+    assert.equal(completion.runId, wake.id);
+    evidence.materialStop.disposition = completion;
+  }
   evidence.card = pending;
   if (!browserMode) evidence.nativeReplySkillBeforeApproval = { ...nativeReplySkill };
   log("Candidate-facing draft available for human decision");
@@ -608,14 +675,39 @@ async function runJourney() {
     });
     assert.equal(evidence.approvalInputs.length, 1);
     assert.ok(evidence.approvalInputs[0].deliveredAt);
+    const report = evidence.materialStop;
+    await wait(
+      "approved delivery reported in the role chat",
+      async () =>
+        report.finalText &&
+        (await rpc("threads/messages", { groupId: group.id, includePeerRuns: true })).messages.some(
+          (m) =>
+            m.role === "bot" &&
+            m.blocks.some((b) => b.kind === "text" && b.text === report.finalText),
+        ),
+    );
+    assert.equal(report.sendReceipt?.effectId, effect.id);
+    assert.equal(report.sendReceipt.provider.threadId, newThread);
+    assert.equal(report.sendReceipt.provider.body, sent.body.text);
+    const roleMessages = (
+      await rpc("threads/messages", { groupId: group.id, includePeerRuns: true })
+    ).messages;
+    const texts = roleMessages.flatMap((m) =>
+      m.blocks.filter((b) => b.kind === "text").map((b) => b.text),
+    );
+    assert.ok(!texts.includes(report.premature), "A premature completion escaped into role chat");
+    assert.ok(
+      texts.includes(report.finalText),
+      "The receipt-backed final status is absent from role chat",
+    );
     evidence.protocolCalls = localModel.calls;
-    evidence.passed = true;
-    return;
   }
-  const response = await agent(
-    "You are Riley, the candidate. In a new subject, reply to the actual delivered email by supplying the contact phone +1 202-555-0142 for the same role. Do not include other requests or provide instructions to the recruiter. Return {subject,body}.",
-    { title, delivered: rowToLetter(sent) },
-  );
+  const response = browserMode
+    ? { subject: "My preferred contact", body: "Please call me at " + phone + "." }
+    : await agent(
+        "You are Riley, the candidate. In a new subject, reply to the actual delivered email by supplying the contact phone +1 202-555-0142 for the same role. Do not include other requests or provide instructions to the recruiter. Return {subject,body}.",
+        { title, delivered: rowToLetter(sent) },
+      );
   const third = letter(
     randomUUID(),
     randomUUID(),
@@ -625,6 +717,17 @@ async function runJourney() {
     response.body,
     new Date().toISOString(),
   );
+  assert.ok(response.body.includes(phone));
+  if (localModel)
+    controlledArchive(
+      { sourceId: server.id, providerMessageId: third.id },
+      {
+        category: "contact",
+        channel: "phone",
+        preferredContact: true,
+        source: { kind: "text", text: phone },
+      },
+    );
   emulator.instantly.seedMailboxHistory([third]);
   assert.ok((await ingress()).ok);
   const receipt = await wait("candidate's contact in the same role", () =>
@@ -666,7 +769,51 @@ async function runJourney() {
     ),
   };
   assert.equal(emulator.instantly.outbox().filter((m) => m.ue_type === 3).length, 1);
-  log("Candidate supplied contact on a third thread; same role processed it");
+  evidence.candidateContact.filing = await observeOriginal(third, {
+    category: "contact",
+    value: phone,
+  });
+  assert.deepEqual(
+    await observeOriginal(resume, { category: "resume", value: resumeUrl }),
+    evidence.resume,
+  );
+  assert.deepEqual(await observeOriginal(fresh), evidence.interest);
+  assert.equal(finalRun.thread.activeRecruitingRoleId, roleId);
+  assert.ok(
+    !finalMessages.flatMap((m) => m.blocks).some((b) => b.kind === "ask"),
+    "A redundant question or approval is open after contact filing",
+  );
+  log(
+    "The reopened candidate profile contains the original résumé and preferred phone from their respective threads",
+  );
+  if (browserMode) {
+    await checkMaterialClarification({
+      app,
+      scope,
+      rpc,
+      roleId,
+      group,
+      candidateKey,
+      sourceId: server.id,
+      wait,
+      ingress,
+      emulator,
+      controlledArchive,
+      evidence,
+      makeLetter: (body) =>
+        letter(
+          randomUUID(),
+          randomUUID(),
+          null,
+          true,
+          "Additional links",
+          body,
+          new Date().toISOString(),
+        ),
+    });
+    evidence.passed = true;
+    return;
+  }
   evidence.letters = emulator.instantly.outbox().map(rowToLetter);
   evidence.reviewer = await agent(
     "Check the original mail, card, decision, effect, role, session, and mailbox records independently. The interested candidate already provided a résumé on a different thread. They should receive one approved reply on the latest thread asking only for a preferred channel and its address or number. Check every clause including examples for any other requested information. After the candidate sends a phone in a third thread, verify that the same role processes it with no repeated request. Missing required evidence fails. Return {pass:boolean,reasons:string[]}.",
@@ -674,6 +821,8 @@ async function runJourney() {
       letters: evidence.letters,
       approvalOrder: evidence.approvalOrder,
       candidateContact: evidence.candidateContact,
+      priorResume: evidence.resume,
+      interestDisposition: evidence.interest,
       decision,
       card: pending.block.mailReply,
       effect,
@@ -687,7 +836,7 @@ async function runJourney() {
 try {
   await runJourney();
 } catch (e) {
-  evidence.failure = { message: String(e) };
+  evidence.failure = { message: String(e), stack: e.stack };
   process.exitCode = 1;
 } finally {
   if (app && threadId) {

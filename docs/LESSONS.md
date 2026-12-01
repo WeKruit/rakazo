@@ -409,3 +409,4 @@ that repeats into the existing line instead of adding another.
 
 - Batch candidate mailbox reads by correspondent but keep thread-only evidence local to the original that selected it. Compare each result with opening that original alone, including when a provider preview updated recipients after full text was retained.
 - A stop serializes other thread writers while in-flight history commits still need to verify their thread foreign key. Test the overlap directly. Recovery of an unavailable provider read must stay bound to its original search or sync page.
+- Verify each candidate email against its role-scoped filing outcome. SDK consumption, an approved reply and provider delivery each establish a different action. A saved résumé or contact needs its own receipt.

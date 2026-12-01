@@ -169,3 +169,45 @@ export async function reopenSubmittedMailProfile(ui, profile, mail, resumeUrl) {
   proof.shot = await ui.shot("observer-candidate-profile");
   return proof;
 }
+
+// The independent recruiter read and the persisted archive must identify the same submission.
+export function observedMailMaterial({
+  original,
+  candidateKey,
+  expected,
+  disposition,
+  receipts,
+  profile,
+}) {
+  if (
+    disposition?.sourceId !== original.sourceId ||
+    disposition?.providerMessageId !== original.providerMessageId ||
+    disposition?.outcome !== "archived" ||
+    disposition.materialReceiptIds.length !== 1 ||
+    receipts.length !== 1 ||
+    receipts[0].id !== disposition.materialReceiptIds[0]
+  )
+    throw Error("Missing the archived disposition and receipt for this original");
+  const matches = (item) =>
+    item &&
+    item.candidateKey === candidateKey &&
+    item.inboxId === original.inboxId &&
+    item.sourceId === original.sourceId &&
+    item.providerMessageId === original.providerMessageId &&
+    item.category === expected.category &&
+    (expected.category === "resume"
+      ? item.source.kind === "url" && item.source.url === expected.value
+      : item.preferredContact === true &&
+        Boolean(item.channel?.trim()) &&
+        item.source.kind === "text" &&
+        item.source.text.includes(expected.value));
+  const visible = profile.items.filter(matches);
+  if (
+    profile.status !== "available" ||
+    visible.length !== 1 ||
+    visible[0].materialReceiptId !== receipts[0].id ||
+    !matches(receipts[0].result)
+  )
+    throw Error("Missing this candidate's original material on the reopened role profile");
+  return visible[0];
+}

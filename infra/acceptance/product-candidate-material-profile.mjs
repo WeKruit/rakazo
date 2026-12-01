@@ -57,6 +57,7 @@ const evidence = {
   queries: [],
   inbox: [],
   beforeFiling: [],
+  reviewedOriginals: [],
   profiles: [],
   passed: false,
 };
@@ -399,6 +400,7 @@ try {
     });
     assert.equal(files.length, 1);
     assert.equal(files[0].name, filename);
+    const materialReceiptIds = [];
     for (const material of [
       {
         category: "resume",
@@ -421,7 +423,24 @@ try {
       });
       assert.equal(saved.inboxId, stored.id);
       assert.equal(saved.candidateKey, p.key);
+      assert.ok(saved.materialReceiptId, "Each archived item must be independently identifiable.");
+      materialReceiptIds.push(saved.materialReceiptId);
     }
+    const reviewed = await role.invoke("recruiting_notes", {
+      ...original,
+      operation: "resolve_mail_materials",
+      outcome: "archived",
+      materialReceiptIds,
+    });
+    assert.equal(reviewed.outcome, "archived");
+    assert.deepEqual([...reviewed.materialReceiptIds].sort(), [...materialReceiptIds].sort());
+    const profile = await rpc("recruiting/notes/materials", {
+      roleId: role.roleId,
+      candidateKeys: [p.key],
+    });
+    const fromOriginal = profile.items.filter((item) => item.inboxId === stored.id);
+    assert.deepEqual(fromOriginal.map((item) => item.materialReceiptId).sort(), [...materialReceiptIds].sort());
+    evidence.reviewedOriginals.push({ inboxId: stored.id, items: fromOriginal.length, outcome: reviewed.outcome });
     return {
       role,
       p,
