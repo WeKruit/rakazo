@@ -111,12 +111,24 @@ export async function reviewedRole(rpc, chat, observed) {
       files.push({ id: ref.id, version: ref.version, status: "unverified" });
     }
   }
+  const candidateProfiles=[];
+  for(const key of new Set((observed.confirmedOriginals ?? []).map(o=>o.candidateKey))) {
+    const originals=observed.confirmedOriginals.filter(o=>o.candidateKey===key);
+    const candidateKey="sourced:"+key;
+    try {
+      const material=await rpc("recruiting/notes/materials",{roleId:observed.roleId,candidateKeys:[candidateKey]});
+      candidateProfiles.push({candidateKey,status:material.status,items:material.items,originals});
+    } catch {
+      candidateProfiles.push({candidateKey,status:"unobserved",originals});
+    }
+  }
   return {
     groupId: chat.group.id,
     role: chat.group.name,
     memory,
     referencedFiles: files,
     candidateNotes: observed.candidateNotes,
+    ...(candidateProfiles.length ? {candidateProfiles} : {}),
     effects: observed.effects,
     ...(observed.search ? { search: observed.search } : {}),
     observedAt: observed.observedAt,

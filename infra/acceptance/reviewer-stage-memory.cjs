@@ -45,7 +45,51 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
      ORDER BY "candidateKey","createdAt",id`,
     [role.userId, role.spaceId, role.roleId],
   );
+  // A scoped approver chose this role's candidate and exact external address. If a historical
+  // mail card predates candidateBindings, require a completed Calendar booking for the same
+  // incoming original and an attendee with the unique full name in this role's Results.
+  const { rows: confirmedOriginals } = await db.query(
+    `SELECT DISTINCT sent.email->>'providerMessageId' AS "sentMessageId", m.email->>'providerMessageId' AS "messageId",
+       m.source_id AS "sourceId",m.email->>'providerThreadId' AS "threadId",m.email->>'sender' AS address,
+       candidate.key AS "candidateKey", disposition.result AS disposition
+     FROM recruiting_inbox_messages m JOIN recruiting_inbox_messages sent ON sent.role_id=m.role_id
+       AND sent.user_id=m.user_id AND sent.space_id=m.space_id AND sent.source_id=m.source_id
+       AND sent.source_kind='observed' AND sent.direction='sent' AND sent.email->>'providerThreadId'=m.email->>'providerThreadId'
+       AND sent.email->>'eaccount'=m.email->>'eaccount' AND sent.email->'recipients'=jsonb_build_array(m.email->>'sender')
+     JOIN mcp_servers srv ON srv.id=m.source_id AND srv."userId"=m.user_id AND srv."spaceId"=m.space_id AND srv.endpoint='https://gmailmcp.googleapis.com/mcp/v1'
+     JOIN runs sendrun ON sendrun."threadId"=$4 AND sendrun."userId"=m.user_id AND sendrun."spaceId"=m.space_id
+     JOIN external_effects card ON card."runId"=sendrun.id AND card."spaceId"=m.space_id AND card.status IN ('completed','uncertain')
+       AND card.kind='mcp__'||srv.slug||'__send_message' AND card.request->>'mailbox'=sent.email->>'eaccount'
+     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(card.result->'emails')='array' THEN card.result->'emails' ELSE '[]'::jsonb END) delivery
+     CROSS JOIN LATERAL (SELECT card.request->'candidateBindings'->(m.email->>'sender') AS binding) named
+     CROSS JOIN LATERAL (
+       SELECT named.binding->>'candidateKey' AS key WHERE named.binding->>'roleId'=m.role_id AND named.binding->>'sourceId'=m.source_id
+       UNION
+       SELECT min(o."candidateKey") FROM external_effects plan JOIN runs pr ON pr.id=plan."runId" AND pr."threadId"=$4 AND pr."userId"=$1 AND pr."spaceId"=$2
+       JOIN external_effects event ON event.id=plan.result->>'bookingEffectId' AND event."spaceId"=pr."spaceId" AND event.status='completed'
+       JOIN recruiting_candidate_occurrences o ON o."roleId"=$3 AND o.name=plan.request#>>'{input,candidate,name}'
+       WHERE named.binding IS NULL AND plan.kind='recruiting_scheduling_plan' AND plan."spaceId"=$2 AND plan.request#>>'{input,roleId}'=$3
+         AND plan.request#>>'{input,originalEmail,sourceId}'=m.source_id AND plan.request#>>'{input,originalEmail,providerMessageId}'=m.email->>'providerMessageId'
+         AND plan.request#>>'{input,candidate,email}'=m.email->>'sender'
+         AND event.result#>>'{structuredContent,status}'='confirmed'
+         AND event.result#>'{structuredContent,attendees}' @> jsonb_build_array(jsonb_build_object('email',m.email->>'sender','displayName',o.name))
+       GROUP BY plan.id HAVING count(DISTINCT o."candidateKey")=1
+     ) candidate
+     LEFT JOIN external_effects disposition ON disposition.kind='recruiting_mail_disposition' AND disposition."spaceId"=m.space_id
+       AND disposition.status='completed' AND disposition.result->>'sourceId'=m.source_id
+       AND disposition.result->>'providerMessageId'=m.email->>'providerMessageId'
+       AND EXISTS (SELECT 1 FROM runs dr WHERE dr.id=disposition."runId" AND dr."userId"=$1 AND dr."spaceId"=$2 AND dr."threadId"=$4)
+     WHERE m.user_id=$1 AND m.space_id=$2 AND m.role_id=$3 AND m.source_kind='observed' AND m.direction='received'
+       AND m.email->>'sender' LIKE '%@branch-mail.example.test'
+       AND delivery->>'status'='sent' AND delivery->>'to'=m.email->>'sender' AND delivery#>'{result,structuredContent,sent}'='true'::jsonb
+       AND delivery#>>'{result,structuredContent,threadId}'=sent.email->>'providerThreadId'
+       AND delivery#>>'{result,structuredContent,messageId}'=sent.email->>'providerMessageId'
+       AND EXISTS (SELECT 1 FROM recruiting_candidates person WHERE person."roleId"=$3 AND person."candidateKey"=candidate.key)`,
+    [role.userId,role.spaceId,role.roleId,role.id],
+  );
   const record = {
+    roleId:role.roleId,
+    confirmedOriginals,
     groupId,
     memory,
     referencedArtifacts,

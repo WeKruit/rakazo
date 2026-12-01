@@ -169,3 +169,16 @@ test("an exact selected version can be read without providing a reference answer
     reviewedRole(() => assert.fail(), chat, { ...observation, groupId: beta.group.id }),
   );
 });
+
+test("reads each confirmed candidate's actual profile once in the authenticated role alongside the original disposition", async () => {
+  const original = {candidateKey:"linkedin:/in/role-person",sourceId:"gmail-1",messageId:"original",disposition:{outcome:"archived"}};
+  const calls=[];
+  const result=await reviewedRole(async (path,args)=>{
+    calls.push([path,args]);
+    return {status:"available",items:[{materialReceiptId:"filed"}]};
+  },alpha,{groupId:alpha.group.id,roleId:"authorized-role",memory:[],referencedArtifacts:[],candidateNotes:[],effects:[],confirmedOriginals:[original,{...original,messageId:"other"}]});
+  assert.deepEqual(calls,[["recruiting/notes/materials",{roleId:"authorized-role",candidateKeys:["sourced:linkedin:/in/role-person"]}]]);
+  assert.equal(result.candidateProfiles[0].items[0].materialReceiptId,"filed");
+  assert.equal(result.candidateProfiles[0].originals[0].disposition.outcome,"archived");
+  await assert.rejects(()=>reviewedRole(()=>{throw Error("unexpected read")},beta,{groupId:alpha.group.id}),/Role scope mismatch/);
+});
