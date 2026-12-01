@@ -523,7 +523,7 @@ export const AskBlockSchema = z
         z.object({
           id: z.string(),
           label: z.string(),
-          outcome: z.enum(["created", "cancelled"]).optional(),
+          outcome: z.enum(["created", "cancelled", "send_approved"]).optional(),
         }),
       )
       .optional(),
@@ -973,7 +973,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 26;
+export const EVENT_FORMAT_VERSION = 27;
 
 export const ProductEventSchema = z
   .object({

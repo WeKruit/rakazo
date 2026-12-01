@@ -1,3 +1,4 @@
+import { stopApprovalVerifications } from "./approval-verification.js";
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, ThreadBackgroundTask } from "@rakazo/contracts";
 import {
@@ -253,6 +254,7 @@ export async function stopThreadRuns(
     // A session's run is stopped by its owner; only a run no session owns ends here. With
     // nothing running, Stop changes nothing.
     const owned = { spaceId: actor.spaceId, userId: actor.userId, threadId: target.threadId };
+    const stoppedApprovals = await stopApprovalVerifications(tx, owned, runId);
     if (scope === "background" && !runId) throw new IsolationError();
     const where =
       scope === "background"
@@ -338,6 +340,7 @@ export async function stopThreadRuns(
     const stoppedBotId =
       cancelled[0]?.botId ??
       stops.owned[0]?.botId ??
+      stoppedApprovals?.[0]?.botId ??
       (announce && discovery?.stopped
         ? (
             await tx.run.findFirst({

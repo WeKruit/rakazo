@@ -47,6 +47,8 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
     prisma: deps.prisma,
     connector,
     artifacts: deps.artifacts,
+    jobs: deps.jobs,
+    events: deps.events,
     effects,
     context: adapterContext,
     secrets: deps.secrets,

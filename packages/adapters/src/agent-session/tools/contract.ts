@@ -52,6 +52,8 @@ export interface ToolCall {
   scope: ToolScope;
   /** The original tool-use id in the model transcript, distinct from an effect invocation. */
   toolCallId?: string;
+  /** Server-owned route on a deferred, already-approved send. */
+  approvalVerification?: import("../../approval-verification.js").ApprovalDispatchBinding;
   /**
    * Pi's invocation id: unique in the session and unchanged when a safe call is replayed, so it
    * is the idempotency key of every effect the call records (`ExternalEffect.idempotencyKey`).

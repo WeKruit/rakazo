@@ -1,3 +1,10 @@
+import {
+  reconcileApprovalVerifications,
+  verifyDeferredApproval,
+  type ApprovalDispatchBinding,
+} from "../../../approval-verification.js";
+import { stopThreadRuns } from "../../../thread-stop.js";
+import { runApprovedCall } from "../../session-driver.js";
 import { randomUUID } from "node:crypto";
 import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
@@ -12,6 +19,7 @@ import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import {
   answerRunInput,
   createDb,
+  conversationWork,
   createThreadMessageInTransaction,
   type PrismaClient,
 } from "@rakazo/db";
@@ -447,8 +455,21 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       }),
     ]);
   });
-  it.each([false, true])("rechecks a campaign before sending after a temporary read failure (edited=%s)", async (edited) => {
+  it.each([
+    "recovered",
+    "edited",
+    "stopped",
+    "expired",
+    "unknown",
+    "opt-out",
+    "wrong-route",
+    "active",
+    "sender-change",
+  ])("resumes the original approval across a long outage (%s)", async (scenario) => {
+    const recipient = `ada-${scenario}@example.test`;
     let unavailableReads = 0;
+    let campaignStatus = 0;
+    let sender = "sender@send.example.test";
     const activate: ConnectorTool = {
       name: "native_instantly_activate_campaign",
       description: "Sends the campaign's first email.",
@@ -467,16 +488,20 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const { set, execute, services, definitions } = harness(
       (connectorCall) =>
         connectorCall.tool === "native_instantly_get_campaign"
-          ? unavailableReads-- > 0 ? [{ type: "error", message: "Could not connect" }] : read({
-              id: campaignId,
-              name: "Backend role",
-              status: 0,
-              email_list: ["sender@send.example.test"],
-              sequences: [{ steps: [{ variants: [{ subject, body: "<p>Hello Ada</p>" }] }] }],
-            })
+          ? unavailableReads-- > 0
+            ? [{ type: "error", message: "Could not connect" }]
+            : read({
+                id: campaignId,
+                name: "Backend role",
+                status: campaignStatus,
+                email_list: [sender],
+                sequences: [{ steps: [{ variants: [{ subject, body: "<p>Hello Ada</p>" }] }] }],
+              })
           : connectorCall.tool === "native_instantly_list_leads"
-            ? read({ items: [{ id: randomUUID(), email: "ada@example.test", first_name: "Ada" }] })
-            : [{ type: "result", data: { activated: true } }],
+            ? read({ items: [{ id: randomUUID(), email: recipient, first_name: "Ada" }] })
+            : scenario === "unknown"
+              ? [{ type: "error", message: "Acknowledgement lost", outcome: "uncertain" }]
+              : read({ emailed: [recipient], notEmailedYet: [], unconfirmed: [] }),
       activate,
     );
     const current = await run();
@@ -496,27 +521,117 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     });
     const [block] = card.blocks as { text: string; detail: string }[];
     expect(block!.text).toBe("Confirm sending the first email");
-    expect(block!.detail).toContain("ada@example.test");
+    expect(block!.detail).toContain(recipient);
     expect(block!.detail).toContain("Subject: Backend role at Acme");
     // The email changes after the card: the confirmed send no longer shows what would go out.
-    if (edited) subject = "Another email";
-    unavailableReads = 1;
+    unavailableReads = 2;
     await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
-    const sent = execute.mock.calls.length;
-    const dispatch = () => (definitions[0] as SendToolDefinition).dispatch(
-      effect.request as never, call(services, current.id), effect.id,
-    );
-    if (edited) await expect(dispatch()).rejects.toThrow("changed after this card was shown");
-    else {
-      await expect(dispatch()).resolves.toMatchObject({ status: "sent" });
-      await dispatch();
-    }
-    const calls = execute.mock.calls.slice(sent).map(([c]) => c.tool);
-    expect(calls.filter(name => name === "native_instantly_get_campaign").length).toBeGreaterThanOrEqual(2);
-    expect(calls.filter(name => name === activate.name)).toHaveLength(edited ? 0 : 1);
-    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject({
-      status: edited ? "failed" : "completed",
+    const dispatch = (binding?: ApprovalDispatchBinding) =>
+      (definitions[0] as SendToolDefinition).dispatch(
+        effect.request as never,
+        { ...call(services, current.id), approvalVerification: binding },
+        effect.id,
+      );
+    await expect(dispatch()).resolves.toMatchObject({
+      status: "queued",
+      result: { dispatched: false, effectId: effect.id },
     });
+    const notices = () =>
+      p.message.findMany({
+        where: {
+          threadId: scope.threadId,
+          clientNonce: { startsWith: "approved_send_verification:" + effect.id },
+        },
+        orderBy: { seq: "asc" },
+      });
+    expect((await notices())[0]).toMatchObject({ replyToMessageId: card.id });
+    const resumed = (operationId: string, binding: ApprovalDispatchBinding) =>
+      runApprovedCall(
+        {
+          prisma: p,
+          config: { toolSet: set, toolContext: async () => scope },
+          services,
+          signal: new AbortController().signal,
+          approvalVerification: binding,
+        },
+        operationId,
+        null,
+        effect.id,
+      );
+    const jobs = { enqueue: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
+    const sig = new AbortController().signal;
+    const recover = (at: number) =>
+      verifyDeferredApproval(
+        { prisma: p, jobs },
+        scope,
+        effect.id,
+        sig,
+        resumed,
+        new Date(Date.now() + at),
+      );
+    await reconcileApprovalVerifications(p, jobs, new Date(Date.now() + 5_000), 100);
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "session.drive",
+        payload: { sessionId: scope.sessionId, approvalEffectId: effect.id },
+      }),
+    );
+    await recover(125_000);
+    expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(0);
+    if (scenario === "edited") subject = "A different offer";
+    if (scenario === "stopped") {
+      await p.run.update({
+        where: { id: current.id },
+        data: { status: "completed", completedAt: new Date() },
+      });
+      expect((await conversationWork(p, scope.threadId)).approvalVerificationActive).toBe(true);
+      await stopThreadRuns(
+        {
+          prisma: p,
+          sandbox: {} as never,
+          events: { notify: vi.fn(), wakeSessions: vi.fn() } as never,
+        },
+        scope,
+        scope,
+      );
+      expect((await conversationWork(p, scope.threadId)).approvalVerificationActive).toBeFalsy();
+    }
+    if (scenario === "opt-out")
+      await recordContactStop(p, { ...scope, runId: current.id }, recipient, null);
+    if (scenario === "active") campaignStatus = 1;
+    if (scenario === "sender-change") sender = "other@send.example.test";
+    if (scenario === "wrong-route") activate.route!.resourceRevision = 22;
+    const time = scenario === "expired" ? 31 * 60_000 : 140_000;
+    await Promise.all([recover(time), recover(time)]);
+    await recover(time + 120_000);
+    const wrote = scenario === "recovered" || scenario === "unknown";
+    expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(
+      wrote ? 1 : 0,
+    );
+    expect((await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).status).toBe(
+      scenario === "recovered"
+        ? "completed"
+        : scenario === "unknown"
+          ? "uncertain"
+          : scenario === "stopped"
+            ? "cancelled"
+            : "failed",
+    );
+    const messages = await notices();
+    expect(messages).toHaveLength(2);
+    expect(messages[1]?.replyToMessageId).toBe(messages[0]?.id);
+    if (scenario === "recovered") expect(JSON.stringify(messages[1]?.blocks)).toContain(recipient);
+    if (scenario === "unknown") {
+      await services.effects.complete(effect.id, "succeeded", {
+        structuredContent: { result: { emailed: [recipient] } },
+      });
+      await reconcileApprovalVerifications(p, jobs, new Date(Date.now() + 300_000), 100);
+      await recover(300_000);
+      const updated = await notices();
+      expect(updated).toHaveLength(3);
+      expect(JSON.stringify(updated[2]?.blocks)).toContain(recipient);
+      expect(execute.mock.calls.filter(([c]) => c.tool === activate.name)).toHaveLength(1);
+    }
   });
   it("a Gmail reply's card preserves its approved thread and rechecks an opt-out before dispatch", async () => {
     const gmail: ConnectorTool = {

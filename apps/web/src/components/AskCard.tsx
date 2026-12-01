@@ -36,10 +36,11 @@ function formatAnsweredState(
   answer: string | undefined,
   approval: boolean,
   secret: boolean,
-  outcome?: "created" | "cancelled",
+  outcome?: "created" | "cancelled" | "send_approved",
   actions?: AskBlock["actions"],
 ): string {
   if (secret) return t`Saved`;
+  if (outcome === "send_approved") return t`Send approved. Delivery is confirmed separately.`;
   if (!answer) return t`Answered`;
   if (!approval) return t`Answered: ${selectedAskActionLabel(answer, actions)}`;
   const label = actions?.find((action) => action.id === answer)?.label;
@@ -61,7 +62,7 @@ function formatAnsweredState(
 function approvalActionLabel(
   id: string,
   fallback: string,
-  outcome?: "created" | "cancelled",
+  outcome?: "created" | "cancelled" | "send_approved",
 ): string {
   if (id === "allow" && fallback === "Create address") return t`Create address`;
   if (id === "allow" && fallback === "Use this address") return t`Use this address`;

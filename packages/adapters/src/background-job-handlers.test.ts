@@ -35,6 +35,17 @@ describe("afterSessionRun", () => {
 });
 
 describe("session.drive", () => {
+  it("runs a queued verification for only its original approval, without starting a new chat turn", async () => {
+    const driveSession = vi.fn(async () => "released");
+    const deps = { driveSession, sessionHostSignal: jobSignal } as unknown as Parameters<
+      typeof createBackgroundJobHandlers
+    >[0];
+    await createBackgroundJobHandlers(deps)["session.drive"](
+      { sessionId: "session", approvalEffectId: "approval" },
+      jobSignal,
+    );
+    expect(driveSession).toHaveBeenCalledExactlyOnceWith("session", jobSignal, "approval");
+  });
   // With no queue lock, an input that lands while the owner releases an idle session finds the
   // lease still held; the releasing job drives it rather than leaving it for the reconciler.
   it("drives the session again when an input arrived while it was released", async () => {

@@ -167,6 +167,14 @@ async function activationCard(
     evidence: {
       instantlyActivationCard: campaignSendCardHash(card),
       instantlyActivationShown: card,
+      instantlyActivationTarget: {
+        campaignId,
+        roleId: input.roleId,
+        resourceId: input.route.resourceId,
+        revision: input.route.resourceRevision ?? null,
+        mailbox: display.mailbox,
+        status: display.status,
+      },
     },
   };
 }
@@ -191,7 +199,7 @@ export async function activationCardChanged(
     return undefined;
   if (typeof saved !== "string")
     return "Nothing was sent: this send's card was not recorded, so what it showed is not known.";
-  const { display } = await describeSend({
+  const { campaignId, display } = await describeSend({
     prisma: input.prisma,
     connector: input.connector,
     context: input.context,
@@ -202,6 +210,28 @@ export async function activationCardChanged(
     executionId: input.executionId,
   });
   if (display.sourceUnavailable) throw new ApprovalSourceUnavailable();
+  const target = (
+    shown as {
+      instantlyActivationTarget?: {
+        campaignId: string;
+        roleId: string | null;
+        resourceId: string;
+        revision: string | number | null;
+        mailbox: string | null;
+        status: string | null;
+      };
+    } | null
+  )?.instantlyActivationTarget;
+  if (
+    target &&
+    (target.campaignId !== campaignId ||
+      target.roleId !== input.roleId ||
+      target.resourceId !== route.resourceId ||
+      target.revision !== (route.resourceRevision ?? null) ||
+      target.mailbox !== display.mailbox ||
+      target.status !== display.status)
+  )
+    return "Nothing was sent: the campaign, sender, connection or campaign status changed after approval.";
   if (display.refusal) return display.refusal;
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined

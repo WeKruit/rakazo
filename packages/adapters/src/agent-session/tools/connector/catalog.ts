@@ -1,10 +1,11 @@
-import { setTimeout as wait } from "node:timers/promises";
+import { deferApprovalVerification } from "../../../approval-verification.js";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
   ArtifactStore,
   ConnectorCall,
   ConnectorProvider,
+  JobPublisher,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import {
@@ -62,6 +63,8 @@ import { gmailBatchDefinition, isOwnGmailSend } from "./gmail-batch.js";
 
 export interface ConnectorCatalogDeps {
   artifacts?: ArtifactStore;
+  jobs?: Pick<JobPublisher, "enqueue">;
+  events?: Pick<import("@rakazo/db").ThreadEvents, "notify">;
   /** The privileged client: send cards and own-mailbox checks read the role, its campaigns, the account's sends and outreach stops. */
   prisma: PrismaClient;
   connector: ConnectorProvider;
@@ -459,10 +462,25 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
       where: { id: effectId },
       select: { idempotencyKey: true, spaceId: true, status: true, result: true, createdAt: true },
     });
+    const binding = call.approvalVerification;
+    if (
+      binding &&
+      (binding.effectId !== effectId ||
+        binding.roleId !== call.scope.roleId ||
+        binding.route.connectorId !== tool.route?.connectorId ||
+        binding.route.resourceId !== tool.route?.resourceId ||
+        binding.route.resourceRevision !== tool.route?.resourceRevision ||
+        binding.route.toolName !== tool.route?.toolName)
+    )
+      throw new Error(
+        "The role or connection on the original approval changed. Nothing was dispatched.",
+      );
     if (effect.spaceId !== call.scope.spaceId)
       throw new Error("This send does not belong to this space.");
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
+    if (from !== "begun" && effect.status !== "approved")
+      return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra);
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
@@ -519,6 +537,8 @@ async function dispatchOnce(
       }
     }
     call.signal.throwIfAborted();
+    if (call.approvalVerification && Date.now() >= call.approvalVerification.deadline)
+      refusal = "The approval verification expired before dispatch. Nothing was sent.";
     if (!(await begin())) return { previous: true };
     if (refusal) return { result: { error: refusal } };
     try {
@@ -532,21 +552,17 @@ async function dispatchOnce(
       ? oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
       : dispatch();
   let executed: Awaited<ReturnType<typeof attempt>>;
-  // Only failed reads before begin may retry. Each pass releases the database lock,
-  // rechecks the current recipients and opt-outs, and claims the original approval once.
-  for (let delay = 1000, deadline = Date.now() + 120_000; ; delay = Math.min(15_000, delay * 2)) {
-    try {
-      executed = await attempt();
-      break;
-    } catch (cause) {
-      if (!(cause instanceof ApprovalSourceUnavailable) || Date.now() >= deadline) throw cause;
-      const current = await deps.prisma.externalEffect.findUnique({ where: { id: effectId }, select: { status: true } });
-      if (current?.status !== from) {
-        executed = { previous: true };
-        break;
-      }
-      await wait(Math.min(delay, deadline - Date.now()), undefined, { signal: call.signal });
-    }
+  try {
+    executed = await attempt();
+  } catch (cause) {
+    if (!(cause instanceof ApprovalSourceUnavailable) || from !== "approved" || !tool.route)
+      throw cause;
+    if (call.approvalVerification)
+      return {
+        status: "queued",
+        result: { approved: true, dispatched: false, verificationPending: true, effectId },
+      };
+    return deferApprovalVerification(deps, call.scope, effectId, tool.route, call.operationId);
   }
   if ("previous" in executed) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.

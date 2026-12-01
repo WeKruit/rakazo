@@ -1,5 +1,6 @@
 import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
 import {
+  approvalVerificationJob,
   RECRUITING_CHECKIN_QUEUES,
   recruitingCheckinStartJob,
   sessionDriveJob,
@@ -191,6 +192,38 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("a restarted worker recovers a previously published verification for the original session and approval", async () => {
+    const first = new GraphileJobPublisher(testPool());
+    const payload = {
+      sessionId: "verify-" + Date.now(),
+      approvalEffectId: "original-" + Date.now(),
+    };
+    const job = approvalVerificationJob(payload.sessionId, payload.approvalEffectId, new Date());
+    await first.enqueue(job);
+    await first.close();
+    await testPool().query(
+      "update graphile_worker._private_jobs set locked_by = 'killed', locked_at = now() where key = $1",
+      [job.replaceKey],
+    );
+    const received: unknown[] = [];
+    const worker = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      soleWorker: true,
+    });
+    try {
+      await worker.start(
+        handlers({
+          "session.drive": async (input) => {
+            received.push(input);
+          },
+        }),
+      );
+      await waitFor(() => expect(received).toEqual([payload]));
+    } finally {
+      await worker.stop();
+    }
+  });
   it("keeps a failed drive's attempts and backoff when the drive is ensured again", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const sessionId = `contract-poison-${Date.now()}`;

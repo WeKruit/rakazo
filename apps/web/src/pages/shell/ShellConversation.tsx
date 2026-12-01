@@ -1017,7 +1017,10 @@ export function ShellConversation({
                   running={
                     !emptyCrmChat &&
                     (composerRunning ||
-                      Boolean(activeSnapshot?.roleSearchActive) ||
+                      Boolean(
+                        activeSnapshot?.roleSearchActive ||
+                          activeSnapshot?.approvalVerificationActive,
+                      ) ||
                       (inGroup && workEstimate?.kind === "search"))
                   }
                   disabled={

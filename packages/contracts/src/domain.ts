@@ -1252,6 +1252,7 @@ export const ThreadSnapshotSchema = z.object({
   backgroundWork: z.array(BackgroundWorkTimingSchema).optional(),
   backgroundTasks: z.array(ThreadBackgroundTaskSchema).optional(),
   roleSearchActive: z.boolean().optional(),
+  approvalVerificationActive: z.boolean().optional(),
   olderCursor: z.number().int().nonnegative().nullable(),
   /** Oldest seq of the latest-message window (excludes merged waiting cards); null when empty. */
   messagesCursor: z.number().int().nonnegative().nullable().optional(),

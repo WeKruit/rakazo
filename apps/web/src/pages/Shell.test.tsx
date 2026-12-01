@@ -419,6 +419,7 @@ async function renderFeedbackShell(
     groupName?: string;
     groupNeedsInput?: boolean;
     roleSearchActive?: boolean;
+    approvalVerificationActive?: boolean;
     groupAttention?: "approval" | "question";
     crmRoleReference?: {
       sourceId: string;
@@ -519,6 +520,7 @@ async function renderFeedbackShell(
     cursor: 1,
     messages: [pending, ...(options.messages ?? [])],
     roleSearchActive: options.roleSearchActive,
+    approvalVerificationActive: options.approvalVerificationActive,
     olderCursor: null,
     run: {
       id: "run-main",
@@ -4464,17 +4466,24 @@ it("stops the search that starts while the role chat stays open", async () => {
   expect(document.querySelector('button[aria-label="Stop"]')).toBeNull();
 });
 
-it("can stop a role search after the conversation's last run ended", async () => {
-  const view = await renderFeedbackShell("group", [], {
-    roleSearchActive: true,
-    openFeedback: false,
-  });
-  shellApi.get.mockResolvedValue({ ...view.thread, run: null, activeRuns: [], roleSearchActive: false });
-  shellApi.stop.mockResolvedValue({ ok: true });
-  await view.click("Stop");
-  expect(shellApi.stop).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", scope: "turn", uiLocale: "en" });
-  expect(document.querySelector('button[aria-label="Stop"]')).toBeNull();
-});
+it.each(["roleSearchActive", "approvalVerificationActive"] as const)(
+  "can stop %s after the conversation's last run ended",
+  async (active) => {
+    const view = await renderFeedbackShell("group", [], {
+      [active]: true,
+      openFeedback: false,
+    });
+    shellApi.get.mockResolvedValue({ ...view.thread, run: null, activeRuns: [], [active]: false });
+    shellApi.stop.mockResolvedValue({ ok: true });
+    await view.click("Stop");
+    expect(shellApi.stop).toHaveBeenCalledExactlyOnceWith({
+      groupId: "group-1",
+      scope: "turn",
+      uiLocale: "en",
+    });
+    expect(document.querySelector('button[aria-label="Stop"]')).toBeNull();
+  },
+);
 
 it("stops one group member while preserving the other working run and global Stop", async () => {
   const view = await renderFeedbackShell("group", ["waiting_input", "running"]);

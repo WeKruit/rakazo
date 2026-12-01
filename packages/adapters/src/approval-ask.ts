@@ -173,6 +173,7 @@ export function buildApprovalAskBlock(
             {
               id: "allow",
               label: calendarEvent(toolName) ? "Confirm calendar change" : "Confirm and send",
+              ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
             },
             { id: "deny", label: "Cancel" },
           ]

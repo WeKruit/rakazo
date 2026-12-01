@@ -69,6 +69,7 @@ export type ConversationWork = {
   waitingInput: boolean;
   /** The active role owns a native search which can be stopped after its agent turn ends. */
   roleSearchActive?: boolean;
+  approvalVerificationActive?: boolean;
   /** Everything running for the conversation, here and in conversations it handed work to. */
   running: ConversationWorkItem[];
   /** Live turns in this conversation, waiting ones included, newest first. */
@@ -131,14 +132,27 @@ export async function conversationWorkFor(
   const byThread = new Map<string, ConversationWork>();
   if (ids.length === 0) return byThread;
   const [owners, runs, jobs, elsewhere] = await Promise.all([
-    db.$queryRaw<{ id: string; spaceId: string; userId: string; roleSearchActive: boolean }[]>`
+    db.$queryRaw<
+      {
+        id: string;
+        spaceId: string;
+        userId: string;
+        roleSearchActive: boolean;
+        approvalVerificationActive: boolean;
+      }[]
+    >`
       SELECT t.id, t."spaceId", t."userId", COALESCE((
         SELECT q."stoppedAt" IS NULL AND q."activeSearchKey" IS NOT NULL
         FROM recruiting_search_requests q JOIN recruiting_roles r ON r.id=q."roleId"
         WHERE r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
           AND r."spaceId"=t."spaceId" AND r."userId"=t."userId" AND r."archivedAt" IS NULL
         ORDER BY q."sourceSeq" DESC LIMIT 1
-      ), false) AS "roleSearchActive" FROM threads t WHERE t.id = ANY(${ids}::text[])`,
+      ), false) AS "roleSearchActive", EXISTS (
+        SELECT 1 FROM external_effects v JOIN runs r ON r.id=v."runId"
+        JOIN external_effects e ON e.id=v.request->>'effectId' AND e.status='approved'
+        WHERE v.kind='approved_send_verification' AND v.status='running' AND v."spaceId"=t."spaceId"
+          AND r."threadId"=t.id AND r."userId"=t."userId"
+      ) AS "approvalVerificationActive" FROM threads t WHERE t.id = ANY(${ids}::text[])`,
     db.run.findMany({
       where: { threadId: { in: ids }, status: { in: [...ACTIVE_RUN_STATUSES] } },
       include: turnInclude,
@@ -222,6 +236,7 @@ export async function conversationWorkFor(
   for (const owner of owners)
     byThread.set(owner.id, {
       threadId: owner.id,
+      ...(owner.approvalVerificationActive ? { approvalVerificationActive: true } : {}),
       ...(owner.roleSearchActive ? { roleSearchActive: true } : {}),
       working: false,
       waitingInput: false,

@@ -200,6 +200,10 @@ export function createBackgroundJobHandlers(deps: {
       // in while this worker was releasing an idle session is driven here, so none waits for the
       // reconciler. A deploy drain aborts the signal.
       const signal = deps.sessionHostSignal;
+      if (payload.approvalEffectId) {
+        await deps.driveSession(payload.sessionId, signal, payload.approvalEffectId);
+        return;
+      }
       while (
         (await deps.driveSession(payload.sessionId, signal)) === "released" &&
         !signal.aborted &&

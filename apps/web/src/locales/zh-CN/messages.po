@@ -6504,3 +6504,7 @@ msgstr "招聘者提供 · 已联系"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Removed from Files"
 msgstr "已从文件中移除"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "已批准发送。投递状态以随后的回执为准。"

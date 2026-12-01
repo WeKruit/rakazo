@@ -64,9 +64,22 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   24: "55083aa94fc19e807730172f78f502b82f220ec784bcad81a4d64859bcbe2ed6",
   25: "da5b76f7d66c6e60c08fa42be1f80a5810fc74e05139dfd789a769c8da40c083",
   26: "8d8e96354a952814ccc3e6159487e62c2ac1a882c045bf3c14e057566fe08314",
+  // 27: an answered outreach approval distinguishes permission from the later send receipt.
+  27: "dc4069e0474ffd336bbc3a42aa8c02eb0325838e8eee7744f0519fc1e066f955",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask",
+    text: "Confirm the first email",
+    approvalEffectId: "legacy-activation",
+    status: "answered",
+    answer: "allow",
+    actions: [
+      { id: "allow", label: "Confirm and send" },
+      { id: "deny", label: "Cancel" },
+    ],
+  },
   {
     kind: "ask",
     text: "Send this reply?",
