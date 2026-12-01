@@ -111,15 +111,28 @@ export async function reviewedRole(rpc, chat, observed) {
       files.push({ id: ref.id, version: ref.version, status: "unverified" });
     }
   }
-  const candidateProfiles=[];
-  for(const key of new Set((observed.confirmedOriginals ?? []).map(o=>o.candidateKey))) {
-    const originals=observed.confirmedOriginals.filter(o=>o.candidateKey===key);
-    const candidateKey="sourced:"+key;
+  const candidateProfiles = [];
+  const originals = observed.confirmedOriginals ?? [];
+  const identities = new Map();
+  for (const original of originals) {
+    const id = JSON.stringify([original.sourceId, original.messageId]);
+    const keys = identities.get(id) ?? new Set();
+    keys.add(original.candidateKey);
+    identities.set(id, keys);
+  }
+  const selected = originals.filter((original) =>
+    identities.get(JSON.stringify([original.sourceId, original.messageId])).size === 1,
+  );
+  for (const key of new Set(selected.map((original) => original.candidateKey))) {
+    const candidateKey = `sourced:${key}`;
+    const receipts = selected.filter((original) => original.candidateKey === key);
     try {
-      const material=await rpc("recruiting/notes/materials",{roleId:observed.roleId,candidateKeys:[candidateKey]});
-      candidateProfiles.push({candidateKey,status:material.status,items:material.items,originals});
+      const profile = await rpc("recruiting/notes/materials", {
+        roleId: observed.roleId, candidateKeys: [candidateKey],
+      });
+      candidateProfiles.push({ candidateKey, status: profile.status, items: profile.items, originals: receipts });
     } catch {
-      candidateProfiles.push({candidateKey,status:"unobserved",originals});
+      candidateProfiles.push({ candidateKey, status: "unobserved", originals: receipts });
     }
   }
   return {
