@@ -20,6 +20,7 @@ import {
 import { createThreadMessage } from "./messages.js";
 import { provisionMessagingIdentity } from "./messaging.js";
 import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { submitConversationInput } from "./session-inputs.js";
 import { readGlobalRecruitingInbox } from "./recruiting-global-inbox.js";
 import { readGmailOriginals, recordRoleGmailOriginal } from "./recruiting-gmail-original.js";
 import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
@@ -921,6 +922,38 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       approved: null,
       provider: null,
     });
+    const question = await createThreadMessage(prisma, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "How long does hiring take?" }],
+    });
+    const side = await prisma.$transaction((tx) =>
+      submitConversationInput(
+        tx,
+        { spaceId, userId, threadId, botId: identity.botId },
+        {
+          kind: "message",
+          trigger: "user",
+          messageId: question.id,
+          payload: { text: "How long does hiring take?" },
+        },
+      ),
+    );
+    const frame = randomUUID();
+    await prisma.sessionInput.update({
+      where: { id: side.inputId },
+      data: { operationId: f.input.runId, piEntryId: frame, deliveredAt: new Date() },
+    });
+    await createThreadMessage(prisma, {
+      threadId,
+      role: "bot",
+      botId: identity.botId,
+      runId: f.input.runId,
+      piEntryId: frame,
+      replyToMessageId: question.id,
+      clientNonce: `approval-question:${f.effect.id}:${side.inputId}`,
+      blocks: [{ kind: "text", text: "About eight weeks." }],
+    });
     expect(await answerRunInput(prisma, { ...f.input, answer: "allow" })).toBeTruthy();
     const provider = {
       campaignId: randomUUID(),
@@ -950,6 +983,14 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       expect(response.receipts).toHaveLength(1);
       expect(response.receipts[0]).toMatchObject({
         kind: "campaign",
+        questionsWhilePending: [
+          {
+            messageId: question.id,
+            question: "How long does hiring take?",
+            askedAt: expect.any(String),
+            answeredAt: expect.any(String),
+          },
+        ],
         effectId: f.effect.id,
         toolCallId: call,
         approved: true,

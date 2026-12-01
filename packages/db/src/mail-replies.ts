@@ -546,6 +546,12 @@ export async function recruitingSendReceipts(
       cardStatus: string;
       draft: unknown;
       cardDetail: string | null;
+      questionsWhilePending: {
+        messageId: string;
+        question: string;
+        askedAt: string;
+        answeredAt: string;
+      }[];
       campaign: boolean;
       status: string;
       request: Prisma.JsonValue;
@@ -561,7 +567,21 @@ export async function recruitingSendReceipts(
   >`
     SELECT r.id AS "roleId", r.title AS role, e.id AS "effectId",
            b->>'toolCallId' AS "toolCallId", b->>'status' AS "cardStatus", b->'mailReply' AS draft,
-           b->>'detail' AS "cardDetail", e.kind ~ '(^|_)activate_campaign$' AS campaign,
+           b->>'detail' AS "cardDetail",
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('messageId', q.id,
+                'question', (SELECT string_agg(part->>'text', E'\n' ORDER BY ord)
+                  FROM jsonb_array_elements(q.blocks) WITH ORDINALITY parts(part, ord)
+                  WHERE part->>'kind'='text'),
+                'askedAt', q."createdAt" AT TIME ZONE 'UTC', 'answeredAt', reply."createdAt" AT TIME ZONE 'UTC') ORDER BY q.seq)
+             FROM conversation_sessions lane JOIN session_inputs i ON i."sessionId"=lane.id
+             JOIN messages q ON q.id=i."messageId" AND q."threadId"=lane."threadId" AND q.role='user'
+             JOIN messages reply ON reply."threadId"=q."threadId" AND reply."runId"=i."operationId"
+               AND reply."clientNonce"=concat('approval-question:',e.id,':',i.id)
+               AND reply."replyToMessageId"=q.id AND reply."piEntryId"=i."piEntryId"
+             WHERE lane."spaceId"=${spaceId} AND lane."userId"=${userId} AND lane."threadId"=t.id
+               AND lane."botId"=m."botId" AND i."operationId"=m."runId" AND i.kind='message'
+               AND i."deliveredAt" IS NOT NULL), '[]'::jsonb) AS "questionsWhilePending",
+           e.kind ~ '(^|_)activate_campaign$' AS campaign,
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
              WHEN 'deny' THEN false END AS decision, press."createdAt" AS "decisionAt",
@@ -615,6 +635,9 @@ export async function recruitingSendReceipts(
         cardStatus: row.cardStatus,
         approved: row.decision,
         answeredAt: row.decisionAt,
+        ...(row.questionsWhilePending.length
+          ? { questionsWhilePending: row.questionsWhilePending }
+          : {}),
       };
       if (row.campaign) {
         const receipt = row.status === "completed" ? campaignSendReceipt(row.result) : undefined;

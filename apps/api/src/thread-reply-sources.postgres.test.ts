@@ -279,6 +279,23 @@ it.runIf(process.env.VERIFY_DATABASE === "1")(
       expect(await sources(role, newReply)).toEqual([steer.id]);
       expect(await sources(role, await published(queuedReply))).toEqual([steer.id]);
       expect(await sources(role, await published(peerReply))).toEqual([newQuestion.id]);
+      const sideFrame = randomUUID();
+      const side = await published(sideFrame);
+      await db.prisma.message.update({
+        where: { id: side.id },
+        data: { replyToMessageId: steer.id },
+      });
+      expect(await sources(role, side)).toEqual([]);
+      await db.prisma.sessionInput.update({
+        where: { id: admitted.id },
+        data: { piEntryId: sideFrame, deliveredAt: new Date() },
+      });
+      expect(await sources(role, side)).toEqual([steer.id]);
+      expect(await sources(role, await published(randomUUID()))).toEqual([]);
+      await db.prisma.sessionInput.update({
+        where: { id: admitted.id },
+        data: { piEntryId: null, deliveredAt: null },
+      });
       const unframed = await message(
         role,
         "bot",
