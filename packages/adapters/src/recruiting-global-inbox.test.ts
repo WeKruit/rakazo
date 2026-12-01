@@ -109,6 +109,22 @@ it("resolves the exact owned stored message and current role before its targeted
   );
   expect(result.items[0]!.email.body).toBe("The actual complete body");
 });
+it.each([undefined, [{ name: "Resume.pdf", mimeType: "application/pdf" }]])(
+  "opens an incoming message with a complete body and unresolved files (%j)",
+  async (receivedFiles) => {
+    const original = { ...email, direction: "received", snippet: false, receivedFiles };
+    const file = {
+      id: "saved-original",
+      name: "Resume.pdf",
+      mimeType: "application/pdf",
+      size: 681,
+    };
+    mocks.read.mockResolvedValue({ ...page(), items: [{ ...page().items[0], email: original }] });
+    mocks.detail.mockResolvedValue({ emails: [{ ...original, attachments: [file] }] });
+    const result = await getGlobalRecruitingInbox(deps(), actor, input);
+    expect(result.items[0]?.email.attachments).toEqual([file]);
+  },
+);
 it.each(["list", "thread", "complete", "missing"])(
   "does no provider/detail read for %s",
   async (kind) => {

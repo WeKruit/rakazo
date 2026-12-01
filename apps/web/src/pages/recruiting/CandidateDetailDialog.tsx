@@ -4,10 +4,12 @@ import { X } from "lucide-react";
 import { clearRecruitingReads } from "../../lib/recruiting-read-cache";
 import { CandidateContactStop } from "./CandidateContactStop";
 import { CandidateFeedbackForm, FeedbackHistory } from "./CandidateFeedback";
+import { CandidateMailMaterials } from "./CandidateMailMaterials";
 import {
   CandidateDecision,
   CandidateProfile,
   CandidateResearchMatch,
+  CandidateResume,
   CrmDetails,
 } from "./CandidatePresentation";
 import { CandidateSources } from "./SourceDocuments";
@@ -99,7 +101,15 @@ export function CandidateDetailDialog({
                   .join(" · ")}
               </p>
             ) : null}
-            <CandidateProfile candidate={selection} showDiagnostics={showDiagnostics} />
+            <CandidateProfile candidate={selection} showDiagnostics={showDiagnostics} hideResume />
+            <CandidateMailMaterials
+              roleId={selection.roleId}
+              candidateKeys={["sourced:" + selection.candidateKey]}
+              refreshSignal={refreshSignal}
+              existingResume={
+                <CandidateResume candidate={selection} showDiagnostics={showDiagnostics} />
+              }
+            />
             <CandidateResearchMatch
               candidate={selection}
               roleRevisionId={workspace?.revision.id}
@@ -189,7 +199,7 @@ export function CandidateDetailDialog({
                 />
               </section>
             ) : null}
-            {workspace && snapshot ? (
+            {workspace && snapshot && selection.origin !== "recruiter_outreach" ? (
               <CandidateSources
                 key={`${selection.roleId}:${selection.candidateKey}`}
                 candidate={selection}

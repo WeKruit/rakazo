@@ -102,6 +102,8 @@ import {
   DeleteRecruitingCandidateNoteInput,
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
+  ListCandidateMaterialsInput,
+  ListCandidateMaterialsOutput,
   ListRecruitingCandidateNotesInput,
   ListRecruitingCandidateNotesOutput,
   ListRecruitingCandidateSourcesInput,
@@ -971,6 +973,7 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     notes: {
+      materials: oc.input(ListCandidateMaterialsInput).output(ListCandidateMaterialsOutput),
       list: oc.input(ListRecruitingCandidateNotesInput).output(ListRecruitingCandidateNotesOutput),
       create: oc.input(CreateRecruitingCandidateNoteInput).output(RecruitingCandidateNoteSchema),
       update: oc.input(UpdateRecruitingCandidateNoteInput).output(RecruitingCandidateNoteSchema),

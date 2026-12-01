@@ -78,12 +78,16 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import { sentCount } from "./campaign-send-record.js";
+import { readSavedEmailAttachments } from "./email-attachments.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
-import { refreshRecruitingCorrespondence } from "./recruiting-live-correspondence.js";
+import {
+  receivedEmailFiles,
+  refreshRecruitingCorrespondence,
+} from "./recruiting-live-correspondence.js";
 import {
   bestLookedUpEmail,
   createRecruitingCandidateReportReader,
@@ -2325,11 +2329,27 @@ export async function getRecruitingCorrespondence(
           email.body.text || (email.body.html ? htmlToPlainText(email.body.html) : "");
         const text = fullText || email.content_preview || "";
         output.partial ||= email.body_fallback_reason != null;
+        const files = receivedEmailFiles(email, !listRead);
+        const attachments = files.receivedFiles?.length
+          ? await readSavedEmailAttachments(
+              prisma,
+              {
+                userId: actor.userId,
+                spaceId: actor.spaceId,
+                sourceId: source.id,
+                botId: effect.run.botId,
+                groupId: target.kind === "group" ? target.groupId : null,
+              },
+              email,
+            )
+          : [];
         const message = RecruitingCorrespondenceSchema.shape.emails.element.parse({
           id,
           sourceName: source.name,
           sourceId: source.id,
           providerMessageId: email.id,
+          ...files,
+          ...(attachments.length ? { attachments } : {}),
           ...instantlyEmailObservation(email, observationAt),
           ...(email.thread_id !== undefined ? { providerThreadId: email.thread_id } : {}),
           ...(email.campaign_id !== undefined ? { campaignId: email.campaign_id } : {}),
@@ -3943,10 +3963,11 @@ export async function mergeRoleCandidates(
       name: candidate.name ?? contact?.name ?? null,
       title: candidate.title ?? contact?.title ?? null,
       location: candidate.location ?? contact?.location ?? null,
-      email: contact?.email ?? sourcesByKey.get(candidate.candidateKey)?.email ?? null,
+      email: contact?.email ?? sourcesByKey.get(candidate.candidateKey)?.email ?? candidate.email ?? null,
       linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
       sourced: {
         candidateKey: candidate.candidateKey,
+        ...(candidate.origin ? { origin: candidate.origin } : {}),
         qualification: candidate.qualification,
         ranking: candidate.ranking,
         savedProfile: candidate.savedProfile ?? null,
@@ -4134,7 +4155,7 @@ export async function getRecruitingRoleCandidates(
           ]);
           return rows.map((row) => ({
             ...row,
-            email: bestLookedUpEmail(found, row.linkedinUrl, row.key)?.address ?? null,
+            email: bestLookedUpEmail(found, row.linkedinUrl, row.key)?.address ?? row.email,
           }));
         }),
       ),
@@ -4670,3 +4691,5 @@ export async function projectRecruitingInboxJob(
     throw error;
   }
 }
+
+export { readCandidateMailMaterials } from "./candidate-mail-materials.js";

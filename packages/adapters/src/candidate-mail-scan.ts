@@ -3,14 +3,13 @@ import type { AdapterContext, ConnectorProvider, JobPublisher } from "@rakazo/ad
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
-import { recruitingGlobalGroupId, type PrismaClient, type ThreadEvents } from "@rakazo/db";
+import { type PrismaClient, recruitingGlobalGroupId, type ThreadEvents } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
 import { admitCandidateArrival, matchingCandidateMailRoles } from "./candidate-mail-arrival.js";
+import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
-import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
-import { readTool } from "./recruiting-checkin-mail.js";
+import { gmailEnvelopeFields, readTool } from "./recruiting-checkin-mail.js";
 import { instantlyInboxRow } from "./recruiting-live-correspondence.js";
 
 type Scope = Pick<Actor, "spaceId" | "userId">;
@@ -229,17 +228,6 @@ export async function scanCandidateMailboxes(
                   ownGmail.find((m) => addresses.includes(m.mailbox))?.mailbox ??
                   (ownGmail.length === 1 ? ownGmail[0]!.mailbox : undefined);
                 if (typeof m.id !== "string" || typeof m.sender !== "string" || !addr) continue;
-                const body =
-                  typeof m.plaintextBody === "string"
-                    ? m.plaintextBody
-                    : typeof m.htmlBody === "string"
-                      ? htmlToPlainText(m.htmlBody)
-                      : null;
-                const incomplete =
-                  body === null &&
-                  !Array.isArray(m.attachments) &&
-                  typeof m.snippet === "string" &&
-                  m.snippet.length > 0;
                 const mail: RecruitingCorrespondence["emails"][number] = {
                   id: source.id + ":" + m.id,
                   sourceId: source.id,
@@ -247,32 +235,12 @@ export async function scanCandidateMailboxes(
                   providerMessageId: m.id,
                   providerThreadId: id,
                   eaccount: addr,
-                  ...(typeof m.originalMessageId === "string"
-                    ? { originalProviderMessageId: m.originalMessageId }
-                    : {}),
-                  ...(Array.isArray(m.attachments)
-                    ? {
-                        receivedFiles: m.attachments.flatMap((a) =>
-                          typeof a?.filename === "string"
-                            ? [
-                                {
-                                  name: a.filename,
-                                  ...(typeof a.mimeType === "string"
-                                    ? { mimeType: a.mimeType }
-                                    : {}),
-                                },
-                              ]
-                            : [],
-                        ),
-                      }
-                    : {}),
+                  ...gmailEnvelopeFields(m),
                   savedRead: null,
                   direction: "received",
                   sender: m.sender,
                   recipients: to,
                   subject: typeof m.subject === "string" ? m.subject : "",
-                  body: body ?? "",
-                  snippet: incomplete,
                   date: new Date(date).toISOString(),
                   url: null,
                 };

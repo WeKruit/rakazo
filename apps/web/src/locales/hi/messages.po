@@ -6381,3 +6381,72 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé"
+msgstr "रिज़्यूमे"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "पोर्टफ़ोलियो"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "प्रोफ़ाइल लिंक"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "संपर्क"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "अन्य सामग्री"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "मौजूदा रिज़्यूमे"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "पसंदीदा संपर्क"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "जुड़े हुए Drive खाते की अनुमति से यह प्रति सहेजी गई।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "जुड़ा हुआ Drive खाता डाउनलोड की अनुमति देता है। कोई प्रति नहीं सहेजी गई।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "जुड़ा हुआ Drive खाता फ़ाइल का विवरण देख सकता है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "जुड़े हुए Drive खाते को ऐक्सेस नहीं मिला।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "जुड़े हुए Drive खाते को यह फ़ाइल नहीं मिली या इसका ऐक्सेस नहीं मिला।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "लिंक का ऐक्सेस अभी जाँचा नहीं गया है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Google Docs से निर्यात किया गया टेक्स्ट"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "उम्मीदवार की भेजी हुई सामग्री पढ़ी नहीं जा सकी।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "उम्मीदवार की भेजी हुई सामग्री"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "भर्तीकर्ता ने दिया · संपर्क किया गया"

@@ -382,3 +382,7 @@ that repeats into the existing line instead of adding another.
 - For a résumé supplied through Drive, test the provider's file response and reopen the stored bytes under the original candidate and role. A successful permission check can precede a truncated download or a permission change. Compare the size and checksum before reporting an original saved.
 
 - Exercise a named personal skill through the ordinary conversation in each assigned and unassigned role. Use the same scoped catalog for native discovery and explicit invocation, then compare the actual model inputs for the private skill body.
+
+- Follow a recruiter-provided address from the first observed send to its role profile. Reopen a saved item after the person gains a sourced or CRM identity, after a verified address change, and with conflicting identifiers. Check both the number of visible people and access to the original material.
+
+- A periodic mail preview reached the role before the full message and suppressed its delivery. Have the scan and push paths hand off the same source-scoped original. Replay both arrival orders and two mailboxes that use the same provider ID, then verify independently what reached the inbox and what the role saved in the person's profile.

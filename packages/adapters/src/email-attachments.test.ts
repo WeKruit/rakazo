@@ -21,8 +21,15 @@ function harness(body: Uint8Array = pdf) {
   const rows: Array<Record<string, unknown>> = [];
   const prisma = {
     artifact: {
-      findMany: vi.fn(async ({ where }: { where: { OR: Array<{ clientNonce: string }> } }) =>
-        rows.filter((row) => where.OR.some((key) => key.clientNonce === row.clientNonce)),
+      findMany: vi.fn(
+        async ({ where }: { where: { OR: Array<{ receivedMailSource: { equals: unknown } }> } }) =>
+          rows.filter((row) =>
+            where.OR.some(
+              (key) =>
+                JSON.stringify(key.receivedMailSource.equals) ===
+                JSON.stringify(row.receivedMailSource),
+            ),
+          ),
       ),
       findFirst: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -71,7 +78,7 @@ describe("saveEmailAttachments", () => {
     expect(rows[0]).toMatchObject({
       groupId: "group",
       botId: "bot",
-      clientNonce: expect.stringContaining(EMAIL),
+      receivedMailSource: { sourceId: "src", providerMessageId: EMAIL, part: "0", target: "group" },
     });
     expect(rows[0]).not.toHaveProperty("rootArtifactId");
     const again = await saveEmailAttachments(deps, owner, mail, { download: true });

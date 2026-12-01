@@ -61,6 +61,19 @@ const calendarCache = new Map<string, CalendarEntry>();
 /** Other campaigns of the account read for a role's replies, at most; more marks the read partial. */
 const OTHER_CAMPAIGNS = 10;
 
+/** A full inbound provider envelope identifies the files on this original, including an empty list. */
+export function receivedEmailFiles(
+  email: NonNullable<ReturnType<typeof readInstantlyEmail>>,
+  full: boolean,
+) {
+  if (email.ue_type !== 2 || (!full && email.attachment_json === undefined)) return {};
+  return {
+    receivedFiles: (email.attachment_json?.files ?? [])
+      .filter((file) => !file.error)
+      .map((file) => ({ name: file.filename, mimeType: file.type })),
+  };
+}
+
 /** One Instantly email as an Inbox row; a list read keeps at most 50,000 characters of its body. */
 export function instantlyInboxRow(
   source: { id: string; name: string },
@@ -82,13 +95,7 @@ export function instantlyInboxRow(
     savedRead: null,
     direction:
       email.ue_type === 2 ? "received" : email.ue_type === 1 || email.ue_type === 3 ? "sent" : null,
-    ...(email.attachment_json?.files.length
-      ? {
-          receivedFiles: email.attachment_json.files
-            .filter((f) => !f.error)
-            .map((f) => ({ name: f.filename, mimeType: f.type })),
-        }
-      : {}),
+    ...receivedEmailFiles(email, full),
     sender: email.from_address_email ?? null,
     recipients: [email.to_address_email_list],
     subject: email.subject,
@@ -182,6 +189,8 @@ export async function refreshRecruitingCorrespondence(
       sourceId: source.id,
     };
     const store = { prisma: deps.prisma, artifacts: deps.artifacts };
+    if (scope.message)
+      return saveEmailAttachments(store, owner, email, { download: true, signal: deps.signal });
     const saved = await saveEmailAttachments(store, owner, email, { download: false });
     if (saved.length < email.attachment_json.files.length)
       void saveEmailAttachments(store, owner, email, { download: true }).catch(() => undefined);

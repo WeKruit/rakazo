@@ -1,4 +1,10 @@
 import {
+  ArchiveMailMaterialInput,
+  ReadMailFilesInput,
+  ListMailMaterialsTool,
+} from "./recruiting-mail-material.js";
+export * from "./recruiting-mail-material.js";
+import {
   type RecruitingEmploymentRule,
   RecruitingEmploymentRuleSchema,
 } from "./recruiting-employment.js";
@@ -1069,6 +1075,8 @@ export type RecruitingCandidateQualification = z.infer<
 >;
 
 export const RecruitingCandidateSchema = z.strictObject({
+  origin: z.literal("recruiter_outreach").optional(),
+  email: z.string().nullable().optional(),
   qualification: RecruitingCandidateQualificationSchema.optional(),
   ranking: RecruitingCandidateRankingSchema.optional(),
   latestSource: RecruitingCandidateSourceReferenceSchema.optional(),
@@ -1152,6 +1160,7 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
   sourced: z
     .strictObject({
       candidateKey: RecruitingId,
+      origin: z.literal("recruiter_outreach").optional(),
       qualification: RecruitingCandidateQualificationSchema.optional(),
       ranking: RecruitingCandidateRankingSchema.optional(),
       savedProfile: RecruitingSavedProfileSchema.nullable().optional(),
@@ -2703,6 +2712,9 @@ export const UpdateRecruitingCandidateNoteInput = z.strictObject({
 export type UpdateRecruitingCandidateNoteInput = z.infer<typeof UpdateRecruitingCandidateNoteInput>;
 export const DeleteRecruitingCandidateNoteInput = z.strictObject({ id: RecruitingId });
 export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", [
+  ArchiveMailMaterialInput,
+  ReadMailFilesInput,
+  ListMailMaterialsTool,
   ListRecruitingCandidateNotesInput.extend({ operation: z.literal("list") }),
   CreateRecruitingCandidateNoteInput.extend({ operation: z.literal("create") }),
   UpdateRecruitingCandidateNoteInput.extend({ operation: z.literal("update") }),

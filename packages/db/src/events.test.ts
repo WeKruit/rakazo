@@ -24,7 +24,11 @@ import {
   sendUserMessage,
 } from "./events.js";
 import { RunHistoryWriteError } from "./messages.js";
+import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
+
+// These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
+vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
 afterEach(() => {
   installLogger(createLogger({ service: "rakazo-test", level: "off", sinks: [] }));

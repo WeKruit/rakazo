@@ -8,6 +8,7 @@ import {
   releaseRecruitingDiscovery,
   uncollectedRecruitingSearches,
 } from "./recruiting-assessments.js";
+import { projectRecruitingInboxMessages } from "./recruiting-global-inbox.js";
 import {
   continueRoleDiscovery,
   roleDiscoveryGate,
@@ -266,6 +267,38 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
 
     // Another account reads nothing of these roles.
     expect(await readRoleActivity(prisma, { spaceId, userId: "someone-else" }, {})).toEqual([]);
+
+    // The older check-ins only named provider IDs. Recover both same-role originals of r1,
+    // without adding an older namesake, another role's mail, or a second copy of r2's summary.
+    const original = (sourceId: string, date = new Date()) => ({
+      id: sourceId + ":r1",
+      sourceId,
+      sourceName: "Mailbox",
+      providerMessageId: "r1",
+      savedRead: null,
+      direction: "received" as const,
+      sender: "r@example.test",
+      recipients: ["recruiter@example.test"],
+      subject: "Reply",
+      body: "Yes",
+      snippet: false,
+      date: date.toISOString(),
+      url: null,
+    });
+    const mailboxOwner = { ...actor, email: "recruiter@example.test", isDeploymentOwner: false };
+    await projectRecruitingInboxMessages(prisma, mailboxOwner, {
+      roleId: role.roleId,
+      observedAt: new Date(),
+      emails: [original("a"), original("b"), original("before", before)],
+    });
+    await projectRecruitingInboxMessages(prisma, mailboxOwner, {
+      roleId: other.roleId,
+      observedAt: new Date(),
+      emails: [original("other")],
+    });
+    const restored = await readRoleActivity(prisma, actor, { since: away });
+    expect(restored.find((r) => r.roleId === role.roleId)?.since?.repliesReceived).toBe(4);
+    expect(restored.find((r) => r.roleId === other.roleId)?.since?.repliesReceived).toBe(0);
   });
 
   it("leaves out people marked not a fit, and the sidebar's role row reads the same count", async () => {

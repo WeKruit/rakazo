@@ -21,6 +21,7 @@ import { SidePanelSizeContext } from "../ResizableSidePanel";
 import { useRecruitingChatContext } from "../shell/recruiting-chat-context";
 import { ActivityTab } from "./ActivityTab";
 import { AssessmentCard } from "./AssessmentCard";
+import { CandidateMailMaterials } from "./CandidateMailMaterials";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import type { RecruitingDetailController, RecruitingDetailView } from "./detail";
 import { HighlightText } from "./evidence";
@@ -449,6 +450,11 @@ export function RecruitingDetailPanel({
               >
                 {person.name}
               </h2>
+              {candidate?.origin === "recruiter_outreach" ? (
+                <p className="text-xs text-muted-foreground">
+                  <Trans>Recruiter-provided · contacted</Trans>
+                </p>
+              ) : null}
               {role ? (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   {company && (companyLogo || sections.company.host) ? (
@@ -623,7 +629,7 @@ export function RecruitingDetailPanel({
                   {isShortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
                 </Button>
               ) : null}
-              {resumeUrl ? (
+              {resumeUrl && !(current.role && reminderKeys.length) ? (
                 <a
                   href={resumeUrl}
                   target="_blank"
@@ -647,6 +653,21 @@ export function RecruitingDetailPanel({
             </div>
           ) : null}
         </div>
+        {current.role && reminderKeys.length ? (
+          <div className="px-4">
+            <CandidateMailMaterials
+              roleId={current.role.roleId}
+              candidateKeys={reminderKeys}
+              existingResume={
+                resumeUrl ? (
+                  <a href={resumeUrl} target="_blank" rel="noreferrer" className="underline">
+                    <Trans>Resume</Trans>
+                  </a>
+                ) : null
+              }
+            />
+          </div>
+        ) : null}
         <nav
           aria-label={t`Profile navigation`}
           className="sticky top-0 z-10 flex flex-col gap-1 border-b border-sidebar-border bg-background px-3 pt-3 pb-2"

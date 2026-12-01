@@ -1,5 +1,6 @@
+import { readRoleMailContacts } from "./recruiting-role-mail-contacts.js";
 import type { Actor, RecruitingCrmCandidateSync, RecruitingCrmTarget } from "@rakazo/contracts";
-import { matchRoleCandidateIdentities } from "@rakazo/core";
+import { matchRoleCandidateIdentities, recruitingLinkedinPersonKey } from "@rakazo/core";
 import { Prisma, type PrismaClient } from "./client.js";
 import {
   attachedCrmTarget,
@@ -9,11 +10,162 @@ import {
   requireRecruitingRoleForRead,
 } from "./recruiting.js";
 import { RecruitingConflictError } from "./recruiting-errors.js";
+import { IsolationError } from "./scope.js";
 
 type Tx = Prisma.TransactionClient;
 
+/** Resolve the two profile keys against this role's current stored CRM membership. */
+export async function roleMaterialCandidateIdentities(tx: Tx, actor: Actor, roleId: string) {
+  const role = await requireRecruitingRoleForRead(tx, actor, roleId);
+  const matches = new Map<string, string>();
+  const crm = new Map<
+    string,
+    { id: string; email: string | null; firstSyncedAt: Date; otherScopeSince?: Date }
+  >();
+  const result = {
+    threadId: role.sourceThreadId,
+    matches,
+    crm,
+    currentScopeAt: null as Date | null,
+  };
+  let binding: Awaited<ReturnType<typeof crmBindingReceipt>> | null;
+  let target: RecruitingCrmTarget | undefined;
+  try {
+    binding = role.crmBindingEffectId
+      ? await crmBindingReceipt(tx, actor, roleId, role.crmBindingEffectId)
+      : null;
+    target = (await attachedCrmTarget(tx, actor, roleId, role.sourceThreadId)) ?? binding?.target;
+  } catch (error) {
+    if (error instanceof IsolationError || error instanceof RecruitingConflictError) return result;
+    throw error;
+  }
+  if (!target) return result;
+  const scope = {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    mcpServerId: target.mcpServerId,
+    organizationId: target.organizationId,
+    archivedAt: null,
+  };
+  const memberships = await tx.recruitingCrmRoleContact.findMany({
+    where: {
+      archivedAt: null,
+      role: {
+        ...scope,
+        crmRoleId: target.crmRoleId,
+        mcpServer: { enabled: true, revision: target.serverRevision },
+      },
+      contact: scope,
+    },
+    select: {
+      contact: {
+        select: {
+          id: true,
+          crmCandidateId: true,
+          linkedinUrl: true,
+          email: true,
+          firstSyncedAt: true,
+        },
+      },
+    },
+  });
+  if (!memberships.length) return result;
+  const attachment = await tx.recruitingCrmWorkspaceAttachment.findUnique({
+    where: { roleId },
+    select: { observedAt: true },
+  });
+  const bound =
+    binding &&
+    (await tx.externalEffect.findUnique({
+      where: { id: binding.bindingEffectId },
+      select: { updatedAt: true },
+    }));
+  result.currentScopeAt = attachment?.observedAt ?? bound?.updatedAt ?? null;
+  // CRM-only archival receipts predate namespaced keys. A recycled provider ID can refer
+  // to two real people even when both have the same name and mailbox.
+  const otherScopes = await tx.recruitingCrmContact.groupBy({
+    by: ["crmCandidateId"],
+    where: {
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+      crmCandidateId: { in: memberships.map(({ contact }) => contact.crmCandidateId) },
+      NOT: { mcpServerId: target.mcpServerId, organizationId: target.organizationId },
+    },
+    _min: { firstSyncedAt: true },
+  });
+  const otherSince = new Map(
+    otherScopes.map((row) => [row.crmCandidateId, row._min.firstSyncedAt ?? undefined]),
+  );
+  const { identityIds } = await candidateCrmIdentities(tx, actor, roleId, binding);
+  const candidates = await tx.recruitingCandidate.findMany({
+    where: { roleId },
+    select: { candidateKey: true },
+  });
+  const profiles = new Map<string, Set<string>>();
+  const occurrences = await tx.recruitingCandidateOccurrence.findMany({
+    where: { roleId, linkedinUrl: { not: null } },
+    distinct: ["candidateKey", "linkedinUrl"],
+    select: { candidateKey: true, linkedinUrl: true },
+  });
+  for (const row of occurrences) {
+    const profile = recruitingLinkedinPersonKey(row.linkedinUrl ?? "");
+    if (!profile) continue;
+    const keys = profiles.get(row.candidateKey) ?? new Set();
+    keys.add(profile);
+    profiles.set(row.candidateKey, keys);
+  }
+  const sources = candidates.map(({ candidateKey }) => {
+    const keys = profiles.get(candidateKey) ?? new Set<string>();
+    if (candidateKey.startsWith("linkedin:/in/")) keys.add(candidateKey);
+    const profile = keys.size === 1 ? [...keys][0] : null;
+    return {
+      key: `sourced:${candidateKey}`,
+      linkedinUrl: profile ? `https://www.linkedin.com${profile.slice("linkedin:".length)}` : null,
+      crmCandidateIds: [...(identityIds.get(candidateKey) ?? [])],
+    };
+  });
+  const contacts = memberships.map(({ contact }) => {
+    const key = `crm:${contact.crmCandidateId}`;
+    crm.set(key, { ...contact, otherScopeSince: otherSince.get(contact.crmCandidateId) });
+    return { key, crmCandidateId: contact.crmCandidateId, linkedinUrl: contact.linkedinUrl };
+  });
+  // A shared address alone is insufficient to disclose application documents.
+  for (const [key, source] of matchRoleCandidateIdentities(sources, contacts))
+    matches.set(key, source);
+  return result;
+}
+
 export function candidateMatchesText(query: string) {
-  return Prisma.sql`strpos(lower(regexp_replace(concat_ws(' ', b."name", b."title", b."company", b."location", b."linkedinUrl", b."candidateKey"), '[[:space:]]+', ' ', 'g')), lower(regexp_replace(${query}, '[[:space:]]+', ' ', 'g'))) > 0`;
+  return Prisma.sql`strpos(lower(regexp_replace(concat_ws(' ', b."name", b."title", b."company", b."location", b."linkedinUrl", b.email, b."candidateKey"), '[[:space:]]+', ' ', 'g')), lower(regexp_replace(${query}, '[[:space:]]+', ' ', 'g'))) > 0`;
+}
+
+/** Authorize the role and read its current CRM target without loading any candidate list. */
+export function recruitingRoleContactScope(
+  prisma: PrismaClient,
+  actor: Actor,
+  roleId: string,
+  candidateKeys: readonly string[] = [],
+) {
+  return prisma.$transaction(async (tx) => {
+    const role = await requireRecruitingRoleForRead(tx, actor, roleId);
+    const attached = await attachedCrmTarget(tx, actor, role.id, role.sourceThreadId);
+    const binding =
+      role.crmBindingEffectId && (!attached || candidateKeys.length)
+        ? await crmBindingReceipt(tx, actor, role.id, role.crmBindingEffectId)
+        : null;
+    const { identityIds } = await candidateCrmIdentities(
+      tx,
+      actor,
+      role.id,
+      binding,
+      candidateKeys,
+    );
+    return {
+      sourceThreadId: role.sourceThreadId,
+      target: attached ?? binding?.target ?? null,
+      identityIds,
+    };
+  });
 }
 
 /** Read the latest import state and every verified identity from this role's current binding. */
@@ -171,10 +323,11 @@ export async function listRecruitingRoleCandidateIdentities(
       if (!sameRole)
         throw new RecruitingConflictError("The role CRM binding changed during this read.");
       const { identityIds } = await candidateCrmIdentities(tx, actor, roleId, binding);
+      const named = await readRoleMailContacts(tx, actor, roleId);
       const rows = await tx.$queryRaw<
-        { key: string; linkedinUrl: string | null; matchesQuery: boolean }[]
+        { key: string; linkedinUrl: string | null; email: string | null; matchesQuery: boolean }[]
       >(
-        Prisma.sql`${candidateIndexQuery(roleId)} SELECT b."candidateKey" AS key, b."linkedinUrl",
+        Prisma.sql`${candidateIndexQuery(roleId, undefined, undefined, undefined, named)} SELECT b."candidateKey" AS key, b."linkedinUrl", b.email,
         ${query ? candidateMatchesText(query) : Prisma.sql`true`} AS "matchesQuery" FROM base b`,
       );
       return rows.map((row) => ({

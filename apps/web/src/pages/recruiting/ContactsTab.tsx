@@ -148,7 +148,7 @@ export function ContactsTab(
       person: {
         candidateId: crm?.candidateId ?? candidate!.candidateKey,
         name: row.name ?? t`Unnamed candidate`,
-        email: crm?.email ?? rowLookups[0]?.emails[0]?.address ?? sections.email,
+        email: row.email ?? rowLookups[0]?.emails[0]?.address ?? sections.email,
         phone: crm?.phone ?? rowLookups[0]?.phones[0]?.number ?? sections.phone,
         title: row.title,
         company: crm?.company ?? candidate?.company ?? null,
@@ -164,12 +164,14 @@ export function ContactsTab(
             actions: {
               ...(sourced.sendEmail ? { emailDraft: () => sourced.sendEmail!(candidate) } : {}),
               ...(sourced.findEmail ? { findEmail: () => sourced.findEmail!(candidate) } : {}),
-              shortlist: {
-                shortlisted: candidate.shortlisted,
-                disabled: !sourced.ready,
-                set: (value: boolean) => sourced.setShortlist(candidate, value),
-              },
-              openEvidence: (trigger: HTMLElement) => sourced.openEvidence(candidate, trigger),
+              ...(candidate.origin !== "recruiter_outreach" && {
+                shortlist: {
+                  shortlisted: candidate.shortlisted,
+                  disabled: !sourced.ready,
+                  set: (value: boolean) => sourced.setShortlist(candidate, value),
+                },
+                openEvidence: (trigger: HTMLElement) => sourced.openEvidence(candidate, trigger),
+              }),
             },
           }
         : {}),
@@ -299,7 +301,7 @@ export function ContactsTab(
             return (
               <>
                 <span className="flex flex-wrap items-center gap-2">
-                  {candidate && sourced ? (
+                  {candidate && sourced && candidate.origin !== "recruiter_outreach" ? (
                     <Button
                       size="sm"
                       variant="outline"

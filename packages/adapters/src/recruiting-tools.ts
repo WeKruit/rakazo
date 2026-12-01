@@ -26,6 +26,7 @@ import {
   listRunToolResults,
   recruitingCsvImportReceipt,
   recruitingPeopleSearchReceipt,
+  roleCampaignLeadAddresses,
   saveRecruitingCandidateCsvImport,
   saveRecruitingCandidatePeopleSearch,
   scoped,
@@ -873,17 +874,6 @@ export function unresolvedContactEmailError(runId: string, email: string, name?:
     : null;
 }
 
-/** candidate_key -> lead email recorded when people were added to the role's outreach campaign. */
-function roleCampaignLeadEmails(bindings: Awaited<ReturnType<typeof listRoleCampaigns>>) {
-  const emails = new Map<string, string>();
-  for (const { binding } of bindings) {
-    const leads = (binding as { leads?: Record<string, { email?: unknown }> }).leads;
-    for (const [key, lead] of Object.entries(leads ?? {}))
-      if (typeof lead?.email === "string") emails.set(key, lead.email);
-  }
-  return emails;
-}
-
 /** Resolve a named person through the role's CRM-bound contacts and saved candidate pool. */
 export async function resolveRecruitingContact(
   deps: {
@@ -943,7 +933,7 @@ export async function resolveRecruitingContact(
     userId: actor.userId,
     roleId: input.roleId,
   });
-  const leadEmails = roleCampaignLeadEmails(campaigns);
+  const leadEmails = new Map(roleCampaignLeadAddresses(campaigns));
   const email = input.nameOrEmail.includes("@") ? input.nameOrEmail.trim().toLowerCase() : null;
   const found = pool.length ? await lookedUpContactEmails(deps.prisma, actor) : new Map();
   const result = matchRecruitingContacts(

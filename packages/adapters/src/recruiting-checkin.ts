@@ -7,24 +7,28 @@ import type {
 } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence, RunTrigger } from "@rakazo/contracts";
+import { needsInboxAttachmentRead } from "@rakazo/contracts";
 import { recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  listRecruitingCandidates,
   projectRecruitingInboxMessages,
   recruitingGlobalGroupId,
+  recruitingRoleContactScope,
   submitConversationWakeOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { admitCandidateArrival } from "./candidate-mail-arrival.js";
 import { scanCandidateMailboxes } from "./candidate-mail-scan.js";
 import type { CandidateRecord } from "./candidate-record.js";
 import { candidateRecordLine, readCandidateRecords } from "./candidate-record.js";
 import {
+  type CheckinReply,
   conversationCalls,
   directCampaigns,
   directRepliesSince,
   gmailRepliesSince,
   gmailSends,
+  mailHeaderAddress,
   recentGmailSenders,
   recipientNames,
   seenEmailIds,
@@ -195,6 +199,9 @@ type CheckinThread = {
   groupId: string | null;
 };
 
+const observedInbound = (email: RecruitingCorrespondence["emails"][number]) =>
+  email.direction === "received" && Boolean(email.sourceId) && !email.crm && !email.imported;
+
 /** The conversation's active members and the one who speaks to the recruiter (its lead). */
 async function conversationBots(
   prisma: PrismaClient,
@@ -256,45 +263,76 @@ async function mailboxRepliesSince(
   },
   actor: Actor,
   target: RecruitingThreadTarget,
+  roleId: string,
   since: string,
   signal: AbortSignal,
-): Promise<{ replies: RecruitingRoleReply[]; complete: boolean }> {
-  const replies: RecruitingRoleReply[] = [];
+): Promise<{ replies: CheckinReply[]; complete: boolean }> {
+  const replies: CheckinReply[] = [];
   let complete = true;
+  const inbox = (page: Parameters<typeof getRecruitingCorrespondence>[6]) =>
+    getRecruitingCorrespondence(deps.prisma, actor, target, "inbox", undefined, undefined, page, {
+      connectors: deps.connector,
+      jobs: deps.jobs,
+      artifacts: deps.artifacts,
+      signal,
+      reauthorize: async () => target,
+    });
   for (let cursor: string | undefined, pages = 0; ; pages++) {
-    const read = await getRecruitingCorrespondence(
-      deps.prisma,
-      actor,
-      target,
-      "inbox",
-      undefined,
-      undefined,
-      { limit: 50, ...(cursor ? { cursor } : {}) },
-      {
-        connectors: deps.connector,
-        jobs: deps.jobs,
-        artifacts: deps.artifacts,
-        signal,
-        reauthorize: async () => target,
-      },
-    );
+    const read = await inbox({ limit: 50, ...(cursor ? { cursor } : {}) });
     if (read.status === "failed") throw new Error("mailbox read failed");
+    if (read.roleId !== roleId) throw new Error("The mailbox read belongs to another role.");
+    const history = read.emails.filter((email) => !observedInbound(email));
+    if (history.length) {
+      await projectRecruitingInboxMessages(deps.prisma, actor, {
+        roleId,
+        emails: history,
+        observedAt: new Date(read.checkedAt ?? Date.now()),
+      });
+    }
     complete &&= read.status !== "not_checked";
     const inWindow = read.emails.filter(
       (email) => !email.date || Date.parse(email.date) >= Date.parse(since),
     );
-    for (const email of inWindow)
-      if (email.direction === "received" && email.providerMessageId && email.date)
+    for (const email of inWindow) {
+      if (email.direction === "received" && email.providerMessageId && email.date) {
+        let original = observedInbound(email) ? email : undefined;
+        if (
+          original &&
+          (original.snippet || (!original.receivedFiles && needsInboxAttachmentRead(original)))
+        ) {
+          const detail = await inbox({ message: original }).catch(() => {
+            signal.throwIfAborted();
+            return null;
+          });
+          const full = detail?.emails[0];
+          if (
+            detail?.roleId !== roleId ||
+            !full ||
+            full.id !== email.id ||
+            full.sourceId !== email.sourceId ||
+            full.providerMessageId !== email.providerMessageId ||
+            !observedInbound(full) ||
+            full.snippet
+          ) {
+            // Leave only this original pending. The next sweep can obtain it independently.
+            complete = false;
+            continue;
+          }
+          original = full;
+        }
         replies.push({
           id: email.providerMessageId,
+          ...(original ? { original } : {}),
           crmCandidateId: "",
           name: null,
-          email: email.sender,
+          email: mailHeaderAddress(email.sender) ?? null,
           at: email.date,
           from: email.sender,
           subject: email.subject,
           body: email.body,
         });
+      }
+    }
     if (!read.nextCursor || !inWindow.length) return { replies, complete };
     // A mailbox that keeps paging past this many pages is reported as not read to the end.
     if (pages >= MAILBOX_PAGES) return { replies, complete: false };
@@ -369,8 +407,7 @@ export async function startRecruitingCheckin(
     isDeploymentOwner: false,
   };
   const target = role
-    ? (await listRecruitingCandidates(deps.prisma, actor, { roleId: role.id, limit: 1 })).crmTarget
-        ?.target
+    ? (await recruitingRoleContactScope(deps.prisma, actor, role.id)).target
     : undefined;
   // A CRM-linked role is read through its CRM; any other role through its own mailbox.
   const members = await conversationBots(deps.prisma, thread);
@@ -416,7 +453,7 @@ export async function startRecruitingCheckin(
     ...reportedReplyIds(earlier.map((run) => run.checkinReplyIds)),
     ...seenEmailIds(calls),
   ]);
-  let read: Awaited<ReturnType<typeof readRecruitingRoleRepliesSince>>;
+  let read: { replies: CheckinReply[]; complete: boolean };
   // The reads that could not cover the whole window, as the wake names them.
   const unread: string[] = [];
   // Mail read here that no role page reads is stored for the account Inbox: under the role, or
@@ -448,6 +485,7 @@ export async function startRecruitingCheckin(
                   memberBotIds: members.ids,
                 }
               : { kind: "bot", botId: bots.speaker, threadId: thread.id },
+            role.id,
             since,
             context.signal,
           );
@@ -462,7 +500,7 @@ export async function startRecruitingCheckin(
         since,
         reported,
       );
-      rows.push(...threads.rows);
+      rows.push(...threads.rows.filter((mail) => !role || !observedInbound(mail)));
       read = { replies: [...read.replies, ...threads.replies], complete: read.complete };
     }
   } catch (error) {
@@ -480,7 +518,24 @@ export async function startRecruitingCheckin(
         error: error instanceof Error ? error.name : "Unknown error",
       }),
     );
-  const fresh = read.replies.filter((reply) => !reported.has(reply.id));
+  // A role mailbox original uses the same owned message, role routing and replay key as a push.
+  // CRM-only observations and conversations outside a recruiting role keep their check-in.
+  const summaries: CheckinReply[] = [];
+  for (const reply of read.replies) {
+    if (role && reply.original) {
+      if (reply.automatic !== "automatic_reply")
+        await admitCandidateArrival(
+          deps,
+          actor,
+          undefined,
+          reply.original.sourceId,
+          reply.original,
+        );
+    } else {
+      summaries.push(reply);
+    }
+  }
+  const fresh = summaries.filter((reply) => !reported.has(reply.id));
   const automatic = fresh.filter((reply) => reply.automatic === "automatic_reply");
   const people = fresh.filter((reply) => reply.automatic !== "automatic_reply");
   const left = people.slice(0, MAX_REPLIES);

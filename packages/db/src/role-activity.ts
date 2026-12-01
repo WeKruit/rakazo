@@ -9,10 +9,7 @@ import { type RecruitingRequestProgress, roleRequestFacts } from "./recruiting-r
 // is derived, nothing reads words). The run facts and the role link read this one source, so
 // the main chat, the role link and the role's own chat say the same thing (E16, E17).
 
-type ActivityDb = Pick<
-  PrismaClient,
-  "$queryRaw" | "user" | "run" | "thread" | "externalEffect" | "sessionInput"
->;
+type ActivityDb = Pick<PrismaClient, "$queryRaw" | "user" | "run" | "thread" | "externalEffect">;
 
 /** The people search running for a conversation, from the one work read, if any. */
 export function roleSearch(
@@ -61,7 +58,7 @@ async function sinceFacts(
   since: Date,
   verifiedPresented: number,
 ): Promise<NonNullable<RoleActivity["since"]>> {
-  const [sends, checkins] = await Promise.all([
+  const [sends, [replies]] = await Promise.all([
     prisma.externalEffect.findMany({
       where: {
         spaceId: actor.spaceId,
@@ -72,27 +69,42 @@ async function sinceFacts(
       },
       select: { kind: true, request: true, result: true },
     }),
-    // Candidate replies reach the role's session as check-in inputs naming each reply once.
-    prisma.sessionInput.findMany({
-      where: {
-        trigger: "recruiting_checkin",
-        createdAt: { gt: since },
-        session: { threadId: role.threadId, userId: actor.userId, spaceId: actor.spaceId },
-      },
-      select: { payload: true },
-    }),
+    // A current wake names its original Inbox row. Older summaries only carry provider IDs.
+    // Use scoped originals where available; an unresolved summary proves at most one per ID.
+    prisma.$queryRaw<{ count: number }[]>`
+      WITH mentions AS (
+        SELECT DISTINCT i.payload->>'wakeKey' AS wake, item #>> '{}' AS provider_id
+        FROM conversation_sessions s JOIN session_inputs i ON i."sessionId"=s.id
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i.payload->'checkinReplyIds')='array'
+          THEN i.payload->'checkinReplyIds' ELSE '[]'::jsonb END) item
+        WHERE s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s."threadId"=${role.threadId}
+          AND i.trigger='recruiting_checkin' AND i."createdAt">${since} AND jsonb_typeof(item)='string'
+      ), scoped AS (
+        SELECT id,source_id,dedupe_key,email->>'providerMessageId' AS provider_id,
+               coalesce(message_at,observed_at) AS received_at
+        FROM recruiting_inbox_messages
+        WHERE user_id=${actor.userId} AND space_id=${actor.spaceId} AND role_id=${role.roleId}
+          AND direction='received' AND source_kind IN ('observed','crm') AND email->>'imported' IS DISTINCT FROM 'true'
+          AND email->>'providerMessageId' IN (SELECT provider_id FROM mentions)
+      ), resolved AS (
+        SELECT DISTINCT m.provider_id, mail.dedupe_key
+        FROM mentions m
+        LEFT JOIN scoped anchor ON m.wake='inbound-mail:' || anchor.id
+        JOIN scoped mail ON mail.provider_id=m.provider_id AND
+          (CASE WHEN m.wake LIKE 'inbound-mail:%' THEN
+             CASE WHEN m.provider_id=anchor.provider_id THEN mail.id=anchor.id ELSE mail.source_id=anchor.source_id END
+           ELSE mail.received_at>${since} END)
+      )
+      SELECT (count(DISTINCT dedupe_key) + (SELECT count(DISTINCT m.provider_id) FROM mentions m
+        WHERE coalesce(m.wake,'') NOT LIKE 'inbound-mail:%'
+          AND NOT EXISTS (SELECT 1 FROM resolved r WHERE r.provider_id=m.provider_id)))::int AS count
+      FROM resolved`,
   ]);
-  const replies = new Set(
-    checkins.flatMap((input) => {
-      const ids = (input.payload as { checkinReplyIds?: unknown } | null)?.checkinReplyIds;
-      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-    }),
-  );
   return {
     at: since.toISOString(),
     verifiedPresented,
     emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result), 0),
-    repliesReceived: replies.size,
+    repliesReceived: replies!.count,
   };
 }
 

@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { AttachmentMimeType } from "@rakazo/contracts";
 import { ARTIFACT_NAME_MAX_LENGTH, ATTACHMENT_MAX_BYTES, DOCX_MIME_TYPE } from "@rakazo/contracts";
 import { inferAttachmentMimeType } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { receivedPart, receivedFileSelect, storeReceivedMailFile } from "./received-mail-file.js";
 import { getLogger } from "@rakazo/logging";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
@@ -18,7 +17,7 @@ const MAX_FILES = 5;
 const FETCH_TIMEOUT_MS = 20_000;
 // Files a recruiter or an agent can open as text or an image. HTML, JSON and archives stay out:
 // they are not résumé formats and carry active or nested content.
-const SAVED_TYPES = new Set<AttachmentMimeType>([
+export const SAVED_TYPES = new Set<AttachmentMimeType>([
   "application/pdf",
   DOCX_MIME_TYPE,
   "text/plain",
@@ -81,7 +80,7 @@ function savableFiles(email: InstantlyEmail): File[] {
   return files;
 }
 
-function safeName(value: string): string | null {
+export function safeName(value: string): string | null {
   const name = (value.split(/[\\/]/).pop() ?? "")
     .replace(/[\p{Cc}\p{Cf}]/gu, "")
     .trim()
@@ -90,7 +89,7 @@ function safeName(value: string): string | null {
 }
 
 /** The bytes must be what the file claims to be; a renamed executable is never kept. */
-function bytesMatch(mimeType: AttachmentMimeType, bytes: Uint8Array): boolean {
+export function bytesMatch(mimeType: AttachmentMimeType, bytes: Uint8Array): boolean {
   const starts = (...prefix: number[]) => prefix.every((byte, i) => bytes[i] === byte);
   switch (mimeType) {
     case "application/pdf":
@@ -117,6 +116,30 @@ function bytesMatch(mimeType: AttachmentMimeType, bytes: Uint8Array): boolean {
 const nonce = (owner: Owner, email: InstantlyEmail, file: File) =>
   `email-attachment:${owner.groupId ?? owner.botId}:${owner.sourceId}:${email.id}:${file.index}`;
 
+export async function readSavedEmailAttachments(
+  prisma: Pick<PrismaClient, "artifact">,
+  owner: Owner,
+  email: InstantlyEmail,
+): Promise<EmailAttachment[]> {
+  const files = savableFiles(email);
+  if (!files.length) return [];
+  const where = (file: File) => ({
+    spaceId: owner.spaceId,
+    userId: owner.userId,
+    receivedMailSource: { equals: receivedPart(owner, email.id, String(file.index)) },
+  });
+  const saved = await prisma.artifact.findMany({
+    where: { OR: files.map(where) },
+    select: { ...receivedFileSelect, receivedMailSource: true },
+  });
+  return files.flatMap((file) => {
+    const row = saved.find(
+      (row) => (row.receivedMailSource as { part?: string })?.part === String(file.index),
+    );
+    return row ? [{ id: row.id, name: row.name, mimeType: row.mimeType, size: row.size }] : [];
+  });
+}
+
 /**
  * Keep an inbound email's attachments as saved files, the same kind a recruiter uploads, so the
  * agent reads them with artifact_read and the inbox shows them. Each file is saved once per
@@ -131,19 +154,22 @@ export async function saveEmailAttachments(
 ): Promise<EmailAttachment[]> {
   const files = savableFiles(email);
   if (!files.length) return [];
-  const where = (file: File) => ({
-    spaceId: owner.spaceId,
-    userId: owner.userId,
-    clientNonce: nonce(owner, email, file),
-  });
+  if (!options.download) return readSavedEmailAttachments(deps.prisma, owner, email);
   const saved = await deps.prisma.artifact.findMany({
-    where: { OR: files.map(where) },
-    select: { id: true, name: true, mimeType: true, size: true, clientNonce: true },
+    where: {
+      OR: files.map((file) => ({
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        receivedMailSource: { equals: receivedPart(owner, email.id, String(file.index)) },
+      })),
+    },
+    select: { ...receivedFileSelect, receivedMailSource: true },
   });
-  const byNonce = new Map(saved.map((row) => [row.clientNonce, row]));
   const out: EmailAttachment[] = [];
   for (const file of files) {
-    const existing = byNonce.get(nonce(owner, email, file));
+    const existing = saved.find(
+      (row) => (row.receivedMailSource as { part?: string })?.part === String(file.index),
+    );
     if (existing) {
       out.push({
         id: existing.id,
@@ -153,7 +179,6 @@ export async function saveEmailAttachments(
       });
       continue;
     }
-    if (!options.download) continue;
     const kept = await saveOne(deps, owner, email, file, options.signal).catch((error) => {
       getLogger().warn("email_attachment.not_saved", {
         mimeType: file.mimeType,
@@ -183,54 +208,15 @@ async function saveOne(
     signal,
   });
   if (!bytes.byteLength || !bytesMatch(file.mimeType, bytes)) return null;
-  const context = {
-    operationId: nonce(owner, email, file),
-    traceId: nonce(owner, email, file),
-    spaceId: owner.spaceId,
-    userId: owner.userId,
-    botId: owner.botId,
-    signal: signal ?? new AbortController().signal,
-  };
-  const stored = await deps.artifacts.put(
-    { name: file.name, mimeType: file.mimeType, bytes },
-    context,
+  return storeReceivedMailFile(
+    deps,
+    owner,
+    receivedPart(owner, email.id, String(file.index)),
+    { name: file.name, mimeType: file.mimeType },
+    bytes,
+    signal ?? new AbortController().signal,
+    nonce(owner, email, file),
   );
-  const select = { id: true, name: true, mimeType: true, size: true } as const;
-  try {
-    // Its own file family: two candidates' "Resume.pdf" are never versions of one another.
-    return await deps.prisma.artifact.create({
-      data: {
-        spaceId: owner.spaceId,
-        userId: owner.userId,
-        botId: owner.botId,
-        groupId: owner.groupId ?? null,
-        runId: owner.runId ?? null,
-        name: file.name,
-        description: email.from_address_email
-          ? `Email attachment from ${email.from_address_email}`.slice(0, 280)
-          : "Email attachment",
-        mimeType: file.mimeType,
-        size: bytes.byteLength,
-        hash: createHash("sha256").update(bytes).digest("hex"),
-        storageKey: stored.id,
-        clientNonce: nonce(owner, email, file),
-      },
-      select,
-    });
-  } catch (error) {
-    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
-    // A concurrent read saved the same file first.
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
-      return deps.prisma.artifact.findFirst({
-        where: {
-          spaceId: owner.spaceId,
-          userId: owner.userId,
-          clientNonce: nonce(owner, email, file),
-        },
-        select,
-      });
-    throw error;
-  }
 }
 
 const LOCAL_READ = "local_native_instantly_rest";

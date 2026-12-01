@@ -176,7 +176,10 @@ export function executeRecruitingNotesTool(
   prisma: PrismaClient,
   actor: Actor,
   botId: string,
-  input: RecruitingNotesToolInput,
+  input: Exclude<
+    RecruitingNotesToolInput,
+    { operation: "archive_material" | "read_mail_files" | "list_materials" }
+  >,
 ) {
   switch (input.operation) {
     case "list": {

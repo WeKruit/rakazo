@@ -10,7 +10,11 @@ import {
   prepareNativeRecruitingCandidateDecision,
   readRecruitingFeedbackContext,
 } from "./recruiting.js";
+import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
+
+// These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
+vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
 vi.mock("./events.js", async (load) => ({
   ...(await load<typeof import("./events.js")>()),

@@ -17,6 +17,7 @@ import {
   createRepos,
   getRecruitingWorkspace,
   IsolationError,
+  listRecruitingContacts,
   listRecruitingFeedback,
   listRecruitingReminders,
   listRecruitingSchedulingPlans,
@@ -37,6 +38,8 @@ import {
   getRecruitingRoleCandidates,
   phaseTimer,
 } from "./recruiting-reads.js";
+
+export const listRecruitingAccountContacts = listRecruitingContacts;
 
 export type RecruitingAccountReadDeps = {
   prisma: PrismaClient;

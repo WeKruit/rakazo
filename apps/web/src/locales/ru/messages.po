@@ -6381,3 +6381,72 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé"
+msgstr "Резюме"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "Портфолио"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "Ссылка на профиль"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "Контакт"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "Другие материалы"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "Актуальное резюме"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "Предпочтительный контакт"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "Подключённый аккаунт Google Диска разрешил сохранить эту копию."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "Подключённый аккаунт Google Диска разрешает скачивание. Копия не сохранена."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "Подключённый аккаунт Google Диска может просматривать сведения о файле."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "Подключённому аккаунту Google Диска отказано в доступе."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "Подключённый аккаунт Google Диска не нашёл файл или не получил к нему доступ."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "Доступ по ссылке ещё не проверен."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Текст, экспортированный из Google Документов"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "Не удалось прочитать материалы, отправленные кандидатом."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "Материалы от кандидата"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "Добавлен рекрутером · контакт установлен"

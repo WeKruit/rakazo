@@ -3917,6 +3917,31 @@ it("ignores late saved-result pages while retaining the original candidate discu
   });
 });
 
+it("opens an outreach-only profile without requesting a sourcing record or offering the sourcing shortlist", async () => {
+  const contact = {
+    ...candidateFixture("email:test@example.test"),
+    name: "Provided contact",
+    origin: "recruiter_outreach",
+  };
+  api.listCandidates.mockResolvedValue(candidatePage([contact]));
+  api.listResearch.mockResolvedValue({ observations: [] });
+  const view = await mounted();
+  await view.click("Evidence");
+  await vi.waitFor(async () => {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(view.container.textContent).toContain("Provided contact");
+  });
+  expect.soft(view.container.querySelector('[aria-label="Shortlist Provided contact"]')).toBeNull();
+  await view.click("Provided contact");
+  await vi.waitFor(async () => {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Recruiter-provided · contacted",
+    );
+  });
+  expect(api.listCandidateSources).not.toHaveBeenCalled();
+});
+
 it("shows saved source rounds with their exact original revision and Artifact", async () => {
   const f = rawResultsFixture();
   api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("raw-person")]));
@@ -4718,6 +4743,10 @@ it.each(["Cards", "Table"])(
     const view = await mounted("thread-1", undefined, false);
     await view.click("Evidence");
     await view.click(viewName);
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(view.container.querySelector('[aria-label="Research match"]')).not.toBeNull();
+    });
     const list = view.container.querySelector(viewName === "Cards" ? "ul" : "tbody")!;
     const matches = [...list.querySelectorAll('[aria-label="Research match"]')];
     expect(matches).toHaveLength(5);
@@ -4779,6 +4808,10 @@ it.each(["Cards", "Table"])(
     expect(list.textContent).toContain("Resume: Could not access");
     expect(api.listCandidateSources).not.toHaveBeenCalled();
     await view.click(candidate.name);
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    });
     const dialog = view.container.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Resume: Could not access");
     expect(dialog.textContent).not.toContain("Resume missing");

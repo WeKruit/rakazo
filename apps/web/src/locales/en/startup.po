@@ -5877,3 +5877,8 @@ msgstr "Your name"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "Your saved sequence will stay unchanged."
+
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "Recruiter-provided · contacted"

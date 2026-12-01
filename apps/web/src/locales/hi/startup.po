@@ -5877,3 +5877,8 @@ msgstr "आपका नाम"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr ""
+
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "भर्तीकर्ता ने दिया · संपर्क किया गया"

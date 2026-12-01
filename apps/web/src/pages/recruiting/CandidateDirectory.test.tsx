@@ -277,6 +277,17 @@ it("uses source-revision-matched criterion definitions in table and cards, never
   expect(view.textContent).toContain("Criterion name unavailable · R4 · Partial match");
 });
 
+it("shows a contacted recruiter's referral with its true source in a mixed search directory", async () => {
+  const contact = row("referral");
+  contact.sourced!.origin = "recruiter_outreach";
+  const graded = row("graded", [field("Match score", "82")]);
+  const { view } = await mount(<CandidateDirectory rows={[graded, contact]} onOpen={vi.fn()} />);
+  const referral = button(view, contact.name!).closest("tr")!;
+  expect(referral.textContent).toContain("Recruiter-provided · contacted");
+  expect(referral.textContent).not.toMatch(/\bExa\b/);
+  expect(referral.querySelector('[title="Exa grade"]')).toBeNull();
+});
+
 it("shows the search grade column only once someone in the list has an assessment", async () => {
   const { view, render } = await mount(
     <CandidateDirectory rows={[row("a"), row("b")]} onOpen={vi.fn()} />,

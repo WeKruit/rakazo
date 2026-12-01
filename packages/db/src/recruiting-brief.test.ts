@@ -6,7 +6,11 @@ import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import * as recruiting from "./recruiting.js";
+import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
+
+// These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
+vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
 const actor: Actor = {
   spaceId: "space",

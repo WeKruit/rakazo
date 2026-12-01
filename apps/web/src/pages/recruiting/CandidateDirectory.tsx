@@ -367,17 +367,24 @@ export function CandidateDirectory({
           ? t`Shortlisted`
           : t`Saved`);
   const nameButton = (row: RoleCandidate, index: number) => (
-    <button
-      type="button"
-      data-candidate-name
-      aria-haspopup="dialog"
-      aria-current={selectedKey === row.key ? "true" : undefined}
-      className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
-      title={row.name ?? undefined}
-      onClick={(event) => onOpen(row, index, event.currentTarget)}
-    >
-      {row.name ?? t`Unnamed candidate`}
-    </button>
+    <>
+      <button
+        type="button"
+        data-candidate-name
+        aria-haspopup="dialog"
+        aria-current={selectedKey === row.key ? "true" : undefined}
+        className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
+        title={row.name ?? undefined}
+        onClick={(event) => onOpen(row, index, event.currentTarget)}
+      >
+        {row.name ?? t`Unnamed candidate`}
+      </button>
+      {row.sourced?.origin === "recruiter_outreach" ? (
+        <span className="block text-xs text-muted-foreground">
+          <Trans>Recruiter-provided · contacted</Trans>
+        </span>
+      ) : null}
+    </>
   );
   if (!rows.length) return null;
   return (
@@ -650,7 +657,9 @@ export function CandidateDirectory({
                 ) : null}
                 {showFit ? (
                   <td className="px-3 py-2">
-                    <Fit ranking={profile.ranking} sections={profile.sections} compact />
+                    {row.sourced?.origin !== "recruiter_outreach" ? (
+                      <Fit ranking={profile.ranking} sections={profile.sections} compact />
+                    ) : null}
                   </td>
                 ) : null}
                 {renderActions ? (
@@ -719,7 +728,7 @@ export function CandidateDirectory({
                     <Education profile={profile} />
                   </div>
                 ) : null}
-                {showFit ? (
+                {showFit && row.sourced?.origin !== "recruiter_outreach" ? (
                   <div className="mt-4 flex-1 border-t border-border pt-3">
                     <p className="mb-1 text-xs text-muted-foreground">
                       <Trans>Exa grade</Trans>

@@ -2,6 +2,17 @@ import type { Actor } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "./client.js";
 
+/** A native activation names campaignId; subsequent campaign reads use the supplier's id. */
+export const nativeCampaignDeliverySql = Prisma.sql`e.status='completed'
+  AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'
+  AND CASE e.kind WHEN 'instantly__instantly__activate_campaign' THEN e.result#>>'{structuredContent,result,campaignId}'
+    WHEN 'instantly__instantly__get_campaign' THEN COALESCE(e.result#>>'{structuredContent,result,id}',e.result#>>'{structuredContent,result,campaignId}') END=c."campaignId"
+  AND (e.kind<>'instantly__instantly__get_campaign' OR
+    COALESCE(e.request#>>'{2,route,resourceId}',e.request#>>'{3,resourceId}')=c."mcpServerId")`;
+
+export const nativeSentMailTimesSql = Prisma.sql`jsonb_each_text(CASE WHEN jsonb_typeof(e.result#>'{structuredContent,result,emailedAt}') = 'object'
+  THEN e.result#>'{structuredContent,result,emailedAt}' ELSE '{}'::jsonb END)`;
+
 /**
  * Adds product_mail_events(role, person, direction, at) to a query with the actor's roles
  * CTE (id and thread_id). Only unambiguous identity and dated provider observations count.
@@ -10,13 +21,14 @@ export function productMailSql(
   actor: Actor,
   roleIds: readonly string[] | undefined,
   keys: readonly string[] | undefined,
+  directory = false,
 ) {
   return Prisma.sql`
     mail_roles AS MATERIALIZED (
       SELECT r.* FROM roles r
       WHERE true
         ${roleIds?.length ? Prisma.sql`AND r.id IN (${Prisma.join(roleIds)})` : Prisma.empty}
-        ${keys?.length ? Prisma.sql`AND EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = r.id AND c."candidateKey" IN (${Prisma.join(keys)}))` : Prisma.empty}
+        ${keys?.length ? Prisma.sql`AND EXISTS (SELECT 1 FROM ${directory ? Prisma.sql`directory_people` : Prisma.sql`recruiting_candidates`} c WHERE c."roleId" = r.id AND c."candidateKey" IN (${Prisma.join(keys)}))` : Prisma.empty}
     ),
     role_campaigns AS MATERIALIZED (
       SELECT c.* FROM recruiting_role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
@@ -29,6 +41,7 @@ export function productMailSql(
           CASE WHEN jsonb_typeof(c.state->'leads') = 'object' THEN c.state->'leads' ELSE '{}'::jsonb END
         ) l JOIN recruiting_candidates rc ON rc."roleId" = c."roleId" AND rc."candidateKey" = l.key
         UNION ALL
+        ${directory ? Prisma.sql`SELECT d."roleId", d."outreachEmail", d."candidateKey" FROM directory_people d JOIN mail_roles r ON r.id=d."roleId" WHERE d."outreachEmail" IS NOT NULL UNION ALL` : Prisma.empty}
         SELECT o."roleId", lower(btrim(o.email)), o."candidateKey"
         FROM recruiting_candidate_occurrences o JOIN mail_roles r ON r.id = o."roleId"
         WHERE o.email IS NOT NULL
@@ -53,12 +66,8 @@ export function productMailSql(
         CASE WHEN pg_input_is_valid(sent.value, 'timestamp with time zone') THEN sent.value::timestamptz AT TIME ZONE 'UTC' END
       FROM role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
       JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
-      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND e.status = 'completed'
-        AND e.kind IN ('instantly__instantly__activate_campaign', 'instantly__instantly__get_campaign')
-        AND e.result#>>'{structuredContent,source}' = 'local_native_instantly_rest'
-        AND e.result#>>'{structuredContent,result,campaignId}' = c."campaignId"
-      CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(e.result#>'{structuredContent,result,emailedAt}') = 'object'
-        THEN e.result#>'{structuredContent,result,emailedAt}' ELSE '{}'::jsonb END) sent
+      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND ${nativeCampaignDeliverySql}
+      CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
       WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key
       UNION ALL
       SELECT r.id, lower(btrim(g.payload->>'to')), 'sent',

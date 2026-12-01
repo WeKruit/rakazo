@@ -270,12 +270,14 @@ export async function roleMayReadCandidateMail(
 export async function admitCandidateArrival(
   deps: Deps,
   actor: Actor,
-  globalThreadId: string,
+  requestedGlobalThreadId: string | undefined,
   sourceId: string,
   mail: Email,
 ) {
   if (
     mail.direction !== "received" ||
+    mail.imported ||
+    mail.crm ||
     mail.sourceId !== sourceId ||
     !mail.providerMessageId ||
     !mail.eaccount ||
@@ -287,13 +289,14 @@ export async function admitCandidateArrival(
   const global = await prisma.thread.findFirst({
     where: {
       ...owner,
-      id: globalThreadId,
+      ...(requestedGlobalThreadId ? { id: requestedGlobalThreadId } : {}),
       groupId: recruitingGlobalGroupId(actor),
       group: { archivedAt: null },
     },
-    select: { groupId: true },
+    select: { id: true },
   });
   if (!global) return;
+  const globalThreadId = global.id;
   const server = await prisma.mcpServer.findFirst({
     where: { ...owner, id: sourceId, enabled: true },
     select: { id: true, slug: true, secretId: true, endpoint: true },
@@ -345,21 +348,22 @@ export async function admitCandidateArrival(
         ...owner,
         ...(unique ? { roleId: unique.id } : { threadId: globalThreadId }),
         sourceId,
+        sourceKind: "observed",
+        direction: "received",
         email: { path: ["providerMessageId"], equals: mail.providerMessageId },
       },
       select: { id: true },
     });
-    if (
-      await tx.sessionInput.findFirst({
-        where: {
-          session: { threadId: targetThreadId, botId: bot.id },
-          trigger: "recruiting_checkin",
-          payload: { path: ["checkinReplyIds"], array_contains: [mail.providerMessageId] },
-        },
-        select: { id: true },
-      })
-    )
-      return;
+    // A confirmed correction can deliver the earlier original and the correction in one wake.
+    // Its Inbox anchor proves which connection supplied both provider IDs.
+    const covered = await tx.$queryRaw<{ id: string }[]>`
+      SELECT i.id FROM conversation_sessions s JOIN session_inputs i ON i."sessionId"=s.id
+      JOIN recruiting_inbox_messages anchor ON i.payload->>'wakeKey'='inbound-mail:' || anchor.id
+      WHERE s."threadId"=${targetThreadId} AND s."botId"=${bot.id}
+        AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId}
+        AND anchor.source_id=${sourceId} AND i.payload->'checkinReplyIds' ? ${mail.providerMessageId}
+      LIMIT 1`;
+    if (covered.length) return;
     const earlierChoices = unique
       ? []
       : await previousCandidateMailChoices(tx, { ...owner, threadId: targetThreadId }, saved.id);

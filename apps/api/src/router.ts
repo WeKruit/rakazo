@@ -91,6 +91,7 @@ import {
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
   listPiCatalog,
+  listRecruitingAccountContacts,
   listScratchpadItems,
   McpOAuthBroker,
   mapScratchpadItem,
@@ -223,7 +224,6 @@ import {
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
-  listRecruitingContacts,
   listRecruitingInbox,
   listRecruitingShortlistDates,
   listRoutinesDto,
@@ -333,6 +333,7 @@ import {
   getRecruitingRoleCampaign,
   getRecruitingRoleCandidates,
   getRecruitingWorkspace,
+  readCandidateMailMaterials,
   listRecruitingCandidateNotes,
   listRecruitingCandidateSources,
   listRecruitingCandidates,
@@ -4000,7 +4001,7 @@ export function createRouter(deps: RouterDeps) {
       ),
       contacts: {
         list: authed.recruiting.contacts.list.handler(({ context, input }) =>
-          listRecruitingContacts(deps.prisma, context.actor, input),
+          listRecruitingAccountContacts(deps.prisma, context.actor, input),
         ),
         facets: authed.recruiting.contacts.facets.handler(({ context }) =>
           recruitingContactFacets(deps.prisma, context.actor),
@@ -4275,6 +4276,9 @@ export function createRouter(deps: RouterDeps) {
         ),
       },
       notes: {
+        materials: authed.recruiting.notes.materials.handler(({ context, input }) =>
+          readCandidateMailMaterials(deps.prisma, context.actor, input),
+        ),
         list: authed.recruiting.notes.list.handler(({ context, input }) =>
           listRecruitingCandidateNotes(deps.prisma, context.actor, input),
         ),

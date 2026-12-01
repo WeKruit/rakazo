@@ -61,7 +61,9 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
     !crmPages.hasMore &&
     crmData.total === crmData.items.length;
   // The email lookup is a new function on every parent render; its answers are what matter.
-  const emails = (sourcedItems ?? []).map((candidate) => sourced?.email?.(candidate) ?? null);
+  const emails = (sourcedItems ?? []).map(
+    (candidate) => candidate.email ?? sourced?.email?.(candidate) ?? null,
+  );
   const emailKey = emails.join("\n");
   // Merged rows keep their identity across renders, so the table and its per-row profile
   // parsing do not redo work when only the open person or a tab changes.

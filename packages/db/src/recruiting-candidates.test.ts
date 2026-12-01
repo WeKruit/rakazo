@@ -17,6 +17,12 @@ import * as recruiting from "./recruiting.js";
 import { fakeRoleCampaigns } from "./role-campaigns.test-support.js";
 import { IsolationError } from "./scope.js";
 
+// These projection fixtures are roles without campaign contacts. Named leads and their
+// receipt-derived matches are exercised through the real PostgreSQL directory tests.
+vi.mock("./recruiting-role-mail-contacts.js", async (load) => ({
+  ...(await load<typeof import("./recruiting-role-mail-contacts.js")>()),
+  readRoleMailContacts: vi.fn(async () => []),
+}));
 vi.mock("./messages.js", async (load) => ({
   ...(await load<typeof import("./messages.js")>()),
   createThreadMessageInTransaction: vi.fn(async () => ({ id: "human-shortlist-receipt" })),
@@ -197,18 +203,21 @@ describe("candidate listing and shortlist boundaries", () => {
       try {
         await db.query(`
           CREATE TEMP TABLE recruiting_roles (id text, "currentRevisionId" text);
-          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, grade text, "gradedPageId" text);
+          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, verdict jsonb, grade text, "gradedPageId" text);
           CREATE TEMP TABLE recruiting_candidate_pages ("effectId" text, "roleId" text, "roleRevisionId" text, "observedAt" timestamptz, "actionId" text);
           CREATE TEMP TABLE runs (id text, "clientNonce" text);
-          CREATE TEMP TABLE external_effects (id text, kind text, status text, request jsonb, result jsonb, "runId" text);
-          CREATE TEMP TABLE recruiting_candidate_occurrences ("roleId" text, "candidateKey" text, "pageId" text, "rowIndex" int, "matchFields" jsonb, name text, title text, company text, location text, "linkedinUrl" text, "resumeUrl" text, "evidenceUrls" jsonb, issues jsonb DEFAULT '[]');
+          CREATE TEMP TABLE external_effects (id text, kind text, status text, request jsonb, result jsonb, "runId" text DEFAULT 'run', "spaceId" text DEFAULT 'space', "recruitingExaSource" boolean DEFAULT false);
+          CREATE TEMP TABLE recruiting_candidate_occurrences ("roleId" text, "candidateKey" text, "pageId" text, "rowIndex" int, "matchFields" jsonb, name text, title text, company text, location text, "linkedinUrl" text, "resumeUrl" text, "evidenceUrls" jsonb, issues jsonb DEFAULT '[]', "profileSourceEffectId" text, reason text, report jsonb, "profileFacts" jsonb, email text);
           INSERT INTO recruiting_roles VALUES ('role', 'revision');
           INSERT INTO recruiting_candidate_pages VALUES ('current', 'role', 'revision', '2026-01-03', null), ('old', 'role', 'old-revision', '2026-01-02', null), ('provider', 'role', 'revision', '2026-01-04', null);
-          INSERT INTO external_effects (id,kind,status,request) VALUES ('current', 'recruiting_research', 'completed', '{"operation":"save_grades"}'), ('old', 'recruiting_research', 'completed', '{"operation":"save_grades"}'), ('provider', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('facts', 'recruiting_research', 'completed', '{"operation":"save_search"}');
+          INSERT INTO external_effects (id,kind,status,request) VALUES ('current', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('old', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('provider', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('facts', 'recruiting_research', 'completed', '{"operation":"save_search"}');
           INSERT INTO recruiting_candidate_pages VALUES ('facts', 'role', 'revision', '2026-01-01', null), ('elsewhere', 'other-role', 'revision', '2026-01-05', null);
           -- Profile intents: one for this role's facts page, one for another role's page.
           INSERT INTO external_effects (id,kind,status,result) VALUES ('save-facts', 'recruiting_research', 'completed', '{"profileFactsVersion":1,"sourceEffectId":"facts"}'), ('save-elsewhere', 'recruiting_research', 'completed', '{"profileFactsVersion":1,"sourceEffectId":"elsewhere"}');
           INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", issues) VALUES ('role', 'zero', 'facts', 0, '["missing_field:name","missing_field:current_title","missing_field:current_company","missing_field:location","missing_field:linkedin_url","missing_field:resume_url","missing_field:evidence_urls"]');
+          UPDATE recruiting_candidate_occurrences SET "profileFacts"='{}' WHERE "pageId"='facts';
+          INSERT INTO external_effects (id,kind,status,result,"recruitingExaSource") VALUES
+            ('terminal','native_search','completed','{"recruitingSearchBinding":{"roleId":"role","runId":"agent_run_test","candidateKeys":[]}}',true);
         `);
         const candidates = [
           // Graded before the brief changed: the grade still stands and sorts as Strong.
@@ -220,8 +229,9 @@ describe("candidate listing and shortlist boundaries", () => {
           ["promising-b", "current", "Promising", 98],
           ["partial", "current", "Partial", 99],
           ["uncertain", "current", "Uncertain", 100],
-          ["zero", "provider", null, 0],
+          // Neither source row supplied a tier. These ungraded people tie by person key.
           ["missing", "provider", null, null],
+          ["zero", "provider", null, 0],
         ] as const;
         for (const [index, [key, page, tier, score]] of candidates.entries()) {
           // The person's grade lives on their role row, with the saved page that gave it.
@@ -230,8 +240,15 @@ describe("candidate listing and shortlist boundaries", () => {
             ["role", key, tier, tier ? page : null],
           );
           await db.query(
-            'INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", "matchFields", name) VALUES ($1, $2, $3, $4, $5, $2)',
-            ["role", key, page, index, JSON.stringify({ match_tier: tier, match_score: score })],
+            'INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", "matchFields", name, "profileSourceEffectId") VALUES ($1, $2, $3, $4, $5, $2, $6)',
+            [
+              "role",
+              key,
+              page,
+              index,
+              JSON.stringify({ match_tier: tier, match_score: score }),
+              "terminal",
+            ],
           );
         }
         const f = fixture();
@@ -263,11 +280,13 @@ describe("candidate listing and shortlist boundaries", () => {
         };
         const all = await read();
         expect(all.map((row) => row.candidateKey)).toEqual(candidates.map(([key]) => key));
-        expect(all.at(-2).providerScore).toBe("0");
-        expect(all.at(-1).providerScore).toBeNull();
+        const zero = all.find((row) => row.candidateKey === "zero");
+        const missing = all.find((row) => row.candidateKey === "missing");
+        expect(zero.providerScore).toBe("0");
+        expect(missing.providerScore).toBeNull();
         // The facts page supplies no display field but is the person's saved profile source.
-        expect(all.at(-2).profileSourcePageIds.toSorted()).toEqual(["facts", "provider"]);
-        expect(all.at(-1).profileSourcePageIds).toEqual(["provider"]);
+        expect(zero.profileSourcePageIds.toSorted()).toEqual(["facts", "provider"]);
+        expect(missing.profileSourcePageIds).toEqual(["provider"]);
         const worth = await read({ rankingGroup: "worth_talking", limit: 1 });
         expect(worth.map((row) => row.candidateKey)).toEqual(["promising-a", "promising-b"]);
         expect(worth[0].total).toBe("2");

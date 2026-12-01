@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { inboxThreadKey } from "@rakazo/contracts";
+import { inboxThreadKey, needsInboxAttachmentRead } from "@rakazo/contracts";
 import { Badge, Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
@@ -178,6 +178,8 @@ export function EmailConversation({
     chosen?.campaignId,
     chosen?.date,
     chosen?.body,
+    chosen?.receivedFiles,
+    chosen?.attachments,
   ]);
   const storedBody = savedRecruitingRead(cache, `mail-body:${bodyKey}`) as
     | EmailConversationItem
@@ -186,7 +188,7 @@ export function EmailConversation({
     loadedBody && loadedBody.owner === cache && loadedBody.key === bodyKey
       ? loadedBody.email
       : storedBody;
-  const needsBody = chosen?.partial;
+  const needsBody = chosen && (chosen.partial || needsInboxAttachmentRead(chosen));
   useEffect(() => {
     let active = true;
     if (

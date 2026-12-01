@@ -69,7 +69,7 @@ export function CandidateResumeStatus({ value }: { value: string }) {
   }
 }
 
-export function CandidateProfile({
+export function CandidateResume({
   candidate,
   showDiagnostics = false,
 }: {
@@ -79,6 +79,36 @@ export function CandidateProfile({
   const resumeStatus = candidate.latestSource?.report?.fields
     .find((field) => field.label === "Resume status")
     ?.value?.trim();
+  return candidate.resumeUrl ? (
+    <a className="underline" href={candidate.resumeUrl} target="_blank" rel="noreferrer">
+      <Trans>Resume</Trans>
+      {resumeStatus ? (
+        <> ({showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />})</>
+      ) : null}
+    </a>
+  ) : (
+    <span className="text-muted-foreground">
+      {resumeStatus ? (
+        <>
+          <Trans>Resume</Trans>:{" "}
+          {showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />}
+        </>
+      ) : (
+        <Trans>Resume missing</Trans>
+      )}
+    </span>
+  );
+}
+
+export function CandidateProfile({
+  candidate,
+  showDiagnostics = false,
+  hideResume = false,
+}: {
+  candidate: RecruitingCandidate;
+  showDiagnostics?: boolean;
+  hideResume?: boolean;
+}) {
   return (
     <div className="space-y-1 text-xs">
       {!candidate.name ? (
@@ -102,28 +132,7 @@ export function CandidateProfile({
             <Trans>LinkedIn missing</Trans>
           </span>
         )}
-        {candidate.resumeUrl ? (
-          <a className="underline" href={candidate.resumeUrl} target="_blank" rel="noreferrer">
-            <Trans>Resume</Trans>
-            {resumeStatus ? (
-              <>
-                {" "}
-                ({showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />})
-              </>
-            ) : null}
-          </a>
-        ) : (
-          <span className="text-muted-foreground">
-            {resumeStatus ? (
-              <>
-                <Trans>Resume</Trans>:{" "}
-                {showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />}
-              </>
-            ) : (
-              <Trans>Resume missing</Trans>
-            )}
-          </span>
-        )}
+        {!hideResume && <CandidateResume candidate={candidate} showDiagnostics={showDiagnostics} />}
       </div>
       {candidate.discoveryCount || candidate.issues.length || candidate.evidenceUrls?.length ? (
         <details>
@@ -242,6 +251,12 @@ export function CandidateResearchMatch({
 }) {
   const { t } = useLingui();
   const source = candidate.latestSource;
+  if (candidate.origin === "recruiter_outreach")
+    return (
+      <p className="text-xs text-muted-foreground">
+        <Trans>Recruiter-provided · contacted</Trans>
+      </p>
+    );
   const hasHigherRank = source?.report?.fields.some((field) =>
     ["Updated rank", "Overall rank", "Rank"].includes(field.label),
   );
@@ -373,7 +388,7 @@ export function SourcingCandidateCard({
   selected: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
   onOpen: (trigger: HTMLButtonElement) => void;
-  onShortlist: () => void;
+  onShortlist?: () => void;
   shortlistPending: boolean;
   shortlistFailed: boolean;
   onEmailDraft?: () => void;
@@ -394,12 +409,14 @@ export function SourcingCandidateCard({
   return (
     <article className="hire-candidate-card" data-selected={selected || undefined}>
       <div className="hire-card-top">
-        <Checkbox
-          aria-label={t`Shortlist ${name}`}
-          checked={candidate.shortlisted}
-          disabled={shortlistPending}
-          onCheckedChange={onShortlist}
-        />
+        {onShortlist ? (
+          <Checkbox
+            aria-label={t`Shortlist ${name}`}
+            checked={candidate.shortlisted}
+            disabled={shortlistPending}
+            onCheckedChange={onShortlist}
+          />
+        ) : null}
         <button
           type="button"
           ref={triggerRef}
@@ -424,7 +441,11 @@ export function SourcingCandidateCard({
             </small>
           </span>
         </button>
-        {exaRanking?.grade ? (
+        {candidate.origin === "recruiter_outreach" ? (
+          <span className="text-xs text-muted-foreground">
+            <Trans>Recruiter-provided · contacted</Trans>
+          </span>
+        ) : exaRanking?.grade ? (
           <span className="hire-match-score">
             <Trans>Exa grade</Trans> · {exaRanking.grade}
             {exaRanking.score !== null ? ` · ${exaRanking.score}` : ""}
@@ -489,17 +510,23 @@ export function SourcingCandidateCard({
         </p>
       ) : null}
       <div className="hire-card-actions">
-        <button
-          type="button"
-          disabled={shortlistPending}
-          onClick={onShortlist}
-          aria-label={
-            candidate.shortlisted ? t`Remove ${name} from shortlist` : t`Add ${name} to shortlist`
-          }
-        >
-          <Bookmark size={16} aria-hidden fill={candidate.shortlisted ? "currentColor" : "none"} />
-          {candidate.shortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
-        </button>
+        {onShortlist ? (
+          <button
+            type="button"
+            disabled={shortlistPending}
+            onClick={onShortlist}
+            aria-label={
+              candidate.shortlisted ? t`Remove ${name} from shortlist` : t`Add ${name} to shortlist`
+            }
+          >
+            <Bookmark
+              size={16}
+              aria-hidden
+              fill={candidate.shortlisted ? "currentColor" : "none"}
+            />
+            {candidate.shortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
+          </button>
+        ) : null}
         {onEmailDraft ? (
           <button type="button" onClick={onEmailDraft}>
             <ProfileMailIcon className="size-4" />

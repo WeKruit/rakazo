@@ -1,3 +1,10 @@
+import { readDriveAccess } from "../../../candidate-drive-access.js";
+import { readMailFiles } from "../../../candidate-mail-files.js";
+import {
+  MATERIAL_EFFECT,
+  readCandidateMailMaterials,
+  verifyMailMaterial,
+} from "../../../candidate-mail-materials.js";
 import {
   RecruitingCrmTargetToolInputSchema,
   RecruitingNotesToolInputSchema,
@@ -57,13 +64,42 @@ export function recordTools(
   const actorOf = async (call: ToolCall) => (await loadTurn(deps, call)).actor;
   return [
     internal("recruiting_notes", async (args, call) => {
-      const actor = await actorOf(call);
-      return executeRecruitingNotesTool(
-        deps.prisma,
-        actor,
-        call.scope.botId,
-        RecruitingNotesToolInputSchema.parse(args),
-      );
+      const turn = await loadTurn(deps, call);
+      const input = RecruitingNotesToolInputSchema.parse(args);
+      const actor = turn.actor;
+      if (input.operation === "list_materials") {
+        if (!turn.thread.activeRecruitingRoleId)
+          throw new Error("Read materials in their assigned role conversation.");
+        return readCandidateMailMaterials(deps.prisma, actor, {
+          roleId: turn.thread.activeRecruitingRoleId,
+          candidateKeys: input.candidateKeys,
+        });
+      }
+      if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
+      if (input.operation === "archive_material") {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId)
+          throw new Error("File candidate materials in their assigned role conversation.");
+        return withEffect(call, MATERIAL_EFFECT, asRequest(args), async () => {
+          const verified = await verifyMailMaterial(
+            deps.prisma,
+            actor,
+            {
+              roleId,
+              threadId: turn.thread.id,
+              groupId: turn.thread.groupId,
+              botId: turn.run.botId,
+            },
+            input,
+          );
+          if (verified.source.kind === "url") {
+            const driveAccess = await readDriveAccess(deps, turn, verified, verified.source.url);
+            if (driveAccess) verified.source.driveAccess = driveAccess;
+          }
+          return { ...verified };
+        });
+      }
+      return executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, input);
     }),
     internal("recruiting_reminders", async (args, call) => {
       const actor = await actorOf(call);

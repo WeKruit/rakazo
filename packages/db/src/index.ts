@@ -1,3 +1,4 @@
+export * from "./recruiting-native-contact-receipts.js";
 export * from "./actor-db.js";
 export * from "./artifact-versions.js";
 export * from "./automation-rate.js";
@@ -35,6 +36,8 @@ export * from "./recruiting.js";
 export * from "./recruiting-analytics.js";
 export * from "./recruiting-assessments.js";
 export * from "./recruiting-bootstrap.js";
+export { readRoleMailContacts, readRoleMailContactAliases } from "./recruiting-role-mail-contacts.js";
+export { recruitingRoleContactScope, roleMaterialCandidateIdentities } from "./recruiting-candidate-identities.js";
 export * from "./recruiting-candidate-notes.js";
 export * from "./recruiting-contacts.js";
 export * from "./recruiting-crm-sync.js";

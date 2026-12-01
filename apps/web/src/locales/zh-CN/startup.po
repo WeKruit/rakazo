@@ -5877,3 +5877,8 @@ msgstr "你的名字"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "已保存的邮件序列将保持不变。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "招聘者提供 · 已联系"

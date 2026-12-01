@@ -1200,6 +1200,8 @@ model ComputerExecutionLease {
 
 model Artifact {
   recruitingCandidatePages RecruitingCandidatePage[]
+  /// Provider attachment identity verified when the exact original bytes were saved.
+  receivedMailSource Json?
   id         String     @id @default(cuid())
   spaceId    String
   space      Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)

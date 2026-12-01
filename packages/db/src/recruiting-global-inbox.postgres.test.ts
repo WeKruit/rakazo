@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GlobalRecruitingInboxOutputSchema, inboxThreadKey } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
+import { createThreadMessageInTransaction } from "./messages.js";
 import {
   indexRecruitingInboxBatch,
   projectRecruitingInboxMessages,
@@ -412,10 +413,20 @@ suite("stored global Inbox projection", () => {
     const second = await read({ limit: 10, cursor: first.nextCursor! });
     expect(new Set([...first.items, ...second.items].map((row) => row.key)).size).toBe(20);
   });
-  it("maps an exact native saved candidate and current Reviewer grade without reading another owner's profile", async () => {
-    const candidateKey = "linkedin:/in/synthetic-inbox-profile";
-    const effectId = `candidate-page-${suffix}`;
-    const artifactId = `candidate-artifact-${suffix}`;
+  async function savedInboxProfile(caseId: string) {
+    const run = await prisma.run.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId: roleId,
+        threadId: roleId,
+        trigger: "user",
+        status: "completed",
+      },
+    });
+    const candidateKey = `linkedin:/in/synthetic-inbox-${caseId}`;
+    const effectId = `candidate-page-${caseId}-${suffix}`;
+    const artifactId = `candidate-artifact-${caseId}-${suffix}`;
     await prisma.artifact.create({
       data: {
         id: artifactId,
@@ -432,7 +443,7 @@ suite("stored global Inbox projection", () => {
       data: {
         id: effectId,
         spaceId: actor.spaceId,
-        runId: roleId,
+        runId: run.id,
         kind: "recruiting_research",
         status: "completed",
         idempotencyKey: effectId,
@@ -450,14 +461,14 @@ suite("stored global Inbox projection", () => {
         rowCount: 1,
       },
     });
-    // The first grade a search gave the person is kept on their role row (P2).
+    // A retired Reviewer may have filled these columns before the original search was indexed.
     await prisma.recruitingCandidate.create({
       data: {
         roleId,
         candidateKey,
         shortlisted: true,
         shortlistedAt: new Date("2026-10-07T00:00:00Z"),
-        grade: "Strong",
+        grade: "Uncertain",
         gradedPageId: effectId,
       },
     });
@@ -470,9 +481,9 @@ suite("stored global Inbox projection", () => {
         name: "Exact Saved Person",
         title: "Platform Engineer",
         location: "Remote",
-        linkedinUrl: "https://www.linkedin.com/in/synthetic-inbox-profile",
+        linkedinUrl: `https://www.linkedin.com/in/synthetic-inbox-${caseId}`,
         issues: [],
-        matchFields: { match_tier: "Strong", match_score: 92 },
+        matchFields: { match_tier: "Uncertain", match_score: 12 },
       },
     });
     for (const owner of actors)
@@ -512,12 +523,132 @@ suite("stored global Inbox projection", () => {
       });
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId,
-      emails: [message("exact-profile", { candidateKey })],
+      emails: [message(`exact-profile-${caseId}`, { candidateKey })],
       observedAt: new Date("2026-10-08T00:00:00Z"),
     });
-    const page = GlobalRecruitingInboxOutputSchema.parse(
-      await read({ query: "Subject exact-profile" }),
-    );
+    const query = `Subject exact-profile-${caseId}`;
+    const nativeGrade = {
+      match_tier: "Strong",
+      match_score: 92,
+      why_recommended: "The provider confirmed platform experience.",
+    };
+    const nativeId = `terminal-${caseId}-${suffix}`;
+    const savedId = `discovery-${caseId}-${suffix}`;
+    const providerRunId = `agent_run_${caseId}_${suffix}`;
+    const nativePerson = {
+      name: "Exact Saved Person",
+      linkedin_url: `https://www.linkedin.com/in/synthetic-inbox-${caseId}`,
+      ...nativeGrade,
+    };
+    async function saveDiscovery() {
+      const terminal = {
+        id: providerRunId,
+        status: "completed",
+        request: { input: { instructions: "Find platform engineers." } },
+        output: { structured: { people: [nativePerson] } },
+      };
+      const bytes = JSON.stringify(terminal);
+      const sourceFile = await prisma.artifact.create({
+        data: {
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          name: "Synthetic Exa original",
+          mimeType: "application/json",
+          size: Buffer.byteLength(bytes),
+          hash: createHash("sha256").update(bytes).digest("hex"),
+          storageKey: savedId,
+        },
+      });
+      const server = await prisma.mcpServer.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          name: "Synthetic people search",
+          slug: `exa-${caseId}`,
+          transport: "streamable_http",
+          endpoint: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa",
+        },
+      });
+      const origin = await prisma.externalEffect.create({
+        data: {
+          id: nativeId,
+          spaceId: actor.spaceId,
+          runId: run.id,
+          kind: "mcp__exa__agent_run",
+          status: "completed",
+          idempotencyKey: nativeId,
+          request: [
+            "__rakazoCatalogTool",
+            "direct",
+            {
+              route: {
+                connectorId: "mcp",
+                resourceId: server.id,
+                resourceRevision: server.revision,
+                toolName: "agent_run",
+              },
+              args: { runId: providerRunId },
+            },
+          ],
+          result: {
+            content: [{ type: "text", text: bytes }],
+            recruitingSearchBinding: { roleId, runId: providerRunId, candidateKeys: [] },
+          },
+        },
+      });
+      expect(origin.recruitingExaSource).toBe(true);
+      await prisma.externalEffect.create({
+        data: {
+          id: savedId,
+          spaceId: actor.spaceId,
+          runId: run.id,
+          kind: "recruiting_research",
+          status: "completed",
+          idempotencyKey: savedId,
+          request: { operation: "save_search", expectedRoleRevision: 1 },
+        },
+      });
+      await prisma.recruitingCandidatePage.create({
+        data: {
+          effectId: savedId,
+          roleId,
+          roleRevisionId: roleId,
+          artifactId: sourceFile.id,
+          artifactHash: sourceFile.hash,
+          observedAt: new Date("2026-10-08T00:00:00Z"),
+          rowCount: 1,
+        },
+      });
+      await prisma.recruitingCandidateOccurrence.create({
+        data: {
+          roleId,
+          candidateKey,
+          pageId: savedId,
+          profileSourceEffectId: nativeId,
+          rowIndex: 0,
+          name: nativePerson.name,
+          title: "Platform Engineer",
+          location: "Remote",
+          linkedinUrl: nativePerson.linkedin_url,
+          reason: nativeGrade.why_recommended,
+          issues: [],
+          matchFields: nativeGrade,
+        },
+      });
+    }
+    return { candidateKey, nativeId, savedId, query, nativeGrade, saveDiscovery };
+  }
+  it("maps the native Exa discovery grade and exact owned profile, keeping an old Reviewer grade unscored", async () => {
+    const { query, candidateKey, savedId, nativeId, nativeGrade, saveDiscovery } =
+      await savedInboxProfile("origin");
+    expect((await read({ query })).items[0]?.person?.sourced?.ranking).toMatchObject({
+      source: "none",
+      grade: null,
+      score: null,
+      sourceEffectId: null,
+    });
+    await saveDiscovery();
+    const page = GlobalRecruitingInboxOutputSchema.parse(await read({ query }));
     expect(page.items).toHaveLength(1);
     expect(page.items[0]?.person).toMatchObject({
       key: `sourced:${candidateKey}`,
@@ -534,27 +665,54 @@ suite("stored global Inbox projection", () => {
           experience: [{ company_name: "Owned Company" }],
         },
         ranking: {
-          source: "reviewer",
+          source: "exa",
           state: "current",
           grade: "Strong",
           score: 92,
           roleRevisionId: roleId,
-          sourceEffectId: effectId,
+          sourceEffectId: savedId,
+          providerEffectId: nativeId,
+          reason: nativeGrade.why_recommended,
         },
       },
     });
     expect(JSON.stringify(page)).not.toContain("PRIVATE FOREIGN PROFILE");
-    expect((await read({ query: "Subject exact-profile" }, actors[1]!)).items).toEqual([]);
+    expect((await read({ query }, actors[1]!)).items).toEqual([]);
   });
   it("keeps a person's first grade after the role's requirements change", async () => {
+    const { query, savedId, nativeId, saveDiscovery } = await savedInboxProfile("revision");
+    await saveDiscovery();
+    const message = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: roleId,
+        role: "user",
+        blocks: [{ kind: "text", text: "This role now requires Go." }],
+      }),
+    );
+    const sourceRef = {
+      id: "new-language",
+      kind: "recruiter_verified",
+      anchor: { kind: "message", messageId: message.id, locator: "role requirements" },
+      readState: "read",
+      readAt: message.createdAt.toISOString(),
+      quote: "This role now requires Go.",
+    };
     const revision = `${roleId}-revision-2`;
     await prisma.recruitingRoleRevision.create({
       data: {
         id: revision,
         roleId,
         revision: 2,
-        sourceRefs: [],
-        criteria: [],
+        sourceRefs: [sourceRef],
+        criteria: [
+          {
+            id: "language",
+            priority: "hard",
+            expression: { kind: "atom", id: "go", statement: "Requires Go." },
+            sourceRefs: [sourceRef],
+            definitionQuestions: [],
+          },
+        ],
         preferences: [],
         definitionQuestions: [],
       },
@@ -563,9 +721,15 @@ suite("stored global Inbox projection", () => {
       where: { id: roleId },
       data: { currentRevisionId: revision, revision: 2 },
     });
-    expect(
-      (await read({ query: "Subject exact-profile" })).items[0]?.person?.sourced?.ranking,
-    ).toMatchObject({ grade: "Strong", state: "current", roleRevisionId: roleId });
+    expect((await read({ query })).items[0]?.person?.sourced?.ranking).toMatchObject({
+      source: "exa",
+      grade: "Strong",
+      score: 92,
+      state: "current",
+      roleRevisionId: roleId,
+      sourceEffectId: savedId,
+      providerEffectId: nativeId,
+    });
   });
 
   it("indexes 24,000 saved messages off-request while reads remain read-only and page immediately", async () => {

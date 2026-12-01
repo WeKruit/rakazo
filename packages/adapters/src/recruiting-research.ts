@@ -19,6 +19,9 @@ import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import {
   accountSpend,
+  nativeMcpCreationReceipts,
+  nativeContactLookupReceipts,
+  type SavedContactLookups,
   IsolationError,
   listRunToolResults,
   lockRecruitingSearchBudget,
@@ -33,7 +36,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
-import type { ContactSource, FoundEmail } from "./contact-lookup.js";
+import type { FoundEmail } from "./contact-lookup.js";
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import {
   isPeopleSearchEndpoint,
@@ -42,82 +45,12 @@ import {
 } from "./recruiting-profiles.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";
+export {
+  nativeContactLookupReceipts,
+  savedContactLookups,
+  type SavedContactLookups,
+} from "@rakazo/db";
 export { mcpObject } from "@rakazo/core/node/approval-effect-key";
-
-/** Receipts read per page: each holds a full provider answer, so most callers stop early. */
-const RECEIPT_PAGE = 20;
-/** Contact lookup receipts are small (a few KB each) and every one is read. */
-const LOOKUP_RECEIPT_PAGE = 500;
-
-/**
- * This person's native creation receipts on one connection, newest first, read one page at a
- * time so a caller that finds what it needs in the newest receipts never loads the whole history.
- *
- * The route is matched with literal JSON paths so the external_effects_*_tool_receipts indexes
- * find the receipts; a JSON filter with bound paths read every one of the account's effects.
- */
-async function* nativeMcpCreationReceipts(
-  prisma: PrismaClient,
-  actor: Pick<AdapterContext, "userId" | "spaceId">,
-  server: Pick<McpServer, "id" | "revision">,
-  toolName: string,
-  scope: { threadId?: string; since?: Date; pageSize?: number } = {},
-): AsyncGenerator<{ args: Record<string, unknown>; result: unknown }> {
-  const pageSize = scope.pageSize ?? RECEIPT_PAGE;
-  const routeIs = (path: "direct" | "catalog") => {
-    const at = (field: string) =>
-      Prisma.raw(`e."request" #> '{${path === "direct" ? "2,route" : "3"},${field}}'`);
-    const text = (field: string) =>
-      Prisma.raw(`e."request" #>> '{${path === "direct" ? "2,route" : "3"},${field}}'`);
-    return Prisma.sql`(${text("resourceId")} = ${server.id} AND ${text("toolName")} = ${toolName}
-      AND ${at("connectorId")} = '"mcp"'::jsonb AND ${at("resourceId")} = to_jsonb(${server.id}::text)
-      AND ${at("toolName")} = to_jsonb(${toolName}::text)
-      AND ${at("resourceRevision")} = to_jsonb(${server.revision}::int))`;
-  };
-  // ponytail: inspect only native creation receipts, never full saved candidate outputs.
-  let before: { createdAt: Date; id: string } | undefined;
-  for (;;) {
-    const page = await prisma.$queryRaw<
-      Array<{ id: string; createdAt: Date; request: unknown; result: unknown }>
-    >(Prisma.sql`
-      SELECT e."id", e."createdAt", e."request", e."result"
-      FROM "external_effects" e JOIN "runs" r ON r."id" = e."runId"
-      WHERE e."spaceId" = ${actor.spaceId} AND e."status" = 'completed'
-        AND r."spaceId" = ${actor.spaceId} AND r."userId" = ${actor.userId}
-        ${scope.threadId ? Prisma.sql`AND r."threadId" = ${scope.threadId}` : Prisma.empty}
-        ${scope.since ? Prisma.sql`AND e."createdAt" >= ${scope.since}` : Prisma.empty}
-        ${before ? Prisma.sql`AND (e."createdAt", e."id") < (${before.createdAt}, ${before.id})` : Prisma.empty}
-        AND (${routeIs("direct")} OR ${routeIs("catalog")})
-      ORDER BY e."createdAt" DESC, e."id" DESC
-      LIMIT ${pageSize}`);
-    for (const effect of page) {
-      const direct = boundDirectApprovalDetails(effect.request, "__rakazoCatalogTool");
-      const catalog = catalogApprovalDetails(effect.request, "__rakazoCatalogTool");
-      const route = direct?.route ?? catalog?.route;
-      const requestArgs = direct?.args ?? record(catalog?.args.arguments);
-      if (
-        route?.connectorId !== "mcp" ||
-        route.resourceId !== server.id ||
-        route.resourceRevision !== server.revision ||
-        route.toolName !== toolName ||
-        !requestArgs ||
-        // The executor appends the resolved route only after the catalog id or display name
-        // resolved to this exact tool, so the route, not the model-chosen id, is authoritative.
-        (!direct &&
-          (!catalog?.route ||
-            !["connectors_execute_tool", "mcp_execute_tool"].includes(catalog.toolName)))
-      )
-        continue;
-      yield {
-        args: requestArgs,
-        result: record(effect.result)?.providerResult ?? effect.result,
-      };
-    }
-    if (page.length < pageSize) return;
-    const last = page[page.length - 1]!;
-    before = { createdAt: last.createdAt, id: last.id };
-  }
-}
 
 /** Schools on the public profile, so Results can show education without another lookup. */
 const EDUCATION_SCHEMA = {
@@ -717,73 +650,6 @@ export async function recordAgentRunCost(
   );
 }
 
-/** What this account's earlier contact lookups did, by LinkedIn key. */
-export type SavedContactLookups = {
-  /** Emails already found. */
-  emails: Map<string, FoundEmail[]>;
-  /** Sources that already searched for a person and found nothing; never charged again. */
-  searched: Map<string, Set<ContactSource>>;
-  /** Lookups still running when their call ended, read again instead of paid again. */
-  jobs: Map<string, string>;
-};
-const emptyLookups = (): SavedContactLookups => ({
-  emails: new Map(),
-  searched: new Map(),
-  jobs: new Map(),
-});
-/** Receipts written before results named sources by place named them by supplier. */
-const EARLIER_SOURCE_NAMES: Record<string, ContactSource> = {
-  fullenrich: 1,
-  contactout: 2,
-  leadmagic: 3,
-};
-
-/** What this account's earlier contact lookups on this connection found, by LinkedIn key. */
-export async function savedContactLookups(
-  prisma: PrismaClient,
-  actor: Pick<AdapterContext, "userId" | "spaceId">,
-  server: Pick<McpServer, "id" | "revision">,
-  toolName: string,
-  into: SavedContactLookups = emptyLookups(),
-): Promise<SavedContactLookups> {
-  // People whose newest receipt already said what the first source did; older ones say less.
-  const firstSourceRead = new Set<string>();
-  // Every receipt is read, so read them in few pages: each page scans the effects table.
-  for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, toolName, {
-    pageSize: LOOKUP_RECEIPT_PAGE,
-  })) {
-    const people = mcpObject(receipt.result)?.people;
-    for (const person of Array.isArray(people) ? people : []) {
-      const entry = record(person);
-      const key = linkedinPersonKey(entry?.linkedin_url);
-      if (!key) continue;
-      const emails = Array.isArray(entry?.emails)
-        ? (entry.emails as FoundEmail[]).map(({ address, type, status }) => ({
-            address,
-            type,
-            status,
-          }))
-        : [];
-      if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
-      for (const lookup of Array.isArray(entry?.lookups) ? entry.lookups : []) {
-        const attempt = record(lookup);
-        const source =
-          attempt?.source === 1 || attempt?.source === 2 || attempt?.source === 3
-            ? attempt.source
-            : EARLIER_SOURCE_NAMES[String(attempt?.provider)];
-        if (!source) continue;
-        if (attempt?.outcome === "not_found")
-          into.searched.set(key, (into.searched.get(key) ?? new Set()).add(source));
-        if (source !== 1 || attempt?.detail === "searched before; nothing found") continue;
-        if (!firstSourceRead.has(key) && attempt?.outcome === "pending" && nonblank(attempt.job))
-          into.jobs.set(key, String(attempt.job));
-        firstSourceRead.add(key);
-      }
-    }
-  }
-  return into;
-}
-
 /** Reads already running, so parallel candidate lists in one turn share one read. */
 const lookupsInFlight = new Map<string, Promise<SavedContactLookups>>();
 
@@ -812,26 +678,6 @@ async function readLookedUpContacts(
 ) {
   const saved = await nativeContactLookupReceipts(prisma, actor);
   await importedContactEmails(prisma, actor, saved.emails);
-  return saved;
-}
-
-/** Completed contact-tool receipts, keyed by the stable LinkedIn identity on the native result. */
-export async function nativeContactLookupReceipts(
-  prisma: PrismaClient,
-  actor: Pick<AdapterContext, "userId" | "spaceId">,
-) {
-  const servers = await prisma.mcpServer.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      enabled: true,
-      endpoint: "https://mcp.fullenrich.com/mcp",
-    },
-    select: { id: true, revision: true },
-  });
-  const saved = emptyLookups();
-  for (const server of servers)
-    await savedContactLookups(prisma, actor, server, "native_find_emails", saved);
   return saved;
 }
 

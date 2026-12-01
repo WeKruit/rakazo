@@ -2,7 +2,11 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { executeRecruitingRoleMutation } from "./recruiting.js";
+import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
+
+// These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
+vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
 const actor: Actor = {
   spaceId: "space",
@@ -284,6 +288,15 @@ describe("native role save after clarification", () => {
       });
       expect(saved.source).not.toHaveProperty("quote");
       if (boundary === "bind") return;
+      expect(searchProgress.continueChangedRoleDiscovery).toHaveBeenCalledWith(
+        f.tx,
+        expect.objectContaining({
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          roleId: f.stored.id,
+        }),
+        `revision:${f.row.id}`,
+      );
       expect(
         saved.workspace?.revision.sourceRefs.map(
           (source) => source.anchor.kind === "message" && source.anchor.messageId,

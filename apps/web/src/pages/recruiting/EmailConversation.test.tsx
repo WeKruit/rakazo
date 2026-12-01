@@ -428,7 +428,7 @@ it("loads only the opened preview's real body, retains it on reselection, and re
     <EmailConversation
       spaceId="space"
       roleId="role"
-      items={[first, { ...second, partial: false }]}
+      items={[first, { ...second, partial: false, receivedFiles: [] }]}
       selectedId={second.id}
       onSelect={select}
     />,
@@ -437,4 +437,35 @@ it("loads only the opened preview's real body, retains it on reselection, and re
   await render(node(first.id));
   expect(globalInbox).toHaveBeenCalledTimes(2);
   expect(view.querySelector("article")?.textContent).toContain(complete.body);
+});
+
+it("loads the saved files of an opened reply even when the message body was already complete", async () => {
+  const mail = {
+    ...current,
+    sourceId: "source",
+    providerMessageId: "new-resume",
+    organizationId: null,
+    threadId: "thread",
+    campaignId: "campaign",
+    eaccount: "mailbox@example.test",
+    receivedFiles: [{ name: "Resume.pdf", mimeType: "application/pdf" }],
+  };
+  const file = { id: "original-file", name: "Resume.pdf", mimeType: "application/pdf", size: 681 };
+  globalInbox.mockClear().mockResolvedValueOnce({
+    items: [{ email: { ...mail, snippet: false, attachments: [file] } }],
+  });
+  await mount(
+    <EmailConversation
+      spaceId="space"
+      roleId="role"
+      items={[mail]}
+      selectedId={mail.id}
+      onSelect={vi.fn()}
+    />,
+  );
+  expect(globalInbox).toHaveBeenCalledWith(
+    expect.objectContaining({
+      thread: expect.objectContaining({ roleId: "role", emailId: "new-resume" }),
+    }),
+  );
 });

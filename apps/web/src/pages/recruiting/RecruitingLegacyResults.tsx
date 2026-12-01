@@ -118,7 +118,11 @@ export function RecruitingLegacyResults({
                             : undefined
                         }
                         onOpen={(trigger) => selectCandidate(candidate, trigger)}
-                        onShortlist={() => void setShortlist(candidate, !candidate.shortlisted)}
+                        onShortlist={
+                          candidate.origin === "recruiter_outreach"
+                            ? undefined
+                            : () => void setShortlist(candidate, !candidate.shortlisted)
+                        }
                         shortlistPending={shortlistPending !== null || !candidateFresh}
                         shortlistFailed={shortlistFailed === candidate.candidateKey}
                         onEmailDraft={
@@ -154,12 +158,16 @@ export function RecruitingLegacyResults({
                               {candidate.name ??
                                 (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}
                             </Button>
-                            <Checkbox
-                              aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
-                              checked={candidate.shortlisted}
-                              disabled={shortlistPending !== null || !candidateFresh}
-                              onCheckedChange={(checked) => void setShortlist(candidate, !!checked)}
-                            />
+                            {candidate.origin !== "recruiter_outreach" ? (
+                              <Checkbox
+                                aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
+                                checked={candidate.shortlisted}
+                                disabled={shortlistPending !== null || !candidateFresh}
+                                onCheckedChange={(checked) =>
+                                  void setShortlist(candidate, !!checked)
+                                }
+                              />
+                            ) : null}
                           </div>
                           <p className="text-xs text-muted-foreground">
                             {workspace?.role.title}
@@ -350,12 +358,14 @@ export function RecruitingLegacyResults({
                       <td className="py-2 pe-3 tabular-nums">{candidate.discoveryCount}</td>
                     ) : null}
                     <td className="py-2">
-                      <Checkbox
-                        aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
-                        checked={candidate.shortlisted}
-                        disabled={shortlistPending !== null || !candidateFresh}
-                        onCheckedChange={(checked) => void setShortlist(candidate, !!checked)}
-                      />
+                      {candidate.origin !== "recruiter_outreach" ? (
+                        <Checkbox
+                          aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
+                          checked={candidate.shortlisted}
+                          disabled={shortlistPending !== null || !candidateFresh}
+                          onCheckedChange={(checked) => void setShortlist(candidate, !!checked)}
+                        />
+                      ) : null}
                       {shortlistFailed === candidate.candidateKey ? (
                         <p role="alert">
                           <Trans>Could not save shortlist</Trans>

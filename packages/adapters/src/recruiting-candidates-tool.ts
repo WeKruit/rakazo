@@ -17,7 +17,6 @@ import {
   IsolationError,
   listRecruitingCandidateSources,
   listRecruitingCandidates,
-  listRecruitingContacts,
   projectRecruitingInboxMessages,
   readRecruiterSeen,
   readRecruitingActivity,
@@ -29,7 +28,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
-import { readRecruitingAccountView } from "./recruiting-account.js";
+import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 import {
@@ -400,7 +399,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an
       // account with 985 roles. The Contacts page's own read answers it, newest people first.
-      const page = await listRecruitingContacts(deps.prisma, trusted.actor, {
+      const page = await listRecruitingAccountContacts(deps.prisma, trusted.actor, {
         filters: {
           ...((input.roleId ?? roleId) ? { roleIds: [(input.roleId ?? roleId)!] } : {}),
           ...(input.contacted !== undefined ? { contacted: input.contacted } : {}),

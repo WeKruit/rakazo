@@ -1,3 +1,9 @@
+import {
+  roleDirectoryMembershipSql,
+  readRoleMailContacts,
+  type RoleMailContact,
+  readRoleMailContactAliases,
+} from "./recruiting-role-mail-contacts.js";
 import { candidateCrmIdentities, candidateMatchesText } from "./recruiting-candidate-identities.js";
 
 export { listRecruitingRoleCandidateIdentities } from "./recruiting-candidate-identities.js";
@@ -4053,6 +4059,7 @@ export function candidateIndexQuery(
   sort?: CandidatesInput["sort"],
   rankDomainPageId?: string,
   displayScope?: Pick<CandidatesInput, "sourceEffectId" | "rankingGroup">,
+  named?: readonly RoleMailContact[],
 ) {
   const includeMatches = sort !== undefined;
   const gradeIsRequired = sort === "ranking" || displayScope?.rankingGroup !== undefined;
@@ -4117,7 +4124,7 @@ export function candidateIndexQuery(
     ["resumeUrl", "resume_url"],
     ["evidenceUrls", "evidence_urls"],
   ] as const;
-  return Prisma.sql`WITH ${
+  return Prisma.sql`WITH ${roleDirectoryMembershipSql(Prisma.sql`SELECT ${roleId}::text`, named)}, ${
     includeMatches
       ? Prisma.sql`exa_grades AS MATERIALIZED (${originalExaGradesSql([roleId])}),rank_page AS MATERIALIZED (
     SELECT ${
@@ -4172,6 +4179,8 @@ export function candidateIndexQuery(
       c."revision", c.verdict->>'fit' AS "recruiterVerdict", c."consideration",
       ${includeMatches ? Prisma.sql`${displayMatches},reviewer."pageId" AS "reviewerPageId", provider."pageId" AS "providerPageId", reviewer."roleRevisionId" AS "reviewerRoleRevisionId", reviewer.grade AS "reviewerGrade", reviewer.score AS "reviewerScore",reviewer.reason AS "gradeReason",reviewer."providerEffectId" AS "gradeProviderEffectId", provider.score AS "providerScore", provider."roleRevisionId" AS "providerRoleRevisionId", ${rankingValue} AS "rankingValue",` : Prisma.empty}
       ${matchSort ? Prisma.sql`${sortMatch} AS "matchValue",` : Prisma.empty}
+      COALESCE(NULLIF(btrim(p.email),''),c."outreachEmail") AS email,
+      CASE WHEN c."outreachOnly" THEN 'recruiter_outreach' END AS origin,
       p."pageId" AS "sourcePageId", p."rowIndex" AS "sourceRowIndex",
       ${Prisma.join(
         fields.map(([column]) =>
@@ -4196,7 +4205,7 @@ export function candidateIndexQuery(
       d."discoveryCount",
       to_char(d."firstDiscoveredAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "firstDiscoveredAt",
       to_char(d."lastDiscoveredAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastDiscoveredAt"
-    FROM "recruiting_candidates" c
+    FROM directory_people c
     LEFT JOIN LATERAL (
       SELECT o.* FROM "recruiting_candidate_occurrences" o
       JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
@@ -4301,6 +4310,8 @@ export function candidateIndexQuery(
 }
 
 type CandidateQueryRow = {
+  origin: "recruiter_outreach" | null;
+  email: string | null;
   recruiterVerdict: "good_example" | "not_fit" | null;
   consideration: Prisma.JsonValue | null;
   reviewerPageId?: string | null;
@@ -6721,7 +6732,8 @@ export async function listRecruitingCandidates(
         }[input.rankingGroup];
         clauses.push(Prisma.sql`floor(b."rankingValue" / 1000) = ${group}`);
       }
-      const filtered = Prisma.sql`${candidateIndexQuery(role.id, sort, rankDomainPageId ?? input.sourceEffectId, input)}, filtered AS (SELECT b.* FROM base b WHERE ${Prisma.join(clauses, " AND ")})`;
+      const named = await readRoleMailContacts(tx, actor, role.id);
+      const filtered = Prisma.sql`${candidateIndexQuery(role.id, sort, rankDomainPageId ?? input.sourceEffectId, input, named)}, filtered AS (SELECT b.* FROM base b WHERE ${Prisma.join(clauses, " AND ")})`;
       const sortValue = matchSort
         ? Prisma.sql`COALESCE("matchValue"::text, '')`
         : sort === "name"
@@ -6924,6 +6936,7 @@ export async function listRecruitingCandidates(
             sourceRowIndex,
             profileSourcePageIds: _profilePages,
             countIdentified: _identified,
+            origin,
             consideration,
             ...profile
           }) => {
@@ -6932,13 +6945,16 @@ export async function listRecruitingCandidates(
               value === null || value === undefined ? null : Number(value);
             return {
               ...profile,
-              qualification: currentCandidateQualification(
-                consideration,
-                actor,
-                profile.recruiterVerdict,
-                evidenceByKey.get(profile.candidateKey),
-                hardCriteria,
-              ),
+              ...(origin ? { origin } : {}),
+              qualification: origin
+                ? undefined
+                : currentCandidateQualification(
+                    consideration,
+                    actor,
+                    profile.recruiterVerdict,
+                    evidenceByKey.get(profile.candidateKey),
+                    hardCriteria,
+                  ),
               ranking: recruitingCandidateRanking({
                 source: reviewerRoleRevisionId ? "exa" : "none",
                 roleRevisionId: reviewerRoleRevisionId ?? null,
@@ -7845,7 +7861,14 @@ async function profileActivityTarget(tx: Tx, actor: Actor, input: ProfileActivit
       },
       select: { candidateKey: true },
     });
-    if (!candidate) throw new IsolationError();
+    if (
+      !candidate &&
+      (!input.candidateKey.startsWith("sourced:email:") ||
+        !(await readRoleMailContactAliases(tx, actor, role.id, [input.candidateKey])).has(
+          input.candidateKey,
+        ))
+    )
+      throw new IsolationError();
   } else {
     const attached = await attachedCrmTarget(tx, actor, role.id, role.sourceThreadId);
     const target =

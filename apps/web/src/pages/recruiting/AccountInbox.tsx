@@ -456,6 +456,11 @@ export function AccountInbox({
                           {person?.name || counterpart || t`Sender unavailable`}
                         </strong>
                         {grade ? <Badge variant="outline">{grade}</Badge> : null}
+                        {person?.sourced?.origin === "recruiter_outreach" ? (
+                          <span className="text-xs text-muted-foreground">
+                            <Trans>Recruiter-provided · contacted</Trans>
+                          </span>
+                        ) : null}
                       </span>
                       {person?.title ? (
                         <span className="block truncate text-sm" title={person.title}>

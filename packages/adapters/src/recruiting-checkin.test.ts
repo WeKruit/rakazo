@@ -4,7 +4,7 @@ import { createDb, Prisma } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecruitingRoleReply } from "./recruiting-tools.js";
 
-const listRecruitingCandidates = vi.fn();
+const recruitingRoleContactScope = vi.fn();
 const readRecruitingRoleRepliesSince = vi.fn();
 const getRecruitingCorrespondence = vi.fn();
 const projectRecruitingInboxMessages = vi.fn(async (..._args: unknown[]) => undefined);
@@ -25,11 +25,21 @@ const submitConversationWakeOnce = vi.fn(
 );
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
-  listRecruitingCandidates: (...args: unknown[]) => listRecruitingCandidates(...args),
+  recruitingRoleContactScope: (...args: unknown[]) => recruitingRoleContactScope(...args),
+  readRoleMailContacts: async () => [],
   projectRecruitingInboxMessages: (...args: unknown[]) => projectRecruitingInboxMessages(...args),
   listRecruitingSchedulingPlans: (...args: unknown[]) => listRecruitingSchedulingPlans(...args),
   submitConversationWakeOnce: (...args: Parameters<typeof submitConversationWakeOnce>) =>
     submitConversationWakeOnce(...args),
+}));
+const readHistory = vi.fn();
+vi.mock("./candidate-mail-arrival.js", async (original) => ({
+  ...(await original<typeof import("./candidate-mail-arrival.js")>()),
+  roleCandidateMailHistory: (...a: unknown[]) => readHistory(...a),
+}));
+vi.mock("./recruiting-research.js", async (original) => ({
+  ...(await original<typeof import("./recruiting-research.js")>()),
+  nativeContactLookupReceipts: async () => ({ emails: new Map() }),
 }));
 vi.mock("./recruiting-tools.js", () => ({
   readRecruitingRoleRepliesSince: (...args: unknown[]) => readRecruitingRoleRepliesSince(...args),
@@ -130,6 +140,15 @@ function fixture(options: {
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
     ...(options.records
       ? {
+          recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
+          recruitingCandidate: {
+            findMany: vi.fn(async () =>
+              options.records!.occurrences.map((value) => {
+                const row = value as { candidateKey: string; candidate: object };
+                return { ...row.candidate, candidateKey: row.candidateKey };
+              }),
+            ),
+          },
           recruitingCandidateOccurrence: {
             findMany: vi.fn(async () => options.records!.occurrences),
           },
@@ -145,6 +164,13 @@ function fixture(options: {
     replies: options.replies ?? [],
     complete: options.complete ?? true,
   });
+  readHistory.mockImplementation(async (_db, _actor, _role, email) => ({
+    messages: (options.records?.mail ?? []).flatMap((v) => {
+      const r = v as { address: string; direction: string; at: Date };
+      return r.address === email ? [{ direction: r.direction, date: r.at.toISOString() }] : [];
+    }),
+    nextCursor: null,
+  }));
   return { prisma, jobs, runCreate, taskCreate };
 }
 
@@ -168,8 +194,12 @@ const start = (
   );
 
 beforeEach(() => {
-  listRecruitingCandidates.mockReset();
-  listRecruitingCandidates.mockResolvedValue({ crmTarget: { target } });
+  recruitingRoleContactScope.mockReset();
+  recruitingRoleContactScope.mockResolvedValue({
+    sourceThreadId: "thread",
+    identityIds: new Map(),
+    target,
+  });
   readRecruitingRoleRepliesSince.mockReset();
   getRecruitingCorrespondence.mockReset();
   projectRecruitingInboxMessages.mockClear();
@@ -239,6 +269,55 @@ const inbound = (id: string, sender: string, body: string, subject = "Re: Platfo
 });
 
 describe("startRecruitingCheckin", () => {
+  it("projects a no-CRM role's fresh mailbox before preparing the candidate record in its wake", async () => {
+    const deps = fixture({ replies: [], records: { occurrences: [], contacts: [], mail: [] } });
+    recruitingRoleContactScope.mockResolvedValue({
+      sourceThreadId: "thread",
+      identityIds: new Map(),
+      target: null,
+    });
+    const mails = [
+      {
+        providerMessageId: "signed-out",
+        direction: "sent",
+        date: new Date(now - 1000).toISOString(),
+        sender: "me@example.test",
+        recipients: ["a@example.test"],
+        subject: "Hello",
+      },
+      {
+        providerMessageId: "signed-in",
+        direction: "received",
+        date: new Date(now).toISOString(),
+        sender: "Candidate A <A@Example.test>",
+        recipients: ["me@example.test"],
+        subject: "Reply",
+        body: "Hello again",
+      },
+    ];
+    getRecruitingCorrespondence.mockResolvedValue({
+      roleId: "role",
+      status: "ready",
+      emails: mails,
+      checkedAt: new Date(now).toISOString(),
+    });
+    await start(deps);
+    expect(readHistory).toHaveBeenCalledWith(
+      deps.prisma,
+      expect.anything(),
+      "role",
+      "a@example.test",
+      undefined,
+    );
+    expect(projectRecruitingInboxMessages).toHaveBeenCalledWith(
+      deps.prisma,
+      expect.anything(),
+      expect.objectContaining({ roleId: "role", emails: mails }),
+    );
+    expect(projectRecruitingInboxMessages.mock.invocationCallOrder[0]).toBeLessThan(
+      submitConversationWakeOnce.mock.invocationCallOrder[0]!,
+    );
+  });
   it("a reply that lands while the conversation is busy enters its session at once, as a follow-up", async () => {
     const deps = fixture({ busy: true, replies: [reply("a", "Interested!")] });
     await start(deps);
@@ -268,7 +347,7 @@ describe("startRecruitingCheckin gives each replier's record", () => {
         occurrences: [
           {
             email: "A@Example.test",
-            candidateKey: "person-a",
+            candidateKey: "linkedin:/in/person-a",
             candidate: {
               consideration: {
                 operation: "hold",
@@ -288,6 +367,8 @@ describe("startRecruitingCheckin gives each replier's record", () => {
         contacts: [
           {
             email: "a@example.test",
+            crmCandidateId: "candidate-a",
+            linkedinUrl: "https://www.linkedin.com/in/person-a",
             stage: "Screen",
             contactStatus: "active",
             outreachStatus: "contacted",
@@ -393,6 +474,37 @@ describe("startRecruitingCheckin reads every reply", () => {
     expect(woke()?.text).toContain("delivery status report");
   });
 
+  it("preserves the original Gmail reply headers, HTML body and supplied files in a checked mailbox", async () => {
+    const deps = fixture({ direct: [], calls: [gmailSend(1)] });
+    await start(deps, (call) =>
+      call.tool === "get_thread"
+        ? gmailThread(1, [
+            {
+              ...inbound("with-files", "p1@example.test", ""),
+              plaintextBody: undefined,
+              htmlBody: "<p>My application.</p>",
+              originalMessageId: "initial-envelope",
+              attachments: [{ filename: "work.pdf", mimeType: "application/pdf" }],
+            },
+          ])
+        : { threadId: "thread-1", messages: [] },
+    );
+    expect(projectRecruitingInboxMessages).toHaveBeenCalledWith(
+      deps.prisma,
+      expect.anything(),
+      expect.objectContaining({
+        emails: expect.arrayContaining([
+          expect.objectContaining({
+            providerMessageId: "with-files",
+            originalProviderMessageId: "initial-envelope",
+            snippet: false,
+            body: expect.stringContaining("My application."),
+            receivedFiles: [{ name: "work.pdf", mimeType: "application/pdf" }],
+          }),
+        ]),
+      }),
+    );
+  });
   it("sets aside a Gmail message its mail system marked Auto-Submitted", async () => {
     const deps = fixture({ direct: [], calls: [gmailSend(1), gmailSend(2)] });
     await start(deps, (call) => {

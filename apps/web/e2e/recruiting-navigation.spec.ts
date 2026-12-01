@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import {
   appGroupId,
@@ -5,7 +7,108 @@ import {
   candidates,
   mockLiveSearchResults,
   mockRecruitingApp,
+  people,
 } from "./fixtures/recruiting-app-data";
+
+for (const [locale, width] of [
+  ["en", 390],
+  ["zh-CN", 1440],
+] as const) {
+  test(`the candidate drawer reopens the submitted Drive original and reflects lost access in ${locale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const fixture = await mockRecruitingApp(page, { locale });
+    const person = candidates[0]!;
+    const candidateKey = "sourced:" + person.candidateKey;
+    const crmKey = `crm:${people[0]!.candidateId}`;
+    const reads: string[][] = [];
+    const url = "https://drive.google.com/file/d/candidate-document/view";
+    const content = Buffer.from([80, 75, 3, 4, 128, 255]);
+    const artifactId = "original-from-drive";
+    let allowed = true;
+    await page.route("**/rpc/recruiting/notes/materials", async (route) => {
+      const { roleId, candidateKeys } = route.request().postDataJSON().json;
+      reads.push(candidateKeys);
+      const items =
+        roleId === appRoleId &&
+        candidateKeys.length > 0 &&
+        candidateKeys.every((key: string) => key === candidateKey || key === crmKey)
+          ? [
+              {
+                sourceId: "candidate-mailbox",
+                providerMessageId: "candidate-letter",
+                inboxId: "candidate-inbox-record",
+                candidateKey,
+                receivedAt: "2026-12-01T07:00:00Z",
+                subject: "Updated materials",
+                category: "resume",
+                currentResume: true,
+                source: {
+                  kind: "url",
+                  url,
+                  driveAccess: allowed
+                    ? {
+                        status: "download_permitted",
+                        savedCopy: {
+                          artifactId,
+                          name: "CV.docx",
+                          mimeType:
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                          size: content.length,
+                          sha256: createHash("sha256").update(content).digest("hex"),
+                          target: { groupId: appGroupId },
+                          format: "original_file",
+                        },
+                      }
+                    : { status: "access_denied" },
+                },
+              },
+            ]
+          : [];
+      await route.fulfill({ json: { json: { items } } });
+    });
+    await page.route("**/rpc/artifacts/get", async (route) => {
+      expect(route.request().postDataJSON().json).toMatchObject({
+        groupId: appGroupId,
+        artifactId,
+      });
+      await route.fulfill({ json: { json: { contentBase64: content.toString("base64") } } });
+    });
+    const open = async (name: string) =>
+      page.getByRole("main").getByRole("button", { name, exact: true }).first().click();
+    await page.goto(`/app/g/${appGroupId}?view=results`);
+    await open(person.name!);
+    const material = page.getByRole("region", {
+      name: locale === "en" ? "Candidate-submitted materials" : "候选人提交的材料",
+    });
+    await expect(material.getByRole("link", { name: url })).toHaveAttribute("href", url);
+    const download = page.waitForEvent("download");
+    await material.getByRole("button", { name: /CV\.docx/ }).click();
+    const original = await download;
+    expect(original.suggestedFilename()).toBe("CV.docx");
+    expect(await readFile((await original.path())!)).toEqual(content);
+    expect(reads).toContainEqual([candidateKey, crmKey]);
+    allowed = false;
+    await page.reload();
+    await expect(material).toContainText(
+      locale === "en" ? "Connected Drive was denied access." : "关联的云端硬盘无权访问。",
+    );
+    await expect(material.getByRole("button", { name: /CV\.docx/ })).toHaveCount(0);
+    expect(reads).toContainEqual([crmKey]);
+    const panel = page.getByTestId("recruiting-detail-panel");
+    await panel
+      .getByRole("button", { name: locale === "en" ? "Close" : "关闭", exact: true })
+      .click();
+    await open(candidates[1]!.name!);
+    await expect(
+      panel.getByRole("heading", { name: candidates[1]!.name!, exact: true }),
+    ).toBeVisible();
+    await expect.poll(() => reads.at(-1)).toContain(`sourced:${candidates[1]!.candidateKey}`);
+    await expect(page.getByRole("link", { name: url })).toHaveCount(0);
+    expect(fixture.unknown).toEqual([]);
+  });
+}
 
 for (const width of [390, 1440]) {
   test(`Results and navigation reflect saved people while the chat update is paused at ${width}px`, async ({

@@ -1,0 +1,202 @@
+import { nativeCampaignDeliverySql, nativeSentMailTimesSql } from "./recruiting-product-mail.js";
+import {
+  nativeContactLookupReceipts,
+  type SavedContactLookups,
+} from "./recruiting-native-contact-receipts.js";
+import type { Actor } from "@rakazo/contracts";
+import { Prisma } from "./client.js";
+import { roleMaterialCandidateIdentities } from "./recruiting-candidate-identities.js";
+
+/**
+ * Only a named, provider-identified lead and an actual send in its own role establish this
+ * identity. Staged leads, approvals, incoming mail and other roles do not create contacts.
+ * Recompute from the original records so prior sends and later person evidence use one path.
+ */
+export function roleMailContactsSql(roleIds: Prisma.Sql) {
+  return Prisma.sql`WITH named AS MATERIALIZED (
+    SELECT DISTINCT c."roleId", l.key, lower(btrim(l.value->>'email')) AS email
+    FROM recruiting_role_campaigns c
+    JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
+    JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."userId"=r."userId" AND s."spaceId"=r."spaceId" AND s.endpoint='https://mcp.instantly.ai/mcp'
+    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.state->'leads')='object' THEN c.state->'leads' ELSE '{}'::jsonb END) l
+    WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL
+      AND l.key='email:'||lower(btrim(l.value->>'email')) AND nullif(btrim(l.value->>'leadId'),'') IS NOT NULL
+      AND (
+        EXISTS (SELECT 1 FROM recruiting_inbox_messages m
+          WHERE m.role_id=r.id AND m.space_id=r."spaceId" AND m.user_id=r."userId"
+            AND m.source_id=c."mcpServerId" AND m.source_kind='observed' AND m.direction='sent'
+            AND m.message_at IS NOT NULL AND nullif(m.email->>'providerMessageId','') IS NOT NULL
+            AND (nullif(m.email->>'campaignId','') IS NULL OR m.email->>'campaignId'=c."campaignId")
+            AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(m.email->'recipients')='array' THEN m.email->'recipients' ELSE '[]'::jsonb END) a
+              WHERE lower(btrim(a))=lower(btrim(l.value->>'email'))))
+        OR EXISTS (SELECT 1 FROM runs op JOIN external_effects e ON e."runId"=op.id
+          CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
+          WHERE op."threadId"=r."sourceThreadId" AND op."userId"=r."userId" AND op."spaceId"=r."spaceId"
+            AND e."spaceId"=r."spaceId" AND ${nativeCampaignDeliverySql}
+            AND e.result#>'{structuredContent,result,emailed}' ? sent.key
+            AND lower(btrim(sent.key))=lower(btrim(l.value->>'email')) AND pg_input_is_valid(sent.value,'timestamp with time zone')))
+  )
+  SELECT n.*, ARRAY(
+    SELECT DISTINCT claims.person FROM (
+      SELECT o."candidateKey" AS person FROM recruiting_candidate_occurrences o
+        WHERE o."roleId"=n."roleId" AND lower(btrim(o.email))=n.email
+      UNION ALL
+      SELECT rc."candidateKey" FROM recruiting_candidates rc
+        JOIN recruiting_roles r ON r.id=rc."roleId"
+        JOIN recruiting_saved_profiles sp ON sp."ownerUserId"=r."userId" AND sp."spaceId"=r."spaceId" AND sp."personKey"=rc."candidateKey"
+        WHERE rc."roleId"=n."roleId" AND lower(btrim(sp.profile->>'email'))=n.email
+      UNION ALL
+      SELECT rc."candidateKey" FROM recruiting_candidates rc
+        JOIN recruiting_role_campaigns c ON c."roleId"=rc."roleId"
+        WHERE rc."roleId"=n."roleId" AND lower(btrim(c.state->'leads'->rc."candidateKey"->>'email'))=n.email
+          AND nullif(c.state->'leads'->rc."candidateKey"->>'leadId','') IS NOT NULL
+    ) claims WHERE claims.person<>n.key ORDER BY claims.person
+  ) AS sources
+  FROM named n`;
+}
+
+/** Role directory membership includes verifiably contacted people even before any sourcing run. */
+export function roleDirectoryMembershipSql(
+  roleIds: Prisma.Sql,
+  contacts?: readonly RoleMailContact[],
+) {
+  if (contacts?.length === 0)
+    return Prisma.sql`directory_people AS (
+    SELECT c.*, NULL::text AS "outreachEmail", false AS "outreachOnly"
+    FROM "recruiting_candidates" c WHERE c."roleId" IN (${roleIds}))`;
+  const named = contacts
+    ? Prisma.sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb) AS n("roleId" text,key text,email text,sources text[])`
+    : roleMailContactsSql(roleIds);
+  return Prisma.sql`named_outreach AS MATERIALIZED (${named}),
+    directory_people AS (
+      SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId",
+        CASE WHEN count(DISTINCT n.email)=1 THEN min(n.email) END AS "outreachEmail",
+        coalesce(bool_or(n.key=c."candidateKey"),false) AS "outreachOnly"
+      FROM recruiting_candidates c
+      LEFT JOIN named_outreach n ON n."roleId"=c."roleId" AND (
+        (cardinality(n.sources)=0 AND n.key=c."candidateKey") OR
+        (cardinality(n.sources)=1 AND n.sources[1]=c."candidateKey"))
+      WHERE c."roleId" IN (${roleIds}) AND NOT EXISTS (
+        SELECT 1 FROM named_outreach old WHERE old."roleId"=c."roleId" AND old.key=c."candidateKey" AND cardinality(old.sources)>0)
+      GROUP BY c."roleId", c."candidateKey"
+      UNION ALL
+      SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, n.email, true
+      FROM named_outreach n WHERE cardinality(n.sources)=0 AND NOT EXISTS (
+        SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=n."roleId" AND c."candidateKey"=n.key)
+    )`;
+}
+
+export type RoleMailContact = { roleId: string; key: string; email: string; sources: string[] };
+
+export async function readRoleMailContacts(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer" | "recruitingCandidate">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  roleId?: string,
+  lookups?: SavedContactLookups,
+) {
+  const contacts = await tx.$queryRaw<RoleMailContact[]>(
+    roleMailContactsSql(Prisma.sql`
+    SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId"
+    WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL
+      ${roleId ? Prisma.sql`AND r.id=${roleId}` : Prisma.empty}
+      AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+  `),
+  );
+  if (!contacts.length) return contacts;
+  const addresses = new Set(contacts.map((row) => row.email));
+  const byKey = new Map<string, Set<string>>();
+  for (const [key, emails] of (lookups ?? (await nativeContactLookupReceipts(tx, actor))).emails) {
+    const verified = new Set(
+      emails
+        .filter((row) => row.status === "DELIVERABLE")
+        .map((row) => row.address.trim().toLowerCase())
+        .filter((address) => addresses.has(address)),
+    );
+    if (verified.size) byKey.set(key, verified);
+  }
+  if (!byKey.size) return contacts;
+  const saved = await tx.recruitingCandidate.findMany({
+    where: {
+      roleId: { in: [...new Set(contacts.map((row) => row.roleId))] },
+      candidateKey: { in: [...byKey.keys()] },
+    },
+    select: { roleId: true, candidateKey: true },
+  });
+  for (const contact of contacts) {
+    const keys = saved.filter(
+      (row) => row.roleId === contact.roleId && byKey.get(row.candidateKey)?.has(contact.email),
+    );
+    contact.sources = [...new Set([...contact.sources, ...keys.map((row) => row.candidateKey)])];
+  }
+  return contacts;
+}
+
+/** Exact material keys proven to describe the same person in this role, including historical keys. */
+export async function readRoleMailContactAliases(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  roleId: string,
+  candidateKeys: readonly string[],
+  identities?: Awaited<ReturnType<typeof roleMaterialCandidateIdentities>>,
+): Promise<Map<string, string[]>> {
+  if (!candidateKeys.length) return new Map<string, string[]>();
+  const contacts = await readRoleMailContacts(tx, actor, roleId);
+  if (!contacts.length) return new Map<string, string[]>();
+  return mailAliases(
+    contacts,
+    candidateKeys,
+    identities ?? (await roleMaterialCandidateIdentities(tx, actor, roleId)),
+  );
+}
+
+function mailAliases(
+  contacts: readonly RoleMailContact[],
+  candidateKeys: readonly string[],
+  { matches, crm }: Awaited<ReturnType<typeof roleMaterialCandidateIdentities>>,
+) {
+  const result = new Map<string, string[]>();
+  for (const contact of contacts) {
+    const crmKeys = [...crm]
+      .filter(([, row]) => row.email?.trim().toLowerCase() === contact.email)
+      .map(([key]) => key);
+    if (contact.sources.length > 1 || crmKeys.length > 1) continue;
+    const source = contact.sources[0] && `sourced:${contact.sources[0]}`;
+    const crmKey = crmKeys[0];
+    if (source && crmKey && matches.get(crmKey) !== source) continue;
+    if (!source && crmKey && matches.has(crmKey)) continue;
+    const aliases = [
+      `sourced:${contact.key}`,
+      ...(source ? [source] : []),
+      ...(crmKey ? [crmKey] : []),
+    ];
+    for (const key of candidateKeys) {
+      if (aliases.includes(key))
+        result.set(key, [...new Set([...(result.get(key) ?? []), ...aliases])]);
+    }
+  }
+  return result;
+}
+
+/** Account Contacts uses the same person keys as each authorized role's opened profile. */
+export async function accountMailContactKeys(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  contacts: readonly RoleMailContact[],
+) {
+  const result = new Map<string, string | null>();
+  for (const roleId of new Set(contacts.map((row) => row.roleId))) {
+    const named = contacts.filter((row) => row.roleId === roleId);
+    const identities = await roleMaterialCandidateIdentities(tx, actor, roleId);
+    const refs = named.map((row) => `sourced:${row.key}`);
+    for (const [key, aliases] of mailAliases(named, refs, identities)) {
+      const crmKey = aliases.find((ref) => ref.startsWith("crm:"));
+      const id = crmKey && identities.crm.get(crmKey)?.id;
+      if (!id) continue;
+      const canonical = (
+        aliases.find((ref) => ref.startsWith("sourced:") && ref !== key) ?? key
+      ).slice("sourced:".length);
+      result.set(id, !result.has(id) || result.get(id) === canonical ? canonical : null);
+    }
+  }
+  return result;
+}
