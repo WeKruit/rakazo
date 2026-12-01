@@ -34,3 +34,12 @@ A separate new account reproduced the earlier race by allowing the ordinary five
 6. Repeat the first-mail step with the real background poll preceding collection. Record the original tool call ID, empty outbox and undelivered notice before approval, then compare the actual delivery, effect and notice consumption.
 
 The local frozen evidence is in `/tmp/rakazo-f7-fixed-suite/run` (whole journey), `/tmp/rakazo-f7-notice-suite` (race after the fix) and `/tmp/rakazo-f7-suite/run` (original expired-card failure). `python3 /tmp/rakazo-f7-verified/verify.py` rechecks these records without contacting any service. The raw Exa profiles stay outside the repository.
+
+## 12 月 1 日同岗位从名单到面试
+
+| 冻结版本 | 招聘者与候选人实际经历 | 判定 |
+|---|---|---|
+| 65bec5c12 | 招聘者选了同岗十人名单中的 Alder。候选人收到首邀并回信，批准后的后续邮件在同一线程。双方的半小时面试进入日历。后加 Meet 和邀请到达缺回执。 | 3/4 个招聘目标，5/10。报告指纹 18452beab50165。 |
+| 708403617 | 招聘者给 JD 后直接要求找十人。Kruit 把模型运行的 $5 上限转述成本次搜索授权，岗位保存目标时因金额没有招聘者原文来源而遭拒。招聘者打开 Results 为零，未选人、发信或预约。 | 0/4 个招聘目标，2/10。报告指纹 93a514964f8136。 |
+
+两轮均使用私有 Modal、独立招聘者与评审、真实 Sonnet 5.5 和合成寻访服务。真实 Exa 的三次付费回执另见 [候选人证据](launch-profile-evidence.md)。
