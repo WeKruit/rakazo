@@ -10,6 +10,7 @@ import {
   type PrismaClient,
   recruitingGlobalGroupId,
   roleSourceNonce,
+  setRecruitingRoleArchived,
 } from "@rakazo/db";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
@@ -333,6 +334,56 @@ export async function openClaudePeer(scope: PeerScope) {
       });
       if (!message) throw new Error("The original recruiter request is unavailable in this role.");
       return { messageId: message.id };
+    },
+    async archivedRoles() {
+      if (!home) throw new Error("Archived roles are available in Kruit.");
+      const roles = await prisma.recruitingRole.findMany({
+        where: { ...openRecruitingRoles(actor), archivedAt: { not: null } },
+        select: {
+          id: true,
+          title: true,
+          archivedAt: true,
+          sourceThread: { select: { activeRecruitingRoleId: true } },
+        },
+        orderBy: [{ archivedAt: "desc" }, { id: "asc" }],
+      });
+      return roles
+        .filter((r) => r.sourceThread.activeRecruitingRoleId === r.id)
+        .map((r) => ({
+          roleId: r.id,
+          title: r.title,
+          archivedAt: r.archivedAt,
+        }));
+    },
+    async restoreRole(roleId: string) {
+      if (!home) throw new Error("A role can be restored from Kruit.");
+      const scope = openRecruitingRoles(actor);
+      const role = await prisma.recruitingRole.findFirst({
+        where: {
+          ...actor,
+          id: roleId,
+          sourceThread: { ...scope.sourceThread, activeRecruitingRoleId: roleId },
+        },
+        select: { revision: true, sourceThread: { select: { groupId: true } } },
+      });
+      if (!role) throw new Error("The selected role conversation is unavailable.");
+      const saved = await setRecruitingRoleArchived(
+        prisma,
+        { ...actor, email: "", isDeploymentOwner: false },
+        {
+          operation: "unarchive",
+          roleId,
+          expectedRevision: role.revision,
+        },
+      );
+      return {
+        status: "open",
+        roleId,
+        title: saved.role.title,
+        address: "role-" + roleId,
+        groupId: role.sourceThread.groupId,
+        savedPeople: await prisma.recruitingCandidate.count({ where: { roleId } }),
+      };
     },
     async openRole(
       label: string,

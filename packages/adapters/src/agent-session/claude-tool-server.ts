@@ -63,7 +63,7 @@ export interface ClaudeToolRun {
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
-  showRole(role: { groupId: string; title: string }): Promise<unknown>;
+  showRole(role: { groupId: string; title: string }, clientNonce?: string): Promise<unknown>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
   ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
 }
@@ -151,6 +151,17 @@ export function createClaudeToolServer(
         : []),
       ...(peer.title === "kruit"
         ? [
+            {
+              _meta: { "anthropic/alwaysLoad": true },
+              name: "restore_role",
+              description:
+                "List this recruiter's archived roles with no arguments. To restore the original role and its conversation, pass its exact roleId. Returns the original address and current saved people count.",
+              inputSchema: {
+                type: "object" as const,
+                properties: { roleId: { type: "string", minLength: 1 } },
+                additionalProperties: false,
+              },
+            },
             {
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
@@ -286,8 +297,9 @@ export function createClaudeToolServer(
       });
       return decision("allow");
     }
-    if (name === "new_role" && peer.title === "kruit") {
-      if (!source()) return decision("deny", "A new role needs the original recruiter request.");
+    if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
+      if (!source())
+        return decision("deny", "This role operation needs the original recruiter request.");
       permitted.set(id, {
         name,
         args: tool_input as Record<string, unknown>,
@@ -416,6 +428,21 @@ export function createClaudeToolServer(
           },
         ],
       };
+    }
+    if (item.name === "restore_role") {
+      const { roleId } = item.args;
+      if (roleId === undefined) {
+        return { content: [{ type: "text", text: JSON.stringify(await peer.archivedRoles()) }] };
+      }
+      if (typeof roleId !== "string" || !roleId) throw new Error("A saved role ID is required.");
+      const role = await peer.restoreRole(roleId);
+      if (role.groupId) {
+        await item.run.showRole(
+          { groupId: role.groupId, title: role.title },
+          `restore-role:${item.run.id}:${role.groupId}`,
+        );
+      }
+      return { content: [{ type: "text", text: JSON.stringify(role) }] };
     }
     if (item.name === "new_role") {
       const req = source();

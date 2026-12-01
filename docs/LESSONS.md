@@ -329,3 +329,5 @@ that repeats into the existing line instead of adding another.
 - When a role asks its own specialist for more evidence, authorize the recipient against that role’s native SDK subagents. The SDK can resume a child after the parent Stop hook. Check final delivery to Kruit when the SDK finishes that work.
 
 - An approved campaign can email people who have no CRM profile. Resolve an exact recipient against that recruiter’s completed send for the selected role. Read the recipient’s actual mailbox before answering what they said. Counts from the local inbox only describe mail already saved there.
+
+- A recruiter can ask Kruit to reopen a role after it disappears from the open-role directory. Exercise the archived directory, the original role and its conversation after restoration. Repeat the request and the link click, then check both the state-change count and the original people.

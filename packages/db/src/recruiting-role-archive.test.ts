@@ -1,5 +1,5 @@
 import { RecruitingRoleToolInputSchema } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { listRecruitingRoles, setRecruitingRoleArchived } from "./recruiting.js";
 import { IsolationError } from "./scope.js";
@@ -118,6 +118,22 @@ describe("recruiting role archive", () => {
     await setRecruitingRoleArchived(prisma, actor, { ...input, operation: "unarchive" });
     expect(role.archivedAt).toBeNull();
     expect(await listRecruitingRoles(prisma, actor)).toHaveLength(1);
+  });
+
+  it("restores the original role once when the same request runs again", async () => {
+    const { role, prisma } = fake({ candidates: 10 });
+    role.archivedAt = new Date();
+    const update = vi.spyOn(prisma.recruitingRole, "updateMany");
+    const input = {
+      operation: "unarchive" as const,
+      roleId: role.id,
+      expectedRevision: role.revision,
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const restored = await setRecruitingRoleArchived(prisma, actor, input);
+      expect(restored.role).toMatchObject({ id: role.id, sourceThreadId: role.sourceThreadId });
+    }
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it("refuses foreign users and stale revisions", async () => {

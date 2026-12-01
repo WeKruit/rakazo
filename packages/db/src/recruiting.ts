@@ -1460,6 +1460,7 @@ async function archiveRoleInTransaction(
   if (role.revision !== input.expectedRevision)
     throw staleRoleRevision(role.revision, input.expectedRevision);
   const archiving = input.operation === "archive";
+  if (archiving === Boolean(role.archivedAt)) return roleSnapshot(tx, role);
   const changed = await tx.recruitingRole.updateMany({
     where: {
       id: role.id,

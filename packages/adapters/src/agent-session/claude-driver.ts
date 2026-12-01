@@ -71,6 +71,7 @@ import {
   RECRUITING_CLAUDE_MODEL,
   recruitingClaudeEffort,
 } from "./session-load.js";
+import { isUniqueViolation } from "./tools/builtin/define.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -620,7 +621,7 @@ export async function driveClaudeRecruitingSession(
       const current = run;
       return {
         id: current.id,
-        showRole: (role) =>
+        showRole: (role, clientNonce = "open-role:" + role.groupId) =>
           publishMessage(
             { prisma: db, events: deps.projection.events },
             {
@@ -631,8 +632,16 @@ export async function driveClaudeRecruitingSession(
             "bot",
             [{ kind: "role_link", ...role }],
             undefined,
-            "open-role:" + role.groupId,
-          ),
+            clientNonce,
+          ).catch(async (error) => {
+            if (!isUniqueViolation(error)) throw error;
+            const previous = await db.message.findUnique({
+              where: { threadId_clientNonce: { threadId: key.threadId, clientNonce } },
+              select: { id: true },
+            });
+            if (!previous) throw error;
+            return previous;
+          }),
         signal: allSignals,
         pauseApproval: async (effectId) => {
           const paused = await deps.load.events.pauseRunForInput({
