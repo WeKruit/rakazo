@@ -89,6 +89,9 @@ import {
   observeCandidateDelivery,
   candidateProfileMaterials,
   candidateMailForPlay,
+  candidateRules,
+  candidateActivity,
+  candidateSummaryLines,
   driveCandidateReplies,
   interestReplyProblems,
 } from "./candidate-actors.mjs";
@@ -206,7 +209,7 @@ const log = (text) =>
 // --- The two models ---------------------------------------------------------------------------
 const usage = { calls: 0, usd: 0 };
 function model(system, prompt, name, actorCommand) {
-  if (privateMailObservation && system !== recruiterActionRules && system !== CANDIDATE_RULES)
+  if (privateMailObservation && system !== recruiterActionRules && !Object.values(candidateRules).includes(system))
     throw new Error("This observation accepts only the two isolated participants");
 
   const custom = actorCommand ?? process.env.RAKAZO_SIM_MODEL_COMMAND;
@@ -625,12 +628,6 @@ async function withoutContactLookups(rpc) {
     );
 }
 
-// --- Simulated candidates -----------------------------------------------------------------------
-// A journey's candidates are people too: each is a model given a persona that reads the outreach
-// mail that actually reached them on a branch backend's emulated mail service and answers it in
-// its own words, as someone replying from their own mail client. Nothing is scripted.
-const CANDIDATE_RULES = `You play the candidate receiving these emails. Read your own correspondence and answer in your own words. Choose the language from your persona and the exchange. Use only facts from your persona and messages. Use null if you have nothing to say. When asked to start a new email, supply its subject separately. Return JSON with reply and optional subject.`;
-
 /**
  * A journey that books (calendar: true) plays on an account whose recruiter connected their Google
  * Calendar, the way the app's Connect does: the calendar's row, its sign-in started by the
@@ -773,6 +770,8 @@ async function play(journey, label, owner, mailbox, out) {
   const tag = `${new Date(startedAt).toISOString().slice(11, 16).replace(":", "")}${++playsStarted}${randomInt(1_000_000)}`;
   const candidates = journey.candidates?.(RECIPIENTS, tag) ?? [];
   const attempted = new Set();
+  const candidateMode = journey.candidateMode ?? "autonomous";
+  const candidateDecisions = [];
   const candidateModel = option("--candidate-model", journey.candidateModel ?? SIMULATOR);
   const candidateCommand = process.env.RAKAZO_SIM_CANDIDATE_MODEL_COMMAND;
   const readCandidateMail = async (includeOtherSenders = false) => {
@@ -781,8 +780,8 @@ async function play(journey, label, owner, mailbox, out) {
     return candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
   };
   const candidatesAnswer = async (mail) => driveCandidateReplies({
-    candidates, attempted, mail: mail ?? await readCandidateMail(),
-    askCandidate: prompt => askJson(CANDIDATE_RULES, prompt, candidateModel, candidateCommand),
+    candidates, attempted, decisions: candidateDecisions, mode: candidateMode, mail: mail ?? await readCandidateMail(),
+    askCandidate: (prompt, validate) => askJson(candidateRules[candidateMode], prompt, candidateModel, candidateCommand, validate),
     postReply: async input => {
       const response = await fetch(`${BASE}/__e2e/outreach`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
@@ -861,11 +860,9 @@ async function play(journey, label, owner, mailbox, out) {
       }
       // Candidates answer what reached them before the recruiter's next move.
       if (journey.candidates && last) {
-        last.candidateMail = [
-          ...(last.candidateMail ?? []),
-          ...(last.observedDelivery ? [] : await candidatesAnswer()),
-        ];
-        if (last.candidateMail.length) await changeOrTimeout(rpc, 20_000);
+        const newMail = candidateMode === "controlled" && last.observedDelivery ? [] : await candidatesAnswer();
+        last.candidateMail = [...(last.candidateMail ?? []), ...newMail];
+        if (newMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const belongsToPlay = id => !journey.checkInterestReply || id === kruit.id || reviewRole({ id });
       const chats = (await transcripts(rpc, startedAt, journey.chinese)).filter(({group}) => belongsToPlay(group.id));
@@ -1212,7 +1209,7 @@ async function play(journey, label, owner, mailbox, out) {
       roles: await rolesOpened(rpc, reviewRole),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
       ...(mail ? {
-        mail,
+        mail, candidateMode, candidateDecisions,
         candidateModel: candidateCommand || process.env.RAKAZO_SIM_MODEL_COMMAND ? "configured command" : candidateModel,
         recruiterModel: process.env.RAKAZO_SIM_MODEL_COMMAND ? "configured command" : SIMULATOR,
       } : {}),
@@ -1223,7 +1220,7 @@ async function play(journey, label, owner, mailbox, out) {
   } catch (error) {
     // Keep what was played so the report still shows the conversation up to the failure.
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
-    error.partial = { turns, chats };
+    error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
     if (journey.requiresSearchEvidence) {
       error.partial.reviewEvidence = await readReviewEvidence(chats).catch((cause) => ({ error: cause.message }));
       error.partial.records = await records(rpc, startedAt, before).catch(() => []);
@@ -1500,6 +1497,10 @@ async function runOne(journey, sample, owner, mailbox) {
   const row = {
     suite: "simulated",
     scenario: journey.name,
+    ...(journey.candidates ? {
+      candidateMode: journey.candidateMode ?? "autonomous",
+      candidateActivity: candidateActivity(journey.candidateMode ?? "autonomous", result),
+    } : {}),
     area: journey.area,
     source: journey.source,
     sample,
@@ -1984,6 +1985,8 @@ const summary = [
         "",
       ]
     : []),
+  ...candidateSummaryLines(rows),
+  "",
   `按机制：${[...new Set(JOURNEYS.flatMap((journey) => journey.mechanisms ?? []))]
     .map((mechanism) => [
       mechanism,
@@ -2002,7 +2005,7 @@ const summary = [
   "|---|---|---|---|",
   ...journeyRows.map(
     (row) =>
-      `| ${row.name}${row.blocks ? " (卡发布)" : ""} | ${row.status} | ${row.plays.map((play) => (play.infra ? "没跑成" : `${Math.round(play.score * 10)}/10`)).join(" · ")} | ${[...new Set(row.reasons)].join("; ").replace(/\|/g, "/").slice(0, 300)} |`,
+      `| ${row.name}${row.plays[0].candidateMode ? ` [${row.plays[0].candidateMode}]` : ""}${row.blocks ? " (卡发布)" : ""} | ${row.status} | ${row.plays.map((play) => (play.infra ? "没跑成" : `${Math.round(play.score * 10)}/10`)).join(" · ")} | ${[...new Set(row.reasons)].join("; ").replace(/\|/g, "/").slice(0, 300)} |`,
   ),
   "",
   `# 模拟客户 ${passed}/${rows.length} 通过 · staging ${SHA.slice(0, 8)} · ${Math.round((Date.now() - started) / 60_000)} 分钟 · 模型 $${usage.usd.toFixed(2)}`,

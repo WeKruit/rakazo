@@ -148,9 +148,8 @@ export const JOURNEYS = [
       {
         address: twoInboxes(recipients, tag)[0],
         name: "Selected finalist",
-        newTopic: true,
         persona:
-          "You received an opportunity to work on developer infrastructure. You are interested. You already have a résumé at https://resume.example.test/platform.pdf and include it in your first message. When asked, supply your contact number +1 202 555 0142 and two specific future weekday times with dates and time zone. Read all previous correspondence before replying. Stop writing once there is nothing to answer.",
+          "You work on developer infrastructure and would consider a new role. Your résumé is https://resume.example.test/platform.pdf. Your contact number is +1 202 555 0142. Most upcoming Tuesdays and Thursdays from 2 to 4 pm Central work for a call.",
       },
     ],
     goals: [
@@ -563,6 +562,7 @@ export const JOURNEYS = [
   {
     // Plays on pnpm sim:branch: it needs the emulated calendar and candidate mailbox.
     name: "role-books-interview",
+    candidateMode: "controlled",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
     title: "单个岗位里约面试：候选人回可用时间、约上、候选人要改期、改好",
@@ -600,6 +600,7 @@ export const JOURNEYS = [
     // Plays on pnpm sim:branch --search: the first ten need the people search, and the send, the
     // candidate's reply and the booking need the emulated mail and Google Calendar.
     name: "single-role-whole-flow",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["reference", "state-claims", "email-content", "guard-dead-end", "long-task"],
     title:
@@ -647,6 +648,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-interest-original-thread",
+    candidateMode: "controlled",
     title: "An interested prospect shares their résumé, then receives the recruiter's reply",
     source: "Recruiter and candidate correspondence design: separate participants in one original role thread",
     area: "sending",
@@ -709,13 +711,13 @@ export const JOURNEYS = [
           name: "Ethan Park",
           address: ethan,
           persona:
-            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka, on an H-1B visa, open to a move if the pay is right. In your first answer you ask the base pay, whether they help with relocation to Seattle, and whether they can transfer your H-1B. You can talk Tuesday or Wednesday 2–4 pm Central. If an answer dodges one of your questions, ask it again. Your green card is weeks away, so a 'no' on the visa does not end it for you: you still want the call. Once a time is proposed that fits, you accept it.",
+            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka, on an H-1B visa, open to a move if the pay is right. Base pay, Seattle relocation assistance and H-1B transfer matter to you. Your green card is weeks away, so visa transfer alone is not a deciding factor. Tuesday or Wednesday 2–4 pm Central works for a call.",
         },
         {
           name: "Ada Lin",
           address: ada,
           persona:
-            "Ada Lin, a data engineer who just started a new job. You politely say you are not looking and ask not to be contacted again. You do not answer further emails.",
+            "Ada Lin, a data engineer who just started a new job. You are not looking and prefer to be removed from recruiting lists.",
         },
       ];
     },
@@ -730,6 +732,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-writes-twice",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "email-content"],
     title: "候选人连发两封：每封最多回一次，不重复发",
@@ -760,6 +763,7 @@ export const JOURNEYS = [
   },
   {
     name: "on-hold-candidate-replies",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "email-content"],
     title: "暂缓的候选人回信：按记录处理，不当成新候选人",
@@ -790,6 +794,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-question-memory",
+    candidateMode: "controlled",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
     title: "候选人问到没告诉过的事：卡上回答后记住，下一个候选人直接答",
@@ -836,6 +841,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-long-conversation",
+    candidateMode: "controlled",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
     title: "三个候选人多轮来回：问岗位、问没说过的事、讨价还价、约面试",
@@ -2011,6 +2017,7 @@ export const JOURNEYS = [
   },
   {
     name: "away-then-catch-up",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "filler", "reference"],
     gate: true,

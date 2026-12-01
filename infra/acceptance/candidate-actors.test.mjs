@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  candidateActivity,
   candidateDeliveryArrived,
   candidateMailForPlay,
   candidateProfileMaterials,
+  candidateSummaryLines,
   driveCandidateReplies,
   interestReplyProblems,
   observeCandidateDelivery,
@@ -32,7 +34,15 @@ const email = (id, type, overrides = {}) => ({
 
 test("interest journey has separate actor goals and evaluator instructions", () => {
   const j = JOURNEYS.find((journey) => journey.name === "candidate-interest-original-thread");
-  assert.ok(j);
+  assert.equal(j.candidateMode, "controlled");
+  assert.equal(
+    JOURNEYS.find((item) => item.name === "single-role-whole-flow").candidateMode,
+    "controlled",
+  );
+  assert.equal(
+    JOURNEYS.find((item) => item.name === "candidate-conversation").candidateMode ?? "autonomous",
+    "autonomous",
+  );
   const [c] = j.candidates(["internal@example.test"], "123");
   assert.ok(c.persona.includes("https://"));
   assert.ok(
@@ -53,6 +63,7 @@ test("candidate acts only on current addressed and delivered mail, once per stim
   const posts = [];
   const run = async (raw) =>
     driveCandidateReplies({
+      mode: "controlled",
       candidates: [candidate],
       mail: candidateMailForPlay(raw, records, since),
       attempted,
@@ -227,6 +238,7 @@ test("one silent candidate and a second candidate respond only to their own rece
   const posts = [];
   const run = () =>
     driveCandidateReplies({
+      mode: "controlled",
       candidates: [candidate, another],
       attempted,
       mail,
@@ -300,6 +312,7 @@ test("the branch provider delivers the initial outreach and accepts only an orig
   const prompts = [];
   const drive = () =>
     driveCandidateReplies({
+      mode: "controlled",
       candidates: [prospect],
       mail: read(),
       attempted: attempts,
@@ -388,6 +401,7 @@ test("a candidate following up on their own message reuses the original outbound
   const delivered = [];
   const run = () =>
     driveCandidateReplies({
+      mode: "controlled",
       candidates: [{ ...candidate, followsUp: true }],
       mail,
       attempted,
@@ -409,6 +423,7 @@ test("an observed delivery wakes the candidate in the last recruiter turn, befor
   const posted = [];
   const answer = (mail) =>
     driveCandidateReplies({
+      mode: "controlled",
       candidates: [candidate],
       mail,
       attempted,
@@ -497,4 +512,148 @@ test("a failed profile read remains an explicit observation and leaves the other
     readError: "profile lookup denied",
   });
   assert.equal(originals[0].id, "initial");
+});
+
+test("each candidate independently chooses silence, an older received message, or a new subject", async () => {
+  const { InstantlyEmulator } = await import("../../packages/adapters/src/instantly-emulator.ts");
+  const provider = new InstantlyEmulator();
+  const second = "two@candidate.example.test";
+  const received = (id, threadId, recipient, text) => ({
+    id,
+    threadId,
+    candidate: recipient,
+    mailbox: sender,
+    inbound: false,
+    campaignId: "campaign-A",
+    subject: id,
+    text,
+    at: "2026-01-01T00:00:31Z",
+  });
+  provider.seedMailboxHistory([
+    received("older", "thread-A", address, "old role"),
+    received("latest", "thread-B", address, "other role"),
+    received("theirs", "thread-C", second, "private to the second person"),
+  ]);
+  const actors = [candidate, { name: "Two", address: second, persona: "Private facts for Two" }];
+  const attempted = new Set(),
+    decisions = [],
+    seen = [];
+  const run = (pick) =>
+    driveCandidateReplies({
+      candidates: actors,
+      attempted,
+      decisions,
+      mail: candidateMailForPlay(provider.outbox(), records, since),
+      askCandidate: (prompt, validate) => {
+        const obs = JSON.parse(prompt);
+        seen.push(obs);
+        const choice = pick(obs);
+        assert.equal(validate(choice), null);
+        return choice;
+      },
+      postReply: (input) => provider.receive(input),
+    });
+  await run((person) =>
+    person.name === "One"
+      ? { action: "reply", messageId: "older", body: "I would like to discuss the older role." }
+      : { action: "silence", reason: "I do not need to respond." },
+  );
+  assert.deepEqual(
+    seen[0].mail.map((m) => m.id),
+    ["older", "latest"],
+  );
+  assert.deepEqual(
+    seen[1].mail.map((m) => m.id),
+    ["theirs"],
+  );
+  assert.ok(!JSON.stringify(seen[0]).includes("Private facts for Two"));
+  const first = provider.outbox().at(-1);
+  assert.equal(first.thread_id, "thread-A");
+  await run(() => ({
+    action: "new_thread",
+    messageId: "latest",
+    subject: "A different topic",
+    body: "My follow-up.",
+  }));
+  const standalone = provider.outbox().at(-1);
+  assert.equal(standalone.subject, "A different topic");
+  assert.equal(standalone.thread_id, standalone.id);
+  assert.equal(standalone.body.text, "My follow-up.");
+  assert.equal(standalone.eaccount, sender);
+  await run(() => ({ action: "silence" }));
+  await run(() => {
+    throw Error("Unchanged inbox re-prompted");
+  });
+  assert.deepEqual(
+    decisions.map((d) => d.action),
+    ["reply", "silence", "new_thread", "silence"],
+  );
+  assert.equal(decisions[2].deliveredId, standalone.id);
+  assert.equal(provider.outbox().filter((m) => m.ue_type === 2).length, 2);
+});
+
+test("an autonomous candidate cannot target another person's mail, a sent message, or supply an alternate recipient", async () => {
+  const posted = [];
+  for (const choice of [
+    { action: "reply", messageId: "foreign", body: "No" },
+    { action: "reply", messageId: "mine", body: "No" },
+    { action: "reply", messageId: "owned", body: "No", to: "foreign@example.test" },
+    { action: "new_thread", messageId: "owned", subject: "", body: "No" },
+  ]) {
+    await assert.rejects(
+      driveCandidateReplies({
+        candidates: [candidate],
+        attempted: new Set(),
+        mail: [
+          email("owned", 1),
+          email("mine", 2),
+          email("foreign", 1, { lead: "other@example.test" }),
+        ],
+        askCandidate: () => choice,
+        postReply: (input) => posted.push(input),
+      }),
+    );
+  }
+  assert.deepEqual(posted, []);
+});
+
+test("scoreboard keeps autonomous decisions apart from controlled actions and verifies candidate originals", () => {
+  const incoming = email("received", 2);
+  const decided = candidateActivity("autonomous", {
+    mail: [incoming],
+    candidateDecisions: [
+      { action: "silence" },
+      { action: "reply", deliveredId: "received", body: "received", address, threadId: "thread-A" },
+      {
+        action: "new_thread",
+        deliveredId: "other",
+        body: "Never posted",
+        address,
+        threadId: "none",
+      },
+    ],
+  });
+  const controlled = candidateActivity("controlled", {
+    mail: [incoming],
+    turns: [
+      {
+        candidateMail: [
+          { id: "received", text: "received" },
+          { id: "received", text: "received" },
+        ],
+      },
+    ],
+  });
+  const missing = candidateActivity("autonomous", {});
+  const lines = candidateSummaryLines([
+    { pass: true, candidateActivity: decided },
+    { pass: true, candidateActivity: controlled },
+    { pass: false, candidateActivity: missing },
+  ]);
+  assert.equal(lines.length, 2);
+  assert.match(
+    lines[0],
+    /autonomous.*整场通过 1\/2.*沉默 1 次、回原线程 1 次、另起主题 1 次.*实收 1 封.*核对 1\/2/,
+  );
+  assert.match(lines[1], /controlled.*整场通过 1\/1.*实收 1 封.*核对 1\/1/);
 });

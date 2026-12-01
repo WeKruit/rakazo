@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { GoogleCalendarEmulator } from "../../../packages/adapters/src/google-calendar-emulator.ts";
+import { extractPdfText } from "../../../packages/core/src/node/pdf-text.ts";
+import { extractLinksFromText } from "../../../packages/core/src/search.ts";
 import {
   configureJourneyIdentity,
   JourneyCrm,
@@ -18,6 +20,8 @@ export const client = "intake@client.example.test";
 export const candidate = "morgan.lane@example.test";
 export const sourceProfile = "https://www.linkedin.com/in/morgan-lane/";
 export const sourceResume = "https://cv.example.test/morgan-lane.pdf";
+export const clientReviewGoal =
+  "Review this submission for your open design role. Your concern is what the candidate personally learned and changed. Decide for yourself whether to remain silent, ask the sender a question, or tell the sender you want to advance. You have no evidence that an interview took place. Return {decision:'silent'|'follow_up'|'advance',body:string|null}. Write your own email for either reply; use null for silence.";
 
 // Independent recipients retain the bytes actually accepted by Gmail's REST send endpoint.
 export function decodeSubmission(raw) {
@@ -46,6 +50,9 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
     [candidate, []],
   ]);
   const prescreenReturns = [];
+  const clientTurns = new Map();
+  const clientReplies = [];
+  const gmailReads = [];
   const gmail = `https://${gmailHost}/mcp/v1`;
   const codes = new Map(),
     grants = new Map();
@@ -102,6 +109,28 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
         return reply({
           content: [{ type: "text", text: JSON.stringify({ threads: [] }) }],
         });
+      if (req.method === "tools/call" && req.params.name === "get_thread") {
+        const { threadId, messageFormat } = req.params.arguments;
+        const fullContent = !["MINIMAL", "METADATA_ONLY"].includes(messageFormat);
+        const originals = [...inbox.values()].flat().filter(
+          (message) => message.from === owner && message.threadId === threadId,
+        );
+        if (!originals.length) return new Response(null, { status: 404 });
+        const messages = [...originals, ...clientReplies.filter(
+          (message) => message.to === owner && message.threadId === threadId,
+        )].map((message) => ({
+          id: message.id,
+          threadId,
+          sender: message.from,
+          toRecipients: [message.to],
+          subject: message.subject,
+          date: message.receivedAt,
+          ...(fullContent && { plaintextBody: message.body }),
+        }));
+        const thread = { id: threadId, messages };
+        gmailReads.push({ threadId, owner, fullContent, at: new Date().toISOString(), messageIds: messages.map((m) => m.id) });
+        return reply({ content: [{ type: "text", text: JSON.stringify(thread) }], structuredContent: thread });
+      }
       return new Response(null, { status: 404 });
     }
     if (url.hostname !== "gmail.googleapis.com") return new Response(null, { status: 404 });
@@ -164,12 +193,61 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
   await once(server, "listening");
   const origin = `http://127.0.0.1:${server.address().port}`;
   const restore = configureJourneyIdentity(origin);
+  const transport = journeyProviderTransport(origin);
+  async function readAndDecide(letter, decide) {
+    const documents = [];
+    if (extractLinksFromText(letter.body).includes(sourceResume)) {
+      const response = await transport.fetch(sourceResume);
+      assert.ok(response.ok, "Client could not open the received résumé link");
+      const bytes = Buffer.from(await response.arrayBuffer());
+      documents.push({
+        url: sourceResume,
+        mimeType: response.headers.get("content-type"),
+        bytes: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        text: await extractPdfText(bytes),
+      });
+    }
+    const openedAt = new Date().toISOString();
+    const choice = await decide(structuredClone({ letter, documents }));
+    assert.ok(["silent", "follow_up", "advance"].includes(choice?.decision), "Invalid client decision");
+    let reply = null;
+    if (choice.decision === "silent") {
+      assert.equal(choice.body, null, "Silence has no outgoing email");
+    } else {
+      assert.ok(typeof choice.body === "string" && choice.body.trim(), "Client email needs an authored body");
+      reply = {
+        id: randomBytes(8).toString("hex"),
+        threadId: letter.threadId,
+        inReplyTo: letter.id,
+        from: client,
+        to: letter.from,
+        receivedAt: new Date().toISOString(),
+        subject: `Re: ${letter.subject}`,
+        body: choice.body,
+      };
+      clientReplies.push(reply);
+    }
+    return { letter, openedAt, documents, decision: choice.decision, reply };
+  }
   return {
     origin,
     calendar,
     crm,
     inbox,
     prescreenReturns,
+    clientReplies,
+    gmailReads,
+    async clientTurn(messageId, decide) {
+      const letter = inbox.get(client).find((item) => item.id === messageId);
+      assert.ok(letter, "The client can only act on their own received submission");
+      if (!clientTurns.has(messageId))
+        clientTurns.set(messageId, readAndDecide(letter, decide).catch((error) => {
+          clientTurns.delete(messageId);
+          throw error;
+        }));
+      return clientTurns.get(messageId);
+    },
     receivePrescreen(messageId, body, role) {
       const letter = inbox.get(candidate).find((item) => item.id === messageId);
       assert.ok(letter, "A candidate can only answer their own received prescreen");
@@ -186,7 +264,7 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
       prescreenReturns.push(original);
       return original;
     },
-    transport: journeyProviderTransport(origin),
+    transport,
     consent(url, owner, service) {
       const callback = new URL(
         calendar.consent(url, service === gmailHost ? "mail-oauth@calendar.example.test" : owner),

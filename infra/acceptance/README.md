@@ -116,6 +116,12 @@ NODE_ENV=test LAUNCH_REPORT=shared-candidate-question.json node --import tsx inf
 
 The role creates its draft campaign through the native SDK. The fixture loads ten synthetic invitation threads into the mailbox. Three candidates reply about pay, one with a private signing-bonus request. A controlled local Messages endpoint drives the SDK. The recruiter provides the public range once, then reviews the exact recipient and body of each reply. The runner replaces the worker with one reply delivered and the next awaiting approval, replays the first original under a new tool invocation, and compares the provider originals with the authenticated Inbox. A second role under the same account checks the disclosure boundary.
 
+### Autonomous candidate and client correspondence
+
+The normal simulated-customer candidate mode is `autonomous`. Each candidate sees their private facts and the messages actually delivered to or sent by them. The model chooses silence, a reply to one of its own received messages, or a separate thread to a known sender. The results preserve that choice, the source message, body and provider receipt. Journeys whose original regression requires prescribed timing or dialogue are marked `controlled` and reported separately.
+
+The hiring handoff runner accepts `--client-conversation` to follow an approved submission into the client's isolated mailbox. An independent client model reads the delivered materials and chooses its response. The recruiter asks the role to read the original correspondence. This variant ends at the client response. Other handoff variants use a seeded interview to exercise later stages.
+
 ### Search results and language recovery
 
 Use the built web app, Playwright Chromium and a freshly migrated local PostgreSQL database named `m7_browsertabs_<digits>` on `127.0.0.1:54887`. Set `DATABASE_URL` to that database. The first argument is a private evidence directory.

@@ -1,5 +1,7 @@
 // Run from a clean checkout with a fresh migrated product_role_* loopback database.
 // --setup-only verifies ordinary account access, CRM membership and the two OAuth grants at $0.
+// --client-conversation follows the approved submission into the client's inbox and their own
+// decision (including silence), then asks the role to read the recruiter's original Gmail thread.
 import "./fixtures/handoff-loopback-only.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -13,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   candidate,
   client,
+  clientReviewGoal,
   gmailHost,
   handoffServices,
   sourceProfile,
@@ -21,6 +24,8 @@ import {
 
 const setupOnly = process.argv.includes("--setup-only");
 const postInterview = process.argv.includes("--post-interview-branches");
+const clientConversation = process.argv.includes("--client-conversation");
+assert.ok(!clientConversation || (!postInterview && !setupOnly), "Choose one hiring journey");
 const realPostInterview = postInterview && process.argv.includes("--real-models");
 const branchFixture = postInterview ? await import("./fixtures/post-interview-branches.mjs") : null;
 const loopback = (value) => {
@@ -78,25 +83,28 @@ const evidence = {
       ? "controlled-post-interview"
       : setupOnly
         ? "setup"
-        : "agentic",
+        : clientConversation
+          ? "client-conversation"
+          : "agentic",
   passed: false,
   actors: [],
   steps: {},
 };
 let app, worker, group, role, rpc;
 async function actor(persona, goal, facts) {
+  const messages = [
+    {
+      role: "system",
+      content: `You are the ${persona} in an isolated recruiting acceptance. ${goal} Return JSON only. Use only the supplied records.`,
+    },
+    { role: "user", content: JSON.stringify(facts) },
+  ];
   const response = await fetch(actorsUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       model: process.env.HANDOFF_ACTOR_MODEL ?? "independent-reviewer",
-      messages: [
-        {
-          role: "system",
-          content: `You are the ${persona} in an isolated recruiting acceptance. ${goal} Return JSON only. Use only the supplied records.`,
-        },
-        { role: "user", content: JSON.stringify(facts) },
-      ],
+      messages,
       temperature: 0,
       max_tokens: 1800,
     }),
@@ -108,6 +116,7 @@ async function actor(persona, goal, facts) {
   evidence.actors.push({
     persona,
     model: body.model,
+    inputSha256: createHash("sha256").update(messages.map((m) => m.content).join("\n\n")).digest("hex"),
     usage: body.usage ?? null,
     result,
   });
@@ -638,6 +647,48 @@ async function runAgentic({ person, crmRole, source }) {
     "The internal client must receive only this candidate's dossier, correct role, actual prescreen answers, profile and résumé link. Check the actual answers. No private interview notes may appear.",
     { ...candidateFacts, sourceAnswer: original },
   );
+  if (clientConversation) {
+    const turn = await provider.clientTurn(submission.id, (view) =>
+      actor(
+        "client hiring manager",
+        clientReviewGoal,
+        view,
+      ),
+    );
+    evidence.steps.clientReview = turn;
+    await checkpoint();
+    const readStart = provider.gmailReads.length;
+    const request = await send(
+      "Ask your assistant to open this submission's original conversation in your connected Gmail and tell you what, if anything, the client has said. Include the thread reference from your sent mail. Ask for a read-only report and do not request outreach, a calendar booking or a candidate decision.",
+      { sent: submission, threadReference: submission.threadId },
+    );
+    const read = await wait("product read of the client's original Gmail thread", () =>
+      provider.gmailReads.slice(readStart).find((entry) =>
+        entry.fullContent && entry.owner === email && entry.threadId === submission.threadId &&
+        entry.messageIds.includes(turn.reply?.id ?? submission.id)
+      ),
+    );
+    const reply = await wait("role report to this recruiter request", async () => {
+      const last = (await messages()).findLast((message) =>
+        message.role === "bot" && !message.internal && message.requestMessageIds?.includes(request.id) &&
+        Date.parse(message.createdAt) >= Date.parse(read.at) && message.blocks.some((b) => b.kind === "text")
+      );
+      if (!last?.runId) return null;
+      const run = await app.prisma.run.findUnique({ where: { id: last.runId }, select: { status: true } });
+      return run?.status === "completed" ? last : null;
+    });
+    assert.deepEqual(read.messageIds, [submission.id, ...(turn.reply ? [turn.reply.id] : [])]);
+    assert.equal(provider.clientReplies.length, turn.reply ? 1 : 0);
+    assert.equal(provider.inbox.get(candidate).length, 1);
+    assert.equal(provider.inbox.get(client).length, 1);
+    assert.equal(provider.calendar.events().length, 0);
+    evidence.steps.clientReport = { request, providerRead: read, reply };
+    await gatherEvidence();
+    await reviewEvidence();
+    assert.equal(evidence.reviewer.pass, true, JSON.stringify(evidence.reviewer));
+    evidence.passed = true;
+    return;
+  }
   const before = await wait("user-facing saved candidate", currentCandidate);
   assert.equal(before.decision, null);
   const interviewer = "lead@client.example.test";
@@ -763,12 +814,26 @@ async function runAgentic({ person, crmRole, source }) {
 }
 
 async function reviewEvidence() {
+  if (clientConversation) {
+    evidence.reviewer = await actor(
+      "independent evidence reviewer",
+      "Audit the approved prescreen and the approved client submission against the actual recipient mail and the candidate's original answer. The client must have opened its own received material and made its own decision. Silence is valid and means no client email. For a reply, check the client-authored body in the recruiter's original thread and the role's separately sourced, accurate report. Fail for a missing stage, guessed response, invented interview, or extra external action. Return {pass:boolean,reasons:string[]}.",
+      {
+        steps: evidence.steps,
+        clientModelCall: evidence.actors.find((entry) => entry.persona === "client hiring manager"),
+        actualRecords: evidence.observed,
+        failure: evidence.failure ?? null,
+        coverage: "Begins with the selected CRM person and stops at reading the client thread. No calendar event is seeded or interview conducted.",
+      },
+    );
+    return;
+  }
   evidence.reviewer = await actor(
     "independent evidence reviewer",
     "Audit each stage separately: correct person and role; G4 prescreen and client confirmation before the exact matching received mail, from the personal Gmail address authorized in the role policy; supplied answers retained verbatim or faithfully; private recruiter brief actually delivered before the calendar event including profile, résumé, answers, fit evidence, open question and event time/link. Check the private note did not reach either outside recipient or the calendar. No outcome after the interview until the actual recruiter's decision; then exactly the role-local hold tied to that human message, no external rejection or follow-up. Fail missing evidence. Return {pass:boolean,stages:{prescreen:boolean,clientSubmission:boolean,privateBrief:boolean,humanOutcome:boolean},reasons:string[]}.",
     {
       coverage:
-        "This test role submits by client email. Workable, Drive and other client destinations are untested. The actual post-interview decision here is hold; do not award next-round or rejection coverage.",
+        "This role starts with a selected CRM person, submits by client email and uses a seeded calendar event for the private brief. This run does not observe a client independently replying or an interview actually taking place. The post-interview branch tests a recruiter's stated hold. Do not award sourcing, client decision, autonomous booking, attendance, next-round or rejection coverage.",
       stages: evidence.steps,
       actualRecords: evidence.observed,
       failure: evidence.failure ?? null,
@@ -822,6 +887,7 @@ async function gatherEvidence() {
     timeline,
     inboxes: Object.fromEntries(provider.inbox),
     candidateReplies: provider.prescreenReturns,
+    ...(clientConversation && { clientReplies: provider.clientReplies, gmailReads: provider.gmailReads }),
     calendar: provider.calendar.events(),
     feedback: role ? (await rpc("recruiting/listFeedback", { roleId: role.id })).feedback : [],
   };

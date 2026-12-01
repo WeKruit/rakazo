@@ -63,7 +63,7 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
     );
     const { access_token } = await token.json();
     assert.ok(access_token);
-    const deliver = (to, credential, from = owner) =>
+    const deliver = (to, credential, from = owner, body = "Actual first line.\nA second one.") =>
       post(
         "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
         JSON.stringify({
@@ -71,7 +71,7 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
             from,
             to,
             subject: "Screening résumé",
-            body: "Actual first line.\nA second one.",
+            body,
           }),
         }),
         { authorization: `Bearer ${credential}` },
@@ -99,6 +99,55 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
     const bytes = Buffer.from(await resume.arrayBuffer());
     assert.ok(bytes.includes(Buffer.from("Morgan Lane")));
     assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+
+    assert.equal(typeof s.clientTurn, "function", "a client decides only from their own received submission");
+    const uninvited = () => assert.fail("no client model call without a client delivery");
+    await assert.rejects(s.clientTurn(answer.inReplyTo, uninvited), /client.*received/i);
+    const silent = await s.clientTurn(first.id, async ({ letter, documents }) => {
+      assert.equal(letter.body, first.body);
+      assert.deepEqual(documents, []);
+      return { decision: "silent", body: null };
+    });
+    assert.equal(silent.reply, null);
+    assert.equal(s.clientReplies.length, 0);
+    const readThread = async (threadId) => {
+      const response = await post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        JSON.stringify({ id: 1, method: "tools/call", params: { name: "get_thread", arguments: { threadId } } }),
+        { authorization: `Bearer ${access_token}` },
+      );
+      return (await response.json()).result;
+    };
+    assert.deepEqual((await readThread(first.threadId)).structuredContent.messages.map((m) => m.id), [first.id]);
+    for (const action of ["follow_up", "advance"]) {
+      assert.ok((await deliver(client, access_token, owner, `The prescreen answer was 3 in 40 trials. Resume: ${sourceResume}`)).ok);
+      const submission = s.inbox.get(client).at(-1);
+      const body = `My own ${action} about the candidate's investigation.\nPlease reply here.`;
+      let decisions = 0;
+      const decide = async ({ letter, documents }) => {
+        decisions++;
+        assert.equal(letter.id, submission.id);
+        assert.equal(documents.length, 1);
+        assert.equal(documents[0].sha256, createHash("sha256").update(bytes).digest("hex"));
+        assert.match(documents[0].text, /Morgan Lane/);
+        return { decision: action, body };
+      };
+      const [turn, replay] = await Promise.all([s.clientTurn(submission.id, decide), s.clientTurn(submission.id, decide)]);
+      assert.equal(decisions, 1);
+      assert.deepEqual(turn, replay);
+      assert.equal(turn.reply.from, client);
+      assert.equal(turn.reply.to, owner);
+      assert.equal(turn.reply.inReplyTo, submission.id);
+      assert.equal(turn.reply.threadId, submission.threadId);
+      assert.equal(turn.reply.body, body);
+      const { structuredContent: thread } = await readThread(submission.threadId);
+      assert.deepEqual(thread.messages.map((m) => m.id), [submission.id, turn.reply.id]);
+      assert.equal(thread.messages[1].plaintextBody, body);
+      assert.equal(thread.messages[1].sender, client);
+      assert.deepEqual(thread.messages[1].toRecipients, [owner]);
+    }
+    assert.equal(s.clientReplies.length, 2);
+    assert.equal(s.inbox.get(candidate).length, 1);
   } finally {
     s.close();
   }
