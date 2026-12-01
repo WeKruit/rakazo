@@ -417,3 +417,5 @@ that repeats into the existing line instead of adding another.
 - Verify each candidate email against its role-scoped filing outcome. SDK consumption, an approved reply and provider delivery each establish a different action. A saved résumé or contact needs its own receipt.
 
 - Ask independent recruiters to locate and approve the actual drafts for their recipients. Count the stored review items, then verify each approved message in its original mailbox thread. A sample written in chat gives no evidence of a pending action.
+
+- 2026-12-01 招聘审批必须分别核对原卡、人审回执、原 effect 的实际执行和收件人邮箱。相邻两次批准在同一个岗位 worker 上复用 SDK 会话时也要逐封核验。单人来信触发的通知只能说明已读取的事实。
