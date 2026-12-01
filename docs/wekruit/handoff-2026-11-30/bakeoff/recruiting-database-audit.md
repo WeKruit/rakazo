@@ -74,3 +74,7 @@
 | 档案读取 | 收件归属按来源、邮箱和通信人合并读取，线程归属、招聘者更正和原消息仍逐封判断。当前用户读取 1、5、10、20 封原信时分别得到 3、15、30、60 条正确材料，各 21 次数据库驱动调用，包含一次批量文件可用性查询。原版本在同类 20 封场景为 134 次。此数只适用于本次两岗同一通信人的夹具。对两封邮件按正序和倒序批量读取，两岗各自可见的材料均与逐封读取一致。 |
 
 验收入口为[普通招聘者 Chromium 旅程](../../../../infra/acceptance/product-candidate-material-profile.mjs)、[双账号 CRM 测试](../../../../apps/api/src/recruiting-crm-sync.postgres.test.ts)、[Exa 恢复与预算](../../../../packages/db/src/recruiting-exa-evidence.postgres.test.ts)和[Pi 停止与历史提交](../../../../packages/adapters/src/agent-session/postgres-session-storage.postgres.test.ts)。浏览器旅程可加 `--query-volume` 复测调用次数。独立 reviewer 核对了三份原 PDF 与五次实际下载的摘要、字节长度、对应岗位、联系方式，以及删除后的界面和再次查信的结果。
+
+**版本与全仓回归。** 产品提交 `2159096f0` 的默认 Vitest 通过 10,365 项，跳过 20 项。另启真实 PostgreSQL，85 个测试文件合计 690 项通过，覆盖受限身份以及 SDK 原型的岗位邮箱。权限组限定本机端口 55434，在该端口独立重跑通过 6 项。首轮岗位 PDF 渲染曾失败，重跑实际 Chrome 生成、预览和发送所选字节通过，首次失败原因未定位。六个受影响包的类型检查、67 项发布程序测试和开发规范检查通过。普通招聘者浏览器证据摘要 SHA-256 为 `243de772e243d561fe3d1e2af3125c5b1d5eac52379d073782fcb7ce715d35d5`。
+
+**发布边界。** 本轮合成服务控制了邮件、Exa 和 CRM 响应，浏览器旅程明确给出了归档工具参数。同版仍须由独立招聘者和候选人 agent 自主完成找人、内部邮件往来、材料归档、审批、客户提交和约面，并核对实际服务回执。真实备份恢复目前只验证旧版本的 45 项迁移，本版需验 49 项及恢复卷上的原件下载。详见[备份与权限记录](launch-database-privileges.md)和[共享测试账号的 CRM、日历条件](launch-global-fixture.md)。
