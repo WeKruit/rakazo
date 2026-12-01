@@ -254,8 +254,19 @@ export function useShellController() {
     commitSnapshot(update(snapshotRef.current));
   }
   const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
+  const [localSettingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const linkedMemory = searchParams.get("settings") === "memory";
+  const settingsSection = linkedMemory ? "memory" : localSettingsSection;
+  const settingsOpen = linkedMemory || localSettingsOpen;
+  function setSettingsOpen(open: boolean) {
+    setLocalSettingsOpen(open);
+    if (!open && linkedMemory) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("settings");
+      setSearchParams(next, { replace: true });
+    }
+  }
   const [messagingProviders, setMessagingProviders] = useState<string[]>([]);
   const pendingGroupCreations = useRef(new Map<string, Promise<Group>>());
   // Settles once the first server read has handed over its conversation, if any.

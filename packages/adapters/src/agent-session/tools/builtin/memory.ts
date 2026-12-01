@@ -24,6 +24,12 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
           services.deps.memory,
           {
             botId: bot.id,
+            ...(services.deps.webOrigin ? {
+              accountMemoryPage: new URL(
+                thread.groupId ? `/app/g/${encodeURIComponent(thread.groupId)}?settings=memory` : "/app?settings=memory",
+                services.deps.webOrigin,
+              ).href,
+            } : {}),
             ...(thread.groupId ? { groupId: thread.groupId } : {}),
             runId: run.id,
             threadId: thread.id,

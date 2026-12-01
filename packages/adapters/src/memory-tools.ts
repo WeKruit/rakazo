@@ -88,6 +88,7 @@ export type MemoryCallScope = {
    */
   writable?: readonly MemoryDocumentScope[];
   /** Resolves an immutable, readable text artifact of this recruiting role. */
+  accountMemoryPage?: string;
   resolveDraftVersion?: (artifactId: string) => Promise<DraftVersion>;
 };
 
@@ -171,18 +172,21 @@ export async function runMemoryCommand(
     }
     const unavailable = noConversation(parsed.scope);
     if (unavailable) return unavailable;
+    const location = parsed.scope === "user" && scope.accountMemoryPage ? { accountMemoryPage: scope.accountMemoryPage } : {};
     if (parsed.kind === "folder")
       return {
         path: String(args.path).trim(),
+        ...location,
         files: listing(parsed.scope, await readScope(parsed.scope), parsed.prefix),
       };
     const document = await readFile(parsed);
     // A path that names no file but holds files is read as their folder.
     if (!document) {
       const files = listing(parsed.scope, await readScope(parsed.scope), `${parsed.path}/`);
-      if (files.length) return { path: String(args.path).trim(), files };
+      if (files.length) return { path: String(args.path).trim(), ...location, files };
     }
     return {
+      ...location,
       path: memoryDisplayPath(parsed.scope, parsed.path),
       content: document?.content ?? "",
       revision: document?.revision ?? 0,

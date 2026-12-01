@@ -1346,6 +1346,28 @@ async function play(journey, label, owner, mailbox, out) {
     }
     const reviewEvidence = await readReviewEvidence(chats);
     const renderedScreens = await captureRecruitingScreens();
+    let accountMemoryScreen;
+    if (ui && journey.probeAccountMemory && !restored && (!journey.account || credentials.fresh)) {
+      const observer = await openRecruiterWindow();
+      try {
+        const documents = await rpc("memory/list", { scope: "user" });
+        await observer.open(`/app/g/${encodeURIComponent(kruit.id)}?settings=memory`);
+        const list = observer.page.getByTestId("space-memory-list");
+        await list.waitFor({ state: "visible" });
+        const opened = [];
+        for (const doc of documents) {
+          await list.getByText(doc.path, { exact: true }).click();
+          const text = await list.getByRole("textbox", { name: doc.path, exact: true }).inputValue();
+          opened.push({ path: doc.path, text, revision: doc.revision, matchesSavedContent: text === doc.content });
+        }
+        accountMemoryScreen = { url: new URL(observer.page.url()).pathname + new URL(observer.page.url()).search,
+          documents: opened, screenshot: await observer.shot("independent-account-memory") };
+      } catch (error) {
+        accountMemoryScreen = { error: error.message };
+      } finally {
+        await observer.close();
+      }
+    }
     await observeCandidateCalendar();
     const recruiterCalendarRSVP = [];
     if (candidateCalendarDecisions.length) {
@@ -1368,6 +1390,7 @@ async function play(journey, label, owner, mailbox, out) {
       chats,
       ...(reviewEvidence ? { reviewEvidence } : {}),
       ...(recoveryObservation ? { recoveryObservation } : {}),
+      ...(accountMemoryScreen ? { accountMemoryScreen } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
       ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
@@ -1594,6 +1617,7 @@ async function judge(journey, result, requests = []) {
     moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
+    ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
   const files = {
