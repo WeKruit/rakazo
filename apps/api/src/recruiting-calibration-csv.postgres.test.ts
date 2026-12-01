@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { MessageBlock } from "@rakazo/contracts";
 import { parseCsv } from "@rakazo/core";
 import {
+  approveRecruitingCalibrationRound,
   createDb,
   createRecruitingRole,
   createThreadMessageInTransaction,
@@ -20,7 +21,7 @@ import { LocalArtifactStore } from "../../../packages/adapters/src/artifacts.js"
 import { getSpaceArtifact } from "./artifacts.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
-  "publishes the exact ten-person numbered roster with its downloadable evidence CSV, then replays the same file",
+  "publishes each numbered roster with its own downloadable evidence CSV and reuses it on replay",
   async () => {
     const db = createDb(process.env.DATABASE_URL!);
     const prisma = db.prisma;
@@ -397,6 +398,42 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           { artifactId: receipt.artifactId },
         ),
       ).rejects.toThrow();
+      await approveRecruitingCalibrationRound(prisma, actor, { threadId: thread.id, round: 1 });
+      const additional = people[10]!;
+      const nextInput = { operation: "calibration_round", candidateKeys: [additional.key] };
+      const nextCall = { ...call, invocationId: id + "-next" };
+      const next = (await tool.run(nextInput, nextCall)) as typeof result;
+      const nextReceipt = next.shownToRecruiter;
+      expect(nextReceipt.artifactId).not.toBe(receipt.artifactId);
+      const nextMessage = await prisma.message.findUniqueOrThrow({
+        where: { id: nextReceipt.messageId },
+      });
+      expect(nextMessage.blocks).toEqual([
+        expect.objectContaining({ kind: "text", text: expect.stringContaining(additional.name) }),
+        expect.objectContaining({
+          kind: "file",
+          name: "candidates-round-2.csv",
+          artifactId: nextReceipt.artifactId,
+        }),
+      ]);
+      const nextFile = await getSpaceArtifact(deps, actor, {
+        artifactId: nextReceipt.artifactId,
+        groupId: group.id,
+        contextBotId: bot.id,
+      });
+      const nextCsv = parseCsv(Buffer.from(nextFile.contentBase64, "base64").toString("utf8"));
+      expect(nextCsv.rowCount).toBe(1);
+      expect(
+        Object.fromEntries(nextCsv.header.map((field, i) => [field, nextCsv.rows[0]![i]])),
+      ).toMatchObject({
+        Name: additional.name,
+        LinkedIn: additional.profile,
+        Round: "2",
+        Qualification: "verified",
+        "Evidence and sources": expect.stringContaining(additional.source),
+      });
+      expect(await tool.run(nextInput, nextCall)).toMatchObject({ shownToRecruiter: nextReceipt });
+      expect(await prisma.artifact.count({ where: { ...account, mimeType: "text/csv" } })).toBe(2);
     } finally {
       await prisma.space.deleteMany({ where: { id } });
       await prisma.user.deleteMany({ where: { id } });

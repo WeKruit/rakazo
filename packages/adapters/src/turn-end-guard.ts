@@ -316,12 +316,10 @@ export async function recruitingRoundDelivery(
   input: RoundListInput & {
     roleTitle: string;
     round: number;
-    calibrationSample: boolean;
   },
 ) {
   const people = await recruitingRoundPeople(prisma, input);
   const text = formatRoundList(people, input, true);
-  if (!input.calibrationSample) return { text };
   const header = [
     "Number",
     "Hiring role",

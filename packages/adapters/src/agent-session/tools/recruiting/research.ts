@@ -194,7 +194,6 @@ async function shownRound(
   if (!facts) throw new Error("The current role request could not be read.");
   const counts = facts.progress;
   const delivery = await recruitingRoundDelivery(tx, {
-    calibrationSample: round.calibrationSample,
     roleTitle: round.roleTitle,
     round: round.round,
     chinese,
@@ -211,32 +210,26 @@ async function shownRound(
     ),
   });
   const countLine = roundCountLine(counts, chinese);
-  let attachment: ReturnType<typeof messageBlockForArtifact> | undefined;
-  if (delivery.csv !== undefined) {
-    const bytes = Buffer.from(delivery.csv, "utf8");
-    const name = `calibration-round-${round.round}.csv`;
-    const mimeType = "text/csv";
-    const stored = await artifacts.put({ name, mimeType, bytes }, turn.context);
-    rememberStorageKey(stored.id);
-    const row = await createResearchArtifact(tx, turn.actor, turn.run, turn.thread, {
-      name,
-      mimeType,
-      size: bytes.byteLength,
-      hash: createHash("sha256").update(bytes).digest("hex"),
-      storageKey: stored.id,
-      clientNonce: `calibration-csv:${effectId}`,
-    });
-    attachment = messageBlockForArtifact(row);
-  }
+  const bytes = Buffer.from(delivery.csv, "utf8");
+  const name = `${round.calibrationSample ? "calibration" : "candidates"}-round-${round.round}.csv`;
+  const mimeType = "text/csv";
+  const stored = await artifacts.put({ name, mimeType, bytes }, turn.context);
+  rememberStorageKey(stored.id);
+  const row = await createResearchArtifact(tx, turn.actor, turn.run, turn.thread, {
+    name,
+    mimeType,
+    size: bytes.byteLength,
+    hash: createHash("sha256").update(bytes).digest("hex"),
+    storageKey: stored.id,
+    clientNonce: `calibration-csv:${effectId}`,
+  });
+  const attachment = messageBlockForArtifact(row);
   const text = [delivery.text, countLine].filter(Boolean).join("\n\n");
   const posted = await persistMessageInTransaction(
     tx,
     turn.run,
     "bot",
-    [
-      { kind: "text", text, recruitingRoundList: { roundId: effectId } },
-      ...(attachment ? [attachment] : []),
-    ],
+    [{ kind: "text", text, recruitingRoundList: { roundId: effectId } }, attachment],
     turn.run.trigger === "bot_message" ? false : undefined,
     `recruiting-round-list:${effectId}`,
   );
@@ -250,7 +243,7 @@ async function shownRound(
         threadId: turn.run.threadId,
         roleId,
         listed: keys.length,
-        ...(attachment ? { artifactId: attachment.artifactId } : {}),
+        artifactId: attachment.artifactId,
       },
     },
   };
