@@ -273,7 +273,10 @@ export function gmailBatchDefinition(
     for (const email of Array.isArray(args.emails) ? args.emails : []) {
       const fields = object(email);
       const to = fields && address(fields);
-      if (!fields || !to) continue;
+      if (!fields || !to)
+        throw new Error(
+          "Each emails entry must be an object with to as an array containing one recipient email address.",
+        );
       if (listed.has(to)) {
         notSent.push({ to, reason: `${to} is listed twice; one email goes to them.` });
         continue;

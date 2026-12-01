@@ -293,6 +293,10 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
       ? definition.anyOf
       : undefined;
   if (variants && variants.length > 0) {
+    // The alternatives can constrain an already typed value, for example required fields
+    // on a Gmail email object. Its properties and the alternatives must reach the SDK together.
+    if (definition.type !== undefined || definition.properties !== undefined)
+      return Type.Unsafe({ ...definition }) as never;
     return Type.Union(
       variants.map((variant) => jsonField(variant)),
       options,

@@ -15,6 +15,7 @@ import {
   createClaudeToolServer,
 } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
+import { parametersFor } from "./tools/parameters.js";
 
 async function fixture(
   answer?: ClaudeCardAnswer,
@@ -42,6 +43,18 @@ async function fixture(
           name: "ask_user",
           description: "Ask the recruiter",
           parameters: { type: "object", properties: { question: { type: "string" } } },
+          execute,
+        },
+        {
+          name: "gmail_email",
+          description: "Send a reviewed role PDF or follow up on its thread",
+          parameters: parametersFor({
+            name: "gmail_email", description: "", readOnly: false,
+            inputSchema: {type:"object",properties:{emails:{type:"array",items:{
+              type:"object", properties:{to:{type:"array",items:{type:"string"}},attachmentArtifactId:{type:"string"},replyThreadId:{type:"string"}},
+              required:["to"], anyOf:[{required:["attachmentArtifactId"]},{required:["replyThreadId"]}],
+            }}}, required:["emails"]},
+          }),
           execute,
         },
         {
@@ -324,6 +337,12 @@ describe("product tools on the Claude SDK", () => {
     try {
       const tools = (await f.client.listTools()).tools;
       expect(tools.find((t) => t.name === "send_mail")?.inputSchema.required).toEqual(["body"]);
+      expect(tools.find(t=>t.name==="gmail_email")?.inputSchema.properties?.emails).toMatchObject({
+        type: "array", items: {
+          type: "object", properties: { to: { type: "array", items: {type: "string"} } }, required: ["to"],
+          anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
+        },
+      });
       expect(tools.find((t) => t.name === "union_input")?.inputSchema).toMatchObject({
         type: "object",
         anyOf: expect.any(Array),
