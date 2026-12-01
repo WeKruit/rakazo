@@ -15,7 +15,10 @@ const host = "127.0.0.1";
 
 // The product serves the built UI, API and event streams from one listener. The local TLS
 // edge gives Chromium HTTP/2 multiplexing for the two pages' concurrent long-lived reads.
-export async function openMailBrowserOrigin(directory) {
+export async function openMailBrowserOrigin(
+  directory,
+  webRoot = fileURLToPath(new URL("../../../apps/web/dist/", import.meta.url)),
+) {
   const key = join(directory, "loopback.key");
   const cert = join(directory, "loopback.crt");
   execFileSync(
@@ -93,7 +96,7 @@ export async function openMailBrowserOrigin(directory) {
     origin: `https://${host}:${edge.address().port}`,
     async attach(app) {
       product = await createPublicWebServer({
-        root: fileURLToPath(new URL("../../../apps/web/dist/", import.meta.url)),
+        root: webRoot,
         allowedHosts: [host],
         app,
         logger: console,

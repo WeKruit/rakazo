@@ -316,23 +316,23 @@ export function createClaudeToolServer(
     });
     if (event.session_id !== peer.nativeSessionId)
       return decision("deny", "The tool call belongs to a different recruiting session.");
+    const specialist = event.agent_id
+      ? RECRUITING_DEFAULT_BOTS.find((bot) => bot.key !== "main" && bot.key === event.agent_type)
+      : undefined;
+    if (name === "read_file") {
+      const path = (tool_input as { path?: unknown } | null)?.path;
+      const skill = typeof path === "string" && skillNameAtLocation(path);
+      if (
+        skill &&
+        !skillsForAgent(await config.currentSkills(), specialist).some(
+          (row) => row.name.toLowerCase() === skill.toLowerCase(),
+        )
+      )
+        return decision("deny", "This skill is outside this agent's current catalog.");
+    }
     if (event.agent_id) {
-      const specialist = RECRUITING_DEFAULT_BOTS.find(
-        (bot) => bot.key !== "main" && bot.key === event.agent_type,
-      );
       const definition = config.toolSet.byName.get(config.storedToolName(name));
       const access = specialist && specialistReadAccess(specialist, definition);
-      if (specialist && definition?.name === "read_file") {
-        const path = (tool_input as { path?: unknown } | null)?.path;
-        const skill = typeof path === "string" && skillNameAtLocation(path);
-        if (
-          skill &&
-          !skillsForAgent(config.skills, specialist).some(
-            (row) => row.name.toLowerCase() === skill.toLowerCase(),
-          )
-        )
-          return decision("deny", "This skill is outside the specialist's assigned catalog.");
-      }
       const operation = (tool_input as { operation?: unknown } | null)?.operation;
       if (
         access !== true &&

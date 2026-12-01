@@ -364,6 +364,10 @@ msgstr "All activity"
 msgid "All bots"
 msgstr "All bots"
 
+#: src/pages/SkillAssignments.tsx
+msgid "All current and future roles"
+msgstr "All current and future roles"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "All Important records"
 msgstr "All Important records"
@@ -626,6 +630,10 @@ msgstr "Available"
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
 msgstr "Available after the routine is saved"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Available in"
+msgstr "Available in"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Available time"
@@ -1060,10 +1068,10 @@ msgstr "Cloning…"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "Close"
@@ -2127,6 +2135,10 @@ msgstr "Details"
 msgid "Developer diagnostics"
 msgstr "Developer diagnostics"
 
+#: src/pages/KnowledgeSection.tsx
+msgid "Disabled"
+msgstr "Disabled"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Disabled tools"
 msgstr "Disabled tools"
@@ -2354,6 +2366,10 @@ msgstr "Emails"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr "Employment"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Enabled"
+msgstr "Enabled"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "End"
@@ -3716,6 +3732,10 @@ msgstr "No role linked"
 msgid "No role linked yet. Describe the role in this conversation."
 msgstr "No role linked yet. Describe the role in this conversation."
 
+#: src/pages/SkillAssignments.tsx
+msgid "No roles yet"
+msgstr "No roles yet"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet."
@@ -4729,6 +4749,10 @@ msgstr "Reset all"
 msgid "Responsibilities"
 msgstr "Responsibilities"
 
+#: src/pages/KnowledgeSection.tsx
+msgid "Restore version"
+msgstr "Restore version"
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Restoring your workspace"
 msgstr "Restoring your workspace"
@@ -4756,6 +4780,7 @@ msgid "Resume ready"
 msgstr "Resume ready"
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -5039,8 +5064,8 @@ msgstr "Salary range"
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5354,6 +5379,10 @@ msgstr "Select a sequence to view its metrics and contacts."
 msgid "Selected recipient unavailable"
 msgstr "Selected recipient unavailable"
 
+#: src/pages/SkillAssignments.tsx
+msgid "Selected roles"
+msgstr "Selected roles"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Selected sequence"
 msgstr "Selected sequence"
@@ -5580,6 +5609,7 @@ msgstr "Sign up"
 msgid "Single time"
 msgstr "Single time"
 
+#: src/pages/SettingsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr "Skills"
@@ -5954,6 +5984,10 @@ msgstr "This sequence is not saved for this role."
 msgid "This server cannot be assigned without a bot."
 msgstr "This server cannot be assigned without a bot."
 
+#: src/pages/KnowledgeSection.tsx
+msgid "This skill changed. Reopen it to review the latest version."
+msgstr "This skill changed. Reopen it to review the latest version."
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
@@ -6055,6 +6089,10 @@ msgstr "Unassigned"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Unavailable"
 msgstr "Unavailable"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Unavailable role"
+msgstr "Unavailable role"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Unclear"
@@ -6201,6 +6239,7 @@ msgid "Verifying…"
 msgstr "Verifying…"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/KnowledgeSection.tsx
 msgid "Version"
 msgstr "Version"
 

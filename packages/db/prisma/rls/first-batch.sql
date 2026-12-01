@@ -392,6 +392,10 @@ CREATE POLICY rakazo_actor_isolation ON session_values FOR ALL
 USING (EXISTS (SELECT 1 FROM conversation_sessions p WHERE p.id=session_values."sessionId"))
 WITH CHECK (EXISTS (SELECT 1 FROM conversation_sessions p WHERE p.id=session_values."sessionId"));
 ALTER TABLE memory_revisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_skill_revisions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON agent_skill_revisions;
+CREATE POLICY rakazo_actor_isolation ON agent_skill_revisions FOR SELECT
+USING (EXISTS (SELECT 1 FROM public.agent_skills p WHERE p.id=agent_skill_revisions."skillId"));
 DROP POLICY IF EXISTS rakazo_actor_isolation ON memory_revisions;
 CREATE POLICY rakazo_actor_isolation ON memory_revisions FOR ALL
 USING (EXISTS (SELECT 1 FROM memory_documents p WHERE p.id=memory_revisions."documentId"))

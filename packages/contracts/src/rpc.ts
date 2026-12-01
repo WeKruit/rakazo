@@ -1102,13 +1102,23 @@ export const appContract = {
   /** Claude Agent Skills (SKILL.md recipes) shared across assistants (not taught/demo skills). Pi already understands this format; we persist and inject them. */
   agentSkills: {
     list: oc
-      .input(z.object(listPageFields).nullish())
+      .input(z.object({ ...listPageFields, threadId: Id.optional() }).nullish())
       .output(z.array(AgentSkillCatalogEntrySchema)),
     get: oc
       .input(
         z
-          .object({ skillId: Id.optional(), name: z.string().min(1).max(80).optional() })
+          .object({
+            skillId: Id.optional(),
+            name: z.string().min(1).max(80).optional(),
+            revision: z.number().int().positive().optional(),
+          })
           .superRefine((input, ctx) => {
+            if (input.revision && !input.skillId)
+              ctx.addIssue({
+                code: "custom",
+                path: ["skillId"],
+                message: "A revision requires a skill id.",
+              });
             if (!input.skillId && !input.name?.trim()) {
               ctx.addIssue({
                 code: "custom",
@@ -1121,7 +1131,9 @@ export const appContract = {
       .output(AgentSkillSchema),
     create: oc.input(CreateAgentSkillInput).output(AgentSkillSchema),
     update: oc.input(UpdateAgentSkillInput).output(AgentSkillSchema),
-    remove: oc.input(z.object({ skillId: Id })).output(z.object({ ok: z.literal(true) })),
+    remove: oc
+      .input(z.object({ skillId: Id, expectedRevision: z.number().int().positive().optional() }))
+      .output(z.object({ ok: z.literal(true) })),
   },
   capabilities: {
     list: oc.input(z.object(listPageFields).nullish()).output(z.array(CapabilityInstallSchema)),

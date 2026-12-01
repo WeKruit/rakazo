@@ -1,6 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
-  AgentSkillCatalogEntry,
   Bot,
   ComputerMode,
   Me,
@@ -209,7 +208,7 @@ export function BotSettings({
   onClear,
 }: {
   bot: Bot;
-  onSkillsChange: (skills: AgentSkillCatalogEntry[]) => void;
+  onSkillsChange: () => void;
   onSave: (patch: {
     name?: string;
     title?: string;

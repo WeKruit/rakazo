@@ -3,6 +3,7 @@ import type { AvatarStyle, UsageCosts } from "@rakazo/contracts";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import {
   Activity,
+  BookOpen,
   ChartNoAxesCombined,
   CloudDownload,
   Cpu,
@@ -26,6 +27,7 @@ import {
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { InternalCostsSettingsPanel } from "./InternalCostsSettingsPanel";
+import { AgentSkills } from "./KnowledgeSection";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 import { WorkMetricsSettingsPanel } from "./WorkMetricsSettingsPanel";
 
@@ -37,6 +39,7 @@ const ModelSettingsOverlay = lazyPanel(() =>
 
 export type SettingsSection =
   | "general"
+  | "skills"
   | "models"
   | "voice"
   | "usage"
@@ -57,6 +60,7 @@ export function SettingsOverlay({
   name,
   usage,
   onUsageOpen,
+  onSkillsChange,
   initialSection = "general",
   avatarStyle,
   onAvatarStyleChange,
@@ -71,6 +75,7 @@ export function SettingsOverlay({
   name: string;
   usage?: UsageCosts | null;
   onUsageOpen: () => void;
+  onSkillsChange?: () => void;
   initialSection?: SettingsSection;
   avatarStyle: AvatarStyle;
   onAvatarStyleChange: (style: AvatarStyle) => Promise<void>;
@@ -145,6 +150,7 @@ export function SettingsOverlay({
   const navItems = (
     [
       { id: "general", label: t`General`, icon: Settings },
+      { id: "skills", label: t`Skills`, icon: BookOpen },
       { id: "models", label: t`Models`, icon: Cpu },
       { id: "voice", label: t`Voice`, icon: Volume2 },
       { id: "usage", label: t`Usage`, icon: Gauge },
@@ -272,6 +278,9 @@ export function SettingsOverlay({
                   isDeploymentOwner={isDeploymentOwner}
                   staff={Boolean(usage?.canViewInternalCosts)}
                 />
+              ) : null}
+              {section === "skills" ? (
+                <AgentSkills personalOnly onSkillsChange={onSkillsChange} />
               ) : null}
               {section === "usage" ? (
                 <UsageSettingsPanel usage={usage} panelRef={usageRef} />

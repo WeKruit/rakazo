@@ -364,6 +364,10 @@ msgstr ""
 msgid "All bots"
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "All current and future roles"
+msgstr "Все текущие и будущие вакансии"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "All Important records"
 msgstr ""
@@ -626,6 +630,10 @@ msgstr ""
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
 msgstr "Доступно после сохранения задачи"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Available in"
+msgstr "Область применения"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Available time"
@@ -1060,10 +1068,10 @@ msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "Закрыть"
@@ -2127,6 +2135,10 @@ msgstr ""
 msgid "Developer diagnostics"
 msgstr ""
 
+#: src/pages/KnowledgeSection.tsx
+msgid "Disabled"
+msgstr "Отключён"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Disabled tools"
 msgstr ""
@@ -2354,6 +2366,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Enabled"
+msgstr "Включён"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "End"
@@ -3715,6 +3731,10 @@ msgstr ""
 msgid "No role linked yet. Describe the role in this conversation."
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "No roles yet"
+msgstr "Пока нет вакансий"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet."
@@ -4726,6 +4746,10 @@ msgstr ""
 msgid "Responsibilities"
 msgstr ""
 
+#: src/pages/KnowledgeSection.tsx
+msgid "Restore version"
+msgstr "Восстановить версию"
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Restoring your workspace"
 msgstr "Восстановление вашего рабочего пространства"
@@ -4753,6 +4777,7 @@ msgid "Resume ready"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
 msgstr "Повторить"
@@ -5036,8 +5061,8 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5351,6 +5376,10 @@ msgstr ""
 msgid "Selected recipient unavailable"
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "Selected roles"
+msgstr "Выбранные вакансии"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Selected sequence"
 msgstr ""
@@ -5577,6 +5606,7 @@ msgstr "Зарегистрироваться"
 msgid "Single time"
 msgstr ""
 
+#: src/pages/SettingsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr ""
@@ -5951,6 +5981,10 @@ msgstr ""
 msgid "This server cannot be assigned without a bot."
 msgstr "Этот сервер невозможно назначить без бота."
 
+#: src/pages/KnowledgeSection.tsx
+msgid "This skill changed. Reopen it to review the latest version."
+msgstr "Навык изменился. Откройте его ещё раз, чтобы проверить последнюю версию."
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "Вход по этой подписке пока недоступен в WeKruit Headhunter. Используйте учетные данные развертывания или выберите другого поставщика."
@@ -6052,6 +6086,10 @@ msgstr "Без раздела"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Unavailable"
 msgstr "Недоступно"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Unavailable role"
+msgstr "Недоступная вакансия"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Unclear"
@@ -6198,6 +6236,7 @@ msgid "Verifying…"
 msgstr "Проверка…"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/KnowledgeSection.tsx
 msgid "Version"
 msgstr ""
 

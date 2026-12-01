@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
+import { resolveSkillContent } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { CreateAgentSkillInput, UpdateAgentSkillInput } from "@rakazo/contracts";
 import { buildSkillMd, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { createAgentSkillsService, resolveSkillContent } from "./agent-skills.js";
+import { createAgentSkillsService } from "./agent-skills.js";
 
 const actor: Actor = {
   spaceId: "space-1",
@@ -11,6 +13,23 @@ const actor: Actor = {
   email: "user@rakazo.test",
   isDeploymentOwner: true,
 };
+
+describe("recruiter skill publication", () => {
+  it("keeps an explicit role selection and supports changing access without rewriting the file", () => {
+    const roleScope = { kind: "selected", roleIds: ["role-a"] };
+    const input = { name: "Intake", description: "Review portfolio", roleScope, enabled: false };
+    expect(CreateAgentSkillInput.parse(input)).toEqual(input);
+    expect(UpdateAgentSkillInput.parse({ skillId: "mine", roleScope })).toEqual({
+      skillId: "mine",
+      roleScope,
+    });
+    expect(UpdateAgentSkillInput.safeParse({ skillId: "mine", enabled: false }).success).toBe(true);
+    expect(
+      CreateAgentSkillInput.safeParse({ ...input, roleScope: { kind: "selected", roleIds: [] } })
+        .success,
+    ).toBe(false);
+  });
+});
 const productBuiltins = [
   ...RECRUITING_DEFAULT_SKILLS,
   { name: "Work with data using code" },
@@ -28,6 +47,9 @@ function savedSkill(name: string, source = "user") {
     description: "Saved review recipe",
     content: buildSkillMd({ name, description: "Saved review recipe", body: "Saved steps" }),
     source,
+    enabled: true,
+    roleIds: [] as string[],
+    revision: 1,
     createdAt: new Date(0),
     updatedAt: new Date(0),
   };
@@ -44,11 +66,12 @@ function setup(rows: ReturnType<typeof savedSkill>[] = []) {
     findFirst: vi.fn(async ({ where }: { where: Where }) =>
       rows.find((row) => matches(row, where)),
     ),
-    updateMany: vi.fn(async ({ where, data }: { where: Where; data: object }) => {
+    updateManyAndReturn: vi.fn(async ({ where, data }: { where: Where; data: object }) => {
       const row = rows.find((row) => matches(row, where));
-      if (!row) return { count: 0 };
-      Object.assign(row, data);
-      return { count: 1 };
+      if (!row) return [];
+      const revision = row.revision + 1;
+      Object.assign(row, data, { revision });
+      return [row];
     }),
     deleteMany: vi.fn(async ({ where }: { where: Where }) => {
       const index = rows.findIndex((row) => matches(row, where));
@@ -117,7 +140,7 @@ describe("built-in skill precedence in the API", () => {
       "read-only",
     );
     await expect(service.remove(actor, "saved-1")).rejects.toThrow("read-only");
-    expect(agentSkill.updateMany).not.toHaveBeenCalled();
+    expect(agentSkill.updateManyAndReturn).not.toHaveBeenCalled();
     expect(agentSkill.deleteMany).not.toHaveBeenCalled();
   });
 

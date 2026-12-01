@@ -1,5 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@rakazo/contracts";
+import type {
+  AgentSkill,
+  AgentSkillCatalogEntry,
+  AgentSkillRoleScope,
+  MemoryDocument,
+} from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -11,8 +16,10 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
+import { readAgentSkillCatalog } from "../lib/agent-skill-catalog";
 import { downloadArtifactBytes } from "../lib/artifact-open";
 import { rpc } from "../lib/rpc";
+import { SkillAssignments } from "./SkillAssignments";
 
 const fieldClass = "mt-2 w-full font-mono text-[13px] leading-relaxed";
 
@@ -29,7 +36,7 @@ export function KnowledgeSection({
   onSkillsChange,
 }: {
   botId: string;
-  onSkillsChange: (skills: AgentSkillCatalogEntry[]) => void;
+  onSkillsChange: () => void;
 }) {
   const { t } = useLingui();
   return (
@@ -280,10 +287,12 @@ description: What this skill does and when the agent should use it.
 Steps the agent should follow.
 `;
 
-function AgentSkills({
+export function AgentSkills({
   onSkillsChange,
+  personalOnly = false,
 }: {
-  onSkillsChange: (skills: AgentSkillCatalogEntry[]) => void;
+  onSkillsChange?: () => void;
+  personalOnly?: boolean;
 }) {
   const { t } = useLingui();
   const [loading, setLoading] = useState(true);
@@ -294,21 +303,22 @@ function AgentSkills({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [scope, setScope] = useState<AgentSkillRoleScope>({ kind: "all" });
+  const [enabled, setEnabled] = useState(true);
+  const [historical, setHistorical] = useState<AgentSkill | null>(null);
   const generation = useRef(0);
   const selection = useRef(0);
 
   async function refresh() {
     const current = ++generation.current;
-    const list = await rpc.agentSkills.list();
+    const list = await readAgentSkillCatalog();
     if (current !== generation.current) return;
     setSkills(list);
-    onSkillsChange(list);
   }
 
   useEffect(() => {
     const current = ++generation.current;
-    void rpc.agentSkills
-      .list()
+    void readAgentSkillCatalog()
       .then((list) => {
         if (current !== generation.current) return;
         setSkills(list);
@@ -338,6 +348,9 @@ function AgentSkills({
       if (current !== selection.current) return;
       setOpen(skill);
       setDraft(skill.content);
+      setEnabled(skill.enabled);
+      setScope(skill.roleScope);
+      setHistorical(null);
     } catch {
       if (current !== selection.current) return;
       setError(t`Could not load skill`);
@@ -350,20 +363,34 @@ function AgentSkills({
     setError(null);
     try {
       if (creating) {
-        await rpc.agentSkills.create({ content: draft });
+        await rpc.agentSkills.create({ content: draft, roleScope: scope, enabled });
       } else if (open) {
-        await rpc.agentSkills.update({ skillId: open.id, content: draft });
+        await rpc.agentSkills.update({
+          skillId: open.id,
+          expectedRevision: open.revision,
+          ...(historical ? { restoreRevision: historical.revision } : { content: draft }),
+          roleScope: scope,
+          enabled,
+        });
       }
       setOpen(null);
       setCreating(false);
       setConfirmingDelete(false);
+      onSkillsChange?.();
       try {
         await refresh();
       } catch {
         setError(t`Could not load`);
       }
-    } catch {
-      setError(t`Could not save skill`);
+    } catch (cause) {
+      const conflict = Boolean(
+        cause && typeof cause === "object" && "code" in cause && cause.code === "CONFLICT",
+      );
+      setError(
+        conflict
+          ? t`This skill changed. Reopen it to review the latest version.`
+          : t`Could not save skill`,
+      );
     } finally {
       setBusy(false);
     }
@@ -384,6 +411,7 @@ function AgentSkills({
         setOpen(null);
         setConfirmingDelete(false);
       }
+      onSkillsChange?.();
       try {
         await refresh();
       } catch {
@@ -396,31 +424,66 @@ function AgentSkills({
     }
   }
 
+  async function chooseRevision(revision: number) {
+    if (!open || busy) return;
+    const current = ++selection.current;
+    setError(null);
+    if (revision === open.revision) {
+      setHistorical(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const old = await rpc.agentSkills.get({ skillId: open.id, revision });
+      if (selection.current === current) setHistorical(old);
+    } catch {
+      if (selection.current === current) setError(t`Could not load skill`);
+    } finally {
+      if (selection.current === current) setBusy(false);
+    }
+  }
+  const rows = personalOnly ? skills.filter((skill) => skill.source === "user") : skills;
+  const savedScope = open?.roleScope;
+  const dirty =
+    creating ||
+    Boolean(historical) ||
+    draft !== open?.content ||
+    enabled !== open?.enabled ||
+    scope.kind !== savedScope?.kind ||
+    (scope.kind === "selected" &&
+      savedScope?.kind === "selected" &&
+      (scope.roleIds.length !== savedScope.roleIds.length ||
+        scope.roleIds.some((id) => !savedScope.roleIds.includes(id))));
   const editorOpen = creating || open;
   return (
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-[13px] text-destructive">{error}</div> : null}
       {loading ? <Skeleton className="h-10 w-full" /> : null}
-      {!loading && skills.length === 0 && !editorOpen && !error ? (
+      {!loading && rows.length === 0 && !editorOpen && !error ? (
         <div className="px-2.5 py-1 text-[13.5px] text-muted-foreground">
           <Trans>No skills yet</Trans>
         </div>
       ) : null}
       {!editorOpen
-        ? skills.map((entry) => (
+        ? rows.map((entry) => (
             <Button
               variant="ghost"
               key={entry.id}
               type="button"
               disabled={busy}
               onClick={() => void openSkill(entry)}
-              className={`${rowClass(false)} block`}
+              className="block h-auto w-full justify-start whitespace-normal px-2.5 py-2.5 text-start"
             >
               <span className="flex w-full items-center justify-between gap-3">
                 <span className="min-w-0 truncate text-[14px] text-foreground" dir="auto">
                   {entry.name}
                 </span>
                 <SkillSourceBadge source={entry.source} />
+                {entry.enabled === false && (
+                  <Badge variant="secondary">
+                    <Trans>Disabled</Trans>
+                  </Badge>
+                )}
                 <SkillUnavailableBadge reason={entry.unavailable} />
               </span>
               <span
@@ -442,26 +505,59 @@ function AgentSkills({
               <SkillSourceBadge source={open.source} />
             </div>
           ) : null}
+          {open && !open.readOnly && open.revision > 1 && (
+            <label className="my-2 flex items-center gap-2 text-sm">
+              <Trans>Version</Trans>
+              <select
+                className="rounded-md border bg-background px-2 py-1"
+                disabled={busy}
+                value={historical?.revision ?? open.revision}
+                onChange={(event) => void chooseRevision(Number(event.target.value))}
+              >
+                {Array.from({ length: open.revision }, (_, i) => open.revision - i).map(
+                  (revision) => (
+                    <option key={revision} value={revision}>
+                      {revision}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+          )}
           <Textarea
             aria-label="SKILL.md"
             disabled={busy}
-            value={draft}
+            value={historical?.content ?? draft}
             onChange={(event) => setDraft(event.target.value)}
             rows={Math.min(20, Math.max(8, draft.split("\n").length + 1))}
-            readOnly={Boolean(open?.readOnly)}
-            className={fieldClass}
+            readOnly={Boolean(open?.readOnly || historical)}
+            className="mt-2 w-full font-mono text-[13px] leading-relaxed"
             dir="auto"
           />
+          {!open?.readOnly && (
+            <SkillAssignments
+              scope={scope}
+              enabled={enabled}
+              disabled={busy}
+              onScope={setScope}
+              onEnabled={setEnabled}
+            />
+          )}
           <div className="mt-2 flex items-center gap-2">
             {!open?.readOnly ? (
               <Button
                 variant="ghost"
                 type="button"
-                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
+                disabled={
+                  busy ||
+                  !draft.trim() ||
+                  !dirty ||
+                  (scope.kind === "selected" && !scope.roleIds.length)
+                }
                 onClick={() => void save()}
                 className="rounded-lg bg-muted px-3 py-1.5 text-[13px] text-foreground disabled:opacity-50"
               >
-                <Trans>Save</Trans>
+                {historical ? <Trans>Restore version</Trans> : <Trans>Save</Trans>}
               </Button>
             ) : null}
             <Button
@@ -504,6 +600,9 @@ function AgentSkills({
             setCreating(true);
             setConfirmingDelete(false);
             setDraft(NEW_SKILL_TEMPLATE);
+            setHistorical(null);
+            setEnabled(true);
+            setScope({ kind: "all" });
             setError(null);
           }}
           className="mt-2 px-2.5 text-[13px] text-muted-foreground hover:text-foreground"

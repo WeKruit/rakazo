@@ -209,6 +209,7 @@ Answer a direct request in this role. When Kruit assigned the work, return the v
     tools: [
       ...RECRUITING_BASE_TOOLS,
       "recruiting_role",
+      "recruiting_personal_skills",
       "recruiting_candidates",
       "recruiting_shortlist",
       "recruiting_research",
@@ -339,6 +340,18 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   userSkills: false,
   connectorTools: "correspondence",
 };
+
+/** Recruiter-directed skill management belongs to the lead of an active role. */
+export function roleLeadManagesSkills(
+  bot: Parameters<typeof recruitingBotKey>[0],
+  thread: { groupId: string | null; activeRecruitingRoleId: string | null },
+): boolean {
+  return Boolean(
+    thread.activeRecruitingRoleId &&
+    !thread.groupId?.startsWith("recruiting-global-") &&
+    recruitingBotKey(bot) === "main",
+  );
+}
 
 /**
  * The tools and skills an agent is offered, like a Claude Code subagent's `tools:` frontmatter

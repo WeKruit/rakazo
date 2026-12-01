@@ -75,7 +75,6 @@ import {
   estimateCatalogTokenCostUsd,
   executeCandidateContact,
   executeRecruitingSequence,
-  expandRoutineSkills,
   expireComputerControl,
   fillRecruitingRoleProfiles,
   getGlobalRecruitingInbox,
@@ -4513,8 +4512,6 @@ export function createRouter(deps: RouterDeps) {
           : bot.thread;
         if (!targetThread) throw new ORPCError("NOT_FOUND");
         const threadId = targetThread.id;
-        const skillRecords = await agentSkills.listWithContent(context.actor);
-        const prompt = expandRoutineSkills(routine.prompt, skillRecords);
         const submitted = await deps.prisma.$transaction(async (tx) => {
           if (targetThread.groupId) {
             await lockOwnedGroup(tx, context.actor, targetThread.groupId);
@@ -4542,7 +4539,7 @@ export function createRouter(deps: RouterDeps) {
             userId: context.actor.userId,
             threadId,
             botId: bot.id,
-            prompt,
+            prompt: routine.prompt,
             model,
             ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
           });
@@ -4653,7 +4650,7 @@ export function createRouter(deps: RouterDeps) {
     },
     agentSkills: {
       list: authed.agentSkills.list.handler(async ({ context, input }) =>
-        agentSkills.list(context.actor, input?.offset ?? 0),
+        agentSkills.list(context.actor, input?.offset ?? 0, input?.threadId),
       ),
       get: authed.agentSkills.get.handler(async ({ context, input }) =>
         agentSkills.get(context.actor, input),
@@ -4665,7 +4662,7 @@ export function createRouter(deps: RouterDeps) {
         agentSkills.update(context.actor, input),
       ),
       remove: authed.agentSkills.remove.handler(async ({ context, input }) =>
-        agentSkills.remove(context.actor, input.skillId),
+        agentSkills.remove(context.actor, input.skillId, input.expectedRevision),
       ),
     },
     capabilities: {

@@ -7,6 +7,7 @@ import {
 } from "@rakazo/core";
 import { IsolationError, roleMessageTextBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { skillNameAtLocation } from "../../../agent-skills.js";
 import { readActorArtifact } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { displayBotWorkspacePath, resolveBotWorkspacePath } from "../../../computer-support.js";
@@ -60,10 +61,12 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
       const filePath = String(args.path ?? "");
       const listedSkill = await skillFileFromTool(
         deps.prisma,
-        { spaceId: run.spaceId, userId: run.userId, botId: bot.id },
+        { spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: run.threadId },
         filePath,
       );
       if (listedSkill) return listedSkill;
+      if (skillNameAtLocation(filePath))
+        return { error: "Skill unavailable in this conversation." };
       const storedPath = resolveBotWorkspacePath(computer.mode, bot.id, filePath);
       let bytes: Uint8Array;
       try {

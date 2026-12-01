@@ -3,10 +3,11 @@ import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
-  isBackgroundRunTrigger,
   INSTANTLY_MCP_ENDPOINT,
+  isBackgroundRunTrigger,
   recruiterService,
   recruitingAgentScope,
+  roleLeadManagesSkills,
   shortQuestion,
   withoutHiddenTools,
 } from "@rakazo/core";
@@ -129,6 +130,7 @@ export function selectBuiltinToolsForRun(options: {
   disabledBuiltinTools?: readonly string[];
   /** The agent's own tool list; every builtin when absent (Claude Code subagent `tools:`). */
   allowedBuiltinTools?: readonly string[];
+  personalSkillManagement?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const allowed = options.allowedBuiltinTools && new Set(options.allowedBuiltinTools);
@@ -144,6 +146,7 @@ export function selectBuiltinToolsForRun(options: {
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
+      (tool.name !== "recruiting_personal_skills" || Boolean(options.personalSkillManagement)) &&
       (!allowed || allowed.has(tool.name)) &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
@@ -319,6 +322,7 @@ export async function assembleRunTools(input: RunToolsInput) {
       voiceCall,
       disabledBuiltinTools: runDisabledBuiltinTools,
       allowedBuiltinTools: agentScope?.tools,
+      personalSkillManagement: roleLeadManagesSkills(bot, thread),
     }),
     ...(email && !messagingChannelRun && !disabledBuiltinTools.has(COMPLETION_EMAIL_TOOL)
       ? [completionEmailTool]

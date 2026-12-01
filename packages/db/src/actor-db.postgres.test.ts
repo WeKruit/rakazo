@@ -150,6 +150,36 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
     );
+    // An existing actor role has table grants from its original installation.
+    // Reapply the new table's migration policy with exactly those pre-upgrade ACLs.
+    await sql.query(`REVOKE ALL ON agent_skill_revisions FROM ${role}`);
+    const skillGrants = () =>
+      sql
+        .query(
+          `SELECT has_table_privilege($1, 'public.agent_skills', 'SELECT') AS parent,
+              has_table_privilege($1, 'public.agent_skill_revisions', 'SELECT') AS history,
+              has_table_privilege($1, 'public.agent_skill_revisions', 'INSERT,UPDATE,DELETE') AS write`,
+          [role],
+        )
+        .then((result) => result.rows[0]);
+    expect(await skillGrants()).toEqual({ parent: true, history: false, write: false });
+    await sql.query("DROP POLICY rakazo_actor_isolation ON agent_skill_revisions");
+    await sql.query("ALTER TABLE agent_skill_revisions DISABLE ROW LEVEL SECURITY");
+    const skillMigration = await readFile(
+      new URL(
+        "../prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const policyStart = skillMigration.indexOf("DO $rls$");
+    await sql.query(
+      skillMigration.slice(
+        policyStart,
+        skillMigration.indexOf("$rls$;", policyStart) + "$rls$;".length,
+      ),
+    );
+    expect(await skillGrants()).toEqual({ parent: true, history: true, write: false });
     admin = createDb(url!, { poolMax: 1 });
     for (const actor of actors) {
       const { userId, spaceId } = actor;
@@ -577,6 +607,7 @@ suite("first-batch RLS with a real restricted role", () => {
         await db.agentSkill.create({
           data: { id, ...owner, name, description: name, content: name },
         });
+        await db.agentSkill.update({ where: { id }, data: { content: name + " updated" } });
         await db.connection.create({
           data: { id, ...owner, provider: "synthetic", displayName: name, status: "synthetic" },
         });
@@ -773,6 +804,30 @@ suite("first-batch RLS with a real restricted role", () => {
     );
   });
   // Removing a membership cascades that member's Space rows, so coverage runs before it.
+  it("archives an authorized skill edit, isolates history and restores the owner's old content", async () => {
+    const db = restricted.prisma;
+    const skillId = actors[0]!.userId;
+    const original = await run(0, () =>
+      db.agentSkillRevision.findUniqueOrThrow({
+        where: { skillId_revision: { skillId, revision: 1 } },
+      }),
+    );
+    expect(await run(1, () => db.agentSkillRevision.findMany({ where: { skillId } }))).toEqual([]);
+    await expect(
+      run(0, () =>
+        db.agentSkillRevision.updateMany({ where: { skillId }, data: { content: "overwrite" } }),
+      ),
+    ).rejects.toThrow();
+    const restored = await run(0, () =>
+      db.agentSkill.update({
+        where: { id: skillId },
+        data: { content: original.content },
+      }),
+    );
+    expect(restored).toMatchObject({ content: original.content, revision: 3 });
+    expect(await run(0, () => db.agentSkillRevision.count({ where: { skillId } }))).toBe(2);
+  });
+
   it("covers every first-batch table with nonempty own reads, zero foreign rows and allowed own writes", async () => {
     for (const table of actorRlsTables.filter(
       (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
@@ -791,11 +846,17 @@ suite("first-batch RLS with a real restricted role", () => {
             row.id ??
             row.effectId ??
             row.sessionId ??
-            row.messageId;
+            row.messageId ??
+            row.skillId;
           expect(String(ownerKey), table).toContain(actors[index]!.userId);
         }
         // Exercise each WITH CHECK predicate without mutating the fixture values.
-        if (table === "recruiting_role_revisions" || table === "recruiting_assessments") continue;
+        if (
+          table === "recruiting_role_revisions" ||
+          table === "recruiting_assessments" ||
+          table === "agent_skill_revisions"
+        )
+          continue;
         const column = Object.keys(rows[0]!)[0]!;
         const updated = await run(index, () =>
           restricted.prisma.$executeRawUnsafe(`UPDATE "${table}" SET "${column}"="${column}"`),

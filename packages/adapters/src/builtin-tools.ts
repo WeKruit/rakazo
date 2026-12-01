@@ -4,6 +4,7 @@ import {
   AskUserInputJsonSchema,
   BotSecretName,
   botSecretDestinationSchema,
+  PersonalSkillsToolInput,
   RecruitingCandidatesToolInputSchema,
   RecruitingCrmImportInputSchema,
   RecruitingCrmTargetToolInputSchema,
@@ -653,6 +654,11 @@ export const builtinAgentTools: ConnectorTool[] = [
     },
   },
   MEMORY_TOOL,
+  {
+    name: "recruiting_personal_skills",
+    description: "Manage the recruiter's own reusable procedures when they explicitly ask in this role. Quote the request in sourceQuote. For a new procedure use their chosen roleScope, all current and future roles or exact selected role IDs. List this role’s personal procedures for their IDs and revisions, then update the content, scope or enabled status, restore a saved revision, or remove one on request. A suggestion stays a draft until the recruiter requests publication. Store simple preferences in memory. This operation returns publication metadata. Read an enabled procedure using the assigned skill catalog.",
+    inputSchema: z.toJSONSchema(PersonalSkillsToolInput, { io: "input" }),
+  },
   {
     name: "recruiting_role",
     description: RECRUITING_ROLE_TOOL_DESCRIPTION,

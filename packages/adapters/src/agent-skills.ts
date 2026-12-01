@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import type { Skill } from "@earendil-works/pi-agent-core";
 import { formatSkillInvocation, formatSkillsForSystemPrompt } from "@earendil-works/pi-agent-core";
 import type { RecruitingAgentScope, SkillRecord } from "@rakazo/core";
@@ -17,12 +18,8 @@ const skillLocation = (name: string) => `${SKILLS_DIR}${name}${SKILL_FILE}`;
 
 /** The skill name a listed location names (`skills/<name>/SKILL.md`), else undefined. */
 export function skillNameAtLocation(path: string): string | undefined {
-  let relative = path.trim();
-  while (relative.startsWith("./") || relative.startsWith("/"))
-    relative = relative.slice(relative.startsWith("/") ? 1 : 2);
-  if (!relative.startsWith(SKILLS_DIR) || !relative.endsWith(SKILL_FILE)) return undefined;
-  const name = relative.slice(SKILLS_DIR.length, -SKILL_FILE.length);
-  return name && !name.includes("/") ? name : undefined;
+  const normalized = posix.normalize(path.trim().replaceAll("\\", "/"));
+  return /(?:^|\/)skills\/([^/]+)\/SKILL\.md$/.exec(normalized)?.[1];
 }
 
 /**

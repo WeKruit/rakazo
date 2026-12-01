@@ -10,7 +10,7 @@ import {
   type SkillSource,
   withoutRecruitingSkillCopies,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import { type PrismaClient, readSkillConversation } from "@rakazo/db";
 import { skillNameAtLocation } from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
 import { parsePlaybook } from "./teaching-session.js";
@@ -25,6 +25,8 @@ type SkillOwner = {
   userId: string;
   /** A bot's listing also holds the skills it was taught by demonstration. */
   botId?: string;
+  /** Resolve runtime access from the authorized conversation, even when the same bot serves several roles. */
+  threadId?: string;
 };
 
 type AgentSkillRow = {
@@ -33,6 +35,7 @@ type AgentSkillRow = {
   description: string;
   content: string;
   source: string;
+  revision: number;
 };
 
 function asSource(value: string): SkillSource {
@@ -44,6 +47,7 @@ function toRecord(row: AgentSkillRow): SkillRecord & { id: string } {
   const source = asSource(row.source);
   return {
     id: row.id,
+    revision: row.revision,
     name: row.name,
     description: row.description,
     content: row.content,
@@ -110,9 +114,17 @@ export async function listAgentSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
 ): Promise<Array<SkillRecord & { id: string }>> {
+  const conversation = owner.threadId
+    ? await readSkillConversation(prisma, owner, owner.threadId)
+    : undefined;
+  if (conversation?.accountWide) return [];
   const [rows, taught] = await Promise.all([
     prisma.agentSkill.findMany({
-      where: { spaceId: owner.spaceId, userId: owner.userId },
+      where: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        ...conversation?.publication,
+      },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
     owner.botId
@@ -293,6 +305,7 @@ export async function skillUpdateFromTool(
         name: nextName,
         description: nextDescription,
         content: nextContent,
+        revision: { increment: 1 },
       },
     });
     if (updated.count !== 1) return { error: "Could not update skill." };

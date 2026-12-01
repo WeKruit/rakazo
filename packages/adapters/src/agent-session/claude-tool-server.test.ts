@@ -27,8 +27,14 @@ async function fixture(
     details: { approval: "paused", card: "stored-effect" },
     terminate: true,
   }));
+  const skills = BUILTIN_AGENT_SKILLS.map((skill) => ({
+    ...skill,
+    source: "builtin",
+    readOnly: true,
+  }));
   const config = {
-    skills: BUILTIN_AGENT_SKILLS.map((skill) => ({ ...skill, source: "builtin", readOnly: true })),
+    skills,
+    currentSkills: async () => skills,
     toolSet: {
       activeTools: ["send_mail"],
       tools: [

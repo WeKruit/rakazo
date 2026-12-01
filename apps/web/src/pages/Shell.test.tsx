@@ -311,6 +311,9 @@ const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
 const summarize: AgentSkillCatalogEntry = {
   id: "skill-1",
   name: "summarize",
+  roleScope: { kind: "all" },
+  enabled: true,
+  revision: 1,
   description: "Summarize a document",
   source: "user",
   readOnly: false,
@@ -6245,4 +6248,52 @@ it("opens preserved Work actions from a role through the actual account task and
   await open("Work");
   await open("Routines");
   expect(view.getPath()).toBe("/app?view=routines&role=all");
+});
+
+it("ordinary recruiters request only their current conversation’s skill catalog when typing slash", async () => {
+  shellApi.listAgentSkills.mockClear();
+  await renderFeedbackShell("group", undefined, { openFeedback: false, isDeploymentOwner: false });
+  shellApi.listAgentSkills.mockResolvedValueOnce([summarize]);
+  const box = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
+  expect(box).toBeTruthy();
+  type(box, "/sum");
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(shellApi.listAgentSkills).toHaveBeenCalledWith({ threadId: "thread-1", offset: 0 });
+  expect(container?.textContent).toContain("Summarize a document");
+});
+
+it("drops a delayed role skill when the next chat denies its scoped directory", async () => {
+  const view = await renderFeedbackShell("group", undefined, {
+    openFeedback: false,
+    isDeploymentOwner: false,
+    kruitChat: true,
+  });
+  let finish!: (value: (typeof summarize)[]) => void;
+  shellApi.listAgentSkills.mockClear().mockImplementation(({ threadId }) => {
+    if (threadId === "thread-1")
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    return Promise.reject(new ORPCError("FORBIDDEN"));
+  });
+  type(container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!, "/sum");
+  expect(shellApi.listAgentSkills).toHaveBeenCalledWith({ threadId: "thread-1", offset: 0 });
+  shellApi.get.mockResolvedValue({
+    ...view.thread,
+    groupId: "recruiting-global-test",
+    threadId: "thread-kruit",
+    messages: [],
+    run: null,
+  });
+  await view.navigate("/app/g/recruiting-global-test?view=conversation");
+  type(container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!, "/sum");
+  await act(async () => finish([summarize]));
+  expect(container?.querySelector('button[aria-label="Skill summarize"]')).toBeNull();
+  expect(shellApi.listAgentSkills.mock.calls.map(([input]) => input)).toEqual([
+    { threadId: "thread-1", offset: 0 },
+    { threadId: "thread-kruit", offset: 0 },
+  ]);
+  shellApi.listAgentSkills.mockReset().mockResolvedValue([]);
 });

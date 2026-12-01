@@ -1377,18 +1377,11 @@ describe("createRunExecutor", () => {
     expect(routineInputs.at(-1)?.scheduledFor).toEqual(expect.any(String));
   });
 
-  it("expands skills from the prompt committed at claim time after a prompt-only edit", async () => {
+  it("queues the edited routine prompt with its skill reference for the destination to resolve", async () => {
     const scheduledAt = new Date(Date.now() - 1_000);
     const enqueue = vi.fn(async () => undefined);
     const taskCreate = vi.fn(async () => ({ id: "task-1" }));
     routineInputs.length = 0;
-    const skillContent = `---
-name: Daily standup
-description: Prepare standup notes
----
-
-1. Summarize wins.
-`;
     const prisma = {
       routine: {
         findUnique: vi.fn(async () => ({
@@ -1408,17 +1401,6 @@ description: Prepare standup notes
           id: "bot-1",
           thread: { id: "thread-1" },
         })),
-      },
-      agentSkill: {
-        findMany: vi.fn(async () => [
-          {
-            id: "skill-1",
-            name: "Daily standup",
-            description: "Prepare standup notes",
-            content: skillContent,
-            source: "user",
-          },
-        ]),
       },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
@@ -1444,11 +1426,7 @@ description: Prepare standup notes
 
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
 
-    expect(routineInputs.at(-1)?.prompt).toContain('<skill name="Daily standup"');
-    expect(routineInputs.at(-1)?.prompt).toContain("Summarize wins");
-    expect(routineInputs.at(-1)?.prompt).toContain("keep the report local");
-    expect(routineInputs.at(-1)?.prompt).not.toContain("email me");
-    expect(routineInputs.at(-1)?.prompt).not.toMatch(/@Daily standup/);
+    expect(routineInputs.at(-1)?.prompt).toBe("Run @Daily standup, then keep the report local");
   });
 
   it("still wakes the session when routine.fired append fails", async () => {

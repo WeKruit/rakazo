@@ -1062,6 +1062,8 @@ export function useShellController() {
   const { attachmentUploads, sendMessage } = shellMessages;
   const shellAgentActions = useShellAgentActions({
     showToolActivity,
+    skillThreadId: knownThreadId,
+    skillAccountScope: JSON.stringify([userId, bootstrapMe?.spaceId]),
     active,
     snapshot,
     callBotId: call?.botId,

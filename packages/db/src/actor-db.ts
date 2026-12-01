@@ -66,6 +66,7 @@ export const actorRlsTables = [
   "recruiting_replies",
   "recruiting_crm_role_contacts",
   "agent_skills",
+  "agent_skill_revisions",
   "bot_mcp_servers",
   "bot_secrets",
   "bot_sections",

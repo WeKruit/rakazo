@@ -43,6 +43,7 @@ const deferredPages = [
   "src/pages/HostComputerPrompt.tsx",
   "src/pages/IntegrationSetup.tsx",
   "src/pages/KnowledgeSection.tsx",
+  "src/pages/SkillAssignments.tsx",
   "src/pages/LocalSettings.tsx",
   "src/pages/McpOAuthCallback.tsx",
   "src/pages/ModelSettingsControls.tsx",

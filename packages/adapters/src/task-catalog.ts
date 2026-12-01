@@ -45,6 +45,7 @@ export async function taskCatalogFromTool(deps: TaskCatalogToolDeps, input: Task
       spaceId: input.spaceId,
       userId: input.userId,
       botId: input.botId,
+      threadId: input.threadId,
     }),
   ]);
 

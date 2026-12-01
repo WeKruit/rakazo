@@ -4,6 +4,7 @@ export * from "./agent-session/session-cutover.js";
 export * from "./agent-session/session-driver.js";
 export { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
 export * from "./agent-skills.js";
+export * from "./personal-skills.js";
 export * from "./ai-consent.js";
 export * from "./approval-args.js";
 export { buildApprovalAskBlock } from "./approval-ask.js";

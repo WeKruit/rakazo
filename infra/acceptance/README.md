@@ -56,6 +56,26 @@ Choose `duplicate`, `refuse`, `crash`, `uncertain`, `receiver`, `published`, `ed
 for each run. The real HTTP API, Graphile worker and pinned SDK run with a local Messages provider.
 The cases test protocol delivery, process replacement and card identity at zero model cost.
 
+### M6 personal skill scope
+
+Run `node --import tsx infra/acceptance/product-role-return.mjs personal-skills` with
+`DATABASE_URL` pointing to a fresh, migrated loopback `product_role_*` database. To drive
+Settings → Skills in Chromium as the ordinary recruiter, build the current web client first
+and set `M6_BROWSER=1`. Set `M6_WEB_DIR` to a frozen build directory during concurrent builds.
+Set `M6_EVIDENCE_DIR` to a private directory to retain the per-turn
+report. Two ordinary recruiters create their own private role workspaces. A second membership
+then exercises cross-user management reads and writes in the first workspace. The site's
+deployment owner creates the independent standard bot used for the non-recruiting routine.
+
+The product worker sends recruiting turns through the Claude SDK and the standard bot
+through Pi. Both use scripted loopback model endpoints. Each observation records the
+skill-body hashes in the current model input and in prior messages separately. The probe checks selected and future roles, a second user, Kruit,
+explicit file and native skill reads, a non-recruiting routine, a role routine disabled before
+its scheduled firing, edits, narrower scope, restoring an older version and deleting. The role
+lead also saves a procedure requested in chat, which its owner reads through the management
+API. Chromium covers Settings and each role's slash picker. These observations measure
+access and delivery. Autonomous skill selection by a live model needs its own evidence.
+
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `archive-test-copies.mjs`.
 

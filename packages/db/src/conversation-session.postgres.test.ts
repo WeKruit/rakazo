@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
@@ -202,6 +203,51 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     const delivered = await prisma.sessionInput.findUniqueOrThrow({ where: { id: first.inputId } });
     expect(delivered).toMatchObject({ piEntryId: "entry-1", operationId: null });
     expect(delivered.deliveredAt).toBeInstanceOf(Date);
+  });
+
+  it("restores only pending old skill expansions from the routine at the same destination", async () => {
+    const { botId } = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
+    const key = { spaceId, userId, botId: botId! };
+    const { id: sessionId } = await ensureConversationSession(prisma, { ...key, threadId });
+    const routine = await prisma.routine.create({
+      data: { ...key, name: "Intake", prompt: "Run @Intake.", crons: [] },
+    });
+    const moved = await prisma.routine.create({
+      data: { ...key, threadId: await newThread(), name: "Moved", prompt: "Other role", crons: [] },
+    });
+    const expanded =
+      '<skill name="Intake" location="skills/Intake/SKILL.md">\nReferences are relative to skills/Intake.\n\nOld private steps\n</skill>';
+    const file = await readFile(
+      new URL(
+        "../prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const migration = file.slice(file.indexOf("WITH legacy_skill_inputs AS"));
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        'CREATE TEMP TABLE session_inputs (id text, "sessionId" text, kind text, trigger text, payload jsonb, "deliveredAt" timestamp) ON COMMIT DROP',
+      );
+      for (const [id, routineId, text, delivered] of [
+        ["pending", routine.id, expanded, false],
+        ["delivered", routine.id, expanded, true],
+        ["plain", routine.id, "Unrelated original", false],
+        ["removed", "absent-routine", expanded, false],
+        ["moved", moved.id, expanded, false],
+      ] as const) {
+        await tx.$executeRaw`INSERT INTO session_inputs VALUES (${id}, ${sessionId}, 'message', 'routine', ${JSON.stringify({ routineId, text })}::jsonb, ${delivered ? new Date() : null})`;
+      }
+      await tx.$executeRawUnsafe(migration);
+      const rows = await tx.$queryRaw<
+        { id: string; text: string }[]
+      >`SELECT id, payload->>'text' AS text FROM session_inputs ORDER BY id`;
+      expect(rows).toEqual([
+        { id: "delivered", text: expanded },
+        { id: "pending", text: routine.prompt },
+        { id: "plain", text: "Unrelated original" },
+      ]);
+    });
   });
 
   it("mark with stale fence is a no-op", async () => {

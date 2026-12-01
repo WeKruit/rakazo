@@ -1126,8 +1126,8 @@ export function ShellConversation({
                     ) : undefined
                   }
                   mentionTargets={showToolActivity ? composerMentionTargets : []}
-                  agentSkills={showToolActivity ? agentSkills : []}
-                  onSlashOpen={showToolActivity ? refreshAgentSkills : undefined}
+                  agentSkills={agentSkills}
+                  onSlashOpen={refreshAgentSkills}
                   onSlashAction={
                     showToolActivity
                       ? (action) => {

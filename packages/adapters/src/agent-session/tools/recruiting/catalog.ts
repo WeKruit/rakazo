@@ -1,5 +1,5 @@
 import { disabledBuiltinToolSet } from "@rakazo/contracts";
-import { recruitingAgentScope } from "@rakazo/core";
+import { recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
 import { isDeploymentOwnerUser } from "@rakazo/db";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
@@ -7,6 +7,7 @@ import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { candidatesTool } from "./candidates.js";
 import { crmImportTool } from "./crm-import.js";
 import { feedbackTool } from "./feedback.js";
+import { personalSkillsTool } from "./personal-skills.js";
 import { recordTools } from "./records.js";
 import { researchTool } from "./research.js";
 import { roleTool } from "./role.js";
@@ -45,7 +46,7 @@ export function recruitingCatalog(
         }),
         deps.prisma.thread.findFirst({
           where: { id: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
-          select: { groupId: true },
+          select: { groupId: true, activeRecruitingRoleId: true },
         }),
         isDeploymentOwnerUser(deps.prisma, scope.userId),
       ]);
@@ -97,6 +98,7 @@ export function recruitingCatalog(
         feedback,
         scheduling,
         crmImport,
+        ...(roleLeadManagesSkills(bot, thread) ? [personalSkillsTool(deps)] : []),
         ...recordTools(deps, disabled),
         ...added,
       ].filter(

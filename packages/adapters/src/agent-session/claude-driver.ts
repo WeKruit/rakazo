@@ -743,14 +743,15 @@ export async function driveClaudeRecruitingSession(
     toolEndpoint = await listenClaudeTools(tools.server);
     skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
     const skillNames = await writeClaudeSkills(skillsDir, config.skills);
+    const loadedSkills = JSON.stringify(config.skills);
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
       if (
         !resumeInput &&
         !parked &&
         i.kind === "message" &&
-        i.trigger === "user" &&
-        (await connectorAssignments()) !== loadedAssignments
+        ((await connectorAssignments()) !== loadedAssignments ||
+          JSON.stringify(await config.currentSkills()) !== loadedSkills)
       ) {
         // Keep this input pending. The existing session owner reopens its native query
         // against current grants before admitting the new request.
@@ -1068,6 +1069,37 @@ export async function driveClaudeRecruitingSession(
             },
           ],
           PreToolUse: [
+            {
+              matcher: "Skill",
+              hooks: [
+                async (event) => {
+                  if (event.hook_event_name !== "PreToolUse") return {};
+                  const requested = (event.tool_input as { skill?: string }).skill;
+                  const index = skillNames.findIndex(
+                    (name) => name === requested || name.split(":")[1] === requested,
+                  );
+                  const published = config.skills[index];
+                  const current =
+                    !event.agent_id &&
+                    published &&
+                    (await config.currentSkills()).find(
+                      (skill) => skill.id === published.id && skill.name === published.name,
+                    );
+                  return current &&
+                    current.revision === published.revision &&
+                    current.content === published.content
+                    ? {}
+                    : {
+                        hookSpecificOutput: {
+                          hookEventName: "PreToolUse",
+                          permissionDecision: "deny",
+                          permissionDecisionReason:
+                            "This skill is no longer available at this revision in this conversation.",
+                        },
+                      };
+                },
+              ],
+            },
             {
               matcher: "mcp__recruiting__.*",
               hooks: [

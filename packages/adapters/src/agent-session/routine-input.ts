@@ -13,7 +13,7 @@ export async function submitRoutineInput(
     userId: string;
     threadId: string;
     botId: string;
-    /** The routine's saved prompt, skill references expanded. */
+    /** Store references as written. The destination session resolves its current skill grants at execution. */
     prompt: string;
     model: { modelProvider: string | null; modelId: string | null; thinkingLevel: string | null };
     /** A retried request with the same key submits nothing. */

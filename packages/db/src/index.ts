@@ -1,5 +1,6 @@
 export * from "./recruiting-native-contact-receipts.js";
 export * from "./actor-db.js";
+export * from "./agent-skill-scope.js";
 export * from "./artifact-versions.js";
 export * from "./automation-rate.js";
 export * from "./background-work.js";

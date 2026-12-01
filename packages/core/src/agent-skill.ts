@@ -106,6 +106,7 @@ export function skillAvailabilityFromTools(toolNames: Iterable<string>): {
 
 export type SkillRecord = SkillCatalogEntry & {
   id?: string;
+  revision?: number;
   content: string;
 };
 

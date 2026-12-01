@@ -658,6 +658,18 @@ export type TaughtSkill = z.infer<typeof TaughtSkillSchema>;
 export const AgentSkillSourceSchema = z.enum(["user", "builtin", "plugin"]);
 export type AgentSkillSource = z.infer<typeof AgentSkillSourceSchema>;
 
+export const AgentSkillRoleScopeSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("all") }),
+  z.strictObject({
+    kind: z.literal("selected"),
+    roleIds: z
+      .array(Id)
+      .min(1)
+      .refine((ids) => new Set(ids).size === ids.length, "Duplicate role"),
+  }),
+]);
+export type AgentSkillRoleScope = z.infer<typeof AgentSkillRoleScopeSchema>;
+
 export const AgentSkillSchema = z.object({
   id: Id,
   name: z.string(),
@@ -665,6 +677,9 @@ export const AgentSkillSchema = z.object({
   content: z.string(),
   source: AgentSkillSourceSchema,
   readOnly: z.boolean(),
+  enabled: z.boolean(),
+  roleScope: AgentSkillRoleScopeSchema,
+  revision: z.number().int().positive(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -676,6 +691,9 @@ export const AgentSkillCatalogEntrySchema = AgentSkillSchema.pick({
   description: true,
   source: true,
   readOnly: true,
+  enabled: true,
+  roleScope: true,
+  revision: true,
 }).extend({
   /** A requirement the skill declares that this account is missing, e.g. "needs connection gmail". */
   unavailable: z.string().optional(),
@@ -684,6 +702,8 @@ export type AgentSkillCatalogEntry = z.infer<typeof AgentSkillCatalogEntrySchema
 
 export const CreateAgentSkillInput = z
   .object({
+    roleScope: AgentSkillRoleScopeSchema.optional(),
+    enabled: z.boolean().optional(),
     content: z.string().min(1).max(100_000).optional(),
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
@@ -703,6 +723,10 @@ export const CreateAgentSkillInput = z
 export const UpdateAgentSkillInput = z
   .object({
     skillId: Id,
+    roleScope: AgentSkillRoleScopeSchema.optional(),
+    enabled: z.boolean().optional(),
+    expectedRevision: z.number().int().positive().optional(),
+    restoreRevision: z.number().int().positive().optional(),
     content: z.string().min(1).max(100_000).optional(),
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
@@ -713,7 +737,10 @@ export const UpdateAgentSkillInput = z
       input.content === undefined &&
       input.name === undefined &&
       input.description === undefined &&
-      input.body === undefined
+      input.body === undefined &&
+      input.roleScope === undefined &&
+      input.enabled === undefined &&
+      input.restoreRevision === undefined
     ) {
       ctx.addIssue({
         code: "custom",
@@ -721,7 +748,43 @@ export const UpdateAgentSkillInput = z
         path: ["content"],
       });
     }
+    if (
+      input.restoreRevision !== undefined &&
+      [input.content, input.name, input.description, input.body].some(
+        (value) => value !== undefined,
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["restoreRevision"],
+        message: "Choose a saved revision or edited content.",
+      });
   });
+
+const personalSkillRequest = { sourceQuote: z.string().trim().min(1).max(4000) };
+export const PersonalSkillsToolInput = z.discriminatedUnion("operation", [
+  z.strictObject({
+    operation: z.literal("list"),
+    offset: z.number().int().nonnegative().optional(),
+    ...personalSkillRequest,
+  }),
+  CreateAgentSkillInput.safeExtend({
+    operation: z.literal("create"),
+    roleScope: AgentSkillRoleScopeSchema,
+    ...personalSkillRequest,
+  }),
+  UpdateAgentSkillInput.safeExtend({
+    operation: z.literal("update"),
+    expectedRevision: z.number().int().positive(),
+    ...personalSkillRequest,
+  }),
+  z.strictObject({
+    operation: z.literal("remove"),
+    skillId: Id,
+    expectedRevision: z.number().int().positive(),
+    ...personalSkillRequest,
+  }),
+]);
 
 export const MemoryDocumentSchema = z.object({
   id: Id,

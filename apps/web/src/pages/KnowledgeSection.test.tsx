@@ -6,13 +6,20 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), get: vi.fn() }));
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  get: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+}));
+const roleList = vi.hoisted(() => vi.fn());
 const memory = vi.hoisted(() => ({
   list: vi.fn(async (): Promise<MemoryDocument[]> => []),
   update: vi.fn(),
 }));
 vi.mock("../lib/rpc", () => ({
-  rpc: { agentSkills: api, memory },
+  rpc: { agentSkills: api, memory, recruiting: { accountView: roleList } },
 }));
 vi.mock("../lib/artifact-open", () => ({ downloadArtifactBytes: vi.fn() }));
 vi.mock("@lingui/react/macro", () => {
@@ -35,7 +42,7 @@ vi.mock("@rakazo/ui-web", () => {
   };
 });
 
-import { KnowledgeSection, SpaceMemorySection } from "./KnowledgeSection";
+import { AgentSkills, KnowledgeSection, SpaceMemorySection } from "./KnowledgeSection";
 
 it("saves the editor's loaded revision and preserves its draft on conflict", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -103,6 +110,11 @@ it("disables skill rows while a completed save is refreshing the catalog", async
     name: "greeting",
     description: "Greet politely",
     content: "Hello",
+    enabled: true,
+    roleScope: { kind: "all" },
+    revision: 1,
+    source: "user",
+    readOnly: false,
   };
   let finishRefresh!: (value: (typeof skill)[]) => void;
   const refresh = new Promise<(typeof skill)[]>((resolve) => {
@@ -155,6 +167,9 @@ it("labels the skills tab as shared and badges built-in and plugin skills", asyn
       description: "Review a change",
       source: "builtin",
       readOnly: true,
+      enabled: true,
+      roleScope: { kind: "all" },
+      revision: 1,
     },
     {
       id: "plugin:mail",
@@ -162,6 +177,9 @@ it("labels the skills tab as shared and badges built-in and plugin skills", asyn
       description: "Sort the inbox",
       source: "plugin",
       readOnly: true,
+      enabled: true,
+      roleScope: { kind: "all" },
+      revision: 1,
     },
     {
       id: "user-1",
@@ -169,6 +187,9 @@ it("labels the skills tab as shared and badges built-in and plugin skills", asyn
       description: "Greet politely",
       source: "user",
       readOnly: false,
+      enabled: true,
+      roleScope: { kind: "all" },
+      revision: 1,
     },
   ];
   api.list.mockReset();
@@ -206,6 +227,155 @@ it("labels the skills tab as shared and badges built-in and plugin skills", asyn
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("creates with selected roles from the full account catalog, disables, updates, and withdraws the saved skill", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const skill = {
+    id: "mine",
+    name: "Outline",
+    content: "My instructions",
+    description: "Prepare a role outline",
+    source: "user",
+    readOnly: false,
+    enabled: true,
+    roleScope: { kind: "selected", roleIds: ["role-two"] },
+    revision: 4,
+  };
+  api.list.mockReset().mockResolvedValue([skill]);
+  api.get.mockReset().mockResolvedValue(skill);
+  roleList.mockReset().mockResolvedValue({
+    roles: [
+      { id: "role-one", title: "Design" },
+      { id: "role-two", title: "Engineering" },
+    ],
+    nextCursor: "next-status-page",
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const button = (name: string) =>
+    [...container.querySelectorAll("button")].find((e) => e.textContent?.includes(name))!;
+  const control = (name: string) =>
+    [...container.querySelectorAll("label")]
+      .find((e) => e.textContent?.trim() === name)
+      ?.querySelector("input");
+  try {
+    await act(async () => root.render(<KnowledgeSection botId="b" onSkillsChange={() => {}} />));
+    await act(async () => button("New skill").click());
+    expect(control("All current and future roles")?.checked).toBe(true);
+    await act(async () => control("Selected roles")!.click());
+    expect(button("Save").disabled).toBe(true);
+    await act(async () => control("Engineering")!.click());
+    await act(async () => button("Save").click());
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enabled: true,
+        roleScope: { kind: "selected", roleIds: ["role-two"] },
+      }),
+    );
+    await act(async () => button("Outline").click());
+    expect(control("Engineering")?.checked).toBe(true);
+    await act(async () => control("Enabled")!.click());
+    await act(async () => button("Save").click());
+    expect(api.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skillId: "mine",
+        enabled: false,
+        expectedRevision: 4,
+        roleScope: { kind: "selected", roleIds: ["role-two"] },
+      }),
+    );
+    await act(async () => button("Outline").click());
+    await act(async () => button("Delete").click());
+    expect(api.remove).not.toHaveBeenCalled();
+    await act(async () => button("Confirm delete").click());
+    expect(api.remove).toHaveBeenCalledWith({ skillId: "mine" });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("restoring a past version preserves the current assignment and enabled state", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const current = {
+    id: "versioned",
+    name: "Outline",
+    content: "Current",
+    enabled: false,
+    roleScope: { kind: "all" },
+    revision: 3,
+    source: "user",
+    readOnly: false,
+  };
+  api.list.mockReset().mockResolvedValue([current]);
+  api.get.mockReset().mockImplementation(async ({ revision }) =>
+    revision
+      ? {
+          ...current,
+          revision,
+          content: "Original",
+          enabled: true,
+          roleScope: { kind: "selected", roleIds: ["past-role"] },
+        }
+      : current,
+  );
+  api.update.mockReset().mockResolvedValue(current);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const button = (name: string) =>
+    [...container.querySelectorAll("button")].find((e) => e.textContent?.includes(name))!;
+  try {
+    await act(async () => root.render(<KnowledgeSection botId="b" onSkillsChange={() => {}} />));
+    await act(async () => button("Outline").click());
+    const select = container.querySelector("select")!;
+    await act(async () => {
+      select.value = "1";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector("textarea")?.value).toBe("Original");
+    expect(container.querySelector("textarea")?.readOnly).toBe(true);
+    await act(async () => button("Restore version").click());
+    expect(api.update).toHaveBeenCalledWith({
+      skillId: "versioned",
+      restoreRevision: 1,
+      expectedRevision: 3,
+      enabled: false,
+      roleScope: { kind: "all" },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows personal skills after a full first page of built-in skills without reading their bodies", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const shared = Array.from({ length: 200 }, (_, n) => ({
+    id: `builtin-${n}`,
+    source: "builtin",
+    name: `Shared skill ${n}`,
+    description: "Shared",
+  }));
+  const personal = { id: "personal", source: "user", name: "My own skill", description: "Mine" };
+  api.list.mockReset().mockResolvedValueOnce(shared).mockResolvedValueOnce([personal]);
+  api.get.mockClear();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<AgentSkills personalOnly />));
+    expect(container.textContent).toContain("My own skill");
+    expect(container.textContent).not.toContain("Shared skill");
+    expect(api.list.mock.calls.map(([input]) => input)).toEqual([{ offset: 0 }, { offset: 200 }]);
+    expect(api.get).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });
