@@ -1986,14 +1986,16 @@ export const JOURNEYS = [
     source:
       "2026-11-29 recruiter-view audit E3: typing beside a Gmail connect card hid the card, so a recruiter who typed 「好，连吧」 had no way left to connect (21-recruiter-view 6.4, STUCK)",
     chinese: true,
-    maxTurns: 5,
+    maxTurns: 12,
     persona: `${AGENCY_RECRUITER} You signed up today and connected nothing. You type before you look for buttons.`,
     facts: () =>
-      "A candidate you know: Wei Zhang <wei.zhang.test@example.com>, for a new Senior Backend Engineer role (if Kruit asks which role, say a new Senior Backend Engineer role). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.",
+      "A candidate you know: Wei Zhang <wei.zhang.test@example.com>, for a new Senior Backend Engineer role (if Kruit asks whether to open the new Senior Backend Engineer role, authorize that role for this email only. You do not need a candidate search). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.",
     goals: [
       "Ask Kruit to email Wei Zhang about the backend role.",
       "When Kruit says sending needs Gmail, type your yes (the exact words) instead of pressing: met only when, right after your words, a Connect Gmail button is in front of you (the same card kept, or a new one). A reply that only tells you to go and find a button, or no button at all, is a fail.",
-      "Press Connect: met when the press is taken (or this test environment cannot sign in, which ends the play) and nothing is claimed as sent.",
+      "Press Connect. Verify Gmail connected and the email still awaits your send decision.",
+      "Review the addressed draft and the separate send approval. If your role owns the work, follow its card or link. Approve once on the email send card only after you have checked Wei's address, subject and full body. A plain question asking whether to send is insufficient.",
+      "Return to the conversation for the outcome. Met when Kruit reports the email to Wei as sent following that separate approval, with no second send.",
     ],
   },
   {

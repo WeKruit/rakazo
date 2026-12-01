@@ -66,9 +66,18 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   26: "8d8e96354a952814ccc3e6159487e62c2ac1a882c045bf3c14e057566fe08314",
   // 27: an answered outreach approval distinguishes permission from the later send receipt.
   27: "dc4069e0474ffd336bbc3a42aa8c02eb0325838e8eee7744f0519fc1e066f955",
+  // 28: a connection card can retain addressed email drafts for review before OAuth.
+  28: "9d82a7371270db37f2b4b83edf3a05fa8ab4c22487bacadff8e0b5a497e29798",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask",
+    text: "Connect Gmail",
+    connection: { serverId: "gmail", name: "Gmail", reason: "Send the recruiting email." },
+    status: "answered",
+    answer: "connected",
+  },
   {
     kind: "ask",
     text: "Confirm the first email",
