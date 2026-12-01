@@ -2,6 +2,7 @@ import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
+import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import type { GmailReplyHeaders } from "../../../gmail-message.js";
 import { gmailReplyCard, gmailSenderForCard } from "../../../gmail-reply-approval.js";
 import { type ReviewedRolePdf, readGmailRolePdf } from "../../../gmail-role-attachment.js";
@@ -136,6 +137,8 @@ export function gmailBatchDefinition(
         throw new Error(
           `Nothing was sent and no card was shown: ${batch.notSent.map((person) => person.reason).join(" ")}`,
         );
+      const language = await recruiterScreenLanguage(deps.prisma, call.scope);
+      const chinese = language === "zh";
       const files = new Map<string, ReviewedRolePdf>();
       for (const email of batch.emails) {
         const pdf = batch.attachments?.[email.to[0]];
@@ -144,9 +147,11 @@ export function gmailBatchDefinition(
       return {
         request: batch as unknown as JsonValue,
         evidence: { gmailSend: true },
+        display: { language },
         card: {
-          title:
-            batch.emails.length === 1
+          title: chinese
+            ? `用你的 Gmail 发送 ${batch.emails.length} 封邮件`
+            : batch.emails.length === 1
               ? "Send this email from your Gmail"
               : `Send ${batch.emails.length} emails from your Gmail`,
           recipients: batch.emails.map((email) => email.to[0]),
@@ -164,18 +169,18 @@ export function gmailBatchDefinition(
           content: [
             ...batch.emails.map((email) =>
               [
-                ...(batch.mailbox ? [`From: ${batch.mailbox}`] : []),
-                `To: ${email.to[0]}`,
+                ...(batch.mailbox ? [chinese ? `发件人：${batch.mailbox}` : `From: ${batch.mailbox}`] : []),
+                chinese ? `收件人：${email.to[0]}` : `To: ${email.to[0]}`,
                 typeof email.subject === "string"
-                  ? `Subject: ${email.subject}`
-                  : "Reply in the earlier thread",
+                  ? (chinese ? `主题：${email.subject}` : `Subject: ${email.subject}`)
+                  : (chinese ? "回复原邮件" : "Reply in the earlier thread"),
                 ...(typeof email.replyThreadId === "string" &&
                 batch.replyHeaders?.[email.to[0]]?.inReplyTo
-                  ? [`In reply to: ${batch.replyHeaders[email.to[0]]!.inReplyTo}`]
+                  ? [chinese ? `回复原信：${batch.replyHeaders[email.to[0]]!.inReplyTo}` : `In reply to: ${batch.replyHeaders[email.to[0]]!.inReplyTo}`]
                   : []),
                 ...(batch.attachments?.[email.to[0]]
                   ? [
-                      `Attachment: ${batch.attachments[email.to[0]]!.name} (version ${batch.attachments[email.to[0]]!.version}, ${batch.attachments[email.to[0]]!.size} bytes)`,
+                      chinese ? `附件：${batch.attachments[email.to[0]]!.name}（版本 ${batch.attachments[email.to[0]]!.version}，${batch.attachments[email.to[0]]!.size} 字节）` : `Attachment: ${batch.attachments[email.to[0]]!.name} (version ${batch.attachments[email.to[0]]!.version}, ${batch.attachments[email.to[0]]!.size} bytes)`,
                     ]
                   : []),
                 "",
@@ -184,7 +189,7 @@ export function gmailBatchDefinition(
             ),
             ...(batch.notSent.length
               ? [
-                  `Not sent:\n${batch.notSent.map((person) => `${person.to}: ${person.reason}`).join("\n")}`,
+                  `${chinese ? "未发送：" : "Not sent:"}\n${batch.notSent.map((person) => `${person.to}: ${person.reason}`).join("\n")}`,
                 ]
               : []),
           ].join("\n\n---\n\n"),

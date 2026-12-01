@@ -1209,6 +1209,12 @@ async function play(journey, label, owner, mailbox, out) {
           correspondenceUntil = Date.now() + 120_000;
       }
       turn.records = await records(rpc, startedAt, before);
+      if (journey.observeOwnGmail && credentials.fresh !== false) {
+        const evidence = await fetch(`${BASE}/__e2e/google-mail`);
+        if (evidence.ok && evidence.headers.get("content-type")?.includes("application/json")) {
+          turn.providerMailbox = await evidence.json();
+        }
+      }
       if (ui) turn.shot = await ui.shot(`turn-${turn.turn}-${move.action}`);
       if (journey.requiresSearchEvidence) {
         const groups = await groupsOf(rpc);
@@ -1458,6 +1464,7 @@ async function judge(journey, result, requests = []) {
     moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
+    ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
     JSON.stringify(cardEvidence) + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + reviewerContext(result.reviewEvidence) + (result.calendar

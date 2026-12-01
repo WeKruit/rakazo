@@ -2134,6 +2134,7 @@ export const JOURNEYS = [
   {
     // On a branch backend the Connect press signs in; on staging the play ends at the press.
     name: "gmail-batch-one-card",
+    observeOwnGmail: true,
     mechanisms: ["state-claims", "guard-dead-end"],
     gate: true,
     title: "用自己的 Gmail 给一批人发首封：一张卡列出这批所有收件人",

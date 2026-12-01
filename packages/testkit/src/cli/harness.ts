@@ -374,6 +374,9 @@ async function main() {
             return Response.json({ message: String(error) }, { status: 404 });
           }
         }
+        if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
+          return Response.json(google!.mailReceipts(), { headers: { "cache-control": "no-store" } });
+        }
         // A served backend's calendar: a play allows access on the emulated consent screen (POST
         // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
         if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {

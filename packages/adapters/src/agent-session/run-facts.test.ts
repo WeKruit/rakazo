@@ -17,6 +17,7 @@ const scope: RunFactsScope = {
 };
 
 interface Rows {
+  accountName?: string;
   inputs?: {
     id: string;
     kind: string;
@@ -70,6 +71,7 @@ function fakeDeps(
     },
     user: {
       findUnique: async () => ({
+        name: rows.accountName,
         email: "r@agency.test",
         emailVerified: true,
       }),
@@ -129,6 +131,11 @@ const person = (id: string, messageId = `m-${id}`) => ({
 });
 
 describe("run facts", () => {
+  it("supplies the authenticated recruiter's display name to a role drafting their mail", async () => {
+    const context = fakeDeps({accountName: "Sam Rivera"});
+    const facts = await loadRunFacts(context, scope, [], new AbortController().signal);
+    expect(runFactsText(facts)).toContain('account display name: "Sam Rivera"');
+  });
   it("names why the run started from the input row, never its words", async () => {
     const deps = fakeDeps({
       inputs: [

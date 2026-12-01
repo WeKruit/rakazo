@@ -166,6 +166,12 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
   };
   return {
     calendar,
+    mailReceipts() {
+      return {
+        accounts: [...new Set([...grants.values()].map(grant => grant.owner))],
+        sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt}) => ({id, threadId, from, to, receivedAt})),
+      };
+    },
     handles: (host) =>
       [gmailHost, calendarHost, "gmail.googleapis.com", ...googleAuth].includes(host),
     async fetch(url, init = {}) {

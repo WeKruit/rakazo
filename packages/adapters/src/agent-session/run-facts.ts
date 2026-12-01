@@ -57,6 +57,7 @@ export interface RunFacts {
 }
 
 export interface RecruiterConnections {
+  accountName?: string;
   gmail: boolean;
   calendar: boolean;
   /** As ensure_sender read's sendsFrom; undefined where an address may still be set up. */
@@ -181,6 +182,9 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
   const state = (connected: boolean, page: string, button: string) =>
     connected ? "connected" : `not connected (the ${page} page shows a ${button} button)`;
   return [
+    ...(connections.accountName
+      ? [`Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}. Use their saved signing preference when present.`]
+      : []),
     `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
     ...(connections.sendsFrom
@@ -446,16 +450,18 @@ async function readConnections(
   prisma: RunFactsDeps["prisma"],
   scope: RunFactsScope,
 ): Promise<RecruiterConnections> {
-  const [servers, sendsFrom] = await Promise.all([
+  const [servers, sendsFrom, owner] = await Promise.all([
     prisma.mcpServer.findMany({
       where: { spaceId: scope.spaceId, userId: scope.userId, enabled: true },
       select: { endpoint: true, secretId: true },
     }),
     accountSendRoute(prisma, scope),
+    prisma.user.findUnique({ where: { id: scope.userId }, select: { name: true } }),
   ]);
   const connected = (slug: string) =>
     servers.some((server) => server.secretId && userConnectionAt(server.endpoint)?.slug === slug);
   return {
+    ...(owner?.name?.trim() ? { accountName: owner.name.trim() } : {}),
     gmail: connected("gmail"),
     calendar: connected("google-calendar"),
     ...(sendsFrom ? { sendsFrom } : {}),

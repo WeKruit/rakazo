@@ -146,8 +146,9 @@ async function showCard(
       { id: "deny", label: "Discard" },
     ];
   }
+  const toLabel = send.display?.language === "zh" ? "收件人：" : "To: ";
   const lines = [
-    send.card.recipients.length ? `To: ${send.card.recipients.join(", ")}` : "",
+    send.card.recipients.length ? toLabel + send.card.recipients.join(", ") : "",
     send.card.sendAt ? `When: ${send.card.sendAt}` : "",
     send.card.content,
   ].filter(Boolean);
