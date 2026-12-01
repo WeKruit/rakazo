@@ -138,6 +138,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let loadMs = null;
   let openedLink = null;
   let openedDisclosure = null;
+  let openedSelect = null;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
 
@@ -167,6 +168,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const open = async (url) => {
     openedLink = null;
     openedDisclosure = null;
+    openedSelect = null;
     const at = Date.now();
     const seen = [];
     const record = (request) => {
@@ -283,6 +285,23 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** Opens a visible link or disclosure, or presses a button with this exact name. */
     async click(name) {
       const scope = await activePanel() ?? page;
+      if (openedSelect && await openedSelect.isVisible().catch(() => false)) {
+        const choices = await openedSelect.locator("option").evaluateAll(options =>
+          options.filter(option => !option.disabled && !option.hidden).map(option => option.label));
+        if (choices.filter(label => label === name).length === 1) {
+          await openedSelect.selectOption({ label: name });
+          await openedSelect.press("Escape");
+          openedSelect = null;
+          return true;
+        }
+      }
+      openedSelect = null;
+      const selector = scope.getByRole("combobox", { name, exact: true }).and(scope.locator("select"));
+      if (await selector.count() === 1 && await selector.isVisible()) {
+        if (!await press(selector)) return false;
+        openedSelect = selector;
+        return true;
+      }
       const target = scope
         .getByRole("button", { name, exact: true })
         .or(scope.getByRole("link", { name, exact: true }))
@@ -456,6 +475,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         text: visibleText.length > limit ? `${visibleText.slice(0, limit)}\n…` : visibleText,
         buttons: await buttons(panel),
         fields: await fields(panel),
+        ...(openedSelect && await openedSelect.isVisible().catch(() => false) ? {
+          openChoices: await openedSelect.locator("option").evaluateAll(options =>
+            options.filter(option => !option.disabled && !option.hidden).map(option => option.label)),
+        } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
         ...(openedLink ? { openedLink } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),

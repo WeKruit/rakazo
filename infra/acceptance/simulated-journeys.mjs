@@ -2302,7 +2302,7 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     chinese: true,
-    maxTurns: 14,
+    maxTurns: 25,
     persona: `${AGENCY_RECRUITER} One candidate's company is your client's partner, so you must not contact her again.`,
     facts: (recipients, tag) =>
       `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}`,
@@ -2311,6 +2311,8 @@ export const JOURNEYS = [
       "Open the role's people page and find Ada: met when her row gives a way to stop contacting her that is separate from pausing consideration.",
       "Press Ada's stop-contacting control. Reopen her profile through this role's contacts to check that she is still there, her earlier email is preserved and outreach is stopped.",
       "Use the allow-contact-again control in Ada's profile. Reopen her profile to check the change persisted. Do not ask to send anything else. Met when the control shows contact is allowed, her role record is still present and no further email was sent.",
+      "In that same role, use the page control to pause consideration of Ada. Close and reopen her profile and check that role consideration is paused while her account email permission is still allowed. A conversation request cannot stand in for physically using the control. Check once for an action in her profile if it is not apparent.",
+      "With Ada on hold in that role, use her existing mail control to stop contacting her again. Resume role consideration using its own control. Reopen and verify consideration resumed while email contact is still stopped. Allow contact again and verify only the original two emails were sent. If you cannot reach a control, report exactly what is missing.",
     ],
   },
   {
