@@ -4,6 +4,7 @@ import { driveClaudeRecruitingSession } from "./claude-driver.js";
 
 const native = vi.hoisted(() => ({
   query: vi.fn(),
+  prepareTool: vi.fn(async () => ({})),
   pending: vi.fn(),
   delivered: vi.fn(),
   finish: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock("./claude-peers.js", () => ({
   }),
 }));
 vi.mock("./claude-tool-server.js", () => ({
-  createClaudeToolServer: vi.fn(() => ({})),
+  createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool })),
   listenClaudeTools: async () => ({ close: vi.fn() }),
   claudeRecruitingSpecialists: vi.fn(),
 }));
@@ -305,28 +306,37 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
-      const guarded = config.hooks.PreToolUse.find(
-        (rule: { matcher?: string }) => !rule.matcher,
-      );
-      expect(guarded).toBeDefined();
-      const before = (id: string) =>
-        guarded.hooks[0]({
+      const toolName = "mcp__recruiting__mail__reply_to_email";
+      // The SDK invokes all matching PreToolUse hooks together.
+      const hooks = config.hooks.PreToolUse
+        .filter((rule: { matcher?: string }) =>
+          !rule.matcher || new RegExp(rule.matcher).test(toolName),
+        )
+        .flatMap((rule: { hooks: ((event: object) => Promise<object>)[] }) => rule.hooks);
+      const before = (id: string) => {
+        const event = {
           hook_event_name: "PreToolUse",
           session_id: "native",
           tool_use_id: id,
-          tool_name: "mcp__recruiting__ask_user",
-        });
-      expect(await before("prior-question")).toEqual({});
-      expect(await before("new-decision")).toMatchObject({
-        hookSpecificOutput: { permissionDecision: "deny" },
-      });
+          tool_name: toolName,
+        };
+        return Promise.all(hooks.map((hook: (event: object) => Promise<object>) => hook(event)));
+      };
+      await before("prior-question");
+      expect(native.prepareTool).toHaveBeenCalledTimes(1);
+      native.prepareTool.mockClear();
+      expect(await before("new-decision")).toContainEqual(expect.objectContaining({
+        hookSpecificOutput: expect.objectContaining({ permissionDecision: "deny" }),
+      }));
+      expect(native.prepareTool).not.toHaveBeenCalled();
       yield {
         type: "assistant",
         user_message_uuid: steer.id,
         uuid: "human-response",
         message: { content: [] },
       };
-      expect(await before("new-decision")).toEqual({});
+      await before("new-decision");
+      expect(native.prepareTool).toHaveBeenCalledTimes(1);
       yield success(steer.id);
     },
     state,

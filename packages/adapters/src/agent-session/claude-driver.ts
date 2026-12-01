@@ -1301,26 +1301,55 @@ export async function driveClaudeRecruitingSession(
           PreToolUse: [
             {
               hooks: [
-                async (event) => {
-                  // Automatic replay precedes the queued human message. A speculative
-                  // tool must not suspend the session again before that message is read.
+                async (...args) => {
+                  const [event] = args;
+                  if (event.hook_event_name !== "PreToolUse") return {};
+                  // The SDK evaluates matching hooks concurrently. Check the queued human
+                  // message before a recruiting tool can publish a card or prepare an effect.
                   if (
-                    event.hook_event_name !== "PreToolUse" ||
-                    event.agent_id ||
-                    event.session_id !== endpoint.nativeSessionId ||
-                    resumeInput?.kind !== "message" ||
-                    humanDecisionConsumed ||
-                    event.tool_use_id === deferred?.id
-                  )
-                    return {};
-                  return {
-                    hookSpecificOutput: {
-                      hookEventName: "PreToolUse",
-                      permissionDecision: "deny",
-                      permissionDecisionReason:
-                        "The recruiter has written a new message. End this automatic continuation so the SDK can deliver that message before another action.",
-                    },
-                  };
+                    !event.agent_id &&
+                    event.session_id === endpoint.nativeSessionId &&
+                    resumeInput?.kind === "message" &&
+                    !humanDecisionConsumed &&
+                    event.tool_use_id !== deferred?.id
+                  ) {
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "deny",
+                        permissionDecisionReason:
+                          "The recruiter has written a new message. End this automatic continuation so the SDK can deliver that message before another action.",
+                      },
+                    };
+                  }
+                  if (!event.tool_name.startsWith("mcp__recruiting__")) return {};
+                  if (parked && event.tool_use_id === deferred?.id) {
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "defer",
+                      },
+                    };
+                  }
+                  try {
+                    return await tools.before(...args);
+                  } catch (error) {
+                    const message = redactSecrets(
+                      error instanceof Error ? error.message : "Recruiting tool failed",
+                      secrets,
+                    );
+                    getLogger().warn("recruiting.sdk.tool_failed", {
+                      name: event.tool_name,
+                      error: message,
+                    });
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "deny",
+                        permissionDecisionReason: message,
+                      },
+                    };
+                  }
                 },
               ],
             },
@@ -1352,45 +1381,6 @@ export async function driveClaudeRecruitingSession(
                             "This skill is no longer available at this revision in this conversation.",
                         },
                       };
-                },
-              ],
-            },
-            {
-              matcher: "mcp__recruiting__.*",
-              hooks: [
-                async (...args) => {
-                  const [event] = args;
-                  if (
-                    parked &&
-                    event.hook_event_name === "PreToolUse" &&
-                    event.tool_use_id === deferred?.id
-                  ) {
-                    return {
-                      hookSpecificOutput: {
-                        hookEventName: "PreToolUse",
-                        permissionDecision: "defer",
-                      },
-                    };
-                  }
-                  try {
-                    return await tools.before(...args);
-                  } catch (error) {
-                    const message = redactSecrets(
-                      error instanceof Error ? error.message : "Recruiting tool failed",
-                      secrets,
-                    );
-                    getLogger().warn("recruiting.sdk.tool_failed", {
-                      name: event.hook_event_name === "PreToolUse" ? event.tool_name : undefined,
-                      error: message,
-                    });
-                    return {
-                      hookSpecificOutput: {
-                        hookEventName: "PreToolUse",
-                        permissionDecision: "deny",
-                        permissionDecisionReason: message,
-                      },
-                    };
-                  }
                 },
               ],
             },
