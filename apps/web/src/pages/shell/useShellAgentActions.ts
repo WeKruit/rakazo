@@ -72,7 +72,7 @@ export function useShellAgentActions({
   setEditingRoutine: Dispatch<SetStateAction<Routine | null>>;
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void;
 }) {
-  const { t } = useLingui();
+  const { i18n, t } = useLingui();
   const scope = skillThreadId ? JSON.stringify([skillAccountScope, skillThreadId]) : null;
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -162,6 +162,7 @@ export function useShellAgentActions({
             await rpc.threads.stop({
               groupId: groupTarget,
               scope,
+              uiLocale: i18n.locale || undefined,
               ...(runId !== undefined ? { runId } : {}),
             });
           } catch (error) {
@@ -180,6 +181,7 @@ export function useShellAgentActions({
           await rpc.threads.stop({
             botId: botTarget,
             scope,
+            uiLocale: i18n.locale || undefined,
             ...(runId !== undefined ? { runId } : {}),
           });
         } catch (error) {
@@ -196,7 +198,7 @@ export function useShellAgentActions({
         setSending(false);
       }
     },
-    [sending, t],
+    [sending, i18n, t],
   );
   const stopTeaching = useCallback(async () => {
     const id = activeBotId.current;

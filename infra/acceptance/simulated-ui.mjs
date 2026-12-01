@@ -26,6 +26,13 @@ function inChinese(label) {
   return catalog[label];
 }
 
+/** Resolve the intended role without substituting another busy conversation. */
+export function roleForStop(groups, chat) {
+  const matches = groups.filter(group => group.id.startsWith("role-") &&
+    (!chat || group.id === chat || group.name === chat));
+  return matches.length === 1 ? matches[0] : null;
+}
+
 // Account pages a recruiter opens from the sidebar, and the pages inside one role.
 export const ACCOUNT_PAGES = [
   "contacts",
@@ -296,6 +303,26 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       } finally {
         await context.unroute(pattern, authorize);
       }
+    },
+    /** Only a browser response to this role's turn-level Stop acknowledges the click. */
+    async stop(groupId) {
+      const names = ["Stop", inChinese("Stop")].filter(Boolean);
+      const bar = page.getByTestId("composer-bar");
+      for (const name of names) {
+        const button = bar.getByRole("button", { name, exact: true });
+        if (!(await button.isVisible())) continue;
+        const received = page.waitForResponse(response => {
+          if (new URL(response.url()).pathname !== "/rpc/threads/stop") return false;
+          const input = response.request().postDataJSON()?.json;
+          return input?.groupId === groupId && input.scope === "turn" && !input.runId;
+        }, {timeout: 20_000}).then(async response => ({
+          httpStatus: response.status(),
+          acknowledged: response.ok() && (await response.json()).json?.ok === true,
+        })).catch(() => ({ acknowledged: false }));
+        const clicked = await press(button);
+        return { clicked, ...(clicked ? await received : { acknowledged: false }) };
+      }
+      return { clicked: false, acknowledged: false };
     },
     /** Presses a card's button, whichever language the page shows it in. */
     async clickLabel(label, { messageId, editedReply } = {}) {

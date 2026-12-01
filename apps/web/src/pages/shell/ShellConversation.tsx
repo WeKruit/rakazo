@@ -1014,7 +1014,9 @@ export function ShellConversation({
                         ? (activeGroup?.name ?? activeSnapshot?.groupName)
                         : active?.name
                   }
-                  running={!emptyCrmChat && composerRunning}
+                  running={
+                    !emptyCrmChat && (composerRunning || Boolean(activeSnapshot?.roleSearchActive))
+                  }
                   disabled={
                     Boolean(recordingSkill) ||
                     Boolean(openingCrmRole && !openingCrmRole.error) ||

@@ -2733,6 +2733,115 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(mixed.get(foreignReceipt.exaEvidence)).toBeNull();
   });
 
+  it.each([true, false])(
+    "stops only the selected background search and reports the actual external receipt (confirmed %s)",
+    async (confirmed) => {
+      const { stopThreadRuns } = await import("../../adapters/src/thread-stop.js");
+      const selected = await roleRunFixture("在上海找工程师");
+      const other = await roleRunFixture();
+      const ids = [];
+      for (const f of [selected, other]) {
+        const roleId = f.role.role.id;
+        const creationKey = "stop-create-" + roleId;
+        const runId = "agent_run_" + roleId;
+        ids.push(runId);
+        await prisma.recruitingSearchRequest.create({
+          data: {
+            roleId,
+            sourceMessageId: f.message.id,
+            sourceSeq: f.message.seq,
+            target: 10,
+            afterRound: 0,
+            activeSearchKey: creationKey,
+          },
+        });
+        await prisma.externalEffect.create({
+          data: {
+            spaceId,
+            runId: f.run.id,
+            kind: "mcp",
+            status: "completed",
+            idempotencyKey: creationKey,
+            request: {},
+            recruitingExaSource: true,
+            result: {
+              recruitingSearchBinding: { roleId, requestId: f.message.id, creationKey, runId },
+            },
+          },
+        });
+        await prisma.run.update({
+          where: { id: f.run.id },
+          data: { status: "completed", completedAt: new Date() },
+        });
+      }
+      const list = (f: typeof selected) => recruiting.conversationWork(prisma, f.thread.id);
+      expect(await list(selected)).toMatchObject({
+        roleSearchActive: true,
+        turns: [],
+        background: [],
+      });
+      await prisma.recruitingCandidate.create({
+        data: { roleId: selected.role.role.id, candidateKey: "already-saved", shortlisted: true },
+      });
+      await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: selected.run.id,
+          kind: "work_estimate",
+          status: "running",
+          request: {},
+          idempotencyKey: "work_estimate:" + ids[0],
+        },
+      });
+      const fetch = vi.fn(async () =>
+        confirmed
+          ? Response.json({ id: ids[0], status: "cancelled" })
+          : new Response(null, { status: 503 }),
+      );
+      vi.stubEnv("EXA_API_KEY", "isolated-test");
+      vi.stubGlobal("fetch", fetch);
+      try {
+        await stopThreadRuns(
+          {
+            prisma,
+            events: { notify: vi.fn(async () => {}), wakeSessions: vi.fn(async () => {}) } as never,
+            sandbox: {} as never,
+          },
+          actor,
+          { threadId: selected.thread.id },
+          undefined,
+          "turn",
+          true,
+          "zh-CN",
+        );
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        "https://api.exa.ai/agent/runs/" + ids[0] + "/cancel",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect((await list(selected)).roleSearchActive).toBeFalsy();
+      expect((await list(selected)).background).toEqual([]);
+      expect((await list(other)).roleSearchActive).toBe(true);
+      expect(
+        await prisma.recruitingCandidate.findMany({ where: { roleId: selected.role.role.id } }),
+      ).toEqual([expect.objectContaining({ candidateKey: "already-saved", shortlisted: true })]);
+      const system = await prisma.message.findMany({
+        where: { threadId: selected.thread.id, role: "system" },
+      });
+      expect(system).toHaveLength(1);
+      const text = JSON.stringify(system[0]!.blocks);
+      expect(text).toContain("已保存的人选都保留着");
+      expect(text).toContain(confirmed ? "外部搜索已确认取消" : "外部搜索尚未确认结束");
+      if (!confirmed) expect(text).not.toContain("后台没有别的在进行");
+      expect(
+        await prisma.message.count({ where: { threadId: other.thread.id, role: "system" } }),
+      ).toBe(0);
+    },
+  );
+
   it("stops across the countdown and provider-read windows, then resumes only the original native run until collection", async () => {
     const f = await roleRunFixture();
     const scope = { roleId: f.role.role.id, spaceId, userId, threadId: f.thread.id };

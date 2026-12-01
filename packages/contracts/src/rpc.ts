@@ -655,6 +655,7 @@ export const appContract = {
         threadTarget.safeExtend({
           runId: Id.optional(),
           scope: z.enum(["turn", "all"]).default("turn"),
+          uiLocale: UiLocaleTag.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),

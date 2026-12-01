@@ -731,11 +731,14 @@ export async function stopRoleDiscovery(
   scope: Owner & { threadId: string },
   providerRunId?: string,
 ) {
-  const stopped = await tx.$queryRaw<{ runId: string }[]>`WITH stopped AS (
+  const stopped = await tx.$queryRaw<
+    { activeSearchKey: string | null; runId: string | null }[]
+  >`WITH stopped AS (
     UPDATE recruiting_search_requests current_request SET "stoppedAt"=CURRENT_TIMESTAMP
     WHERE ("roleId","sourceMessageId") = (SELECT q."roleId",q."sourceMessageId" FROM recruiting_search_requests q
       JOIN recruiting_roles r ON r.id=q."roleId" JOIN threads t ON t."activeRecruitingRoleId"=r.id
-      WHERE t.id=${scope.threadId} AND r."spaceId"=${scope.spaceId} AND r."userId"=${scope.userId}
+      WHERE t.id=${scope.threadId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId}
+        AND r."sourceThreadId"=t.id AND r."spaceId"=t."spaceId" AND r."userId"=t."userId"
       ORDER BY q."sourceSeq" DESC LIMIT 1) AND "stoppedAt" IS NULL
     ${
       providerRunId === undefined
@@ -749,16 +752,20 @@ export async function stopRoleDiscovery(
         AND e.result#>>'{recruitingSearchBinding,requestId}'=current_request."sourceMessageId"
     )`
     } RETURNING "roleId","sourceMessageId","activeSearchKey")
-    SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId" FROM stopped q
-    JOIN external_effects e ON e."idempotencyKey"=q."activeSearchKey"
+    SELECT q."activeSearchKey", bound."runId" FROM stopped q LEFT JOIN LATERAL (
+    SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId" FROM external_effects e
     JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
-    WHERE e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
+    WHERE e."idempotencyKey"=q."activeSearchKey" AND e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
       AND e.status='completed' AND e."recruitingExaSource" AND NOT e.result ? 'recruitingCollectionEffectId'
       AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
       AND e.result#>>'{recruitingSearchBinding,roleId}'=q."roleId"
       AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
-      AND starts_with(e.result#>>'{recruitingSearchBinding,runId}', 'agent_run_')`;
-  return stopped.map((row) => row.runId);
+      AND starts_with(e.result#>>'{recruitingSearchBinding,runId}', 'agent_run_')) bound ON true`;
+  return {
+    stopped: stopped.length > 0,
+    awaitingReceipt: stopped.some((row) => row.activeSearchKey && !row.runId),
+    searches: stopped.flatMap((row) => (row.runId ? [row.runId] : [])),
+  };
 }
 
 /** Caller owns the locked role and verified the human message in its conversation. */

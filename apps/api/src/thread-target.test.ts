@@ -2171,7 +2171,7 @@ describe("stopThreadRuns", () => {
     expect(stoppedNotice(null, true)).toBe("助手已停止");
     // M8: what the stop ended and what still runs, as facts.
     expect(stoppedNotice("Dana", false, { searchStopped: true, stillRunning: 2 })).toBe(
-      "Dana stopped the assistant. The search was stopped; the people it already found are kept. 2 other tasks are still running in the background.",
+      "Dana stopped the assistant. Further searches for this role were stopped. People already saved have been kept. 2 other tasks are still running in the background.",
     );
     expect(stoppedNotice("Dana", true, { searchStopped: false, stillRunning: 0 })).toBe(
       "Dana 停下了助手。后台没有别的在进行。",

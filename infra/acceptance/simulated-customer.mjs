@@ -98,7 +98,7 @@ import {
 } from "./candidate-actors.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
 
-import { closeBrowser, openUi, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
+import { closeBrowser, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
 const args = process.argv.slice(2);
 const RELEASE_CANARY = args.includes("--release-canary");
@@ -495,7 +495,7 @@ async function replyAfter(journey, rpc, since, action, quick = false) {
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Answer with one JSON object and nothing else:
 {"action": "say" | "answer_card" | "approve_send" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a reply draft, where a text is your edited reply as it should go out (the whole email); for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; Kruit by default>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
-Use "stop" only when a goal tells you to press Stop: it presses the Stop button of every chat that is working and writes nothing. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
+Use "stop" only when a goal tells you to press Stop: name the role chat in "chat"; you press its Stop button and write nothing. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
@@ -1041,18 +1041,34 @@ async function play(journey, label, owner, mailbox, out) {
         waitForKruit = false;
         await stepAway(turns.findLast((t) => t.replyTo?.length)?.replyTo ?? []);
       } else if (move.action === "stop") {
-        log(`${label}: recruiter presses Stop`);
-        for (const group of await activeGroupsOf(rpc))
-          if (await working(rpc, group.id)) {
-            if (ui) {
-              await ui.openChat(group.id);
-              if (!(await ui.clickLabel("Stop"))) problems.push("Stop was unavailable in the chat");
-            } else await rpc("threads/stop", { groupId: group.id }).catch(() => {});
-          }
         waitForKruit = false;
-        await sleep(3_000);
+        const group = roleForStop((await groupsOf(rpc)).filter(reviewRole), move.chat);
+        if (!group) problems.push("Choose one role chat to press Stop in.");
+        else {
+          turn.stop = { groupId: group.id, name: group.name };
+          if (ui) {
+            await ui.openChat(group.id);
+            if (journey.interruptSearch) {
+              const until = Date.now() + 45_000;
+              do {
+                turn.stop.activeSearchBefore = Boolean((await rpc("threads/get", {groupId:group.id})).roleSearchActive);
+                if (turn.stop.activeSearchBefore || Date.now() >= until) break;
+                await sleep(500);
+              } while (true);
+            }
+            if (turn.stop.activeSearchBefore !== false) Object.assign(turn.stop, await ui.stop(group.id));
+            else turn.stop.clicked = turn.stop.acknowledged = false;
+            turn.stop.activeSearchAfter = Boolean((await rpc("threads/get", {groupId:group.id})).roleSearchActive);
+          } else {
+            const result = await rpc("threads/stop", { groupId: group.id, scope: "turn" });
+            turn.stop.acknowledged = result?.ok === true;
+          }
+          if (!turn.stop.acknowledged) problems.push("Stop was not acknowledged in the selected role chat.");
+          log(`${label}: Stop in ${group.name}: ${JSON.stringify(turn.stop)}`);
+        }
       } else if (move.action === "say") {
-        const chat = await chatNamed(move.chat);
+        const stoppedRole = !move.chat && turns.at(-1)?.stop?.acknowledged ? turns.at(-1).stop : null;
+        const chat = stoppedRole ? {id:stoppedRole.groupId, name:stoppedRole.name} : await chatNamed(move.chat);
         // A file the journey gives the recruiter goes with the message, uploaded as the composer does.
         const file = move.attach && journey.files?.[move.attach];
         if (move.attach && !file) problems.push(`no file called "${move.attach}"`);
@@ -1224,9 +1240,8 @@ async function play(journey, label, owner, mailbox, out) {
       if (waitForKruit && action.length && !turn.disconnectedAt) {
         // An interrupting customer writes again as soon as Kruit starts on the first ask.
         const quick =
-          journey.interrupt &&
-          move.action === "say" &&
-          !turns.some((item) => item.move.action === "say");
+          (journey.interrupt && move.action === "say" && !turns.some((item) => item.move.action === "say")) ||
+          (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
         const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick);
         turn.firstReplySeconds = firstSeconds;
         if (firstSeconds === null) turn.replyEvidenceMissing = true;
@@ -1497,7 +1512,7 @@ async function judge(journey, result, requests = []) {
   const moves = result.turns
     .map(
       (turn, index) =>
-        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
+        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
   const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true)}${result.roles?.length ? `\n\nThe opened roles and their saved revision records (criteria, preferences and brief fields):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;

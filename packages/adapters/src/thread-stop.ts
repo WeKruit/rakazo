@@ -1,6 +1,11 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, ThreadBackgroundTask } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, AUTOMATION_RUN_TRIGGERS, screenIsChinese } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  AUTOMATION_RUN_TRIGGERS,
+  screenIsChinese,
+  screenLanguage,
+} from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import {
   appendEventInTransaction,
@@ -177,7 +182,11 @@ export async function stopBackgroundTask(
 export function stoppedNotice(
   name: string | null | undefined,
   chinese = false,
-  facts?: { searchStopped: boolean; stillRunning: number },
+  facts?: {
+    searchStopped: boolean;
+    stillRunning: number;
+    provider?: "unconfirmed" | "ended" | "cancelled";
+  },
 ): string {
   const who = name?.trim();
   const line = chinese
@@ -190,19 +199,39 @@ export function stoppedNotice(
   if (!facts) return line;
   const search = facts.searchStopped
     ? chinese
-      ? "搜索已停止，已找到的人都保留着。"
-      : " The search was stopped; the people it already found are kept."
+      ? "已停止本岗位的后续搜索，已保存的人选都保留着。"
+      : " Further searches for this role were stopped. People already saved have been kept."
     : "";
+  const provider =
+    facts.provider === "unconfirmed"
+      ? chinese
+        ? "外部搜索尚未确认结束。"
+        : " The external search has not confirmed it ended."
+      : facts.provider === "cancelled"
+        ? chinese
+          ? "外部搜索已确认取消。"
+          : " The external search confirmed cancellation."
+        : facts.provider === "ended"
+          ? chinese
+            ? "外部搜索已确认结束。"
+            : " The external search confirmed it ended."
+          : "";
   const running = chinese
     ? facts.stillRunning
       ? `后台还有 ${facts.stillRunning} 项在进行。`
-      : "后台没有别的在进行。"
+      : facts.provider === "unconfirmed"
+        ? ""
+        : "后台没有别的在进行。"
     : facts.stillRunning === 1
       ? " 1 other task is still running in the background."
       : facts.stillRunning
         ? ` ${facts.stillRunning} other tasks are still running in the background.`
-        : " Nothing else is running.";
-  return chinese ? `${line}。${search}${running}` : `${line}.${search}${running}`;
+        : facts.provider === "unconfirmed"
+          ? ""
+          : " Nothing else is running.";
+  return chinese
+    ? `${line}。${search}${provider}${running}`
+    : `${line}.${search}${provider}${running}`;
 }
 
 export async function stopThreadRuns(
@@ -216,6 +245,7 @@ export async function stopThreadRuns(
   runId?: string,
   scope: "turn" | "all" | "background" = "turn",
   announce = false,
+  uiLocale?: string,
 ) {
   const stopped = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR NO KEY UPDATE`;
@@ -246,8 +276,21 @@ export async function stopThreadRuns(
       });
     }
     const searches = [...stops.searches];
-    if (announce && !runId && scope === "turn")
-      searches.push(...(await stopRoleDiscovery(tx, { ...actor, threadId: target.threadId })));
+    const discovery =
+      announce && !runId && scope === "turn" ? await stopRoleDiscovery(tx, owned) : null;
+    if (discovery?.searches.length) {
+      searches.push(...discovery.searches);
+      await tx.externalEffect.updateMany({
+        where: {
+          spaceId: actor.spaceId,
+          kind: "work_estimate",
+          status: "running",
+          idempotencyKey: { in: discovery.searches.map((id) => `work_estimate:${id}`) },
+          run: { is: owned },
+        },
+        data: { status: "cancelled" },
+      });
+    }
     const { cancelled } = stops;
     let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
@@ -291,37 +334,60 @@ export async function stopThreadRuns(
           },
         })
       : [];
-    const stoppedBotId = cancelled[0]?.botId ?? stops.owned[0]?.botId ?? null;
+    const stoppedBotId =
+      cancelled[0]?.botId ??
+      stops.owned[0]?.botId ??
+      (announce && discovery?.stopped
+        ? (
+            await tx.run.findFirst({
+              where: owned,
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              select: { botId: true },
+            })
+          )?.botId
+        : undefined);
+    let stopNotice: {
+      botId: string;
+      messageId: string;
+      name?: string | null;
+      chinese: boolean;
+      stillRunning: number;
+    } | null = null;
     if (announce && stoppedBotId) {
       // Everyone in the conversation sees who stopped the work, as a line in the transcript.
       const user = await tx.user.findUnique({
         where: { id: actor.userId },
         select: { name: true },
       });
-      const latest = await tx.message.findFirst({
-        where: { threadId: target.threadId, role: "user" },
-        orderBy: { seq: "desc" },
-        select: { blocks: true },
-      });
+      const latest = uiLocale
+        ? null
+        : await tx.message.findFirst({
+            where: { threadId: target.threadId, role: "user" },
+            orderBy: { seq: "desc" },
+            select: { blocks: true },
+          });
       // What still runs once this stop lands: the runs it just stopped are ending.
       const stoppedRuns = new Set(stops.live.map((run) => run.id));
       const work = await conversationWork(tx, target.threadId);
       const stillRunning = work.running.filter(
         (item) => !(item.kind === "run" && stoppedRuns.has(item.id)),
       ).length;
+      const chinese = uiLocale
+        ? screenLanguage(uiLocale) === "zh"
+        : screenIsChinese(
+            latest && Array.isArray(latest.blocks)
+              ? [{ role: "user", blocks: latest.blocks as MessageBlock[] }]
+              : [],
+          );
       const blocks: MessageBlock[] = [
         {
           kind: "meta",
-          text: stoppedNotice(
-            user?.name,
-            screenIsChinese(
-              latest && Array.isArray(latest.blocks)
-                ? [{ role: "user", blocks: latest.blocks as MessageBlock[] }]
-                : [],
-            ),
-            { searchStopped: searches.length > 0, stillRunning },
-          ),
           resume: true,
+          text: stoppedNotice(user?.name, chinese, {
+            searchStopped: Boolean(discovery?.stopped || searches.length),
+            stillRunning,
+            provider: searches.length || discovery?.awaitingReceipt ? "unconfirmed" : undefined,
+          }),
         },
       ];
       const message = await createThreadMessageInTransaction(tx, {
@@ -338,8 +404,24 @@ export async function stopThreadRuns(
         payload: { messageId: message.id, role: "system", blocks },
       });
       eventSeq = event.seq;
+      if (searches.length && !discovery?.awaitingReceipt)
+        stopNotice = {
+          botId: stoppedBotId,
+          messageId: message.id,
+          name: user?.name,
+          chinese,
+          stillRunning,
+        };
     }
-    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds, searches };
+    return {
+      stopNotice,
+      runIds: ids,
+      computers,
+      leases,
+      eventSeq,
+      sessionIds: stops.sessionIds,
+      searches,
+    };
   });
   const { runIds, computers, leases, eventSeq, sessionIds, searches } = stopped;
   if (eventSeq !== null) {
@@ -350,7 +432,37 @@ export async function stopThreadRuns(
   }
   await deps.events.wakeSessions(sessionIds);
   // Ask the provider to end each active search after the local stop commits.
-  await cancelPeopleSearchRuns(searches);
+  const outcome = await cancelPeopleSearchRuns(searches);
+  const notice = stopped.stopNotice;
+  if (notice && outcome.ended.length && !outcome.failed.length) {
+    const provider = outcome.ended.every(({ status }) => status === "cancelled")
+      ? "cancelled"
+      : "ended";
+    const blocks: MessageBlock[] = [
+      {
+        kind: "meta",
+        resume: true,
+        text: stoppedNotice(notice.name, notice.chinese, {
+          searchStopped: true,
+          stillRunning: notice.stillRunning,
+          provider,
+        }),
+      },
+    ];
+    const event = await deps.prisma.$transaction(async (tx) => {
+      await tx.message.update({ where: { id: notice.messageId }, data: { blocks } });
+      return appendEventInTransaction(tx, {
+        spaceId: actor.spaceId,
+        threadId: target.threadId,
+        botId: notice.botId,
+        type: "thread.message.updated",
+        payload: { messageId: notice.messageId, role: "system", blocks },
+      });
+    });
+    await deps.events.notify(target.threadId, event.seq).catch((error) => {
+      getLogger().error("thread stop realtime notification", error);
+    });
+  }
   // Keep the DB lease until after teardown so a replacement run cannot claim the
   // screen while we still need the cancelled run's screenLeaseId to release it.
   const computerById = new Map(computers.map((computer) => [computer.id, computer]));

@@ -2047,6 +2047,7 @@ export const JOURNEYS = [
   },
   {
     name: "stop-button-then-type",
+    interruptSearch: true,
     leftover: /^测试固定 · 停止 19 · \d{4,}/,
     mechanisms: ["guard-dead-end", "state-claims", "long-task"],
     paid: true,

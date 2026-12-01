@@ -158,5 +158,5 @@ export async function endThreadWorkInTransaction(
     },
     data: { cancelRequested: true, version: { increment: 1 }, nextPollAt: new Date() },
   });
-  return { searches: [...new Set([...boundSearches, ...searches])] };
+  return { searches: [...new Set([...boundSearches.searches, ...searches])] };
 }
