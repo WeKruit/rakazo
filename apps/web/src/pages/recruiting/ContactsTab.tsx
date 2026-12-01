@@ -147,7 +147,7 @@ export function ContactsTab(
       ...(candidate ? { candidate } : {}),
       person: {
         candidateId: crm?.candidateId ?? candidate!.candidateKey,
-        name: row.name ?? t`Unnamed candidate`,
+        name: row.name ?? row.email ?? t`Unnamed candidate`,
         email: row.email ?? rowLookups[0]?.emails[0]?.address ?? sections.email,
         phone: crm?.phone ?? rowLookups[0]?.phones[0]?.number ?? sections.phone,
         title: row.title,
@@ -297,7 +297,7 @@ export function ContactsTab(
           renderActions={(row, index) => {
             const candidate = row.sourced;
             const person = row.crm;
-            const name = row.name ?? t`Unnamed candidate`;
+            const name = row.name ?? row.email ?? t`Unnamed candidate`;
             return (
               <>
                 <span className="flex flex-wrap items-center gap-2">

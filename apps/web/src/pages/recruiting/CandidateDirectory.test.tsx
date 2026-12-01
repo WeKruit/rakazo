@@ -122,6 +122,20 @@ it("uses supplied assets and links in both layouts without changing row order or
   expect(scroll.className).toContain("overflow-auto");
 });
 
+it("lets a recruiter open an email-only candidate from the table and the cards", async () => {
+  const address = "candidate@fixture.example";
+  const person = { ...row("directory-entry"), name: null, email: address };
+  const onOpen = vi.fn();
+  const { view } = await mount(<CandidateDirectory rows={[person]} onOpen={onOpen} />);
+  for (const layout of ["Table", "Cards"]) {
+    await act(async () => button(view, layout).click());
+    const entry = button(view, address);
+    expect(entry).toBeDefined();
+    await act(async () => entry.click());
+    expect(onOpen).toHaveBeenLastCalledWith(person, 0, entry);
+  }
+});
+
 it("does not turn missing fields or unknown criteria into matches, partial matches, or invented activity", async () => {
   const empty = row("missing");
   Object.assign(empty, {

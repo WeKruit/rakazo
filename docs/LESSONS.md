@@ -1,5 +1,7 @@
 # Lessons
 
+- A completed mail archive can still be unreachable in the role. Reopen the same email-only candidate from the recruiter’s directory and check the original résumé and preferred contact in the drawer.
+
 - Verify explicit sourcing exclusions again when collecting provider results. Keep the original response intact, and match the excluded profile identity so another person with the same name can still qualify.
 - A model-authored email establishes who wrote the words. To test autonomous correspondence, also record who chose the timing, recipient, original message and whether to answer at all.
 

@@ -46,7 +46,7 @@ export function ShortlistDirectory({
           title: candidate.title,
           location: candidate.location,
           linkedinUrl: candidate.linkedinUrl,
-          email: candidateSections(candidate.latestSource?.report?.fields).email,
+          email: candidate.email ?? candidateSections(candidate.latestSource?.report?.fields).email,
           sourced: candidate,
           crm: null,
         }),
@@ -81,7 +81,8 @@ export function ShortlistDirectory({
             shortlisted: candidate.shortlisted,
           },
         ],
-        name: candidate.name ?? t`Unnamed candidate`,
+        name: row.name ?? row.email ?? t`Unnamed candidate`,
+        email: row.email,
         title: candidate.title,
         company: candidate.company,
         location: candidate.location,
@@ -109,7 +110,7 @@ export function ShortlistDirectory({
   const chosen = rows.filter((row) => selected.has(row.key));
   const count = review === "all" ? candidatePage.counts.shortlisted : chosen.length;
   const names = chosen
-    .map((row) => [row.name ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
+    .map((row) => [row.name ?? row.email ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
     .join("\n");
   const ask = (message: string) => onAskChat?.(`${workspace.role.title}\n${message}\n${names}`);
   const exportSelected = () => {
@@ -279,8 +280,8 @@ export function ShortlistDirectory({
             disabled={!candidateFresh || shortlistPending !== null}
             aria-label={
               row.sourced!.shortlisted
-                ? t`Remove ${row.name} from shortlist`
-                : t`Add ${row.name} to shortlist`
+                ? t`Remove ${row.name ?? row.email} from shortlist`
+                : t`Add ${row.name ?? row.email} to shortlist`
             }
             onClick={() => void model.setShortlist(row.sourced!, !row.sourced!.shortlisted)}
           >
@@ -322,7 +323,7 @@ export function ShortlistDirectory({
         roleId={workspace.role.id}
         people={chosen.map((row) => ({
           key: row.key,
-          name: row.name ?? t`Unnamed candidate`,
+          name: row.name ?? row.email ?? t`Unnamed candidate`,
           email: row.email,
           linkedinUrl: row.linkedinUrl,
         }))}

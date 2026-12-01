@@ -374,10 +374,10 @@ export function CandidateDirectory({
         aria-haspopup="dialog"
         aria-current={selectedKey === row.key ? "true" : undefined}
         className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
-        title={row.name ?? undefined}
+        title={row.name ?? row.email ?? undefined}
         onClick={(event) => onOpen(row, index, event.currentTarget)}
       >
-        {row.name ?? t`Unnamed candidate`}
+        {row.name ?? row.email ?? t`Unnamed candidate`}
       </button>
       {row.sourced?.origin === "recruiter_outreach" ? (
         <span className="block text-xs text-muted-foreground">
@@ -475,7 +475,7 @@ export function CandidateDirectory({
                   <article key={row.key} className="space-y-3 rounded-lg border bg-card p-3">
                     <div className="flex min-w-0 items-center gap-2">
                       <PersonAvatar
-                        name={row.name ?? t`Unnamed candidate`}
+                        name={row.name ?? row.email ?? t`Unnamed candidate`}
                         src={profiles[index]!.assets.photo}
                         size="sm"
                       />
@@ -580,7 +580,7 @@ export function CandidateDirectory({
           renderRow={(index) => {
             const row = rows[index]!;
             const profile = profiles[index]!;
-            const name = row.name ?? t`Unnamed candidate`;
+            const name = row.name ?? row.email ?? t`Unnamed candidate`;
             return (
               <tr
                 key={row.key}
@@ -683,7 +683,7 @@ export function CandidateDirectory({
           renderRow={(index) => {
             const row = rows[index]!;
             const profile = profiles[index]!;
-            const name = row.name ?? t`Unnamed candidate`;
+            const name = row.name ?? row.email ?? t`Unnamed candidate`;
             return (
               <li
                 key={row.key}
