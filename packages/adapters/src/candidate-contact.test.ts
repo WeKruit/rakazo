@@ -77,6 +77,7 @@ it("stops every address of the role's person through the agent's own stop, and t
     candidateKey: "ada",
     addresses: ["ada@x.test", "ada@work.test"],
     stopped: true,
+    stoppedAddresses: ["ada@x.test", "ada@work.test"],
   });
   expect(calls).toEqual([
     expect.objectContaining({
@@ -88,7 +89,7 @@ it("stops every address of the role's person through the agent's own stop, and t
       args: { email: "ada@work.test" },
     }),
   ]);
-  await expect(run("allow_again")).resolves.toMatchObject({ stopped: false });
+  await expect(run("allow_again")).resolves.toMatchObject({ stopped: false, stoppedAddresses: [] });
   expect(calls.slice(2).map((call) => call.args)).toEqual([
     { email: "ada@x.test", allow_again: true },
     { email: "ada@work.test", allow_again: true },
