@@ -16,6 +16,8 @@ import {
   pendingSessionInputs,
   previousCandidateMailChoices,
   projectRecruitingInboxMessages,
+  prepareNativeRecruitingCandidateDecision,
+  setRecruitingCandidateShortlist,
   readRoleActivity,
   readRoleMailContactAliases,
   recruitingGlobalGroupId,
@@ -29,6 +31,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cardTools } from "./agent-session/tools/builtin/cards.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
+import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
+import { outreachStops } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
@@ -628,6 +632,120 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     ).toMatchObject({ candidateKey: null, identityAmbiguous: true });
     expect(await progress()).toEqual(before);
   });
+  it("holds and resumes a contact proven by the role's first invitation, then bookmarks that same person", async () => {
+    const address = `decision-${id}@example.test`;
+    const candidateKey = "email:" + address,
+      campaignId = randomUUID();
+    const roleId = platform,
+      threadId = platform;
+    await createRoleCampaign(
+      prisma,
+      { ...scope, roleId, key: randomUUID(), mcpServerId: source, link: "own" },
+      {
+        campaignId,
+        leads: { [candidateKey]: { email: address, leadId: randomUUID() } },
+      },
+    );
+    const bookmark = (role: string, expectedRevision: number) =>
+      setRecruitingCandidateShortlist(prisma, actor, {
+        threadId: role,
+        roleId: role,
+        candidateKey,
+        expectedRevision,
+        shortlisted: true,
+      });
+    await expect(bookmark(roleId, 0)).rejects.toThrow();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [{ ...email(address, "First invitation", "sent"), campaignId }],
+      observedAt: new Date(),
+    });
+    await expect(bookmark(analytics, 0)).rejects.toThrow();
+    const effects = createEffectLedger(prisma);
+    const services = { effects, confirmation: createSendConfirmation({ prisma, effects }) };
+    async function decide(operation: "hold" | "pass" | "resume", expectedRevision: number) {
+      const text = `${operation} this person for this role.`;
+      const msg = await prisma.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId,
+          role: "user",
+          blocks: [{ kind: "text", text }],
+        }),
+      );
+      const run = await prisma.run.create({
+        data: {
+          ...scope,
+          threadId,
+          botId: bot,
+          sourceMessageId: msg.id,
+          status: "running",
+          trigger: "user",
+        },
+      });
+      const input = {
+        roleId,
+        expectedRoleRevision: 1,
+        operation,
+        target: "candidate" as const,
+        candidateKeys: [candidateKey],
+        candidateRevisions: [{ candidateKey, expectedRevision }],
+        intent: { basis: "direct", quote: text },
+        summary: text,
+        sourceRefs: [],
+      };
+      try {
+        const preview = await prepareNativeRecruitingCandidateDecision(
+          prisma,
+          actor,
+          { runId: run.id, threadId, botId: bot, sourceMessageId: msg.id },
+          input,
+        );
+        expect(preview.candidateNames).toEqual([address]);
+        if (expectedRevision === 0)
+          expect(await prisma.recruitingCandidate.count({ where: { roleId, candidateKey } })).toBe(
+            0,
+          );
+        return await feedbackTool({ prisma, events: {} as never }).run(input, {
+          scope: { ...scope, threadId, botId: bot, sessionId: run.id, roleId, hideVendors: true },
+          operationId: run.id,
+          invocationId: randomUUID(),
+          services,
+          signal: new AbortController().signal,
+          progress: vi.fn(),
+          memo: { getMemo: async () => undefined, setMemo: async () => {} },
+        });
+      } finally {
+        await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
+      }
+    }
+    const blocked = async (role: string) =>
+      (await outreachStops(prisma, actor, role, [address])).get(address);
+    await expect(decide("hold", 0)).resolves.toMatchObject({ status: "recorded" });
+    expect(await blocked(roleId)).toBe("on_hold");
+    const sendRefusal = () =>
+      candidateMailCardRefusal(prisma, { ...scope, roleId }, [address], new Date());
+    expect(await sendRefusal()).toMatch(/on hold/i);
+    expect(await blocked(analytics)).toBeUndefined();
+    expect(
+      (await readCandidateRecords(prisma, actor, { roleId, threadId, emails: [address] })).get(
+        address,
+      )?.decision?.operation,
+    ).toBe("hold");
+    await expect(decide("pass", 0)).rejects.toThrow();
+    await expect(decide("pass", 1)).resolves.toMatchObject({ status: "recorded" });
+    expect(await blocked(roleId)).toBe("passed");
+    await expect(decide("resume", 2)).resolves.toMatchObject({ status: "recorded" });
+    expect(await blocked(roleId)).toBeUndefined();
+    expect(await sendRefusal()).toBeUndefined();
+    expect(await bookmark(roleId, 3)).toMatchObject({
+      candidateKey,
+      revision: 4,
+      shortlisted: true,
+    });
+    expect(
+      await prisma.recruitingCandidateOccurrence.count({ where: { roleId, candidateKey } }),
+    ).toBe(0);
+  });
   it("opens a recruiter-named contact only after its own lead and actual sent mail, keeping the role and materials key", async () => {
     const address = `named-${id}@example.test`;
     const candidateKey = `email:${address}`;
@@ -691,6 +809,15 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         .$transaction((tx) => readRoleMailContactAliases(tx, actor, forRole, [key]))
         .then((map) => map.get(key));
     const original = `sourced:${candidateKey}`;
+    const bookmark = (expectedRevision: number, shortlisted: boolean) =>
+      setRecruitingCandidateShortlist(prisma, actor, {
+        threadId,
+        roleId,
+        candidateKey,
+        expectedRevision,
+        shortlisted,
+      });
+    expect(await bookmark(0, true)).toMatchObject({ candidateKey, revision: 1, shortlisted: true });
     expect(await alias(original)).toEqual([original]);
     expect(await alias(original, analytics)).toBeUndefined();
     const canonical = `linkedin:/in/named-${id}`;
@@ -744,6 +871,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       });
     };
     await addProfile(canonical);
+    await expect(bookmark(1, false)).rejects.toThrow();
     expect(await record(roleId)).toMatchObject({ candidateKey: canonical });
     expect(await alias(original)).toEqual([original, `sourced:${canonical}`]);
     expect(await alias(`sourced:${canonical}`)).toEqual([original, `sourced:${canonical}`]);

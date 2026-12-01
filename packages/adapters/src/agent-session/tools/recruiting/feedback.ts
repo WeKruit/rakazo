@@ -2,6 +2,7 @@ import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
+  readRoleDecisionPeople,
   RecruitingCalibrationRoundError,
   RecruitingConflictError,
   RecruitingSourceCheckError,
@@ -59,7 +60,7 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
         args,
       });
       if (roleId) {
-        const filled = await filledRecruitingFeedbackArgs(deps.prisma, roleId, args);
+        const filled = await filledRecruitingFeedbackArgs(deps.prisma, turn.actor, roleId, args);
         args = filled.args;
         argsError = filled.error;
       }
@@ -168,10 +169,8 @@ export async function recruitingFeedbackRole(
  * on the role, the error lists the latest round's people with their keys.
  */
 export async function filledRecruitingFeedbackArgs(
-  prisma: Pick<PrismaClient, "recruitingRole" | "recruitingCalibrationRound"> & {
-    recruitingCandidate: Pick<PrismaClient["recruitingCandidate"], "findMany">;
-    recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;
-  },
+  prisma: PrismaClient,
+  actor: { userId: string; spaceId: string },
   roleId: string,
   args: Record<string, unknown>,
 ): Promise<{ args: Record<string, unknown>; error?: string }> {
@@ -203,14 +202,7 @@ export async function filledRecruitingFeedbackArgs(
   const keys = given.map((key) => (typeof key === "string" ? savedCandidateKeyForm(key) : key));
   const strings = keys.filter((key): key is string => typeof key === "string");
   const saved = new Set(
-    strings.length
-      ? (
-          await prisma.recruitingCandidate.findMany({
-            where: { roleId, candidateKey: { in: strings } },
-            select: { candidateKey: true },
-          })
-        ).map((row) => row.candidateKey)
-      : [],
+    (await readRoleDecisionPeople(prisma, actor, roleId, strings)).map((p) => p.candidateKey),
   );
   const unknown = given.filter((_, index) => !saved.has(keys[index] as string));
   if (keys.length && !unknown.length)

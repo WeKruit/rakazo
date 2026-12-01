@@ -79,7 +79,14 @@ export async function readCandidateRecords(
   }
   const namedByEmail = new Map(namedContacts.map((row) => [row.email, row]));
   for (const named of namedContacts) for (const source of named.sources) claim(source, named.email);
-  const keys = [...new Set([...claims.values()].flatMap((keys) => [...keys]))];
+  const keys = [
+    ...new Set([
+      ...[...claims.values()].flatMap((keys) => [...keys]),
+      ...namedContacts
+        .filter((contact) => !contact.sources.length && claims.has(contact.email))
+        .map((contact) => contact.key),
+    ]),
+  ];
   const role = await recruitingRoleContactScope(prisma, actor, roleId, keys);
   const plans =
     role.sourceThreadId === input.threadId
@@ -145,7 +152,10 @@ export async function readCandidateRecords(
         : source.candidateKey === recruitingLinkedinPersonKey(crm.linkedinUrl ?? ""));
     const ambiguous =
       matches.length > 1 || crmMatches.length > 1 || Boolean(source && crm && !sameIdentity);
-    const saved = ambiguous ? undefined : source;
+    const named = namedByEmail.get(email);
+    const saved = ambiguous
+      ? undefined
+      : (source ?? (named && !named.sources.length ? byKey.get(named.key) : undefined));
     const contact = ambiguous ? undefined : crm;
     const consideration = RecruitingCandidateConsiderationSchema.safeParse(
       saved?.consideration,

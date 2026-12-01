@@ -3,7 +3,7 @@ import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   feedbackSaveRefused,
-  filledRecruitingFeedbackArgs,
+  filledRecruitingFeedbackArgs as fillFeedback,
   recruitingFeedbackRole,
 } from "./agent-session/tools/recruiting/feedback.js";
 import { recruitingFeedbackInputError } from "./recruiting-feedback.js";
@@ -12,6 +12,12 @@ const people = [
   { candidateKey: "linkedin:/in/jane-doe-1a2b", name: "Jane Doe" },
   { candidateKey: "linkedin:/in/sam-lee-77", name: "Sam Lee" },
 ];
+
+const filledRecruitingFeedbackArgs = (
+  db: Parameters<typeof fillFeedback>[0],
+  roleId: string,
+  args: Record<string, unknown>,
+) => fillFeedback(db, { userId: "user", spaceId: "space" }, roleId, args);
 
 function prisma() {
   const saved = new Set(people.map((person) => person.candidateKey));

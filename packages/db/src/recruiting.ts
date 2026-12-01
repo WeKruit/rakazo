@@ -1840,6 +1840,66 @@ async function requireCandidateConsideration(
     );
 }
 
+/** A first invitation can establish a role member before a decision has ever been written. */
+export async function readRoleDecisionPeople(
+  tx: Tx,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  roleId: string,
+  keys: readonly string[],
+) {
+  const names = new Map<string, string>();
+  if (keys.some((key) => key.startsWith("email:"))) {
+    for (const contact of await readRoleMailContacts(tx, actor, roleId)) {
+      if (!contact.sources.length) names.set(contact.key, contact.email);
+    }
+  }
+  const accepted = keys.filter((key) => !key.startsWith("email:") || names.has(key));
+  const stored = await tx.recruitingCandidate.findMany({
+    where: {
+      roleId,
+      role: { userId: actor.userId, spaceId: actor.spaceId },
+      candidateKey: { in: accepted },
+    },
+    select: {
+      candidateKey: true,
+      revision: true,
+      consideration: true,
+      shortlisted: true,
+      shortlistedAt: true,
+    },
+  });
+  const byKey = new Map(stored.map((row) => [row.candidateKey, row]));
+  return accepted.flatMap((candidateKey) => {
+    const row = byKey.get(candidateKey),
+      displayName = names.get(candidateKey);
+    if (!row && !displayName) return [];
+    return [
+      {
+        candidateKey,
+        revision: row?.revision ?? 0,
+        consideration: row?.consideration ?? null,
+        shortlisted: row?.shortlisted ?? false,
+        shortlistedAt: row?.shortlistedAt ?? null,
+        displayName,
+        persisted: !!row,
+      },
+    ];
+  });
+}
+type DecisionPerson = Awaited<ReturnType<typeof readRoleDecisionPeople>>[number];
+
+/** Only the actual state change creates a row for a verified directory member. */
+async function persistRoleDecisionPeople(
+  tx: Tx,
+  roleId: string,
+  people: readonly DecisionPerson[],
+) {
+  const data = people
+    .filter((p) => !p.persisted)
+    .map(({ candidateKey }) => ({ roleId, candidateKey }));
+  if (data.length) await tx.recruitingCandidate.createMany({ data, skipDuplicates: true });
+}
+
 async function candidateDecisionTarget(
   tx: Tx,
   actor: Actor,
@@ -1851,10 +1911,7 @@ async function candidateDecisionTarget(
   allowRecorded = false,
 ) {
   if (!isNativeHumanMessage(human)) throw new IsolationError();
-  const candidates = await tx.recruitingCandidate.findMany({
-    where: { roleId, candidateKey: { in: [...keys] } },
-    select: { candidateKey: true, revision: true, consideration: true },
-  });
+  const candidates = await readRoleDecisionPeople(tx, actor, roleId, keys);
   if (candidates.length !== keys.length) throw new IsolationError();
   const existing = new Map(
     candidates.map((candidate) => [
@@ -1920,6 +1977,7 @@ async function setCandidateDecisionInTransaction(
       actor: { userId: actor.userId, spaceId: actor.spaceId },
     },
   });
+  await persistRoleDecisionPeople(tx, roleId, candidates);
   for (const candidate of candidates) {
     const changed = await tx.recruitingCandidate.updateMany({
       where: { roleId, candidateKey: candidate.candidateKey, revision: candidate.revision },
@@ -2057,10 +2115,12 @@ async function feedbackContextInTransaction(
       new Set(input.candidateKeys).size !== input.candidateKeys.length
     )
       throw new IsolationError();
-    const candidates = await tx.recruitingCandidate.findMany({
-      where: { roleId: workspace.role.id, candidateKey: { in: [...input.candidateKeys] } },
-      select: { candidateKey: true },
-    });
+    const candidates = await readRoleDecisionPeople(
+      tx,
+      actor,
+      workspace.role.id,
+      input.candidateKeys,
+    );
     if (candidates.length !== input.candidateKeys.length) throw new IsolationError();
   }
   let choice: RecruitingCandidateFeedbackSelection["choice"] | undefined;
@@ -2126,7 +2186,7 @@ export async function prepareNativeRecruitingCandidateDecision(
   const operation = input.operation;
   return prisma.$transaction(async (tx) => {
     const context = await nativeCandidateDecisionContext(tx, actor, trusted, input);
-    await candidateDecisionTarget(
+    const { candidates } = await candidateDecisionTarget(
       tx,
       actor,
       input.roleId,
@@ -2136,7 +2196,7 @@ export async function prepareNativeRecruitingCandidateDecision(
       context.message,
       true,
     );
-    const profiles = await candidateProfiles(tx, actor, input.roleId, input.candidateKeys);
+    const profiles = await candidateProfiles(tx, actor, input.roleId, candidates);
     if (profiles.some((profile) => !profile.name?.trim()) || !context.workspace.role.title.trim())
       throw new IsolationError();
     return {
@@ -7032,9 +7092,7 @@ async function shortlistTarget(
   const thread = authorizedThread ?? (await requireThread(tx, actor, input.threadId));
   if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
   const role = await requireRole(tx, actor, input.roleId, true, thread);
-  const candidate = await tx.recruitingCandidate.findUnique({
-    where: { roleId_candidateKey: { roleId: role.id, candidateKey: input.candidateKey } },
-  });
+  const [candidate] = await readRoleDecisionPeople(tx, actor, role.id, [input.candidateKey]);
   if (!candidate) throw new IsolationError();
   if (candidate.revision !== input.expectedRevision) throw new RecruitingConflictError();
   return { thread, role, candidate };
@@ -7044,19 +7102,33 @@ async function candidateProfiles(
   tx: Tx,
   actor: Actor,
   roleId: string,
-  candidateKeys: readonly string[],
+  people: readonly DecisionPerson[],
 ) {
-  const profiles = await tx.$queryRaw<
-    Pick<
-      CandidateQueryRow,
-      "name" | "linkedinUrl" | "resumeUrl" | "sourcePageId" | "profileSourcePageIds"
-    >[]
-  >(
-    Prisma.sql`${candidateIndexQuery(roleId)} SELECT "name", "linkedinUrl", "resumeUrl", "sourcePageId", "profileSourcePageIds" FROM base WHERE "candidateKey" IN (${Prisma.join(candidateKeys)})`,
-  );
-  if (profiles.length !== candidateKeys.length) throw new IsolationError();
+  const sourced = people
+    .filter((person) => !person.displayName)
+    .map((person) => person.candidateKey);
+  const profiles = sourced.length
+    ? await tx.$queryRaw<
+        Pick<
+          CandidateQueryRow,
+          | "candidateKey"
+          | "name"
+          | "linkedinUrl"
+          | "resumeUrl"
+          | "sourcePageId"
+          | "profileSourcePageIds"
+        >[]
+      >(
+        Prisma.sql`${candidateIndexQuery(roleId)} SELECT "candidateKey", "name", "linkedinUrl", "resumeUrl", "sourcePageId", "profileSourcePageIds" FROM base WHERE "candidateKey" IN (${Prisma.join(sourced)})`,
+      )
+    : [];
+  if (profiles.length !== sourced.length) throw new IsolationError();
   await candidateProfilePages(tx, actor, roleId, profiles);
-  return profiles;
+  const byKey = new Map(profiles.map((p) => [p.candidateKey, p]));
+  return people.map(
+    (p) =>
+      byKey.get(p.candidateKey) ?? { name: p.displayName!, linkedinUrl: null, resumeUrl: null },
+  );
 }
 
 async function setCandidateShortlistInTransaction(
@@ -7074,7 +7146,8 @@ async function setCandidateShortlistInTransaction(
       shortlisted: candidate.shortlisted,
       revision: candidate.revision,
     };
-  const profile = (await candidateProfiles(tx, actor, role.id, [candidate.candidateKey]))[0]!;
+  await persistRoleDecisionPeople(tx, role.id, [candidate]);
+  const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
   const identity = [profile.name ?? "Unnamed candidate", profile.linkedinUrl ?? profile.resumeUrl]
     .filter(Boolean)
     .join(" · ");
@@ -7140,7 +7213,7 @@ export async function prepareNativeRecruitingShortlist(
   const input = RecruitingShortlistToolInputSchema.parse(raw);
   return prisma.$transaction(async (tx) => {
     const { role, candidate } = await nativeShortlistTarget(tx, actor, trusted, input);
-    const profile = (await candidateProfiles(tx, actor, role.id, [candidate.candidateKey]))[0]!;
+    const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
     if (!profile.name?.trim()) throw new IsolationError();
     return {
       candidateName: profile.name,
