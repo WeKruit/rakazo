@@ -566,6 +566,7 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
       threadId: call.scope.threadId,
     };
     const working = runningAgentRunId(returned);
+    let backgroundCollection = false;
     if (working) {
       await deps.jobs
         ?.enqueue(
@@ -574,6 +575,9 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
             new Date(Date.now() + RECRUITING_AGENT_RUN_POLL_MS),
           ),
         )
+        .then(() => {
+          backgroundCollection = true;
+        })
         .catch((error) =>
           getLogger().warn("agent run follow-up not scheduled", { error: String(error) }),
         );
@@ -600,7 +604,14 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
         ),
       );
     }
-    const result = saved ?? returned;
+    const result =
+      backgroundCollection && returned && typeof returned === "object"
+        ? {
+            ...returned,
+            backgroundCollection:
+              "The worker is already watching this search. It saves the results and notifies this role automatically. No routine or reminder is needed.",
+          }
+        : (saved ?? returned);
     return (countdown ? withWorkNote(result, countdown) : result) as JsonValue;
   };
 }

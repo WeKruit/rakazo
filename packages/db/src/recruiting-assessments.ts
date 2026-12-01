@@ -334,7 +334,7 @@ export async function uncollectedRecruitingSearches(
            Prisma.sql`r."botId"`,
            Prisma.sql`concat(${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}::text,e.result#>>'{recruitingSearchBinding,runId}',':ended')`,
          )}) w
-           WHERE w.status IN ('failed','completed'))
+           WHERE w.status='failed' OR (w.status='completed' AND NOT e.result ? 'recruitingTargetMetInResults'))
          AND NOT EXISTS (SELECT 1 FROM recruiting_calibration_rounds listed
            JOIN external_effects publication ON publication.id=listed."effectId" AND publication.status='completed'
              AND publication.request->>'requestId'=e.result#>>'{recruitingSearchBinding,requestId}'

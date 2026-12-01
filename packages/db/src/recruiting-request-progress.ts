@@ -483,8 +483,12 @@ export async function roleRequestFacts(
   for (const { progress, calibrated } of facts.values()) {
     if (progress.target !== null)
       progress.remaining = Math.max(0, progress.target - verifiedRequestCount(progress));
-    if (calibrated && !progress.activeSearchRunId && progress.verifiedAwaitingPresentation === 0) {
-      // A calibrated list only owes qualified people; surplus unchecked rows stay in Results.
+    if (
+      calibrated &&
+      !progress.activeSearchRunId &&
+      (progress.remaining === 0 || progress.verifiedAwaitingPresentation === 0)
+    ) {
+      // After calibration, verified Results fulfill sourcing independently of a chat list.
       delete progress.searchDelivery;
     }
   }

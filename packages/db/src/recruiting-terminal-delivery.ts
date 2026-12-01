@@ -43,7 +43,8 @@ export async function nextTerminalDeliveryKey(
   key: string,
   now: Date,
   createdAt: Date,
-): Promise<string | undefined> {
+  retryCompleted: boolean,
+): Promise<string | null | undefined> {
   const [last] = await tx.$queryRaw<
     Array<{
       id: string;
@@ -69,6 +70,8 @@ export async function nextTerminalDeliveryKey(
     );
     return prior?.blocked ? undefined : key;
   }
+  // Null acknowledges a previously successful notice once Results have filled this request.
+  if (last.status === "completed" && !retryCompleted) return null;
   if (
     (last.status !== "failed" && last.status !== "completed") ||
     !last.completedAt ||

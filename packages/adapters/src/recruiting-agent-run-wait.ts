@@ -29,6 +29,7 @@ import {
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import { observeRecruitingTerminal } from "./recruiting-observed-terminal.js";
 import { mcpObject } from "./recruiting-research.js";
+import { settleRecruitingSearchReceipt } from "./recruiting-terminal-collection.js";
 import {
   countdownReportDue,
   finishWorkEstimate,
@@ -501,33 +502,20 @@ export async function waitForRecruitingAgentRun(
       });
       if (!updated.count) return null;
     }
-    const wakeKey =
-      observed && bound
-        ? await nextTerminalDeliveryKey(
-            tx,
-            key,
-            originalKey,
-            new Date(now),
-            new Date(bound.createdAt),
-          )
-        : originalKey;
-    if (!wakeKey) {
-      skipReason = "no eligible terminal redelivery";
-      return null;
-    }
+    let fulfilledInResults = false;
     if (observed && discovery?.requestId) {
       const role = { ...key, roleId: discovery.roleId };
       const facts = (await roleRequestFacts(tx, role, [role.roleId])).get(role.roleId);
-      if (
-        !facts ||
-        facts.progress.requestId !== discovery.requestId ||
-        facts.progress.stopped ||
-        (facts.calibrated && !facts.progress.remaining && !facts.progress.searchDelivery)
-      ) {
-        skipReason = "request stopped, replaced or fulfilled";
+      if (!facts || facts.progress.requestId !== discovery.requestId || facts.progress.stopped) {
+        skipReason = "request stopped or replaced";
         return null;
       }
-      if (!facts.progress.searchDelivery && !facts.progress.activeSearchRunId) {
+      fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
+      if (
+        !fulfilledInResults &&
+        !facts.progress.searchDelivery &&
+        !facts.progress.activeSearchRunId
+      ) {
         // The source is collected and has no publishable people. The open request can continue
         // through its ordinary discovery gate, including its calibration and budget checks.
         return continueRoleDiscovery(
@@ -538,17 +526,40 @@ export async function waitForRecruitingAgentRun(
         );
       }
     }
-    const submitted = await submitConversationWakeOnce(tx, key, {
-      kind: "followUp",
-      trigger: "recruiting_research" satisfies RunTrigger,
-      payload: {
-        text,
-        internal: true,
-        wakeKey,
-        ...(observed ? { recruitingTerminalKey: originalKey } : {}),
-        ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
-      },
-    });
+    const wakeKey =
+      observed && bound
+        ? await nextTerminalDeliveryKey(
+            tx,
+            key,
+            originalKey,
+            new Date(now),
+            new Date(bound.createdAt),
+            !fulfilledInResults,
+          )
+        : originalKey;
+    if (wakeKey === undefined) {
+      skipReason = "no eligible terminal redelivery";
+      return null;
+    }
+    const submitted =
+      wakeKey === null
+        ? null
+        : await submitConversationWakeOnce(tx, key, {
+            kind: "followUp",
+            trigger: "recruiting_research" satisfies RunTrigger,
+            payload: {
+              text,
+              internal: true,
+              wakeKey,
+              ...(observed ? { recruitingTerminalKey: originalKey } : {}),
+              ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
+            },
+          });
+    if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
+      await settleRecruitingSearchReceipt(tx, key, discovery, observed, true);
+      await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingTargetMetInResults":true}'::jsonb
+        WHERE "idempotencyKey"=${discovery.creationKey} AND result->>'recruitingCollectionEffectId'=${observed}`;
+    }
     return submitted?.sessionId ?? null;
   });
   if (!sessionId) return skipped(skipReason);

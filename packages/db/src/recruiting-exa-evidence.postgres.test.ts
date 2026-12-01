@@ -435,6 +435,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "unpublished",
     "published directly",
     "target filled",
+    "fulfilled in Results",
     "superseded during progress read",
     "status read outage",
     "superseded during failed GET",
@@ -458,7 +459,9 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           approvedAt: new Date(),
         },
       });
-      const target = ["target filled", "credit ownership"].includes(failure) ? 1 : 3;
+      const target = ["target filled", "credit ownership", "fulfilled in Results"].includes(failure)
+        ? 1
+        : 3;
       await prisma.$transaction((tx) =>
         recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: target }),
       );
@@ -811,6 +814,22 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await check(start);
         expect(await wakes()).toHaveLength(1);
         const id = await acceptWake(f, f.run.id);
+        if (failure === "fulfilled in Results") {
+          await prisma.run.update({
+            where: { id },
+            data: { status: "completed", completedAt: new Date(start) },
+          });
+          await Promise.all([check(start + 180_000), check(start + 180_000)]);
+          expect(await wakes()).toHaveLength(1);
+          const progress = await roleRequestProgress(prisma, scope);
+          expect(progress.remaining).toBe(0);
+          expect(progress.searchDelivery).toBeUndefined();
+          expect(
+            await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
+          ).toBe(1);
+          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+          return;
+        }
         await prisma.run.update({
           where: { id },
           data: {
@@ -923,7 +942,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             counted: 0,
             remaining: target - 1,
             verifiedAwaitingPresentation: 1,
-            searchDelivery: "pending",
+            ...(target > 1 ? { searchDelivery: "pending" } : {}),
           });
           if (target === 1) {
             await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(
