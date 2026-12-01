@@ -1203,7 +1203,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
   async function deliverOriginals(
     threadId: string,
     [first, ...context]: [string, ...string[]],
-    mailSourceId = sourceId,
+    mailSourceId: string = sourceId,
   ) {
     const anchor = await prisma.recruitingInboxMessage.findFirstOrThrow({
       where: {
