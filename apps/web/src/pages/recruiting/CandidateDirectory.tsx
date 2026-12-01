@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
 import { CandidateWindow } from "./CandidateWindow";
+import { RequirementEvidence } from "./RequirementEvidence";
 import { CompanyLogo } from "./CompanyLogo";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { PersonAvatar } from "./ProfileImage";
@@ -184,17 +185,19 @@ const Education = memo(function Education({
 const Fit = memo(function Fit({
   sections,
   compact = false,
+  expandEvidence = false,
   ranking,
 }: {
   ranking?: DirectoryProfile["ranking"];
   sections: DirectoryProfile["sections"];
   compact?: boolean;
+  expandEvidence?: boolean;
 }) {
   const { t } = useLingui();
   const sourced = ranking?.source === "exa" ? ranking : undefined;
   const score =
     sourced?.score != null ? { label: t`Exa score`, value: sourced.score.toLocaleString() } : null;
-  const criteria = sections.requirements.slice(0, 2);
+  const criteria = sections.requirements;
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       <div className="flex flex-wrap gap-1">
@@ -211,8 +214,8 @@ const Fit = memo(function Fit({
         <p className="text-xs text-muted-foreground">{ranking.reason}</p>
       ) : null}
       {criteria.length ? (
-        <details open={!compact} className="text-xs">
-          <summary className={compact ? "cursor-pointer text-muted-foreground" : "hidden"}>
+        <details open={!compact || expandEvidence} className="text-xs">
+          <summary className="cursor-pointer text-muted-foreground">
             <Trans>Criteria</Trans>
           </summary>
           {criteria.map((criterion) => {
@@ -229,46 +232,51 @@ const Fit = memo(function Fit({
                       ? t`Not checked`
                       : t`Unknown`;
             return (
-              <p key={criterion.key} className="flex items-start gap-1.5 text-xs">
-                <span
-                  className={`mt-1 size-1.5 shrink-0 rounded-full ${
-                    criterion.status === "match"
-                      ? "bg-success"
-                      : criterion.status === "gap"
-                        ? "bg-destructive"
-                        : criterion.status === "partial"
-                          ? "bg-warning"
-                          : "bg-muted-foreground"
-                  }`}
-                  aria-hidden
-                />
-                <span
-                  className={
-                    compact ? "flex min-w-0 flex-1 items-center gap-1" : "min-w-0 break-words"
-                  }
-                  title={
-                    compact
-                      ? [name, criterion.criterionId, status].filter(Boolean).join(" · ")
-                      : undefined
-                  }
-                >
-                  {name ? (
-                    <span className={compact ? "truncate font-medium" : "font-medium"}>
-                      {name} ·{" "}
-                    </span>
-                  ) : null}
-                  {criterion.criterionId ? (
-                    <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                      {criterion.criterionId} ·{" "}
-                    </span>
-                  ) : null}
+              <div key={criterion.key} className="space-y-1 py-1">
+                <p className="flex items-start gap-1.5 text-xs">
                   <span
-                    className={compact ? "shrink-0 text-muted-foreground" : "text-muted-foreground"}
+                    className={`mt-1 size-1.5 shrink-0 rounded-full ${
+                      criterion.status === "match"
+                        ? "bg-success"
+                        : criterion.status === "gap"
+                          ? "bg-destructive"
+                          : criterion.status === "partial"
+                            ? "bg-warning"
+                            : "bg-muted-foreground"
+                    }`}
+                    aria-hidden
+                  />
+                  <span
+                    className={
+                      compact ? "flex min-w-0 flex-1 items-center gap-1" : "min-w-0 break-words"
+                    }
+                    title={
+                      compact
+                        ? [name, criterion.criterionId, status].filter(Boolean).join(" · ")
+                        : undefined
+                    }
                   >
-                    {status}
+                    {name ? (
+                      <span className={compact ? "truncate font-medium" : "font-medium"}>
+                        {name} ·{" "}
+                      </span>
+                    ) : null}
+                    {criterion.criterionId ? (
+                      <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+                        {criterion.criterionId} ·{" "}
+                      </span>
+                    ) : null}
+                    <span
+                      className={
+                        compact ? "shrink-0 text-muted-foreground" : "text-muted-foreground"
+                      }
+                    >
+                      {status}
+                    </span>
                   </span>
-                </span>
-              </p>
+                </p>
+                <RequirementEvidence row={criterion} />
+              </div>
             );
           })}
         </details>
@@ -331,6 +339,7 @@ export function CandidateDirectory({
     table: { offset: 0, measurements: [] as VirtualItem[] },
     cards: { offset: 0, measurements: [] as VirtualItem[] },
   });
+  const [expandEvidence, setExpandEvidence] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<string>>(new Set());
   const showEducation =
     !hiddenColumns.has("education") && profiles.some((profile) => profile.school);
@@ -414,6 +423,19 @@ export function CandidateDirectory({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {view === "table" &&
+        showQualification &&
+        showFit &&
+        profiles.some(({ sections }) => sections.requirements.length) ? (
+          <Button
+            size="sm"
+            variant={expandEvidence ? "secondary" : "ghost"}
+            aria-pressed={expandEvidence}
+            onClick={() => setExpandEvidence((value) => !value)}
+          >
+            <Trans>Evidence</Trans>
+          </Button>
+        ) : null}
         <fieldset className="ml-auto flex min-w-0 justify-end" aria-label={t`Contact layout`}>
           <div className="flex gap-1 rounded-lg border border-border bg-card p-1">
             <Button
@@ -654,7 +676,12 @@ export function CandidateDirectory({
                 {showFit ? (
                   <td className="px-3 py-2">
                     {row.sourced?.origin !== "recruiter_outreach" ? (
-                      <Fit ranking={profile.ranking} sections={profile.sections} compact />
+                      <Fit
+                        ranking={profile.ranking}
+                        sections={profile.sections}
+                        compact
+                        expandEvidence={expandEvidence}
+                      />
                     ) : null}
                   </td>
                 ) : null}

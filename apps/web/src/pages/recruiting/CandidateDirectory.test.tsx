@@ -263,6 +263,63 @@ it("keeps caller actions independent of opening and uses fresh callbacks after r
   expect(view.textContent).toBe("");
 });
 
+it("opens every saved check with this person's evidence and source from Results", async () => {
+  const checks: Array<{
+    label: string;
+    level: string;
+    evidence: string;
+    pendingReason?: string;
+    sourceUrls?: string[];
+    sources?: Array<{ url: string; scope: string }>;
+  }> = [
+    { label: "Years in engineering", level: "strong", evidence: "Eight years in engineering." },
+    { label: "Payments experience", level: "strong", evidence: "Built the checkout service." },
+    {
+      label: "Onsite work",
+      level: "silent",
+      evidence: "Lives in Singapore.",
+      pendingReason: "Acceptance of onsite work is unverified.",
+    },
+    {
+      label: "Client negotiation",
+      level: "strong",
+      evidence: "Ran the renewal negotiation.",
+      sourceUrls: ["https://evidence.example.test/renewal"],
+      sources: [{ url: "https://evidence.example.test/renewal", scope: "finding" }],
+    },
+  ];
+  const candidate = row("checks", [
+    {
+      ...field("Requirements assessment", "Four saved checks"),
+      structuredValue: { requirementChecks: checks },
+    },
+  ]);
+  const other = row("second", [
+    field("Requirements assessment", "Tenure: Unknown - No employment dates."),
+  ]);
+  const { view } = await mount(
+    <CandidateDirectory rows={[candidate, other]} showQualification onOpen={vi.fn()} />,
+  );
+  for (const layout of ["Table", "Cards"]) {
+    await act(async () => button(view, layout).click());
+    const disclosures = [...view.querySelectorAll("details")].filter(
+      (node) => node.querySelector("summary")?.textContent === "Criteria",
+    );
+    const evidence = disclosures[0]!;
+    expect(disclosures).toHaveLength(2);
+    if (layout === "Table") {
+      expect(evidence.open).toBe(false);
+      await act(async () => button(view, "Evidence").click());
+    }
+    expect(disclosures.every((entry) => entry.open)).toBe(true);
+    expect(disclosures[1]?.textContent).toContain("No employment dates.");
+    expect(disclosures[1]?.textContent).not.toContain("Built the checkout service.");
+    for (const check of checks) expect(evidence.textContent).toContain(check.evidence);
+    expect(evidence.textContent).toContain("Acceptance of onsite work is unverified.");
+    expect(evidence.querySelector("a")?.href).toBe("https://evidence.example.test/renewal");
+  }
+});
+
 it("uses source-revision-matched criterion definitions in table and cards, never a newer role definition", async () => {
   const candidate = row("definition", [
     field("Requirements assessment", "R4: Partial - Prototype only."),
