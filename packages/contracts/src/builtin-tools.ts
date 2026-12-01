@@ -33,6 +33,7 @@ export const BUILTIN_TOOL_NAMES = [
   "add_mcp_server",
   "memory",
   "recruiting_role",
+  "recruiting_personal_skills",
   "recruiting_candidates",
   "recruiting_shortlist",
   "recruiting_research",
