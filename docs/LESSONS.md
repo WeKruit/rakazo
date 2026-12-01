@@ -340,3 +340,4 @@ that repeats into the existing line instead of adding another.
 - When the same candidate corrects a role assignment, review the actual earlier message the recruiter identified, then test both orders of approval. Continue on the old email thread after the correction and compare the original cards with the recipient’s mailbox after the SDK moves the effect to a new run.
 
 - When an approval adds a field to a stored ask block, run the event-format golden test. Record the new format and verify a previously answered role-choice card without that field still opens.
+- 2026-11-30 — A repeated role archive left the saved timestamp untouched and still told the agent that it changed. Carry the transaction’s actual change flag through the native tool, its stored effect and event. Check both the first and repeated archive and restore on the same published shortlist.

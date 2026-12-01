@@ -623,6 +623,47 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     },
   );
 
+  it("records whether each archive and unarchive actually changed the role", async () => {
+    const quote = "Archive this role, then restore it.";
+    const f = await roleRunFixture(quote);
+    for (const operation of ["archive", "unarchive"] as const) {
+      for (const expected of [true, false]) {
+        const result = await mutateRole(
+          prisma,
+          actor,
+          { runId: f.run.id, sourceMessageId: f.message.id },
+          {
+            operation,
+            roleId: f.role.role.id,
+            expectedRevision: f.role.role.revision,
+            intent: { basis: "direct", quote },
+          },
+        );
+        expect(result).toMatchObject({ status: "saved", changed: expected });
+      }
+    }
+    const events = await prisma.event.findMany({
+      where: {
+        runId: f.run.id,
+        type: "effect.recorded",
+        payload: { path: ["tool"], equals: "recruiting_role" },
+      },
+      orderBy: { seq: "asc" },
+      select: { payload: true },
+    });
+    expect(events.map((e) => (e.payload as { changed: boolean }).changed)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    for (const event of events) {
+      const { effectId, changed } = event.payload as { effectId: string; changed: boolean };
+      const effect = await prisma.externalEffect.findUniqueOrThrow({ where: { id: effectId } });
+      expect(effect.result).toMatchObject({ changed });
+    }
+  });
+
   it.each(["bind", "clear", "inferred"] as const)(
     "replays a completed native %s without changing a later human binding",
     async (kind) => {
