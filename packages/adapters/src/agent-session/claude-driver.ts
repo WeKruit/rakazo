@@ -565,7 +565,7 @@ export async function driveClaudeRecruitingSession(
         if (error)
           reasons.push(
             error.message +
-              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original.",
+              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original. The recruiter has not seen the answer you just composed. After checking the mail, give them the complete answer to their request, including any originals or drafts they asked to review. Only the final answer is shown.",
           );
       }
       if (owed && owed.runId === run?.id && !currentReturnReceipt(owed)) {

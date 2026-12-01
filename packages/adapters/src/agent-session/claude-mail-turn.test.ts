@@ -196,6 +196,28 @@ it("asks for the unresolved earlier original at native Stop and accepts its reco
   expect(native.unresolved).toHaveBeenCalledWith(expect.anything(), key, mail.id);
 });
 
+it("shows one complete recruiter answer when mail filing interrupts an unpublished review", async () => {
+  const original = "From: candidate@example.test — Could you share the role terms?";
+  native.unresolved.mockResolvedValue({ missing: ["original"], pendingClarification: false });
+  await worker([mail], async function* (stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant", uuid: "unpublished", user_message_uuid: id,
+      message: { content: [{ type: "text", text: "Private working copy: " + original }] },
+    };
+    const blocked = await stop();
+    expect(blocked.reason).toContain("has not seen the answer");
+    expect(native.post).not.toHaveBeenCalled();
+    native.unresolved.mockResolvedValue({ missing: [], pendingClarification: false });
+    yield {
+      type: "assistant", uuid: "visible", user_message_uuid: id,
+      message: { content: [{ type: "text", text: original }] },
+    };
+    yield { ...success(id), result: original };
+  });
+  expect(native.post.mock.calls).toEqual([[mail.id, original, "visible"]]);
+});
+
 it("fails a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {
   native.unresolved.mockResolvedValue({
     missing: ["current", "earlier"],
