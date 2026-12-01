@@ -34,6 +34,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
     listSyncedRecruitingCrmRoleContacts: vi.fn(),
     getRecruitingCrmTarget: vi.fn(),
     getRecruitingCrmCandidateSyncs: vi.fn(),
+    readObservedRoleMail: vi.fn(async () => []),
     readRecruitingNativeCorrespondence: vi.fn(async () => null),
     readRecruitingImportedCorrespondence: vi.fn(async () => null),
     reviseRecruitingRole: vi.fn(),
@@ -141,6 +142,44 @@ describe("saved recruiting correspondence", () => {
     vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never);
     return { client, prisma: client as unknown as PrismaClient, retained };
   }
+  it("includes archived candidate replies and their attachments on the role's Inbox page", async () => {
+    const f = fixture();
+    const saved = {
+      id: "independent-reply",
+      sourceName: "Work mail",
+      sourceId: "mail",
+      providerMessageId: "g-original",
+      savedRead: null,
+      sender: "person@example.test",
+      recipients: ["team@example.test"],
+      subject: "Re: Interview",
+      body: "My attached CV",
+      snippet: false,
+      date: "2026-11-30T12:00:00Z",
+      url: null,
+      attachments: [{ id: "cv", name: "cv.txt", mimeType: "text/plain", size: 10 }],
+    };
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+      { email: saved, checkedAt: saved.date },
+    ]);
+    const result = await api.getRecruitingCorrespondence(
+      f.prisma,
+      actor,
+      target,
+      "inbox",
+      undefined,
+      undefined,
+      { limit: 1 },
+    );
+    expect(db.readObservedRoleMail).toHaveBeenCalledWith(f.prisma, actor, {
+      threadId: target.threadId,
+      roleId: "role",
+      sourceIds: ["mail"],
+      limit: 2,
+    });
+    expect(result.emails).toEqual([saved]);
+    expect(result.status).toBe("ready");
+  });
   it("reads and pages imported full mail without a configured provider connection", async () => {
     const f = fixture({ enabled: false });
     const imported = {

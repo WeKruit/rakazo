@@ -10,6 +10,7 @@ import {
   projectRecruitingInboxMessages,
   readGlobalRecruitingInbox,
   readGlobalRecruitingInboxSummary,
+  readObservedRoleMail,
 } from "./recruiting-global-inbox.js";
 import { markRecruitingInbox } from "./recruiting-inbox.js";
 
@@ -124,6 +125,41 @@ suite("stored global Inbox projection", () => {
     input: Partial<Parameters<typeof readGlobalRecruitingInbox>[2]> = {},
     a: Actor = actor,
   ) => readGlobalRecruitingInbox(prisma, a, { limit: 50, ...input });
+  it("shows the full sent and received mail of the active role only to the owning reader", async () => {
+    const source = "role-mail-source";
+    const original = message("first-contact", {
+      sourceId: source,
+      direction: "sent",
+      body: "Original invitation",
+    });
+    const reply = message("candidate-reply", {
+      sourceId: source,
+      body: "Here is my CV",
+      providerThreadId: original.providerThreadId,
+      date: "2026-10-02T10:00:00Z",
+      attachments: [{ id: "original-cv", name: "cv.txt", mimeType: "text/plain", size: 20 }],
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [original, reply],
+      observedAt: new Date(),
+    });
+    const scope = { roleId, threadId: actor.userId, sourceIds: [source], limit: 10 };
+    expect((await readObservedRoleMail(prisma, actor, scope)).map((r) => r.email)).toEqual([
+      reply,
+      original,
+    ]);
+    expect(
+      (await readObservedRoleMail(prisma, actor, { ...scope, limit: 1 })).map((r) => r.email.id),
+    ).toEqual([reply.id]);
+    expect(await readObservedRoleMail(prisma, actors[1]!, scope)).toEqual([]);
+    expect(
+      await readObservedRoleMail(prisma, actor, { ...scope, threadId: actors[1]!.userId }),
+    ).toEqual([]);
+    expect(
+      await readObservedRoleMail(prisma, actor, { ...scope, sourceIds: ["unrelated"] }),
+    ).toEqual([]);
+  });
   it("preserves complete bodies and attachments after a later partial observation, with bounded search", async () => {
     const full = message("retained", {
       attachments: [{ id: "file", name: "resume.pdf", mimeType: "application/pdf", size: 40 }],

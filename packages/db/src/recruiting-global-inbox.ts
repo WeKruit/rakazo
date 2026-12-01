@@ -427,7 +427,7 @@ async function savedPerson(
 }
 
 /** Canonical corrections first; then the existing complete-body/live-source preference and aliases. */
-function corpus(actor: Actor) {
+function corpus(actor: Actor, scope = Prisma.empty) {
   // Sort immutable identity and observed scalars, never full message/profile JSON. Bodies and
   // alias attachments are read only after the requested page is selected below.
   // role_id is the mail's owner: its role, or the conversation that sent it outside a role (role
@@ -440,7 +440,7 @@ function corpus(actor: Actor) {
       COALESCE((m.email->>'imported')::boolean,false) AS imported
     FROM recruiting_inbox_messages m
     LEFT JOIN recruiting_roles r ON r.id=m.role_id JOIN threads t ON t.id=COALESCE(r."sourceThreadId",m.thread_id)
-    WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId}
+    WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId} ${scope}
       AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
       AND (m.thread_id IS NOT NULL OR (r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL AND t."activeRecruitingRoleId"=r.id))
       AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
@@ -449,6 +449,42 @@ function corpus(actor: Actor) {
     SELECT DISTINCT ON (role_id,dedupe_key) * FROM origins
     ORDER BY role_id,dedupe_key,snippet,imported,observed_at DESC,id DESC
   ), mail AS (SELECT *, COALESCE(thread_key,'message:'||id) AS view_key FROM preferred)`;
+}
+
+// Attachments with distinct IDs may arrive through separate observations of one message.
+const pageFiles = Prisma.sql`page_files AS (
+      SELECT role_id,dedupe_key,jsonb_agg(file) AS attachments FROM (
+        SELECT DISTINCT ON(alias.role_id,alias.dedupe_key,file->>'id') alias.role_id,alias.dedupe_key,file
+        FROM origins alias JOIN page ON page.role_id=alias.role_id AND page.dedupe_key=alias.dedupe_key
+        JOIN recruiting_inbox_messages stored ON stored.id=alias.id
+        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(stored.email->'attachments','[]'::jsonb)) file
+        ORDER BY alias.role_id,alias.dedupe_key,file->>'id',alias.observed_at DESC
+      ) exact_files GROUP BY role_id,dedupe_key
+    )`;
+
+export async function readObservedRoleMail(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: { roleId: string; threadId: string; sourceIds: string[]; limit: number },
+) {
+  if (!input.sourceIds.length) return [];
+  const base = corpus(
+    actor,
+    Prisma.sql`AND m.role_id=${input.roleId} AND t.id=${input.threadId}
+    AND m.source_kind='observed' AND m.source_id IN (${Prisma.join(input.sourceIds)})`,
+  );
+  const rows = await prisma.$queryRaw<{ email: unknown; observedAt: Date }[]>(Prisma.sql`${base},
+    page AS MATERIALIZED (SELECT * FROM mail ORDER BY message_at DESC NULLS LAST FETCH FIRST ${input.limit} ROWS WITH TIES),
+    ${pageFiles}
+    SELECT original.email || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
+      ELSE jsonb_build_object('attachments',files.attachments) END AS email, page.observed_at AS "observedAt"
+    FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
+    LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
+    ORDER BY page.message_at DESC NULLS LAST,page.id DESC`);
+  return rows.map((row) => ({
+    email: emailSchema.parse(row.email),
+    checkedAt: row.observedAt.toISOString(),
+  }));
 }
 
 const cursorSchema = {
@@ -556,15 +592,7 @@ export async function readGlobalRecruitingInbox(
     ), page AS MATERIALIZED (
       SELECT *, count(*) OVER() AS total FROM selected WHERE true ${cursor ? Prisma.sql`AND (COALESCE(message_at,'-infinity'::timestamp),id)<(COALESCE(${date(cursor.at)},'-infinity'::timestamp),${cursor.id})` : Prisma.empty}
       ORDER BY message_at DESC NULLS LAST,id DESC LIMIT ${input.limit + 1} OFFSET ${input.offset ?? 0}
-    ), page_files AS (
-      SELECT role_id,dedupe_key,jsonb_agg(file) AS attachments FROM (
-        SELECT DISTINCT ON(alias.role_id,alias.dedupe_key,file->>'id') alias.role_id,alias.dedupe_key,file
-        FROM origins alias JOIN page ON page.role_id=alias.role_id AND page.dedupe_key=alias.dedupe_key
-        JOIN recruiting_inbox_messages stored ON stored.id=alias.id
-        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(stored.email->'attachments','[]'::jsonb)) file
-        ORDER BY alias.role_id,alias.dedupe_key,file->>'id',alias.observed_at DESC
-      ) exact_files GROUP BY role_id,dedupe_key
-    ) SELECT page.*, original.email,original.person,
+    ), ${pageFiles} SELECT page.*, original.email,original.person,
       original.email || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
         ELSE jsonb_build_object('attachments',files.attachments) END AS display_email
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id

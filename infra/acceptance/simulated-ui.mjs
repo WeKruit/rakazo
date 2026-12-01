@@ -356,7 +356,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     async view(limit = 3500) {
       await settle();
       const stacked = page.locator("[data-stacked-conversation-panel]:visible").last();
-      const panel = await stacked.isVisible() ? stacked : null;
+      // A portaled modal sits above the workspace. Only its contents and controls
+      // can be used until the recruiter dismisses it.
+      const modal = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, dialog[open]:visible').last();
+      const panel = await modal.isVisible() ? modal : await stacked.isVisible() ? stacked : null;
       const surface = panel ?? page.locator("main, body:not(:has(main))").first();
       const text = await surface.evaluate((surface) => {
         let text = surface.innerText;

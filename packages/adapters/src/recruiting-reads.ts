@@ -1347,6 +1347,32 @@ export async function getRecruitingCorrespondence(
       const start = Number(page.cursor ?? 0);
       const end =
         start + Math.min(200, Math.max(1, page.limit ?? (view === "contacts" ? 200 : 50)));
+      let hasObservedMail = false;
+      if (workspace && view === "inbox" && !savedReplay) {
+        const sourceIds = sources
+          .filter(
+            (source) =>
+              source.enabled &&
+              source.provider!.kind !== "crm" &&
+              source.assignments.some((assignment) =>
+                source.provider!.tools.some((tool) => correspondenceAllows(assignment, tool)),
+              ),
+          )
+          .map((source) => source.id);
+        const saved = await recruiting.readObservedRoleMail(prisma, actor, {
+          roleId: workspace.role.id,
+          threadId: target.threadId,
+          sourceIds,
+          limit: end + 1,
+        });
+        hasObservedMail = saved.length > 0;
+        for (const row of saved) {
+          output.emails.push(row.email);
+          if (!output.checkedAt || row.checkedAt > output.checkedAt)
+            output.checkedAt = row.checkedAt;
+        }
+        if (hasObservedMail) output.status = "ready";
+      }
       if (workspace && view === "inbox" && crmReads) {
         const attached = await recruiting.getRecruitingWorkspaceCrmTarget(prisma, actor, {
           threadId: target.threadId,
@@ -1542,7 +1568,7 @@ export async function getRecruitingCorrespondence(
       }
       timer?.mark("mailImportedMs");
       output.emails = [...uniqueMail.values()];
-      if (imported)
+      if (imported || hasObservedMail)
         output.emails.sort(
           (a, b) =>
             (b.date ? Date.parse(b.date) : Number.NEGATIVE_INFINITY) -
@@ -3985,7 +4011,11 @@ export async function mergeRoleCandidates(
       name: candidate.name ?? contact?.name ?? null,
       title: candidate.title ?? contact?.title ?? null,
       location: candidate.location ?? contact?.location ?? null,
-      email: contact?.email ?? sourcesByKey.get(candidate.candidateKey)?.email ?? candidate.email ?? null,
+      email:
+        contact?.email ??
+        sourcesByKey.get(candidate.candidateKey)?.email ??
+        candidate.email ??
+        null,
       linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
       sourced: {
         candidateKey: candidate.candidateKey,
