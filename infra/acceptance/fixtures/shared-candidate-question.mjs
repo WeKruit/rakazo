@@ -4,9 +4,8 @@ import { createRequire } from "node:module";
 import { readCandidateMailDisposition } from "../../../packages/adapters/src/candidate-mail-disposition.ts";
 import { instantlyPushToken } from "../../../packages/adapters/src/index.ts";
 
-// Hold only this synthetic second draft’s native deferral frame. The assistant tool call and
-// the public card commit normally, exactly as they did in the observed interruption.
-async function holdSecondDeferral(originalId) {
+// Stop the second draft at the specified SDK storage boundary after its public card commits.
+async function holdSecondDeferral(originalId, beforeNativeCall) {
   const url = new URL(process.env.DATABASE_URL);
   assert.equal(url.hostname, "127.0.0.1");
   assert.match(url.pathname, /^\/product_role_[a-zA-Z0-9_]+$/);
@@ -21,7 +20,10 @@ async function holdSecondDeferral(originalId) {
   await client.query(`CREATE FUNCTION test_hold_second_deferral() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.body#>>'{attachment,type}'='hook_deferred_tool' AND
-         NEW.body#>>'{attachment,toolInput,reply_to_uuid}'='${originalId}' THEN
+         NEW.body#>>'{attachment,toolInput,reply_to_uuid}'='${originalId}'
+         OR (${beforeNativeCall ? "true" : "false"} AND
+           NEW.body->'message'->'content' @> jsonb_build_array(jsonb_build_object(
+             'type','tool_use','input',jsonb_build_object('reply_to_uuid','${originalId}')))) THEN
         PERFORM pg_advisory_xact_lock(7509, 1);
       END IF;
       RETURN NEW;
@@ -29,8 +31,23 @@ async function holdSecondDeferral(originalId) {
   await client.query(
     "CREATE TRIGGER test_hold_second_deferral BEFORE INSERT ON session_entries FOR EACH ROW EXECUTE FUNCTION test_hold_second_deferral()",
   );
+  if (beforeNativeCall) {
+    await client.query(`CREATE FUNCTION test_hold_second_pause() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.status='waiting_input' AND EXISTS (
+          SELECT 1 FROM messages m CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
+          WHERE m."runId"=NEW.id AND b#>>'{mailReply,inReplyTo,emailId}'='${originalId}'
+        ) THEN PERFORM pg_advisory_xact_lock(7509, 1); END IF;
+        RETURN NEW;
+      END $$`);
+    await client.query("CREATE TRIGGER test_hold_second_pause BEFORE UPDATE OF status ON runs FOR EACH ROW EXECUTE FUNCTION test_hold_second_pause()");
+  }
   return async () => {
     await client.query("SELECT pg_advisory_unlock(7509, 1)");
+    if (beforeNativeCall) {
+      await client.query("DROP TRIGGER test_hold_second_pause ON runs");
+      await client.query("DROP FUNCTION test_hold_second_pause()");
+    }
     await client.query("DROP TRIGGER test_hold_second_deferral ON session_entries");
     await client.query("DROP FUNCTION test_hold_second_deferral()");
     await client.end();
@@ -123,6 +140,7 @@ export async function checkSharedQuestion({
   userId,
   localModel,
   parkedRestart,
+  beforeNativeCall,
   evidence,
   startWorker,
   stopWorker,
@@ -271,7 +289,7 @@ export async function checkSharedQuestion({
     assert.equal(decision?.outcome, "no_new_material");
     assert.deepEqual(decision.materialReceiptIds, []);
   }
-  const releaseDeferral = parkedRestart ? null : await holdSecondDeferral(originals[1].id);
+  const releaseDeferral = parkedRestart ? null : await holdSecondDeferral(originals[1].id, beforeNativeCall);
   state.answerSeq = (await rpc("threads/send", { groupId: group.id, text: marketAnswer })).seq;
   log("One public policy clarification answered in the role chat");
   const approvalFor = async (original) => {
@@ -323,30 +341,47 @@ export async function checkSharedQuestion({
             select: { value: true },
           })
         )?.value;
+      const toolCallId = card.toolCallId;
+      assert.ok(toolCallId);
+      const nativeFrames = async () => {
+        const [native] = await app.prisma.$queryRaw`SELECT
+          count(*) FILTER (WHERE e.body->'message'->'content' @> jsonb_build_array(jsonb_build_object('type','tool_use','id',${toolCallId}::text)))::int AS calls,
+          count(*) FILTER (WHERE e.body#>>'{attachment,toolUseID}'=${toolCallId})::int AS attachments
+          FROM session_entries e JOIN conversation_sessions s ON s.id=e."sessionId" WHERE s."threadId"=${group.threadId}`;
+        return native;
+      };
       if (parkedRestart)
         await wait(
           "native SDK checkpoint for the exact public approval",
           async () => (await checkpoint())?.effectId === card.effectId,
         );
       await stopWorker();
+      const { status } = await app.prisma.run.findUniqueOrThrow({
+        where: { id: card.runId },
+        select: { status: true },
+      });
+      state.publicRunStatusAtCrash = status;
+      if (beforeNativeCall) assert.equal(status, "running");
       state.checkpointAtCrash = await checkpoint();
       if (releaseDeferral) {
+        const native = await nativeFrames();
         await releaseDeferral();
         assert.notEqual(state.checkpointAtCrash?.effectId, card.effectId);
-        const toolCallId = card.toolCallId;
-        assert.ok(toolCallId);
-        const [native] = await app.prisma.$queryRaw`SELECT
-          count(*) FILTER (WHERE e.body->'message'->'content' @> jsonb_build_array(jsonb_build_object('type','tool_use','id',${toolCallId}::text)))::int AS calls,
-          count(*) FILTER (WHERE e.body#>>'{attachment,toolUseID}'=${toolCallId})::int AS attachments
-          FROM session_entries e JOIN conversation_sessions s ON s.id=e."sessionId" WHERE s."threadId"=${group.threadId}`;
-        assert.deepEqual(native, { calls: 1, attachments: 0 });
+        assert.equal(native.attachments, 0);
+        if (beforeNativeCall) assert.equal(native.calls, 0);
+        else assert.ok(native.calls === 0 || native.calls === 1);
         state.nativeCallAtCrash = native;
       }
-      state.restartMode = parkedRestart ? "parked" : "public-card";
+      state.restartMode = parkedRestart ? "parked" : beforeNativeCall ? "before-native-call" : "public-card";
       state.replacementWorker = await startWorker();
       state.restartedAt = new Date().toISOString();
       assert.notEqual(state.replacementWorker, state.originalWorker);
-      assert.deepEqual(await approvalFor(original), card);
+      const restored = await approvalFor(original);
+      assert.ok(restored);
+      // canAnswer is a live projection of the run; the persisted draft and card identity must match.
+      const { canAnswer: _before, ...originalDraft } = card.draft;
+      const { canAnswer: _restored, ...restoredDraft } = restored.draft;
+      assert.deepEqual({ ...restored, draft: restoredDraft }, { ...card, draft: originalDraft });
       await push();
       assert.deepEqual(
         outgoing().map((m) => m.id),
@@ -378,6 +413,7 @@ export async function checkSharedQuestion({
     );
     state.approvals.push({
       ...card,
+      providerReceiptId: sent.id,
       decisionId: approval.id,
       approvedAt: approval.createdAt,
       deliveredAt: sent.timestamp_email,

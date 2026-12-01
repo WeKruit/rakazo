@@ -31,6 +31,8 @@ assert.equal(process.env.NODE_ENV, "test");
 const browserMode = process.argv.includes("--browser-approval");
 const sharedQuestion = process.argv.includes("--shared-question");
 const parkedRestart = process.argv.includes("--parked-restart");
+const beforeNativeCall = process.argv.includes("--before-native-call");
+assert.ok(!beforeNativeCall || (sharedQuestion && !parkedRestart));
 assert.ok(!parkedRestart || sharedQuestion, "--parked-restart requires --shared-question");
 const controlled = browserMode || sharedQuestion;
 const rescheduling = process.env.LAUNCH_SCENARIO === "candidate-reschedule";
@@ -346,6 +348,7 @@ async function runJourney() {
       userId: scope.userId,
       localModel,
       parkedRestart,
+      beforeNativeCall,
       evidence,
       startWorker,
       stopWorker,

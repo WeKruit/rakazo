@@ -114,7 +114,13 @@ Set `DATABASE_URL` to a fresh migrated loopback PostgreSQL database named `produ
 NODE_ENV=test LAUNCH_REPORT=shared-candidate-question.json node --import tsx infra/acceptance/product-candidate-correspondence.mjs --shared-question
 ```
 
-The role creates its draft campaign through the native SDK. The fixture loads ten synthetic invitation threads. Three candidates reply about pay, one with a private signing-bonus request. A controlled local Messages endpoint drives the SDK. The recruiter provides the public range once and reviews each reply. The default run kills the worker as soon as the second approval card is visible with one reply already delivered. A scoped lock in the disposable database holds its native deferral attachment until the process exits. The observer verifies that the exact tool call persisted and that the attachment and second checkpoint were absent at interruption. To exercise replacement after the SDK has saved that exact card’s checkpoint, repeat the command on a fresh database with `--parked-restart`. Both runs record the checkpoint at interruption, replay the first original under a new tool invocation, and compare each recipient’s provider receipt with the authenticated Inbox. A second role under the same account checks the disclosure boundary.
+The role creates its draft campaign through the native SDK. Three of ten synthetic invitation recipients ask about pay, one with a private signing-bonus request. A local Messages endpoint drives the SDK. The recruiter provides the public range once and reviews each reply. Each run kills and replaces the worker after one reply is sent and the second approval card is visible. Choose a fresh database per interruption point.
+
+- The default run stops at publication with the native deferral attachment held. The observer records whether the assistant’s tool call committed before the interruption.
+- With `--before-native-call`, the database holds the tool call, its attachment, and the subsequent run pause. The observer verifies the public card’s run is still running with zero native frames.
+- With `--parked-restart`, the observer waits for the exact second card’s native checkpoint before killing the worker.
+
+Each run confirms that the same card survives replacement, records the approval and provider receipt for each original candidate email, and checks the authenticated Inbox. A replay of the first original and a second role under the same account test duplicate sends and private disclosure.
 
 ### Autonomous candidate and client correspondence
 

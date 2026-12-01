@@ -22,10 +22,10 @@ export async function currentClaudeCard(
     {
       id: string;
       effectId: string | null;
-      name: string;
+      name: string | null;
       runId: string;
       cursor: string | null;
-      assistantCursor: string;
+      assistantCursor: string | null;
       resumedCall: string | null;
     }[]
   >`
@@ -34,25 +34,41 @@ export async function currentClaudeCard(
       FROM runs n JOIN messages m ON m."threadId"=n."threadId" AND m."runId"=n.id AND m.role='bot'
       CROSS JOIN LATERAL jsonb_array_elements(m.blocks) AS b
       WHERE n."threadId"=${key.threadId} AND n."botId"=${key.botId} AND n."spaceId"=${key.spaceId}
-        AND n."userId"=${key.userId} AND n.status='waiting_input'
+        AND n."userId"=${key.userId} AND n.status IN ('running','waiting_input')
         AND b->>'kind'='ask' AND b->>'toolCallId' IS NOT NULL
+        AND (
+          COALESCE(b->>'status','pending')='pending' OR EXISTS (
+            SELECT 1 FROM session_inputs decision
+            WHERE decision."sessionId"=${key.sessionId} AND decision."deliveredAt" IS NULL
+              AND decision.payload->>'runId'=n.id
+              AND ((decision.kind='cardAnswer'
+                AND (decision.payload->>'toolCallId'=b->>'toolCallId'
+                  OR (decision.payload->>'toolCallId' IS NULL AND b ? 'approvalEffectId'))
+                AND (b->>'approvalEffectId' IS NULL OR decision.payload->>'effectId'=b->>'approvalEffectId'))
+                OR (decision.kind='message' AND decision.payload->>'answeredCardId'=m.id))
+          )
+        )
       ORDER BY m.seq DESC LIMIT 1
     )
     SELECT w.call AS id, w.effect AS "effectId", w.run_id AS "runId",
       CASE WHEN i.kind='cardAnswer' THEN i.payload->>'toolCallId' END AS "resumedCall",
-      tool->>'name' AS name, e.body->>'uuid' AS "assistantCursor",
-      (SELECT a.body->>'uuid' FROM session_entries a WHERE a."sessionId"=e."sessionId"
-         AND a.type='claude' AND a."customType"='' AND a.seq>e.seq
+      native.name, native.uuid AS "assistantCursor",
+      (SELECT a.body->>'uuid' FROM session_entries a WHERE a."sessionId"=${key.sessionId}
+         AND a.type='claude' AND a."customType"='' AND a.seq>native.seq
          AND a.body#>>'{attachment,toolUseID}'=w.call ORDER BY a.seq DESC LIMIT 1) AS cursor
-    FROM waiting_card w JOIN session_entries e ON e."sessionId"=${key.sessionId}
-      AND e.type='claude' AND e."customType"='' AND e.body->>'type'='assistant'
-    LEFT JOIN session_inputs i ON i."sessionId"=e."sessionId" AND i.id=w.run_id
-    CROSS JOIN LATERAL jsonb_array_elements(
-      CASE WHEN jsonb_typeof(e.body#>'{message,content}')='array' THEN e.body#>'{message,content}' ELSE '[]'::jsonb END
-    ) AS tool
-    WHERE tool->>'type'='tool_use' AND tool->>'id'=w.call ORDER BY e.seq DESC LIMIT 1`;
+    FROM waiting_card w
+    LEFT JOIN session_inputs i ON i."sessionId"=${key.sessionId} AND i.id=w.run_id
+    LEFT JOIN LATERAL (
+      SELECT tool->>'name' AS name, e.body->>'uuid' AS uuid, e.seq
+      FROM session_entries e CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(e.body#>'{message,content}')='array' THEN e.body#>'{message,content}' ELSE '[]'::jsonb END
+      ) AS tool
+      WHERE e."sessionId"=${key.sessionId} AND e.type='claude' AND e."customType"=''
+        AND e.body->>'type'='assistant' AND tool->>'type'='tool_use' AND tool->>'id'=w.call
+      ORDER BY e.seq DESC LIMIT 1
+    ) native ON true`;
   if (!card) return saved;
-  const cursor = card.cursor ?? card.assistantCursor;
+  const cursor = card.cursor ?? card.assistantCursor ?? undefined;
   if (
     saved?.id === card.id &&
     saved.runId === card.runId &&
@@ -67,7 +83,7 @@ export async function currentClaudeCard(
       card.resumedCall === saved.id);
   return {
     id: card.id,
-    name: card.name,
+    name: card.name ?? undefined,
     runId: card.runId,
     effectId: card.effectId ?? undefined,
     cursor,

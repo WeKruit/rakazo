@@ -399,6 +399,27 @@ it("replaces the stale native checkpoint with the exact second card after an int
   );
 });
 
+it("completes the approved action when native resume returns without replaying the card", async () => {
+  const answer = {
+    id: "human-decision",
+    kind: "cardAnswer",
+    trigger: "user",
+    payload: { approved: true, toolCallId: "original-call", effectId: "original-effect" },
+  };
+  const state = new Map<string, unknown>([["waitingCard", {
+    id: "original-call", effectId: "original-effect", runId: "original-run",
+    name: "mcp__recruiting__mail__reply_to_email", cursor: "native-pause", assistantCursor: "tool-call",
+  }]]);
+  native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "provider receipt" }] });
+  await worker([answer], async function* (_stop, next) {
+    yield success("native-resume");
+    expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual(["original-effect"]);
+    expect(native.delivered).not.toHaveBeenCalled();
+    yield success(await next());
+  }, state);
+  expect(native.delivered.mock.calls.map((call) => call[2])).toContain(answer.id);
+});
+
 it("inherits mail provenance only from the exact checkpoint that the recovered run continued", async () => {
   const { currentClaudeCard } = await import("./claude-card-checkpoint.js");
   const saved = {
