@@ -606,7 +606,7 @@ export async function driveClaudeRecruitingSession(
         }
         if (owed && !currentReturnReceipt(owed))
           reasons.push(
-            "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. A local reply alone does not reach Kruit.",
+            "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. Use the native receipt privately. In recruiter-visible chat give only the answer or decision still owed.",
           );
       }
       // The SDK gets one Stop continuation. Its settled result independently verifies receipts.

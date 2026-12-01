@@ -194,6 +194,7 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
           `Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}. Use their saved signing preference when present.`,
         ]
       : []),
+    "Private connection facts for the current action. A draft or a proposed time can be prepared without connecting an account. Discuss a connection when the recruiter asks about it or the action they want to take now requires it.",
     `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
     ...(connections.sendsFrom
