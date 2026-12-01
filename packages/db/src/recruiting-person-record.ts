@@ -11,7 +11,7 @@ import { Prisma } from "./client.js";
 type Db = Pick<PrismaClient, "$executeRaw">;
 
 /** The four grade words a search may give. Anything else (old letter grades) is no grade. */
-export const RECRUITING_GRADES = ["Strong", "Promising", "Uncertain", "Partial"] as const;
+export const RECRUITING_GRADES = ["Strong", "Promising", "Partial", "Uncertain"] as const;
 
 /** An occurrence `o`'s saved tier as text; a {value} object is unwrapped. */
 const tierText = Prisma.sql`CASE WHEN jsonb_typeof(o."matchFields"->'match_tier') = 'object'

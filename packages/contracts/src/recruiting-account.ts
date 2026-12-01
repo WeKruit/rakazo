@@ -11,6 +11,7 @@ import {
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
 } from "./recruiting.js";
+import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
 import {
   RecruitingSchedulingPlanSchema,
   RecruitingSchedulingSlotSchema,
@@ -119,6 +120,7 @@ export const RecruitingAccountViewOutputSchema = z.strictObject({
       /** Roles view: where the role stands, from saved records only. */
       status: z
         .strictObject({
+          progress: RecruitingRequestProgressSchema.optional(),
           savedPeople: z.number().int().min(0),
           grades: z.record(z.string(), z.number().int().nonnegative()),
           shortlisted: z.number().int().min(0),

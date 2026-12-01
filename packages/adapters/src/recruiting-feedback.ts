@@ -15,6 +15,7 @@ import {
   readRecruitingAssessments,
   readRecruitingFeedbackContext,
   recordRecruitingVerdict,
+  rejectRecruitingCalibrationRoundFromFeedback,
 } from "@rakazo/db";
 import type { ZodError } from "zod";
 import { criteriaAssessment } from "./recruiting-criteria-check.js";
@@ -78,7 +79,7 @@ export function recruitingFeedbackInputError(error: ZodError): string {
   return [
     "Not recorded: nothing was saved.",
     `${[...new Set(fields)].join("; ")}.`,
-    'Targets: "round" with operation "scope" for feedback or a new direction for the next round, or "approve" only when the recruiter accepts the round; "candidate" with operation "review" and the keys of the people they named; "role" with operation "revise" for changed requirements.',
+    'Targets: "round" with operation "scope" for feedback or a new direction for the next round, "approve" when the recruiter accepts the round, or "reject" with its exact round number only when the recruiter explicitly rejects the whole profile and requests a replacement; "candidate" with operation "review" and the keys of the people they named; "role" with operation "revise" for changed requirements.',
   ].join(" ");
 }
 
@@ -201,6 +202,27 @@ async function recordRecruitingFeedback(
       feedback,
     );
   }
+  if (
+    feedback.target === "round" &&
+    feedback.operation === "reject" &&
+    feedback.intent.basis === "direct"
+  ) {
+    if (!options?.mutation)
+      throw new RecruitingFeedbackValidationError(
+        "A calibration decision requires the native feedback receipt.",
+      );
+    return rejectRecruitingCalibrationRoundFromFeedback(
+      deps.prisma,
+      actor,
+      {
+        ...options.mutation,
+        runId,
+        sourceMessageId,
+        botId,
+      },
+      feedback,
+    );
+  }
   const {
     source,
     workspace,
@@ -227,6 +249,7 @@ async function recordRecruitingFeedback(
       intent: feedback.intent,
       roleId: feedback.roleId,
       expectedRoleRevision: feedback.expectedRoleRevision,
+      ...(feedback.round ? { round: feedback.round } : {}),
     });
     return {
       ...result,

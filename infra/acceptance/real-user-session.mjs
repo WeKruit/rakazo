@@ -609,23 +609,25 @@ export function pdf(lines) {
   return Buffer.from(body, "latin1");
 }
 
+export function recruiterFile(name, lines) {
+  return name.endsWith(".csv")
+    ? { name, mimeType: "text/csv", buffer: Buffer.from(lines.join("\n") + "\n") }
+    : { name, mimeType: "application/pdf", buffer: pdf(lines) };
+}
+
 /** `uiLocale` is the language the recruiter's screen shows, which the web composer sends with each message. */
 export async function send(rpc, groupId, text, file, uiLocale) {
   const busy = await working(rpc, groupId);
   // Same calls the web composer makes for an attachment: upload it, then send it with the text.
-  const artifactIds = file
+  const upload = file && recruiterFile(file.name, file.lines);
+  const artifactIds = upload
     ? [
         (
           await rpc("artifacts/create", {
             groupId,
-            name: file.name,
-            // A .csv goes up as the spreadsheet export it is; anything else as a PDF of its lines.
-            ...(file.name.endsWith(".csv")
-              ? {
-                  mimeType: "text/csv",
-                  contentBase64: Buffer.from(`${file.lines.join("\n")}\n`).toString("base64"),
-                }
-              : { mimeType: "application/pdf", contentBase64: pdf(file.lines).toString("base64") }),
+            name: upload.name,
+            mimeType: upload.mimeType,
+            contentBase64: upload.buffer.toString("base64"),
           })
         ).id,
       ]

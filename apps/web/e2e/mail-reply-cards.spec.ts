@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Route, test } from "@playwright/test";
 import type { MailReply, ThreadMessage } from "@rakazo/contracts";
 import { appGroupId, checkedAt, mockRecruitingApp } from "./fixtures/recruiting-app-data";
 import { captureScreenshot } from "./helpers";
@@ -37,6 +37,7 @@ for (const width of [1440, 390]) {
         threadId: email.providerThreadId,
         subject: email.subject,
         sender: email.sender,
+        receivedContent: { text: email.body, isSnippet: false },
         inboxKey: original.key,
         roleId: original.roleId,
       },
@@ -44,9 +45,27 @@ for (const width of [1440, 390]) {
       sentAt: null,
       canAnswer: true,
     };
+    const inboxTab = await page.context().newPage();
+    await inboxTab.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await mockRecruitingApp(inboxTab, { nativeScheduling: true });
+    const network = await page.context().newCDPSession(inboxTab);
+    await network.send("Network.enable");
+    let disconnected = false;
+    const toggleNetwork = async (offline: boolean) => {
+      disconnected = offline;
+      await network.send("Network.emulateNetworkConditions", {
+        offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+      });
+    };
+    const register = async (path: string, handle: (route: Route) => unknown) => {
+      for (const tab of [page, inboxTab]) await tab.route(path, async (route) => {
+        if (tab === inboxTab && disconnected) return route.abort("internetdisconnected").catch(() => {});
+        await handle(route);
+      });
+    };
     const mailReads: Array<{ thread?: { roleId: string; key: string; emailId?: string } }> = [];
     let anchorOutsideFirstPage = false;
-    await page.route("**/rpc/recruiting/globalInbox", (route) => {
+    await register("**/rpc/recruiting/globalInbox", (route) => {
       const input = route.request().postDataJSON().json;
       mailReads.push(input);
       if (anchorOutsideFirstPage && !input.thread)
@@ -127,18 +146,18 @@ for (const width of [1440, 390]) {
       run: run(),
       activeRuns: run().status === "waiting_input" ? [run()] : [],
     });
-    await page.route("**/rpc/bootstrap", (route) =>
+    await register("**/rpc/bootstrap", (route) =>
       route.fulfill({ json: { json: { ...bootstrap, thread: snapshot() } } }),
     );
-    await page.route("**/rpc/threads/get", (route) =>
+    await register("**/rpc/threads/get", (route) =>
       route.fulfill({ json: { json: snapshot() } }),
     );
-    await page.route("**/rpc/threads/head", (route) =>
+    await register("**/rpc/threads/head", (route) =>
       route.fulfill({
         json: { json: { threadId: bootstrap.thread.threadId, cursor: eventCursor } },
       }),
     );
-    await page.route("**/rpc/threads/messages", (route) => {
+    await register("**/rpc/threads/messages", (route) => {
       const input = route.request().postDataJSON().json;
       const messages = saved.filter(
         (message) =>
@@ -153,12 +172,16 @@ for (const width of [1440, 390]) {
         json: { json: { threadId: bootstrap.thread.threadId, messages, olderCursor: null } },
       });
     });
-    await page.route("**/rpc/threads/subscribe", async (route) => {
-      await new Promise<void>((resolve) => {
-        wake.add(resolve);
-        page.once("close", resolve);
-      });
-      if (page.isClosed()) return;
+    await register("**/rpc/threads/subscribe", async (route) => {
+      const watching = route.request().frame().page();
+      if ((route.request().postDataJSON()?.json?.cursor ?? -1) >= eventCursor)
+        await new Promise<void>((resolve) => {
+          wake.add(resolve);
+          watching.once("close", resolve);
+        });
+      if (watching.isClosed()) return;
+      if (watching === inboxTab && disconnected)
+        return route.abort("internetdisconnected").catch(() => {});
       const event = {
         id: `mail-event-${eventCursor}`,
         seq: eventCursor,
@@ -177,7 +200,7 @@ for (const width of [1440, 390]) {
         })
         .catch(() => {});
     });
-    await page.route("**/rpc/threads/answer", async (route) => {
+    await register("**/rpc/threads/answer", async (route) => {
       const input = route.request().postDataJSON().json;
       answers.push(input);
       const message = saved.find((message) => message.id === input.messageId)!;
@@ -207,6 +230,8 @@ for (const width of [1440, 390]) {
     const card = page.getByTestId("mail-reply-card").first();
     await expect(card).toHaveAttribute("data-status", "needs_approval");
     await expect(card.getByText(source.from!, { exact: true }).first()).toBeVisible();
+    await card.getByText("Original email text", { exact: true }).click();
+    await expect(card.getByText(email.body, { exact: true })).toBeVisible();
     const addCc = card.getByRole("button", { name: "Add Cc", exact: true });
     const cardBounds = await card.boundingBox();
     const ccBounds = await addCc.boundingBox();
@@ -222,6 +247,13 @@ for (const width of [1440, 390]) {
     await card.getByRole("textbox", { name: "Cc", exact: true }).fill("coordinator@example.test");
     expect(answers).toHaveLength(0);
     await captureScreenshot(page, info, `mail-editing-${width}`);
+    const originalUrl = "/app?" + new URLSearchParams({
+      view: "inbox", role: original.roleId, mailThread: original.key, mailMessage: email.providerMessageId,
+    });
+    await inboxTab.goto(originalUrl);
+    const observed = inboxTab.getByTestId("mail-reply-card").first();
+    await expect(observed).toHaveAttribute("data-status", "needs_approval");
+    await toggleNetwork(true);
     await card.getByRole("button", { name: "Send", exact: true }).click();
     await expect(card).toHaveAttribute("data-status", "sent");
     expect((answers[0] as { answer: unknown }).answer).toEqual({
@@ -229,6 +261,11 @@ for (const width of [1440, 390]) {
       body: "Edited before sending. Thursday at 2 pm works for us.",
       cc: ["coordinator@example.test"],
     });
+    await toggleNetwork(false);
+    await expect(observed).toHaveAttribute("data-status", "sent", { timeout: 15000 });
+    await expect(observed.getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+    expect(answers).toHaveLength(1);
+    await inboxTab.close();
     await captureScreenshot(page, info, `mail-sent-${width}`);
     await page.reload();
     await expect(card).toHaveAttribute("data-status", "sent");

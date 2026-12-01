@@ -12,6 +12,7 @@ import {
 import { pendingInputAttention } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  countSavedPeopleByExaGrade,
   createGroupRepos,
   createRepos,
   getRecruitingWorkspace,
@@ -22,6 +23,7 @@ import {
   listRoutinesDto,
   Prisma,
   readSavedRecruitingSequences,
+  roleRequestFacts,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
@@ -68,12 +70,9 @@ async function readRoleStatuses(
     where: { threadId: { in: threadIds }, status: "waiting_input", thread: owned },
     select: { id: true },
   });
-  const [saved, shortlisted, latest, cards] = await Promise.all([
-    prisma.recruitingCandidate.groupBy({
-      by: ["roleId", "grade"],
-      where: { roleId: { in: roleIds }, role: owned },
-      _count: { _all: true },
-    }),
+  const [facts, saved, shortlisted, latest, cards] = await Promise.all([
+    roleRequestFacts(prisma, actor, roleIds),
+    countSavedPeopleByExaGrade(prisma, owned, roleIds),
     prisma.recruitingCandidate.groupBy({
       by: ["roleId"],
       where: { roleId: { in: roleIds }, role: owned, shortlisted: true },
@@ -113,9 +112,10 @@ async function readRoleStatuses(
       return [
         role.id,
         {
-          savedPeople: groups.reduce((total, row) => total + row._count._all, 0),
+          progress: facts.get(role.id)?.progress,
+          savedPeople: groups.reduce((total, row) => total + row.count, 0),
           grades: Object.fromEntries(
-            groups.flatMap((row) => (row.grade ? [[row.grade, row._count._all]] : [])),
+            groups.flatMap((row) => (row.grade ? [[row.grade, row.count]] : [])),
           ),
           shortlisted: count(shortlisted, role.id),
           lastActivityAt: at ? at.toISOString() : null,

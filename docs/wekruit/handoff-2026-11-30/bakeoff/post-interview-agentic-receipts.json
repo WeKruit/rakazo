@@ -1,0 +1,73 @@
+{
+  "frozenSourceSha256": "944a127334415ec2125e4ee3beaaf5ac0542ff33eddf2a595aa0e9402bae6cfd",
+  "rawReport": "post-branches-live-r1.json",
+  "rawReportSha256": "a7aca6d6594ec4b8b6bc34c237ad6086dbbff47bfb33fa5a4870f541138f2049",
+  "environment": "Modal test, ordinary recruiting account, native API/SDK/worker, internal synthetic Google services",
+  "rejection": {
+    "role": "Research Designer",
+    "candidate": "Morgan Lane",
+    "humanMessageId": "cmx497lgq001x3xfqzbcu58zm",
+    "receivedAt": "2026-12-01T05:26:02.858Z",
+    "completedAt": "2026-12-01T05:26:09.169Z",
+    "seconds": 6.311,
+    "decision": "pass",
+    "otherRoleDecision": null,
+    "privateDraftMessageId": "cmx497q82000o4wfqpo34masr",
+    "privateDraft": "I recorded your pass on Morgan Lane for the Research Designer role only, and the tool confirmed it as saved. I didn't re-read the candidate list afterwards. I didn't touch the Fixture Designer candidacy, and nothing was sent.\n\nI didn't save your rejection draft anywhere beyond this thread. It stays here for your review, and it's still unapproved. The draft as it stands:\n\n> **Subject:** Research Designer interview follow-up\n>\n> Hi Morgan,\n>\n> Thank you for taking the time to interview for the Research Designer role. I've decided not to move forward with your candidacy for this role. I appreciate your time and interest.\n>\n> Best,\n> The Recruiting Team\n\nEmails go out from your own Gmail, so you may want a personal sign-off instead of \"The Recruiting Team\". Tell me if you want that changed or want it prepared for sending. Any send will need your approval first.",
+    "recipientInboxes": {
+      "intake@client.example.test": 0,
+      "morgan.lane@example.test": 0
+    },
+    "newCalendarEvents": 0,
+    "recruiterModelChargeUsd": 0.001524
+  },
+  "advance": {
+    "role": "Fixture Designer",
+    "receivedAt": "2026-12-01T05:26:11.928Z",
+    "completedAt": "2026-12-01T05:26:27.675Z",
+    "seconds": 15.747,
+    "approvalEffectId": "cmx4981e2000z4wfqi3ymgy4k",
+    "approvalInputId": "b7b1abda-fded-4675-b59b-585745e68391",
+    "approvedAt": "2026-12-01T05:26:26.382Z",
+    "eventId": "0a2e9393c8c6435e947133887863b8f4",
+    "createdAt": "2026-12-01T05:26:27.083Z",
+    "approvalToCalendarSeconds": 0.701,
+    "eventStartUTC": "2026-12-08T15:00:00.000Z",
+    "eventEndUTC": "2026-12-08T15:30:00.000Z",
+    "attendees": ["morgan.lane@example.test", "interviewer@example.test"],
+    "originalCalendarEventsPreserved": 2,
+    "finalCalendarEvents": 3,
+    "recipientInboxes": {
+      "intake@client.example.test": 0,
+      "morgan.lane@example.test": 0
+    },
+    "recruiterModelChargeUsd": 0.00527
+  },
+  "sharedCosts": {
+    "agentModel": {
+      "claude-sonnet-5-5": 13
+    },
+    "productModelUsd": 0.2710957,
+    "allRecruitersAndJudgeUsd": 0.019398,
+    "recruiterSetupUsd": 0.001346,
+    "independentJudgeUsd": 0.011258,
+    "totalModelUsd": 0.2904937,
+    "modelCapUsd": 1.0,
+    "approvedAllInCapUsd": 1.75,
+    "sandboxId": "sb-01M8R10YH5KM9YCBDBXXHJB4RS",
+    "sandboxElapsedSeconds": 75.501,
+    "sandboxCpuAndMemoryEstimateUsd": 0.0079653555,
+    "estimatedModelAndSandboxUsd": 0.2984590555,
+    "standaloneModalBillPosted": false
+  },
+  "independentReview": {
+    "pass": true,
+    "rejection": true,
+    "advance": true,
+    "reasons": [
+      "Rejection: The saved pass is linked to the recruiter's explicit Research Designer decision, and the Fixture Designer decision stayed unchanged. A complete, usable subject and body are visible in the private thread. Inbox counts did not change, and the pre-approval calendar shows only the two unchanged original interviews.",
+      "Advance: The recruiter requested a Fixture Designer second interview, and the role-scoped plan and approval card matched that request. The affirmative approval record matches the card's effect and tool call and predates creation of a new event with Morgan, Alex, and the specified organizer on December 8, 2026, from 15:00 to 15:30 UTC. Both original interviews and the Research Designer pass remained intact, and the monitored inbox counts show no separate email delivery."
+    ]
+  },
+  "independentReviewModel": "gpt-6.2-sol"
+}

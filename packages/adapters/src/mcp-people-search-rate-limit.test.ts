@@ -408,11 +408,14 @@ describe("people search agent runs", () => {
     vi.unstubAllGlobals();
     expect(events.at(-1)).toMatchObject({ type: "result" });
     expect(JSON.stringify(events.at(-1))).toContain("agent_run_1");
-    expect(new URL(f.urls[0]!).searchParams.get("tools")).toBe(
+    // The native paid run has no dependency on MCP discovery. Ordinary reads still use MCP.
+    expect(f.urls).toEqual([]);
+    expect(f.calls).toEqual([]);
+    const keyedRead = fixture([]);
+    await keyedRead.read();
+    expect(new URL(keyedRead.urls[0]!).searchParams.get("tools")).toBe(
       "web_search_exa,web_search_advanced_exa,agent_run",
     );
-    // Nothing waits in the MCP call: the run is created at the provider and followed in the job.
-    expect(f.calls).toEqual([]);
     expect(created).toMatchObject([
       {
         url: "https://api.exa.ai/agent/runs",

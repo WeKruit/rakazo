@@ -1,3 +1,30 @@
+/** Observable fields of this role revision, read through the normal recruiting workspace endpoint. */
+export function savedRoleEvidence(name, workspace) {
+  const revision = workspace?.revision;
+  return {
+    name,
+    roleId: workspace?.role?.id ?? null,
+    revision: revision?.revision ?? null,
+    requirements: (revision?.criteria ?? []).map(
+      (criterion) =>
+        `${criterion.priority === "hard" ? "required" : "preferred"}: ${JSON.stringify(criterion.expression ?? "")}`,
+    ),
+    preferences: revision?.preferences ?? [],
+    brief: (revision?.brief?.fields ?? []).map((field) => `${field.key}: ${field.value}`),
+  };
+}
+
+export function savedRoleEvidenceText(role) {
+  return JSON.stringify({
+    name: role.name,
+    roleId: role.roleId,
+    revision: role.revision,
+    requirements: role.requirements,
+    preferences: role.preferences,
+    brief: role.brief,
+  });
+}
+
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -57,13 +84,19 @@ export async function reviewedRole(rpc, chat, observed) {
   const files = [];
   for (const ref of observed.referencedArtifacts) {
     try {
-      const file = await rpc("artifacts/get", { groupId: chat.group.id, artifactId: ref.id });
+      const file = await rpc("artifacts/get", {
+        groupId: chat.group.id,
+        artifactId: ref.id,
+      });
       if (file.groupId !== chat.group.id || file.id !== ref.id || file.version !== ref.version)
         throw new Error();
       const bytes = Buffer.from(file.contentBase64, "base64");
       if (bytes.length !== ref.size || bytes.length !== file.size || digest(bytes) !== ref.hash)
         throw new Error();
-      const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      const content = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: true,
+      }).decode(bytes);
       files.push({
         id: ref.id,
         version: ref.version,
@@ -84,6 +117,7 @@ export async function reviewedRole(rpc, chat, observed) {
     memory,
     referencedFiles: files,
     effects: observed.effects,
+    ...(observed.search ? { search: observed.search } : {}),
     observedAt: observed.observedAt,
     sendCards: chat.messages
       .filter((m) => m.sendCard)
@@ -94,9 +128,9 @@ export async function reviewedRole(rpc, chat, observed) {
 function stageSnapshot(request) {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      "python3",
+      process.env.RAKAZO_SIM_REVIEW_PYTHON ?? "python3",
       [fileURLToPath(new URL("./reviewer-stage-memory.py", import.meta.url))],
-      { timeout: 45_000, maxBuffer: 400_000 },
+      { timeout: 45_000, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout) => {
         if (error) return reject(new Error("Scoped staging observation unavailable"));
         try {
@@ -121,29 +155,49 @@ export async function reviewerEvidence({
   fresh,
   startedAt,
   enabled = process.env.RAKAZO_SIM_REVIEW_STAGE === "1",
+  searchEvidence = false,
   snapshot = stageSnapshot,
 }) {
   if (!enabled || !fresh) return undefined;
-  const account = { gmailConnected: await observedGmail(rpc).catch(() => null) };
+  const account = {
+    gmailConnected: await observedGmail(rpc).catch(() => null),
+  };
   const chat = selectedReviewChat(chats, turns, previousGroupIds);
-  if (!chat) return { account, role: null };
-  try {
-    const encoded = cookie.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/)?.[1];
-    const token = encoded && decodeURIComponent(encoded).split(".")[0];
-    if (!token) throw new Error("Session proof unavailable");
-    const observation = await snapshot({
-      email,
-      sessionProof: digest(token),
-      groupId: chat.group.id,
-      startedAt,
-    });
-    return { account, role: await reviewedRole(rpc, chat, observation) };
-  } catch {
-    return {
-      account,
-      role: { groupId: chat.group.id, role: chat.group.name, status: "unobserved" },
-    };
+  const roles = searchEvidence
+    ? chats.filter(({ group }) => group.id.startsWith("role-") && !previousGroupIds.has(group.id))
+    : chat
+      ? [chat]
+      : [];
+  if (!roles.length) return { account, role: null };
+  async function read(chat) {
+    try {
+      const encoded = cookie.match(
+        /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/,
+      )?.[1];
+      const token = encoded && decodeURIComponent(encoded).split(".")[0];
+      if (!token) throw new Error("Session proof unavailable");
+      const observation = await snapshot({
+        email,
+        sessionProof: digest(token),
+        groupId: chat.group.id,
+        startedAt,
+        searchEvidence,
+      });
+      return await reviewedRole(rpc, chat, observation);
+    } catch {
+      return {
+        groupId: chat.group.id,
+        role: chat.group.name,
+        status: "unobserved",
+      };
+    }
   }
+  const records = await Promise.all(roles.map(read));
+  return {
+    account,
+    role: records.find((r) => r.groupId === chat?.group.id) ?? null,
+    ...(searchEvidence ? { roles: records } : {}),
+  };
 }
 
 export function reviewerContext(evidence) {

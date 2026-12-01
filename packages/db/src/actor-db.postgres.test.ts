@@ -219,6 +219,15 @@ suite("first-batch RLS with a real restricted role", () => {
       await admin.prisma.recruitingCandidate.create({
         data: { roleId: actor.userId, candidateKey: "synthetic" },
       });
+      await admin.prisma.recruitingSearchRequest.create({
+        data: {
+          roleId: actor.userId,
+          sourceMessageId: actor.userId,
+          sourceSeq: 1,
+          target: 2,
+          afterRound: 0,
+        },
+      });
       await admin.prisma.recruitingCalibrationRound.create({
         data: {
           id: actor.userId,
@@ -636,6 +645,39 @@ suite("first-batch RLS with a real restricted role", () => {
       await sql.end();
     }
   });
+  it("keeps qualified search requests and their human sources in the actor account", async () => {
+    const own = actors[0]!.userId,
+      foreign = actors[1]!.userId;
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingSearchRequest.count({ where: { roleId: foreign } }),
+      ),
+    ).toBe(0);
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingSearchRequest.updateMany({
+          where: { roleId: foreign },
+          data: { target: 9 },
+        }),
+      ),
+    ).toEqual({ count: 0 });
+    await expect(
+      run(0, () =>
+        restricted.prisma.recruitingSearchRequest.create({
+          data: { roleId: own, sourceMessageId: foreign, sourceSeq: 2, target: 3, afterRound: 1 },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingSearchRequest.updateMany({
+          where: { roleId: own },
+          data: { target: 2 },
+        }),
+      ),
+    ).toEqual({ count: 1 });
+  });
+
   it("rejects privileged role configuration and actor-less access", async () => {
     const unsafe = createActorDb(url!, { poolMax: 1 });
     try {

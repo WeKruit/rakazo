@@ -1,5 +1,20 @@
 # Lessons
 
+- The candidate directory and inbox rewrote Exa's grade into a recommendation. Render the grade from the original record and use the provider's own grade vocabulary for filtering.
+- Refreshing only the newest mail drafts left older loaded approvals outside the read. Refresh all displayed pages after a message update and verify the visible outcome across a disconnected Inbox tab and the approving role tab.
+- An Inbox tab kept showing a pending card after reconnecting without a replayed event. Connect the shared query client to browser focus and network changes, then reopen an older approval whose state changed while the recruiter was offline.
+- Refreshing Inbox temporarily discarded the open conversation during an interruption. Keep its identity scoped to the same account, role, mail source and message selection while fetching a new version. Remove the previous read immediately on access denial.
+
+- A recruiter could approve the profile after seeing nine people. Validate the size of the calibration sample when publishing it and when accepting it. The verified count answers a separate question and can be zero even after ten people have been presented.
+- A field-path requirement hid the provider's own confirmed findings. Preserve the provider's score, explanation and citation scope together. An attributed row-level source can accompany explicit findings on that person.
+- A simulated recruiter rejected a prescreen requested by an approved role policy because the reviewer never received the policy. Give the evaluator the exact source the product saw before asking it to verify a factual claim.
+- Returning from Results to the same role can change the query string without changing the pathname. Verify that the role composer appears before the simulated recruiter types.
+- A profile opened in a second tab while the browser evaluator kept describing the first. Record each link destination the browser actually opened and distinguish visiting that link from verifying its contents.
+- Calendar browser tests reported an unknown API call after the app began subscribing to space updates. Exercise the current subscription contract in the fixture while keeping unknown calls visible.
+- The old acceptance reader treated two grade labels as the qualified count. Read the same request progress as the role page and verify it against the original per-person findings.
+- Two jobs could spend the same remaining account balance. Reserve once at dispatch and settle the original reservation against the provider's final cost.
+- Stopping between provider submission and scheduling its first check left a job running or stuck. Check the saved stop status at collection and resume the original run when the recruiter restarts it.
+
 One line per miss: what happened, then the rule that prevents it. Read before starting work; add a
 line after a false "done", a reverted fix, a correction from the maintainer, or the same bug twice.
 Keep it public-safe (no names, accounts or customer data) and under about 40 lines: merge a lesson
@@ -346,3 +361,4 @@ that repeats into the existing line instead of adding another.
 - 2026-11-30 — Two devices can submit the same option on an ordinary card. Compare the decision with the original card after the transaction lock. A repeated answer must never be delivered as a new recruiter message. Wait for both SDK runs to settle before counting roles, then test a deliberately new request separately.
 - Check each edited recruiting instruction in its installed skill as well as the product source. Exercise the account route, approved timing and recipient separately, and check the skill still fits its 8,000-character limit.
 - For opposite answers from two devices, compare when the second answer entered the original card’s session with when the role creation committed. Test both arrival orders and an answer after commit using two actual logins.
+- A recruiter may reject one person without rejecting everyone with the same title. Clarify the scope of ambiguous feedback before changing a role’s search, including the wording of the next query.

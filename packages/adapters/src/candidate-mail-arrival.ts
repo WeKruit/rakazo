@@ -3,11 +3,7 @@ import {
   type RecruitingCorrespondence,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
-import {
-  GMAIL_MCP_ENDPOINT,
-  INSTANTLY_MCP_ENDPOINT,
-  RECRUITING_INTEREST_FOLLOWUP,
-} from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   candidateMailDispatchLock,
@@ -387,9 +383,9 @@ export async function admitCandidateArrival(
               }),
           text: [
             unique
-              ? "A candidate wrote about this role. Read recruiting_candidates mail_history for the sender across this role's threads before drafting a reply for the recruiter's approval."
+              ? "A candidate wrote about this role."
               : "A candidate wrote to this recruiter about more than one possible role. Use ask_user with candidateMailInboxId and your question so the recruiter can identify its role. If this email is part of a request the recruiter already made, use search_history/read_history to identify that exact request and include its sourceMessageId on the choice card. The recruiter sees the request and files being shared with the selected role. Wait for their choice before drafting a reply.",
-            ...(unique ? [RECRUITING_INTEREST_FOLLOWUP] : matches.map((r) => r.title)),
+            ...(unique ? [] : matches.map((r) => r.title)),
             ...(earlierChoices.length
               ? [
                   "Earlier human role choices from this conversation for this sender are listed below. If the new email explicitly corrects one of those choices, compare the subjects and include that earlier inboxId as supersedesCandidateMailInboxId. For an independent email, omit it.",

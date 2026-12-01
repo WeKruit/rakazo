@@ -1693,6 +1693,7 @@ it.each(["results", "shortlist", "contacts"] as const)(
         "Outreach",
         "Owner",
         "Date added",
+        "Current hard requirements",
         "Actions",
       ]);
       expect(api.correspondence).toHaveBeenCalledExactlyOnceWith({
@@ -4403,7 +4404,9 @@ it("shows unnamed candidates and real profile links without exposing their stora
   const view = await mounted("thread-1", undefined, false);
   await view.click("Evidence");
   expect(
-    [...view.container.querySelectorAll("p")].some((item) => item.textContent === "1 candidate"),
+    [...view.container.querySelectorAll("p")].some(
+      (item) => item.textContent === "1 saved candidate",
+    ),
   ).toBe(true);
   await view.click("Unnamed candidate");
   expect(view.container.querySelector(`a[href="${candidate.linkedinUrl}"]`)).not.toBeNull();
@@ -7197,6 +7200,17 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
     company: "Example Robotics",
     location: "Bay Area",
     linkedinUrl: "https://example.test/taylor",
+    evidenceUrls: ["https://example.test/work"],
+    ranking: {
+      source: "exa" as const,
+      state: "current" as const,
+      roleRevisionId: revision.id,
+      sourceEffectId: "saved-page",
+      grade: "Promising",
+      score: 78,
+      group: "worth_talking" as const,
+      reason: "Built robot data tools; database ownership is unknown.",
+    },
     latestSource: {
       providerTaskId: "native-task",
       roleRevisionId: revision.id,
@@ -7233,7 +7247,7 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
   const card = view.container.querySelector(".hire-candidate-card");
   expect(card?.textContent).toContain("Taylor Example");
   expect(card?.textContent).toContain("Bay Area");
-  expect(card?.querySelector(".hire-match-score")?.textContent).toBe("Match score: 5/6");
+  expect(card?.querySelector(".hire-match-score")?.textContent).toBe("Exa grade · Promising · 78");
   expect(card?.textContent).not.toContain("% match");
   expect(card?.textContent).toContain("database ownership is unknown");
   expect(card?.textContent).toContain("does not establish personal implementation");
@@ -7298,6 +7312,7 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
     "Outreach",
     "Owner",
     "Date added",
+    "Current hard requirements",
     "Actions",
   ]);
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
@@ -7539,7 +7554,8 @@ it("shows the search's criterion states, evidence, source round and saved decisi
     "Current role",
     "Company",
     "Location",
-    "Research match",
+    "Search grade",
+    "Current hard requirements",
     "Criteria",
     "Research round",
     "Feedback",

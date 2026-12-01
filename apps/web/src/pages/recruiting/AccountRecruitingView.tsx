@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
 import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
-import { retryTransientRead } from "../../lib/read-retry";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
 import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
@@ -149,7 +149,10 @@ export function AccountRecruitingView({
   const [pagination, setPagination] = useState<{ key: string; cursor?: string; page?: number }>();
   const cursor = pagination?.key === pageKey ? pagination.cursor : undefined;
   const pageIndex = pagination?.key === pageKey ? (pagination.page ?? 0) : 0;
-  const readKey = JSON.stringify([pageKey, cursor, pageIndex, reload, refreshSignal]);
+  const revision = JSON.stringify([reload, refreshSignal]);
+  const readKey = globalInbox
+    ? JSON.stringify([pageKey, cursor, pageIndex])
+    : JSON.stringify([pageKey, cursor, pageIndex, revision]);
   // A page past the end carries no count; keep the last one for these filters.
   const [mailCount, setMailCount] = useState<{ key: string; total: number }>();
   const mailTotal = mailCount?.key === pageKey ? mailCount.total : null;
@@ -213,14 +216,13 @@ export function AccountRecruitingView({
               item.candidates ??= {
                 items: [],
                 nextCursor: null,
-                total: 0,
+                total: null,
                 counts: { shortlisted: 0, replied: 0 },
                 crmStatus: "ok",
                 crmCountsComplete: false,
               };
               if (!item.candidates.items.some((person) => person.key === entry.person!.key))
                 item.candidates.items.push(entry.person);
-              item.candidates.total = item.candidates.items.length;
             }
           }
           setIndexedMail({ key: readKey, data });
@@ -230,8 +232,14 @@ export function AccountRecruitingView({
             data: { roles: data.roles, items, nextCursor: data.nextCursor },
           });
         })
-        .catch(() => {
-          if (!cancelled) setFailed(true);
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          if (!isTransientReadError(error)) {
+            setIndexedMail(undefined);
+            setRead(undefined);
+            setMailCount(undefined);
+          }
+          setFailed(true);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -857,7 +865,7 @@ export function AccountRecruitingView({
                         }))
                       : undefined
                   }
-                  serverReadKey={readKey}
+                  serverRevision={revision}
                   requestedThread={params.get("mailThread")}
                   requestedEmail={params.get("mailMessage")}
                   query={mailQuery}
@@ -952,7 +960,13 @@ export function AccountRecruitingView({
                           <Trans>Could not load recruiting records.</Trans>
                         </RetryNotice>
                       ) : (
-                        <p className="text-sm text-muted-foreground">{t`${item.candidates?.total ?? 0} people`}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {item.candidates?.total != null
+                            ? t`${item.candidates.total} people`
+                            : item.candidates
+                              ? t`${item.candidates.items.length} loaded`
+                              : null}
+                        </p>
                       )}
                       <ul className="divide-y divide-border">
                         {item.candidates?.items.map((candidate) => (

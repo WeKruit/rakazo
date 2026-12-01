@@ -8,11 +8,12 @@ import type {
   RecruitingCrmSyncOutput,
 } from "@rakazo/contracts";
 import { RecruitingCrmSyncCursorSchema } from "@rakazo/contracts";
+import { recruitingLinkedinPersonKey } from "@rakazo/core";
 import type { CrmSyncContact, CrmSyncScope, PrismaClient } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { RecruitingCrmReadDeps } from "./recruiting.js";
-import { getRecruitingCrmData, linkedinIdentity } from "./recruiting.js";
+import { getRecruitingCrmData } from "./recruiting.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const PAGE = 50;
@@ -49,7 +50,7 @@ const readFailure = (error: unknown) =>
 export function crmSyncContact(
   item: Extract<RecruitingCrmDataOutput, { operation: "candidates" }>["items"][number],
 ): CrmSyncContact {
-  const linkedin = linkedinIdentity(item.linkedinUrl);
+  const linkedin = recruitingLinkedinPersonKey(item.linkedinUrl ?? "");
   const email = item.email?.trim().toLowerCase() || null;
   return {
     crmCandidateId: item.candidateId,
@@ -61,7 +62,11 @@ export function crmSyncContact(
     email: item.email,
     phone: item.phone,
     linkedinUrl: item.linkedinUrl,
-    identityKey: linkedin ? `li:${linkedin}` : email ? `em:${email}` : null,
+    identityKey: linkedin
+      ? `li:linkedin.com${linkedin.slice("linkedin:".length)}`
+      : email
+        ? `em:${email}`
+        : null,
     stage: item.stage,
     contactStatus: item.contactStatus,
     outreachStatus: item.outreachStatus,

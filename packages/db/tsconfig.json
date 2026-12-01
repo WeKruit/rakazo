@@ -5,5 +5,9 @@
     "noEmit": true
   },
   "include": ["src"],
-  "exclude": ["src/recruiting.postgres.test.ts", "src/recruiting-calibration.postgres.test.ts"]
+  "exclude": [
+    "src/recruiting.postgres.test.ts",
+    "src/recruiting-calibration.postgres.test.ts",
+    "src/recruiting-exa-evidence.postgres.test.ts"
+  ]
 }

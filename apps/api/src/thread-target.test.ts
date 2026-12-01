@@ -2169,7 +2169,7 @@ describe("stopThreadRuns", () => {
   it("ends reminders only for Stop everything", async () => {
     const tables = stopAllTables();
     const transaction = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       ...tables,
       run: {
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),

@@ -1,4 +1,4 @@
-import { RecruitingRoleToolInputSchema } from "@rakazo/contracts";
+import { RecruitingRoleAgentInputSchema, RecruitingRoleToolInputSchema } from "@rakazo/contracts";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
@@ -54,7 +54,7 @@ describe("normalizeRecruitingRoleArgs", () => {
     });
   });
 
-  it("completes a requirement written as id, priority and statement, and a left-out intent", () => {
+  it("cites the supplied requirement while leaving authorization for the agent to establish", () => {
     const turn = { ...messageRef(now), quote: "Senior Data Engineer, Seattle. 6+ years; AWS." };
     const result = normalizeRecruitingRoleArgs(
       {
@@ -70,7 +70,6 @@ describe("normalizeRecruitingRoleArgs", () => {
       operation: "update",
       roleId: "r1",
       expectedRevision: 1,
-      intent: { basis: "direct", quote: turn.quote },
       criteria: {
         upsert: [
           {
@@ -83,7 +82,14 @@ describe("normalizeRecruitingRoleArgs", () => {
         ],
       },
     });
-    expect(RecruitingRoleToolInputSchema.safeParse(result).error).toBeUndefined();
+    for (const schema of [RecruitingRoleAgentInputSchema, RecruitingRoleToolInputSchema]) {
+      expect(schema.safeParse(result).error?.issues.map((issue) => issue.path)).toContainEqual([
+        "intent",
+      ]);
+      expect(
+        schema.safeParse({ ...result, intent: { basis: "inferred", quote: turn.quote } }).success,
+      ).toBe(true);
+    }
   });
 
   it("moves brief lists the model wrote next to the brief into it (2026-10-26 04:25 link role)", () => {

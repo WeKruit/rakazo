@@ -3,7 +3,6 @@ import {
   MessageBlock as MessageBlockSchema,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
-import { RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { createThreadMessageInTransaction, roleSourceNonce } from "./messages.js";
@@ -331,11 +330,11 @@ export async function selectCandidateMailRole(
     : null;
   const original =
     earlier && RecruitingCorrespondenceSchema.shape.emails.element.parse(earlier.email);
-  await projectRecruitingInboxInTransaction(
-    tx,
-    { ...owner, email: "", isDeploymentOwner: false },
-    { roleId, emails: original ? [original, email] : [email], observedAt: new Date() },
-  );
+  await projectRecruitingInboxInTransaction(tx, owner, {
+    roleId,
+    emails: original ? [original, email] : [email],
+    observedAt: new Date(),
+  });
   const admitted = await tx.recruitingInboxMessage.findFirstOrThrow({
     where: {
       ...owner,
@@ -396,8 +395,7 @@ export async function selectCandidateMailRole(
           ? [email.providerMessageId!, original.providerMessageId!]
           : [email.providerMessageId!],
         text: [
-          "The recruiter identified this candidate email as yours. Read recruiting_candidates mail_history for the sender across this role's threads and seek the recruiter's approval before sending any reply.",
-          RECRUITING_INTEREST_FOLLOWUP,
+          "The recruiter assigned the following candidate email to this role.",
           ...(request ? [request.wakeText] : []),
           ...(original
             ? [

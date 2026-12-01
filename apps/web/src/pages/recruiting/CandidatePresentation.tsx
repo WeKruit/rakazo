@@ -7,12 +7,12 @@ import type {
   RecruitingCrmCandidateSync,
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
-import { isVendorUrl } from "@rakazo/core";
 import { Badge, Checkbox } from "@rakazo/ui-web";
 import { ArrowRight, Bookmark, BriefcaseBusiness, Building2, MapPin, Sparkles } from "lucide-react";
 import type { Ref } from "react";
 import { quickOutput } from "../recruiting/quickOutput";
 import type { Snapshot } from "../recruiting/workspace-types";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
 import { VerdictLabel } from "./VerdictLabel";
@@ -275,6 +275,18 @@ export function CandidateResearchMatch({
         <Trans>Research match</Trans>
       </dt>
       <dd>
+        {candidate.ranking?.source === "exa" && candidate.ranking.grade ? (
+          <p>
+            <Trans>Exa grade</Trans> · {candidate.ranking.grade} · {candidate.ranking.score}
+            {candidate.ranking.reason ? (
+              <span className="block">{candidate.ranking.reason}</span>
+            ) : null}
+          </p>
+        ) : (
+          <p>
+            <Trans>No Exa grade</Trans>
+          </p>
+        )}
         {source && roleRevisionId && source.roleRevisionId !== roleRevisionId ? (
           <p className="text-muted-foreground">
             <Trans>Saved before latest role update</Trans>
@@ -292,48 +304,53 @@ export function CandidateResearchMatch({
               </p>
             ) : null}
             {fields?.length ? (
-              <dl>
-                {fields.map((field) => (
-                  <div
-                    key={field.label}
-                    className={`flex flex-wrap gap-x-2 ${field.providerStatus ? "hire-candidate-criterion" : ""}`}
-                  >
-                    <dt className="text-muted-foreground">{field.label}</dt>
-                    <dd
-                      className={`wrap-anywhere ${
-                        compact
-                          ? showDiagnostics &&
-                            ["Recommendation", "Match judgment"].includes(field.label)
-                            ? "line-clamp-2"
-                            : ""
-                          : "whitespace-pre-wrap text-base"
-                      }`}
+              <div>
+                <p className="text-muted-foreground">
+                  <Trans>Saved source report</Trans>
+                </p>
+                <dl>
+                  {fields.map((field) => (
+                    <div
+                      key={field.label}
+                      className={`flex flex-wrap gap-x-2 ${field.providerStatus ? "hire-candidate-criterion" : ""}`}
                     >
-                      {field.providerStatus ? (
-                        <CandidateReportValue
-                          label={field.label}
-                          value={field.value}
-                          providerStatus={field.providerStatus}
-                          compact={compact}
-                        />
-                      ) : field.value === null ? (
-                        <Trans>Unknown</Trans>
-                      ) : showDiagnostics ||
-                        !["Recommendation", "Match judgment", "Fit reasons"].includes(
-                          field.label,
-                        ) ? (
-                        field.value
-                      ) : (
-                        <CandidateReportValue
-                          label={field.label}
-                          value={recruitingMatchSummaryText(field.value)}
-                          compact={compact}
-                        />
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+                      <dt className="text-muted-foreground">{field.label}</dt>
+                      <dd
+                        className={`wrap-anywhere ${
+                          compact
+                            ? showDiagnostics &&
+                              ["Recommendation", "Match judgment"].includes(field.label)
+                              ? "line-clamp-2"
+                              : ""
+                            : "whitespace-pre-wrap text-base"
+                        }`}
+                      >
+                        {field.providerStatus ? (
+                          <CandidateReportValue
+                            label={field.label}
+                            value={field.value}
+                            providerStatus={field.providerStatus}
+                            compact={compact}
+                          />
+                        ) : field.value === null ? (
+                          <Trans>Unknown</Trans>
+                        ) : showDiagnostics ||
+                          !["Recommendation", "Match judgment", "Fit reasons"].includes(
+                            field.label,
+                          ) ? (
+                          field.value
+                        ) : (
+                          <CandidateReportValue
+                            label={field.label}
+                            value={recruitingMatchSummaryText(field.value)}
+                            compact={compact}
+                          />
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             ) : null}
           </>
         )}
@@ -367,9 +384,7 @@ export function SourcingCandidateCard({
   const match = ["Match tier", "Grade", "Match score", "Score"]
     .map((label) => fields.find((field) => field.label === label && field.value !== null))
     .find(Boolean);
-  const summary = ["Fit reasons", "Recommendation", "Match judgment"]
-    .map((label) => fields.find((field) => field.label === label && field.value))
-    .find(Boolean);
+  const exaRanking = candidate.ranking?.source === "exa" ? candidate.ranking : null;
   const employer = fields.find((field) =>
     ["Company context", "Employer context", "Employer description", "Company description"].includes(
       field.label,
@@ -409,12 +424,18 @@ export function SourcingCandidateCard({
             </small>
           </span>
         </button>
-        {match ? (
+        {exaRanking?.grade ? (
           <span className="hire-match-score">
-            {match.label}: {match.value}
+            <Trans>Exa grade</Trans> · {exaRanking.grade}
+            {exaRanking.score !== null ? ` · ${exaRanking.score}` : ""}
+          </span>
+        ) : match ? (
+          <span className="hire-match-score">
+            <Trans>No Exa grade</Trans>
           </span>
         ) : null}
       </div>
+      <CurrentHardRequirements qualification={candidate.qualification} withHeading />
       <div className="hire-card-history">
         <span>
           <BriefcaseBusiness size={16} aria-hidden />
@@ -440,19 +461,11 @@ export function SourcingCandidateCard({
             ) : null}
           </div>
         </div>
-      ) : summary ? (
+      ) : null}
+      {exaRanking?.reason ? (
         <div className="hire-card-evidence">
           <Sparkles size={14} aria-hidden />
-          <div>
-            <p>{recruitingMatchSummaryText(summary.value!)}</p>
-            {summary.sourceUrls
-              .filter((url) => !isVendorUrl(url))
-              .map((url) => (
-                <a key={url} href={url} target="_blank" rel="noreferrer">
-                  {new URL(url).hostname}
-                </a>
-              ))}
-          </div>
+          <p>{exaRanking.reason}</p>
         </div>
       ) : null}
       {employer ? (

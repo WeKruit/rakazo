@@ -113,6 +113,7 @@ test("Work and Role details preserve the original actions on a compact screen", 
   await page.getByRole("link", { name: "Routines", exact: true }).click();
   await expect(page).toHaveURL(/view=routines/);
   await page.goto(`/app/g/${appGroupId}?view=contacts`);
+  await page.getByRole("button", { name: "Open role chat", exact: true }).click();
   const close = page.getByRole("button", { name: "Collapse role chat", exact: true });
   await expect(close).toBeVisible();
   await close.click();

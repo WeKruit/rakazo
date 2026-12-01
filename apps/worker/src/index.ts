@@ -1,5 +1,5 @@
-import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import type { JobPublisher, JobWorkerHost } from "@rakazo/adapter-kit";
+import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import {
   ComposioConnector,
   createExaPageReader,
@@ -219,10 +219,12 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
         })
       : undefined;
   const mcpOAuth = new McpOAuthBroker(prisma, secrets, remoteConnectors, allowPrivateEndpoint);
+  const artifacts = createArtifactStore(dataDir, artifactStorage);
   const mcp = new McpConnector(
     prisma,
     secrets,
     {
+      artifacts,
       apiUrl: process.env.API_URL,
       // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
       jobs: { enqueue: (job) => jobs.enqueue(job) },
@@ -281,7 +283,6 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
       pipedream,
     },
   );
-  const artifacts = createArtifactStore(dataDir, artifactStorage);
   const stack = createConnectorStack(false, undefined, [
     new InstalledConnectorProvider(prisma, secrets, {}, allowPrivateEndpoint),
     ...integrationSettings.providers(),

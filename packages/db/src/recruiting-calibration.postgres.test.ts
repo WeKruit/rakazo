@@ -220,8 +220,70 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
 
   it("records the first round, then accepts only people returned after it", async () => {
     await savePage([...keys("first"), "spare-0", "spare-1"]);
+    await expect(recordRound(keys("first").slice(0, 9))).rejects.toThrow(/exactly 10 distinct/);
+    expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(0);
     const first = await recordRound(keys("first"));
     expect(first).toMatchObject({ status: "saved", round: 1 });
+    await savePage(keys("second"));
+    await expect(recordRound(keys("second"))).rejects.toThrow(
+      /calibration|decide|decision|accept/i,
+    );
+    const quote =
+      "I reject the calibration profile. Redo the whole sample with ten different people.";
+    const sourceMessageId = await liveRun(quote);
+    const feedback = {
+      target: "round" as const,
+      operation: "reject" as const,
+      round: 1,
+      roleId,
+      expectedRoleRevision: 1,
+      sourceRefs: [],
+      summary: quote,
+      intent: { basis: "direct" as const, quote },
+    };
+    const native = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId,
+        kind: "recruiting_feedback",
+        idempotencyKey: `reject:${suffix}`,
+        status: "executing",
+        request: feedback,
+      },
+    });
+    const reject = () =>
+      recruiting.rejectRecruitingCalibrationRoundFromFeedback(
+        prisma,
+        actor,
+        {
+          runId,
+          threadId,
+          botId,
+          sourceMessageId,
+          effectId: native.id,
+          effectRequest: feedback,
+        },
+        feedback,
+      );
+    const rejected = await reject();
+    expect(rejected).toMatchObject({
+      status: "recorded",
+      round: 1,
+      source: { anchor: { messageId: sourceMessageId } },
+    });
+    expect(await reject()).toEqual(rejected);
+    expect(
+      (await prisma.externalEffect.findUniqueOrThrow({ where: { id: native.id } })).result,
+    ).toMatchObject({
+      feedback: { target: "round", operation: "reject" },
+      roundEffectId: expect.any(String),
+    });
+    await expect(
+      recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 1 }),
+    ).rejects.toThrow(/reject/i);
+    expect(
+      (await recruiting.readRecruitingCalibrationRound(prisma, actor, { threadId })).round,
+    ).toMatchObject({ round: 1, rejected: true });
     // A key cut short that several saved people continue names them for the retry.
     await expect(recordRound([...keys("first").slice(0, 9), "spare-"])).rejects.toThrow(
       "spare- (saved keys starting with it: spare-0, spare-1)",
@@ -240,8 +302,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       recordRound([...keys("first").slice(0, 9), "linkedin:/in/jp azevedo"]),
     ).rejects.toThrow(/Saved people not yet in this round.*Jp Azevedo( \([^)]*\))? = jp-1/);
 
-    await savePage([...keys("second").slice(0, 8)]);
-    await savePage(keys("second").slice(8));
     const second = await recordRound(keys("second"));
     expect(second).toMatchObject({ status: "saved", round: 2 });
 

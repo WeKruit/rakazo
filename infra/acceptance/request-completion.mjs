@@ -1,8 +1,4 @@
-// Did each request for people end with the people? For every move where the simulated recruiter
-// asked for new people, counts the new LinkedIn profiles Kruit showed (in any chat) before the
-// recruiter's next move, and how long the last of them took. The judge's average score barely
-// moves when a request ends without its list (it marked "stopped midway" twice in 101 plays while
-// the chats held dozens of requests with no list, 11-24), so completion is counted here instead.
+// Chat link observations for the recruiting reviewer. The reviewer determines delivery from the role, request and provider records.
 
 const PROFILE = /linkedin\.com\/in\/([^\s)\]/?#]+)/giu;
 
@@ -19,17 +15,7 @@ export function profilesIn(text) {
   return found;
 }
 
-/** Above this, the chat shows the top people and a link; the rest are counted in Results. */
-export const LISTED_IN_CHAT_MAX = 20;
-
-/** Graded fits across the role chats' Results, as the play read them after a move. */
-const fitIn = (records) => (records ?? []).reduce((sum, record) => sum + (record.fit ?? 0), 0);
-
-/**
- * One row per move that asked for people: asked, how many new people were shown before the next
- * move (a person shown earlier in the play is not new), and the seconds until the last of them.
- * A large ask counts the new graded fits in Results too, since its chat lists only the top.
- */
+/** Each move's visible new profile links and their last appearance before the next move. */
 export function requestCompletion(turns, chats) {
   const bot = (chats ?? [])
     .flatMap((chat) => chat.messages ?? [])
@@ -55,25 +41,18 @@ export function requestCompletion(turns, chats) {
       }
     }
     const asked = Number(turn.move?.people) || 0;
-    // Graded fits found while this move's work ran: Results after it, less Results before it.
-    const fitGain = fitIn(turn.records) - fitIn(index ? turns[index - 1].records : []);
     if (asked > 0)
       rows.push({
         turn: turn.turn,
         asked,
-        shown: asked > LISTED_IN_CHAT_MAX ? Math.max(shown, fitGain) : shown,
+        shown,
         seconds: lastAt === null ? null : Math.round((lastAt - start) / 1000),
       });
   });
   return rows;
 }
 
-/** delivered: all asked shown; stated: fewer, and Kruit said the gap; else not delivered. */
-export function completionOutcome(row, gap) {
-  if (row.shown >= row.asked) return "delivered";
-  return gap === "said" ? "stated" : "not delivered";
-}
-
+export const requestOutcomes = ["delivered", "stated", "not delivered", "superseded", "unobserved"];
 /** Counts and list times over request rows (each with an outcome). */
 export function completionSummary(rows) {
   const count = (outcome) => rows.filter((row) => row.outcome === outcome).length;
@@ -87,6 +66,8 @@ export function completionSummary(rows) {
     delivered: count("delivered"),
     stated: count("stated"),
     notDelivered: count("not delivered"),
+    superseded: count("superseded"),
+    unobserved: count("unobserved"),
     p50: at(0.5),
     p90: at(0.9),
   };

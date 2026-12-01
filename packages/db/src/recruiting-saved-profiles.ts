@@ -9,6 +9,8 @@ export type RunToolResult = {
   effectId: string;
   toolName: string;
   endpoint: string;
+  /** This call executed against the platform Exa registration at its captured version. */
+  recruitingExaSource?: true;
   result: Prisma.JsonValue;
   createdAt: Date;
 };
@@ -77,6 +79,7 @@ export async function listRunToolResults(
             effectId: effect.id,
             toolName: route.toolName,
             endpoint,
+            ...(effect.recruitingExaSource ? { recruitingExaSource: true as const } : {}),
             result: effect.result,
             createdAt: effect.createdAt,
           },

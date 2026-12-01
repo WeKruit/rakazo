@@ -5,7 +5,7 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import type { MailReply } from "@rakazo/contracts";
+import type { MailReply, MessageBlock } from "@rakazo/contracts";
 import type { SendCardDisplay } from "../../approval-ask.js";
 
 // The runner's tool contract (plan step 5, maintainer 11-29 16:16): every tool a session offers is
@@ -120,6 +120,8 @@ export interface SendRequest {
     recipients: string[];
     content: string;
     sendAt?: string;
+    /** Exact saved versions the recruiter can preview on the same approval message. */
+    files?: Extract<MessageBlock, { kind: "file" }>[];
     /** A reply to an email: the original and the exact reply, editable on its card. */
     mailReply?: MailReply;
   };

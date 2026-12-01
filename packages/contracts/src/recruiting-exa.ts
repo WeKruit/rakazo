@@ -1,0 +1,64 @@
+import { z } from "zod";
+
+const criteria = z.array(z.object({ id: z.string(), statement: z.string() }));
+export const ExaRunBinding = z.object({
+  roleId: z.string(),
+  requestId: z.string().nullable(),
+  maxPeople: z.number().int().positive().optional(),
+  requirementsRevision: z.number().int(),
+  creationKey: z.string(),
+  createdAt: z.iso.datetime(),
+  runId: z.string(),
+  hardCriteria: criteria,
+  candidateKeys: z.array(z.string()),
+});
+export type ExaRunBinding = z.infer<typeof ExaRunBinding>;
+
+export const ExaCompletedPeopleRun = z.object({
+  id: z.string(),
+  status: z.literal("completed"),
+  output: z.object({
+    structured: z.object({ people: z.array(z.unknown()) }),
+    grounding: z.array(z.unknown()).optional(),
+  }),
+});
+export const ExaGroundedPerson = z.object({
+  linkedin_url: z.string(),
+  name: z.string().trim().min(1),
+  hard_criteria: z.unknown(),
+});
+export const ExaRequirementFinding = z.object({
+  id: z.string(),
+  status: z.enum(["confirmed", "insufficient", "contradicted"]),
+  evidence: z.string().nullable(),
+  source_urls: z.array(z.string()).optional(),
+});
+export const ExaGrounding = z.object({
+  field: z.string(),
+  citations: z.array(z.object({ url: z.string() })),
+});
+
+export type ExaFindingStatus = "confirmed" | "insufficient" | "contradicted";
+export type ExaVerificationIssue =
+  | "unmatched_requirement"
+  | "missing_evidence"
+  | "unattributed_source";
+
+export type ExaAssessmentEvidence = {
+  runId: string;
+  creationKey: string;
+  createdAt: string;
+  requestId: string | null;
+  sourceEffectId: string;
+  sourceUrls: string[];
+  hardCriteria: {
+    id: string;
+    statement: string;
+    status: ExaFindingStatus;
+    providerStatus?: ExaFindingStatus;
+    verificationIssue?: ExaVerificationIssue;
+    evidence: string;
+    sourceUrls: string[];
+    sources?: { url: string; scope: "person" | "finding" }[];
+  }[];
+};

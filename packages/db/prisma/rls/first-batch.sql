@@ -66,6 +66,12 @@ CREATE POLICY rakazo_actor_isolation ON recruiting_candidates FOR ALL
 USING (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_candidates."roleId"))
 WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_candidates."roleId")
   AND ("shortlistMessageId" IS NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.id = recruiting_candidates."shortlistMessageId")));
+ALTER TABLE recruiting_search_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_search_requests;
+CREATE POLICY rakazo_actor_isolation ON recruiting_search_requests FOR ALL
+USING (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_search_requests."roleId"))
+WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_search_requests."roleId")
+  AND EXISTS (SELECT 1 FROM messages m WHERE m.id = recruiting_search_requests."sourceMessageId" AND m.role='user' AND m."botId" IS NULL));
 ALTER TABLE recruiting_calibration_rounds ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_calibration_rounds;
 CREATE POLICY rakazo_actor_isolation ON recruiting_calibration_rounds FOR ALL

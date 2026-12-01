@@ -5,7 +5,10 @@ import type {
   RecruitingCandidateSource,
   RecruitingResearchObservation,
 } from "@rakazo/contracts";
-import { RecruitingResearchReadArtifactSchema } from "@rakazo/contracts";
+import {
+  RECRUITING_SEARCH_WAVE_MAX_PEOPLE,
+  RecruitingResearchReadArtifactSchema,
+} from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
@@ -13,10 +16,23 @@ import {
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
-import { IsolationError, listRunToolResults, Prisma } from "@rakazo/db";
+import {
+  accountSpend,
+  IsolationError,
+  listRunToolResults,
+  lockRecruitingSearchBudget,
+  Prisma,
+  reserveRecruitingDiscovery,
+  reserveRecruitingRecheck,
+  roleDiscoveryGate,
+  roleHardRequirementsSnapshot,
+  roleRequestProgress,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import type { ContactSource, FoundEmail } from "./contact-lookup.js";
+import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import {
   isPeopleSearchEndpoint,
   linkedinPersonKey,
@@ -110,10 +126,9 @@ const EDUCATION_SCHEMA = {
 
 /** Output shape a people-search agent run returns when the request names none. */
 /**
- * People one search run may return. The recruiter's rule: each try finds about 10 to 20 more,
- * never a wide sweep; a bigger request is several small tries, each limited below.
+ * The largest discovery wave. A role's calibration or outstanding request can call for fewer.
  */
-export const AGENT_RUN_MAX_PEOPLE = 20;
+export const AGENT_RUN_MAX_PEOPLE = RECRUITING_SEARCH_WAVE_MAX_PEOPLE;
 
 /** The grades a search gives a person it found, in the words Results already reads. */
 export const PEOPLE_MATCH_TIERS = ["Strong", "Promising", "Uncertain", "Partial"] as const;
@@ -131,7 +146,15 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
       maxItems: AGENT_RUN_MAX_PEOPLE,
       items: {
         type: "object",
-        required: ["name", "linkedin_url", "evidence", "match_score", "match_tier", "fit_reasons"],
+        required: [
+          "name",
+          "linkedin_url",
+          "evidence",
+          "match_score",
+          "match_tier",
+          "fit_reasons",
+          "hard_criteria",
+        ],
         properties: {
           name: { type: "string" },
           linkedin_url: { type: ["string", "null"], format: "uri" },
@@ -143,6 +166,30 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
             type: "string",
             description:
               "What the public profile says, facts only: titles, companies, dates, years, skills, languages, current location.",
+          },
+          hard_criteria: {
+            type: "array",
+            description:
+              "Give your judgment and explanation for each supplied hard requirement ID. Return [] for an empty set. Ground the whole person or the individual finding in your native citations.",
+            items: {
+              type: "object",
+              required: ["id", "status", "evidence"],
+              properties: {
+                id: { type: "string" },
+                source_urls: {
+                  type: "array",
+                  items: { type: "string", format: "uri" },
+                  description:
+                    "Exact public URLs in your native grounding that substantiate this finding about this person. Use [] when there is no source for this finding.",
+                },
+                status: { type: "string", enum: ["confirmed", "insufficient", "contradicted"] },
+                evidence: {
+                  type: ["string", "null"],
+                  description:
+                    "Quote or describe the specific fact the source establishes about this person, such as duties actually performed. An identity or a general company description does not establish a duty. Return insufficient if the sources do not establish the requirement.",
+                },
+              },
+            },
           },
           match_score: {
             type: "integer",
@@ -167,6 +214,14 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
 } as const;
 /** Most one deeper search for people may spend; observed deeper runs cost $0.3 to $1.4. */
 export const AGENT_RUN_FIND_MAX_COST_USD = 2;
+// Fixed Agent research fees (https://exa.ai/docs/admin/pricing).
+const FIXED_EFFORT_PRICE: Record<string, number> = {
+  minimal: 0.012,
+  low: 0.025,
+  medium: 0.1,
+  high: 0.5,
+  xhigh: 1,
+};
 /** The conversation and role a run works in. */
 async function runRole(
   prisma: PrismaClient,
@@ -245,7 +300,14 @@ export function searchThatFoundNobody(
   returned: unknown,
   endpoint: string,
 ): Record<string, unknown> | null {
-  if (mcpObject(returned)?.status !== "completed" || peopleFromSearch(returned, endpoint).length)
+  const body = mcpObject(returned);
+  const people = record(record(body?.output)?.structured)?.people;
+  if (
+    body?.status !== "completed" ||
+    !Array.isArray(people) ||
+    people.length ||
+    peopleFromSearch(returned, endpoint).length
+  )
     return null;
   return { ...record(returned), people: [], note: SEARCH_RETURNED_NOBODY };
 }
@@ -372,13 +434,26 @@ export async function prepareAgentRun(
   server: Pick<McpServer, "id" | "revision" | "transport" | "endpoint">,
   toolName: string,
   args: Record<string, unknown>,
+  receipt?: {
+    creationKey: string;
+    dispatch?: { token: string; createdAt: string };
+    bind(binding: Omit<ExaRunBinding, "runId">): void;
+  },
 ): Promise<Record<string, unknown>> {
   if (!isAgentRunTool(server, toolName)) return args;
   const named = (["runId", "previousRunId"] as const).filter((field) => args[field] !== undefined);
+  const run = await runRole(prisma, actor);
+  const roleId = run?.thread.activeRecruitingRoleId;
   if (named.length) {
     const owned = new Set<string>();
-    for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, "agent_run")) {
-      const id = mcpObject(receipt.result)?.id;
+    for await (const creation of nativeMcpCreationReceipts(prisma, actor, server, "agent_run", {
+      threadId: run?.threadId,
+    })) {
+      if (creation.args.runId !== undefined) continue;
+      const id = mcpObject(creation.result)?.id;
+      const bound = ExaRunBinding.safeParse(record(creation.result)?.recruitingSearchBinding);
+      if (bound.success && (bound.data.roleId !== roleId || bound.data.runId !== id)) continue;
+      if (bound.success && id === args.runId) receipt?.bind(bound.data);
       if (typeof id === "string") owned.add(id);
       if (named.every((field) => owned.has(String(args[field])))) break;
     }
@@ -390,17 +465,33 @@ export async function prepareAgentRun(
             : "This agent run is not available in your workspace.",
         );
   }
-  if (args.runId !== undefined) return args;
-  const run = await runRole(prisma, actor);
+  if (args.runId !== undefined) return { runId: args.runId };
   // Every search is a small try of 10 to 20 people (the recruiter's rule), so ultra, which is for
   // thousand-person sweeps, runs as auto.
   const effort = args.effort === "ultra" ? "auto" : args.effort;
-  const metered = effort === "auto";
-  const cap = AGENT_RUN_FIND_MAX_COST_USD;
+  const metered = effort === undefined || effort === "auto";
+  const spend = roleId ? await accountSpend(prisma, actor.userId) : null;
+  const available = spend
+    ? Math.max(0, spend.capUsd - spend.spentUsd)
+    : AGENT_RUN_FIND_MAX_COST_USD;
+  const cap = Math.min(available, AGENT_RUN_FIND_MAX_COST_USD);
+  const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
+  if (minimum === undefined || cap < minimum)
+    throw new Error("The remaining account budget does not cover this search effort.");
   const asked = Number(record(args.budget)?.maxCostDollars);
+  const maximum = metered
+    ? Math.min(Number.isFinite(asked) && asked >= 1 ? asked : AGENT_RUN_FIND_MAX_COST_USD, cap)
+    : minimum;
+  const budget = { minimum, maximum };
   // The agent's own system prompt for the search is left out: the one staging run that carried one
   // (2026-11-27) returned all ten people without a score, and what the recruiter wants is the query.
-  const { budget: _budget, systemPrompt: _steer, ...rest } = args;
+  const {
+    budget: _budget,
+    systemPrompt: _steer,
+    metadata: _metadata,
+    recheckCandidateKeys,
+    ...rest
+  } = args;
   // One people search (decided 2026-11-27): a run finds and grades people in one go, so people
   // already saved are never sent back to be graded a second way (searchSchemaForAgent).
   const { data: _toGrade, ...input } = record(args.input) ?? {};
@@ -412,7 +503,7 @@ export async function prepareAgentRun(
     ...(metered
       ? {
           budget: {
-            maxCostDollars: Number.isFinite(asked) && asked >= 1 ? Math.min(asked, cap) : cap,
+            maxCostDollars: maximum,
           },
         }
       : {}),
@@ -420,10 +511,29 @@ export async function prepareAgentRun(
     // their people came back without the search's grade, and Results listed them as not rated.
     outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
   };
-  const roleId = run?.thread.activeRecruitingRoleId;
-  if (!roleId) return prepared;
+  if (!roleId) {
+    if (recheckCandidateKeys !== undefined)
+      throw new IsolationError("Recheck requires a saved role.");
+    return prepared;
+  }
+  const scope = { roleId, spaceId: actor.spaceId, userId: actor.userId };
+  const targeted = recheckCandidateKeys !== undefined;
+  if (
+    targeted &&
+    (!Array.isArray(recheckCandidateKeys) ||
+      !recheckCandidateKeys.length ||
+      recheckCandidateKeys.length > AGENT_RUN_MAX_PEOPLE ||
+      !recheckCandidateKeys.every((k) => typeof k === "string" && k.startsWith("linkedin:/in/")))
+  )
+    throw new IsolationError("Recheck requires up to twenty saved LinkedIn identities.");
+  const keys = targeted ? [...new Set(recheckCandidateKeys as string[])] : [];
+
   const saved = await prisma.recruitingCandidate.findMany({
-    where: { roleId, role: { id: roleId, spaceId: actor.spaceId, userId: actor.userId } },
+    where: {
+      roleId,
+      ...(targeted ? { candidateKey: { in: keys } } : {}),
+      role: { id: roleId, spaceId: actor.spaceId, userId: actor.userId },
+    },
     select: { candidateKey: true },
   });
   const exclusion = saved.flatMap(({ candidateKey }) =>
@@ -431,6 +541,86 @@ export async function prepareAgentRun(
       ? [{ linkedin_url: `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}` }]
       : [],
   );
+  const admission = targeted
+    ? { ...(await roleRequestProgress(prisma, scope)), maxPeople: keys.length }
+    : receipt && actor.runId
+      ? await reserveRecruitingDiscovery(
+          prisma,
+          scope,
+          actor.runId,
+          receipt.creationKey,
+          receipt.dispatch && { ...receipt.dispatch, budget },
+        )
+      : await roleDiscoveryGate(prisma, scope);
+  const { requestId, maxPeople } = admission;
+  const { hardCriteria, revision } =
+    "hardCriteria" in admission ? admission : await roleHardRequirementsSnapshot(prisma, scope);
+  prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
+  if (targeted)
+    prepared.query +=
+      "\nVerify only the people in input.data. Preserve their identities. Return no new people.";
+  if (targeted && saved.length !== keys.length)
+    throw new IsolationError("A named person is not saved in this role.");
+  if (receipt) {
+    const binding = {
+      roleId,
+      requestId,
+      requirementsRevision: revision,
+      hardCriteria,
+      candidateKeys: keys,
+      ...(!targeted ? { maxPeople } : {}),
+      creationKey: receipt.creationKey,
+      createdAt: receipt.dispatch?.createdAt ?? new Date().toISOString(),
+    };
+    if (receipt.dispatch) {
+      const reservedUsd =
+        targeted && actor.runId
+          ? await reserveRecruitingRecheck(
+              prisma,
+              scope,
+              actor.runId,
+              receipt.dispatch.token,
+              binding,
+              budget,
+            )
+          : "reservedUsd" in admission
+            ? admission.reservedUsd
+            : undefined;
+      if (metered && reservedUsd !== undefined) prepared.budget = { maxCostDollars: reservedUsd };
+      prepared.metadata = { recruitingDispatch: receipt.dispatch.token };
+    }
+    receipt.bind(binding);
+  }
+  if (targeted) {
+    const properties = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties;
+    return {
+      ...prepared,
+      input: { data: exclusion },
+      outputSchema: {
+        type: "object",
+        required: ["people"],
+        properties: {
+          people: {
+            type: "array",
+            maxItems: keys.length,
+            items: {
+              type: "object",
+              required: ["name", "linkedin_url", "hard_criteria"],
+              properties: {
+                name: properties.name,
+                linkedin_url: properties.linkedin_url,
+                hard_criteria: properties.hard_criteria,
+              },
+            },
+          },
+        },
+      },
+    };
+  }
+  prepared.outputSchema = {
+    ...AGENT_RUN_PEOPLE_SCHEMA,
+    properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: maxPeople } },
+  };
   const given = Array.isArray(input.exclusion) ? input.exclusion : [];
   const ready = exclusion.length
     ? { ...prepared, input: { ...input, exclusion: [...given, ...exclusion] } }
@@ -441,10 +631,10 @@ export async function prepareAgentRun(
 /**
  * A finished people-search agent run reports what it cost in dollars; it goes in the usage ledger
  * once per run (as that service's credits, one per dollar), however often the run is read.
- * Accounting never fails the call it observes.
+ * An error settling a bound run leaves its reservation intact for recovery from the original receipt.
  */
 export async function recordAgentRunCost(
-  prisma: Pick<PrismaClient, "usageRecord">,
+  prisma: Pick<PrismaClient, "usageRecord" | "$transaction">,
   actor: Pick<AdapterContext, "userId" | "spaceId" | "botId" | "runId">,
   server: Pick<McpServer, "slug" | "transport" | "endpoint">,
   toolName: string,
@@ -458,16 +648,22 @@ export async function recordAgentRunCost(
   )
     return;
   const body = mcpObject(result);
-  const dollars = Number(record(body?.costDollars)?.total);
+  const rawCost = record(body?.costDollars)?.total;
+  const dollars =
+    typeof rawCost === "number" || (typeof rawCost === "string" && rawCost.trim())
+      ? Number(rawCost)
+      : NaN;
   if (
-    body?.status !== "completed" ||
+    !["completed", "failed", "cancelled"].includes(String(body?.status)) ||
+    !body ||
     typeof body.id !== "string" ||
     !Number.isFinite(dollars) ||
-    !(dollars > 0)
+    dollars < 0
   )
     return;
-  await prisma.usageRecord
-    .createMany({
+  const binding = ExaRunBinding.safeParse(record(result)?.recruitingSearchBinding).data;
+  const recordUsage = (db: Pick<PrismaClient, "usageRecord">) =>
+    db.usageRecord.createMany({
       data: [
         {
           spaceId: actor.spaceId,
@@ -487,10 +683,27 @@ export async function recordAgentRunCost(
         },
       ],
       skipDuplicates: true,
-    })
-    .catch((error: unknown) =>
-      getLogger().warn("agent run cost not recorded", { error: String(error) }),
+    });
+  if (binding && binding.runId === body.id) {
+    await withTransactionRetry(() =>
+      prisma.$transaction(async (tx) => {
+        await lockRecruitingSearchBudget(tx, actor.userId);
+        await recordUsage(tx);
+        await tx.$executeRaw`UPDATE external_effects e SET "recruitingReservedUsd"=NULL FROM runs r
+          WHERE r.id=e."runId" AND r."userId"=${actor.userId} AND e."spaceId"=${actor.spaceId}
+            AND e."idempotencyKey"=${binding.creationKey} AND e."recruitingReservedUsd" IS NOT NULL
+            AND ((e.result #>> '{recruitingSearchBinding,runId}'=${binding.runId}
+              AND e.result #>> '{recruitingSearchBinding,roleId}'=${binding.roleId})
+              OR (e.status IN ('executing','uncertain')
+                AND e.result #>> '{pendingRecruitingSearch,binding,creationKey}'=${binding.creationKey}
+                AND e.result #>> '{pendingRecruitingSearch,binding,roleId}'=${binding.roleId}))`;
+      }),
     );
+    return;
+  }
+  await recordUsage(prisma).catch((error: unknown) =>
+    getLogger().warn("agent run cost not recorded", { error: String(error) }),
+  );
 }
 
 /** What this account's earlier contact lookups did, by LinkedIn key. */

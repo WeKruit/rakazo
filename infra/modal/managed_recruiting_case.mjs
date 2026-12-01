@@ -196,7 +196,10 @@ export async function runRecruitingCase({
       new URL("../../packages/core/src/recruiting-defaults.ts", import.meta.url).href,
       import.meta.url,
     );
-    const editRule = rules.RECRUITING_EMAIL_VERBATIM_EDIT;
+    const emailSkill = rules.RECRUITING_DEFAULT_SKILLS.find(
+      (skill) => skill.name === "Write an email or template",
+    );
+    const editRule = emailSkill.body;
     report.emailSkill = {
       name: "Write an email or template",
       source: "packages/core/src/recruiting-defaults.ts",

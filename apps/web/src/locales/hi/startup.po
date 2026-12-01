@@ -26,13 +26,15 @@ msgid " and {moreEmailed} more"
 msgstr ""
 
 #. placeholder {0}: candidatePage.counts.candidates
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/RecruitingPanel.tsx
-msgid "{0, plural, =1 {# candidate in the pool} other {# candidates in the pool}}"
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
 msgstr ""
 
 #. placeholder {0}: candidatePage.total
 #: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
+msgid "{0, plural, =1 {# shortlisted candidate} other {# shortlisted candidates}}"
 msgstr ""
 
 #. placeholder {0}: waiting.length
@@ -40,19 +42,18 @@ msgstr ""
 msgid "{0, plural, one {# item needs your attention} other {# items need your attention}}"
 msgstr "{0, plural, other {# चीज़ों पर आपका ध्यान चाहिए}}"
 
-#. placeholder {0}: group.shown
-#: src/pages/shell/RecruitingNavigation.tsx
-msgid "{0, plural, one {# person shown} other {# people shown}}"
-msgstr ""
-
 #. placeholder {0}: step.peopleWithEmail
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{0, plural, one {# person with email} other {# people with email}}"
 msgstr ""
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "{0} candidates"
+#. placeholder {0}: progress.counted
+#. placeholder {0}: round.progress.counted
+#. placeholder {1}: progress.target
+#. placeholder {1}: round.progress.target
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "{0} / {1} verified"
 msgstr ""
 
 #. placeholder {0}: campaign.leads.length
@@ -104,6 +105,11 @@ msgstr ""
 msgid "{0} people shortlisted in this period."
 msgstr ""
 
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "{0} saved candidates"
+msgstr ""
+
 #. placeholder {0}: chosen.length
 #. placeholder {0}: people.length
 #. placeholder {0}: selected.size
@@ -128,7 +134,9 @@ msgstr ""
 msgid "{0} sequences"
 msgstr ""
 
+#. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
+#: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"
 msgstr ""
@@ -300,6 +308,10 @@ msgstr ""
 msgid "7 day period"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "A replacement calibration sample was requested."
+msgstr "कैलिब्रेशन के लिए उम्मीदवारों का नया समूह माँगा गया है।"
+
 #: src/components/background-task-time.ts
 msgid "About {minutes} min left"
 msgstr ""
@@ -310,10 +322,6 @@ msgstr ""
 
 #: src/pages/shell/bot-picker.tsx
 msgid "About spaces"
-msgstr ""
-
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Accepted. Finding more people."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -465,8 +473,8 @@ msgid "All contacts"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "All matches"
-msgstr ""
+msgid "All Exa grades"
+msgstr "सभी Exa ग्रेड"
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "All metrics"
@@ -669,6 +677,10 @@ msgstr ""
 msgid "Awaiting feedback"
 msgstr ""
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Awaiting sourced evidence for the current requirements."
+msgstr ""
+
 #: src/components/computer/FilesApp.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/shell/StackedConversation.tsx
@@ -801,6 +813,10 @@ msgstr ""
 msgid "Calendar days"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Calibration accepted."
+msgstr ""
+
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -864,6 +880,10 @@ msgstr ""
 
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Candidate table"
+msgstr ""
+
+#: src/pages/recruiting/AssessmentCard.tsx
+msgid "Candidate-level source"
 msgstr ""
 
 #: src/pages/recruiting/CrmWorkbench.tsx
@@ -1644,6 +1664,11 @@ msgstr ""
 msgid "Current company"
 msgstr ""
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Current hard requirements"
+msgstr ""
+
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "वर्तमान पासवर्ड"
@@ -1821,6 +1846,10 @@ msgstr ""
 
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Does not qualify"
 msgstr ""
 
 #: src/pages/recruiting/CandidateContactStop.tsx
@@ -2039,6 +2068,15 @@ msgstr ""
 msgid "Evidence"
 msgstr ""
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "Exa grade"
+msgstr "Exa ग्रेड"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Exa score"
+msgstr "Exa स्कोर"
+
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Execution progress is not reported"
 msgstr ""
@@ -2210,10 +2248,6 @@ msgstr ""
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "First reply p50 · p95"
-msgstr ""
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Fit"
 msgstr ""
 
 #: src/pages/recruiting/CriteriaEditor.tsx
@@ -2410,6 +2444,10 @@ msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Inbox conversations"
+msgstr ""
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Ineligible"
 msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
@@ -2631,6 +2669,7 @@ msgstr ""
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/shared.tsx
@@ -2708,11 +2747,6 @@ msgstr ""
 msgid "Match"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Match group"
-msgstr ""
-
-#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Match score"
 msgstr ""
@@ -2895,11 +2929,6 @@ msgstr ""
 msgid "Name: {0}"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Needs a closer look"
-msgstr ""
-
 #: src/components/InactiveAsk.tsx
 #: src/lib/roster-status.ts
 #: src/pages/shell/Transcript.tsx
@@ -2943,7 +2972,6 @@ msgid "New password"
 msgstr "नया पासवर्ड"
 
 #: src/pages/shell/RecruitingNavigation.tsx
-#: src/pages/shell/useShellController.tsx
 msgid "New role"
 msgstr ""
 
@@ -3041,6 +3069,11 @@ msgstr ""
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "No evidence provided."
 msgstr ""
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "No Exa grade"
+msgstr "Exa ग्रेड उपलब्ध नहीं है"
 
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
@@ -3193,6 +3226,10 @@ msgstr ""
 msgid "No usage yet"
 msgstr ""
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "No verification is available for this row."
+msgstr ""
+
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr ""
@@ -3205,6 +3242,12 @@ msgstr ""
 msgid "Not a fit: {name}"
 msgstr ""
 
+#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/SkillEvidence.tsx
+msgid "Not checked"
+msgstr ""
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Not emailed yet: {waitingNames}"
 msgstr ""
@@ -3213,17 +3256,11 @@ msgstr ""
 msgid "Not interested"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Not rated yet"
-msgstr ""
-
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Not reported"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Not reviewed yet"
 msgstr ""
@@ -3407,6 +3444,14 @@ msgstr ""
 msgid "Original email content"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Original email preview"
+msgstr "मूल ईमेल की झलक"
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Original email text"
+msgstr "मूल ईमेल का पाठ"
+
 #: src/pages/shell/chat-context.tsx
 msgid "Original message unavailable"
 msgstr "मूल संदेश उपलब्ध नहीं है"
@@ -3492,7 +3537,6 @@ msgstr ""
 
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Partial match"
 msgstr ""
@@ -3548,6 +3592,11 @@ msgstr ""
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Paused"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Pending verification"
 msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
@@ -3982,6 +4031,10 @@ msgstr ""
 msgid "Request review"
 msgstr ""
 
+#: src/pages/recruiting/AssessmentCard.tsx
+msgid "Requirement-level source"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Research round"
 msgstr ""
@@ -4221,6 +4274,10 @@ msgstr "रूटीन"
 msgid "Routines"
 msgstr "रूटीन्स"
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Ruled out by the recruiter."
+msgstr ""
+
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Run time must be in the future."
 msgstr ""
@@ -4433,6 +4490,10 @@ msgstr ""
 msgid "Search mail…"
 msgstr ""
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search receipt unconfirmed"
+msgstr ""
+
 #: src/pages/shell/ShellConversation.tsx
 msgid "Search refinement"
 msgstr ""
@@ -4468,6 +4529,10 @@ msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Search sequences…"
+msgstr ""
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search stopped"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -4909,6 +4974,10 @@ msgstr "बोलें"
 msgid "Speak this reply"
 msgstr "यह उत्तर बोलकर सुनाएं"
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Spending limit reached"
+msgstr ""
+
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO अस्थायी रूप से उपलब्ध नहीं है। फिर कोशिश करें।"
@@ -5026,12 +5095,6 @@ msgstr "रोक दिया गया।"
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Stored CRM messages only. Native and imported correspondence are not included. Complete first-contact and shortlist history, automated-reply classification, and unmatched identities are unknown."
-msgstr ""
-
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Strong Match"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
@@ -5190,6 +5253,10 @@ msgstr ""
 msgid "The reply stopped. Try again."
 msgstr ""
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "The saved findings do not cover the current requirements."
+msgstr ""
+
 #: src/components/MailReplyAskContent.tsx
 msgid "The sending address changed. Prepare a new reply for review."
 msgstr ""
@@ -5293,6 +5360,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Through (UTC)"
+msgstr ""
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Time limit reached"
 msgstr ""
 
 #: src/pages/recruiting/EmailConversation.tsx
@@ -5567,6 +5638,10 @@ msgstr ""
 msgid "Value"
 msgstr ""
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Verified"
+msgstr ""
+
 #: src/lib/user-error.ts
 msgid "Verify your email first. We sent you a new link."
 msgstr ""
@@ -5722,12 +5797,6 @@ msgstr "काम चल रहा है…"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
-msgstr ""
-
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Worth Talking"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx

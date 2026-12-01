@@ -1,0 +1,1915 @@
+import { readFile } from "node:fs/promises";
+import type { Actor, RecruitingSourceRef } from "@rakazo/contracts";
+import { boundDirectApprovalRequest } from "@rakazo/core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
+import { connectorDefinitions } from "../../adapters/src/agent-session/tools/connector/catalog.js";
+import { createEffectLedger, effectKey } from "../../adapters/src/agent-session/tools/effects.js";
+import { peopleSearchReturned } from "../../adapters/src/agent-session/tools/recruiting/research.js";
+import { McpConnector } from "../../adapters/src/mcp-connector.js";
+import { cancelPeopleSearchRuns } from "../../adapters/src/people-search-cancel.js";
+import {
+  callPeopleSearchRun,
+  PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+} from "../../adapters/src/people-search-runs.js";
+import {
+  rearmRecruitingAgentRunWaits,
+  reconcileRecruitingSearchDispatches,
+  waitForRecruitingAgentRun,
+} from "../../adapters/src/recruiting-agent-run-wait.js";
+import type { ExaRunBinding } from "../../adapters/src/recruiting-exa-evidence.js";
+import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
+import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting-research.js";
+import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
+import {
+  logicalHref,
+  mcpFetch,
+  TEST_NETWORK,
+} from "../../adapters/src/testing/mcp-connector-fixture.js";
+import type { Prisma, PrismaClient } from "./client.js";
+import { createDb, Prisma as PrismaSql } from "./client.js";
+import * as recruiting from "./index.js";
+import { roleRequestProgress } from "./recruiting-request-progress.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
+
+describePostgres("Exa qualification and replacement calibration (PostgreSQL)", () => {
+  const suffix = crypto.randomUUID();
+  const userId = `evidence-owner-${suffix}`;
+  const foreignUserId = `other-evidence-owner-${suffix}`;
+  const spaceId = `evidence-space-${suffix}`;
+  const organizationId = `evidence-org-${suffix}`;
+  const actor: Actor = { userId, spaceId, email: "owner@example.test", isDeploymentOwner: false };
+  let prisma: PrismaClient;
+  let close: () => Promise<void>;
+  let botId: string;
+
+  beforeAll(async () => {
+    const db = createDb(databaseUrl!);
+    prisma = db.prisma;
+    close = async () => {
+      await prisma.$disconnect();
+      await db.pool.end();
+    };
+    await prisma.user.create({
+      data: { id: userId, name: "Owner", email: `${userId}@example.test` },
+    });
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Synthetic", slug: organizationId, createdAt: new Date() },
+    });
+    await prisma.space.create({ data: { id: spaceId, organizationId, name: "Space" } });
+    botId = (await prisma.bot.create({ data: { spaceId, userId, name: "Sourcer", color: "blue" } }))
+      .id;
+  });
+  afterAll(async () => {
+    if (!prisma) return;
+    await prisma.organization.deleteMany({ where: { id: organizationId } });
+    await prisma.user.deleteMany({ where: { id: { in: [userId, foreignUserId] } } });
+    await close();
+  });
+
+  const source = (messageId: string): RecruitingSourceRef => ({
+    id: `source-${messageId}`,
+    kind: "original_material",
+    anchor: { kind: "message", messageId, locator: "text:0" },
+    readState: "read",
+    readAt: "2026-10-15T00:00:00.000Z",
+  });
+
+  async function roleRunFixture(
+    text = "At least seven years",
+    hard = { id: "experience", statement: "At least seven years" },
+    owner = { actor, botId },
+  ) {
+    const group = await prisma.chatGroup.create({
+      data: {
+        spaceId,
+        userId: owner.actor.userId,
+        name: "Role search",
+        members: { create: { botId: owner.botId } },
+      },
+    });
+    const thread = await prisma.thread.create({
+      data: { spaceId, userId: owner.actor.userId, groupId: group.id },
+    });
+    const message = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text }],
+    });
+    const ref = source(message.id);
+    const role = await recruiting.createRecruitingRole(prisma, owner.actor, {
+      sourceThreadId: thread.id,
+      expectedRevision: 0,
+      title: "Software engineer",
+      sourceRefs: [ref],
+      preferences: [],
+      definitionQuestions: [],
+      criteria: [
+        {
+          id: hard.id,
+          priority: "hard",
+          expression: { kind: "atom", id: hard.id, statement: hard.statement },
+          sourceRefs: [ref],
+          definitionQuestions: [],
+        },
+      ],
+    });
+    const run = await prisma.run.create({
+      data: {
+        spaceId,
+        userId: owner.actor.userId,
+        botId: owner.botId,
+        threadId: thread.id,
+        status: "running",
+        trigger: "user",
+        sourceMessageId: message.id,
+      },
+    });
+    return { thread, message, role, run };
+  }
+
+  async function exaRoute(ownerId: string) {
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId,
+        userId: ownerId,
+        name: "Exa",
+        slug: `history-${crypto.randomUUID()}`,
+        transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    return {
+      connectorId: "mcp",
+      resourceId: server.id,
+      resourceRevision: server.revision,
+      toolName: "agent_run",
+    };
+  }
+
+  const paidScope = (f: Awaited<ReturnType<typeof roleRunFixture>>) => ({
+    ...actor,
+    threadId: f.thread.id,
+    botId,
+    roleId: f.role.role.id,
+    sessionId: f.thread.id,
+    hideVendors: true,
+  });
+
+  function paidSearchCaller(connector: McpConnector, route: Awaited<ReturnType<typeof exaRoute>>) {
+    return async (
+      f: Awaited<ReturnType<typeof roleRunFixture>>,
+      id: string,
+      runId = f.run.id,
+      signal = new AbortController().signal,
+    ) => {
+      const ctx = {
+        ...actor,
+        botId,
+        runId,
+        operationId: runId,
+        traceId: id,
+        signal,
+      };
+      const name = "people-search__agent_run";
+      const defs = connectorDefinitions(
+        { prisma, connector, effects: createEffectLedger(prisma), context: async () => ctx },
+        [{ name, description: "Search", inputSchema: { type: "object" }, route }],
+        new Map([[route.resourceId, PLATFORM_PEOPLE_SEARCH_ENDPOINT]]),
+      );
+      const tool = defs[0]!;
+      if (tool.effect !== "read") throw new Error("Expected paid search tool");
+      return tool.run(
+        { query: "People matching the role", effort: "low" },
+        {
+          scope: paidScope(f),
+          operationId: runId,
+          invocationId: id,
+          signal: ctx.signal,
+          progress: () => {},
+          memo: { getMemo: async () => undefined, setMemo: async () => {} },
+          services: {
+            effects: createEffectLedger(prisma),
+            confirmation: createSendConfirmation({ prisma, effects: createEffectLedger(prisma) }),
+          },
+        },
+      );
+    };
+  }
+
+  async function acceptWake(f: Awaited<ReturnType<typeof roleRunFixture>>, previousRunId: string) {
+    const wake = await prisma.sessionInput.findFirstOrThrow({
+      where: {
+        session: { threadId: f.thread.id },
+        deliveredAt: null,
+        payload: { path: ["recruitingRequestId"], equals: f.message.id },
+      },
+    });
+    expect(wake.payload).toMatchObject({ internal: true, recruitingRequestId: f.message.id });
+    await prisma.run.update({ where: { id: previousRunId }, data: { status: "completed" } });
+    const run = await prisma.run.create({
+      data: {
+        id: wake.id,
+        spaceId,
+        userId,
+        botId,
+        threadId: f.thread.id,
+        status: "running",
+        trigger: "recruiting_research",
+      },
+    });
+    const lease = await recruiting.acquireSessionLease(
+      prisma,
+      wake.sessionId,
+      "offline-payment-worker",
+    );
+    expect(lease).toBeTruthy();
+    expect(
+      await recruiting.markSessionInputDelivered(prisma, lease!, wake.id, {
+        operationId: run.id,
+      }),
+    ).toBe(true);
+    return run.id;
+  }
+
+  it("keeps a REST 402 on its request, suppresses automatic POSTs, and resumes that same request once", async () => {
+    const original = await roleRunFixture();
+    const other = await roleRunFixture();
+    const route = await exaRoute(userId);
+    await prisma.botMcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        botId,
+        serverId: route.resourceId,
+        allowAllTools: false,
+        allowedTools: ["agent_run"],
+      },
+    });
+    const unrelated = await roleRunFixture();
+    const actors = [original, other, unrelated];
+    for (const f of actors)
+      await prisma.$transaction((tx) =>
+        recruiting.setRoleSearchTarget(tx, { ...actor, roleId: f.role.role.id }, f.message, {
+          asked: 3,
+        }),
+      );
+    const api = "https://api.exa.ai/agent/runs";
+    const mcp = mcpFetch(
+      { failNext: false, initializations: 0 },
+      PLATFORM_PEOPLE_SEARCH_ENDPOINT + ",agent_run",
+    );
+    const reason = "Acceptance search or total target limit reached";
+    const calls: string[] = [];
+    let refusalStatus: number | undefined = 402;
+    const transport = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = logicalHref(input, init);
+      if (new URL(url).hostname === "mcp.exa.ai") return mcp(input, init);
+      if (url !== api || init?.method !== "POST") throw new Error("Unexpected test transport");
+      calls.push(String(init.body));
+      return refusalStatus
+        ? Response.json(
+            {
+              message:
+                refusalStatus === 402 ? reason : "Invalid query mentioning HTTP 402 and credits",
+            },
+            { status: refusalStatus },
+          )
+        : Response.json({ id: "agent_run_admitted_" + calls.length, status: "running" });
+    };
+    vi.stubEnv("EXA_API_KEY", "offline-payment-test-key");
+    vi.stubGlobal("fetch", transport);
+    const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
+    const scope = paidScope;
+    const call = paidSearchCaller(connector, route);
+    const lookup = () => roleRequestProgress(prisma, scope(original));
+    try {
+      await expect(call(original, "refusal-" + suffix)).rejects.toThrow(reason);
+      await expect(call(original, "refusal-" + suffix)).rejects.toThrow(reason);
+      expect(calls).toHaveLength(1);
+      expect(await lookup()).toMatchObject({
+        requestId: original.message.id,
+        limit: "provider",
+        providerRefusal: reason,
+        target: 3,
+        counted: 0,
+        remaining: 3,
+        stopped: false,
+      });
+      const saved = await prisma.externalEffect.findFirstOrThrow({
+        where: { runId: original.run.id, kind: "people-search__agent_run" },
+      });
+      expect(saved.status).toBe("failed");
+      expect(saved.recruitingReservedUsd).toBeNull();
+      expect(JSON.stringify(saved.result)).toContain("3 still needed");
+      await prisma.recruitingCalibrationRound.create({
+        data: {
+          roleId: original.role.role.id,
+          round: 1,
+          candidateKeys: Array.from({ length: 10 }, (_, i) => "sample-" + i),
+          effectId: "paid-cal-" + suffix,
+          approvedAt: new Date(),
+          ownerBotId: botId,
+        },
+      });
+      expect(
+        await prisma.$transaction((tx) =>
+          recruiting.continueRoleDiscovery(tx, scope(original), "repeated-wake"),
+        ),
+      ).toBeNull();
+      await expect(call(original, "new-tool-call-" + suffix)).rejects.toThrow(reason);
+      expect(calls).toHaveLength(1);
+      await expect(
+        prisma.$transaction((tx) =>
+          recruiting.setRoleSearchTarget(tx, scope(original), original.message, { resume: true }),
+        ),
+      ).rejects.toThrow("new recruiter instruction");
+      refusalStatus = undefined;
+      await prisma.recruitingCalibrationRound.create({
+        data: {
+          roleId: other.role.role.id,
+          round: 1,
+          candidateKeys: Array.from({ length: 10 }, (_, i) => "cal-other-" + i),
+          effectId: "other-cal-" + suffix,
+          ownerBotId: botId,
+        },
+      });
+      await recruiting.approveRecruitingCalibrationRound(prisma, actor, {
+        threadId: other.thread.id,
+        round: 1,
+      });
+      const automatic = await acceptWake(other, other.run.id);
+      await call(other, "other-" + suffix, automatic);
+      expect(calls).toHaveLength(2);
+      expect(await roleRequestProgress(prisma, scope(other))).toMatchObject({
+        activeSearchRunId: "agent_run_admitted_2",
+      });
+      expect(
+        await prisma.message.count({ where: { threadId: other.thread.id, role: "user" } }),
+      ).toBe(1);
+      const message = await recruiting.createThreadMessage(prisma, {
+        threadId: original.thread.id,
+        role: "user",
+        blocks: [
+          { kind: "text", text: "I increased the provider budget. Continue this same search." },
+        ],
+      });
+      await prisma.run.update({ where: { id: original.run.id }, data: { status: "completed" } });
+      const resumed = await prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          threadId: original.thread.id,
+          status: "running",
+          trigger: "user",
+          sourceMessageId: message.id,
+        },
+      });
+      const effect = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: resumed.id,
+          kind: "recruiting_research",
+          status: "executing",
+          idempotencyKey: "resume-payment-" + suffix,
+          request: { operation: "resume_search" },
+        },
+      });
+      const progress = await recruiting.saveRoleSearchTarget(prisma, actor, resumed.id, effect.id, {
+        operation: "resume_search",
+      });
+      expect(progress).toMatchObject({ requestId: original.message.id, remaining: 3 });
+      expect(progress).not.toHaveProperty("limit");
+      const nextRun = await acceptWake(original, resumed.id);
+      await call(original, "same-resumed-create-" + suffix, nextRun);
+      await call(original, "same-resumed-create-" + suffix, nextRun);
+      expect(calls).toHaveLength(3);
+      expect(
+        await prisma.message.count({ where: { threadId: original.thread.id, role: "user" } }),
+      ).toBe(2);
+      await expect(call(original, "while-running-" + suffix, nextRun)).rejects.toThrow();
+      expect(calls).toHaveLength(3);
+      refusalStatus = 422;
+      await expect(call(unrelated, "other-transport-" + suffix)).rejects.toThrow("HTTP 422");
+      expect(await roleRequestProgress(prisma, scope(unrelated))).not.toHaveProperty(
+        "providerRefusal",
+      );
+      expect(calls).toHaveLength(4);
+    } finally {
+      await connector.close();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      // The two accepted synthetic runs deliberately remain in flight at the assertion.
+      await prisma.externalEffect.deleteMany({
+        where: { run: { threadId: { in: actors.map((f) => f.thread.id) } } },
+      });
+    }
+  });
+
+  it("recovers an authorized search after a pre-connect failure, a throttle, and an accepted POST returning HTTP 503", async () => {
+    const f = await roleRunFixture();
+    const route = await exaRoute(userId);
+    await prisma.botMcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        botId,
+        serverId: route.resourceId,
+        allowAllTools: false,
+        allowedTools: ["agent_run"],
+      },
+    });
+    const scope = paidScope(f);
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 3 }),
+    );
+    const providerId = "agent_run_retry_" + suffix;
+    let attempts = 0;
+    let listReads = 0;
+    let runReads = 0;
+    const creations: string[] = [];
+    const mcp = mcpFetch(
+      { failNext: false, initializations: 0 },
+      PLATFORM_PEOPLE_SEARCH_ENDPOINT + ",agent_run",
+    );
+    const transport: typeof fetch = async (input, init) => {
+      const url = new URL(logicalHref(input, init));
+      if (url.hostname === "mcp.exa.ai") return mcp(input, init);
+      if (url.origin !== "https://api.exa.ai") throw new Error("Unexpected destination");
+      if (url.pathname === "/agent/runs" && init?.method === "POST") {
+        attempts++;
+        if (attempts === 1)
+          throw new TypeError("fetch failed", {
+            cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+          });
+        if (attempts === 2) return Response.json({ message: "Please retry" }, { status: 429 });
+        creations.push(JSON.parse(String(init.body)).metadata.recruitingDispatch);
+        return Response.json({ message: "upstream unavailable" }, { status: 503 });
+      }
+      if (url.pathname === "/agent/runs" && init?.method === "GET") {
+        listReads++;
+        return Response.json({
+          data:
+            listReads === 1
+              ? []
+              : [
+                  {
+                    id: providerId,
+                    object: "agent_run",
+                    status: "running",
+                    createdAt: new Date().toISOString(),
+                    request: { metadata: { recruitingDispatch: creations[0] } },
+                  },
+                ],
+          hasMore: false,
+        });
+      }
+      if (url.pathname === "/agent/runs/" + providerId && init?.method === "GET") {
+        runReads++;
+        return Response.json({ id: providerId, status: "completed", costDollars: { total: 0 } });
+      }
+      throw new Error("Unexpected search request");
+    };
+    vi.stubEnv("EXA_API_KEY", "offline-retry-test-key");
+    vi.stubGlobal("fetch", transport);
+    const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
+    const call = paidSearchCaller(connector, route);
+    try {
+      await expect(call(f, "retry-" + suffix)).rejects.toThrow();
+      expect(attempts).toBe(3);
+      expect(creations).toEqual([expect.any(String)]);
+      const currentEffect = () =>
+        prisma.externalEffect.findUniqueOrThrow({
+          where: { idempotencyKey: effectKey("retry-" + suffix) },
+        });
+      expect(await currentEffect()).toMatchObject({
+        status: "uncertain",
+        recruitingReservedUsd: expect.any(Number),
+      });
+      const enqueue = vi.fn(
+        async (
+          _job: ReturnType<typeof import("@rakazo/adapter-kit").recruitingAgentRunWaitJob>,
+        ) => {},
+      );
+      const deps = { prisma, jobs: { enqueue }, events: { wakeSessions: vi.fn(async () => {}) } };
+      const first = new Date(Date.now() + 180_000);
+      await rearmRecruitingAgentRunWaits(deps, first, 50);
+      await rearmRecruitingAgentRunWaits(deps, first, 50);
+      expect(listReads).toBe(1);
+      expect(await currentEffect()).toMatchObject({
+        status: "uncertain",
+        recruitingReservedUsd: expect.any(Number),
+      });
+      await expect(call(f, "while-unknown-" + suffix)).rejects.toThrow();
+      expect(attempts).toBe(3);
+      const next = new Date(first.getTime() + 180_000);
+      await rearmRecruitingAgentRunWaits(deps, next, 50);
+      expect(listReads).toBe(2);
+      expect(await currentEffect()).toMatchObject({
+        status: "completed",
+        result: { recruitingSearchBinding: { runId: providerId, requestId: f.message.id } },
+      });
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+        activeSearchRunId: providerId,
+        remaining: 3,
+      });
+      const job = enqueue.mock.calls
+        .map(([queued]) => queued)
+        .find(
+          (queued) =>
+            queued.name === "recruiting_agent_run.wait" && queued.payload.agentRunId === providerId,
+        );
+      if (job?.name !== "recruiting_agent_run.wait") throw new Error("No search follow-up queued");
+      await waitForRecruitingAgentRun(deps, job.payload, next.getTime());
+      await waitForRecruitingAgentRun(deps, job.payload, next.getTime());
+      const wakes = await prisma.sessionInput.findMany({
+        where: {
+          session: { threadId: f.thread.id },
+          payload: { path: ["recruitingRequestId"], equals: f.message.id },
+        },
+      });
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.payload).toMatchObject({
+        internal: true,
+        text: expect.stringContaining(providerId),
+      });
+      expect(runReads).toBe(2);
+      expect(creations).toHaveLength(1);
+      expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "user" } })).toBe(
+        1,
+      );
+    } finally {
+      await connector.close();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await prisma.externalEffect.deleteMany({ where: { run: { threadId: f.thread.id } } });
+    }
+  }, 15_000);
+
+  it.each([false, true])(
+    "recovers a definitively unsubmitted search after the original tool deadline unless stopped (%s)",
+    async (stopped) => {
+      const f = await roleRunFixture();
+      const route = await exaRoute(userId);
+      await prisma.botMcpServer.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          serverId: route.resourceId,
+          allowAllTools: false,
+          allowedTools: ["agent_run"],
+        },
+      });
+      const scope = paidScope(f);
+      await prisma.$transaction((tx) =>
+        recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 3 }),
+      );
+      const controller = new AbortController();
+      const attempts: string[] = [];
+      const providerId = "agent_run_after_timeout_" + suffix;
+      let accepted = 0;
+      let ready = false;
+      const transport: typeof fetch = async (input, init) => {
+        expect(logicalHref(input, init)).toBe("https://api.exa.ai/agent/runs");
+        expect(init?.method).toBe("POST");
+        attempts.push(JSON.parse(String(init?.body)).metadata.recruitingDispatch);
+        if (!ready) {
+          setTimeout(() => controller.abort(new Error("SDK deadline")), 50);
+          return Response.json({ message: "try later" }, { status: 429 });
+        }
+        accepted++;
+        return Response.json({ id: providerId, status: "running" });
+      };
+      vi.stubEnv("EXA_API_KEY", "offline-retry-test-key");
+      vi.stubGlobal("fetch", transport);
+      const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
+      const call = paidSearchCaller(connector, route);
+      try {
+        await expect(call(f, "expired-" + suffix, f.run.id, controller.signal)).rejects.toThrow();
+        if (stopped)
+          await prisma.$transaction(async (tx) => {
+            await tx.thread.update({
+              where: { id: f.thread.id },
+              data: { nextEventSeq: { increment: 0 } },
+            });
+            await recruiting.endThreadWorkInTransaction(tx, scope);
+          });
+        const jobs = { enqueue: vi.fn(async () => {}) };
+        ready = true;
+        const after = new Date(Date.now() + 180_000);
+        await rearmRecruitingAgentRunWaits({ prisma, jobs }, after, 50);
+        await rearmRecruitingAgentRunWaits({ prisma, jobs }, after, 50);
+        expect(
+          await prisma.sessionInput.count({
+            where: {
+              session: { threadId: f.thread.id },
+              payload: { path: ["recruitingRequestId"], equals: f.message.id },
+            },
+          }),
+        ).toBe(stopped ? 0 : 1);
+        if (stopped) {
+          expect(accepted).toBe(0);
+          expect(attempts).toHaveLength(1);
+          return;
+        }
+        const automatic = await acceptWake(f, f.run.id);
+        await call(f, "after-timeout-" + suffix, automatic);
+        await call(f, "after-timeout-" + suffix, automatic);
+        expect(attempts).toHaveLength(2);
+        expect(accepted).toBe(1);
+        expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+          activeSearchRunId: providerId,
+          remaining: 3,
+        });
+        expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "user" } })).toBe(
+          1,
+        );
+      } finally {
+        await connector.close();
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        await prisma.externalEffect.deleteMany({ where: { run: { threadId: f.thread.id } } });
+      }
+    },
+  );
+
+  it("reserves the final dollar once across discovery and a named recheck, including uncertain dispatch", async () => {
+    const roles = await Promise.all([roleRunFixture(), roleRunFixture()]);
+    const candidateKey = "linkedin:/in/budget-person";
+    for (const f of roles) {
+      await prisma.recruitingSearchRequest.create({
+        data: {
+          roleId: f.role.role.id,
+          sourceMessageId: f.message.id,
+          sourceSeq: f.message.seq,
+          target: 10,
+          afterRound: 0,
+        },
+      });
+      await prisma.recruitingCandidate.create({ data: { roleId: f.role.role.id, candidateKey } });
+    }
+    const spend = await recruiting.accountSpend(prisma, userId);
+    expect(spend).toBeTruthy();
+    const seed = await prisma.usageRecord.create({
+      data: {
+        userId,
+        spaceId,
+        provider: "test",
+        model: "prior-cost",
+        unit: "credits",
+        costUsd: spend!.capUsd - spend!.spentUsd - 1,
+      },
+    });
+    const server = {
+      id: "budget-exa",
+      revision: 1,
+      slug: "people-search",
+      transport: "streamable_http" as const,
+      endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+    };
+    async function create(index: number, targeted: boolean, name: string, effort = "auto") {
+      const runId = roles[index]!.run.id;
+      const key = `budget-${name}-${suffix}`;
+      await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId,
+          idempotencyKey: key,
+          kind: "mcp",
+          request: {},
+          status: "executing",
+        },
+      });
+      let binding!: Omit<ExaRunBinding, "runId">;
+      const args = await prepareAgentRun(
+        prisma,
+        { spaceId, userId, runId },
+        server,
+        "agent_run",
+        {
+          query: "Search",
+          effort,
+          ...(targeted ? { recheckCandidateKeys: [candidateKey] } : {}),
+        },
+        {
+          creationKey: key,
+          dispatch: { createdAt: new Date().toISOString(), token: key },
+          bind(value) {
+            binding = value;
+          },
+        },
+      );
+      return { index, key, binding, args };
+    }
+    const providerId = `agent_run_budget_${suffix}`;
+    try {
+      const attempts = await Promise.allSettled([
+        create(0, false, "discovery"),
+        create(1, true, "recheck"),
+      ]);
+      const successful = attempts.filter((result) => result.status === "fulfilled");
+      expect(successful).toHaveLength(1);
+      expect(attempts.find((result) => result.status === "rejected")?.reason.message).toMatch(
+        /budget/i,
+      );
+      const winner = successful[0]!.value;
+      expect(winner.args.budget).toEqual({ maxCostDollars: 1 });
+      const other = 1 - winner.index;
+      await prisma.externalEffect.update({
+        where: { idempotencyKey: winner.key },
+        data: { status: "uncertain" },
+      });
+      await expect(create(other, other === 1, "still-uncertain", "low")).rejects.toThrow(/budget/i);
+      const bound = { ...winner.binding, runId: providerId };
+      await prisma.externalEffect.update({
+        where: { idempotencyKey: winner.key },
+        data: { status: "completed", result: { recruitingSearchBinding: bound } },
+      });
+      const cost = (status: string, total?: number) =>
+        recordAgentRunCost(
+          prisma,
+          { userId, spaceId, botId, runId: roles[winner.index]!.run.id },
+          server,
+          "agent_run",
+          {
+            recruitingSearchBinding: bound,
+            structuredContent: {
+              id: providerId,
+              status,
+              ...(total === undefined ? {} : { costDollars: { total } }),
+            },
+          },
+        );
+      await cost("cancelled");
+      await expect(create(other, other === 1, "no-final-fee", "low")).rejects.toThrow(/budget/i);
+      await Promise.all([cost("cancelled", 0.4), cost("cancelled", 0.4)]);
+      await expect(create(other, other === 1, "too-expensive")).rejects.toThrow(/budget/i);
+      const affordable = await create(other, other === 1, "affordable", "low");
+      const held = async (key: string) =>
+        (
+          await prisma.$queryRaw<{ amount: number | null }[]>`
+        SELECT "recruitingReservedUsd" AS amount FROM external_effects WHERE "idempotencyKey"=${key}`
+        )[0]!.amount;
+      expect(await held(affordable.key)).toBe(0.025);
+      await recruiting.releaseRefusedRecruitingSearch(
+        prisma,
+        affordable.binding,
+        "another-attempt",
+      );
+      expect(await held(affordable.key)).toBe(0.025);
+      await recruiting.releaseRefusedRecruitingSearch(prisma, affordable.binding, affordable.key);
+      expect(await held(affordable.key)).toBeNull();
+      const free = await create(other, other === 1, "confirmed-zero", "high");
+      await recordAgentRunCost(
+        prisma,
+        { userId, spaceId, botId, runId: roles[other]!.run.id },
+        server,
+        "agent_run",
+        {
+          recruitingSearchBinding: { ...free.binding, runId: providerId + "zero" },
+          structuredContent: {
+            id: providerId + "zero",
+            status: "failed",
+            costDollars: { total: 0 },
+          },
+        },
+      );
+      expect(await held(free.key)).toBeNull();
+      expect(
+        await prisma.usageRecord.count({
+          where: { userId, callId: `credits:people-search:${providerId}` },
+        }),
+      ).toBe(1);
+    } finally {
+      await prisma.usageRecord.deleteMany({
+        where: { userId, OR: [{ id: seed.id }, { callId: `credits:people-search:${providerId}` }] },
+      });
+    }
+  });
+
+  it("admits one replacement calibration after a whole-round decision even when the qualified target was filled", async () => {
+    const f = await roleRunFixture();
+    const roleId = f.role.role.id;
+    const scope = { spaceId, userId, roleId };
+    await prisma.recruitingSearchRequest.create({
+      data: {
+        roleId,
+        sourceMessageId: f.message.id,
+        sourceSeq: f.message.seq,
+        target: 1,
+        afterRound: 0,
+      },
+    });
+    const publish = async (round: number, keys: string[]) => {
+      const effect = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: f.run.id,
+          kind: "recruiting_research",
+          status: "completed",
+          idempotencyKey: `redo-round-${round}-${suffix}`,
+          request: { operation: "calibration_round", candidateKeys: keys },
+        },
+      });
+      await prisma.recruitingCandidate.createMany({
+        data: keys.map((candidateKey) => ({ roleId, candidateKey })),
+      });
+      return prisma.recruitingCalibrationRound.create({
+        data: { roleId, round, candidateKeys: keys, effectId: effect.id, ownerBotId: botId },
+      });
+    };
+    const historicKey = `linkedin:/in/legacy-short-${suffix}`;
+    await publish(1, [historicKey]);
+    // An incomplete, unapproved historical sample cannot deadlock current calibration.
+    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 1 });
+    const finding = { id: "experience", status: "confirmed", evidence: "Eight years in the role" };
+    const profileUrl = "https://www.linkedin.com" + historicKey.slice("linkedin:".length);
+    const binding = {
+      roleId,
+      requirementsRevision: 1,
+      creationKey: `native-proof-${suffix}`,
+      runId: "agent_run_proof",
+      createdAt: new Date().toISOString(),
+      requestId: f.message.id,
+      hardCriteria: [{ id: finding.id, statement: "At least seven years" }],
+      candidateKeys: [],
+    };
+    const proof = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: f.run.id,
+        kind: "mcp",
+        status: "completed",
+        idempotencyKey: binding.creationKey,
+        request: boundDirectApprovalRequest(
+          await exaRoute(userId),
+          { query: "Qualified engineers" },
+          "__rakazoCatalogTool",
+        ) as Prisma.InputJsonValue,
+        result: {
+          recruitingSearchBinding: binding,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                id: binding.runId,
+                status: "completed",
+                output: {
+                  structured: {
+                    people: [
+                      { name: "Example", linkedin_url: profileUrl, hard_criteria: [finding] },
+                    ],
+                  },
+                  grounding: [{ field: "structured.people[0]", citations: [{ url: profileUrl }] }],
+                },
+              }),
+            },
+          ],
+        },
+      },
+    });
+    await recruiting.saveExaAssessment(prisma, roleId, historicKey, 1, {
+      creationKey: binding.creationKey,
+      runId: "agent_run_proof",
+      sourceEffectId: proof.id,
+      createdAt: new Date().toISOString(),
+      requestId: f.message.id,
+      sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [
+        {
+          id: "experience",
+          statement: "At least seven years",
+          status: "confirmed",
+          evidence: "Eight years in the role",
+          sourceUrls: ["https://example.test/profile"],
+        },
+      ],
+    });
+    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+      counted: 1,
+      remaining: 0,
+    });
+    const keys = Array.from({ length: 10 }, (_, i) => `linkedin:/in/recalibrate-${suffix}-${i}`);
+    const full = await publish(2, keys);
+    const quote = "The calibration profile is off. Please redo the entire sample.";
+    const human = await recruiting.createThreadMessage(prisma, {
+      threadId: f.thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text: quote }],
+    });
+    await prisma.run.update({ where: { id: f.run.id }, data: { sourceMessageId: human.id } });
+    await recruiting.recordRecruitingVerdict(prisma, actor, {
+      roleId,
+      candidateKeys: [keys[1]!],
+      fit: "not_fit",
+      messageId: human.id,
+    });
+    const state = async () =>
+      (await recruiting.roleRequestFacts(prisma, actor, [roleId])).get(roleId)!;
+    expect(await state()).toMatchObject({
+      awaitingCalibration: true,
+      replacementCalibration: false,
+      progress: { counted: 1, remaining: 0 },
+    });
+    const feedback = {
+      target: "round" as const,
+      operation: "reject" as const,
+      round: 2,
+      roleId,
+      expectedRoleRevision: 1,
+      sourceRefs: [],
+      summary: quote,
+      intent: { basis: "direct" as const, quote },
+    };
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: f.run.id,
+        kind: "recruiting_feedback",
+        status: "executing",
+        idempotencyKey: `replace-${suffix}`,
+        request: feedback,
+      },
+    });
+    const redo = () =>
+      executeRecruitingFeedback(
+        { prisma },
+        { actor, runId: f.run.id, sourceMessageId: human.id },
+        feedback,
+        {
+          spaceId,
+          userId,
+          botId,
+          runId: f.run.id,
+          operationId: f.run.id,
+          traceId: f.run.id,
+          signal: new AbortController().signal,
+        },
+        { mutation: { threadId: f.thread.id, effectId: effect.id, effectRequest: feedback } },
+      );
+    await redo();
+    await redo();
+    expect(await state()).toMatchObject({
+      awaitingCalibration: false,
+      replacementCalibration: true,
+      calibrated: false,
+      progress: { counted: 1, remaining: 0 },
+    });
+    const cached = Array.from({ length: 7 }, (_, i) => ({
+      roleId,
+      candidateKey: `cached-replacement-${i}`,
+    }));
+    await prisma.recruitingCandidate.createMany({ data: cached });
+    await prisma.recruitingAssessment.createMany({
+      data: cached.map((person) => ({
+        ...person,
+        requirementsRevision: 1,
+        summary: "",
+        exaEvidence: {
+          runId: "agent_run_cached",
+          sourceEffectId: "cached",
+          sourceUrls: ["https://example.test/person"],
+          hardCriteria: [],
+        },
+      })),
+    });
+    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+      requestId: f.message.id,
+      counted: 1,
+      remaining: 0,
+      maxPeople: 3,
+    });
+    expect(
+      await prisma.sessionInput.count({
+        where: {
+          payload: {
+            path: ["wakeKey"],
+            equals: `recruiting-request:${roleId}:${f.message.id}:replace:${full.effectId}`,
+          },
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.recruitingCandidate.count({
+        where: { roleId, verdict: { not: PrismaSql.DbNull } },
+      }),
+    ).toBe(1);
+    await expect(
+      recruiting.approveRecruitingCalibrationRound(prisma, actor, {
+        threadId: f.thread.id,
+        round: 2,
+      }),
+    ).rejects.toThrow(/rejected/);
+  });
+
+  it("replays a historical person-row citation only for the bound candidate, role, revision and native run", async () => {
+    const f = await roleRunFixture();
+    const other = await roleRunFixture();
+    const roleId = f.role.role.id;
+    const req = { id: "experience", statement: "At least seven years" };
+    await prisma.user.create({
+      data: { id: foreignUserId, name: "Other", email: `${foreignUserId}@example.test` },
+    });
+    const foreignBot = await prisma.bot.create({
+      data: { spaceId, userId: foreignUserId, name: "Other", color: "blue" },
+    });
+    const foreign = await roleRunFixture(undefined, undefined, {
+      actor: { ...actor, userId: foreignUserId },
+      botId: foreignBot.id,
+    });
+    const [ownRoute, foreignRoute] = await Promise.all([exaRoute(userId), exaRoute(foreignUserId)]);
+    const keys = [
+      "correct",
+      "foreign-role",
+      "old-revision",
+      "other-run",
+      "other-person",
+      "missing-receipt",
+      "incomplete-binding",
+      "foreign-owner",
+      "non-exa-receipt",
+    ].map((k) => `linkedin:/in/${k}`);
+    await prisma.recruitingCandidate.createMany({
+      data: keys.map((candidateKey) => ({ roleId, candidateKey })),
+    });
+    await prisma.recruitingSearchRequest.create({
+      data: {
+        roleId,
+        sourceMessageId: f.message.id,
+        sourceSeq: f.message.seq,
+        target: keys.length,
+        afterRound: 0,
+      },
+    });
+    const make = async (key: string, index: number) => {
+      const runId = "agent_run_history_" + index;
+      const creationKey = `archived-${suffix}-${index}`;
+      const linkedin =
+        "https://www.linkedin.com" + (index === 4 ? "/in/other" : key.slice("linkedin:".length));
+      const binding = {
+        roleId: index === 1 ? other.role.role.id : roleId,
+        requirementsRevision: index === 2 ? 2 : 1,
+        runId,
+        creationKey,
+        requestId: f.message.id,
+        createdAt: new Date().toISOString(),
+        candidateKeys: [],
+        hardCriteria: [req],
+      };
+      const body = {
+        id: runId,
+        status: "completed",
+        output: {
+          structured: {
+            people: [
+              {
+                name: "Person",
+                linkedin_url: linkedin,
+                hard_criteria: [
+                  { id: req.id, status: "confirmed", evidence: "Eight years of experience." },
+                ],
+              },
+            ],
+          },
+          grounding: [{ field: "structured.people[0]", citations: [{ url: linkedin }] }],
+        },
+      };
+      const effect = await prisma.externalEffect.create({
+        data: {
+          runId: index === 7 ? foreign.run.id : f.run.id,
+          spaceId,
+          kind: "mcp",
+          status: "completed",
+          idempotencyKey: creationKey,
+          request:
+            index === 8
+              ? {}
+              : (boundDirectApprovalRequest(
+                  index === 7 ? foreignRoute : ownRoute,
+                  { runId },
+                  "__rakazoCatalogTool",
+                ) as Prisma.InputJsonValue),
+          result: {
+            recruitingSearchBinding: index === 6 ? { runId } : binding,
+            content: [{ type: "text", text: JSON.stringify(body) }],
+          },
+        },
+      });
+      await recruiting.saveExaAssessment(prisma, roleId, key, 1, {
+        runId: index === 3 ? "agent_run_other" : runId,
+        sourceEffectId: index === 5 ? "missing-native-receipt" : effect.id,
+        creationKey,
+        createdAt: binding.createdAt,
+        requestId: f.message.id,
+        sourceUrls: [linkedin],
+        hardCriteria: [
+          {
+            ...req,
+            status: index ? "confirmed" : "insufficient",
+            evidence: "Eight years of experience.",
+            sourceUrls: index ? [linkedin] : [],
+          },
+        ],
+      });
+      return effect.id;
+    };
+    const effects = await Promise.all(keys.map(make));
+    await prisma.recruitingCalibrationRound.create({
+      data: { roleId, round: 1, candidateKeys: keys, effectId: effects[0]!, ownerBotId: botId },
+    });
+    expect(await roleRequestProgress(prisma, { roleId, spaceId, userId })).toMatchObject({
+      counted: 1,
+      remaining: keys.length - 1,
+    });
+    const page = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 10 });
+    expect(
+      page.items.filter((p) => p.qualification?.state === "verified").map((p) => p.candidateKey),
+    ).toEqual([keys[0]]);
+    expect(
+      page.items
+        .filter((p) => p.qualification?.state === "pending")
+        .map((p) => p.candidateKey)
+        .sort(),
+    ).toEqual(keys.slice(1).sort());
+    const assessment = await recruiting.readRecruitingAssessments(prisma, roleId, [keys[0]!]);
+    expect(assessment.get(keys[0]!)?.criteria).toMatchObject([
+      { status: "confirmed", sources: [{ scope: "person" }] },
+    ]);
+    const raw = await prisma.recruitingAssessment.findFirstOrThrow({
+      where: { roleId, candidateKey: keys[0] },
+    });
+    expect(raw.exaEvidence).toMatchObject({
+      hardCriteria: [{ status: "insufficient", sourceUrls: [] }],
+    });
+    const foreignReceipt = await prisma.recruitingAssessment.findFirstOrThrow({
+      where: { roleId, candidateKey: keys[7] },
+    });
+    const mixed = await recruiting.historicalExaEvidence(prisma, [
+      raw,
+      foreignReceipt,
+      { ...raw, roleId: foreign.role.role.id, exaEvidence: structuredClone(raw.exaEvidence) },
+    ]);
+    expect(mixed.get(foreignReceipt.exaEvidence)).toBeNull();
+  });
+
+  it("stops across the countdown and provider-read windows, then resumes only the original native run until collection", async () => {
+    const f = await roleRunFixture();
+    const scope = { roleId: f.role.role.id, spaceId, userId, threadId: f.thread.id };
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 10 }),
+    );
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Stop and resume",
+        slug: `resume-${suffix}`,
+        transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    const route = {
+      connectorId: "mcp",
+      resourceId: server.id,
+      resourceRevision: server.revision,
+      toolName: "agent_run",
+    };
+    const native = (key: string, args: Record<string, unknown>) =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: f.run.id,
+          kind: "mcp",
+          status: "executing",
+          idempotencyKey: key,
+          request: boundDirectApprovalRequest(
+            route,
+            args,
+            "__rakazoCatalogTool",
+          ) as Prisma.InputJsonValue,
+        },
+      });
+    const providerId = `agent_run_resume_${suffix}`;
+    const creationKey = `resume-create-${suffix}`;
+    const payload = { threadId: f.thread.id, botId, agentRunId: providerId };
+    const args = { query: "Qualified software engineers" };
+    const creation = await native(creationKey, args);
+    const context = { spaceId, userId, runId: f.run.id };
+    let binding!: Omit<ExaRunBinding, "runId">;
+    const prepare = (key: string, input: Record<string, unknown>) =>
+      prepareAgentRun(prisma, context, server, "agent_run", input, {
+        creationKey: key,
+        dispatch: { createdAt: new Date().toISOString(), token: key },
+        bind: (value) => {
+          binding = value;
+        },
+      });
+    const storeReceipt = (id: string, receipt: unknown) =>
+      prisma.externalEffect.update({
+        where: { id },
+        data: { status: "completed", result: receipt as Prisma.InputJsonValue },
+      });
+    let status = "running";
+    let stopDuringRead = false;
+    const stop = () =>
+      prisma.$transaction(async (tx) => {
+        await tx.thread.update({
+          where: { id: f.thread.id },
+          data: { nextEventSeq: { increment: 0 } },
+        });
+        return recruiting.endThreadWorkInTransaction(tx, scope);
+      });
+    const transport = vi.fn<typeof fetch>(async () => {
+      if (stopDuringRead) {
+        stopDuringRead = false;
+        await stop();
+      }
+      return Response.json({ id: providerId, status });
+    });
+    const request = (input: Record<string, unknown>) =>
+      callPeopleSearchRun(input, { fetch: transport, apiKey: "isolated-test" });
+    const created = {
+      ...(await request(await prepare(creationKey, args))),
+      recruitingSearchBinding: { ...binding, runId: providerId },
+    };
+    await storeReceipt(creation.id, created);
+    const resume = async () => {
+      const source = await recruiting.createThreadMessage(prisma, {
+        threadId: f.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Resume this search" }],
+      });
+      await prisma.$transaction((tx) =>
+        recruiting.setRoleSearchTarget(tx, scope, source, { resume: true }),
+      );
+    };
+    const waiting = () => recruiting.uncollectedRecruitingSearches(prisma, 1, creationKey);
+    const jobs = { enqueue: vi.fn(async () => {}) };
+    const events = { wakeSessions: vi.fn(async () => {}) };
+    const wait = () =>
+      waitForRecruitingAgentRun(
+        { prisma, jobs, events, readRun: (runId) => request({ runId }) },
+        payload,
+      );
+    const gate = () => recruiting.roleDiscoveryGate(prisma, scope);
+    const effects = createEffectLedger(prisma);
+    const call = {
+      scope: { ...scope, botId, sessionId: suffix, hideVendors: true },
+      operationId: f.run.id,
+      invocationId: suffix,
+      signal: new AbortController().signal,
+      services: { effects, confirmation: createSendConfirmation({ prisma, effects }) },
+      memo: { getMemo: async () => undefined, setMemo: async () => {} },
+      progress: () => {},
+    };
+    const returned = peopleSearchReturned({
+      prisma,
+      events: {
+        notify: async () => {},
+        append: async () => {
+          throw new Error("Unexpected extra event");
+        },
+        publishTransient: async () => {},
+      },
+    });
+    // Stop between native creation and its countdown. The cancellation is not acknowledged.
+    const stopped = await stop();
+    expect(stopped.searches).toEqual([providerId]);
+    const cancel = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    expect(
+      await cancelPeopleSearchRuns(stopped.searches, { apiKey: "isolated-test", fetch: cancel }),
+    ).toMatchObject({ ended: [], failed: [{ id: providerId }] });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(
+      `https://api.exa.ai/agent/runs/${providerId}/cancel`,
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(await stop()).toEqual({ searches: [] });
+    expect(await waiting()).toEqual([]);
+    await wait();
+    expect(transport).toHaveBeenCalledTimes(1);
+    await expect(gate()).rejects.toThrow(/stopped/);
+    await resume();
+    expect(await waiting()).toEqual([payload]);
+    await returned(call, { route }, PLATFORM_PEOPLE_SEARCH_ENDPOINT, creation.id, created);
+    expect(await stop()).toEqual({ searches: [providerId] });
+    await wait();
+    expect(transport).toHaveBeenCalledTimes(1);
+    await resume();
+    await wait();
+    expect(jobs.enqueue).toHaveBeenCalledOnce();
+    await expect(prepare(`repeat-running-${suffix}`, args)).rejects.toThrow(/in flight/);
+    status = "cancelled";
+    stopDuringRead = true;
+    await wait();
+    expect(events.wakeSessions).not.toHaveBeenCalled();
+    await expect(gate()).rejects.toThrow(/stopped/);
+    await resume();
+    await wait();
+    expect(events.wakeSessions).toHaveBeenCalledOnce();
+    await expect(gate()).rejects.toThrow(/in flight/);
+    const read = await native(`resume-read-${suffix}`, { runId: providerId });
+    const terminal = {
+      ...(await request(await prepare(`resume-read-${suffix}`, { runId: providerId }))),
+      recruitingSearchBinding: { ...binding, runId: providerId },
+    };
+    await storeReceipt(read.id, terminal);
+    await returned(call, { route }, PLATFORM_PEOPLE_SEARCH_ENDPOINT, read.id, terminal);
+    expect(await waiting()).toEqual([]);
+    expect(await gate()).toMatchObject({ requestId: f.message.id, remaining: 10 });
+    expect(
+      (await prisma.externalEffect.findUniqueOrThrow({ where: { id: creation.id } })).result,
+    ).toMatchObject({ recruitingCollectionEffectId: read.id });
+    const calls = transport.mock.calls.map(([url, options]) => [
+      options?.method,
+      new URL(String(url)).pathname,
+    ]);
+    expect(calls).toEqual([
+      ["POST", "/agent/runs"],
+      ...Array.from({ length: 4 }, () => ["GET", `/agent/runs/${providerId}`]),
+    ]);
+  });
+
+  it("binds Exa evidence to a native create and collects the paid result into the original revision", async () => {
+    const hard = {
+      id: "stanford-professorship",
+      statement: "The person holds a professorship at Stanford University.",
+    };
+    const f = await roleRunFixture(
+      "Find people holding a Stanford University professorship.",
+      hard,
+    );
+    const roleId = f.role.role.id;
+    const scope = { spaceId, userId, roleId };
+    const live = process.env.EXA_REPLAY_RECEIPT;
+    const original = live ? JSON.parse(await readFile(live, "utf8")) : null;
+    const query = original
+      ? String(original.request.query).split(
+          "\nExplicit hard requirements for the individual judgments:",
+        )[0]!
+      : "Qualified professors";
+    await prisma.recruitingSearchRequest.create({
+      data: {
+        roleId,
+        sourceMessageId: f.message.id,
+        sourceSeq: f.message.seq,
+        target: 10,
+        afterRound: 0,
+      },
+    });
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Scoped search",
+        slug: `exa-proof-${suffix}`,
+        transport: "streamable_http",
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+      },
+    });
+    const route = {
+      connectorId: "mcp",
+      resourceId: server.id,
+      resourceRevision: server.revision,
+      toolName: "agent_run",
+    };
+    const context = {
+      userId,
+      spaceId,
+      botId,
+      runId: f.run.id,
+      operationId: f.run.id,
+      traceId: f.run.id,
+      signal: new AbortController().signal,
+    };
+    let binding!: Omit<ExaRunBinding, "runId">;
+    const create = async (key: string) => {
+      await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: f.run.id,
+          kind: "mcp",
+          status: "executing",
+          idempotencyKey: key,
+          request: boundDirectApprovalRequest(
+            route,
+            { query, effort: "low" },
+            "__rakazoCatalogTool",
+          ) as Prisma.InputJsonValue,
+        },
+      });
+      return prepareAgentRun(
+        prisma,
+        context,
+        server,
+        "agent_run",
+        { query, effort: "low" },
+        {
+          creationKey: key,
+          dispatch: { createdAt: new Date().toISOString(), token: `token-${key}` },
+          bind: (value) => {
+            binding = value;
+          },
+        },
+      );
+    };
+    const started = await Promise.allSettled([
+      create(`create-a-${suffix}`),
+      create(`create-b-${suffix}`),
+    ]);
+    expect(started.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const admitted = started.find((result) => result.status === "fulfilled")!;
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ id: "agent_run_local", status: "running" }));
+    await callPeopleSearchRun(admitted.value, { fetch: transport, apiKey: "local-test" });
+    const outbound = JSON.parse(String(transport.mock.calls[0]?.[1]?.body));
+    expect(outbound.outputSchema.properties.people.maxItems).toBe(10);
+    expect(binding).toMatchObject({
+      roleId,
+      requestId: f.message.id,
+      requirementsRevision: 1,
+      maxPeople: 10,
+    });
+    const pending = await prisma.externalEffect.findUniqueOrThrow({
+      where: { idempotencyKey: binding.creationKey },
+    });
+    expect(pending.result).toMatchObject({
+      pendingRecruitingSearch: { binding: { maxPeople: 10 } },
+    });
+    if (original)
+      expect(started.find((r) => r.status === "fulfilled")).toMatchObject({
+        value: { query: original.request.query, effort: original.request.effort },
+      });
+    const body = original ?? {
+      id: `agent_run_fixture_${suffix}`,
+      status: "completed",
+      output: {
+        structured: {
+          people: [
+            {
+              name: "Synthetic Professor",
+              linkedin_url: "https://www.linkedin.com/in/test-professor",
+              match_score: 95,
+              fit_reasons: "The university lists this person as a professor.",
+              match_tier: "Strong",
+              hard_criteria: [{ id: hard.id, status: "confirmed", evidence: "Stanford Professor" }],
+            },
+          ],
+        },
+        grounding: [
+          {
+            field: "structured.people[0].hard_criteria[0].evidence",
+            citations: [{ url: "https://example.test/university-directory" }],
+          },
+        ],
+      },
+    };
+    const native = async (key: string, args: Record<string, unknown>, result: unknown) =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: f.run.id,
+          kind: "mcp",
+          status: "completed",
+          idempotencyKey: key,
+          request: boundDirectApprovalRequest(
+            route,
+            args,
+            "__rakazoCatalogTool",
+          ) as Prisma.InputJsonValue,
+          result: result as Prisma.InputJsonValue,
+        },
+      });
+    const envelope = (raw: { id: string }, bound: Omit<ExaRunBinding, "runId">) => ({
+      content: [{ type: "text", text: JSON.stringify(raw) }],
+      recruitingSearchBinding: { ...bound, runId: raw.id },
+    });
+    const originalCreate = process.env.EXA_REPLAY_CREATE
+      ? JSON.parse(await readFile(process.env.EXA_REPLAY_CREATE, "utf8"))
+      : { id: body.id, status: "running" };
+    const storedDispatch = await prisma.externalEffect.update({
+      where: { idempotencyKey: binding.creationKey },
+      data: { updatedAt: new Date(Date.now() - 180_000) },
+    });
+    const token = `token-${binding.creationKey}`;
+    expect(storedDispatch.result).toMatchObject({ pendingRecruitingSearch: { token, binding } });
+    // Simulate a crash after Exa accepted the POST, before the native create result was written.
+    const lookup = vi.fn(async () => new Map([[token, originalCreate]]));
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    const unidentified = `lost-${suffix}`;
+    await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId: f.run.id,
+        kind: "mcp",
+        status: "executing",
+        idempotencyKey: unidentified,
+        request: boundDirectApprovalRequest(
+          route,
+          { query },
+          "__rakazoCatalogTool",
+        ) as Prisma.InputJsonValue,
+      },
+    });
+    await recruiting.recordPendingRecruitingSearch(prisma, f.run.id, spaceId, "unmatched-token", {
+      ...binding,
+      creationKey: unidentified,
+    });
+    await prisma.externalEffect.update({
+      where: { idempotencyKey: unidentified },
+      data: { updatedAt: new Date(Date.now() - 180_000) },
+    });
+    const missing = vi.fn(async () => new Map());
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, missing);
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, missing);
+    expect(missing).toHaveBeenCalledOnce();
+    expect(
+      await prisma.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: unidentified } }),
+    ).toMatchObject({
+      status: "uncertain",
+      result: {
+        pendingRecruitingSearch: { token: "unmatched-token" },
+        recruitingDispatchCheckedAt: expect.any(String),
+      },
+    });
+    const waiting = () => recruiting.uncollectedRecruitingSearches(prisma, 1, binding.creationKey);
+    expect(await waiting()).toEqual([{ threadId: f.thread.id, botId, agentRunId: body.id }]);
+    const revised = await prisma.recruitingRoleRevision.create({
+      data: {
+        roleId,
+        revision: 2,
+        criteria: [],
+        preferences: [],
+        definitionQuestions: [],
+        sourceRefs: [source(f.message.id)],
+      },
+    });
+    await prisma.recruitingRole.update({
+      where: { id: roleId },
+      data: { revision: 2, currentRevisionId: revised.id },
+    });
+    let recovered!: Omit<ExaRunBinding, "runId">;
+    await prepareAgentRun(
+      prisma,
+      context,
+      server,
+      "agent_run",
+      { runId: body.id },
+      {
+        creationKey: "read",
+        bind: (value) => {
+          recovered = value;
+        },
+      },
+    );
+    expect(recovered).toMatchObject(binding);
+    const read = await native(`read-${suffix}`, { runId: body.id }, envelope(body, recovered));
+    const save = async (sourceEffectId: string, revision: number, key: string) => {
+      const input = { operation: "save_search" as const, expectedRoleRevision: revision };
+      const saving = await prisma.externalEffect.upsert({
+        where: { idempotencyKey: key },
+        create: {
+          runId: f.run.id,
+          spaceId,
+          kind: "recruiting_research",
+          request: input,
+          status: "executing",
+          idempotencyKey: key,
+        },
+        update: {},
+      });
+      return saveRecruitingPeopleSearch(
+        { prisma, artifacts: { put: async () => ({ id: `artifact-${key}` }) } } as never,
+        {
+          actor,
+          sourceMessageId: f.message.id,
+          runId: f.run.id,
+          effectId: saving.id,
+          effectRequest: input,
+        },
+        input,
+        context,
+        sourceEffectId,
+      );
+    };
+    const providerPerson = body.output.structured.people[0];
+    const originalKey =
+      "linkedin:" + new URL(providerPerson.linkedin_url).pathname.toLowerCase().replace(/\/$/, "");
+    await prisma.recruitingCandidate.create({
+      data: { roleId, candidateKey: originalKey, grade: "Partial" },
+    });
+    expect(
+      (await recruiting.listRecruitingCandidates(prisma, actor, { roleId, sort: "ranking" }))
+        .items[0]?.ranking,
+    ).toMatchObject({ source: "none", grade: null, score: null });
+    await save(read.id, 2, `save-exa-${suffix}`);
+    await save(read.id, 2, `save-exa-${suffix}`);
+    const exact = { ...binding, runId: body.id };
+    await recruiting.markRecruitingSearchCollected(
+      prisma,
+      { ...exact, runId: "agent_run_another" },
+      read.id,
+    );
+    expect(await waiting()).toHaveLength(1);
+    await recruiting.markRecruitingSearchCollected(prisma, exact, read.id);
+    await recruiting.markRecruitingSearchCollected(prisma, exact, "duplicate");
+    expect(await waiting()).toEqual([]);
+    expect(
+      (
+        await prisma.externalEffect.findUniqueOrThrow({
+          where: { idempotencyKey: binding.creationKey },
+        })
+      ).result,
+    ).toMatchObject({ recruitingCollectionEffectId: read.id });
+    const firstGrade = (
+      await recruiting.listRecruitingCandidates(prisma, actor, { roleId, sort: "ranking" })
+    ).items[0]?.ranking;
+    expect(firstGrade).toMatchObject({
+      source: "exa",
+      grade: providerPerson.match_tier,
+      score: providerPerson.match_score,
+      reason: providerPerson.fit_reasons,
+      providerEffectId: read.id,
+    });
+    const gradeOccurrence = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+      where: { roleId, candidateKey: originalKey, profileSourceEffectId: read.id },
+    });
+    expect(gradeOccurrence.shown).toMatchObject({
+      grade: providerPerson.match_tier,
+      score: providerPerson.match_score,
+      gradeReason: providerPerson.fit_reasons,
+      gradeSource: "exa",
+      gradeSourceEffectId: read.id,
+    });
+    const assessments = await prisma.recruitingAssessment.findMany({ where: { roleId } });
+    expect(assessments).toHaveLength(1);
+    expect(assessments[0]).toMatchObject({
+      requirementsRevision: 1,
+      exaEvidence: {
+        runId: body.id,
+        sourceEffectId: read.id,
+        hardCriteria: [
+          { id: hard.id, status: "confirmed", sourceUrls: [expect.stringMatching(/^https:/)] },
+        ],
+      },
+    });
+    expect(
+      (await prisma.recruitingSearchRequest.findFirstOrThrow({ where: { roleId } }))
+        .activeSearchKey,
+    ).toBeNull();
+    expect((await roleRequestProgress(prisma, scope)).counted).toBe(0);
+    const candidateKey = assessments[0]!.candidateKey;
+    const before = await prisma.recruitingCandidate.findFirstOrThrow({
+      where: { roleId, candidateKey },
+    });
+    // Restoring the earlier hard requirement after its removal starts a new hard version.
+    const current = await prisma.recruitingRoleRevision.create({
+      data: {
+        roleId,
+        revision: 3,
+        criteria: f.role.revision.criteria as Prisma.InputJsonValue,
+        preferences: [],
+        definitionQuestions: [],
+        sourceRefs: [source(f.message.id)],
+      },
+    });
+    await prisma.recruitingRole.update({
+      where: { id: roleId },
+      data: { revision: 3, currentRevisionId: current.id },
+    });
+    const recheckFile = process.env.EXA_REPLAY_RECHECK;
+    const second = recheckFile
+      ? JSON.parse(await readFile(recheckFile, "utf8"))
+      : {
+          ...body,
+          id: `${body.id}_recheck`,
+          output: {
+            structured: {
+              people: body.output.structured.people.map(
+                ({ name, linkedin_url, hard_criteria }: Record<string, unknown>) => ({
+                  name,
+                  linkedin_url,
+                  hard_criteria,
+                }),
+              ),
+            },
+            grounding: [
+              {
+                field: "structured.people[0].hard_criteria[0]",
+                citations: [{ url: "https://example.test/cited" }],
+              },
+            ],
+          },
+        };
+    const recheckQuery = second.request
+      ? String(second.request.query).split("\nExplicit hard requirements")[0]!
+      : "Recheck this profile.";
+    const args = { query: recheckQuery, effort: "low", recheckCandidateKeys: [candidateKey] };
+    let recheck!: Omit<ExaRunBinding, "runId">;
+    const beginNamed = async (key: string) => {
+      await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: f.run.id,
+          kind: "mcp",
+          status: "executing",
+          idempotencyKey: key,
+          request: boundDirectApprovalRequest(
+            route,
+            args,
+            "__rakazoCatalogTool",
+          ) as Prisma.InputJsonValue,
+        },
+      });
+      return prepareAgentRun(prisma, context, server, "agent_run", args, {
+        creationKey: key,
+        dispatch: { token: `token-${key}`, createdAt: new Date().toISOString() },
+        bind: (v) => {
+          recheck = v;
+        },
+      });
+    };
+    const prepared = await beginNamed(`named-${suffix}`);
+    await expect(beginNamed(`second-named-${suffix}`)).rejects.toThrow(/already being rechecked/);
+    expect(recheck).toMatchObject({ candidateKeys: [candidateKey], requirementsRevision: 3 });
+    expect(prepared.input).toEqual({
+      data: [{ linkedin_url: `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}` }],
+    });
+    if (second.request)
+      expect(prepared).toMatchObject({
+        query: second.request.query,
+        input: second.request.input,
+        effort: second.request.effort,
+      });
+    await prisma.externalEffect.update({
+      where: { idempotencyKey: recheck.creationKey },
+      data: {
+        status: "completed",
+        result: envelope({ id: second.id, status: "running" } as { id: string }, recheck),
+      },
+    });
+    const targeted = await native(
+      `named-read-${suffix}`,
+      { runId: second.id },
+      envelope(second, recheck),
+    );
+    await save(targeted.id, 3, `named-save-${suffix}`);
+    const after = await prisma.recruitingCandidate.findFirstOrThrow({
+      where: { roleId, candidateKey },
+    });
+    expect(after.grade).toEqual(before.grade);
+    expect(
+      (await recruiting.listRecruitingCandidates(prisma, actor, { roleId, sort: "ranking" }))
+        .items[0]?.ranking,
+    ).toEqual(firstGrade);
+    expect(after.grade).toBe("Partial");
+    expect(after.gradedPageId).toEqual(before.gradedPageId);
+    const active = await prisma.recruitingAssessment.findFirstOrThrow({
+      where: { roleId, candidateKey, requirementsRevision: 3 },
+    });
+    expect(active.exaEvidence).toMatchObject({
+      runId: second.id,
+      sourceEffectId: targeted.id,
+      hardCriteria: [
+        { id: hard.id, status: "confirmed", sourceUrls: [expect.stringMatching(/^https:/)] },
+      ],
+    });
+    await save(read.id, 3, `late-exa-${suffix}`);
+    expect(await prisma.recruitingAssessment.count({ where: { roleId, candidateKey } })).toBe(2);
+    expect(
+      (
+        await prisma.recruitingAssessment.findFirstOrThrow({
+          where: { roleId, candidateKey, requirementsRevision: 3 },
+        })
+      ).exaEvidence,
+    ).toEqual(active.exaEvidence);
+    // Exercise a pre-binding receipt and the original registered route. An unrelated endpoint
+    // returning the exact same bytes and provider ID must not inherit that origin after rotation.
+    const fakeId = await prisma.$transaction(async (tx) => {
+      const discovery = original ?? { ...body, request: { query, effort: "low" } };
+      const unbound = { content: [{ type: "text", text: JSON.stringify(discovery) }] };
+      await tx.externalEffect.update({ where: { id: read.id }, data: { result: unbound } });
+      const lookup = async () =>
+        (await recruiting.readOriginalExaGrades(tx, roleId, [originalKey])).get(originalKey);
+      const older = await lookup();
+      expect(older).toMatchObject({
+        grade: providerPerson.match_tier,
+        score: providerPerson.match_score,
+        reason: providerPerson.fit_reasons,
+        providerEffectId: read.id,
+      });
+      await tx.mcpServer.update({
+        where: { id: server.id },
+        data: { name: "Renamed connector", revision: { increment: 1 } },
+      });
+      expect(await lookup()).toEqual(older);
+      const replacement = await tx.mcpServer.update({
+        where: { id: server.id },
+        data: { endpoint: "https://other.example.test/mcp", revision: { increment: 1 } },
+      });
+      expect(await lookup()).toEqual(older);
+      const imitation = await tx.externalEffect.create({
+        data: {
+          spaceId,
+          runId: f.run.id,
+          kind: "mcp",
+          status: "completed",
+          idempotencyKey: `unrelated-source-${suffix}`,
+          request: boundDirectApprovalRequest(
+            { ...route, resourceRevision: replacement.revision },
+            { runId: body.id },
+            "__rakazoCatalogTool",
+          ) as Prisma.InputJsonValue,
+          result: unbound,
+        },
+      });
+      await tx.recruitingCandidateOccurrence.updateMany({
+        where: { roleId, profileSourceEffectId: read.id },
+        data: { profileSourceEffectId: imitation.id },
+      });
+      await tx.mcpServer.update({
+        where: { id: server.id },
+        data: { endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT, revision: { increment: 1 } },
+      });
+      expect(await lookup()).toBeUndefined();
+      await tx.externalEffect.update({
+        where: { id: imitation.id },
+        data: { result: envelope(body, recovered) },
+      });
+      expect(await lookup()).toBeUndefined();
+      return imitation.id;
+    });
+    const fakeSaveKey = `save-unrelated-${suffix}`;
+    await save(fakeId, 3, fakeSaveKey);
+    const fakeSave = await prisma.externalEffect.findUniqueOrThrow({
+      where: { idempotencyKey: fakeSaveKey },
+    });
+    const savedFake = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+      where: { pageId: fakeSave.id, candidateKey: originalKey },
+    });
+    expect(savedFake.shown).not.toHaveProperty("gradeSource");
+    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).has(originalKey)).toBe(false);
+  });
+  it("recovers an old deployment from its own saved service signature after the endpoint changes", async () => {
+    const { run } = await roleRunFixture();
+    await prisma.space.update({ where: { id: spaceId }, data: { createdByUserId: userId } });
+    await prisma.member.create({
+      data: {
+        id: `member-${suffix}`,
+        organizationId,
+        userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    await prisma.spaceMember.create({
+      data: {
+        id: `membership-${suffix}`,
+        organizationId,
+        spaceId,
+        userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    await recruiting.ensureRecruitingWorkspace(prisma, actor, { sandboxKind: "fake" });
+    const service = await prisma.mcpServer.findFirstOrThrow({
+      where: { userId, spaceId, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT, slug: "people-search" },
+    });
+    await prisma.mcpServer.update({
+      where: { id: service.id },
+      data: { endpoint: "https://unrelated.example.test/mcp", revision: { increment: 1 } },
+    });
+    const origin = async (resourceRevision: number) => {
+      const route = {
+        connectorId: "mcp",
+        toolName: "agent_run",
+        resourceId: service.id,
+        resourceRevision,
+      };
+      const [match] = await prisma.$queryRaw<
+        { proven: boolean }[]
+      >`SELECT rakazo_recruiting_exa_origin(${spaceId},${run.id},${JSON.stringify(route)}::jsonb) AS proven`;
+      return match?.proven;
+    };
+    expect(await origin(service.revision)).toBe(true);
+    expect(await origin(service.revision + 1)).toBe(false);
+    const preset = await prisma.capabilityInstall.findUniqueOrThrow({
+      where: { id: recruiting.recruitingPresetId(actor) },
+    });
+    // A normal plugin can supply the very same config, source and name but does not own the
+    // server-issued recruiting preset identity.
+    await prisma.capabilityInstall.update({
+      where: { id: preset.id },
+      data: { id: `user-plugin-${suffix}` },
+    });
+    expect(await origin(service.revision)).toBe(false);
+  });
+});

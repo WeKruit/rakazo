@@ -349,6 +349,7 @@ export async function createApp(
     prisma,
     secrets,
     {
+      artifacts,
       deferSequenceObservation,
       apiUrl: env.apiUrl,
       jobs,

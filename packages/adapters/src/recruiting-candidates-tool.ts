@@ -29,9 +29,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
-import type { PageReader } from "./keyless-http-web.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
-import { recheckPeople } from "./recruiting-criteria-check.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 import {
@@ -60,7 +58,7 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
  * after saying nothing was new since yesterday.
  */
 const ROLE_STATUS_NOTE =
-  "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down); status.grades is the current whole-role count per saved grade from the same read as savedPeople. People without grades are included in savedPeople. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
+  "status.savedPeople counts everyone saved in the role's Results, checked or not. status.progress gives the current request’s verified count, target and remaining count; status.grades is the whole-role count per original Exa discovery grade from the same read as savedPeople. People without grades are included in savedPeople. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
 /**
  * Role sequences are all this read covers; a reply to an older one-off email (sent before every
@@ -208,9 +206,7 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
-    /** The judge and profile reader a re-check uses; without them nobody is re-checked. */
-    judge?: Parameters<typeof recheckPeople>[0];
-    profileReader?: PageReader;
+    recheck?: (candidateKeys: string[], evidence?: string) => Promise<unknown>;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -346,16 +342,11 @@ export async function executeRecruitingCandidatesTool(
     }
     if (input.operation === "recheck") {
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
-      const result = await recheckPeople(
-        deps.judge,
-        deps.prisma,
-        { roleId, spaceId: trusted.actor.spaceId },
-        input.candidateKeys,
-        deps.profileReader,
-      );
+      if (!deps.recheck) throw new Error("This role has no assigned people-search connection.");
+      const result = await deps.recheck(input.candidateKeys, input.evidence);
       itemCount = input.candidateKeys.length;
       succeeded = true;
-      return { operation: input.operation, ...result };
+      return { operation: input.operation, search: result };
     }
     if (input.operation === "activity") {
       // Simulated 11-16 (what-happened-since-yesterday, 1/10): "what's new on each role since
@@ -376,6 +367,35 @@ export async function executeRecruitingCandidatesTool(
         ...result,
         note: `Roles not listed had nothing new (quietRoles counts them). emailedPeople and repliedPeople come from the role's stored email; mail "none_stored" means those two are unknown for that role, not zero; mail "no_outreach" means no email was ever set up for that role, so it sent none and has 0 replies. ${ONE_OFF_REPLIES_NOTE}`,
       };
+    }
+    if (input.operation === "directory") {
+      const selected = roleId ?? input.roleId;
+      if (!selected) return noCurrentRole();
+      if (!deps.connector)
+        throw new Error("Reading the role CRM requires its connected tool host.");
+      const page = await readRecruitingAccountView(
+        {
+          ...deps,
+          connectors: deps.connector,
+          signal: context.signal,
+          stillAuthorized: async () => {
+            await requireRecruitingRun(deps.prisma, trusted, context);
+            return true;
+          },
+        },
+        trusted.actor,
+        {
+          view: "contacts",
+          roleId: selected,
+          limit: 1,
+          ...(input.itemCursor ? { itemCursor: input.itemCursor } : {}),
+        },
+      );
+      const directory = page.items.find((item) => item.roleId === selected)?.candidates;
+      if (!directory) throw new IsolationError("The role directory could not be read.");
+      succeeded = true;
+      itemCount = directory.items.length;
+      return { operation: "directory", roleId: selected, ...directory };
     }
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an
@@ -554,7 +574,10 @@ export async function executeRecruitingCandidatesTool(
             return {
               candidateKey: item.candidateKey,
               name: item.name ?? null,
-              grade: item.match?.tier ?? item.ranking?.grade ?? null,
+              grade: item.ranking?.source === "exa" ? item.ranking.grade : null,
+              score: item.ranking?.source === "exa" ? item.ranking.score : null,
+              gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
+              gradeSourceEffectId: item.ranking?.providerEffectId ?? null,
               ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
               ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
             };
@@ -662,15 +685,15 @@ export async function executeRecruitingCandidatesTool(
         succeeded = true;
         return noCurrentRole();
       }
-      const { roleId: roundRoleId, round } = await readRecruitingCalibrationRound(
-        deps.prisma,
-        trusted.actor,
-        {
-          threadId: trusted.threadId,
-          roleId: input.roleId,
-          ...(input.round ? { round: input.round } : {}),
-        },
-      );
+      const {
+        roleId: roundRoleId,
+        round,
+        progress,
+      } = await readRecruitingCalibrationRound(deps.prisma, trusted.actor, {
+        threadId: trusted.threadId,
+        roleId: input.roleId,
+        ...(input.round ? { round: input.round } : {}),
+      });
       itemCount = round?.candidates.length ?? 0;
       succeeded = true;
       // Staging 11-15: the role's chat showed the new ten 23 s before their record was written;
@@ -687,7 +710,7 @@ export async function executeRecruitingCandidatesTool(
             nextRoundBeingPosted: `Round ${(round?.round ?? 0) + 1} is being posted right now and is not the round below.`,
           }
         : {};
-      if (!round) return { status: "no_round" as const, ...nextListed };
+      if (!round) return { status: "no_round" as const, progress, ...nextListed };
       // Staging 11-15: asked about repeats and their feedback, global Kruit read round labels
       // wrong and could not find what the recruiter said in the role's chat.
       const feedback = await feedbackBeforeRound(deps.prisma, {

@@ -3,5 +3,9 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src/recruiting.postgres.test.ts", "src/recruiting-calibration.postgres.test.ts"]
+  "include": [
+    "src/recruiting.postgres.test.ts",
+    "src/recruiting-calibration.postgres.test.ts",
+    "src/recruiting-exa-evidence.postgres.test.ts"
+  ]
 }

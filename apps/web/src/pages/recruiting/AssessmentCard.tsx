@@ -229,7 +229,7 @@ export function AssessmentCard({
                         />
                       </p>
                     ) : null}
-                    <SourceLinks urls={row.sourceUrls} />
+                    <SourceLinks urls={row.sourceUrls} sources={row.sources} />
                   </div>
                 ) : null}
               </li>
@@ -279,17 +279,31 @@ export function AssessmentCard({
   );
 }
 
-export function SourceLinks({ urls: allUrls }: { urls: readonly string[] }) {
+export function SourceLinks({
+  urls: allUrls,
+  sources,
+}: {
+  urls: readonly string[];
+  sources?: readonly { url: string; scope: "person" | "finding" }[];
+}) {
+  const { t } = useLingui();
   // A provider's own link (its app or file storage) is not a source a recruiter can read.
   const urls = allUrls.filter((url) => !isVendorUrl(url));
   if (!urls.length) return null;
   return (
     <span className="flex flex-wrap gap-x-2 text-xs">
-      {urls.map((url) => (
-        <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">
-          {sourceLabel(url)}
-        </a>
-      ))}
+      {urls.map((url) => {
+        const scope = sources?.find((s) => s.url === url)?.scope;
+        return (
+          <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">
+            {scope
+              ? (scope === "person" ? t`Candidate-level source` : t`Requirement-level source`) +
+                " · "
+              : null}
+            {sourceLabel(url)}
+          </a>
+        );
+      })}
     </span>
   );
 }

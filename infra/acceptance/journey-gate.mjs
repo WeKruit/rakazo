@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
+import { requestOutcomes } from "./request-completion.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
 const RUN_FILE = /(^results\.jsonl$|-simulated\.jsonl$)/;
@@ -316,12 +317,16 @@ function majority(readings) {
             ? "yes"
             : "unknown",
         issues,
+        requestOutcome:
+          requestOutcomes.find((outcome) => votes((item) => item.requestOutcome === outcome)) ??
+          null,
         gap: votes((item) => item.gap === "said") ? "said" : turn.gap ? "not said" : null,
       };
     }),
-    goals: (median.goals ?? []).map((goal, index) => ({
-      ...goal,
-      met: most(readings.filter((reading) => reading.goals[index].met === true).length),
-    })),
+    goals: (median.goals ?? []).map((goal, index) => {
+      const votes = readings.map((reading) => reading.goals[index]);
+      const met = most(votes.filter((vote) => vote.met).length);
+      return { ...goal, met, why: (votes.find((vote) => vote.met === met) ?? goal).why };
+    }),
   };
 }

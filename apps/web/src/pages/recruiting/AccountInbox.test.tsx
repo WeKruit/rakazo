@@ -154,7 +154,7 @@ it("joins one explicit email to saved summary facts and never joins mismatched C
       matchSummary: null,
       criteria: [],
       ranking: {
-        source: "reviewer",
+        source: "exa",
         state: "current",
         roleRevisionId: "revision",
         sourceEffectId: "review",
@@ -263,7 +263,9 @@ it("joins one explicit email to saved summary facts and never joins mismatched C
       ),
     );
     const rail = host.querySelector('section[aria-label="Inbox conversations"]')!;
-    expect(rail.textContent).toContain("Strong Match");
+    expect([...rail.querySelectorAll("*")].some((node) => node.textContent === "Strong")).toBe(
+      true,
+    );
     expect(rail.textContent).toContain("Senior engineer · Example Labs · 2024");
     expect(rail.textContent).toContain("Example University · BS");
     expect(rail.querySelector("img")?.getAttribute("src")).toBe(

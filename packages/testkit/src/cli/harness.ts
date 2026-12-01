@@ -336,12 +336,18 @@ async function main() {
             return Response.json(thirdParties.instantly.outbox(), {
               headers: { "cache-control": "no-store" },
             });
-          const body = (await request.json()) as { replyTo?: string; text?: string };
+          const body = (await request.json()) as {
+            replyTo?: string;
+            text?: string;
+            newSubject?: string;
+          };
           try {
             return Response.json(
               thirdParties.instantly.receive({
                 replyTo: String(body.replyTo ?? ""),
                 text: String(body.text ?? ""),
+                newSubject:
+                  typeof body.newSubject === "string" ? body.newSubject.trim() : undefined,
               }),
             );
           } catch (error) {
@@ -427,11 +433,30 @@ async function main() {
       if (serveMode) {
         // Pages already built into apps/web/dist, served on the tunnelled origin like staging's.
         const pages = process.env.HARNESS_WEB_ORIGIN
-          ? spawn("pnpm", ["--filter", "@rakazo/web", "exec", "vite", "preview", "--strictPort"], {
-              stdio: "inherit",
-              env: { ...process.env, RAKAZO_ALLOWED_HOSTS: new URL(webOrigin).host },
-            })
+          ? spawn(
+              process.execPath,
+              [
+                "node_modules/vite/bin/vite.js",
+                "preview",
+                "--configLoader",
+                "runner",
+                "--strictPort",
+              ],
+              {
+                cwd: path.resolve("apps/web"),
+                stdio: "inherit",
+                env: {
+                  ...process.env,
+                  API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
+                  RAKAZO_ALLOWED_HOSTS: new URL(webOrigin).host,
+                },
+              },
+            )
           : undefined;
+        if (pages) {
+          await waitForHealth(`http://127.0.0.1:${webPort}/app/`, 30_000);
+          await waitForHealth(`http://127.0.0.1:${webPort}/ready`, 10_000);
+        }
         console.log(`SERVING api=http://127.0.0.1:${apiPort}`);
         await new Promise<void>((resolve) => {
           process.once("SIGINT", resolve);

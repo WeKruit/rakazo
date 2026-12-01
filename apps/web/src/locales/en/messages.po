@@ -18,15 +18,15 @@ msgstr ""
 msgid "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 msgstr "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr "{0, plural, =1 {# candidate} other {# candidates}}"
-
 #. placeholder {0}: page.total
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "{0, plural, =1 {# contact} other {# contacts}}"
 msgstr "{0, plural, =1 {# contact} other {# contacts}}"
+
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
+msgstr "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
 
 #. placeholder {0}: group.entries.length
 #: src/pages/ModelSettingsOverlay.tsx
@@ -70,13 +70,18 @@ msgstr "{0} connection"
 msgid "{0} left"
 msgstr "{0} left"
 
+#. placeholder {0}: item.candidates.items.length
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "{0} loaded"
+msgstr "{0} loaded"
+
 #. placeholder {0}: plan.calendar.lengthInMinutes
 #. placeholder {0}: value.lengthInMinutes
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{0} minutes"
 msgstr "{0} minutes"
 
-#. placeholder {0}: item.candidates?.total ?? 0
+#. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
 msgstr "{0} people"
@@ -1933,6 +1938,10 @@ msgstr "Cron expression"
 msgid "Current company"
 msgstr "Current company"
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Current hard requirements"
+msgstr "Current hard requirements"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
 msgstr "Current password"
@@ -2441,6 +2450,10 @@ msgstr "Evidence"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Evidence quote"
 msgstr "Evidence quote"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Exa grade"
+msgstr "Exa grade"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3585,6 +3598,10 @@ msgstr "No emails yet."
 msgid "No events match these statuses in this date range."
 msgstr "No events match these statuses in this date range."
 
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "No Exa grade"
+msgstr "No Exa grade"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
 msgstr "No feedback yet."
@@ -4697,7 +4714,6 @@ msgid "Research history"
 msgstr "Research history"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Research match"
 msgstr "Research match"
 
@@ -5121,6 +5137,10 @@ msgid "Saved sequence file"
 msgstr "Saved sequence file"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Saved source report"
+msgstr "Saved source report"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
 msgstr "Saved source rows"
 
@@ -5250,6 +5270,10 @@ msgstr "Search contacts"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
 msgstr "Search Criteria"
+
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Search grade"
+msgstr "Search grade"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint"

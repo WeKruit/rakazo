@@ -21,6 +21,7 @@ import { SidePanelSizeContext } from "../ResizableSidePanel";
 import { useRecruitingChatContext } from "../shell/recruiting-chat-context";
 import { ActivityTab } from "./ActivityTab";
 import { AssessmentCard } from "./AssessmentCard";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import type { RecruitingDetailController, RecruitingDetailView } from "./detail";
 import { HighlightText } from "./evidence";
 import { fieldLabel } from "./fieldLabels";
@@ -280,6 +281,7 @@ export function RecruitingDetailPanel({
   ];
   const view = views.some((option) => option.view === current.view) ? current.view : "contact";
   const candidate = current.candidate;
+  const exaGrade = candidate?.ranking?.source === "exa" ? candidate.ranking : null;
   const savedProfile = candidate?.savedProfile ?? person.savedProfile;
   const fields = withSavedProfile(savedProfile, [
     ...(candidate?.latestSource?.report?.fields ?? []),
@@ -352,7 +354,8 @@ export function RecruitingDetailPanel({
     (field) => !extraSections.some((section) => section.fields.includes(field)),
   );
   const anchors = [
-    candidate && (sections.fit || sections.requirements.length || sections.summary)
+    candidate &&
+    (exaGrade || candidate.qualification || sections.requirements.length || sections.summary)
       ? { id: "fit", label: t`Assessment` }
       : null,
     sections.experience.length || person.title || company
@@ -365,9 +368,9 @@ export function RecruitingDetailPanel({
     stage.length ? { id: "outreach", label: t`Outreach` } : null,
   ].filter((anchor): anchor is { id: string; label: string } => anchor !== null);
   const anchorId = (id: string) => `recruiting-detail-${id}`;
-  const fitBadge = [sections.fit?.score?.value, sections.fit?.tier?.value]
-    .filter(Boolean)
-    .join(" · ");
+  const fitBadge = exaGrade
+    ? [exaGrade.grade, exaGrade.score].filter((value) => value != null).join(" · ")
+    : null;
   return (
     <section
       aria-label={person.name}
@@ -751,6 +754,10 @@ export function RecruitingDetailPanel({
             <div className="text-sm">
               {anchors.some((anchor) => anchor.id === "fit") ? (
                 <Section id={anchorId("fit")} title={<Trans>Agent assessment</Trans>}>
+                  {candidate?.qualification ? (
+                    <CurrentHardRequirements qualification={candidate.qualification} withHeading />
+                  ) : null}
+                  {exaGrade?.reason ? <p className="text-sm">{exaGrade.reason}</p> : null}
                   <AssessmentCard
                     score={fitBadge || null}
                     rank={sections.fit?.rank ?? null}

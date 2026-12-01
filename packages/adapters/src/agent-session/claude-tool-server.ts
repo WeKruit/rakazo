@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { HookCallback, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  AgentDefinition,
+  HookCallback,
+  PreToolUseHookInput,
+} from "@anthropic-ai/claude-agent-sdk";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -13,9 +17,10 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { RECRUITING_DEFAULT_BOTS } from "@rakazo/core";
+import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingReplyReceipts, reserveSessionSeqs } from "@rakazo/db";
+import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
 import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
 import type { openClaudePeer } from "./claude-peers.js";
@@ -41,6 +46,42 @@ export function specialistReadAccess(
   }
   if (!(bot.tools as readonly string[]).includes(definition.name)) return false;
   return definition.effect === "read" || definition.readOperations || false;
+}
+
+/** The SDK preloads AgentDefinition.skills bodies. Specialists instead discover the
+ * assigned catalog and read the selected SKILL.md with the existing product read_file. */
+export function claudeRecruitingSpecialists(
+  config: ClaudeRecruitingConfig,
+): Record<string, AgentDefinition> {
+  return Object.fromEntries(
+    RECRUITING_DEFAULT_BOTS.filter((bot) => bot.key !== "main").map((bot) => {
+      const skills = skillsForAgent(config.skills, bot);
+      const catalog = formatAgentSkillsListing(skills);
+      return [
+        bot.key,
+        {
+          description: bot.description,
+          prompt: [
+            RECRUITING_SHARED_INSTRUCTIONS,
+            bot.instructions,
+            catalog && "Use mcp__recruiting__read_file to read a listed skill at its location.",
+            catalog,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+          model: "inherit",
+          tools: config.toolSet.tools
+            .filter((tool) =>
+              specialistReadAccess(
+                bot,
+                config.toolSet.byName.get(config.storedToolName(tool.name)),
+              ),
+            )
+            .map((tool) => "mcp__recruiting__" + tool.name),
+        },
+      ];
+    }),
+  );
 }
 
 const PREFIX = "mcp__recruiting__";
@@ -281,6 +322,17 @@ export function createClaudeToolServer(
       );
       const definition = config.toolSet.byName.get(config.storedToolName(name));
       const access = specialist && specialistReadAccess(specialist, definition);
+      if (specialist && definition?.name === "read_file") {
+        const path = (tool_input as { path?: unknown } | null)?.path;
+        const skill = typeof path === "string" && skillNameAtLocation(path);
+        if (
+          skill &&
+          !skillsForAgent(config.skills, specialist).some(
+            (row) => row.name.toLowerCase() === skill.toLowerCase(),
+          )
+        )
+          return decision("deny", "This skill is outside the specialist's assigned catalog.");
+      }
       const operation = (tool_input as { operation?: unknown } | null)?.operation;
       if (
         access !== true &&

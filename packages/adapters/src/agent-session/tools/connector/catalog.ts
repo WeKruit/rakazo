@@ -1,6 +1,7 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
+  ArtifactStore,
   ConnectorCall,
   ConnectorProvider,
   ConnectorTool,
@@ -26,6 +27,7 @@ import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { oneAtATime } from "../../../one-at-a-time.js";
 import { beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
@@ -57,6 +59,7 @@ import { gmailBatchDefinition, isOwnGmailSend } from "./gmail-batch.js";
 // approval lists in core/action-approval.ts (P9); a write no list classifies is `send`.
 
 export interface ConnectorCatalogDeps {
+  artifacts?: ArtifactStore;
   /** The privileged client: send cards and own-mailbox checks read the role, its campaigns, the account's sends and outreach stops. */
   prisma: PrismaClient;
   connector: ConnectorProvider;
@@ -181,6 +184,7 @@ async function execute(
   call: ToolCall,
   executionId: string,
   extra: Partial<AdapterContext> = {},
+  paidSearch = false,
 ): Promise<{ result: unknown } | { unknown: unknown }> {
   const connectorCall: ConnectorCall = {
     tool: tool.name,
@@ -207,6 +211,7 @@ async function execute(
   };
   // A drained balance that auto top-up refills soon is waited out with the same call, which the
   // provider refused without doing or charging anything (provider-credits.ts).
+  if (paidSearch) return once();
   return retryWhileOutOfCredits(once, {
     failure: (outcome) => ("result" in outcome ? failureText(outcome.result) : undefined),
     signal: call.signal,
@@ -217,7 +222,7 @@ function failure(deps: ConnectorCatalogDeps, error: unknown): Error {
   return new Error(sanitizeConnectorError(error, [...(deps.secrets ?? [])]));
 }
 
-function readDefinition(
+export function readDefinition(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTool,
   exposedName: string,
@@ -250,19 +255,57 @@ function readDefinition(
             })
           : (result as JsonValue);
       if (claimed.duplicate?.status === "completed") return after(claimed.duplicate.result);
+      const paidSearch =
+        endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
+        tool.route?.toolName === "agent_run" &&
+        args.runId === undefined;
+      if (paidSearch) {
+        if (!(await deps.effects.begin(claimed.effectId, "intended"))) {
+          const previous = await deps.prisma.externalEffect.findUnique({
+            where: { id: claimed.effectId },
+            select: { status: true, result: true },
+          });
+          if (previous?.status === "completed") return after(previous.result);
+          const refused = previous?.status === "failed" ? failureText(previous.result) : undefined;
+          if (refused !== undefined) throw failure(deps, refused);
+          throw new Error(
+            "The original search was already dispatched. Check its receipt before starting another.",
+          );
+        }
+      }
+      const fail = async (result: JsonValue) => {
+        // A definitively unsubmitted retry retains its wake even if this tool call ended mid-backoff.
+        if (
+          paidSearch &&
+          (await deps.prisma.$executeRaw`UPDATE external_effects SET status='failed',
+          "updatedAt"=CURRENT_TIMESTAMP WHERE id=${claimed.effectId} AND status='executing'
+          AND result ? 'retryableRecruitingDiscovery'`)
+        )
+          return;
+        // Only a definitive provider refusal cleared the pending dispatch token. A transport
+        // failure can follow a successful POST; preserve its snapshot for read-only recovery.
+        if (
+          paidSearch &&
+          (await deps.prisma.$executeRaw`UPDATE external_effects SET status='uncertain',
+          "updatedAt"=CURRENT_TIMESTAMP WHERE id=${claimed.effectId} AND status IN ('executing','uncertain')
+          AND result ? 'pendingRecruitingSearch'`)
+        )
+          throw new Error(
+            "Search dispatch is unconfirmed. Its original receipt must be reconciled before another attempt.",
+          );
+        await deps.effects.complete(claimed.effectId, "failed", result);
+      };
       let result: unknown;
       try {
-        const executed = await execute(deps, tool, args, call, key);
+        const executed = await execute(deps, tool, args, call, key, {}, paidSearch);
         result = "result" in executed ? executed.result : executed.unknown;
       } catch (error) {
-        await deps.effects.complete(claimed.effectId, "failed", {
-          error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]),
-        });
+        await fail({ error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]) });
         throw error;
       }
       const error = failureText(result);
       if (error !== undefined) {
-        await deps.effects.complete(claimed.effectId, "failed", result as JsonValue);
+        await fail(result as JsonValue);
         throw failure(deps, error);
       }
       await deps.effects.complete(claimed.effectId, "succeeded", result as JsonValue);

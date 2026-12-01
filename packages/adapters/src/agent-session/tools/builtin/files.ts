@@ -19,6 +19,7 @@ import {
   renderPlotSpecToSvg,
   searchChartCatalog,
 } from "../../../plot-tool.js";
+import { renderRoleDocumentPdf } from "../../../role-document-pdf.js";
 import { skillFileFromTool } from "../../../skill-tools.js";
 import { attachWorkspaceFileToThread, selectMessageText } from "../../../thread-artifacts.js";
 import { textContentArg } from "../../../tool-text.js";
@@ -276,9 +277,9 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
         if (
           !thread.groupId ||
           !thread.activeRecruitingRoleId ||
-          !/^[^/\\]+\.(?:md|txt)$/i.test(filePath)
+          !/^[^/\\]+\.(?:md|txt|pdf)$/i.test(filePath)
         )
-          throw new Error("Saving message text requires a role and a .md or .txt filename.");
+          throw new Error("Saving message text requires a role and a .md, .txt or .pdf filename.");
         if (typeof args.sourceMessageId !== "string" || !args.sourceMessageId)
           throw new Error("A saved message ID is required.");
         const { firstLine, lastLine } = args;
@@ -295,14 +296,28 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
           run.sourceMessageId,
         );
         if (!blocks.length) throw new Error("Message unavailable in this role.");
-        bytes = new TextEncoder().encode(
-          selectMessageText(
-            blocks,
-            typeof firstLine === "string" && typeof lastLine === "string"
-              ? { firstLine, lastLine }
-              : undefined,
-          ),
+        const selected = selectMessageText(
+          blocks,
+          typeof firstLine === "string" && typeof lastLine === "string"
+            ? { firstLine, lastLine }
+            : undefined,
         );
+        if (/\.pdf$/i.test(filePath)) {
+          const main = await deps.prisma.bot.findFirst({
+            where: {
+              id: bot.id,
+              spaceId: run.spaceId,
+              userId: run.userId,
+              spawnKey: `recruiting:${run.userId}:main`,
+            },
+            select: { id: true },
+          });
+          if (!main) throw new Error("The role lead creates candidate-facing PDFs.");
+          bytes = await renderRoleDocumentPdf(
+            selected,
+            args.sourceFormat === "text" ? "text" : "markdown",
+          );
+        } else bytes = new TextEncoder().encode(selected);
       } else {
         if (args.firstLine !== undefined || args.lastLine !== undefined)
           throw new Error("A message excerpt needs sourceMessageId.");

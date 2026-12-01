@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
+import { roleRequestProgress } from "@rakazo/db";
 import { waitForBackgroundWork } from "../../../background-wait.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { delegateWork } from "../../../delegate-work.js";
@@ -212,12 +213,20 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
       tool("stop_work"),
       "internal",
       async (_args, call) => {
-        const { run } = await services.operation(call);
+        const { run, thread: role } = await services.operation(call);
         const stopped = await stopConversationWork(services.deps, run);
         return {
           ok: true,
           ...stopped,
-          note: "Stopped. Searches already sent finish at the provider, but nothing more is collected or shown from them.",
+          ...(role?.activeRecruitingRoleId
+            ? {
+                progress: await roleRequestProgress(services.deps.prisma, {
+                  ...run,
+                  roleId: role.activeRecruitingRoleId,
+                }),
+              }
+            : {}),
+          note: "Stopped. Results already saved remain available.",
         };
       },
       coordination,

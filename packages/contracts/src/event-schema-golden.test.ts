@@ -59,9 +59,38 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   22: "237b3334e6fc4264610a70f3943439086087746366f4c0b4efe00c4fee484a95",
   // 23: a recruiter can identify the earlier candidate email whose role assignment changed.
   23: "2d67b611c077761f5342cb762275cf5418f1113927585adc8864c8df60f91d27",
+  // 24: a reply card can include the original received email text or its marked preview.
+  24: "55083aa94fc19e807730172f78f502b82f220ec784bcad81a4d64859bcbe2ed6",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask",
+    text: "Send this reply?",
+    status: "pending",
+    approvalEffectId: "original-effect",
+    actions: [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ],
+    mailReply: {
+      from: "role@example.test",
+      to: ["person@example.test"],
+      cc: [],
+      bcc: [],
+      subject: "Re: Role",
+      body: "Thank you for your reply.",
+      inReplyTo: {
+        emailId: "received-email",
+        sourceId: "source-mailbox",
+        threadId: "mail-thread",
+        subject: "Role",
+        sender: "person@example.test",
+      },
+      status: "needs_approval",
+      sentAt: null,
+    },
+  },
   {
     kind: "ask",
     text: "Which role is this email about?",

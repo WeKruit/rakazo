@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { SdkHttpError } from "@modelcontextprotocol/client";
 import type {
   AdapterContext,
+  ArtifactStore,
   ConnectorCall,
   ConnectorEvent,
   ConnectorProvider,
@@ -38,7 +40,9 @@ import {
   googleEventMatches,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
+  RecruitingSearchProviderRefusal,
   recruitingGlobalGroupId,
+  releaseRefusedRecruitingSearch,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -69,6 +73,7 @@ import {
   GMAIL_SENDER,
   savedGmailReplyHeaders,
 } from "./gmail-reply-approval.js";
+import { ReviewedRolePdf, readGmailRolePdf } from "./gmail-role-attachment.js";
 import { gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import {
@@ -102,7 +107,25 @@ import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
 import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
-import { callPeopleSearchRun } from "./people-search-runs.js";
+import {
+  callPeopleSearchRun,
+  PeopleSearchConnectError,
+  PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+} from "./people-search-runs.js";
+import {
+  FULLENRICH_MCP,
+  INSTANTLY_MCP,
+  platformMcpCredential,
+  sharedInstantlyAccount,
+  unconnectedOutreachMail,
+} from "./platform-mcp-credential.js";
+
+export {
+  hasPlatformMcpCredential,
+  sharedInstantlyAccount,
+  unconnectedOutreachMail,
+} from "./platform-mcp-credential.js";
+
 import {
   platformToolFailure,
   remotePlatformToolDescription,
@@ -110,6 +133,7 @@ import {
 } from "./platform-tool-text.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
+import type { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import {
   lookedUpContacts,
   prepareAgentRun,
@@ -130,7 +154,6 @@ import { withOpenQuestions } from "./reply-open-questions.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
 import { armSendingMailboxWait } from "./sending-mailbox-wait.js";
 
-const INSTANTLY_MCP = "https://mcp.instantly.ai/mcp";
 const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1";
 /** Model-facing: a call refused because the recruiter has not connected this account. */
 export function signedOutMessage(service: string): string {
@@ -459,7 +482,6 @@ function localInstantlyTools(
   return tools;
 }
 
-const FULLENRICH_MCP = "https://mcp.fullenrich.com/mcp";
 /** Longest wait for one Instantly read, so a provider that stops answering never holds a run. */
 const INSTANTLY_READ_MS = 60_000;
 const FIND_EMAILS = "native_find_emails";
@@ -511,6 +533,11 @@ function localContactTools(
 
 const GMAIL_SEND = "send_message";
 const GmailSendFields = z.strictObject({
+  attachmentArtifactId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The exact saved PDF version approved for this email in the current role."),
   to: z
     .array(z.email().max(254))
     .length(1)
@@ -690,28 +717,6 @@ export function firstPartyMcpUrl(value: string | undefined): string | undefined 
   return url.href;
 }
 
-function platformMcpCredential(server: Pick<McpServer, "secretId" | "transport" | "endpoint">) {
-  if (server.transport !== "streamable_http") return undefined;
-  // Outreach mail ships with the product: when the deployment has its account, every user's
-  // connection uses it, including one that still holds a key saved before.
-  if (server.endpoint === INSTANTLY_MCP) {
-    const key = process.env.INSTANTLY_API_KEY?.trim();
-    return key ? { key, label: "Outreach email", replacesSecret: true } : undefined;
-  }
-  // Contact enrichment ships with the product the same way. A key saved before (or copied with an
-  // account from another deployment, where it cannot be decrypted) must not shadow it.
-  if (server.endpoint === FULLENRICH_MCP) {
-    const key = process.env.FULLENRICH_API_KEY?.trim();
-    if (key) return { key, label: "Contact enrichment", replacesSecret: true };
-    return server.secretId ? undefined : { key, label: "Contact enrichment" };
-  }
-  if (server.secretId) return undefined;
-  // People search also works keyless at a lower rate limit, so a missing key is not a setup gap.
-  if (server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
-    return { key: process.env.EXA_API_KEY?.trim(), label: "People search", keyless: true };
-  return undefined;
-}
-
 /** Tools listed outside the lazy catalog even when an agent has many connected tools. */
 const directTools = new WeakSet<ConnectorTool>();
 /**
@@ -788,8 +793,8 @@ function directSet(tools: readonly ConnectorTool[]): Set<ConnectorTool> {
   return direct;
 }
 
-export const PLATFORM_PEOPLE_SEARCH_ENDPOINT =
-  "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
+export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+
 /** The platform people searches that only read; a retry costs a search, never a duplicate effect. */
 function peopleSearchRead(
   server: Pick<McpServer, "transport" | "endpoint"> | undefined,
@@ -852,26 +857,6 @@ function peopleSearchRateLimited(result: Awaited<ReturnType<McpSession["callTool
       part.type === "text" &&
       (/\bfree MCP rate limit\b/i.test(part.text) ||
         (/\b429\b/.test(part.text) && /rate limit|too many requests/i.test(part.text))),
-  );
-}
-
-/** Connection readiness only; never return deployment credentials to product clients. */
-export function hasPlatformMcpCredential(
-  server: Pick<McpServer, "secretId" | "transport" | "endpoint">,
-): boolean {
-  const credential = platformMcpCredential(server);
-  return Boolean(credential?.key || credential?.keyless);
-}
-
-/**
- * True when this Instantly connection runs on the deployment's shared account, so every campaign,
- * lead and email must be proven to belong to the caller before it is read or changed.
- */
-export function sharedInstantlyAccount(
-  server: Pick<McpServer, "secretId" | "transport" | "endpoint">,
-): boolean {
-  return (
-    server.endpoint === INSTANTLY_MCP && Boolean(platformMcpCredential(server)?.replacesSecret)
   );
 }
 
@@ -965,6 +950,7 @@ export class McpConnector implements ConnectorProvider {
     private readonly secrets: SecretStore,
     private readonly options: {
       apiUrl?: string;
+      artifacts?: ArtifactStore;
       deferSequenceObservation?: (work: () => Promise<void>) => void;
       /** Queues the wait that tells a conversation once its refused send's mailbox is active. */
       jobs?: Pick<JobPublisher, "enqueue">;
@@ -1043,6 +1029,7 @@ export class McpConnector implements ConnectorProvider {
     const ownMailbox = () => (allowed ??= ownMailboxSendingAllowed(this.prisma, context));
     const groups = await Promise.all(
       assignments.map(async (assignment): Promise<ConnectorTool[]> => {
+        if (unconnectedOutreachMail(assignment.server)) return [];
         const core = coreTools(assignment.bot);
         const planOnly = PLAN_ONLY[endpointBase(assignment.server.endpoint)];
         const withCore = (tools: ConnectorTool[]) => {
@@ -1388,10 +1375,16 @@ export class McpConnector implements ConnectorProvider {
         context.runId && /(?:^crm_|_crm_)/.test(call.route.toolName)
           ? await this.crmBinding(context, assignment.server)
           : null;
-      sessionKey = this.sessionKey(assignment.server, context);
-      let session = await this.sessionFor(assignment.server, context);
-      usedSession = session;
-      material = this.sessions.get(sessionKey)?.material;
+      const connectRemote = async (server = assignment.server) => {
+        const key = this.sessionKey(server, context);
+        sessionKey = key;
+        usedSession = await this.sessionFor(server, context);
+        material = this.sessions.get(key)?.material;
+        return usedSession;
+      };
+      // Native agent_run uses the platform REST key. Its paid POST and GET have no MCP session.
+      const remoteSession = () => usedSession ?? connectRemote();
+      if (!platformAgentRun) await connectRemote();
       context.signal.throwIfAborted();
       let emailScope: Awaited<ReturnType<typeof this.instantlyCampaignScope>> = null;
       try {
@@ -1411,20 +1404,34 @@ export class McpConnector implements ConnectorProvider {
         };
         return;
       }
-      let args = profileLookupArgs(
-        assignment.server,
-        call.route.toolName,
-        await prepareAgentRun(
+      let searchBinding: Omit<ExaRunBinding, "runId"> | undefined;
+      let dispatchToken = "";
+      const toolName = call.route.toolName;
+      const prepareSearch = () => {
+        dispatchToken = randomUUID();
+        return prepareAgentRun(
           this.prisma,
           context,
           assignment.server,
-          call.route.toolName,
+          toolName,
           call.args,
-        ),
-      );
+          platformAgentRun
+            ? {
+                creationKey: call.executionId,
+                ...(call.args.runId === undefined
+                  ? { dispatch: { token: dispatchToken, createdAt: new Date().toISOString() } }
+                  : {}),
+                bind: (binding) => {
+                  searchBinding = binding;
+                },
+              }
+            : undefined,
+        );
+      };
+      let args = profileLookupArgs(assignment.server, toolName, await prepareSearch());
       if (emailScope && call.route.toolName === "list_emails") {
         const campaignId = scopedInstantlyCampaign(args, emailScope.campaignIds);
-        const catalog = await session.listTools({ signal: context.signal });
+        const catalog = await (await remoteSession()).listTools({ signal: context.signal });
         const schema = catalog.tools.find((tool) => tool.name === "list_emails")?.inputSchema;
         if (!schema?.properties || !("campaign_id" in schema.properties))
           throw new IsolationError(
@@ -1436,7 +1443,7 @@ export class McpConnector implements ConnectorProvider {
       if (crmTarget) {
         const target = crmTarget;
         await requireMcpToolAssignment(this.prisma, context, call.route, "get_crm_role");
-        const roleResult = await session.callTool(
+        const roleResult = await (await remoteSession()).callTool(
           "get_crm_role",
           {
             p_org: target.organizationId,
@@ -1467,7 +1474,7 @@ export class McpConnector implements ConnectorProvider {
               call.route!,
               "list_crm_candidate_roles",
             );
-            return session.callTool("list_crm_candidates", membershipArgs, {
+            return (await remoteSession()).callTool("list_crm_candidates", membershipArgs, {
               signal: context.signal,
             });
           },
@@ -1499,15 +1506,20 @@ export class McpConnector implements ConnectorProvider {
         const readTimeout = REMOTE_READ.test(call.route.toolName)
           ? AbortSignal.timeout(REMOTE_READ_MS)
           : undefined;
+        let connectionError: PeopleSearchConnectError | undefined;
         try {
           result = platformAgentRun
             ? await callPeopleSearchRun(args, { signal: context.signal })
-            : await session.callTool(call.route.toolName, args, {
+            : await (await remoteSession()).callTool(call.route.toolName, args, {
                 signal: readTimeout
                   ? AbortSignal.any([context.signal, readTimeout])
                   : context.signal,
               });
-          if (!peopleSearch || !peopleSearchRateLimited(result)) break;
+          // A paid REST creation may be retried only on its actual HTTP 429, never on quoted text.
+          const throttled = platformAgentRun
+            ? result.isError && mcpObject(result)?.status === 429
+            : peopleSearchRateLimited(result);
+          if (!peopleSearch || !throttled) break;
         } catch (error) {
           if (readTimeout?.aborted && !context.signal.aborted)
             throw new Error(
@@ -1518,31 +1530,47 @@ export class McpConnector implements ConnectorProvider {
           // A closed session never sent the call, and a search is a read: reconnect once.
           const neverSent = isNeverSent(error);
           const readDropped =
-            searchRead && !(error instanceof SdkHttpError) && !context.signal.aborted;
-          if (!reconnected && (neverSent || readDropped)) {
+            searchRead &&
+            !(platformAgentRun && args.runId === undefined) &&
+            !(error instanceof SdkHttpError) &&
+            !context.signal.aborted;
+          if (!reconnected && sessionKey && (neverSent || readDropped)) {
             reconnected = true;
             getLogger().warn("mcp.call.reconnect", {
               tool: call.route.toolName,
               reason: neverSent ? "not_connected" : "dropped",
             });
-            await this.evictSession(sessionKey, session);
-            session = await this.sessionFor(assignment.server, context);
-            usedSession = session;
-            material = this.sessions.get(sessionKey)?.material;
+            await this.evictSession(sessionKey, usedSession);
+            await connectRemote();
             continue;
           }
-          if (!peopleSearch || !(error instanceof SdkHttpError) || error.status !== 429)
+          if (platformAgentRun && error instanceof PeopleSearchConnectError)
+            connectionError = error;
+          else if (!peopleSearch || !(error instanceof SdkHttpError) || error.status !== 429)
             throw error;
         }
+        const refused = platformAgentRun && args.runId === undefined ? searchBinding : undefined;
+        if (refused)
+          await releaseRefusedRecruitingSearch(this.prisma, refused, dispatchToken, {
+            reason:
+              connectionError?.message ??
+              "People search temporarily refused this request (HTTP 429).",
+            retryable: true,
+            userId: context.userId,
+            spaceId: context.spaceId,
+          });
         context.signal.throwIfAborted();
         const delay = peopleSearchRetryDelay(attempt);
         const retryMs = Date.now() + delay <= retryDeadline ? delay : undefined;
-        getLogger().warn("people_search.rate_limited", {
-          attempt: attempt + 1,
-          retryMs: retryMs ?? 0,
-          exhausted: retryMs === undefined,
-        });
-        if (retryMs === undefined) throw new PeopleSearchRateLimitError();
+        getLogger().warn(
+          connectionError ? "people_search.connect_failed" : "people_search.rate_limited",
+          {
+            attempt: attempt + 1,
+            retryMs: retryMs ?? 0,
+            exhausted: retryMs === undefined,
+          },
+        );
+        if (retryMs === undefined) throw connectionError ?? new PeopleSearchRateLimitError();
         await abortableDelay(retryMs, context.signal);
         context.signal.throwIfAborted();
         // A backoff is not authorization to use a tool that was disabled while waiting.
@@ -1552,9 +1580,68 @@ export class McpConnector implements ConnectorProvider {
           call.route,
           call.route.toolName,
         );
-        session = await this.sessionFor(current.server, context);
-        usedSession = session;
-        material = this.sessions.get(sessionKey)?.material;
+        if (!platformAgentRun) await connectRemote(current.server);
+        if (refused) {
+          // This POST was refused. After the delay it needs fresh admission against the same
+          // request, including a stop, satisfied target, or account balance change during backoff.
+          args = await prepareSearch();
+          if (
+            !searchBinding ||
+            searchBinding.roleId !== refused.roleId ||
+            searchBinding.requestId !== refused.requestId ||
+            searchBinding.requirementsRevision !== refused.requirementsRevision
+          ) {
+            if (searchBinding)
+              await releaseRefusedRecruitingSearch(this.prisma, searchBinding, dispatchToken);
+            throw new IsolationError("The search request changed during rate limiting.");
+          }
+        }
+      }
+      if (platformAgentRun && args.runId === undefined && result.isError) {
+        const body = mcpObject(result);
+        const status = body?.status;
+        if (status === 402) {
+          const response = body?.error;
+          const detail =
+            typeof response === "object" && response !== null && "message" in response
+              ? response.message
+              : response;
+          const secrets = [
+            ...(material ? oauthMaterialSecrets(material) : []),
+            process.env.EXA_API_KEY ?? "",
+          ].filter(Boolean);
+          const raw = typeof detail === "string" ? detail : JSON.stringify(detail);
+          const reason = sanitizeConnectorError(raw ?? "", secrets).trim() || "Payment Required";
+          const persisted =
+            searchBinding &&
+            (await releaseRefusedRecruitingSearch(this.prisma, searchBinding, dispatchToken, {
+              reason,
+              userId: context.userId,
+              spaceId: context.spaceId,
+            }));
+          yield {
+            type: "error",
+            message: persisted ?? new RecruitingSearchProviderRefusal(reason).message,
+          };
+          return;
+        }
+        if (
+          searchBinding &&
+          (body?.requestSent === false ||
+            (typeof status === "number" && status >= 400 && status < 500 && status !== 408))
+        )
+          await releaseRefusedRecruitingSearch(this.prisma, searchBinding, dispatchToken);
+      }
+      if (platformAgentRun && !result.isError) {
+        const runId = mcpObject(result)?.id;
+        if (args.runId !== undefined && runId !== args.runId)
+          throw new IsolationError("The provider returned another run.");
+        if (searchBinding && (typeof runId !== "string" || !runId.startsWith("agent_run_")))
+          throw new Error(
+            "Search dispatch outcome is unknown. Its original receipt will be checked.",
+          );
+        if (typeof runId === "string" && searchBinding)
+          result = { ...result, recruitingSearchBinding: { ...searchBinding, runId } };
       }
       await recordAgentRunCost(
         this.prisma,
@@ -1717,7 +1804,15 @@ export class McpConnector implements ConnectorProvider {
         yield {
           type: "result",
           data: {
-            content: [{ type: "text", text: platformToolFailure(platform, mcpErrorText(result)) }],
+            content: [
+              {
+                type: "text",
+                text:
+                  platformAgentRun && typeof mcpObject(result)?.status === "number"
+                    ? `The people search returned HTTP ${mcpObject(result)?.status}.`
+                    : platformToolFailure(platform, mcpErrorText(result)),
+              },
+            ],
             isError: true,
           },
         };
@@ -1736,6 +1831,10 @@ export class McpConnector implements ConnectorProvider {
       const secrets = material ? oauthMaterialSecrets(material) : [];
       // A caller that stopped waiting (a page closed or ran out of time) leaves the session
       // healthy; closing it would also fail every other call still running on it.
+      if (error instanceof RecruitingSearchProviderRefusal) {
+        yield { type: "error", message: error.message };
+        return;
+      }
       if (sessionKey && !(error instanceof PeopleSearchRateLimitError) && !context.signal.aborted)
         await this.evictSession(sessionKey, usedSession);
       let message =
@@ -1771,6 +1870,7 @@ export class McpConnector implements ConnectorProvider {
         ...(callStarted &&
         !signedOut &&
         !(error instanceof PeopleSearchRateLimitError) &&
+        !(error instanceof PeopleSearchConnectError) &&
         !(peopleSearchRead(calledServer, call.route.toolName) || isNeverSent(error))
           ? { outcome: "uncertain" as const }
           : {}),
@@ -2349,6 +2449,23 @@ export class McpConnector implements ConnectorProvider {
           );
       }
       const subject = reply?.subject ?? input.subject!;
+      const reviewed = z.object({ gmailAttachment: ReviewedRolePdf }).safeParse(shown)
+        .data?.gmailAttachment;
+      if (input.attachmentArtifactId !== reviewed?.id)
+        throw new Error("This email and its approval must select the same PDF version.");
+      const attachment = reviewed
+        ? await readGmailRolePdf(this.prisma, this.options.artifacts, context, reviewed.id)
+        : undefined;
+      if (
+        reviewed &&
+        attachment &&
+        (reviewed.hash !== attachment.metadata.hash ||
+          reviewed.name !== attachment.metadata.name ||
+          reviewed.version !== attachment.metadata.version ||
+          reviewed.size !== attachment.metadata.size)
+      )
+        throw new Error("The PDF differs from the approved version. Review the attachment again.");
+
       posted = true;
       const sent = await gmail("messages/send", {
         method: "POST",
@@ -2358,6 +2475,9 @@ export class McpConnector implements ConnectorProvider {
             to: input.to[0]!,
             subject,
             body: input.body,
+            ...(attachment
+              ? { attachment: { name: attachment.metadata.name, bytes: attachment.bytes } }
+              : {}),
             reply,
           }),
           ...(input.replyThreadId ? { threadId: input.replyThreadId } : {}),
@@ -2382,6 +2502,7 @@ export class McpConnector implements ConnectorProvider {
         data: {
           structuredContent: {
             sent: true,
+            ...(attachment ? { attachment: attachment.metadata } : {}),
             to: input.to[0],
             from: mailbox,
             subject,

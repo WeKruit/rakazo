@@ -50,13 +50,21 @@ describe("people-search agent runs", () => {
       ],
     },
   };
-  function fixture(roleId: string | null = "role-1") {
+  function fixture(
+    roleId: string | null = "role-1",
+    spend?: { capUsd: number; ledgerUsd: number },
+  ) {
     return {
-      $queryRaw: vi.fn(
-        receiptQuery((scope) =>
+      user: { findUnique: vi.fn(async () => null) },
+      $queryRaw: vi.fn(async (query: Parameters<typeof receiptScope>[0]) => {
+        if (Array.isArray(query)) return spend ? [{ owner: false, lookupsUsd: 0, ...spend }] : []; // accountSpend uses a tagged SQL template.
+        if (query.sql.includes("WITH roles AS"))
+          return [{ roleId, requestId: "request-1", criteria: [], target: 10, stopped: false }];
+        if (query.sql.includes("AS revision, v.criteria")) return [{ revision: 1, criteria: [] }];
+        return receiptQuery((scope) =>
           scope.userId === actor.userId && scope.spaceId === actor.spaceId ? [started] : [],
-        ),
-      ),
+        )(query);
+      }),
       run: {
         findFirst: vi.fn(async () => ({
           threadId: "thread-1",
@@ -106,7 +114,7 @@ describe("people-search agent runs", () => {
     ).rejects.toThrow(/previousRunId/);
     const scope = receiptScope(db.$queryRaw.mock.calls[0]![0]);
     expect(scope).toMatchObject({ spaceId: "space", userId: "owner" });
-    expect(scope).not.toHaveProperty("threadId");
+    expect(scope.threadId).toBe("thread-1");
   });
 
   it("stops reading older runs once the named run is found", async () => {
@@ -125,8 +133,12 @@ describe("people-search agent runs", () => {
     await expect(
       prepare(db, { query: "Find 50 people", input: { exclusion: [{ name: "Given" }] } }),
     ).resolves.toEqual({
-      query: "Find 50 people",
-      outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
+      query: "Find 50 people\nExplicit hard requirements for the individual judgments: []",
+      budget: { maxCostDollars: 2 },
+      outputSchema: {
+        ...AGENT_RUN_PEOPLE_SCHEMA,
+        properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: 10 } },
+      },
       input: {
         exclusion: [
           { name: "Given" },
@@ -142,7 +154,11 @@ describe("people-search agent runs", () => {
     // The agent's own format would drop the grade Results shows.
     await expect(
       prepare(fixture(null), { query: "Find", outputSchema: { type: "object" } }),
-    ).resolves.toEqual({ query: "Find", outputSchema: AGENT_RUN_PEOPLE_SCHEMA });
+    ).resolves.toEqual({
+      query: "Find",
+      budget: { maxCostDollars: 2 },
+      outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
+    });
   });
 
   it("excludes everyone already saved for the role, however many", async () => {
@@ -182,6 +198,23 @@ describe("people-search agent runs", () => {
     // Fixed-price efforts take no budget; one the agent sent anyway is dropped.
     const low = await prepare(db, { query: "Find", effort: "low", budget: { maxCostDollars: 3 } });
     expect(low).not.toHaveProperty("budget");
+  });
+
+  it("caps automatic effort at the account balance and refuses uncovered fixed effort before discovery", async () => {
+    const db = fixture("role-1", { capUsd: 2, ledgerUsd: 0.75 });
+    expect(await prepare(db, { query: "find", effort: "auto" })).toMatchObject({
+      budget: { maxCostDollars: 1.25 },
+    });
+    const exhausted = fixture("role-1", { capUsd: 2, ledgerUsd: 1.99 });
+    await expect(
+      prepare(exhausted, {
+        query: "recheck",
+        effort: "low",
+        recheckCandidateKeys: ["linkedin:/in/saved-person"],
+      }),
+    ).rejects.toThrow(/budget/);
+    await expect(prepare(exhausted, { query: "find" })).rejects.toThrow(/budget/);
+    expect(exhausted.recruitingCandidate.findMany).not.toHaveBeenCalled();
   });
 
   it("runs people searches only inside a saved role", async () => {
@@ -286,7 +319,12 @@ describe("people-search agent runs", () => {
       systemPrompt: "Use fresh searches",
       input: { data: people },
     });
-    expect(prepared).toEqual({ query: "Find", input: {}, outputSchema: AGENT_RUN_PEOPLE_SCHEMA });
+    expect(prepared).toEqual({
+      query: "Find",
+      input: {},
+      budget: { maxCostDollars: 2 },
+      outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
+    });
   });
 
   it("reads a finished grading run's rows as a page", () => {
@@ -360,6 +398,33 @@ describe("people-search agent runs", () => {
       );
     }
     expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["failed", "0.25", 0.25],
+    ["cancelled", 0, 0],
+  ])("settles %s only from its explicit final amount", async (status, total, expected) => {
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    for (const costDollars of [{}, { total: null }, { total: "" }, { total }]) {
+      await recordAgentRunCost(
+        { usageRecord: { createMany } } as never,
+        actor,
+        { ...server, slug: "people-search" },
+        "agent_run",
+        {
+          structuredContent: { id: "agent_run_cost", status, costDollars },
+        },
+      );
+    }
+    expect(createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        expect.objectContaining({
+          costUsd: expected,
+          callId: "credits:people-search:agent_run_cost",
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it("leaves other tools and services unchanged", async () => {

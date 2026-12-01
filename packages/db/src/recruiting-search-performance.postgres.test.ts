@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { expect, it } from "vitest";
 import { createDb } from "./client.js";
-import { listRecruitingContacts } from "./recruiting-contacts.js";
+import { listRecruitingContactsInTransaction } from "./recruiting-contacts.js";
 
 const url = process.env.RECRUITING_SEARCH_TEST_DATABASE_URL;
 const local = url && ["127.0.0.1", "localhost", "::1", "[::1]"].includes(new URL(url).hostname);
@@ -39,7 +39,7 @@ it.skipIf(!local)(
             const samples: number[] = [];
             for (let i = 0; i < 3; i++) {
               const start = performance.now();
-              const result = await listRecruitingContacts(
+              const result = await listRecruitingContactsInTransaction(
                 tx,
                 {
                   userId: id,

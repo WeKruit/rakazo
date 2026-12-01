@@ -1,7 +1,7 @@
 import type { RecruitingCandidate, RecruitingCrmDataOutput } from "@rakazo/contracts";
 import { useMemo, useState } from "react";
 import type { RoleCandidateRow } from "./roleCandidates";
-import { isRecordId, mergeRoleCandidates, roleCandidateFit } from "./roleCandidates";
+import { isRecordId, mergeRoleCandidates } from "./roleCandidates";
 import type { RecruitingTabProps } from "./shared";
 import { useCrmPages, useRoleCrm } from "./shared";
 
@@ -21,8 +21,6 @@ export type SourcedCandidatesRead = {
   loadMore: () => void;
   /** Saved contact lookup email for a result, used to recognise the same CRM contact. */
   email?: (candidate: RecruitingCandidate) => string | null;
-  /** False keeps the server's chosen order (a sort other than score). */
-  sortByScore: boolean;
   /** False while a search-only filter (shortlist, round, verdict) is active. */
   includeCrm: boolean;
   query?: string;
@@ -50,8 +48,18 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   );
   const crmData = crmPages.data;
   const sourcedItems = sourced?.items;
-  // Saved results already carry the role-wide server order, established before pagination.
-  const sortByScore = false;
+  const binding = crm.status === "ready" ? crm.target : null;
+  const identitiesComplete =
+    !!sourced &&
+    !sourced.loading &&
+    !sourced.failed &&
+    !sourced.hasMore &&
+    sourced.total === sourced.items.length &&
+    !!crmData &&
+    !crmPages.loading &&
+    !crmPages.failed &&
+    !crmPages.hasMore &&
+    crmData.total === crmData.items.length;
   // The email lookup is a new function on every parent render; its answers are what matter.
   const emails = (sourcedItems ?? []).map((candidate) => sourced?.email?.(candidate) ?? null);
   const emailKey = emails.join("\n");
@@ -60,17 +68,30 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   const rows = useMemo(
     () =>
       mergeRoleCandidates({
-        sourced: (sourcedItems ?? []).map((candidate, index) => ({
-          key: `sourced:${candidate.candidateKey}`,
-          name: candidate.name,
-          title: candidate.title,
-          location: candidate.location,
-          email: emails[index] ?? null,
-          linkedinUrl: candidate.linkedinUrl,
-          value: candidate,
-        })),
+        sourced: (sourcedItems ?? []).map((candidate, index) => {
+          const target = candidate.crm?.target;
+          const sameBinding =
+            !!target &&
+            !!binding &&
+            target.mcpServerId === binding.mcpServerId &&
+            target.serverRevision === binding.serverRevision &&
+            target.organizationId === binding.organizationId &&
+            target.crmRoleId === binding.crmRoleId;
+          return {
+            key: `sourced:${candidate.candidateKey}`,
+            crmCandidateId: sameBinding ? candidate.crm?.receipt?.candidate_id : undefined,
+            crmCandidateIds: sameBinding ? candidate.crmCandidateIds : undefined,
+            name: candidate.name,
+            title: candidate.title,
+            location: candidate.location,
+            email: emails[index] ?? null,
+            linkedinUrl: candidate.linkedinUrl,
+            value: candidate,
+          };
+        }),
         crm: (crmData?.items ?? []).map((person) => ({
           key: `crm:${person.candidateId}`,
+          crmCandidateId: person.candidateId,
           name: person.name,
           title: person.title,
           location: person.location,
@@ -79,10 +100,9 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
           // Some imported records hold an internal company id where the name belongs.
           value: isRecordId(person.company) ? { ...person, company: null } : person,
         })),
-        fit: (candidate) => roleCandidateFit(candidate.latestSource?.report?.fields),
-        sortByScore,
+        complete: identitiesComplete,
       }),
-    [sourcedItems, crmData, sortByScore, emailKey],
+    [sourcedItems, crmData, binding, identitiesComplete, emailKey],
   );
   const crmTotal = crmData?.total ?? null;
   const crmRead = {
@@ -104,7 +124,7 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
         ? (sourced?.total ?? null)
         : !sourced
           ? crmTotal
-          : !sourcedMore && !crmPages.hasMore
+          : identitiesComplete
             ? rows.length
             : null;
   return {

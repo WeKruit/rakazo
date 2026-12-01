@@ -19,8 +19,9 @@ import {
   openRecruitingRoleInTransaction,
   recruitingCrmConversationId,
 } from "./recruiting.js";
+import { roleRequestFacts } from "./recruiting-request-progress.js";
 import { deleteRecruitingRoles } from "./recruiting-role-delete.js";
-import { roleSearch, roleShownCounts } from "./role-activity.js";
+import { roleSearch } from "./role-activity.js";
 import { IsolationError } from "./scope.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 import {
@@ -406,13 +407,13 @@ export function createGroupRepos(prisma: PrismaClient) {
       });
       const shown = groups.filter((group) => hasMinimumActiveMembers(group.members));
       const roleOf = (group: (typeof shown)[number]) => group.thread?.activeRecruitingRoleId;
-      const [previews, work, peopleShown] = await Promise.all([
+      const [previews, work, requestFacts] = await Promise.all([
         groupPreviews(prisma, shown),
         conversationWorkFor(
           prisma,
           shown.flatMap((group) => (group.thread ? [group.thread.id] : [])),
         ),
-        roleShownCounts(
+        roleRequestFacts(
           prisma,
           actor,
           shown.flatMap((group) => roleOf(group) ?? []),
@@ -456,8 +457,11 @@ export function createGroupRepos(prisma: PrismaClient) {
         // The same facts the run facts read for a role (readRoleActivity), so every place agrees.
         ...(roleOf(group)
           ? {
-              shown: peopleShown.get(roleOf(group)!) ?? 0,
-              searching: roleSearch(work.get(group.thread!.id)) !== null,
+              progress: requestFacts.get(roleOf(group)!)?.progress,
+              searching:
+                !requestFacts.get(roleOf(group)!)?.progress.unconfirmedSearch &&
+                (Boolean(requestFacts.get(roleOf(group)!)?.progress.activeSearchRunId) ||
+                  roleSearch(work.get(group.thread!.id)) !== null),
             }
           : {}),
       }));

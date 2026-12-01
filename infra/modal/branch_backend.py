@@ -66,15 +66,16 @@ PLAYS = ",".join([
 def inside():
     """In the sandbox: start the harness with the model setting and the caller's RAKAZO_* only."""
     search = os.environ.get("BRANCH_SEARCH") == "1"
+    bounded = search and "RAKAZO_LAUNCH_TOTAL_TARGETS" in os.environ
     runtime = os.environ["BRANCH_AGENT_RUNTIME"]
     keep = {"PATH", "HOME", "LANG", "NODE_VERSION", "SIGNUP_ALLOWLIST", *MODEL_ENV,
             *(("ANTHROPIC_API_KEY",) if runtime == "claude" else ()),
-            *(SEARCH_ENV if search else ())}
+            *(("EXA_API_KEY",) if bounded else SEARCH_ENV if search else ())}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("RAKAZO_")}
     env.update(INTEGRATION_DATABASE_URL=DATABASE_URL, API_PORT=str(PORT), HARNESS_HOST="0.0.0.0",
                WEB_PORT=str(WEB_PORT))
     if search:
-        env["HARNESS_LIVE_HOSTS"] = ",".join(SEARCH_HOSTS + language_hosts(os.environ))
+        env["HARNESS_LIVE_HOSTS"] = ",".join(["mcp.exa.ai", "api.exa.ai"] if bounded else SEARCH_HOSTS + language_hosts(os.environ))
     os.chdir("/app")
     if os.environ.get("BRANCH_WEB") == "1":
         # The caller writes the web tunnel's URL once the Sandbox is up; sign-in checks that origin.
@@ -111,7 +112,8 @@ def postgres_image():
     import modal
     return (
         modal.Image.from_registry("node:24.22.0-bookworm-slim", add_python="3.11")
-        .apt_install("ca-certificates", "git", "openssl", "curl", "gnupg")
+        .apt_install("ca-certificates", "git", "openssl", "curl", "gnupg", "poppler-utils",
+                     "chromium", "fonts-liberation", "fonts-noto-cjk")
         # Postgres 16 like the harness's own container: the role saves use 16's IS JSON.
         .run_commands(
             "curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg",
@@ -166,11 +168,36 @@ def sign_up(url, origin, email, password, name):
 
 # Runs inside the Sandbox: one Responses call with the backend's own model setting.
 MODEL_CALL = """
-import json, os, sys, urllib.request
-body = json.dumps({"model": os.environ["PI_DEFAULT_MODEL"], "max_output_tokens": 8192, "reasoning": {"effort": "low"}, "store": False, "input": sys.stdin.read()}).encode()
+import fcntl, json, os, sys, urllib.request
+budget = os.environ.get("RAKAZO_SIM_ACTOR_BUDGET_USD")
+model = "gpt-6.2-sol" if budget else os.environ["PI_DEFAULT_MODEL"]
+prompt = sys.stdin.read()
+maximum = 8192
+def change(amount, reserve=False):
+    if not budget:
+        return
+    with open("/tmp/recruiting-sim-actors.usd", "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        total = float(f.read() or 0) + amount
+        if reserve and total > float(budget):
+            sys.exit("Test actor budget reached")
+        f.seek(0)
+        f.truncate()
+        f.write(str(total))
+        f.flush()
+body = json.dumps({"model": model, "max_output_tokens": maximum, "reasoning": {"effort": "low"}, "store": False, "input": prompt}).encode()
+# Reserve using the UTF-8 byte length as an upper bound on input tokens plus protocol overhead.
+reservation = ((len(prompt.encode()) + 256) * 2 + maximum * 10) / 1e6
+change(reservation, True)
 request = urllib.request.Request("https://api.openai.com/v1/responses", data=body, headers={
     "authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "content-type": "application/json"})
 reply = json.load(urllib.request.urlopen(request, timeout=600))
+usage = reply.get("usage", {})
+if isinstance(usage.get("input_tokens"), int) and isinstance(usage.get("output_tokens"), int):
+    cached = usage.get("input_tokens_details", {}).get("cached_tokens", 0)
+    cost = ((usage["input_tokens"] - cached) * 2 + cached * .1 + usage["output_tokens"] * 10) / 1e6
+    change(cost - reservation)
 print("".join(part.get("text", "") for item in reply.get("output", []) if item.get("type") == "message"
               for part in item.get("content", [])))
 """
@@ -205,7 +232,7 @@ def language_hosts(settings):
 def verify_restart_cards(output, limit, scenario="restart-cards"):
     """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
     import modal
-    if scenario not in ("restart-cards", "candidate-mail", "candidate-reschedule") or not 0 < limit or (scenario == "candidate-mail" and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
+    if scenario not in ("restart-cards", "candidate-mail", "candidate-reschedule", "hiring-handoff", "hiring-post-interview") or (scenario in ("hiring-handoff", "hiring-post-interview") and not 0.30 < limit <= 2) or not 0 < limit or (scenario == "candidate-mail" and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
         raise ValueError("Unknown product test or candidate-mail spending cap")
     app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
     secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]
@@ -246,7 +273,7 @@ def inside_restart_cards(limit, scenario="restart-cards"):
                    stdout=subprocess.DEVNULL)
     os.mkdir(env["XDG_RUNTIME_DIR"], 0o700)
     os.chown(env["XDG_RUNTIME_DIR"], user.pw_uid, user.pw_gid)
-    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-reschedule": "infra/acceptance/product-candidate-correspondence.mjs"}[scenario]
+    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-reschedule": "infra/acceptance/product-candidate-correspondence.mjs", "hiring-handoff": "infra/acceptance/fixtures/handoff-model-gateways.mjs", "hiring-post-interview": "infra/acceptance/fixtures/handoff-model-gateways.mjs"}[scenario]
     cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", entry]
     return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
 
@@ -277,6 +304,11 @@ def main(argv):
         finally:
             sandbox.terminate()
     search, web = "--search" in own, "--web" in own
+    qualified_search = search and "exa-qualified-recruiting" in plays
+    if qualified_search:
+        total_targets = int(extra.setdefault("RAKAZO_LAUNCH_TOTAL_TARGETS", "20"))
+        if not 0 <= total_targets <= 20:
+            sys.exit("The full acceptance round permits at most twenty requested people")
     runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
     if runtime not in ("claude", "pi"):
         sys.exit("--runtime requires claude or pi")
@@ -293,12 +325,12 @@ def main(argv):
         app=app, image=image(web),
         secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT),
                  *([modal.Secret.from_dict({"ANTHROPIC_API_KEY": claude_key})] if claude_key else []),
-                 *([modal.Secret.from_name(JUDGE_SECRET, environment_name=ENVIRONMENT)] if search else []),
+                 *([modal.Secret.from_name(JUDGE_SECRET, environment_name=ENVIRONMENT)] if search and not qualified_search else []),
                  modal.Secret.from_dict({**extra, "SIGNUP_ALLOWLIST": "@example.com",
                                          "BRANCH_AGENT_RUNTIME": runtime,
                                          "BRANCH_SEARCH": "1" if search else "0", "BRANCH_WEB": "1" if web else "0"})],
         outbound_domain_allowlist=MODEL_HOSTS + (["api.anthropic.com"] if runtime == "claude" else [])
-        + (SEARCH_HOSTS + language_hosts(extra) if search else []),
+        + (["mcp.exa.ai", "api.exa.ai"] if qualified_search else SEARCH_HOSTS + language_hosts(extra) if search else []),
         encrypted_ports=[PORT, *([WEB_PORT] if web else [])],
         timeout=minutes * 60, cpu=2.0, memory=4096,
     )
@@ -334,6 +366,7 @@ def main(argv):
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("RAKAZO_MAILBOX_", "RAKAZO_BATCH_", "RAKAZO_SIM_RECIPIENTS"))}
         env.update(RAKAZO_URL=url, RAKAZO_ORIGIN=origin, RAKAZO_EMAIL=owner, RAKAZO_PASSWORD=password,
+                   RAKAZO_SIM_REVIEW_SANDBOX=sandbox.object_id, RAKAZO_SIM_REVIEW_PYTHON=sys.executable,
                    RAKAZO_BATCH_EMAIL=batch, RAKAZO_BATCH_PASSWORD=batch_password,
                    RAKAZO_SIM_RECIPIENTS=RECIPIENT,
                    # Each send play gets a new account holding the next emulated mailbox, so plays
@@ -341,9 +374,13 @@ def main(argv):
                    RAKAZO_FRESH_SENDER=MAILBOX)
         # 11-24: the plays' own model calls had used the caller's Claude account and ran it out.
         env.setdefault("RAKAZO_SIM_MODEL_COMMAND",
-                       f"python3 {Path(__file__).resolve()} --model-call {sandbox.object_id}")
+                       f"{sys.executable} {Path(__file__).resolve()} --model-call {sandbox.object_id}")
         started = time.time()
         code = subprocess.call(["node", str(ROOT / "infra/acceptance/simulated-customer.mjs"), *plays], env=env, cwd=ROOT)
+        if "RAKAZO_SIM_ACTOR_BUDGET_USD" in extra:
+            spend = sandbox.exec("cat", "/tmp/recruiting-sim-actors.usd").stdout.read().strip()
+            if spend:
+                (report_dir / "actor-cost-usd.txt").write_text(str(float(spend)))
         # The test database too (fake accounts only), to read what a play's tools returned.
         dump_path = log_path.with_suffix(".dump")
         dump = sandbox.exec("bash", "-c", f"pg_dump -Fc {DATABASE_URL}", text=False)
@@ -363,6 +400,14 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--hiring-post-interview"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]), "hiring-post-interview"))
+    if sys.argv[1:2] == ["--inside-hiring-post-interview"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "hiring-post-interview"))
+    if sys.argv[1:2] == ["--hiring-handoff"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]), "hiring-handoff"))
+    if sys.argv[1:2] == ["--inside-hiring-handoff"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "hiring-handoff"))
     if sys.argv[1:2] == ["--candidate-reschedule"]:
         sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]), "candidate-reschedule"))
     if sys.argv[1:2] == ["--inside-candidate-reschedule"]:

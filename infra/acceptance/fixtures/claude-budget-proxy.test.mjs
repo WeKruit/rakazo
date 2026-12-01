@@ -1,7 +1,46 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { startTestModelBudget } from "./claude-budget-proxy.mjs";
+import {
+  isAcceptanceExaDiscovery,
+  reserveAcceptanceSearchTargets,
+  startTestModelBudget,
+} from "./claude-budget-proxy.mjs";
+
+test("the product's buffered MCP discovery works and a paid tool call is never discovery", async () => {
+  const url = "https://mcp.exa.ai/mcp";
+  const wire = (...methods) =>
+    new TextEncoder().encode(
+      JSON.stringify(methods.map((method) => ({ jsonrpc: "2.0", id: 1, method }))),
+    ).buffer;
+  assert.equal(await isAcceptanceExaDiscovery(url, { body: wire("initialize") }), true);
+  assert.equal(await isAcceptanceExaDiscovery(url, { body: wire("tools/list") }), true);
+  assert.equal(
+    await isAcceptanceExaDiscovery(url, { body: wire("tools/list", "tools/call") }),
+    false,
+  );
+  assert.equal(await isAcceptanceExaDiscovery(url, { body: "not JSON" }), false);
+});
+
+test("one twenty-person target allowance covers every paid call and restart in the round", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "exa-round-"));
+  const request = (n) => ({ outputSchema: { properties: { people: { maxItems: n } } } });
+  try {
+    for (const n of [10, 3, 1, 1, 1]) assert.ok(reserveAcceptanceSearchTargets(dir, request(n)));
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(5)), false);
+    assert.equal((await readdir(dir)).length, 16);
+    assert.ok(reserveAcceptanceSearchTargets(dir, request(4)));
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(1)), false);
+    assert.equal(reserveAcceptanceSearchTargets(dir, {}, 20), false);
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(1), 21), false);
+    assert.equal((await readdir(dir)).length, 20);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 const localFetch = globalThis.fetch;
 const body = {

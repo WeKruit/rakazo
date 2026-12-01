@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { completeToolStep, ONCE_ROUTINE_CRON, RECRUITER_LANGUAGE } from "@rakazo/core";
+import { completeToolStep, ONCE_ROUTINE_CRON, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -742,10 +742,13 @@ describe("userTurnInstructions", () => {
       pluginLine: undefined,
       agentSkillsLine: undefined,
     };
-    expect(userTurnInstructions(parts).join("\n")).not.toContain(RECRUITER_LANGUAGE);
+    expect(userTurnInstructions(parts).join("\n")).not.toContain(RECRUITING_SHARED_INSTRUCTIONS);
     expect(
-      userTurnInstructions({ ...parts, recruiterLanguage: RECRUITER_LANGUAGE }).join("\n"),
-    ).toContain(RECRUITER_LANGUAGE);
+      userTurnInstructions({
+        ...parts,
+        recruitingSharedInstructions: RECRUITING_SHARED_INSTRUCTIONS,
+      }).join("\n"),
+    ).toContain(RECRUITING_SHARED_INSTRUCTIONS);
   });
 
   it("places stable guidance before volatile context when every optional context is present", () => {

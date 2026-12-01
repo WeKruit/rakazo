@@ -1,6 +1,8 @@
 import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import { recruitingAgentScope } from "@rakazo/core";
 import { isDeploymentOwnerUser } from "@rakazo/db";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
+import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
 import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { candidatesTool } from "./candidates.js";
 import { crmImportTool } from "./crm-import.js";
@@ -21,11 +23,12 @@ export function recruitingCatalog(
   deps: RecruitingToolDeps,
   options: {
     send?: ConnectorSend;
+    connector?: ConnectorCatalogDeps;
     extra?: (deps: RecruitingToolDeps) => ToolDefinition[];
   } = {},
 ): ToolCatalog {
   // Built once per worker: the definitions hold no per-session state.
-  const candidates = candidatesTool(deps);
+
   const feedback = feedbackTool(deps);
   const role = roleTool(deps);
   const scheduling = schedulingTool(deps, options.send);
@@ -34,7 +37,7 @@ export function recruitingCatalog(
   const added = options.extra?.(deps) ?? [];
   return {
     family: "recruiting",
-    async load(scope: Omit<ToolScope, "roleId">) {
+    async load(scope: Omit<ToolScope, "roleId">, discovered) {
       const [bot, thread, deploymentOwner] = await Promise.all([
         deps.prisma.bot.findFirst({
           where: { id: scope.botId, spaceId: scope.spaceId, userId: scope.userId },
@@ -51,6 +54,42 @@ export function recruitingCatalog(
       // ones its owner turned off; any other bot outside the owner's account, the recruiting base.
       const allowed = recruitingAgentScope(bot, thread.groupId, { deploymentOwner })?.tools;
       const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+      const candidates = candidatesTool(deps, async (call, candidateKeys, evidence) => {
+        const searchTools = discovered.filter(
+          (t) =>
+            t.route?.connectorId === "mcp" &&
+            t.route.toolName === "agent_run" &&
+            t.route.resourceId,
+        );
+        const server = await deps.prisma.mcpServer.findFirst({
+          where: {
+            id: { in: searchTools.map((t) => t.route!.resourceId!) },
+            spaceId: scope.spaceId,
+            userId: scope.userId,
+            enabled: true,
+            endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+          },
+          select: { id: true },
+        });
+        const tool = server && searchTools.find((t) => t.route?.resourceId === server.id);
+        if (!tool || !options.connector)
+          throw new Error("This role has no assigned people-search connection.");
+        return readDefinition(
+          options.connector,
+          tool,
+          tool.name,
+          PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+        ).run(
+          {
+            query: evidence
+              ? `Recheck the named people. Additional evidence supplied by the recruiter: ${evidence}`
+              : "Recheck the named people against the saved hard requirements.",
+            effort: "auto",
+            recheckCandidateKeys: candidateKeys,
+          },
+          call,
+        );
+      });
       return [
         role,
         research,

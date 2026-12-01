@@ -624,7 +624,7 @@ export async function mockRecruitingApp(
           .join("")}event: done\ndata: {}\n\n`,
       });
     }
-    if (method === "threads/subscribe") {
+    if (method === "threads/subscribe" || method === "spaces/subscribe") {
       await new Promise<void>((resolve) => page.once("close", () => resolve()));
       return;
     }
@@ -1130,28 +1130,41 @@ export async function mockRecruitingApp(
             jdUrl: null,
           },
         };
-      } else if (input.operation === "roleCampaigns")
-        value = {
-          ...base,
-          scope: "stored_role_campaigns",
-          crmRoleId: crmTarget.crmRoleId,
-          offset: Number(input.offset ?? 0),
-          nextOffset: options.multipleCampaigns && !input.offset ? 25 : null,
-          items: [
-            options.multipleCampaigns && input.offset === 25
-              ? {
+      } else if (input.operation === "roleCampaigns") {
+        const campaigns = [
+          { id: "fixture-campaign", name: "Platform outreach", status: 1, syncedAt: checkedAt },
+          ...(options.multipleCampaigns
+            ? [
+                {
                   id: "fixture-second-campaign",
                   name: "Platform follow-up",
                   status: 1,
                   syncedAt: checkedAt,
-                }
-              : {
-                  id: "fixture-campaign",
-                  name: "Platform outreach",
-                  status: 1,
-                  syncedAt: checkedAt,
                 },
-          ],
+              ]
+            : []),
+        ];
+        const offset = Number(input.offset ?? 0);
+        value = {
+          ...base,
+          scope: "stored_role_campaigns",
+          crmRoleId: crmTarget.crmRoleId,
+          offset,
+          nextOffset: !input.campaignId && options.multipleCampaigns && !offset ? 25 : null,
+          items: input.campaignId
+            ? campaigns.filter((row) => row.id === input.campaignId)
+            : offset
+              ? campaigns.slice(1)
+              : campaigns.slice(0, 1),
+        };
+      } else if (input.operation === "campaignLeads")
+        value = {
+          ...base,
+          campaignId: input.campaignId,
+          total: 0,
+          offset: 0,
+          nextOffset: null,
+          items: [],
         };
       else if (input.operation === "roleMail")
         value = {

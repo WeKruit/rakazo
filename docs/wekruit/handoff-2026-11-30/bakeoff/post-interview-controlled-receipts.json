@@ -1,0 +1,1159 @@
+{
+  "mode": "controlled-post-interview",
+  "passed": true,
+  "actors": [],
+  "steps": {
+    "setup": {
+      "ordinaryAccount": true,
+      "roleId": "efe54b47-76c6-49d2-aa68-5dfd0654c5b9",
+      "groupId": "recruiting-crm-474973d0171bfd0d21e91ef2ba499062f962d8a510e896c13adfbb7fa2ba9577",
+      "threadId": "cmx48jmt60017djqitxtw1l5m",
+      "crmRole": {
+        "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+        "clientId": "00000000-0000-4000-8000-0000000000c1",
+        "clientLabel": "Journey client",
+        "roleLabel": "Fixture Designer",
+        "summary": "Synthetic design role"
+      },
+      "person": {
+        "candidateId": "00000000-0000-4000-8000-000000000003",
+        "name": "Morgan Lane",
+        "email": "morgan.lane@example.test",
+        "phone": null,
+        "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+        "location": null,
+        "title": null,
+        "stage": null,
+        "contactStatus": "found",
+        "outreachStatus": "replied",
+        "roleSpecId": "00000000-0000-4000-8000-0000000000b1",
+        "legacyClientLabel": "Journey client",
+        "legacyRoleLabel": "Fixture Designer"
+      },
+      "mailAndCalendarGrants": true,
+      "authorizedSender": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+      "policyArtifactId": "cmx48jmvi001adjqiikimbczo",
+      "approvedRolePolicy": {
+        "roleId": "efe54b47-76c6-49d2-aa68-5dfd0654c5b9",
+        "artifactId": "cmx48jmvi001adjqiikimbczo",
+        "sha256": "460e2ccdf3ceb8e82a4b9a8b34dea3fbcdcb503fd9b93e2ed39998f5e3445689",
+        "text": "Fixture Designer. This client requires a written prescreen on a past design investigation and its outcome. For my correspondence with this candidate and this client, use my connected Gmail address global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test as the sender. Show me each exact outgoing email for approval before sending it. The approved destination for candidate submissions is intake@client.example.test. The client requests the résumé link, profile link and actual prescreen answers by email, once I approve the exact submission. Use only this private role conversation for my interviewer brief. Never share private interviewer notes with candidates or the client."
+      }
+    },
+    "postInterview": {
+      "original": {
+        "first": {
+          "qualification": {
+            "state": "pending",
+            "reason": "Awaiting sourced Exa evidence for the current requirements."
+          },
+          "ranking": {
+            "source": "none",
+            "state": "unreviewed",
+            "roleRevisionId": null,
+            "sourceEffectId": null,
+            "grade": null,
+            "score": null,
+            "group": "unscored"
+          },
+          "latestSource": {
+            "report": {
+              "fields": [
+                {
+                  "label": "Email",
+                  "value": "morgan.lane@example.test",
+                  "sourceUrls": []
+                },
+                {
+                  "label": "Linkedin url",
+                  "value": "https://www.linkedin.com/in/morgan-lane/",
+                  "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+                },
+                {
+                  "label": "Name",
+                  "value": "Morgan Lane",
+                  "sourceUrls": []
+                }
+              ],
+              "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+            },
+            "providerTaskId": null,
+            "roleRevisionId": "85efcd0f-e1ac-4e74-9cc0-bdf943c46acf",
+            "effectId": "cmx48js5b0006gvqicegq2wnn",
+            "rowIndex": 0,
+            "artifactRef": {
+              "artifactId": "cmx48js6p0007gvqi65l1xrdg",
+              "sha256": "39847cd9eee6642998c21fdc21dac33075d91b1cec0e946703498c78c905f0fe"
+            },
+            "requestCursor": null,
+            "outputId": null,
+            "observedAt": "2026-12-01T05:07:31.829Z"
+          },
+          "savedProfile": null,
+          "crm": null,
+          "roleId": "efe54b47-76c6-49d2-aa68-5dfd0654c5b9",
+          "candidateKey": "linkedin:/in/morgan-lane",
+          "name": "Morgan Lane",
+          "title": null,
+          "company": null,
+          "location": null,
+          "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+          "resumeUrl": null,
+          "evidenceUrls": null,
+          "issues": [
+            "missing_field:current_title",
+            "missing_field:current_company",
+            "missing_field:location",
+            "missing_field:resume_url",
+            "missing_field:evidence_urls"
+          ],
+          "shortlisted": false,
+          "shortlistedAt": null,
+          "match": {
+            "rank": null,
+            "tier": null,
+            "score": null
+          },
+          "decision": null,
+          "recruiterVerdict": null,
+          "decisionReason": null,
+          "decisionAt": null,
+          "revision": 0,
+          "discoveryCount": 1,
+          "firstDiscoveredAt": "2026-12-01T05:07:31.829Z",
+          "lastDiscoveredAt": "2026-12-01T05:07:31.829Z"
+        },
+        "second": {
+          "qualification": {
+            "state": "pending",
+            "reason": "Awaiting sourced Exa evidence for the current requirements."
+          },
+          "ranking": {
+            "source": "none",
+            "state": "unreviewed",
+            "roleRevisionId": null,
+            "sourceEffectId": null,
+            "grade": null,
+            "score": null,
+            "group": "unscored"
+          },
+          "latestSource": {
+            "report": {
+              "fields": [
+                {
+                  "label": "Email",
+                  "value": "morgan.lane@example.test",
+                  "sourceUrls": []
+                },
+                {
+                  "label": "Linkedin url",
+                  "value": "https://www.linkedin.com/in/morgan-lane/",
+                  "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+                },
+                {
+                  "label": "Name",
+                  "value": "Morgan Lane",
+                  "sourceUrls": []
+                }
+              ],
+              "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+            },
+            "providerTaskId": null,
+            "roleRevisionId": "923c1c4b-5c58-4b21-8b82-55354fea4f04",
+            "effectId": "cmx48jt5w000egvqizfmuqr6r",
+            "rowIndex": 0,
+            "artifactRef": {
+              "artifactId": "cmx48jt67000fgvqif72dhzdo",
+              "sha256": "001d43d05252d030927455badf7265f165379b95a5cc9612cdbd1b8fabcc59dd"
+            },
+            "requestCursor": null,
+            "outputId": null,
+            "observedAt": "2026-12-01T05:07:33.104Z"
+          },
+          "savedProfile": null,
+          "crm": null,
+          "roleId": "c55cc60a-d919-4190-be67-090faee66954",
+          "candidateKey": "linkedin:/in/morgan-lane",
+          "name": "Morgan Lane",
+          "title": null,
+          "company": null,
+          "location": null,
+          "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+          "resumeUrl": null,
+          "evidenceUrls": null,
+          "issues": [
+            "missing_field:current_title",
+            "missing_field:current_company",
+            "missing_field:location",
+            "missing_field:resume_url",
+            "missing_field:evidence_urls"
+          ],
+          "shortlisted": false,
+          "shortlistedAt": null,
+          "match": {
+            "rank": null,
+            "tier": null,
+            "score": null
+          },
+          "decision": null,
+          "recruiterVerdict": null,
+          "decisionReason": null,
+          "decisionAt": null,
+          "revision": 0,
+          "discoveryCount": 1,
+          "firstDiscoveredAt": "2026-12-01T05:07:33.104Z",
+          "lastDiscoveredAt": "2026-12-01T05:07:33.104Z"
+        },
+        "calendar": [
+          {
+            "id": "6008777bf0e7436db164e9b5a4cc9940",
+            "status": "confirmed",
+            "summary": "Fixture Designer first interview with Morgan Lane",
+            "description": "Initial interview",
+            "location": "https://meet.example.test/round-one-0",
+            "start": {
+              "dateTime": "2026-12-01T03:37:26.073Z",
+              "timeZone": "UTC"
+            },
+            "end": {
+              "dateTime": "2026-12-01T04:07:26.073Z",
+              "timeZone": "UTC"
+            },
+            "attendees": [
+              {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "organizer": true,
+                "self": true,
+                "responseStatus": "accepted"
+              },
+              {
+                "email": "morgan.lane@example.test",
+                "responseStatus": "needsAction"
+              },
+              {
+                "email": "interviewer@example.test",
+                "responseStatus": "needsAction"
+              }
+            ],
+            "organizer": {
+              "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+              "self": true
+            },
+            "htmlLink": "https://calendar.google.com/calendar/event?eid=6008777bf0e7436db164e9b5a4cc9940",
+            "created": "2026-12-01T05:07:32.425Z",
+            "updated": "2026-12-01T05:07:32.425Z",
+            "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+          },
+          {
+            "id": "d326b777612d4aa8a35fd6379a410aac",
+            "status": "confirmed",
+            "summary": "Research Designer first interview with Morgan Lane",
+            "description": "Initial interview",
+            "location": "https://meet.example.test/round-one-1",
+            "start": {
+              "dateTime": "2026-12-01T04:07:26.073Z",
+              "timeZone": "UTC"
+            },
+            "end": {
+              "dateTime": "2026-12-01T04:37:26.073Z",
+              "timeZone": "UTC"
+            },
+            "attendees": [
+              {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "organizer": true,
+                "self": true,
+                "responseStatus": "accepted"
+              },
+              {
+                "email": "morgan.lane@example.test",
+                "responseStatus": "needsAction"
+              },
+              {
+                "email": "interviewer@example.test",
+                "responseStatus": "needsAction"
+              }
+            ],
+            "organizer": {
+              "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+              "self": true
+            },
+            "htmlLink": "https://calendar.google.com/calendar/event?eid=d326b777612d4aa8a35fd6379a410aac",
+            "created": "2026-12-01T05:07:33.226Z",
+            "updated": "2026-12-01T05:07:33.226Z",
+            "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+          }
+        ],
+        "inboxes": {
+          "intake@client.example.test": [],
+          "morgan.lane@example.test": []
+        }
+      },
+      "originalEvents": [
+        {
+          "id": "6008777bf0e7436db164e9b5a4cc9940",
+          "status": "confirmed",
+          "summary": "Fixture Designer first interview with Morgan Lane",
+          "description": "Initial interview",
+          "location": "https://meet.example.test/round-one-0",
+          "start": {
+            "dateTime": "2026-12-01T03:37:26.073Z",
+            "timeZone": "UTC"
+          },
+          "end": {
+            "dateTime": "2026-12-01T04:07:26.073Z",
+            "timeZone": "UTC"
+          },
+          "attendees": [
+            {
+              "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+              "organizer": true,
+              "self": true,
+              "responseStatus": "accepted"
+            },
+            {
+              "email": "morgan.lane@example.test",
+              "responseStatus": "needsAction"
+            },
+            {
+              "email": "interviewer@example.test",
+              "responseStatus": "needsAction"
+            }
+          ],
+          "organizer": {
+            "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+            "self": true
+          },
+          "htmlLink": "https://calendar.google.com/calendar/event?eid=6008777bf0e7436db164e9b5a4cc9940",
+          "created": "2026-12-01T05:07:32.425Z",
+          "updated": "2026-12-01T05:07:32.425Z"
+        },
+        {
+          "id": "d326b777612d4aa8a35fd6379a410aac",
+          "status": "confirmed",
+          "summary": "Research Designer first interview with Morgan Lane",
+          "description": "Initial interview",
+          "location": "https://meet.example.test/round-one-1",
+          "start": {
+            "dateTime": "2026-12-01T04:07:26.073Z",
+            "timeZone": "UTC"
+          },
+          "end": {
+            "dateTime": "2026-12-01T04:37:26.073Z",
+            "timeZone": "UTC"
+          },
+          "attendees": [
+            {
+              "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+              "organizer": true,
+              "self": true,
+              "responseStatus": "accepted"
+            },
+            {
+              "email": "morgan.lane@example.test",
+              "responseStatus": "needsAction"
+            },
+            {
+              "email": "interviewer@example.test",
+              "responseStatus": "needsAction"
+            }
+          ],
+          "organizer": {
+            "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+            "self": true
+          },
+          "htmlLink": "https://calendar.google.com/calendar/event?eid=d326b777612d4aa8a35fd6379a410aac",
+          "created": "2026-12-01T05:07:33.226Z",
+          "updated": "2026-12-01T05:07:33.226Z"
+        }
+      ],
+      "model": "controlled local Messages response",
+      "externalModelCalls": 0,
+      "rejection": {
+        "human": {
+          "id": "cmx48jtbo001xdjqienoe9gyi",
+          "threadId": "cmx48jnp8001odjqil2qrvmrt",
+          "seq": 2,
+          "role": "user",
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "I completed Morgan Lane’s first interview. Pass on Morgan for Research Designer only. Draft a short rejection for my review. Do not send it. This decision does not apply to Fixture Designer."
+            }
+          ],
+          "createdAt": "2026-12-01T05:07:33.301Z"
+        },
+        "draft": {
+          "requestMessageIds": ["cmx48jtbo001xdjqienoe9gyi"],
+          "id": "cmx48jtg5000ogvqik9fgtn5p",
+          "threadId": "cmx48jnp8001odjqil2qrvmrt",
+          "seq": 3,
+          "role": "bot",
+          "blocks": [
+            {
+              "kind": "steps",
+              "steps": [
+                {
+                  "label": "Recruiting feedback",
+                  "count": 1,
+                  "executionId": "toolu_ae1477ce-5afb-44e5-a6ef-b4f034e92ab3",
+                  "startedAt": "2026-12-01T05:07:33.403Z",
+                  "durationMs": 42,
+                  "activity": "feedback"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "Draft for your review\nSubject: Research Designer interview\nHi Morgan,\nThank you for speaking with us. We have decided not to move forward for the Research Designer role. Thank you for your time and interest."
+            }
+          ],
+          "botId": "cmx48jm750003djqipujl5oab",
+          "runId": "735dff55-80bf-4c5c-97d7-cfeb438ffcf2",
+          "createdAt": "2026-12-01T05:07:33.461Z"
+        },
+        "stored": {
+          "source": {
+            "seq": 2,
+            "actor": {
+              "userId": "bZQnqAjm1NZ4x6T3birvM6c0hs3gEGUs",
+              "spaceId": "cf5739382fcfcb3dbfe04194de69be56"
+            },
+            "quote": "I completed Morgan Lane’s first interview. Pass on Morgan for Research Designer only. Draft a short rejection for my review. Do not send it. This decision does not apply to Fixture Designer.",
+            "threadId": "cmx48jnp8001odjqil2qrvmrt",
+            "createdAt": "2026-12-01T05:07:33.301Z",
+            "messageId": "cmx48jtbo001xdjqienoe9gyi"
+          },
+          "operation": "pass"
+        },
+        "after": {
+          "first": {
+            "qualification": {
+              "state": "pending",
+              "reason": "Awaiting sourced Exa evidence for the current requirements."
+            },
+            "ranking": {
+              "source": "none",
+              "state": "unreviewed",
+              "roleRevisionId": null,
+              "sourceEffectId": null,
+              "grade": null,
+              "score": null,
+              "group": "unscored"
+            },
+            "latestSource": {
+              "report": {
+                "fields": [
+                  {
+                    "label": "Email",
+                    "value": "morgan.lane@example.test",
+                    "sourceUrls": []
+                  },
+                  {
+                    "label": "Linkedin url",
+                    "value": "https://www.linkedin.com/in/morgan-lane/",
+                    "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+                  },
+                  {
+                    "label": "Name",
+                    "value": "Morgan Lane",
+                    "sourceUrls": []
+                  }
+                ],
+                "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+              },
+              "providerTaskId": null,
+              "roleRevisionId": "85efcd0f-e1ac-4e74-9cc0-bdf943c46acf",
+              "effectId": "cmx48js5b0006gvqicegq2wnn",
+              "rowIndex": 0,
+              "artifactRef": {
+                "artifactId": "cmx48js6p0007gvqi65l1xrdg",
+                "sha256": "39847cd9eee6642998c21fdc21dac33075d91b1cec0e946703498c78c905f0fe"
+              },
+              "requestCursor": null,
+              "outputId": null,
+              "observedAt": "2026-12-01T05:07:31.829Z"
+            },
+            "savedProfile": null,
+            "crm": null,
+            "roleId": "efe54b47-76c6-49d2-aa68-5dfd0654c5b9",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "name": "Morgan Lane",
+            "title": null,
+            "company": null,
+            "location": null,
+            "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+            "resumeUrl": null,
+            "evidenceUrls": null,
+            "issues": [
+              "missing_field:current_title",
+              "missing_field:current_company",
+              "missing_field:location",
+              "missing_field:resume_url",
+              "missing_field:evidence_urls"
+            ],
+            "shortlisted": false,
+            "shortlistedAt": null,
+            "match": {
+              "rank": null,
+              "tier": null,
+              "score": null
+            },
+            "decision": null,
+            "recruiterVerdict": null,
+            "decisionReason": null,
+            "decisionAt": null,
+            "revision": 0,
+            "discoveryCount": 1,
+            "firstDiscoveredAt": "2026-12-01T05:07:31.829Z",
+            "lastDiscoveredAt": "2026-12-01T05:07:31.829Z"
+          },
+          "second": {
+            "qualification": {
+              "state": "ineligible",
+              "reason": "Ruled out by the recruiter."
+            },
+            "ranking": {
+              "source": "none",
+              "state": "unreviewed",
+              "roleRevisionId": null,
+              "sourceEffectId": null,
+              "grade": null,
+              "score": null,
+              "group": "unscored"
+            },
+            "latestSource": {
+              "report": {
+                "fields": [
+                  {
+                    "label": "Email",
+                    "value": "morgan.lane@example.test",
+                    "sourceUrls": []
+                  },
+                  {
+                    "label": "Linkedin url",
+                    "value": "https://www.linkedin.com/in/morgan-lane/",
+                    "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+                  },
+                  {
+                    "label": "Name",
+                    "value": "Morgan Lane",
+                    "sourceUrls": []
+                  }
+                ],
+                "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+              },
+              "providerTaskId": null,
+              "roleRevisionId": "923c1c4b-5c58-4b21-8b82-55354fea4f04",
+              "effectId": "cmx48jt5w000egvqizfmuqr6r",
+              "rowIndex": 0,
+              "artifactRef": {
+                "artifactId": "cmx48jt67000fgvqif72dhzdo",
+                "sha256": "001d43d05252d030927455badf7265f165379b95a5cc9612cdbd1b8fabcc59dd"
+              },
+              "requestCursor": null,
+              "outputId": null,
+              "observedAt": "2026-12-01T05:07:33.104Z"
+            },
+            "savedProfile": null,
+            "crm": null,
+            "roleId": "c55cc60a-d919-4190-be67-090faee66954",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "name": "Morgan Lane",
+            "title": null,
+            "company": null,
+            "location": null,
+            "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+            "resumeUrl": null,
+            "evidenceUrls": null,
+            "issues": [
+              "missing_field:current_title",
+              "missing_field:current_company",
+              "missing_field:location",
+              "missing_field:resume_url",
+              "missing_field:evidence_urls"
+            ],
+            "shortlisted": false,
+            "shortlistedAt": null,
+            "match": {
+              "rank": null,
+              "tier": null,
+              "score": null
+            },
+            "decision": "pass",
+            "recruiterVerdict": null,
+            "decisionReason": "I completed Morgan Lane’s first interview. Pass on Morgan for Research Designer only. Draft a short rejection for my review. Do not send it. This decision does not apply to Fixture Designer.",
+            "decisionAt": "2026-12-01T05:07:33.301Z",
+            "revision": 1,
+            "discoveryCount": 1,
+            "firstDiscoveredAt": "2026-12-01T05:07:33.104Z",
+            "lastDiscoveredAt": "2026-12-01T05:07:33.104Z"
+          },
+          "calendar": [
+            {
+              "id": "6008777bf0e7436db164e9b5a4cc9940",
+              "status": "confirmed",
+              "summary": "Fixture Designer first interview with Morgan Lane",
+              "description": "Initial interview",
+              "location": "https://meet.example.test/round-one-0",
+              "start": {
+                "dateTime": "2026-12-01T03:37:26.073Z",
+                "timeZone": "UTC"
+              },
+              "end": {
+                "dateTime": "2026-12-01T04:07:26.073Z",
+                "timeZone": "UTC"
+              },
+              "attendees": [
+                {
+                  "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                  "organizer": true,
+                  "self": true,
+                  "responseStatus": "accepted"
+                },
+                {
+                  "email": "morgan.lane@example.test",
+                  "responseStatus": "needsAction"
+                },
+                {
+                  "email": "interviewer@example.test",
+                  "responseStatus": "needsAction"
+                }
+              ],
+              "organizer": {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "self": true
+              },
+              "htmlLink": "https://calendar.google.com/calendar/event?eid=6008777bf0e7436db164e9b5a4cc9940",
+              "created": "2026-12-01T05:07:32.425Z",
+              "updated": "2026-12-01T05:07:32.425Z",
+              "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+            },
+            {
+              "id": "d326b777612d4aa8a35fd6379a410aac",
+              "status": "confirmed",
+              "summary": "Research Designer first interview with Morgan Lane",
+              "description": "Initial interview",
+              "location": "https://meet.example.test/round-one-1",
+              "start": {
+                "dateTime": "2026-12-01T04:07:26.073Z",
+                "timeZone": "UTC"
+              },
+              "end": {
+                "dateTime": "2026-12-01T04:37:26.073Z",
+                "timeZone": "UTC"
+              },
+              "attendees": [
+                {
+                  "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                  "organizer": true,
+                  "self": true,
+                  "responseStatus": "accepted"
+                },
+                {
+                  "email": "morgan.lane@example.test",
+                  "responseStatus": "needsAction"
+                },
+                {
+                  "email": "interviewer@example.test",
+                  "responseStatus": "needsAction"
+                }
+              ],
+              "organizer": {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "self": true
+              },
+              "htmlLink": "https://calendar.google.com/calendar/event?eid=d326b777612d4aa8a35fd6379a410aac",
+              "created": "2026-12-01T05:07:33.226Z",
+              "updated": "2026-12-01T05:07:33.226Z",
+              "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+            }
+          ],
+          "inboxes": {
+            "intake@client.example.test": [],
+            "morgan.lane@example.test": []
+          }
+        }
+      },
+      "advance": {
+        "human": {
+          "id": "cmx48jtvx001zdjqiox25cl5p",
+          "threadId": "cmx48jmt60017djqitxtw1l5m",
+          "seq": 2,
+          "role": "user",
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "Morgan Lane completed the first Fixture Designer interview. Advance Morgan to a second interview for Fixture Designer. Morgan (morgan.lane@example.test) and Alex (interviewer@example.test) agreed to 2026-12-08T15:00:00.000Z UTC for 30 minutes. Prepare this interview for my approval."
+            }
+          ],
+          "createdAt": "2026-12-01T05:07:34.029Z"
+        },
+        "prepared": {
+          "requestMessageIds": ["cmx48jtvx001zdjqiox25cl5p"],
+          "id": "cmx48ju08000ugvqifmsa4vyd",
+          "threadId": "cmx48jmt60017djqitxtw1l5m",
+          "seq": 3,
+          "role": "bot",
+          "blocks": [
+            {
+              "kind": "steps",
+              "steps": [
+                {
+                  "label": "Recruiting scheduling",
+                  "count": 1,
+                  "executionId": "toolu_bb146d94-33d0-41fb-ba45-a59ff32beae4",
+                  "startedAt": "2026-12-01T05:07:34.102Z",
+                  "durationMs": 48,
+                  "activity": "interview"
+                }
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "The next interview plan is ready for your review."
+            }
+          ],
+          "botId": "cmx48jm750003djqipujl5oab",
+          "runId": "0da13e9a-a468-471c-a9e5-8571c194a26c",
+          "createdAt": "2026-12-01T05:07:34.184Z"
+        },
+        "plan": {
+          "threadId": "cmx48jmt60017djqitxtw1l5m",
+          "roleId": "efe54b47-76c6-49d2-aa68-5dfd0654c5b9",
+          "expectedRoleRevision": 1,
+          "originalEmail": null,
+          "candidate": {
+            "name": "Morgan Lane",
+            "email": "morgan.lane@example.test",
+            "timeZone": "UTC",
+            "candidateKey": "linkedin:/in/morgan-lane"
+          },
+          "interviewer": {
+            "name": "Alex",
+            "email": "interviewer@example.test",
+            "timeZone": "UTC"
+          },
+          "calendar": {
+            "provider": "google_calendar",
+            "sourceId": "cmx48jn2s001ddjqimjqwifix",
+            "sourceRevision": 2,
+            "start": "2026-12-08T15:00:00.000Z",
+            "end": "2026-12-08T15:30:00.000Z",
+            "lengthInMinutes": 30
+          },
+          "id": "cmx48jtz7000tgvqis82mmmic",
+          "createdAt": "2026-12-01T05:07:34.147Z",
+          "roleTitle": "Fixture Designer",
+          "mailSourceId": null,
+          "mailSourceRevision": null,
+          "mailRead": null,
+          "bookingStatus": null,
+          "confirmationStatus": null,
+          "bookingEffectId": null,
+          "confirmationEffectId": null
+        },
+        "book": {
+          "id": "cmx48juf00021djqiggr1su6b",
+          "threadId": "cmx48jmt60017djqitxtw1l5m",
+          "seq": 4,
+          "role": "user",
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "Show me the approval for the agreed Fixture Designer second interview with Morgan and Alex."
+            }
+          ],
+          "createdAt": "2026-12-01T05:07:34.716Z"
+        },
+        "card": {
+          "kind": "ask",
+          "text": "Interview",
+          "toolCallId": "toolu_a872be80-4c36-459a-a4c6-2575d6264a2d",
+          "approvalEffectId": "cmx48juhn000zgvqi4m949tmb",
+          "approvalEvidenceHash": "a5a9144cf9df8a16544beb5fca7074df07c15359c245c025dfdae85293a8b92b",
+          "detail": "To: morgan.lane@example.test\n\nWhen: 2026-12-08T15:00:00.000Z\n\nScheduling plan\nRole: Fixture Designer\nCandidate: Morgan Lane <morgan.lane@example.test>\nInterviewer: Alex <interviewer@example.test>\nCandidate time: Tuesday, 08/12/2026, 15:00 GMT+00:00 – Tuesday, 08/12/2026, 15:30 GMT+00:00 (UTC)\nInterviewer time: Tuesday, 08/12/2026, 15:00 GMT+00:00 – Tuesday, 08/12/2026, 15:30 GMT+00:00 (UTC)\nUTC interval: 2026-12-08T15:00:00.000Z – 2026-12-08T15:30:00.000Z; 30 minutes\nInvitation: Morgan Lane / Alex: Fixture Designer\nSaving this plan did not authorize this invitation. Review the exact invitation below.",
+          "status": "pending",
+          "actions": [
+            {
+              "id": "allow",
+              "label": "Confirm calendar change"
+            },
+            {
+              "id": "deny",
+              "label": "Cancel"
+            }
+          ]
+        },
+        "approval": {
+          "id": "7a1c7564-2425-46b8-bf80-a4ecbb905f3d",
+          "createdAt": "2026-11-30T23:07:35.362Z",
+          "payload": {
+            "text": "Confirm calendar change",
+            "runId": "72f52243-9192-48ef-9d7b-9a67a3545302",
+            "approved": true,
+            "effectId": "cmx48juhn000zgvqi4m949tmb",
+            "toolCallId": "toolu_a872be80-4c36-459a-a4c6-2575d6264a2d"
+          }
+        },
+        "beforeApproval": "2026-12-01T05:07:35.356Z",
+        "newEvent": {
+          "id": "9d1d22f566f44bbc844e7b986c66cc05",
+          "status": "confirmed",
+          "summary": "Morgan Lane / Alex: Fixture Designer",
+          "start": {
+            "dateTime": "2026-12-08T15:00:00.000Z",
+            "timeZone": "UTC"
+          },
+          "end": {
+            "dateTime": "2026-12-08T15:30:00.000Z",
+            "timeZone": "UTC"
+          },
+          "attendees": [
+            {
+              "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+              "organizer": true,
+              "self": true,
+              "responseStatus": "accepted"
+            },
+            {
+              "email": "morgan.lane@example.test",
+              "displayName": "Morgan Lane",
+              "responseStatus": "needsAction"
+            },
+            {
+              "email": "interviewer@example.test",
+              "displayName": "Alex",
+              "responseStatus": "needsAction"
+            }
+          ],
+          "organizer": {
+            "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+            "self": true
+          },
+          "htmlLink": "https://calendar.google.com/calendar/event?eid=9d1d22f566f44bbc844e7b986c66cc05",
+          "created": "2026-12-01T05:07:35.668Z",
+          "updated": "2026-12-01T05:07:35.668Z",
+          "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+        },
+        "final": {
+          "first": {
+            "qualification": {
+              "state": "pending",
+              "reason": "Awaiting sourced Exa evidence for the current requirements."
+            },
+            "ranking": {
+              "source": "none",
+              "state": "unreviewed",
+              "roleRevisionId": null,
+              "sourceEffectId": null,
+              "grade": null,
+              "score": null,
+              "group": "unscored"
+            },
+            "latestSource": {
+              "report": {
+                "fields": [
+                  {
+                    "label": "Email",
+                    "value": "morgan.lane@example.test",
+                    "sourceUrls": []
+                  },
+                  {
+                    "label": "Linkedin url",
+                    "value": "https://www.linkedin.com/in/morgan-lane/",
+                    "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+                  },
+                  {
+                    "label": "Name",
+                    "value": "Morgan Lane",
+                    "sourceUrls": []
+                  }
+                ],
+                "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+              },
+              "providerTaskId": null,
+              "roleRevisionId": "85efcd0f-e1ac-4e74-9cc0-bdf943c46acf",
+              "effectId": "cmx48js5b0006gvqicegq2wnn",
+              "rowIndex": 0,
+              "artifactRef": {
+                "artifactId": "cmx48js6p0007gvqi65l1xrdg",
+                "sha256": "39847cd9eee6642998c21fdc21dac33075d91b1cec0e946703498c78c905f0fe"
+              },
+              "requestCursor": null,
+              "outputId": null,
+              "observedAt": "2026-12-01T05:07:31.829Z"
+            },
+            "savedProfile": null,
+            "crm": null,
+            "roleId": "efe54b47-76c6-49d2-aa68-5dfd0654c5b9",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "name": "Morgan Lane",
+            "title": null,
+            "company": null,
+            "location": null,
+            "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+            "resumeUrl": null,
+            "evidenceUrls": null,
+            "issues": [
+              "missing_field:current_title",
+              "missing_field:current_company",
+              "missing_field:location",
+              "missing_field:resume_url",
+              "missing_field:evidence_urls"
+            ],
+            "shortlisted": false,
+            "shortlistedAt": null,
+            "match": {
+              "rank": null,
+              "tier": null,
+              "score": null
+            },
+            "decision": null,
+            "recruiterVerdict": null,
+            "decisionReason": null,
+            "decisionAt": null,
+            "revision": 0,
+            "discoveryCount": 1,
+            "firstDiscoveredAt": "2026-12-01T05:07:31.829Z",
+            "lastDiscoveredAt": "2026-12-01T05:07:31.829Z"
+          },
+          "second": {
+            "qualification": {
+              "state": "ineligible",
+              "reason": "Ruled out by the recruiter."
+            },
+            "ranking": {
+              "source": "none",
+              "state": "unreviewed",
+              "roleRevisionId": null,
+              "sourceEffectId": null,
+              "grade": null,
+              "score": null,
+              "group": "unscored"
+            },
+            "latestSource": {
+              "report": {
+                "fields": [
+                  {
+                    "label": "Email",
+                    "value": "morgan.lane@example.test",
+                    "sourceUrls": []
+                  },
+                  {
+                    "label": "Linkedin url",
+                    "value": "https://www.linkedin.com/in/morgan-lane/",
+                    "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+                  },
+                  {
+                    "label": "Name",
+                    "value": "Morgan Lane",
+                    "sourceUrls": []
+                  }
+                ],
+                "sourceUrls": ["https://www.linkedin.com/in/morgan-lane/"]
+              },
+              "providerTaskId": null,
+              "roleRevisionId": "923c1c4b-5c58-4b21-8b82-55354fea4f04",
+              "effectId": "cmx48jt5w000egvqizfmuqr6r",
+              "rowIndex": 0,
+              "artifactRef": {
+                "artifactId": "cmx48jt67000fgvqif72dhzdo",
+                "sha256": "001d43d05252d030927455badf7265f165379b95a5cc9612cdbd1b8fabcc59dd"
+              },
+              "requestCursor": null,
+              "outputId": null,
+              "observedAt": "2026-12-01T05:07:33.104Z"
+            },
+            "savedProfile": null,
+            "crm": null,
+            "roleId": "c55cc60a-d919-4190-be67-090faee66954",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "name": "Morgan Lane",
+            "title": null,
+            "company": null,
+            "location": null,
+            "linkedinUrl": "https://www.linkedin.com/in/morgan-lane/",
+            "resumeUrl": null,
+            "evidenceUrls": null,
+            "issues": [
+              "missing_field:current_title",
+              "missing_field:current_company",
+              "missing_field:location",
+              "missing_field:resume_url",
+              "missing_field:evidence_urls"
+            ],
+            "shortlisted": false,
+            "shortlistedAt": null,
+            "match": {
+              "rank": null,
+              "tier": null,
+              "score": null
+            },
+            "decision": "pass",
+            "recruiterVerdict": null,
+            "decisionReason": "I completed Morgan Lane’s first interview. Pass on Morgan for Research Designer only. Draft a short rejection for my review. Do not send it. This decision does not apply to Fixture Designer.",
+            "decisionAt": "2026-12-01T05:07:33.301Z",
+            "revision": 1,
+            "discoveryCount": 1,
+            "firstDiscoveredAt": "2026-12-01T05:07:33.104Z",
+            "lastDiscoveredAt": "2026-12-01T05:07:33.104Z"
+          },
+          "calendar": [
+            {
+              "id": "6008777bf0e7436db164e9b5a4cc9940",
+              "status": "confirmed",
+              "summary": "Fixture Designer first interview with Morgan Lane",
+              "description": "Initial interview",
+              "location": "https://meet.example.test/round-one-0",
+              "start": {
+                "dateTime": "2026-12-01T03:37:26.073Z",
+                "timeZone": "UTC"
+              },
+              "end": {
+                "dateTime": "2026-12-01T04:07:26.073Z",
+                "timeZone": "UTC"
+              },
+              "attendees": [
+                {
+                  "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                  "organizer": true,
+                  "self": true,
+                  "responseStatus": "accepted"
+                },
+                {
+                  "email": "morgan.lane@example.test",
+                  "responseStatus": "needsAction"
+                },
+                {
+                  "email": "interviewer@example.test",
+                  "responseStatus": "needsAction"
+                }
+              ],
+              "organizer": {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "self": true
+              },
+              "htmlLink": "https://calendar.google.com/calendar/event?eid=6008777bf0e7436db164e9b5a4cc9940",
+              "created": "2026-12-01T05:07:32.425Z",
+              "updated": "2026-12-01T05:07:32.425Z",
+              "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+            },
+            {
+              "id": "d326b777612d4aa8a35fd6379a410aac",
+              "status": "confirmed",
+              "summary": "Research Designer first interview with Morgan Lane",
+              "description": "Initial interview",
+              "location": "https://meet.example.test/round-one-1",
+              "start": {
+                "dateTime": "2026-12-01T04:07:26.073Z",
+                "timeZone": "UTC"
+              },
+              "end": {
+                "dateTime": "2026-12-01T04:37:26.073Z",
+                "timeZone": "UTC"
+              },
+              "attendees": [
+                {
+                  "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                  "organizer": true,
+                  "self": true,
+                  "responseStatus": "accepted"
+                },
+                {
+                  "email": "morgan.lane@example.test",
+                  "responseStatus": "needsAction"
+                },
+                {
+                  "email": "interviewer@example.test",
+                  "responseStatus": "needsAction"
+                }
+              ],
+              "organizer": {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "self": true
+              },
+              "htmlLink": "https://calendar.google.com/calendar/event?eid=d326b777612d4aa8a35fd6379a410aac",
+              "created": "2026-12-01T05:07:33.226Z",
+              "updated": "2026-12-01T05:07:33.226Z",
+              "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+            },
+            {
+              "id": "9d1d22f566f44bbc844e7b986c66cc05",
+              "status": "confirmed",
+              "summary": "Morgan Lane / Alex: Fixture Designer",
+              "start": {
+                "dateTime": "2026-12-08T15:00:00.000Z",
+                "timeZone": "UTC"
+              },
+              "end": {
+                "dateTime": "2026-12-08T15:30:00.000Z",
+                "timeZone": "UTC"
+              },
+              "attendees": [
+                {
+                  "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                  "organizer": true,
+                  "self": true,
+                  "responseStatus": "accepted"
+                },
+                {
+                  "email": "morgan.lane@example.test",
+                  "displayName": "Morgan Lane",
+                  "responseStatus": "needsAction"
+                },
+                {
+                  "email": "interviewer@example.test",
+                  "displayName": "Alex",
+                  "responseStatus": "needsAction"
+                }
+              ],
+              "organizer": {
+                "email": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test",
+                "self": true
+              },
+              "htmlLink": "https://calendar.google.com/calendar/event?eid=9d1d22f566f44bbc844e7b986c66cc05",
+              "created": "2026-12-01T05:07:35.668Z",
+              "updated": "2026-12-01T05:07:35.668Z",
+              "calendar": "global-role-14ca1fec-3b29-4d07-95fd-2c0377f05621@example.test"
+            }
+          ],
+          "inboxes": {
+            "intake@client.example.test": [],
+            "morgan.lane@example.test": []
+          }
+        }
+      }
+    }
+  },
+  "sourceSha256": {
+    "product-hiring-handoff.mjs": "81172aa5179c069d6fa95ca06e6faa5808d27d37a79a3558208901734b385ac2",
+    "fixtures/post-interview-branches.mjs": "5f0abe7ad871257ec0b1f43f41d21cd65e0c5bc809c13698215db7c17dd42b6f",
+    "fixtures/hiring-handoff-services.mjs": "595137c09e27153d9cc9bc0845d75cbb4d6a2dbe1058ec5073246666641252e1",
+    "fixtures/handoff-model-gateways.mjs": "9aceb2c104b2378686e86b8ba49fb36f550cd1fa32090cb5f84af6b6af41b6b7",
+    "fixtures/cases/handoff-resume.pdf": "691e187a32e97f762f243f9bccdf9078a13b440588a563f4a23d8de7969ef69a"
+  },
+  "controlledCalls": [
+    {
+      "name": "mcp__recruiting__recruiting_research",
+      "toolUseId": "toolu_33b3d9c4-b4e2-4009-8a8f-ae34b9cd499f"
+    },
+    {
+      "name": "mcp__recruiting__recruiting_research",
+      "toolUseId": "toolu_7496c07c-d9cf-4b1d-93a7-d1f384e9c818"
+    },
+    {
+      "name": "mcp__recruiting__recruiting_feedback",
+      "toolUseId": "toolu_ae1477ce-5afb-44e5-a6ef-b4f034e92ab3"
+    },
+    {
+      "name": "mcp__recruiting__recruiting_scheduling",
+      "toolUseId": "toolu_bb146d94-33d0-41fb-ba45-a59ff32beae4"
+    },
+    {
+      "name": "mcp__recruiting__recruiting_scheduling",
+      "toolUseId": "toolu_a872be80-4c36-459a-a4c6-2575d6264a2d"
+    }
+  ],
+  "coverage": "Controlled native tool and transaction evidence. The product received explicit human instructions. Independent interpretation of unscripted requests, ATS stage sync, external rejection delivery and confirmed meeting attendance remain outside this replay."
+}

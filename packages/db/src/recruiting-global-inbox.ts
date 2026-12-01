@@ -28,7 +28,10 @@ const emailSchema = RecruitingCorrespondenceSchema.shape.emails.element;
 const hash = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const date = (value: string | null) =>
   value && Number.isFinite(Date.parse(value)) ? new Date(value) : null;
-const owned = (actor: Actor) => ({ userId: actor.userId, spaceId: actor.spaceId });
+const owned = (actor: Pick<Actor, "userId" | "spaceId">) => ({
+  userId: actor.userId,
+  spaceId: actor.spaceId,
+});
 const safeLike = (value: string) => `%${value.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
 const record = (value: unknown) =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -37,7 +40,7 @@ const record = (value: unknown) =>
 
 export const inboxMessageDedupeKey = inboxMessageKey;
 
-async function requireRole(tx: Tx, actor: Actor, roleId: string) {
+async function requireRole(tx: Tx, actor: Pick<Actor, "userId" | "spaceId">, roleId: string) {
   // The conversation first, in its own statement: role writers and event appends lock it before
   // the role, so one statement locking the role first could deadlock with them.
   await tx.$queryRaw`SELECT t.id FROM threads t WHERE t.id=(SELECT "sourceThreadId" FROM recruiting_roles WHERE id=${roleId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId}) AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} FOR SHARE`;
@@ -50,7 +53,11 @@ async function requireRole(tx: Tx, actor: Actor, roleId: string) {
 }
 
 /** A conversation of this user that is still open: the owner of mail it sent outside a role. */
-async function requireConversation(tx: Tx, actor: Actor, threadId: string) {
+async function requireConversation(
+  tx: Tx,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  threadId: string,
+) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT t.id FROM threads t
     WHERE t.id=${threadId} AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
     AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
@@ -65,7 +72,7 @@ export type RecruitingInboxOwner =
 
 async function put(
   tx: Tx,
-  actor: Actor,
+  actor: Pick<Actor, "userId" | "spaceId">,
   input: RecruitingInboxOwner & {
     email: Email;
     observedAt: Date;
@@ -127,9 +134,11 @@ export async function projectRecruitingInboxMessages(
   });
 }
 
-export async function projectRecruitingInboxInTransaction(
+export async function projectRecruitingInboxInTransaction<
+  T extends Pick<Actor, "userId" | "spaceId">,
+>(
   tx: Tx,
-  actor: Actor,
+  actor: T,
   input: RecruitingInboxOwner & {
     emails: readonly Email[];
     observedAt: Date;
@@ -368,6 +377,8 @@ async function savedPerson(
       reviewerPageId: string | null;
       reviewerGrade: string | null;
       reviewerScore: number | null;
+      gradeProviderEffectId: string | null;
+      gradeReason: string | null;
       providerPageId: string | null;
       providerScore: number | null;
       providerRoleRevisionId: string | null;
@@ -396,22 +407,15 @@ async function savedPerson(
       candidateKey: row.candidateKey,
       savedProfile: profiles.get(row.candidateKey) ?? null,
       ranking: recruitingCandidateRanking({
-        source: row.reviewerRoleRevisionId
-          ? "reviewer"
-          : row.providerScore !== null
-            ? "provider"
-            : "none",
-        roleRevisionId: row.reviewerRoleRevisionId ?? row.providerRoleRevisionId,
-        sourceEffectId: row.reviewerPageId ?? row.providerPageId,
+        source: row.reviewerRoleRevisionId ? "exa" : "none",
+        roleRevisionId: row.reviewerRoleRevisionId,
+        sourceEffectId: row.reviewerPageId,
+        ...(row.gradeProviderEffectId
+          ? { providerEffectId: row.gradeProviderEffectId, reason: row.gradeReason }
+          : {}),
         currentRoleRevisionId: role.currentRevisionId,
         grade: row.reviewerGrade,
-        score: row.reviewerRoleRevisionId
-          ? row.reviewerScore === null
-            ? null
-            : Number(row.reviewerScore)
-          : row.providerScore === null
-            ? null
-            : Number(row.providerScore),
+        score: row.reviewerScore === null ? null : Number(row.reviewerScore),
       }),
       score: null,
       rank: null,

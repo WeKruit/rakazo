@@ -3,13 +3,15 @@ import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/a
 import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
 import {
   RecruitingCrmCandidatesReadSchema,
+  RecruitingCrmPresenceReadSchema,
   RecruitingCrmRoleMailReadSchema,
   RecruitingRoleToolInputSchema,
 } from "@rakazo/contracts";
 import type { AutomaticReplyKind } from "@rakazo/core";
-import { parseCsv } from "@rakazo/core";
-import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
+import { matchRoleCandidateIdentities, parseCsv } from "@rakazo/core";
+import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type {
+  ExaAssessmentEvidence,
   PrismaClient,
   RecruitingRoleMutationContext,
   RecruitingRoleToolResult,
@@ -33,13 +35,19 @@ import { getLogger } from "@rakazo/logging";
 
 import { completeExternalEffect } from "./approval-effect.js";
 import { readActorArtifact } from "./artifact-read.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { productEmailSends, productSendsNote } from "./product-sends.js";
+import { ExaRunBinding, exaAssessments } from "./recruiting-exa-evidence.js";
 import {
   isPeopleSearchEndpoint,
+  linkedinPersonKey,
   peopleFromSearch,
   prepareRecruitingProfileRows,
 } from "./recruiting-profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting-research.js";
+
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
 
 const BRIEF_KEYS = ["fields", "searchFilters", "questions", "rules"] as const;
 const ROLE_KEYS = [
@@ -70,8 +78,6 @@ function repairSourceRef(
   index: number,
   turnRef?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
-  const object = (item: unknown): item is Record<string, unknown> =>
-    !!item && typeof item === "object" && !Array.isArray(item);
   const text = (item: unknown) =>
     typeof item === "string" && item.trim() ? item.trim() : undefined;
   if (!object(value)) return undefined;
@@ -220,12 +226,7 @@ export function normalizeRecruitingRoleArgs(
       : record;
   };
   let visited = visit(args) as Record<string, unknown>;
-  // Left out, the intent is the recruiter's message the call acts for.
-  if (visited.intent === undefined && typeof turnRef?.quote === "string")
-    visited = { ...visited, intent: { basis: "direct", quote: turnRef.quote } };
   if (!["update", "revise"].includes(String(visited.operation))) return visited;
-  const object = (value: unknown): value is Record<string, unknown> =>
-    !!value && typeof value === "object" && !Array.isArray(value);
   // Every citation is put into the schema's shape; a criterion keeps at least the role's first one.
   const roleRefs = repairSourceRefs(visited.sourceRefs, now, turnRef);
   if (roleRefs) visited = { ...visited, sourceRefs: roleRefs };
@@ -559,8 +560,8 @@ export async function saveRecruitingPeopleSearch(
   input: Extract<RecruitingResearchToolInput, { operation: "save_search" }>,
   context: AdapterContext,
   onlyEffectId?: string,
-  /** Judges the rows about to be saved, writing each person's check beside their row. */
-  checkRows?: (rows: Array<{ row: Record<string, unknown> }>) => Promise<void>,
+  /** Preserve the source profile text alongside the provider's original structured row. */
+  enrichRows?: (rows: Array<{ row: Record<string, unknown> }>) => Promise<void>,
 ) {
   if (
     context.runId !== trusted.runId ||
@@ -572,6 +573,8 @@ export async function saveRecruitingPeopleSearch(
   const rows: Array<{
     rowIndex: number;
     sourceEffectId: string;
+    binding?: { roleId: string; revision: number; requestId: string | null; creationKey: string };
+    assessment?: ExaAssessmentEvidence;
     row: Record<string, unknown>;
   }> = [];
   const seen = new Set<string>();
@@ -620,17 +623,28 @@ export async function saveRecruitingPeopleSearch(
   const calls = (await listRunToolResults(deps.prisma, trusted.actor, trusted.runId)).reverse();
   for (const call of calls) {
     if (onlyEffectId ? call.effectId !== onlyEffectId : autoSavedCalls.has(call.effectId)) continue;
-    if (!isPeopleSearchEndpoint(call.endpoint)) continue;
+    const endpoint = call.recruitingExaSource ? PLATFORM_PEOPLE_SEARCH_ENDPOINT : call.endpoint;
+    if (!isPeopleSearchEndpoint(endpoint)) continue;
     if (previous && call.createdAt <= previous.createdAt) continue;
-    const people = peopleFromSearch(call.result, call.endpoint);
+    const result =
+      object(call.result) && call.result.providerResult ? call.result.providerResult : call.result;
+    const binding =
+      call.toolName === "agent_run" && call.recruitingExaSource && object(result)
+        ? ExaRunBinding.safeParse(result.recruitingSearchBinding).data
+        : undefined;
+    const assessments = binding ? exaAssessments(mcpObject(result), binding, call.effectId) : null;
+    const people = peopleFromSearch(result, endpoint);
     if (!people.length) continue;
     sources.push({
       effectId: call.effectId,
       toolName: call.toolName,
-      host: new URL(call.endpoint).hostname,
+      host: new URL(endpoint).hostname,
     });
     for (const person of people) {
+      const key = linkedinPersonKey(person.linkedin_url);
+      if (binding?.candidateKeys.length && (!key || !binding.candidateKeys.includes(key))) continue;
       if (seen.has(person.linkedin_url)) continue;
+      const assessment = key && assessments ? assessments.get(key) : undefined;
       if (rows.length >= PEOPLE_SEARCH_PAGE_LIMIT) {
         truncated = true;
         break;
@@ -639,6 +653,18 @@ export async function saveRecruitingPeopleSearch(
       rows.push({
         rowIndex: rows.length,
         sourceEffectId: call.effectId,
+        ...(binding
+          ? {
+              binding: {
+                ...(binding.candidateKeys.length ? { recheck: true } : {}),
+                roleId: binding.roleId,
+                revision: binding.requirementsRevision,
+                requestId: binding.requestId,
+                creationKey: binding.creationKey,
+              },
+            }
+          : {}),
+        ...(assessment ? { assessment } : {}),
         row: { ...person },
       });
     }
@@ -663,7 +689,7 @@ export async function saveRecruitingPeopleSearch(
   const normalized = prepareRecruitingProfileRows(rows.map((entry) => entry.row));
   for (const [index, row] of normalized.entries())
     rows[index]!.row = row as Record<string, unknown>;
-  await checkRows?.(rows);
+  await enrichRows?.(rows);
   const captured = { sources, rows, truncated };
   const bytes = Buffer.from(
     stableJsonValue(recruitingPeopleSearchReceipt(input, captured)),
@@ -709,13 +735,6 @@ export function personNameMatches(name: string | null | undefined, query: string
   return words.length > 0 && words.every((word) => stored.includes(word));
 }
 
-const sameUrl = (url: string | null | undefined) =>
-  url
-    ? fold(url)
-        .replace(/^https?:\/\/(www\.)?/, "")
-        .replace(/\/+$/, "")
-    : null;
-
 export type ResolvedRecruitingContact = {
   name: string | null;
   email: string | null;
@@ -732,47 +751,58 @@ type PoolRow = {
   name: string | null;
   linkedinUrl: string | null;
   email?: string | null;
+  campaignEmail?: string | null;
+  crmCandidateIds?: string[];
 };
 
 /** The role's own records for one person: CRM contacts first, then the saved pool. */
 export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], pool: PoolRow[]) {
   const email = nameOrEmail.includes("@") ? fold(nameOrEmail) : null;
-  const matches: ResolvedRecruitingContact[] = crmRows
-    .filter((row) =>
-      email ? fold(row.email ?? "") === email : personNameMatches(row.full_name, nameOrEmail),
-    )
-    .map((row) => ({
-      name: row.full_name,
-      email: row.email,
-      linkedinUrl: row.linkedin_url,
-      sources: ["crm_contact"],
+  const matches: ResolvedRecruitingContact[] = [];
+  const sourceMatches = (row: PoolRow) =>
+    email
+      ? [row.email, row.campaignEmail].some((address) => fold(address ?? "") === email)
+      : personNameMatches(row.name, nameOrEmail);
+  const candidateKeys = matchRoleCandidateIdentities(
+    pool.map((row) => ({ ...row, key: row.candidateKey })),
+    crmRows.map((row) => ({
+      key: row.candidate_id,
       crmCandidateId: row.candidate_id,
-      candidateKey: null,
+      linkedinUrl: row.linkedin_url,
+      email: row.email,
+    })),
+  );
+  const byKey = new Map(pool.map((row) => [row.candidateKey, row]));
+  const joined = new Set(candidateKeys.values());
+  for (const row of crmRows) {
+    const source = byKey.get(candidateKeys.get(row.candidate_id) ?? "");
+    const direct = email
+      ? fold(row.email ?? "") === email
+      : personNameMatches(row.full_name, nameOrEmail);
+    if (!direct && !(source && sourceMatches(source))) continue;
+    matches.push({
+      name: row.full_name,
+      email: row.email ?? source?.campaignEmail ?? source?.email ?? null,
+      linkedinUrl: row.linkedin_url ?? source?.linkedinUrl ?? null,
+      sources: source ? ["crm_contact", "saved_pool"] : ["crm_contact"],
+      crmCandidateId: row.candidate_id,
+      candidateKey: source?.candidateKey ?? null,
       stage: row.stage,
       outreachStatus: row.outreach_status,
-    }));
-  for (const row of pool.filter((person) =>
-    email ? person.email?.toLowerCase() === email : personNameMatches(person.name, nameOrEmail),
-  )) {
-    // Merge only on the same LinkedIn profile, never by name.
-    const same = matches.find(
-      (match) => match.linkedinUrl && sameUrl(match.linkedinUrl) === sameUrl(row.linkedinUrl),
-    );
-    if (same) {
-      same.sources.push("saved_pool");
-      same.candidateKey = row.candidateKey;
-      same.email ??= row.email ?? null;
-    } else
-      matches.push({
-        name: row.name,
-        email: row.email ?? null,
-        linkedinUrl: row.linkedinUrl,
-        sources: ["saved_pool"],
-        crmCandidateId: null,
-        candidateKey: row.candidateKey,
-        stage: null,
-        outreachStatus: null,
-      });
+    });
+  }
+  for (const row of pool) {
+    if (joined.has(row.candidateKey) || !sourceMatches(row)) continue;
+    matches.push({
+      name: row.name,
+      email: row.campaignEmail ?? row.email ?? null,
+      linkedinUrl: row.linkedinUrl,
+      sources: ["saved_pool"],
+      crmCandidateId: null,
+      candidateKey: row.candidateKey,
+      stage: null,
+      outreachStatus: null,
+    });
   }
   return {
     status: !matches.length
@@ -825,8 +855,7 @@ export async function resolveRecruitingContact(
 ) {
   const pool: PoolRow[] = [];
   let crmTarget: Awaited<ReturnType<typeof listRecruitingCandidates>>["crmTarget"] = null;
-  // ponytail: scans at most 1,000 saved people and 1,000 CRM contacts per role; add a folded-name index past that.
-  for (let cursor: string | undefined, page = 0; page < 5; page++) {
+  for (let cursor: string | undefined; ; ) {
     const result = await listRecruitingCandidates(deps.prisma, actor, {
       roleId: input.roleId,
       limit: 200,
@@ -834,7 +863,23 @@ export async function resolveRecruitingContact(
       ...(cursor ? { cursor } : {}),
     });
     crmTarget = result.crmTarget;
-    pool.push(...result.items);
+    const bound = crmTarget?.target;
+    for (const row of result.items) {
+      const from = row.crm?.target;
+      const sameRole =
+        bound &&
+        from &&
+        from.mcpServerId === bound.mcpServerId &&
+        from.serverRevision === bound.serverRevision &&
+        from.organizationId === bound.organizationId &&
+        from.crmRoleId === bound.crmRoleId;
+      pool.push({
+        ...row,
+        crmCandidateIds: sameRole
+          ? (row.crmCandidateIds ?? (row.crm?.receipt ? [row.crm.receipt.candidate_id] : []))
+          : [],
+      });
+    }
     if (!result.nextCursor) break;
     cursor = result.nextCursor;
   }
@@ -859,20 +904,14 @@ export async function resolveRecruitingContact(
   });
   const leadEmails = roleCampaignLeadEmails(campaigns);
   const email = input.nameOrEmail.includes("@") ? input.nameOrEmail.trim().toLowerCase() : null;
-  const relevantPool = email
-    ? pool
-    : pool.filter((row) => personNameMatches(row.name, input.nameOrEmail));
-  const found = relevantPool.some((row) => !leadEmails.has(row.candidateKey))
-    ? await lookedUpContactEmails(deps.prisma, actor)
-    : new Map();
+  const found = pool.length ? await lookedUpContactEmails(deps.prisma, actor) : new Map();
   const result = matchRecruitingContacts(
     input.nameOrEmail,
     crmRows,
-    relevantPool.map((row) => ({
+    pool.map((row) => ({
       ...row,
-      email:
-        leadEmails.get(row.candidateKey) ??
-        bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address,
+      campaignEmail: leadEmails.get(row.candidateKey),
+      email: bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address,
     })),
   );
   if (email && !result.matches.length) {
@@ -1002,7 +1041,7 @@ async function readCrmRoleContacts(
   context: AdapterContext,
 ) {
   const rows: CrmRow[] = [];
-  for (let offset = 0; offset < 1000; ) {
+  for (let offset = 0; ; ) {
     // list_crm_candidates filters by client/role LABELS, not role_spec_id; unreviewed-only is its default.
     const page = RecruitingCrmCandidatesReadSchema.parse(
       await crmData(connector, target, context, "list_crm_candidates", {
@@ -1014,15 +1053,40 @@ async function readCrmRoleContacts(
         p_offset: offset,
       }),
     );
-    rows.push(
-      ...page.rows.filter(
+    if (
+      page.rows.some(
         (row) =>
-          row.client_label.trim() === target.clientLabel.trim() &&
-          row.role_label.trim() === target.roleLabel.trim(),
-      ),
-    );
+          row.client_label.trim() !== target.clientLabel.trim() ||
+          row.role_label.trim() !== target.roleLabel.trim(),
+      )
+    )
+      throw new IsolationError("The CRM returned contacts outside the selected role.");
+    if (page.rows.length) {
+      const ids = page.rows.map((row) => row.candidate_id);
+      const proof = RecruitingCrmPresenceReadSchema.parse(
+        await crmData(connector, target, context, "list_crm_candidates", {
+          p_view: "presence",
+          p_org: target.organizationId,
+          p_role: target.crmRoleId,
+          p_candidate_ids: ids,
+        }),
+      );
+      const members = new Set(proof.role_candidate_ids);
+      if (
+        members.size !== ids.length ||
+        ids.some((id) => !members.has(id) || !proof.candidate_ids.includes(id))
+      )
+        throw new IsolationError("The CRM did not verify membership in the selected role.");
+    }
+    rows.push(...page.rows);
     offset += page.rows.length;
-    if (!page.rows.length || offset >= page.total) break;
+    if (
+      new Set(rows.map((row) => row.candidate_id)).size !== rows.length ||
+      offset > page.total ||
+      (!page.rows.length && offset !== page.total)
+    )
+      throw new Error("The CRM contact list changed during paging. Read the role again.");
+    if (offset === page.total) break;
   }
   return rows;
 }

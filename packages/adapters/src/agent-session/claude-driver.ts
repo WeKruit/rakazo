@@ -13,7 +13,6 @@ import {
   type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  RECRUITING_DEFAULT_BOTS,
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
@@ -39,15 +38,22 @@ import {
   publishedPeerAnswer,
   recordSupervisorInput,
 } from "./claude-peer-inbox.js";
+import {
+  acknowledgePeerReturn,
+  currentReturnReceipt,
+  type PeerReturn,
+  peerSends,
+  reservePeerReturn,
+} from "./claude-peer-return.js";
 import { openClaudePeer } from "./claude-peers.js";
-import { settledSpecialistResults } from "./claude-specialist-results.js";
 import { writeClaudeSkills } from "./claude-skills.js";
+import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
+  claudeRecruitingSpecialists,
   createClaudeToolServer,
   listenClaudeTools,
-  specialistReadAccess,
 } from "./claude-tool-server.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
@@ -84,10 +90,31 @@ type Input = SessionInputRow & {
     runId?: string;
     text?: string;
     originalRequestId?: string;
+    internal?: boolean;
     answeredCardId?: string;
     nativePeer?: NativePeerReceipt;
   } & ClaudeCardAnswer;
 };
+/** Correspondence and room facts enter the native conversation as text blocks. */
+export function claudeUserInput(
+  input: Pick<Input, "id" | "trigger" | "messageId" | "payload">,
+  nativeSessionId: string,
+  context: { type: "text"; text: string }[],
+): SDKUserMessage {
+  return {
+    type: "user",
+    uuid: input.id as UUID,
+    session_id: nativeSessionId,
+    parent_tool_use_id: null,
+    ...(input.trigger === "user" && input.messageId && !input.payload.internal
+      ? { origin: { kind: "human" as const } }
+      : {}),
+    message: {
+      role: "user",
+      content: [...context, { type: "text", text: input.payload.text ?? "" }],
+    },
+  };
+}
 type Run = {
   id: string;
   stopKind?: RunBudgetLimit;
@@ -95,19 +122,6 @@ type Run = {
   source?: Source;
   answer?: ClaudeCardAnswer;
 };
-type PeerRequest = {
-  replyAddress: string;
-  sourceMessageId?: string;
-  request?: string;
-};
-type PeerReturn = PeerRequest & {
-  runId: string;
-  following?: PeerRequest;
-  callId?: string;
-  outgoingHash?: string;
-  receipt?: string;
-};
-
 function nativeMessageReceipt(result: unknown): string | undefined {
   if (!result || typeof result !== "object") return;
   const receipt = result as { success?: unknown; msg_id?: unknown };
@@ -409,12 +423,15 @@ export async function driveClaudeRecruitingSession(
       writingReturn = writingReturn.then(() => setValue("peerReturn", value));
       return writingReturn;
     };
-    const confirmReturn = (current: PeerReturn, receipt: string) =>
-      saveReturn(
-        current.following
-          ? { runId: current.runId, ...current.following }
-          : { ...current, receipt },
+    const confirmReturn = (current: PeerReturn, callId: string, receipt: string) => {
+      const updated = acknowledgePeerReturn(current, callId, receipt);
+      if (updated === current) return;
+      return saveReturn(
+        updated.following && currentReturnReceipt(updated)
+          ? { runId: updated.runId, ...updated.following }
+          : updated,
       );
+    };
     const originalReceipt = async (callId: string) => {
       const entry = await db.sessionEntry.findFirst({
         where: {
@@ -444,14 +461,13 @@ export async function driveClaudeRecruitingSession(
       // A parent can stop between native child notifications, including when the
       // recruiter addressed this role directly and no peer return is owed.
       awaitingBackground = Boolean(event.background_tasks?.length);
-      if (awaitingBackground || !owed || owed.runId !== run?.id || owed.receipt) return {};
-      if (owed.callId) {
-        const receipt = await originalReceipt(owed.callId);
-        if (receipt) {
-          await confirmReturn(owed, receipt);
-          if (owed?.receipt) return {};
-        }
+      if (awaitingBackground || !owed || owed.runId !== run?.id || currentReturnReceipt(owed))
+        return {};
+      for (const send of peerSends(owed).filter((send) => !send.receipt)) {
+        const receipt = await originalReceipt(send.callId);
+        if (receipt && owed) await confirmReturn(owed, send.callId, receipt);
       }
+      if (owed && currentReturnReceipt(owed)) return {};
       // The SDK can resume a child with a queued follow-up after this parent Stop.
       // The settled result below checks the return receipt once all native work is drained.
       if (event.stop_hook_active) return {};
@@ -603,7 +619,7 @@ export async function driveClaudeRecruitingSession(
         source: await source(first),
         answer,
       });
-      if (owed && owed.runId === deferred.runId && !owed.receipt) {
+      if (owed && owed.runId === deferred.runId && !currentReturnReceipt(owed)) {
         await saveReturn({ ...owed, runId: first.id });
       }
       if (!withdrawn && answer.typed && deferred.effectId && first.messageId)
@@ -724,6 +740,8 @@ export async function driveClaudeRecruitingSession(
       withdrawn,
     );
     toolEndpoint = await listenClaudeTools(tools.server);
+    skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
+    const skillNames = await writeClaudeSkills(skillsDir, config.skills);
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
       if (
@@ -842,7 +860,6 @@ export async function driveClaudeRecruitingSession(
           i.payload.effectId,
         );
       }
-      const text = i.payload.text ?? "";
       const context =
         prior.length || legacyAnswer
           ? [
@@ -856,19 +873,7 @@ export async function driveClaudeRecruitingSession(
             ]
           : [];
       submitted.set(i.id, i);
-      queue.push({
-        type: "user",
-        uuid: i.id as UUID,
-        session_id: endpoint.nativeSessionId,
-        parent_tool_use_id: null,
-        ...(i.trigger === "user" && i.messageId && !(i.payload as { internal?: boolean }).internal
-          ? { origin: { kind: "human" as const } }
-          : {}),
-        message: {
-          role: "user",
-          content: [...context, { type: "text", text }],
-        },
-      });
+      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
       seenWhenConsumed.set(i.id, caught.seenThrough);
       wake?.();
     };
@@ -932,30 +937,7 @@ export async function driveClaudeRecruitingSession(
     heartbeat = setInterval(() => {
       void heartbeatNow().catch(fail);
     }, SESSION_HOST_TIMING.renewMs);
-    skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
-    await writeClaudeSkills(skillsDir, config.skills);
     const addresses = await endpoint.addresses();
-    const specialists = roleAgent
-      ? Object.fromEntries(
-          RECRUITING_DEFAULT_BOTS.filter((bot) => bot.key !== "main").map((bot) => [
-            bot.key,
-            {
-              description: bot.description,
-              prompt: bot.instructions,
-              model: "inherit",
-              tools: [
-                "Skill",
-                ...config.toolSet.tools
-                  .filter((t) => {
-                    const def = config.toolSet.byName.get(config.storedToolName(t.name));
-                    return specialistReadAccess(bot, def);
-                  })
-                  .map((t) => "mcp__recruiting__" + t.name),
-              ],
-            },
-          ]),
-        )
-      : undefined;
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -980,7 +962,7 @@ export async function driveClaudeRecruitingSession(
         sessionStore,
         sessionStoreFlush: "eager",
         settingSources: ["user"],
-        skills: "all",
+        skills: skillNames,
         plugins: [{ type: "local", path: skillsDir }],
         extraArgs: { "replay-user-messages": null },
         tools: [
@@ -989,7 +971,7 @@ export async function driveClaudeRecruitingSession(
           ...(roleAgent ? ["Agent"] : []),
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
-        agents: specialists,
+        agents: roleAgent ? claudeRecruitingSpecialists(config) : undefined,
         allowedTools: [
           "Skill",
           "ToolSearch",
@@ -1027,7 +1009,7 @@ export async function driveClaudeRecruitingSession(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
-          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Load the relevant skill using its exact name in the SDK Skill catalog, including the plugin prefix. Read its instructions before acting. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For candidate reply cards, read_send_receipts shows the human decision and provider outcome. For a question about the recipients of earlier outreach, use recruiting_candidates sequences for campaign recipients and their send status, or read the sent messages in the sending Gmail account. Use the role’s mail history to answer what each recipient actually wrote. If a fact is missing, ask the role only for that fact. A discarded card ends the earlier request, including any copy still in transit. Report a future draft only when a later recruiter instruction and an actual active request support it. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns its actual result to Kruit once. When the role already published a draft or list in its own conversation, Kruit names that role and tells the recruiter in one sentence what is ready there. For a question about a candidate’s reply, give the requested answer here. Current peers:",
+          "Recruiting operations, questions and approvals are on the recruiting MCP server. read_send_receipts reads a send card’s human decision and provider outcome. Skills use their plugin-qualified names. Native ListAgents and SendMessage address persistent peers. For a new role, new_role returns its address. open_recruiting_chat starts or wakes the session at an exact directory address before ListAgents and SendMessage. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -1074,12 +1056,11 @@ export async function driveClaudeRecruitingSession(
                     e.hook_event_name !== "PostToolUse" ||
                     e.agent_id ||
                     e.session_id !== endpoint.nativeSessionId ||
-                    !owed ||
-                    owed.callId !== e.tool_use_id
+                    !owed
                   )
                     return {};
                   const receipt = nativeMessageReceipt(e.tool_response);
-                  if (receipt) await confirmReturn(owed, receipt);
+                  if (receipt) await confirmReturn(owed, e.tool_use_id, receipt);
                   return {};
                 },
               ],
@@ -1157,7 +1138,9 @@ export async function driveClaudeRecruitingSession(
                   ) {
                     // A child belongs to its native session. SDK delivery keeps its transcript
                     // and original task identity; the recruiting peer directory is for other sessions.
-                    const children = await listSubagents(endpoint.nativeSessionId, { sessionStore });
+                    const children = await listSubagents(endpoint.nativeSessionId, {
+                      sessionStore,
+                    });
                     if (children.includes(target) && run?.id === intendedRun.id)
                       return {
                         hookSpecificOutput: {
@@ -1171,26 +1154,32 @@ export async function driveClaudeRecruitingSession(
                     typeof raw.message === "string" &&
                     raw.message.trim().length > 0 &&
                     (await endpoint.prepareSend(target, allSignals));
-                  // Reserve synchronously after the asynchronous endpoint check so parallel sends cannot both proceed.
+                  const recorded =
+                    online &&
+                    roleAgent &&
+                    target === "kruit" &&
+                    (await originalReceipt(event.tool_use_id));
+                  // Reserve the native call before another hook can observe the same ID.
                   const returning =
                     endpoint.title !== "kruit" && target === "kruit" && owed?.runId === run?.id
                       ? owed
                       : null;
-                  let reason: string | undefined;
-                  if (!intendedRun || run?.id !== intendedRun.id)
-                    reason = "The originating conversation turn is no longer active.";
-                  else if (returning?.receipt)
-                    reason = "Kruit's delivery receipt is already recorded for this result.";
-                  else if (returning?.callId)
-                    reason =
-                      "The previous native send has no confirmed outcome. Do not send it again.";
+                  const reservation =
+                    online &&
+                    !recorded &&
+                    returning &&
+                    reservePeerReturn(returning, event.tool_use_id, peerBodyHash(raw.message!));
+                  const reason =
+                    !intendedRun || run?.id !== intendedRun.id
+                      ? "The originating conversation turn is no longer active."
+                      : recorded
+                        ? "Kruit's delivery receipt is already recorded for this native tool call."
+                        : reservation && "reason" in reservation
+                          ? reservation.reason
+                          : undefined;
                   const ok = online && !reason;
-                  if (ok && returning)
-                    await saveReturn({
-                      ...returning,
-                      callId: event.tool_use_id,
-                      outgoingHash: peerBodyHash(raw.message!),
-                    });
+                  if (ok && reservation && !("reason" in reservation))
+                    await saveReturn(reservation);
                   const text = ok
                     ? await endpoint.sourceFor(target!, raw.message!, intendedRun?.source)
                     : raw.message;
@@ -1253,7 +1242,7 @@ export async function driveClaudeRecruitingSession(
                 replyAddress: origin.from,
                 request: origin.body,
               };
-              if (!owed || owed.runId !== id || owed.receipt)
+              if (!owed || owed.runId !== id || currentReturnReceipt(owed))
                 await saveReturn({ runId: id, ...request });
               else if (owed.callId)
                 // This request arrived after the model submitted its earlier answer.
@@ -1383,7 +1372,7 @@ export async function driveClaudeRecruitingSession(
           settling = false;
           continue;
         }
-        if (!held && !error && owed?.runId === id && !owed.receipt) {
+        if (!held && !error && owed?.runId === id && !currentReturnReceipt(owed)) {
           error = new Error("The delegated result has no confirmed native delivery to Kruit.");
         }
         getLogger().info("recruiting.sdk.result", {
@@ -1449,7 +1438,8 @@ export async function driveClaudeRecruitingSession(
         // Older error/deferral frames omit the UUID. Match only an unambiguous active original.
         if (!acknowledgements.length && (held || error) && run.input && submitted.has(run.input.id))
           acknowledgements.push(run.input);
-        const settledReturn = owed?.runId === id && owed.receipt && !held ? owed : undefined;
+        const settledReturn =
+          owed?.runId === id && currentReturnReceipt(owed) && !held ? owed : undefined;
         await finish(error, settledReturn);
         recoveringReturn = false;
         if (settledReturn && settledReturn === owed) owed = null;
@@ -1497,47 +1487,49 @@ export async function driveClaudeRecruitingSession(
           id: owed.runId,
           source: owed.sourceMessageId ? { messageId: owed.sourceMessageId } : undefined,
         });
-        const receipt =
-          owed.receipt ?? (owed.callId ? await originalReceipt(owed.callId) : undefined);
         const home = addresses.find((a) => a.address === "kruit");
-        const received =
-          !receipt && owed.callId && home
-            ? await db.sessionInput.findFirst({
-                where: {
-                  session: {
-                    threadId: home.threadId,
-                    userId: key.userId,
-                    spaceId: key.spaceId,
+        for (const send of peerSends(owed).filter((send) => !send.receipt)) {
+          const receipt = await originalReceipt(send.callId);
+          const received =
+            !receipt && home
+              ? await db.sessionInput.findFirst({
+                  where: {
+                    session: {
+                      threadId: home.threadId,
+                      userId: key.userId,
+                      spaceId: key.spaceId,
+                    },
+                    AND: [
+                      {
+                        payload: {
+                          path: ["nativePeer", "sourceSession"],
+                          equals: key.sessionId,
+                        },
+                      },
+                      {
+                        payload: { path: ["nativePeer", "sourceRun"], equals: owed.runId },
+                      },
+                      {
+                        payload: {
+                          path: ["nativePeer", "sourceCall"],
+                          equals: send.callId,
+                        },
+                      },
+                    ],
                   },
-                  AND: [
-                    {
-                      payload: {
-                        path: ["nativePeer", "sourceSession"],
-                        equals: key.sessionId,
-                      },
-                    },
-                    {
-                      payload: { path: ["nativePeer", "sourceRun"], equals: owed.runId },
-                    },
-                    {
-                      payload: {
-                        path: ["nativePeer", "sourceCall"],
-                        equals: owed.callId,
-                      },
-                    },
-                  ],
-                },
-                select: { payload: true },
-              })
-            : null;
-        const verifiedReceipt = (received?.payload as { nativePeer?: NativePeerReceipt } | null)
-          ?.nativePeer?.id;
-        if (receipt || verifiedReceipt) await confirmReturn(owed, (receipt ?? verifiedReceipt)!);
-        if (owed.callId || owed.receipt) {
+                  select: { payload: true },
+                })
+              : null;
+          const verifiedReceipt = (received?.payload as { nativePeer?: NativePeerReceipt } | null)
+            ?.nativePeer?.id;
+          const confirmed = receipt ?? verifiedReceipt;
+          if (confirmed) await confirmReturn(owed, send.callId, confirmed);
+        }
+        if (owed.callId) {
           // A submitted tool is never retried when its native receipt cannot be recovered.
           const settledReturn = owed;
           await finish(
-            owed.receipt
+            currentReturnReceipt(owed)
               ? undefined
               : new Error(
                   "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",

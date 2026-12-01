@@ -138,7 +138,8 @@ it("does not turn missing fields or unknown criteria into matches, partial match
   const { view } = await mount(<CandidateDirectory rows={[empty, unknown]} onOpen={vi.fn()} />);
   expect(button(view, "Unnamed candidate")).toBeDefined();
   expect(view.textContent).toContain("Rust · Unknown");
-  expect(view.textContent).toContain("72");
+  expect(view.textContent).not.toContain("72");
+  expect(view.textContent).toContain("No Exa grade");
   expect(view.textContent).not.toContain("Partial match");
   expect(view.textContent).not.toContain("Match");
   expect(view.textContent).not.toContain("No activity");
@@ -276,16 +277,16 @@ it("uses source-revision-matched criterion definitions in table and cards, never
   expect(view.textContent).toContain("Criterion name unavailable · R4 · Partial match");
 });
 
-it("shows the Fit column only once someone in the list has an assessment", async () => {
+it("shows the search grade column only once someone in the list has an assessment", async () => {
   const { view, render } = await mount(
     <CandidateDirectory rows={[row("a"), row("b")]} onOpen={vi.fn()} />,
   );
   const headers = () => [...view.querySelectorAll("thead th")].map((th) => th.textContent);
-  expect(headers()).not.toContain("Fit");
+  expect(headers()).not.toContain("Exa grade");
   await render(
     <CandidateDirectory rows={[row("a"), row("b", [field("Grade", "A")])]} onOpen={vi.fn()} />,
   );
-  expect(headers()).toContain("Fit");
+  expect(headers()).toContain("Exa grade");
 });
 
 it("shows education from a graded row and from the saved profile when the newest row has none", async () => {
@@ -358,7 +359,7 @@ it("shows a grade made before the brief changed as it was given", async () => {
   // Big-ask 11-25: one loosened requirement showed all 123 people as 需要重新评估.
   const graded = row("graded");
   graded.sourced!.ranking = {
-    source: "reviewer",
+    source: "exa",
     state: "current",
     roleRevisionId: "earlier-brief",
     sourceEffectId: null,
@@ -367,6 +368,45 @@ it("shows a grade made before the brief changed as it was given", async () => {
     group: "strong_match",
   };
   const { view } = await mount(<CandidateDirectory rows={[graded]} onOpen={vi.fn()} />);
-  expect(view.querySelector("tbody tr")?.textContent).toContain("Strong Match");
+  expect(view.querySelector("tbody tr [title='Exa grade']")?.textContent).toBe("Strong");
   expect(view.textContent).not.toContain("Needs a new review");
+});
+
+it("keeps a saved strong grade visible beside current qualification and its reason across layouts", async () => {
+  const pending = row("pending");
+  pending.sourced!.ranking = {
+    source: "exa",
+    state: "current",
+    roleRevisionId: "saved-brief",
+    sourceEffectId: "receipt",
+    grade: "Strong",
+    score: 91,
+    group: "strong_match",
+  };
+  pending.sourced!.qualification = { state: "pending", reason: "Japanese fluency" };
+  const declined = row("declined");
+  declined.sourced!.qualification = { state: "ineligible", reason: "Ruled out by the recruiter." };
+  const verified = row("verified");
+  verified.sourced!.qualification = {
+    state: "verified",
+    reason: "Exa verified the current hard requirements.",
+  };
+  const { view } = await mount(
+    <CandidateDirectory rows={[pending, declined, verified]} showQualification onOpen={vi.fn()} />,
+  );
+  for (const mode of ["Table", "Cards"]) {
+    await act(async () => button(view, mode).click());
+    const people = [
+      ...view.querySelectorAll(
+        mode === "Table" ? "tbody tr" : "li[data-index], ul[aria-label='Candidate cards'] > li",
+      ),
+    ];
+    expect(people[0]?.querySelector("[title='Exa grade']")?.textContent).toBe("Strong");
+    expect(people[0]?.textContent).toContain("Pending verification");
+    expect(people[0]?.textContent).toContain("Japanese fluency");
+    expect(people[1]?.textContent).toContain("Ruled out by the recruiter.");
+    expect(people[2]?.textContent).toContain("Verified");
+    expect(view.textContent).toContain("Exa grade");
+    expect(view.textContent).toContain("Current hard requirements");
+  }
 });

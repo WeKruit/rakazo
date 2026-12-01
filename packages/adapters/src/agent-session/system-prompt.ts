@@ -258,14 +258,14 @@ export function userTurnInstructions(parts: {
   agentSkillsLine: string | undefined;
   replyGuidance: string;
   disabledBuiltinTools?: ReadonlySet<string>;
-  /** Recruiting runs: the recruiter-language rule, delivered in code so customized bots get it. */
-  recruiterLanguage?: string;
+  /** Shared recruiting instructions apply to customized recruiting bots too. */
+  recruitingSharedInstructions?: string;
   /** The account's own name, a fact the agent signs and addresses with (Claude Code's user context). */
   accountName?: string | null;
 }): (string | undefined)[] {
   return [
+    parts.recruitingSharedInstructions,
     parts.botInstructions,
-    parts.recruiterLanguage,
     toolUsageLine(parts),
     parts.taskCatalogInstruction,
     parts.workspaceInstruction,

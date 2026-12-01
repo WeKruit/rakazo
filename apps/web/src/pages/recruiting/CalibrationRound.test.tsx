@@ -95,7 +95,7 @@ it("accepts the round with the recruiter's words", async () => {
 
 it("shows an accepted round without feedback controls", async () => {
   await mount(round("2026-10-23T17:00:00.000Z"));
-  expect(container!.textContent).toContain("Accepted. Finding more people.");
+  expect(container!.textContent).toContain("Calibration accepted.");
   expect(container!.querySelector("form")).toBeNull();
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });
@@ -107,4 +107,21 @@ it("marks a person the recruiter already passed on", async () => {
   const rows = [...container!.querySelectorAll("li")];
   expect(rows[3]!.textContent).toContain("Passed");
   expect(rows.filter((row) => row.textContent?.includes("Passed"))).toHaveLength(1);
+});
+
+it("shows zero verified and the missing requirement beside the calibration sample", async () => {
+  const value = round();
+  value.progress = { requestId: "first", target: 12, counted: 0, remaining: 12, stopped: false };
+  value.candidates[0]!.qualification = { state: "pending", reason: "Japanese fluency" };
+  await mount(value);
+  expect(container!.textContent).toContain("0 / 12 verified");
+  expect(container!.textContent).toContain("Pending verification · Japanese fluency");
+  expect(container!.querySelectorAll("a")).toHaveLength(10);
+});
+
+it("shows a rejected calibration and prevents approval of the superseded sample", async () => {
+  await mount({ ...round(), rejected: true });
+  expect(container?.textContent).toContain("A replacement calibration sample was requested.");
+  expect(button("Looks good, find more")).toBeUndefined();
+  expect(container?.textContent).toContain("Person 0");
 });

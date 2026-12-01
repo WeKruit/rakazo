@@ -65,3 +65,25 @@ folded into journeys on 2026-11-29.
 
 
 Run `python infra/modal/branch_backend.py --candidate-mail /tmp/candidate-mail.json 1.10` from the repository in the authorized Modal test environment. The optional final number caps the Sonnet test gateway in USD (maximum 3). `product-candidate-correspondence.mjs` provisions an isolated PostgreSQL database and synthetic mailbox, wakes the production recruiter through its webhook, waits for the public approval card, and compares the provider receipt with the approved email and its timestamp, and follows the candidate’s next contact-bearing message into the same role. The JSON report contains the complete synthetic correspondence and an independent model review.
+
+For the zero-cost browser flow, install the workspace dependencies, Chromium for Playwright and OpenSSL. Build the current frontend with `pnpm --filter @rakazo/web build`. Set `DATABASE_URL` to a fresh, migrated loopback PostgreSQL database named `product_role_*`, then run:
+
+```sh
+NODE_ENV=test LAUNCH_REPORT=mail-approval.json node --import tsx infra/acceptance/product-candidate-correspondence.mjs --browser-approval
+```
+
+The local Messages simulator asks the native worker to draft a reply to the synthetic inbound mail. Two signed-in Chromium pages open the same pending card through the built product and a loopback HTTP/2 listener. The Inbox page goes offline while the role page approves. The report checks the previously opened email and card offline, their state after reconnection, the link to the original message, the recorded approval and one delivery after a duplicate webhook. Screenshots are saved beside the JSON in `mail-approval.json.screens/`.
+
+### Calibration CSV download
+
+Use a migrated local PostgreSQL database and run `VERIFY_DATABASE=1 DATABASE_URL="$INTEGRATION_DATABASE_URL" pnpm exec vitest run apps/api/src/recruiting-calibration-csv.postgres.test.ts`. The test publishes through the recruiting tool, downloads the attachment through the role group, and compares each numbered row with the posted chat, recorded round, saved evidence, résumé availability and unresolved requirement. It also repeats the original publication call and checks the attachment identity and owner.
+
+### Prescreen, client submission and interview follow-up
+
+For the controlled post-interview branches, use a fresh migrated loopback database named `product_role_*` and run `LAUNCH_REPORT=/tmp/post-interview.json node --import tsx infra/acceptance/product-hiring-handoff.mjs --post-interview-branches`. The named `DATABASE_URL` selects the disposable database. The local Messages endpoint exercises the native SDK, authenticated role groups, candidate import, role-local pass, private rejection draft, next-round calendar approval and independent synthetic recipient records. All provider traffic stays on loopback.
+
+Use a fresh migrated loopback `product_role_*` database and set `LAUNCH_REPORT` to a local JSON output. `node --import tsx infra/acceptance/product-hiring-handoff.mjs --setup-only` verifies a new ordinary recruiter's email, CRM membership and role binding, Gmail send grant and calendar read grant. Setup costs $0. The report distinguishes setup from a completed hiring journey.
+
+From an authorized Modal test environment, `python3 infra/modal/branch_backend.py --hiring-handoff /tmp/hiring-handoff.json 2.00` runs the native Sonnet SDK through the product API and Graphile worker. The maximum model charge is $2.00 per invocation. The independent simulated recruiter, candidate and reviewer share $0.30, leaving $1.70 for the product. The sandbox has two vCPUs, 4 GiB of RAM and an 840-second lifetime. Its compute charges are separate. Only the model gateways can reach external model endpoints. Every business destination is synthetic.
+
+The report records the CRM person and role, exact approvals, their persisted answers, the candidate's completed prescreen and its uploaded original, actual recipient messages, the recruiter's private brief, the calendar event and the human message authorizing the subsequent hold. Independent review receives these records even if a business step fails. `sourceSha256` identifies the fixture version and `modelBilling` records measured and unresolved charges. The role policy identifies the recruiter’s connected Gmail address as the sender for both approved emails. The recipient checks compare the actual From and To addresses. This role submits by approved customer email. Workable, Drive, next-round decisions and rejection are outside this scenario.

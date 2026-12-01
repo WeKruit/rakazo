@@ -26,6 +26,8 @@ export interface SessionInputPayload {
   runId?: string;
   /** A wake that reaches the session once: the source it was started for. */
   wakeKey?: string;
+  /** The human sourcing request a partial-round notification serves. */
+  recruitingRequestId?: string;
   /** For a card answer: the paused call's result (a takeover's hand-back outcome). */
   result?: Record<string, unknown>;
   /** For a card answer: the person handed back the computer a takeover asked for. */

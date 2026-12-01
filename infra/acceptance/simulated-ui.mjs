@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { edgeDetail, sleep } from "./real-user-session.mjs";
+import { edgeDetail, recruiterFile, sleep } from "./real-user-session.mjs";
 
 /** Clicks, or false when the control never becomes clickable within 10 s. */
 const press = (target) =>
@@ -49,7 +49,10 @@ export const STANDING_BUTTON = /(Send when I say send|always|一律|总是|以�
 // `cookie` is the API client's session for the same account: the browser reuses it instead of
 // signing in again (sign-ins are rate limited across every test on the environment).
 export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false }) {
-  browser ??= await createRequire(import.meta.url)("playwright").chromium.launch();
+  const testkit = createRequire(new URL("../../packages/testkit/package.json", import.meta.url));
+  browser ??= await testkit("@playwright/test").chromium.launch(
+    process.env.RAKAZO_SIM_SYSTEM_CHROMIUM === "1" ? { executablePath: "/usr/bin/chromium" } : {},
+  );
   // A phone-width journey uses a phone's screen, so layout and touch problems show up too.
   const context = await browser.newContext({
     ...(mobile
@@ -117,6 +120,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let shots = 0;
   // How long the last page took to show, for the judge (slow or stuck pages are a UX failure).
   let loadMs = null;
+  let openedLink = null;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
 
@@ -144,6 +148,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     }
   };
   const open = async (url) => {
+    openedLink = null;
     const at = Date.now();
     const seen = [];
     const record = (request) => {
@@ -208,8 +213,17 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     },
     /** Opens a chat (by group id) unless it is already the one on screen. */
     async openChat(groupId) {
-      if (!page.url().includes(`/app/g/${encodeURIComponent(groupId)}`))
-        await open(`/app/g/${encodeURIComponent(groupId)}`);
+      const chatPath = `/app/g/${encodeURIComponent(groupId)}`;
+      const current = new URL(page.url());
+      if (current.pathname !== chatPath || current.searchParams.has("view"))
+        await open(chatPath);
+      // The role URL opens its workspace. The human opens the conversation drawer from there.
+      const roleChat = page.getByRole("button", { name: /^(Open role chat|打开岗位对话)$/ });
+      if (await roleChat.isVisible()) {
+        await roleChat.click();
+        await page.getByTestId("composer-bar").getByRole("combobox")
+          .waitFor({ state: "visible", timeout: 10_000 });
+      }
     },
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {
@@ -220,20 +234,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       throw new Error(`no page called ${name}`);
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
-    async say(text) {
-      // The chat composer, not an open card's answer box (also a textarea in a fieldset).
-      const composer = page
-        .locator('fieldset textarea:not([aria-label="Answer"]):not([aria-label="回答"])')
-        .last();
-      if (!(await composer.isVisible().catch(() => false))) return false;
+    async say(text, file) {
+      const bar = page.getByTestId("composer-bar");
+      const composer = bar.getByRole("combobox");
+      if (!(await composer.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) return false;
+      if (file) await bar.locator('input[type="file"]').setInputFiles(recruiterFile(file.name, file.lines));
       await composer.fill(text);
-      // On a touch screen Enter adds a new line, as on a phone; the recruiter taps Send there.
-      const sendButton = page
-        .locator("fieldset")
-        .filter({ has: composer })
-        .getByRole("button", { name: /^(Send|发送)$/ })
-        .last();
-      if (!mobile || !(await press(sendButton))) await composer.press("Enter");
+      const sendButton = bar.getByRole("button", { name: /^(Send|发送)$/ }).last();
+      if (!(await press(sendButton))) return false;
       await sleep(1_500);
       // The composer empties once the page has taken the message (it may wait in a queue while
       // Kruit is still working, so the chat itself can show it later).
@@ -246,8 +254,21 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .or(page.getByRole("link", { name, exact: true }))
         .first();
       if (!(await target.isVisible().catch(() => false))) return false;
+      const newTab = (await target.getAttribute("target")) === "_blank"
+        ? page.waitForEvent("popup", { timeout: 10_000 }).catch(() => null)
+        : null;
       // A control that is covered or never becomes clickable is the page's problem, not a crash.
       if (!(await press(target))) return false;
+      openedLink = null;
+      const tab = newTab && await newTab;
+      if (tab) {
+        const href = await target.getAttribute("href");
+        if (href) {
+          const destination = new URL(href, page.url());
+          openedLink = { label: name, destination: destination.origin + destination.pathname };
+        }
+        await tab.close();
+      }
       await settle();
       return true;
     },
@@ -316,6 +337,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         text: text.length > limit ? `${text.slice(0, limit)}\n…` : text,
         buttons: await buttons(),
         fields: await fields(),
+        ...(openedLink ? { openedLink } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
         ...(calls?.length ? { calls } : {}),
       };

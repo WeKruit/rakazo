@@ -208,3 +208,17 @@ Analytics 在起草前通过正式 SDK 读到原招聘要求、签名补充和�
 后续 Riley 回到原线程询问 30 分钟视频。另行审批后收到 `f84901a0-616f-4ab9-a384-cc9ab108ddb0`；重复点击后仍共两封。原始公卡、实际附件读取、两岗记录和服务商出箱分别见 `/tmp/rakazo-rc18-u22-material-frames/{correction-choice,req-8,req-9,final}.json`，真人选项事件及其先于投递的时间见 `/tmp/rakazo-rc18-u22-material-human-approvals.json`。独立逐项核对见 `/tmp/rakazo-rc18-u22-material-independent-directive-review.json`。模型协议与邮件服务在本地运行，这一卷验证了产品和 SDK 传递材料、要求人审及投递的行为。
 
 另在隔离 PostgreSQL 中，原指示署名 Morgan，招聘者在确认 Analytics 前另发补充改签 Casey。公卡同时展示了两条指示、冲突时较新指示优先的说明及单份附件名，Analytics 的岗位消息保留两条原话及一份完整文件引用，通知中较新指示排在最后。该分支验到岗位输入层。修前原请求为空的反例、修后回归见 `/tmp/rk-u22-directive-red.log`、`/tmp/rk-u22-directive-final.log`。
+
+
+## 定稿指令后的三主题回信复验
+
+2026-12-01 04:23 UTC，Modal test 的正式 API、Graphile worker、Claude Agent SDK、Sonnet 5.5 和隔离的邮件服务完成一条合成岗位旅程。第一封邮件附简历，另一主题表达兴趣，第三个主题提供电话号码。前两次草稿把“什么时间方便打电话”混进补联系方式的请求。修订通用回复技能后，独立招聘者 agent 看到的草稿只问偏好的联系渠道及对应号码或地址。独立 reviewer 查阅三个主题、岗位会话、审批事件、真实投递正文和收件时间后判通过。
+
+| 检查 | 实际观察 |
+|---|---|
+| 跨主题归人、归岗 | 三封消息属于同一合成候选人和岗位。处理第三封的会话持有正确的岗位 ID。 |
+| 人审和投递 | 点击前内部服务收到零封。批准后在表达兴趣的主题收到一封，正文与获批稿件一致。 |
+| 上下文和补问 | 原简历已知，回复只问联系方式。电话抵达后岗位找回简历和电话，无重复索取。 |
+| 指令和花费 | 6 次 Sonnet 5.5 调用均携带定稿回复技能。产品模型估算 $0.2059831，招聘者、候选人和独立 reviewer 合计 $0.01409。 |
+
+此次代码快照指纹为 `794b415dbeff8f6919884a4c70cdd02101e9116641e5042fe65aa11a126a1438`，原始记录 SHA-256 为 `5aac1ba34bc143acaf9fc53fb56aebdd6f77a8ccff3a7cfe9d94ddb8865a4fd9`，批准事件为 `cmx46z3fj001a3pfqxpdwh0c6`。多岗位消歧、候选人要求 JD 附件和面试各有自己的验收条件。

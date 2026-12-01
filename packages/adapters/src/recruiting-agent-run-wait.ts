@@ -2,9 +2,20 @@ import type { BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, submitConversationWakeOnce } from "@rakazo/db";
+import {
+  Prisma,
+  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
+  submitConversationWakeOnce,
+  uncollectedRecruitingSearches,
+  wakeUnsubmittedRecruitingSearches,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { callPeopleSearchRun, peopleSearchRunEnded } from "./people-search-runs.js";
+import {
+  callPeopleSearchRun,
+  lookupPeopleSearchCreations,
+  peopleSearchRunEnded,
+} from "./people-search-runs.js";
+import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import { mcpObject } from "./recruiting-research.js";
 import {
   countdownReportDue,
@@ -105,7 +116,14 @@ export async function waitForRecruitingAgentRun(
     where: {
       spaceId: thread.spaceId,
       status: "completed",
-      createdAt: { gte: new Date(now - MAX_WAIT_MS) },
+      AND: [
+        {
+          OR: [
+            { createdAt: { gte: new Date(now - MAX_WAIT_MS) } },
+            { result: { path: ["recruitingSearchBinding", "runId"], equals: payload.agentRunId } },
+          ],
+        },
+      ],
       run: { threadId: thread.id, userId: thread.userId },
       OR: [["2", "route"], ["3"]].map((path) => ({
         request: { path: [...path, "toolName"], equals: "agent_run" },
@@ -121,7 +139,20 @@ export async function waitForRecruitingAgentRun(
     await finishWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
     return skipped("no answer");
   }
-  if (!runningAgentRunId(providerResult(latest.result))) {
+  const saved = providerResult(latest.result);
+  const binding = ExaRunBinding.safeParse(
+    (saved as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
+  ).data;
+  const terminal = peopleSearchRunEnded(mcpObject(saved)?.status);
+  const bound = binding?.runId === payload.agentRunId ? binding : undefined;
+  const discovery = bound?.requestId && !bound.candidateKeys.length ? bound : undefined;
+  const outstanding =
+    bound && (terminal || discovery)
+      ? (await uncollectedRecruitingSearches(deps.prisma, 1, bound.creationKey)).length > 0
+      : false;
+  if (discovery && !outstanding) return skipped("stopped or collected");
+  const recoverTerminal = terminal && outstanding;
+  if (!runningAgentRunId(saved) && !recoverTerminal) {
     await finishWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
     return skipped("finished");
   }
@@ -131,13 +162,15 @@ export async function waitForRecruitingAgentRun(
     deps.jobs.enqueue(
       recruitingAgentRunWaitJob(payload, new Date(now + RECRUITING_AGENT_RUN_POLL_MS)),
     );
-  const read = await readRun(payload.agentRunId).catch((error: unknown) => {
-    getLogger().warn("recruiting.agent_run_wait.read_failed", {
-      ...payload,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return undefined;
-  });
+  const read = recoverTerminal
+    ? saved
+    : await readRun(payload.agentRunId).catch((error: unknown) => {
+        getLogger().warn("recruiting.agent_run_wait.read_failed", {
+          ...payload,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return undefined;
+      });
   const body = mcpObject(read);
   const status = typeof body?.status === "string" ? body.status : undefined;
   if (!status || body?.id !== payload.agentRunId) {
@@ -169,17 +202,21 @@ export async function waitForRecruitingAgentRun(
     };
   }
   const prefix = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:`;
-  const wakeKey = prefix + (ended ? "ended" : "overdue");
+  const wakeKey = prefix + (recoverTerminal ? `collect:${latest.id}` : ended ? "ended" : "overdue");
   const text = overdue
     ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    if (overdue) {
-      // Serialize the observation with a concurrent completion or card transition.
+    if (overdue || discovery) {
+      // Stop can commit while the provider's GET is in flight.
       await tx.thread.updateMany({
         where: { id: thread.id, spaceId: thread.spaceId },
         data: { nextEventSeq: { increment: 0 } },
       });
+      if (discovery && !(await uncollectedRecruitingSearches(tx, 1, discovery.creationKey)).length)
+        return null;
+    }
+    if (overdue) {
       if (
         await tx.sessionInput.findFirst({
           where: {
@@ -208,7 +245,12 @@ export async function waitForRecruitingAgentRun(
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
-      payload: { text, internal: true, wakeKey },
+      payload: {
+        text,
+        internal: true,
+        wakeKey,
+        ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
+      },
     });
     return submitted?.sessionId ?? null;
   });
@@ -218,16 +260,77 @@ export async function waitForRecruitingAgentRun(
   await deps.events.wakeSessions([sessionId]);
 }
 
+/** After a lost POST response only the provider's exact server-issued dispatch token may finish
+ * the native effect. An unidentifiable run remains uncertain and cannot admit another creation. */
+export async function reconcileRecruitingSearchDispatches(
+  prisma: PrismaClient,
+  now: Date,
+  batchSize: number,
+  lookup = lookupPeopleSearchCreations,
+) {
+  const pending = await prisma.$queryRaw<
+    Array<{ id: string; token: string; binding: unknown }>
+  >(Prisma.sql`
+    SELECT id, result #>> '{pendingRecruitingSearch,token}' AS token,
+           result #> '{pendingRecruitingSearch,binding}' AS binding
+    FROM external_effects WHERE status IN ('executing','uncertain') AND result ? 'pendingRecruitingSearch'
+      AND COALESCE(result->>'recruitingDispatchCheckedAt','') < ${new Date(now.getTime() - 120_000).toISOString()}
+      AND "updatedAt" < ${new Date(now.getTime() - 120_000)}
+    ORDER BY "updatedAt",id LIMIT ${batchSize}`);
+  const valid = pending.flatMap((row) => {
+    const binding = ExaRunBinding.omit({ runId: true }).safeParse(row.binding).data;
+    return binding && row.token ? [{ ...row, binding }] : [];
+  });
+  if (!valid.length) return;
+  // A dead worker cannot establish whether its POST landed. Even if the provider list is
+  // unavailable, role progress must report that uncertainty until a receipt resolves it.
+  await prisma.externalEffect.updateMany({
+    where: { id: { in: valid.map((row) => row.id) }, status: "executing" },
+    data: { status: "uncertain" },
+  });
+  const earliest = Math.min(...valid.map((row) => Date.parse(row.binding.createdAt)));
+  const found = await lookup(
+    valid.map((row) => row.token),
+    new Date(earliest - 300_000),
+  );
+  for (const row of valid) {
+    const run = found.get(row.token);
+    if (!run) {
+      await prisma.$executeRaw`UPDATE external_effects SET status='uncertain',
+        result=result || jsonb_build_object('recruitingDispatchCheckedAt', ${now.toISOString()}::text),
+        "updatedAt"=CURRENT_TIMESTAMP WHERE id=${row.id} AND status IN ('executing','uncertain')
+        AND result #>> '{pendingRecruitingSearch,token}'=${row.token}`;
+      continue;
+    }
+    const receipt = {
+      content: [{ type: "text", text: JSON.stringify(run) }],
+      isError: false,
+      recruitingSearchBinding: { ...row.binding, runId: run.id },
+    };
+    await prisma.$executeRaw`UPDATE external_effects SET status='completed', result=${JSON.stringify(receipt)}::jsonb,
+      "updatedAt"=CURRENT_TIMESTAMP WHERE id=${row.id} AND status IN ('executing','uncertain')
+      AND result #>> '{pendingRecruitingSearch,token}'=${row.token}`;
+  }
+}
+
 /** Re-arms the follow-up of every search still running, from the reconciler. Idempotent. */
 export async function rearmRecruitingAgentRunWaits(
   deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
   now: Date,
   batchSize: number,
 ): Promise<number> {
-  const waiting = await runningSearchEstimates(deps.prisma, now, batchSize);
-  for (const payload of waiting)
+  await wakeUnsubmittedRecruitingSearches(deps.prisma, now, batchSize);
+  await reconcileRecruitingSearchDispatches(deps.prisma, now, batchSize).catch((error) =>
+    getLogger().warn("search dispatch reconciliation failed", { error: String(error) }),
+  );
+  const [estimates, receipts] = await Promise.all([
+    runningSearchEstimates(deps.prisma, now, batchSize),
+    uncollectedRecruitingSearches(deps.prisma, batchSize),
+  ]);
+  const waiting = new Map([...estimates, ...receipts].map((item) => [item.agentRunId, item]));
+  for (const payload of waiting.values())
     await deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, now)).catch((error) => {
       getLogger().warn("search follow-up not re-armed", { error: String(error) });
     });
-  return waiting.length;
+  return waiting.size;
 }

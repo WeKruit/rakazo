@@ -1315,7 +1315,6 @@ function sourcedRead(overrides: Record<string, unknown> = {}) {
     total: null,
     hasMore: false,
     loadMore: vi.fn(),
-    sortByScore: true,
     includeCrm: true,
     ready: true,
     shortlistFailedKey: null,
@@ -1326,6 +1325,15 @@ function sourcedRead(overrides: Record<string, unknown> = {}) {
 }
 const sourcedAda = {
   candidateKey: "sourced-ada",
+  ranking: {
+    source: "exa",
+    state: "current",
+    roleRevisionId: "sourced-revision",
+    sourceEffectId: "exa-result",
+    grade: "Strong",
+    score: 92,
+    group: "strong_match",
+  },
   name: "Ada",
   title: "Staff Engineer",
   company: "Acme",

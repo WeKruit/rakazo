@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 /**
  * The raw RFC 2822 message a Gmail send posts, and the reply headers it takes from its thread.
@@ -100,6 +100,7 @@ export function gmailRawMessage(input: {
   subject: string;
   body: string;
   reply?: Omit<GmailReplyHeaders, "subject">;
+  attachment?: { name: string; bytes: Uint8Array };
 }): string {
   const headers = [
     `From: ${input.from}`,
@@ -111,11 +112,45 @@ export function gmailRawMessage(input: {
       ? [`References: ${input.reply.references.join("\r\n ")}`]
       : []),
     "MIME-Version: 1.0",
+  ];
+  const textHeaders = [
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
   ];
   const body = Buffer.from(input.body, "utf8").toString("base64").replace(/.{76}/g, "$&\r\n");
-  return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8").toString("base64url");
+  if (!input.attachment)
+    return Buffer.from(
+      `${[...headers, ...textHeaders].join("\r\n")}\r\n\r\n${body}`,
+      "utf8",
+    ).toString("base64url");
+  const boundary = `rakazo-${randomUUID()}`;
+  const name = encodeURIComponent(input.attachment.name).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const encoded = Buffer.from(input.attachment.bytes)
+    .toString("base64")
+    .replace(/.{76}/g, "$&\r\n");
+  return Buffer.from(
+    [
+      ...headers,
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      ...textHeaders,
+      "",
+      body,
+      `--${boundary}`,
+      "Content-Type: application/pdf",
+      `Content-Disposition: attachment; filename*=UTF-8''${name}`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      encoded,
+      `--${boundary}--`,
+      "",
+    ].join("\r\n"),
+    "utf8",
+  ).toString("base64url");
 }
 
 /**

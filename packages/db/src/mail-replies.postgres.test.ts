@@ -20,6 +20,8 @@ import {
 import { createThreadMessage } from "./messages.js";
 import { provisionMessagingIdentity } from "./messaging.js";
 import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { readGlobalRecruitingInbox } from "./recruiting-global-inbox.js";
+import { readGmailOriginals, recordRoleGmailOriginal } from "./recruiting-gmail-original.js";
 import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
@@ -830,5 +832,184 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(
       (await recruitingReplyReceipts(prisma, { userId: "another", spaceId }, filter)).receipts,
     ).toEqual([]);
+  });
+  it("opens only the exact original from a historical Gmail card in this role and mailbox", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { userId, spaceId, threadId } = identity;
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId,
+        title: "Gmail source check",
+      }),
+    );
+    const roleId = role.id;
+    const sourceId = `gmail-${randomUUID()}`;
+    const revision = "provider-account-one";
+    await prisma.connection.create({
+      data: {
+        id: sourceId,
+        userId,
+        spaceId,
+        provider: "gmail",
+        connectorId: "composio",
+        providerRef: revision,
+        displayName: "Gmail",
+        status: "connected",
+      },
+    });
+    const gmailThread = "provider-thread";
+    const message = "same-provider-message";
+    const from = "sender@example.test";
+    const draft: MailReply = {
+      from,
+      to: ["candidate@example.test"],
+      cc: [],
+      bcc: [],
+      subject: "Interview",
+      body: "Reviewed draft",
+      inReplyTo: {
+        sourceId,
+        emailId: message,
+        threadId: gmailThread,
+        subject: "Interview",
+        sender: "candidate@example.test",
+      },
+      status: "needs_approval",
+      sentAt: null,
+    };
+    const request = boundDirectApprovalRequest(
+      {
+        connectorId: "composio",
+        resourceId: sourceId,
+        resourceRevision: revision,
+        toolName: "GMAIL_REPLY_TO_THREAD",
+      },
+      { thread_id: gmailThread },
+      "__rakazoCatalogTool",
+    );
+    const card = { effectId: f.effect.id, request, draft };
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: { request: request as Prisma.InputJsonValue, result: { mailReplyApproval: draft } as Prisma.InputJsonValue },
+    });
+    const email = {
+      id: [sourceId, message].join(":"),
+      sourceId,
+      sourceName: "Gmail",
+      providerMessageId: message,
+      providerThreadId: gmailThread,
+      eaccount: from,
+      savedRead: null,
+      direction: "received" as const,
+      subject: "Interview",
+      sender: "candidate@example.test",
+      recipients: [from],
+      body: "Tuesday after 3.",
+      snippet: false,
+      date: new Date().toISOString(),
+      url: null,
+    };
+    const scope = { userId, spaceId, roleId, threadId };
+    expect((await readGmailOriginals(prisma, f.actor, [card])).size).toBe(0);
+    await expect(
+      recordRoleGmailOriginal(prisma, { ...scope, threadId: "unrelated-thread" }, revision, email),
+    ).rejects.toThrow();
+    await expect(
+      recordRoleGmailOriginal(prisma, scope, "different-connection", email),
+    ).rejects.toThrow();
+    await recordRoleGmailOriginal(prisma, scope, revision, email);
+    // A later message shares the connector, mailbox, thread, and subject.
+    const newer = "later-message-in-the-same-thread";
+    await recordRoleGmailOriginal(prisma, scope, revision, {
+      ...email,
+      id: [sourceId, newer].join(":"),
+      providerMessageId: newer,
+      date: new Date(Date.now() + 1).toISOString(),
+      body: "This is a different message.",
+    });
+    const otherThread = await prisma.thread.create({
+      data: { userId, spaceId, botId: await secondAgent() },
+    });
+    const otherRole = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId: otherThread.id,
+        title: "Second Gmail role",
+      }),
+    );
+    await expect(
+      recordRoleGmailOriginal(
+        prisma,
+        { ...scope, roleId: otherRole.role.id, threadId: otherThread.id },
+        revision,
+        email,
+      ),
+    ).rejects.toThrow();
+    await recordRoleGmailOriginal(prisma, scope, revision, {
+      ...email,
+      body: "Tue",
+      snippet: true,
+    });
+    await expect(
+      recordRoleGmailOriginal(
+        prisma,
+        { ...scope, roleId: otherRole.role.id, threadId: otherThread.id },
+        revision,
+        { ...email, id: "new-message", providerMessageId: "unindexed-incoming" },
+      ),
+    ).rejects.toThrow();
+    const [projected] = await projectMailReplyCards(prisma, f.actor, [
+      {
+        id: f.message.id,
+        runId: f.run.id,
+        blocks: [
+          MessageBlockSchema.parse({
+            kind: "ask",
+            status: "pending",
+            text: "Review",
+            approvalEffectId: f.effect.id,
+            actions: [
+              { id: "allow", label: "Send" },
+              { id: "deny", label: "Discard" },
+            ],
+            mailReply: draft,
+          }),
+        ],
+      },
+    ]);
+    const shown = projected?.blocks[0];
+    expect(shown?.kind === "ask" && shown.mailReply?.inReplyTo).toMatchObject({
+      roleId,
+      emailId: message,
+      inboxKey: JSON.stringify([sourceId, null, from, gmailThread]),
+      receivedContent: { text: email.body, isSnippet: false },
+    });
+    const page = await readGlobalRecruitingInbox(prisma, f.actor, {
+      limit: 50,
+      thread: {
+        roleId,
+        key: JSON.stringify([sourceId, null, from, gmailThread]),
+        emailId: message,
+      },
+    });
+    expect(page.items.map((i) => i.email?.body)).toEqual([email.body]);
+    for (const changed of [
+      { ...draft, from: "another@example.test" },
+      {
+        ...draft,
+        inReplyTo: { ...draft.inReplyTo, emailId: "different-message" },
+      },
+      { ...draft, inReplyTo: { ...draft.inReplyTo, roleId: "other-role" } },
+    ])
+      expect((await readGmailOriginals(prisma, f.actor, [{ ...card, draft: changed }])).size).toBe(
+        0,
+      );
+    expect(
+      (await readGmailOriginals(prisma, { ...f.actor, userId: "unrelated-user" }, [card])).size,
+    ).toBe(0);
+    await prisma.connection.update({
+      where: { id: sourceId },
+      data: { providerRef: "relinked-account" },
+    });
+    expect((await readGmailOriginals(prisma, f.actor, [card])).size).toBe(0);
   });
 });

@@ -5,8 +5,31 @@ import {
   observedGmail,
   reviewedRole,
   reviewerEvidence,
+  savedRoleEvidence,
+  savedRoleEvidenceText,
   selectedReviewChat,
 } from "./reviewer-recruiting-evidence.mjs";
+
+test("all saved fields of the opened revision reach each reviewer's evidence", () => {
+  const workspace = {
+    role: { id: "role-1" },
+    revision: {
+      revision: 2,
+      criteria: [],
+      preferences: ["Named owner and interview arrangement"],
+      brief: null,
+    },
+  };
+  const saved = savedRoleEvidence("Opened role", workspace);
+  assert.deepEqual(JSON.parse(savedRoleEvidenceText(saved)), {
+    name: "Opened role",
+    roleId: "role-1",
+    revision: 2,
+    requirements: [],
+    preferences: workspace.revision.preferences,
+    brief: [],
+  });
+});
 
 const alpha = { group: { id: "role-alpha", name: "Alpha" }, messages: [] };
 const beta = { group: { id: "role-beta", name: "Beta" }, messages: [] };

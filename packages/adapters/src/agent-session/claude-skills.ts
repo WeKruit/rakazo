@@ -19,12 +19,14 @@ export async function writeClaudeSkills(directory: string, skills: readonly Skil
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, ""),
   );
+  const qualifiedNames: string[] = [];
   for (const [index, skill] of skills.entries()) {
     const slug = slugs[index]!;
     const name =
       slug && slug.length <= 64 && slugs.indexOf(slug) === slugs.lastIndexOf(slug)
         ? slug
         : `${slug.slice(0, 51) || "skill"}-${createHash("sha256").update(skill.name).digest("hex").slice(0, 12)}`;
+    qualifiedNames.push(`${pluginName}:${name}`);
     const dir = join(directory, "skills", name);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const parsed = parseSkillMd(skill.content);
@@ -38,4 +40,5 @@ export async function writeClaudeSkills(directory: string, skills: readonly Skil
     });
     await writeFile(join(dir, "SKILL.md"), content, { mode: 0o600 });
   }
+  return qualifiedNames;
 }

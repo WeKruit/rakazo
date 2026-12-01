@@ -1,3 +1,5 @@
+import { matchRoleCandidateIdentities } from "@rakazo/core";
+
 /**
  * One candidate list per role: search results and the role's CRM contacts, merged so a
  * person who is both appears once. Pure and display-only; never re-ranks or qualifies anyone.
@@ -12,6 +14,9 @@ export type RoleCandidateFit = {
 
 export type RoleCandidateEntry<T> = {
   key: string;
+  /** Candidate identifier verified by the CRM in this role's active binding. */
+  crmCandidateId?: string | null;
+  crmCandidateIds?: readonly string[];
   name: string | null;
   title: string | null;
   location: string | null;
@@ -40,8 +45,6 @@ export function linkedinIdentity(url: string | null | undefined): string | null 
   }
 }
 
-const emailIdentity = (email: string | null | undefined) => email?.trim().toLowerCase() || null;
-
 const SCORE_LABELS = ["Match score", "Score"];
 const RANK_LABELS = ["Updated rank", "Overall rank", "Rank"];
 const TIER_LABELS = ["Match tier", "Grade"];
@@ -61,57 +64,27 @@ export function roleCandidateFit(
   return fit.score || fit.rank || fit.tier ? fit : null;
 }
 
-function scoreOf(fit: RoleCandidateFit | null | undefined) {
-  const value = fit?.score ? Number.parseFloat(fit.score.value) : Number.NaN;
-  return Number.isFinite(value) ? value : null;
-}
-
-/**
- * Search rows first (by score, highest first, when `sortByScore`; otherwise in the given order),
- * then CRM contacts that matched no search row. A CRM contact joins a search row by normalized
- * LinkedIn profile, then by lowercase email; the joined row keeps both records.
- */
+/** Search rows retain their server order. Attach each CRM record to its verified identity. */
 export function mergeRoleCandidates<A, C>({
   sourced,
   crm,
-  fit,
-  sortByScore = true,
+  complete = true,
 }: {
   sourced: readonly RoleCandidateEntry<A>[];
   crm: readonly RoleCandidateEntry<C>[];
-  fit?: (value: A) => RoleCandidateFit | null;
-  sortByScore?: boolean;
+  complete?: boolean;
 }): RoleCandidateRow<A, C>[] {
-  const ordered = sourced.map((entry, index) => ({
-    entry,
-    index,
-    score: scoreOf(fit?.(entry.value)),
-  }));
-  if (sortByScore)
-    ordered.sort((a, b) =>
-      a.score === null || b.score === null
-        ? Number(a.score === null) - Number(b.score === null) || a.index - b.index
-        : b.score - a.score || a.index - b.index,
-    );
-  const rows: RoleCandidateRow<A, C>[] = ordered.map(({ entry: { value, ...fields } }) => ({
+  const matches = matchRoleCandidateIdentities(sourced, crm, { complete });
+  const rows: RoleCandidateRow<A, C>[] = sourced.map(({ value, ...fields }) => ({
     ...fields,
     sourced: value,
     crm: null,
   }));
-  const byLinkedin = new Map<string, RoleCandidateRow<A, C>>();
-  const byEmail = new Map<string, RoleCandidateRow<A, C>>();
-  for (const row of rows) {
-    const linkedin = linkedinIdentity(row.linkedinUrl);
-    const email = emailIdentity(row.email);
-    if (linkedin && !byLinkedin.has(linkedin)) byLinkedin.set(linkedin, row);
-    if (email && !byEmail.has(email)) byEmail.set(email, row);
-  }
+  const byKey = new Map(rows.map((row) => [row.key, row]));
   const crmOnly: RoleCandidateRow<A, C>[] = [];
   for (const { value, ...fields } of crm) {
-    const linkedin = linkedinIdentity(fields.linkedinUrl);
-    const email = emailIdentity(fields.email);
-    const match =
-      (linkedin ? byLinkedin.get(linkedin) : undefined) ?? (email ? byEmail.get(email) : undefined);
+    const sourceKey = matches.get(fields.key);
+    const match = sourceKey ? byKey.get(sourceKey) : undefined;
     if (match && match.crm === null) {
       match.crm = value;
       match.name ??= fields.name;

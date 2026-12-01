@@ -17,6 +17,6 @@ $grants$;
 GRANT SELECT ON public.space_members, public.spaces, public.member TO rakazo_actor;
 GRANT SELECT (id) ON public.organization TO rakazo_actor;
 GRANT SELECT (id, "ownerUserId", "computerHost", "defaultModelProvider", "defaultModelId",
-              "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
+              "accountMonthlySpendCapUsd", "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
   ON public.deployment_settings TO rakazo_actor;
 COMMIT;

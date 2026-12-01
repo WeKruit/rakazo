@@ -14,7 +14,7 @@ import {
   recruitingFeedbackInputError,
 } from "../../../recruiting-feedback.js";
 import type { ActionToolDefinition, ToolOutput } from "../contract.js";
-import { savedRoleCandidateKeys } from "./candidate-keys.js";
+import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { logRefusal, RecruitingToolConflict } from "./errors.js";
@@ -51,8 +51,7 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
       const turn = await loadTurn(deps, call);
       let args = given;
       let argsError: string | undefined;
-      // The server fills what it knows about the conversation's role and names a person the
-      // recruiter mentioned by their saved key, so feedback saves on the first call.
+      // Add the authorized role's records and verify the agent's selected candidate keys.
       const roleId = await recruitingFeedbackRole(deps.prisma, {
         activeRoleId: turn.thread.activeRecruitingRoleId,
         spaceId: turn.run.spaceId,
@@ -68,7 +67,8 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
       // A hold, pass or resume is the recruiter's decision on people: its record and receipt
       // commit together (executeNativeRecruitingCandidateDecision).
       const decision =
-        args.target === "candidate" && CANDIDATE_DECISIONS.has(String(args.operation));
+        (args.target === "candidate" && CANDIDATE_DECISIONS.has(String(args.operation))) ||
+        (args.target === "round" && args.operation === "reject");
       if (decision) {
         const parsed = RecruitingFeedbackInputSchema.safeParse(args);
         if (!parsed.success) throw new Error(recruitingFeedbackInputError(parsed.error));
@@ -132,49 +132,6 @@ export function feedbackSaveRefused(error: Error): string {
   return `${FEEDBACK_NOT_SAVED} ${fix}`;
 }
 
-/** Round feedback words that mean the round's direction, not its acceptance. */
-const ROUND_DIRECTION_OPERATIONS = new Set([
-  "review",
-  "feedback",
-  "comment",
-  "revise",
-  "direction",
-  "adjust",
-  "note",
-]);
-
-/** Words a model uses for a recruiter's verdict on people, read as the saved fit. */
-const FEEDBACK_FITS: Record<string, "good_example" | "not_fit"> = {
-  good_example: "good_example",
-  good: "good_example",
-  fit: "good_example",
-  good_fit: "good_example",
-  like: "good_example",
-  liked: "good_example",
-  approve: "good_example",
-  approved: "good_example",
-  positive: "good_example",
-  not_fit: "not_fit",
-  not_a_fit: "not_fit",
-  bad: "not_fit",
-  bad_fit: "not_fit",
-  reject: "not_fit",
-  rejected: "not_fit",
-  dislike: "not_fit",
-  negative: "not_fit",
-  no_fit: "not_fit",
-};
-
-function feedbackFit(value: unknown): "good_example" | "not_fit" | undefined {
-  if (typeof value !== "string") return undefined;
-  return FEEDBACK_FITS[
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[\s-]+/g, "_")
-  ];
-}
-
 /**
  * The role a recruiting_feedback call is about: the conversation's own role, or in Kruit's
  * conversation the recruiter's role it names. Branch fd5e4705 (st4): from the main chat, three
@@ -206,8 +163,8 @@ export async function recruitingFeedbackRole(
 
 /**
  * Fills the recruiting_feedback fields the server knows for the conversation's role (role,
- * revision, an empty source list, a summary from the quote), reads a round's "review" as its
- * direction and resolves the people named by key, link or name. When a named person is not saved
+ * revision, an empty source list and a summary from the quote). Checks the exact keys or
+ * profile URLs selected by the agent. When a named person is not saved
  * on the role, the error lists the latest round's people with their keys.
  */
 export async function filledRecruitingFeedbackArgs(
@@ -241,22 +198,9 @@ export async function filledRecruitingFeedbackArgs(
     typeof intent?.quote === "string"
   )
     filled.summary = intent.quote;
-  if (
-    filled.target === "round" &&
-    typeof filled.operation === "string" &&
-    ROUND_DIRECTION_OPERATIONS.has(filled.operation.trim().toLowerCase())
-  )
-    filled.operation = "scope";
   if (filled.target !== "candidate") return { args: filled };
-  const fit = feedbackFit(filled.fit) ?? feedbackFit(filled.operation);
-  if (fit) {
-    filled.fit = fit;
-    if (feedbackFit(filled.operation)) filled.operation = "review";
-  }
   const given = Array.isArray(filled.candidateKeys) ? filled.candidateKeys : [];
-  const keys = given.length
-    ? await savedRoleCandidateKeys(prisma as PrismaClient, roleId, given)
-    : [];
+  const keys = given.map((key) => (typeof key === "string" ? savedCandidateKeyForm(key) : key));
   const strings = keys.filter((key): key is string => typeof key === "string");
   const saved = new Set(
     strings.length

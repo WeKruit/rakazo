@@ -74,7 +74,7 @@ async function insideSourceStorage(path: string, root: string): Promise<boolean>
 /**
  * The Claude Agent SDK as the harness, using only what it ships: a streaming `query()` session per
  * role (`sessionId`, `resume`), the reference Postgres SessionStore, CLAUDE.md and SKILL.md from
- * the account directory (`settingSources: ['project']`, `skills: 'all'`), AskUserQuestion and
+ * the account directory (`settingSources: ['project']`, `the role's assigned plugin skills`), AskUserQuestion and
  * every other approval through `canUseTool`, remote MCP servers, and `maxBudgetUsd`.
  */
 export const claudeHarness: Harness = {
@@ -111,7 +111,7 @@ export const claudeHarness: Harness = {
       sessionId: input.sessionId,
       sessionStore: store,
       settingSources: peer ? ["user", "project"] : ["project"],
-      skills: "all",
+      skills: input.skills ?? [],
       tools: ["AskUserQuestion", "Skill", "Read", "Write", "Edit", ...(peer ? ["ListAgents", "SendMessage"] : [])],
       allowedTools: peer ? ["Skill", "ListAgents", "SendMessage"] : ["Skill"],
       maxBudgetUsd: Number(process.env.PROTO_CLAUDE_SESSION_USD ?? 5),

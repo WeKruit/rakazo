@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
-import { listRecruitingContacts } from "./recruiting-contacts.js";
+import { listRecruitingContactsInTransaction } from "./recruiting-contacts.js";
 
 it("projects only the page's owner-scoped saved media and matches the displayed organization", async () => {
   const actor = {
@@ -69,8 +69,8 @@ it("projects only the page's owner-scoped saved media and matches the displayed 
         },
       },
     ]);
-  const result = await listRecruitingContacts(
-    { $queryRaw: query } as unknown as Pick<PrismaClient, "$queryRaw">,
+  const result = await listRecruitingContactsInTransaction(
+    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
     actor,
     {},
   );
@@ -98,11 +98,15 @@ it("orders the whole pool in one grouped pass and skips display fields a date or
   const actor = { userId: "owner", spaceId: "space" } as Actor;
   const pageSql = async (sort: "name" | "added", filters = {}) => {
     const query = vi.fn().mockResolvedValue([]);
-    await listRecruitingContacts({ $queryRaw: query } as unknown as PrismaClient, actor, {
-      sort,
-      limit: 50,
-      filters,
-    });
+    await listRecruitingContactsInTransaction(
+      { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
+      actor,
+      {
+        sort,
+        limit: 50,
+        filters,
+      },
+    );
     return (query.mock.calls[0]![0] as { sql: string }).sql;
   };
   const display = /array_agg\(name ORDER BY/;
@@ -118,8 +122,8 @@ it("orders the whole pool in one grouped pass and skips display fields a date or
 
 it("reads only the filtered roles' people instead of the whole account", async () => {
   const query = vi.fn().mockResolvedValue([]);
-  await listRecruitingContacts(
-    { $queryRaw: query } as unknown as PrismaClient,
+  await listRecruitingContactsInTransaction(
+    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
     { userId: "owner", spaceId: "space" } as Actor,
     { sort: "name", limit: 50, filters: { roleIds: ["role-a", "crm:role-b"] } },
   );
@@ -141,8 +145,8 @@ it("reads a page's CRM contacts by identity, then their links, sequences and mai
       { person_key: "crm:contact-1", total: 3 },
     ])
     .mockResolvedValue([]);
-  await listRecruitingContacts(
-    { $queryRaw: query } as unknown as PrismaClient,
+  await listRecruitingContactsInTransaction(
+    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
     { userId: "owner", spaceId: "space" } as Actor,
     { sort: "name", limit: 50, filters: {} },
   );

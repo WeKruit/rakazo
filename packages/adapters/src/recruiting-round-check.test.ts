@@ -3,12 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   inGroupOrder,
   listedBeforeRound,
-  requestTarget,
   roundCountLine,
   roundCriteria,
   roundListedNotRecorded,
   roundRepeats,
-  roundStillMissing,
   searchRowForAgent,
   withoutShownBefore,
 } from "./recruiting-round-check.js";
@@ -50,126 +48,12 @@ describe("roundCriteria", () => {
   });
 });
 
-const marks = vi.hoisted(() => vi.fn());
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<object>()),
-  readRecruitingResultsMarks: marks,
-}));
-
-describe("requestTarget", () => {
-  const role = { roleId: "role", userId: "u", spaceId: "s" };
-  // Each round: the number it asked for (undefined when none), the people in it.
-  const db = (rounds: Array<[number | undefined, string[]]>) =>
-    ({
-      recruitingCalibrationRound: {
-        findMany: async () =>
-          rounds.map(([, candidateKeys], index) => ({ effectId: `e${index}`, candidateKeys })),
-      },
-      externalEffect: {
-        findMany: async () =>
-          rounds.map(([asked], index) => ({
-            id: `e${index}`,
-            request: asked === undefined ? {} : { asked },
-          })),
-      },
-    }) as unknown as PrismaClient;
-  const people = (prefix: string, n: number) =>
-    Array.from({ length: n }, (_, i) => `${prefix}${i}`);
-  const notAFit = (...keys: string[]) =>
-    marks.mockResolvedValue(keys.map((candidateKey) => ({ candidateKey, mark: "not a fit" })));
-
-  it("starts a request where the count stood when the recruiter asked", async () => {
-    notAFit();
-    // Nine counted before, "3 more", first round of the request shows one: met at twelve.
-    await expect(
-      requestTarget(
-        db([
-          [10, people("a", 9)],
-          [3, ["b"]],
-        ]),
-        role,
-        10,
-      ),
-    ).resolves.toBe(12);
-    // Someone delivered in this request and turned down since no longer counts either way.
-    notAFit("b");
-    await expect(
-      requestTarget(
-        db([
-          [10, people("a", 9)],
-          [3, ["b"]],
-          [undefined, ["c"]],
-        ]),
-        role,
-        10,
-      ),
-    ).resolves.toBe(12);
-    // No round has asked for a number: there is no target.
-    await expect(requestTarget(db([[undefined, ["a"]]]), role, 1)).resolves.toBeUndefined();
-  });
-
-  it("keeps the target through later rounds, given the number again or not", async () => {
-    notAFit();
-    // Find 100: rounds after "进度？" give no number or 100 again: still 100.
-    const rounds: Array<[number | undefined, string[]]> = [
-      [100, people("a", 10)],
-      [undefined, people("b", 42)],
-      [100, people("c", 10)],
-    ];
-    await expect(requestTarget(db(rounds), role, 62)).resolves.toBe(100);
-  });
-
-  it("fills turn-downs when feedback names no number", async () => {
-    // fosp s178: ten shown, three turned down, the next round gives no number: fill the three.
-    notAFit("a0", "a1", "a2");
-    await expect(
-      requestTarget(
-        db([
-          [10, people("a", 10)],
-          [undefined, people("b", 3)],
-        ]),
-        role,
-        10,
-      ),
-    ).resolves.toBe(10);
-  });
-
-  it("starts a new request for a new number or the same number after a request was shown", async () => {
-    notAFit();
-    // "补足48人" with 52 shown: met at 100.
-    await expect(
-      requestTarget(
-        db([
-          [100, people("a", 52)],
-          [48, people("b", 10)],
-        ]),
-        role,
-        62,
-      ),
-    ).resolves.toBe(100);
-    // Ten shown, three turned down, "再找10个": ten more than the seven counted.
-    notAFit("a0", "a1", "a2");
-    await expect(
-      requestTarget(
-        db([
-          [10, people("a", 10)],
-          [10, people("b", 10)],
-        ]),
-        role,
-        17,
-      ),
-    ).resolves.toBe(17);
-  });
-});
-
 describe("roundCountLine", () => {
-  it("carries the one count, and says the search goes on while the request is short", () => {
-    expect(roundCountLine({ counted: 9 }, 2, true, 17)).toBe("目前共 9 人，继续找。");
-    expect(roundCountLine({ counted: 13 }, 3, false, 13)).toBe("13 so far.");
-    expect(roundCountLine({ counted: 6 }, 6, false, 10)).toBe("6 so far, still searching.");
-    expect(roundCountLine({ counted: 6 }, 6, false, 6)).toBe("");
-    expect(roundStillMissing(9, 17).stillMissing).toBe(8);
-    expect(roundStillMissing(13, 13)).toEqual({});
+  it("shows an unfilled target even at zero, without claiming work is running", () => {
+    expect(roundCountLine({ counted: 0, target: 10 }, true)).toBe("本次请求已核实达标 0 / 10 人。");
+    expect(roundCountLine({ counted: 6, target: 6 }, false)).toBe(
+      "6 / 6 verified for this request.",
+    );
   });
 });
 

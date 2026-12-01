@@ -1,5 +1,5 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
-import type { MailReply } from "@rakazo/contracts";
+import type { MailReply, RecruitingCorrespondence } from "@rakazo/contracts";
 import { inboxThreadKey, MailReplySchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
@@ -122,6 +122,7 @@ export function mailReplyFromAnchor(
       threadId,
       subject: typeof original.subject === "string" ? original.subject : null,
       sender: typeof original.from_address_email === "string" ? original.from_address_email : null,
+      ...receivedMailContent(object(original.body)?.text, object(original.body)?.html, original.content_preview),
       ...(indexedMailbox && threadId
         ? {
             inboxKey: inboxThreadKey({
@@ -160,6 +161,7 @@ export async function readGmailReplyCard(
   args: Record<string, unknown>,
   context: AdapterContext,
   expected?: MailReply,
+  recordReceived?: (email: RecruitingCorrespondence["emails"][number]) => Promise<void>,
 ): Promise<MailReply> {
   if (
     typeof args.thread_id !== "string" ||
@@ -202,11 +204,17 @@ export async function readGmailReplyCard(
     thread_id: args.thread_id,
     user_id: userId,
   });
+  const returnedThread = thread?.threadId ?? thread?.thread_id ?? thread?.id;
+  if (returnedThread !== undefined && returnedThread !== args.thread_id)
+    throw new Error("Gmail returned a different email thread.");
   const messages = Array.isArray(thread?.messages) ? thread.messages : [];
   const anchor = [...messages].reverse().find((value) => {
     const message = object(value);
     return (
       (!expected || (message?.messageId ?? message?.id) === expected.inReplyTo.emailId) &&
+      (message?.threadId === undefined || message.threadId === args.thread_id) &&
+      (message?.thread_id === undefined || message.thread_id === args.thread_id) &&
+      !(Array.isArray(message?.labelIds) && message.labelIds.includes("SENT")) &&
       replyAddresses(message?.sender ?? message?.from).some((address) =>
         sameAddress(address, args.recipient_email),
       )
@@ -226,11 +234,50 @@ export async function readGmailReplyCard(
     throw new Error("The original email is incomplete.");
   if (
     expected &&
-    (email !== expected.from ||
+    (expected.inReplyTo.sourceId !== route.resourceId ||
+      expected.inReplyTo.threadId !== args.thread_id ||
+      email !== expected.from ||
       original.subject !== expected.subject ||
       !sameAddress(args.recipient_email, expected.to[0]))
   )
     throw new Error("The original email or sending mailbox changed. Create a new reply draft.");
+  const content = receivedMailContent(
+    original.messageText ?? original.plaintextBody,
+    original.htmlBody,
+    original.snippet,
+  );
+  const sender = String(original.sender ?? original.from);
+  const mailbox = {
+    sourceId: route.resourceId,
+    organizationId: null,
+    mailbox: email,
+    threadId: args.thread_id,
+  };
+  if (recordReceived) {
+    const date =
+      typeof original.internalDate === "string" && /^\d+$/.test(original.internalDate)
+        ? new Date(Number(original.internalDate))
+        : new Date(typeof original.date === "string" ? original.date : NaN);
+    await recordReceived({
+      id: `${route.resourceId}:${emailId}`,
+      sourceId: route.resourceId,
+      sourceName:
+        context.connectedConnections?.find((c) => c.id === route.resourceId)?.displayName ??
+        "Gmail",
+      providerMessageId: emailId,
+      providerThreadId: args.thread_id,
+      eaccount: email,
+      savedRead: null,
+      direction: "received",
+      sender,
+      recipients: replyAddresses(original.to ?? original.to_address),
+      subject: original.subject,
+      body: content.receivedContent?.text ?? "",
+      snippet: content.receivedContent?.isSnippet ?? true,
+      date: Number.isFinite(date.getTime()) ? date.toISOString() : null,
+      url: null,
+    });
+  }
   return {
     from: email,
     to: replyAddresses([
@@ -251,11 +298,21 @@ export async function readGmailReplyCard(
       sourceId: route.resourceId,
       threadId: args.thread_id,
       subject: original.subject,
-      sender: String(original.sender ?? original.from),
+      sender,
+      ...content,
+      ...(recordReceived ? { inboxKey: inboxThreadKey(mailbox) } : {}),
     },
     status: "needs_approval",
     sentAt: null,
   };
+}
+
+function receivedMailContent(text: unknown, html: unknown, snippet: unknown) {
+  const full = typeof text === "string" && text.trim() ? text :
+    typeof html === "string" ? htmlToPlainText(html) : "";
+  if (full.trim()) return { receivedContent: { text: full, isSnippet: false } };
+  return typeof snippet === "string" && snippet.trim()
+    ? { receivedContent: { text: snippet, isSnippet: true } } : {};
 }
 
 /** The recorded card outcome is business state, not an instruction to repeat the original tool. */

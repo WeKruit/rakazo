@@ -54,7 +54,9 @@ import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   INSTANTLY_MCP_ENDPOINT,
+  matchRoleCandidateIdentities,
   RecruitingPlaybookValidationError,
+  type RoleCandidateIdentity,
   readRecruitingJsonString,
   recruitingCalibrationIdentity,
 } from "@rakazo/core";
@@ -82,7 +84,7 @@ import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { refreshRecruitingCorrespondence } from "./recruiting-live-correspondence.js";
-import { createRecruitingCandidateReportReader } from "./recruiting-research.js";
+import { bestLookedUpEmail, createRecruitingCandidateReportReader, lookedUpContactEmails } from "./recruiting-research.js";
 
 /**
  * Some imported CRM sources carry a mail workspace id in their company field. It names no
@@ -2550,10 +2552,12 @@ export const listRecruitingCandidates = (
   deps: RecruitingReadDeps,
   actor: Actor,
   input: Parameters<typeof recruiting.listRecruitingCandidates>[2],
-  options: { reports?: false } = {},
+  options: { reports?: false; exactKeys?: readonly string[] } = {},
 ) =>
   authenticated(async () => {
-    const page = await recruiting.listRecruitingCandidates(deps.prisma, actor, input);
+    const page = options.exactKeys
+      ? await recruiting.listRecruitingCandidates(deps.prisma, actor, input, options.exactKeys)
+      : await recruiting.listRecruitingCandidates(deps.prisma, actor, input);
     if (options.reports === false) {
       for (const candidate of page.items) delete candidate.latestSource?.report;
     } else {
@@ -3776,8 +3780,14 @@ type RoleCandidatesCrmRow = Extract<
   { operation: "candidates" }
 >["items"][number] & { serverId: string; organizationId: string };
 export type RoleCandidatesSources = {
-  sourced(cursor: string | undefined, limit: number): Promise<RoleCandidatesSourcedPage>;
-  sourcedLinkedinUrls(): Promise<string[]>;
+  sourced(
+    cursor: string | undefined,
+    limit: number,
+    exactKeys?: readonly string[],
+  ): Promise<RoleCandidatesSourcedPage>;
+  sourcedIdentities(
+    target: RecruitingCrmTarget,
+  ): Promise<(RoleCandidateIdentity & { matchesQuery?: boolean })[]>;
   /**
    * One CRM page from `offset`. `total` is the CRM's own count; a read without it returned every
    * remaining row.
@@ -3785,7 +3795,6 @@ export type RoleCandidatesSources = {
   crm(
     target: RecruitingCrmTarget,
     offset: number,
-    query: string | undefined,
   ): Promise<
     | {
         status: "ok";
@@ -3795,14 +3804,6 @@ export type RoleCandidatesSources = {
     | { status: "unavailable" }
   >;
 };
-
-/** `linkedin.com/in/<slug>` regardless of scheme, subdomain, case, query or trailing slash. */
-export function linkedinIdentity(url: string | null | undefined): string | null {
-  const text = url?.trim().toLowerCase();
-  if (!text) return null;
-  const profile = /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/([^/?#\s]+)/.exec(text);
-  return profile ? `linkedin.com/in/${profile[1]}` : text.replace(/[/?#]+$/, "");
-}
 
 const roleCandidatesCursor = {
   /** `a`: search-result cursor. `o`: CRM offset of the page being shown, `k`: its CRM-only rows shown. */
@@ -3853,42 +3854,57 @@ export async function mergeRoleCandidates(
   // ponytail: the CRM phase still reads one search row for totals, counts and the CRM binding.
   const sourced = await sources.sourced(position.a, sourcedPhase ? limit : 1);
   const crm = sourced.crmTarget
-    ? await sources.crm(sourced.crmTarget.target, crmOffset, needle || undefined)
+    ? await sources.crm(sourced.crmTarget.target, crmOffset)
     : ({ status: "not_bound" } as const);
-  // One slot per person: LinkedIn identity first, then lowercased email. Search rows have no email.
-  type Slot = { sourced: boolean; crm: RoleCandidatesCrmRow | null };
-  const owners = new Map<string, Slot>();
-  const crmOnly: RoleCandidatesCrmRow[] = [];
+  const crmComplete =
+    crm.status === "ok" &&
+    crmOffset === 0 &&
+    (crm.total === undefined || crm.rows.length === crm.total) &&
+    new Set(crm.rows.map((row) => row.candidateId)).size === crm.rows.length;
+  const identities =
+    crm.status === "ok" && crm.rows.length && sourced.crmTarget
+      ? await sources.sourcedIdentities(sourced.crmTarget.target)
+      : [];
+  const sourcesByKey = new Map(identities.map((row) => [row.key, row]));
+  const contacts = crm.status === "ok" ? crm.rows : [];
+  const matches = matchRoleCandidateIdentities(
+    identities,
+    contacts.map((row) => ({ ...row, key: row.candidateId, crmCandidateId: row.candidateId })),
+    { complete: crmComplete },
+  );
+  const bySource = new Map(
+    contacts.flatMap((row) => {
+      const key = matches.get(row.candidateId);
+      return key === undefined ? [] : [[key, row] as const];
+    }),
+  );
   const outreach: Record<string, number> = {};
-  if (crm.status === "ok" && crm.rows.length) {
-    for (const url of await sources.sourcedLinkedinUrls()) {
-      const key = linkedinIdentity(url);
-      if (key && !owners.has(`li:${key}`)) owners.set(`li:${key}`, { sourced: true, crm: null });
-    }
-    for (const row of crm.rows) {
-      const li = linkedinIdentity(row.linkedinUrl);
-      const email = row.email?.trim().toLowerCase() || null;
-      const keys = [li && `li:${li}`, email && `em:${email}`].filter((key) => key !== null);
-      let slot = keys.map((key) => owners.get(key)).find((found) => found !== undefined);
-      if (!slot) {
-        slot = { sourced: false, crm: row };
-        crmOnly.push(row);
-      } else if (!slot.crm) slot.crm = row;
-      else continue; // Same person listed twice in the CRM.
-      outreach[row.outreachStatus] = (outreach[row.outreachStatus] ?? 0) + 1;
-      for (const key of keys) if (!owners.has(key)) owners.set(key, slot);
-    }
-  }
-  const visibleCrmOnly =
-    input.shortlistedOnly || (input.rankingGroup !== undefined && input.rankingGroup !== "unscored")
-      ? []
-      : crmOnly.filter(
-          (row) =>
-            !needle ||
-            [row.name, row.email, row.title].some((text) =>
-              text?.replace(/\s+/g, " ").toLowerCase().includes(needle),
-            ),
-        );
+  for (const row of contacts)
+    outreach[row.outreachStatus] = (outreach[row.outreachStatus] ?? 0) + 1;
+  const onlySourced =
+    input.shortlistedOnly ||
+    Boolean(input.shortlistedSince) ||
+    (input.rankingGroup !== undefined && input.rankingGroup !== "unscored");
+  const visibleContacts = contacts.filter((row) => {
+    const matched = matches.get(row.candidateId);
+    if (matched !== undefined && sourcesByKey.get(matched)?.matchesQuery !== false) return false;
+    if (!matched && onlySourced) return false;
+    return (
+      !needle ||
+      [row.name, row.email, row.title].some((value) =>
+        value?.replace(/\s+/g, " ").toLowerCase().includes(needle),
+      )
+    );
+  });
+  const aliasKeys = visibleContacts.flatMap((row) => matches.get(row.candidateId) ?? []);
+  const aliasItems = aliasKeys.length
+    ? (await sources.sourced(undefined, aliasKeys.length, aliasKeys)).items
+    : [];
+  const aliasByKey = new Map(aliasItems.map((row) => [row.candidateKey, row]));
+  const visibleCrmOnly = visibleContacts.filter((row) => {
+    const key = matches.get(row.candidateId);
+    return key === undefined || aliasByKey.has(key);
+  });
   if (input.sort === "name")
     visibleCrmOnly.sort(
       (left, right) =>
@@ -3915,50 +3931,54 @@ export async function mergeRoleCandidates(
       : null;
   const items: RecruitingRoleCandidate[] = [];
   let nextCursor: string | null = null;
-  if (sourcedPhase)
-    for (const candidate of sourced.items) {
-      const li = linkedinIdentity(candidate.linkedinUrl);
-      const slot = li ? owners.get(`li:${li}`) : undefined;
-      const contact = (slot?.sourced && slot.crm) || null;
-      const fields = candidate.latestSource?.report?.fields ?? [];
-      items.push({
-        key: `sourced:${candidate.candidateKey}`,
-        name: candidate.name ?? contact?.name ?? null,
-        title: candidate.title ?? contact?.title ?? null,
-        location: candidate.location ?? contact?.location ?? null,
-        email: contact?.email ?? null,
-        linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
-        sourced: {
-          candidateKey: candidate.candidateKey,
-          ranking: candidate.ranking,
-          savedProfile: candidate.savedProfile ?? null,
-          score: candidate.match?.score ?? null,
-          rank: candidate.match?.rank ?? null,
-          tier: candidate.match?.tier ?? null,
-          matchSummary: fields.find((field) => /summary/i.test(field.label))?.value ?? null,
-          criteria: fields.flatMap((field) =>
-            field.providerStatus
-              ? [
-                  {
-                    label: field.label,
-                    status: field.providerStatus,
-                    evidence: field.evidence ?? null,
-                  },
-                ]
-              : [],
-          ),
-        },
-        crm: crmSide(contact),
-        shortlisted: candidate.shortlisted,
-        shortlistedAt: candidate.shortlistedAt,
-      });
-    }
+  const addSourced = (candidate: RoleCandidatesSourcedPage["items"][number]) => {
+    const contact = bySource.get(candidate.candidateKey);
+    const fields = candidate.latestSource?.report?.fields ?? [];
+    items.push({
+      key: `sourced:${candidate.candidateKey}`,
+      name: candidate.name ?? contact?.name ?? null,
+      title: candidate.title ?? contact?.title ?? null,
+      location: candidate.location ?? contact?.location ?? null,
+      email: contact?.email ?? sourcesByKey.get(candidate.candidateKey)?.email ?? null,
+      linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
+      sourced: {
+        candidateKey: candidate.candidateKey,
+        qualification: candidate.qualification,
+        ranking: candidate.ranking,
+        savedProfile: candidate.savedProfile ?? null,
+        score: candidate.match?.score ?? null,
+        rank: candidate.match?.rank ?? null,
+        tier: candidate.match?.tier ?? null,
+        matchSummary: fields.find((field) => /summary/i.test(field.label))?.value ?? null,
+        criteria: fields.flatMap((field) =>
+          field.providerStatus
+            ? [
+                {
+                  label: field.label,
+                  status: field.providerStatus,
+                  evidence: field.evidence ?? null,
+                },
+              ]
+            : [],
+        ),
+      },
+      crm: crmSide(contact),
+      shortlisted: candidate.shortlisted,
+      shortlistedAt: candidate.shortlistedAt,
+    });
+  };
+  if (sourcedPhase) sourced.items.forEach(addSourced);
   if (sourcedPhase && sourced.nextCursor)
     nextCursor = roleCandidatesCursor.write(scope, { a: sourced.nextCursor });
   else {
     const shown = position.k ?? 0;
     const page = visibleCrmOnly.slice(shown, shown + limit - items.length);
-    for (const row of page)
+    for (const row of page) {
+      const saved = aliasByKey.get(matches.get(row.candidateId) ?? "");
+      if (saved) {
+        addSourced(saved);
+        continue;
+      }
       items.push({
         key: `crm:${row.candidateId}`,
         name: row.name,
@@ -3971,9 +3991,11 @@ export async function mergeRoleCandidates(
         shortlisted: false,
         shortlistedAt: null,
       });
+    }
     if (shown + page.length < visibleCrmOnly.length)
       nextCursor = roleCandidatesCursor.write(scope, { o: crmOffset, k: shown + page.length });
     else if (
+      (!onlySourced || needle) &&
       crm.status === "ok" &&
       crm.total !== undefined &&
       crm.rows.length &&
@@ -3984,24 +4006,21 @@ export async function mergeRoleCandidates(
   return {
     items,
     nextCursor,
-    // A CRM with more than one page is counted by its own total, the same on every page, so it can
-    // include a few people also listed by the search. A CRM read in one page is deduped exactly.
     total:
-      sourced.total +
-      (crm.status === "ok" &&
-      crm.total !== undefined &&
-      (crmOffset > 0 || crm.rows.length < crm.total)
-        ? crm.total
-        : visibleCrmOnly.length),
+      (onlySourced && !needle) || crm.status === "not_bound"
+        ? sourced.total
+        : crmComplete
+          ? sourced.total + visibleCrmOnly.length
+          : crm.status === "ok" && sourced.total === 0 && !needle
+            ? (crm.total ?? null)
+            : null,
     counts: {
       ...outreach,
       shortlisted: input.shortlistedSince ? sourced.total : sourced.counts.shortlisted,
       replied: outreach.replied ?? 0,
     },
     crmStatus: crm.status,
-    // Stored role/contact rows do not prove a completed CRM pass. Keep observed counts,
-    // but never label them exact solely because source authorization succeeded.
-    crmCountsComplete: false,
+    crmCountsComplete: crmComplete,
   };
 }
 
@@ -4075,7 +4094,7 @@ export async function getRecruitingRoleCandidates(
     };
   const sort = input.sort ?? "ranking";
   return mergeRoleCandidates(input, {
-    sourced: (cursor, limit) =>
+    sourced: (cursor, limit, exactKeys) =>
       timed(
         "candidatesSavedMs",
         listRecruitingCandidates(
@@ -4086,33 +4105,48 @@ export async function getRecruitingRoleCandidates(
             limit,
             sort,
             ...(cursor ? { cursor } : {}),
-            ...(input.query ? { query: input.query } : {}),
+            ...(input.query && !exactKeys ? { query: input.query } : {}),
             ...(input.rankingGroup ? { rankingGroup: input.rankingGroup } : {}),
             ...(input.shortlistedOnly ? { shortlisted: true } : {}),
             ...(input.shortlistedSince ? { shortlistedSince: input.shortlistedSince } : {}),
           },
-          options.summary ? { reports: false } : {},
+          {
+            ...(options.summary ? { reports: false as const } : {}),
+            ...(exactKeys ? { exactKeys } : {}),
+          },
         ),
       ),
-    sourcedLinkedinUrls: () =>
+    sourcedIdentities: (binding) =>
       timed(
-        "candidatesLinkedinMs",
-        authenticated(() =>
-          recruiting.listRecruitingCandidateLinkedinUrls(deps.prisma, actor, roleId),
-        ),
+        "candidatesIdentityMs",
+        authenticated(async () => {
+          const [rows, found] = await Promise.all([
+            recruiting.listRecruitingRoleCandidateIdentities(
+              deps.prisma,
+              actor,
+              roleId,
+              binding,
+              input.query,
+            ),
+            lookedUpContactEmails(deps.prisma, actor),
+          ]);
+          return rows.map((row) => ({
+            ...row,
+            email: bestLookedUpEmail(found, row.linkedinUrl, row.key)?.address ?? null,
+          }));
+        }),
       ),
-    crm: (binding, offset, query) => timed("candidatesCrmMs", readCrm(binding, offset, query)),
+    crm: (binding, offset) => timed("candidatesCrmMs", readCrm(binding, offset)),
   });
   async function readCrm(
     binding: RecruitingCrmTarget,
     offset: number,
-    query: string | undefined,
   ): Promise<Awaited<ReturnType<RoleCandidatesSources["crm"]>>> {
     const rows: RoleCandidatesCrmRow[] = [];
     let total: number | undefined;
     try {
-      // Read the role's people live from the CRM, so replies and status are current. One fully
-      // authorized page per request; the CRM's own count stands in for the rest.
+      // Read the unfiltered role page, including when searching. Filtered matches cannot
+      // establish that a profile or mailbox is unique in the role.
       const page = await getRecruitingCrmData(deps, actor, target, {
         operation: "candidates",
         serverId: binding.mcpServerId,
@@ -4121,7 +4155,6 @@ export async function getRecruitingRoleCandidates(
         crmRoleId: binding.crmRoleId,
         limit: CRM_PAGE,
         ...(offset ? { offset } : {}),
-        ...(query ? { query } : {}),
       });
       if (page.operation !== "candidates") throw new IsolationError();
       total = page.total;

@@ -84,14 +84,15 @@ describe("account stream frames", () => {
     expect(same.bots).toBe(lists.bots);
   });
 
-  it("carries a role's people shown and running search to its sidebar line", () => {
+  it("carries a role's verified progress and running search to its sidebar line", () => {
+    const progress = { requestId: "r", target: 10, remaining: 6, counted: 4, stopped: false };
     const next = applyAccountFrame(lists, {
       groupId: "g",
-      shown: 4,
+      progress,
       searching: true,
       updatedAt: at,
     });
-    expect(next.groups).toEqual([{ ...group, shown: 4, searching: true }]);
+    expect(next.groups).toEqual([{ ...group, progress, searching: true }]);
   });
 
   it("says when a frame names a bot or role the lists do not have", () => {

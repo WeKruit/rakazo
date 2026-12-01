@@ -278,6 +278,7 @@ export const MailReplySchema = z.strictObject({
     threadId: z.string().nullable(),
     subject: z.string().nullable(),
     sender: z.string().nullable(),
+    receivedContent: z.object({ text: z.string(), isSnippet: z.boolean() }).optional(),
     inboxKey: z.string().optional(),
     roleId: Id.optional(),
   }),
@@ -961,7 +962,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 23;
+export const EVENT_FORMAT_VERSION = 24;
 
 export const ProductEventSchema = z
   .object({

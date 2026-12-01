@@ -9,7 +9,12 @@ import type { MailReply } from "@rakazo/contracts";
 import { MailReplySchema } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { findSameMailReply, mailReplyState, publishMailReplyCard } from "@rakazo/db";
+import {
+  findSameMailReply,
+  mailReplyState,
+  publishMailReplyCard,
+  recordRoleGmailOriginal,
+} from "@rakazo/db";
 import { connectorRead } from "../../campaign-send-card.js";
 import { describeReplyToEmail } from "../../instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
@@ -97,7 +102,23 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       let instantlyReply: Awaited<ReturnType<typeof describeReplyToEmail>> | undefined;
       if (kind === "gmail_thread") {
         route = gmailReplyRoute(route, context);
-        draft = await readGmailReplyCard(deps.connector, route, args, context);
+        draft = await readGmailReplyCard(
+          deps.connector,
+          route,
+          args,
+          context,
+          undefined,
+          roleId
+            ? async (email) => {
+                await recordRoleGmailOriginal(
+                  deps.prisma,
+                  { ...call.scope, roleId },
+                  route.resourceRevision,
+                  email,
+                );
+              }
+            : undefined,
+        );
       } else {
         const read = connectorRead(deps.connector, route, call.invocationId, context);
         instantlyReply = await describeReplyToEmail(

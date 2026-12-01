@@ -3,6 +3,7 @@ import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@raka
 import { Badge, Button, Input } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
@@ -36,7 +37,7 @@ type Props = {
     mailbox: string | null;
     latestIncomingAt: string | null;
   }[];
-  serverReadKey?: string;
+  serverRevision?: string;
   requestedThread?: string | null;
   requestedEmail?: string | null;
   query?: string;
@@ -157,7 +158,7 @@ export function AccountInbox({
   onOpenRole,
   onOpenProfile,
   serverThreads,
-  serverReadKey,
+  serverRevision,
   requestedThread,
   requestedEmail,
   query,
@@ -229,7 +230,10 @@ export function AccountInbox({
     spaceId,
     serverThread?.roleId,
     serverThread?.key,
-    serverReadKey,
+    accountKey,
+    serverThread?.sourceId,
+    serverThread?.organizationId,
+    serverThread?.mailbox,
   ]);
   const activeDetail = useRef(detailKey);
   activeDetail.current = detailKey;
@@ -243,16 +247,19 @@ export function AccountInbox({
   const [historyFailed, setHistoryFailed] = useState(false);
   useEffect(() => {
     let active = true;
+    const abort = new AbortController();
     if (serverThread && spaceId) {
       setDetailLoading(true);
       setDetailFailed(false);
       setHistoryFailed(false);
-      void rpc.recruiting
-        .globalInbox({
-          spaceId,
-          thread: { roleId: serverThread.roleId, key: serverThread.key },
-          limit: 50,
-        })
+      void retryTransientRead(
+        () =>
+          rpc.recruiting.globalInbox(
+            { spaceId, thread: { roleId: serverThread.roleId, key: serverThread.key }, limit: 50 },
+            { signal: abort.signal },
+          ),
+        abort.signal,
+      )
         .then((page) => {
           if (active && activeDetail.current === detailKey)
             setDetail({
@@ -268,8 +275,10 @@ export function AccountInbox({
               nextCursor: page.nextCursor,
             });
         })
-        .catch(() => {
-          if (active) setDetailFailed(true);
+        .catch((error: unknown) => {
+          if (!active) return;
+          if (!isTransientReadError(error)) setDetail(undefined);
+          setDetailFailed(true);
         })
         .finally(() => {
           if (active) setDetailLoading(false);
@@ -277,8 +286,9 @@ export function AccountInbox({
     }
     return () => {
       active = false;
+      abort.abort();
     };
-  }, [detailKey]);
+  }, [detailKey, serverRevision]);
   const detailEmails = detail?.key === detailKey ? detail.emails : [];
   const conversationEmails = serverThreads
     ? requestedEmail
@@ -412,13 +422,7 @@ export function AccountInbox({
               const school = profile?.education[0];
               const ranking = person?.sourced?.ranking;
               const grade =
-                ranking?.source === "reviewer" && ranking.state === "current"
-                  ? ranking.group === "strong_match"
-                    ? t`Strong Match`
-                    : ranking.group === "worth_talking"
-                      ? t`Worth Talking`
-                      : ranking.grade
-                  : null;
+                ranking?.source === "exa" && ranking.state === "current" ? ranking.grade : null;
               const attachmentCount = row.emails.reduce(
                 (count, message) => count + (message.attachments?.length ?? 0),
                 0,
@@ -648,7 +652,8 @@ export function AccountInbox({
                   <Trans>Could not load this conversation. Refresh to retry.</Trans>
                 </p>
               ) : null}
-              {(!serverThreads || conversationEmails.length > 0) && !detailFailed ? (
+              {(!serverThreads || conversationEmails.length > 0) &&
+              (!detailFailed || detail?.key === detailKey) ? (
                 <EmailConversation
                   spaceId={spaceId}
                   roleId={selected.roleId}

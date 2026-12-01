@@ -6,7 +6,7 @@ import type {
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
 import { RecruitingSavedProfileSchema } from "@rakazo/contracts";
-import { recruitingCalibrationIdentity } from "@rakazo/core";
+import { recruitingLinkedinPersonKey } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -115,13 +115,7 @@ function link(value: unknown): string | null {
 /** The pool's key for a LinkedIn profile link, accepting country hosts and a missing scheme. */
 export function linkedinPersonKey(value: unknown): string | null {
   const href = link(value);
-  if (!href) return null;
-  const url = new URL(href);
-  if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return null;
-  const identity = recruitingCalibrationIdentity(
-    `https://www.linkedin.com${url.pathname.replace(/\/+$/, "")}`,
-  );
-  return identity ? `linkedin:${identity}` : null;
+  return href ? recruitingLinkedinPersonKey(href) : null;
 }
 
 function first(record: Record_, keys: readonly string[]) {

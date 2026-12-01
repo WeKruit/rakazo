@@ -48,6 +48,7 @@ function render(quick: Parameters<typeof AssessmentCard>[0]["quick"]) {
               ...(quick.headline ? { brief: { name: "常驻湾区", verdict: "人在湾区" } } : {}),
               text: REASONING,
               sourceUrls: ["https://example.test/source"],
+              sources: [{ url: "https://example.test/source", scope: "person" }],
             },
           ]}
           sourceUrls={[]}
@@ -85,6 +86,9 @@ it("leads with the short output and keeps reasoning and summary one click away",
   const row = view.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   act(() => row.click());
   expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(view.querySelector('a[href="https://example.test/source"]')?.textContent).toContain(
+    "Candidate-level source",
+  );
   expect(view.textContent).toContain(REASONING);
 
   const full = [...view.querySelectorAll("button")].find(

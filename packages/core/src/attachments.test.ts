@@ -135,6 +135,11 @@ describe("attachment helpers", () => {
       promptTextForAttachments(raw, [{ name: "notes.pdf", mimeType: "application/pdf", size: 42 }]),
     ).toBe(`${raw}\n\nUser attached file "notes.pdf" (application/pdf, 42 bytes).`);
     expect(promptTextForAttachments(" \n\t ", [])).toBe("See attached files.");
+    expect(
+      promptTextForAttachments("Read it", [
+        { id: "source-version", name: "brief.pdf", mimeType: "application/pdf", size: 42 },
+      ]),
+    ).toContain('artifact_read using artifactId "source-version"');
     const prompt = promptTextForAttachments("caption", [
       { name: "notes.pdf", mimeType: "application/pdf", size: 42 },
       { name: "bundle.zip", mimeType: "application/zip", size: 80 },

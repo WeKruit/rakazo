@@ -72,9 +72,20 @@ export function CalibrationRoundView({
         {/* The round is a sample to react to; the role's full list can be longer. */}
         <Trans>Review these {round.candidates.length} people first</Trans>
       </h2>
+      {round.progress && round.progress.target !== null ? (
+        <p>
+          <Trans>
+            {round.progress.counted} / {round.progress.target} verified
+          </Trans>
+        </p>
+      ) : null}
       {approved ? (
         <p role="status" className="text-muted-foreground">
-          <Trans>Accepted. Finding more people.</Trans>
+          <Trans>Calibration accepted.</Trans>
+        </p>
+      ) : round.rejected ? (
+        <p role="status" className="text-muted-foreground">
+          <Trans>A replacement calibration sample was requested.</Trans>
         </p>
       ) : null}
       <ol className="divide-y divide-border">
@@ -106,6 +117,17 @@ export function CalibrationRoundView({
                   ) : (
                     <span className="font-medium">{name}</span>
                   )}
+                  {candidate.qualification && candidate.qualification.state !== "verified" ? (
+                    <p className="text-muted-foreground">
+                      {candidate.qualification.state === "pending" ? (
+                        <Trans>Pending verification</Trans>
+                      ) : (
+                        <Trans>Does not qualify</Trans>
+                      )}
+                      {" · "}
+                      {candidate.qualification.reason}
+                    </p>
+                  ) : null}
                   {detail ? <p className="truncate text-muted-foreground">{detail}</p> : null}
                 </div>
                 {candidate.decision ? (
@@ -176,7 +198,7 @@ export function CalibrationRoundView({
             }
           />
           <div className="flex flex-wrap justify-end gap-2">
-            {onApprove ? (
+            {onApprove && !round.expansionAuthorized && !round.rejected ? (
               <Button
                 type="button"
                 variant="outline"
@@ -237,7 +259,16 @@ export function CalibrationRoundCard({
     tabCacheSlot(cache, ["calibrationRound", target]),
   );
   const round = read.data?.round;
-  if (!round || (hideWhenAccepted && round.approvedAt !== null)) return null;
+  if (!round || (hideWhenAccepted && round.approvedAt !== null)) {
+    const progress = read.data?.progress;
+    return progress && progress.target !== null ? (
+      <p className="text-sm">
+        <Trans>
+          {progress.counted} / {progress.target} verified
+        </Trans>
+      </p>
+    ) : null;
+  }
   return (
     <CalibrationRoundView
       round={round}

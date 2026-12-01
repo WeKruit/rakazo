@@ -19,6 +19,7 @@ import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { originalRecruiterMessageId } from "./messages.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
+import { readGmailOriginals } from "./recruiting-gmail-original.js";
 import { IsolationError } from "./scope.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -405,7 +406,12 @@ export function campaignSendCardHash(card: unknown): string {
 
 export async function findWaitingCampaignSend(
   tx: Prisma.TransactionClient,
-  input: { spaceId: string; effectId: string; campaignId: string; card: unknown },
+  input: {
+    spaceId: string;
+    effectId: string;
+    campaignId: string;
+    card: unknown;
+  },
 ): Promise<
   | { effectId: string; threadId: string; place: string | null }
   | { declined: true }
@@ -633,7 +639,11 @@ export async function recruitingReplyReceipts(
   return { receipts, nextCursor: rows.length > 20 ? rows[19]!.effectId : null };
 }
 
-export type MailReplyEffect = Effect & { id: string; runId: string; run: { status: string } };
+export type MailReplyEffect = Effect & {
+  id: string;
+  runId: string;
+  run: { status: string };
+};
 
 /** The SDK may move the approved effect to a continuation run. Its original human
  * decision binds it to exactly one card in the same account, thread and agent. */
@@ -706,6 +716,25 @@ export async function projectMailReplyCards<
     }),
   );
   const origins = moved.length ? await answeredMailCardOrigins(prisma, actor, moved) : [];
+  const gmail = await readGmailOriginals(
+    prisma,
+    actor,
+    messages.flatMap((message) =>
+      message.blocks.flatMap((block) => {
+        if (block.kind !== "ask" || !block.mailReply || !block.approvalEffectId) return [];
+        const effect = byId.get(block.approvalEffectId);
+        return effect
+          ? [
+              {
+                effectId: effect.id,
+                request: effect.request,
+                draft: block.mailReply,
+              },
+            ]
+          : [];
+      }),
+    ),
+  );
   return messages.map((message) => ({
     ...message,
     blocks: message.blocks.map((block) => {
@@ -724,6 +753,7 @@ export async function projectMailReplyCards<
             ...block,
             mailReply: {
               ...mailReplyState(block.mailReply, effect),
+              ...(gmail.has(effect.id) ? { inReplyTo: { ...block.mailReply.inReplyTo, ...gmail.get(effect.id) } } : {}),
               canAnswer:
                 block.status === "pending" &&
                 effect.status === "intended" &&

@@ -49,6 +49,7 @@ function fixture(owned = true) {
   };
   const tx = {
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     cloudAgent: cloud,
     externalEffect: {
       findMany: vi.fn(async () => [{ id: "search-effect" }]),
@@ -155,6 +156,8 @@ it("requests cloud cancellation through its existing outbox without claiming it 
 
 it("stops following one search and returns its active native wakes for cancellation", async () => {
   const f = fixture();
+  // This legacy countdown predates a request-bound provider receipt.
+  f.tx.$queryRaw.mockResolvedValue([]);
   expect(
     await cancelThreadBackgroundTask(f.prisma, actor, target, {
       id: "search-effect",

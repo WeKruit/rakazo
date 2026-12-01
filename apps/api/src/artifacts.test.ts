@@ -305,6 +305,49 @@ describe("listSpaceArtifacts", () => {
   });
 });
 
+it("opens the original file copied into a role and refuses a different group's unshared file", async () => {
+  const bytes = Buffer.from("original");
+  const row = {
+    ...listRow("original", "original"),
+    groupId: "kruit",
+    storageKey: "stored",
+    size: bytes.length,
+  };
+  const message = vi
+    .fn()
+    .mockResolvedValueOnce({ id: "copied-request" })
+    .mockResolvedValueOnce(null);
+  const get = vi.fn(async () => bytes);
+  const deps = {
+    prisma: {
+      artifact: { findFirst: async () => row },
+      message: { findFirst: message },
+      $queryRaw: async () => [],
+    },
+    artifacts: { get },
+  } as unknown as Parameters<typeof getSpaceArtifact>[0];
+  const input = { groupId: "role", contextBotId: "main", artifactId: row.id };
+  expect((await getSpaceArtifact(deps, actor, input)).contentBase64).toBe(bytes.toString("base64"));
+  expect(message).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        role: "user",
+        botId: null,
+        thread: expect.objectContaining({
+          groupId: "role",
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+        }),
+        OR: expect.arrayContaining([
+          { blocks: { array_contains: [{ kind: "file", artifactId: row.id }] } },
+        ]),
+      }),
+    }),
+  );
+  await expect(getSpaceArtifact(deps, actor, { ...input, groupId: "unrelated" })).rejects.toThrow();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
 describe("internal recruiting context presentation", () => {
   function fixture(
     internal = true,

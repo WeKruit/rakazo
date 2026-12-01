@@ -368,10 +368,19 @@ it("gives each role one line of what it is doing, from the same facts as the cha
           viewHref={(view) => `/app?view=${view}`}
           kruitHref="/app?view=conversation"
           groups={[
-            group("searching", "Engineer", { shown: 12, searching: true }),
-            group("waiting", "Designer", { shown: 1, attention: "approval" }),
-            group("asking", "Analyst", { shown: 0, needsInput: true }),
-            group("quiet", "Writer", { shown: 0, searching: false }),
+            group("searching", "Engineer", {
+              progress: { requestId: "e", counted: 12, target: 20, remaining: 8, stopped: false },
+              searching: true,
+            }),
+            group("waiting", "Designer", {
+              progress: { requestId: "d", counted: 1, target: 10, remaining: 9, stopped: false },
+              attention: "approval",
+            }),
+            group("asking", "Analyst", {
+              progress: { requestId: "a", counted: 0, target: 5, remaining: 5, stopped: false },
+              needsInput: true,
+            }),
+            group("quiet", "Writer", { searching: false }),
           ]}
           archivedGroups={[]}
           archivedGroupTotal={0}
@@ -405,9 +414,9 @@ it("gives each role one line of what it is doing, from the same facts as the cha
       ),
     );
     expect(lines).toEqual({
-      Designer: "Needs confirmation · 1 person shown",
-      Analyst: "Needs input",
-      Engineer: "Searching… · 12 people shown",
+      Designer: "Needs confirmation · 1 / 10 verified",
+      Analyst: "Needs input · 0 / 5 verified",
+      Engineer: "Searching… · 12 / 20 verified",
       Writer: null,
     });
   } finally {

@@ -4,6 +4,7 @@ import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import type { GmailReplyHeaders } from "../../../gmail-message.js";
 import { gmailReplyCard, gmailSenderForCard } from "../../../gmail-reply-approval.js";
+import { type ReviewedRolePdf, readGmailRolePdf } from "../../../gmail-role-attachment.js";
 import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../../../own-mailbox-sends.js";
 import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
@@ -36,6 +37,7 @@ interface NotSent {
 }
 interface Batch {
   mailbox?: string;
+  attachments?: Record<string, ReviewedRolePdf>;
   emails: Email[];
   notSent: NotSent[];
   replyHeaders?: Record<string, GmailReplyHeaders>;
@@ -57,6 +59,7 @@ function batchOf(request: JsonValue): Batch | undefined {
   return {
     emails: value.emails as Email[],
     ...(typeof value.mailbox === "string" ? { mailbox: value.mailbox } : {}),
+    ...(value.attachments ? { attachments: value.attachments as Batch["attachments"] } : {}),
     ...(value.replyHeaders ? { replyHeaders: value.replyHeaders as Batch["replyHeaders"] } : {}),
     notSent: Array.isArray(value.notSent) ? (value.notSent as unknown as NotSent[]) : [],
   };
@@ -98,7 +101,7 @@ export function gmailBatchDefinition(
     name: tool.name,
     ...(exposedName !== tool.name ? { exposedName } : {}),
     description:
-      "Send plain-text emails from the recruiter's own connected Gmail, one email per person in `emails`, each signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms the whole list on one card before any goes out; each person then gets their own email. To follow up, pass that person's replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
+      "Send plain-text emails from the recruiter's own connected Gmail, one email per person in `emails`, each signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms the whole list on one card before any goes out; each person then gets their own email. For a role PDF pass its precise attachmentArtifactId on the intended email. To follow up, pass that person's replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
     parameters: parametersFor({
       ...tool,
       inputSchema: {
@@ -133,6 +136,11 @@ export function gmailBatchDefinition(
         throw new Error(
           `Nothing was sent and no card was shown: ${batch.notSent.map((person) => person.reason).join(" ")}`,
         );
+      const files = new Map<string, ReviewedRolePdf>();
+      for (const email of batch.emails) {
+        const pdf = batch.attachments?.[email.to[0]];
+        if (pdf) files.set(pdf.id, pdf);
+      }
       return {
         request: batch as unknown as JsonValue,
         evidence: { gmailSend: true },
@@ -142,6 +150,17 @@ export function gmailBatchDefinition(
               ? "Send this email from your Gmail"
               : `Send ${batch.emails.length} emails from your Gmail`,
           recipients: batch.emails.map((email) => email.to[0]),
+          ...(files.size
+            ? {
+                files: [...files.values()].map(({ id, name, size }) => ({
+                  kind: "file" as const,
+                  artifactId: id,
+                  name,
+                  size,
+                  mimeType: "application/pdf",
+                })),
+              }
+            : {}),
           content: [
             ...batch.emails.map((email) =>
               [
@@ -153,6 +172,11 @@ export function gmailBatchDefinition(
                 ...(typeof email.replyThreadId === "string" &&
                 batch.replyHeaders?.[email.to[0]]?.inReplyTo
                   ? [`In reply to: ${batch.replyHeaders[email.to[0]]!.inReplyTo}`]
+                  : []),
+                ...(batch.attachments?.[email.to[0]]
+                  ? [
+                      `Attachment: ${batch.attachments[email.to[0]]!.name} (version ${batch.attachments[email.to[0]]!.version}, ${batch.attachments[email.to[0]]!.size} bytes)`,
+                    ]
                   : []),
                 "",
                 String(email.body ?? ""),
@@ -208,6 +232,7 @@ export function gmailBatchDefinition(
             email,
             effect.createdAt,
             batch.mailbox,
+            batch.attachments?.[email.to[0]],
             typeof email.replyThreadId === "string" ? batch.replyHeaders?.[email.to[0]] : undefined,
             sendOne,
           ),
@@ -238,6 +263,7 @@ export function gmailBatchDefinition(
     const listed = new Set<string>();
     let mailbox: string | undefined;
     const replyHeaders: Record<string, GmailReplyHeaders> = {};
+    const attachments: Record<string, ReviewedRolePdf> = {};
     const limit = await ownMailboxDailyLimitRefusal(deps.prisma, await context(call));
     for (const email of Array.isArray(args.emails) ? args.emails : []) {
       const fields = object(email);
@@ -248,6 +274,15 @@ export function gmailBatchDefinition(
         continue;
       }
       listed.add(to);
+      if (typeof fields.attachmentArtifactId === "string") {
+        const file = await readGmailRolePdf(
+          deps.prisma,
+          deps.artifacts,
+          await context(call),
+          fields.attachmentArtifactId,
+        );
+        attachments[to] = file.metadata;
+      }
       const refusal = limit ?? (await refusalFor(fields, to, call));
       if (refusal) notSent.push({ to, reason: refusal });
       else if (typeof fields.replyThreadId === "string") {
@@ -286,6 +321,7 @@ export function gmailBatchDefinition(
       emails,
       notSent,
       ...(mailbox ? { mailbox } : {}),
+      ...(Object.keys(attachments).length ? { attachments } : {}),
       ...(Object.keys(replyHeaders).length ? { replyHeaders } : {}),
     };
   }
@@ -307,6 +343,7 @@ export function gmailBatchDefinition(
     email: Email,
     createdAt: Date,
     mailbox: string | undefined,
+    attachment: ReviewedRolePdf | undefined,
     headers: GmailReplyHeaders | undefined,
     sendOne: SendOne,
   ): Promise<Record<string, unknown>> {
@@ -341,7 +378,7 @@ export function gmailBatchDefinition(
         // A resumed child uses the sender and original thread its parent card displayed.
         await deps.prisma.externalEffect.updateMany({
           where: { id: claimed.effectId, status: "intended", result: { equals: Prisma.DbNull } },
-          data: { result: evidence },
+          data: { result: { ...evidence, ...(attachment ? { gmailAttachment: attachment } : {}) } },
         });
       }
       const outcome = await sendOne(call, email, claimed.effectId, key, createdAt);

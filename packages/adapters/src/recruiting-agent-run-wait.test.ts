@@ -19,6 +19,7 @@ const answer = (id: string, status: string, runId = "agent_run_1") => ({
 function fixture(options: {
   answers: Array<ReturnType<typeof answer>>;
   woken?: boolean;
+  outstanding?: boolean;
   estimatedAt?: number;
   parked?: boolean;
   member?: boolean;
@@ -59,6 +60,7 @@ function fixture(options: {
       findUniqueOrThrow: vi.fn(async () => ({ id: "existing-search-session" })),
     },
     $queryRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (!Array.isArray(_strings)) return options.outstanding ? [payload] : [];
       submitted.push({
         sessionId: String(values[0]),
         kind: String(values[3]),
@@ -69,6 +71,7 @@ function fixture(options: {
     }),
   };
   const prisma = {
+    $queryRaw: vi.fn(async () => (options.outstanding ? [payload] : [])),
     thread: {
       findUnique: vi.fn(async () => ({
         id: "thread",
@@ -243,6 +246,31 @@ describe("people-search agent runs that outlive their turn", () => {
     );
   });
 
+  it("recovers an existing terminal receipt before autosave without polling or creating another run", async () => {
+    const bound = Object.assign(answer("native-terminal", "completed").result, {
+      recruitingSearchBinding: {
+        roleId: "role",
+        requestId: "request",
+        requirementsRevision: 1,
+        createdAt: new Date(now).toISOString(),
+        hardCriteria: [],
+        candidateKeys: [],
+        creationKey: "create",
+        runId: payload.agentRunId,
+      },
+    });
+    const test = fixture({
+      answers: [{ id: "native-terminal", result: bound }],
+      outstanding: true,
+    });
+    await waitForRecruitingAgentRun(test, payload, now);
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.readRun).not.toHaveBeenCalled();
+    expect(test.submitted.map((i) => i.payload.wakeKey)).toEqual([
+      `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:collect:native-terminal`,
+    ]);
+  });
+
   it("stops once the agent already collected the finished run", async () => {
     const test = fixture({ answers: [answer("newest", "completed"), answer("older", "running")] });
     await waitForRecruitingAgentRun(test, payload, now);
@@ -290,9 +318,22 @@ describe("people-search agent runs that outlive their turn", () => {
         run: { threadId: "thread", botId: "sourcer" },
       },
     ]);
-    const prisma = { externalEffect: { findMany } } as unknown as PrismaClient;
+    const prisma = {
+      externalEffect: { findMany },
+      $queryRaw: vi.fn(async (query: { sql?: string }) =>
+        query.sql?.includes("recruitingSearchBinding")
+          ? [payload, { ...payload, agentRunId: "agent_run_without_countdown" }]
+          : [],
+      ),
+    } as unknown as PrismaClient;
     const jobs = { enqueue: vi.fn(async () => undefined) };
-    expect(await rearmRecruitingAgentRunWaits({ prisma, jobs }, new Date(now), 50)).toBe(1);
+    expect(await rearmRecruitingAgentRunWaits({ prisma, jobs }, new Date(now), 50)).toBe(2);
+    expect(jobs.enqueue).toHaveBeenCalledTimes(2);
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: { ...payload, agentRunId: "agent_run_without_countdown" },
+      }),
+    );
     expect(jobs.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "recruiting_agent_run.wait",

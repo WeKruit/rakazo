@@ -1,9 +1,8 @@
-import type { PrismaClient } from "@rakazo/db";
-import { readRecruitingAssessments } from "@rakazo/db";
-import { PEOPLE_MATCH_TIERS } from "./recruiting-research.js";
+import type { CandidateQualification, PrismaClient } from "@rakazo/db";
+import { RECRUITING_GRADES, readOriginalExaGrades, readRecruitingAssessments } from "@rakazo/db";
 import { inGroupOrder } from "./recruiting-round-check.js";
 
-type RoundPrisma = Pick<PrismaClient, "recruitingAssessment"> & {
+type RoundPrisma = Pick<PrismaClient, "recruitingAssessment" | "$queryRaw"> & {
   recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;
 };
 type RoundPerson = {
@@ -11,6 +10,21 @@ type RoundPerson = {
   title?: string | null;
   company?: string | null;
   location?: string | null;
+  linkedinUrl?: string | null;
+  resumeUrl?: string | null;
+  grade?: string | null;
+  score?: number | null;
+  gradeSourceEffectId?: string;
+  sourceUrls?: string[];
+  findings?: {
+    statement: string;
+    status: string;
+    providerStatus?: string;
+    pendingReason?: string;
+    sources?: { url: string; scope: "person" | "finding" }[];
+    evidence: string;
+    sourceUrls: string[];
+  }[];
   /** The search's own sentence on why it returned the person. */
   reason?: string | null;
   /** How the person's full profile was judged on each requirement of the role, when it was. */
@@ -20,11 +34,19 @@ type RoundPerson = {
 /** The saved people behind round keys, each with its search's reason and the judged verdicts. */
 export async function recruitingRoundPeople(
   prisma: RoundPrisma,
-  input: { threadId: string; spaceId: string; roleId: string; candidateKeys: readonly string[] },
+  input: {
+    threadId: string;
+    spaceId: string;
+    roleId: string;
+    candidateKeys: readonly string[];
+  },
 ) {
-  const [occurrences, assessments] = await Promise.all([
+  const [occurrences, assessments, grades] = await Promise.all([
     prisma.recruitingCandidateOccurrence.findMany({
-      where: { roleId: input.roleId, candidateKey: { in: [...input.candidateKeys] } },
+      where: {
+        roleId: input.roleId,
+        candidateKey: { in: [...input.candidateKeys] },
+      },
       select: {
         candidateKey: true,
         name: true,
@@ -32,26 +54,51 @@ export async function recruitingRoundPeople(
         company: true,
         location: true,
         reason: true,
+        linkedinUrl: true,
+        resumeUrl: true,
+        evidenceUrls: true,
       },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
     }),
     readRecruitingAssessments(prisma, input.roleId, input.candidateKeys),
+    readOriginalExaGrades(prisma, input.roleId, input.candidateKeys),
   ]);
   const people = new Map<string, RoundPerson>();
-  const judged = new Map<string, RoundPerson["verdicts"]>();
   // Newest saved row first; the search's reason is the newest one a search gave.
-  for (const { reason, ...row } of occurrences) {
+  for (const { evidenceUrls, ...row } of occurrences) {
     const person = people.get(row.candidateKey);
-    if (!person) people.set(row.candidateKey, { ...row, reason });
-    else if (!person.reason && reason) person.reason = reason;
+    const urls = Array.isArray(evidenceUrls)
+      ? evidenceUrls.filter((url): url is string => typeof url === "string")
+      : [];
+    if (!person)
+      people.set(row.candidateKey, {
+        ...row,
+        grade: grades.get(row.candidateKey)?.grade,
+        score: grades.get(row.candidateKey)?.score,
+        gradeSourceEffectId: grades.get(row.candidateKey)?.providerEffectId,
+        reason: grades.get(row.candidateKey)?.reason,
+        sourceUrls: urls,
+      });
+    else {
+      person.name ||= row.name;
+      person.title ||= row.title;
+      person.company ||= row.company;
+      person.location ||= row.location;
+
+      person.resumeUrl ||= row.resumeUrl;
+      person.linkedinUrl ||= row.linkedinUrl;
+      person.sourceUrls = [...new Set([...(person.sourceUrls ?? []), ...urls])];
+    }
   }
   for (const [key, assessment] of assessments) {
     const criteria = assessment.criteria as RoundPerson["verdicts"] | null;
-    if (criteria?.length) judged.set(key, criteria);
-  }
-  for (const [key, verdicts] of judged) {
     const person = people.get(key);
-    if (person) people.set(key, { ...person, verdicts });
+    if (!person) continue;
+    if (assessment.sourceUrls) {
+      if (criteria?.length) person.verdicts = criteria;
+      person.findings = (assessment.criteria ?? []) as NonNullable<RoundPerson["findings"]>;
+      person.sourceUrls = [...new Set([...(person.sourceUrls ?? []), ...assessment.sourceUrls])];
+    }
   }
   return people;
 }
@@ -91,7 +138,12 @@ export function roundVerdictLine(
 
 type Verdicts = RoundPerson["verdicts"];
 
-const evidenceRank = { confirmed: 0, unchecked: 1, partial: 2, missing: 3 } as const;
+const evidenceRank = {
+  confirmed: 0,
+  unchecked: 1,
+  partial: 2,
+  missing: 3,
+} as const;
 
 /** Display the search judge's existing requirement verdicts. An unchecked round keeps its order. */
 function evidenceOrder(verdicts: Verdicts): number {
@@ -123,7 +175,7 @@ function listOrder(
  * them. Nobody is dropped: a lower grade only lists later.
  */
 export async function roundOrder(
-  prisma: Pick<PrismaClient, "recruitingAssessment" | "recruitingCandidate">,
+  prisma: Pick<PrismaClient, "recruitingAssessment" | "recruitingCandidate" | "$queryRaw">,
   input: {
     roleId: string;
     candidateKeys: readonly string[];
@@ -132,50 +184,60 @@ export async function roundOrder(
 ): Promise<string[]> {
   const [assessments, graded] = await Promise.all([
     readRecruitingAssessments(prisma, input.roleId, input.candidateKeys),
-    prisma.recruitingCandidate.findMany({
-      where: { roleId: input.roleId, candidateKey: { in: [...input.candidateKeys] } },
-      select: { candidateKey: true, grade: true },
-    }),
+    readOriginalExaGrades(prisma, input.roleId, input.candidateKeys),
   ]);
-  const gradeOf = new Map(graded.map((row) => [row.candidateKey, row.grade]));
+
   const place = (key: string) => {
-    const at = (PEOPLE_MATCH_TIERS as readonly (string | null | undefined)[]).indexOf(
-      gradeOf.get(key),
+    const at = (RECRUITING_GRADES as readonly (string | null | undefined)[]).indexOf(
+      graded.get(key)?.grade,
     );
-    return at < 0 ? PEOPLE_MATCH_TIERS.length : at;
+    return at < 0 ? RECRUITING_GRADES.length : at;
   };
-  const byGrade = [...input.candidateKeys].sort((a, b) => place(a) - place(b));
-  return listOrder(byGrade, input.groupOf, (key) => assessments.get(key)?.criteria as Verdicts);
+  const byGrade = [...input.candidateKeys].sort(
+    (a, b) => place(a) - place(b) || (graded.get(b)?.score ?? -1) - (graded.get(a)?.score ?? -1),
+  );
+  return listOrder(byGrade, input.groupOf, (key) => {
+    const assessment = assessments.get(key);
+    return (assessment?.sourceUrls ? assessment.criteria : undefined) as Verdicts;
+  });
 }
 
 /**
  * The ten of a recorded round as the chat lists them: name, title, company, location and the
  * profile passage the people search returned for each, read from this run's saved searches.
  */
-export async function recruitingRoundListText(
-  prisma: RoundPrisma,
-  input: {
-    threadId: string;
-    spaceId: string;
-    roleId: string;
-    candidateKeys: readonly string[];
-    /** Leave out keys that name no saved person (a list still being written). */
-    knownOnly?: boolean;
-    /** The last key may be cut mid-word: leave it out while it is the start of another person's. */
-    lastMayBeCut?: boolean;
-    /** Per person, the heading of the group the agent put them in; printed where it changes. */
-    groupOf?: Readonly<Record<string, string>>;
-    /** The first line, when the list is not a round (a role's people listed elsewhere). */
-    heading?: string;
-    /** Number of the first line, for a later page of a longer list. */
-    firstNumber?: number;
-    /** The recruiter writes Chinese: the server's own words follow. */
-    chinese?: boolean;
-    /** Name, title, company and location only, so a long list fits one message. */
-    brief?: boolean;
-  },
+type RoundListInput = {
+  threadId: string;
+  spaceId: string;
+  roleId: string;
+  candidateKeys: readonly string[];
+  /** Verified findings for people in a published round, from the request progress snapshot. */
+  qualifications?: ReadonlyMap<string, CandidateQualification>;
+  /** Leave out keys that name no saved person (a list still being written). */
+  knownOnly?: boolean;
+  /** The last key may be cut mid-word: leave it out while it is the start of another person's. */
+  lastMayBeCut?: boolean;
+  /** Per person, the heading of the group the agent put them in; printed where it changes. */
+  groupOf?: Readonly<Record<string, string>>;
+  /** The first line, when the list is not a round (a role's people listed elsewhere). */
+  heading?: string;
+  /** Number of the first line, for a later page of a longer list. */
+  firstNumber?: number;
+  /** The recruiter writes Chinese: the server's own words follow. */
+  chinese?: boolean;
+  /** Name, title, company and location only, so a long list fits one message. */
+  brief?: boolean;
+};
+
+export async function recruitingRoundListText(prisma: RoundPrisma, input: RoundListInput) {
+  return formatRoundList(await recruitingRoundPeople(prisma, input), input, false);
+}
+
+function formatRoundList(
+  people: ReadonlyMap<string, RoundPerson>,
+  input: RoundListInput,
+  recordedOrder: boolean,
 ) {
-  const people = await recruitingRoundPeople(prisma, input);
   const last = input.candidateKeys.length - 1;
   const cut = (key: string, index: number) =>
     !!input.lastMayBeCut &&
@@ -189,9 +251,13 @@ export async function recruitingRoundListText(
   // (gate 11-26: a heading printed twice when its people were not next to each other); people
   // whose profile does not show a must-have come last under the server's own heading (P16).
   const verdictsOf = (key: string) => people.get(key)?.verdicts;
-  const keys = listOrder(listed, input.groupOf, verdictsOf);
+  const keys = recordedOrder ? listed : listOrder(listed, input.groupOf, verdictsOf);
   function groupOf(key: string | undefined) {
     if (key === undefined) return undefined;
+    const qualification = input.qualifications?.get(key);
+    if (qualification?.state === "pending")
+      return input.chinese ? "待核实" : "Pending verification";
+    if (qualification?.state === "ineligible") return input.chinese ? "未达标" : "Does not qualify";
     const verdicts = verdictsOf(key);
     const order = evidenceOrder(verdicts);
     if (order === evidenceRank.missing)
@@ -214,11 +280,22 @@ export async function recruitingRoundListText(
     // A person whose full profile was judged is described by what that judgement leaves open, else
     // by the search's own reason for returning them.
     const verdicts = person?.verdicts;
-    const passage = input.brief
-      ? undefined
-      : verdicts
-        ? roundVerdictLine(verdicts, !!input.chinese)
-        : roundPassage(person?.reason);
+    const qualification = input.qualifications?.get(key);
+    const sourcePassage =
+      recordedOrder && !input.brief
+        ? roundPassage(person?.reason ?? person?.findings?.find((item) => item.evidence)?.evidence)
+        : undefined;
+    const detail =
+      qualification && qualification.state !== "verified"
+        ? qualification.reason
+        : input.brief
+          ? undefined
+          : verdicts
+            ? roundVerdictLine(verdicts, !!input.chinese)
+            : roundPassage(person?.reason);
+    const passage = [sourcePassage, detail]
+      .filter((item, i, all) => item && all.indexOf(item) === i)
+      .join(" · ");
     // The agent's own grouping of the people, in its words, and the server's mark (P16).
     const group = groupOf(key);
     const previous = index ? groupOf(keys[index - 1]) : undefined;
@@ -231,6 +308,98 @@ export async function recruitingRoundListText(
       ? `本轮 ${lines.length} 人：`
       : `${lines.length} ${lines.length === 1 ? "person" : "people"} this round:`);
   return `${heading}\n\n${lines.join("\n")}`;
+}
+
+/** A published chat and its spreadsheet share the sequence fixed in the round transaction. */
+export async function recruitingRoundDelivery(
+  prisma: RoundPrisma,
+  input: RoundListInput & {
+    roleTitle: string;
+    round: number;
+    calibrationSample: boolean;
+  },
+) {
+  const people = await recruitingRoundPeople(prisma, input);
+  const text = formatRoundList(people, input, true);
+  if (!input.calibrationSample) return { text };
+  const header = [
+    "Number",
+    "Hiring role",
+    "Round",
+    "Name",
+    "Current title",
+    "Company",
+    "Location",
+    "LinkedIn",
+    "Résumé",
+    "Grade",
+    "Exa score",
+    "Selection reason",
+    "Evidence and sources",
+    "Qualification",
+    "Outstanding requirements",
+  ];
+  const rows = input.candidateKeys.map((key, index) => {
+    const person = people.get(key);
+    if (!person) throw new Error("No saved profile for a person in the published round.");
+    const findings = person.findings ?? [];
+    const qualification = input.qualifications?.get(key);
+    const unresolved = findings
+      .filter((f) => f.status !== "confirmed")
+      .map((f) => f.pendingReason ?? f.statement);
+    if (
+      qualification &&
+      qualification.state !== "verified" &&
+      !unresolved.includes(qualification.reason)
+    )
+      unresolved.push(qualification.reason);
+    const sources = [
+      ...findings.map((f) =>
+        [
+          f.statement,
+          f.providerStatus && `Exa judgment: ${f.providerStatus}`,
+          `Evidence check: ${f.status}`,
+          f.evidence,
+          ...(f.sources?.map(
+            (s) =>
+              `${s.scope === "person" ? "Candidate-level source" : "Requirement-level source"}: ${s.url}`,
+          ) ?? f.sourceUrls),
+        ]
+          .filter(Boolean)
+          .join(" | "),
+      ),
+      ...(person.sourceUrls ?? []),
+    ];
+    return [
+      String(index + 1),
+      input.roleTitle,
+      String(input.round),
+      person.name,
+      person.title,
+      person.company,
+      person.location,
+      person.linkedinUrl ||
+        (/^linkedin:(\/in\/[^\s/?#]+)\/?$/i.test(key)
+          ? "https://www.linkedin.com" + key.slice(9)
+          : "Not on file"),
+      person.resumeUrl || "Not on file",
+      person.grade ?? "No Exa grade",
+      person.score?.toString(),
+      person.reason,
+      sources.join("\n"),
+      qualification?.state,
+      unresolved.join("\n"),
+    ];
+  });
+  const cell = (value: string | null | undefined) => {
+    const text = value ?? "";
+    const safe = /^\s*[=+@-]|^[\t\r]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  return {
+    text,
+    csv: "\uFEFF" + [header, ...rows].map((row) => row.map(cell).join(",")).join("\r\n") + "\r\n",
+  };
 }
 
 // One line a recruiter reads at a glance; the whole profile and assessment are in Results.

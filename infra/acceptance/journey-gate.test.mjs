@@ -198,13 +198,21 @@ test("incomplete, misindexed, truncated and empty evidence never produce an inde
 });
 
 test("complete independent votes preserve the original score threshold and per-finding vote", () => {
-  const missed = { ...good, goals: [{ ...good.goals[0], met: false }, good.goals[1]], score: 5 };
+  const missed = {
+    ...good,
+    goals: [
+      { ...good.goals[0], met: false, why: "The saved role was not observed." },
+      good.goals[1],
+    ],
+    score: 5,
+  };
   const one = acceptedReadings(journey, evidence, [good, good, missed]).verdict;
   assert.equal(one.readings.length, 3);
   assert.equal(rowFor(one).pass, true);
   const split = acceptedReadings(journey, evidence, [good, missed, null]).verdict;
   assert.equal(split.readings.length, 2);
   assert.equal(split.goals[0].met, false);
+  assert.equal(split.goals[0].why, missed.goals[0].why);
   assert.equal(rowFor(split).pass, false);
 });
 

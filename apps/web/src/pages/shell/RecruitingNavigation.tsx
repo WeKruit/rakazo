@@ -1,4 +1,4 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotSection, Group, RecruitingCrmDataOutput } from "@rakazo/contracts";
 import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { Button, cn, Input, Skeleton } from "@rakazo/ui-web";
@@ -275,12 +275,26 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
       ? group.attention === "approval"
         ? t`Needs confirmation`
         : t`Needs input`
-      : group.searching
-        ? t`Searching…`
-        : null;
-    const shown = group.shown ? (
-      <Plural value={group.shown} one="# person shown" other="# people shown" />
-    ) : null;
+      : group.progress?.limit === "provider"
+        ? `HTTP 402 · ${group.progress.providerRefusal}`
+        : group.progress?.limit === "cost" || group.progress?.limit === "account"
+          ? t`Spending limit reached`
+          : group.progress?.limit === "time"
+            ? t`Time limit reached`
+            : group.progress?.stopped
+              ? t`Search stopped`
+              : group.progress?.unconfirmedSearch
+                ? t`Search receipt unconfirmed`
+                : group.searching
+                  ? t`Searching…`
+                  : null;
+    const progress = group.progress;
+    const shown =
+      progress && progress.target !== null ? (
+        <Trans>
+          {progress.counted} / {progress.target} verified
+        </Trans>
+      ) : null;
     if (!state && !shown) return null;
     return (
       <span

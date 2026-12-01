@@ -56,6 +56,7 @@ import {
   STOPPED_TURN,
   seesOperatorSpend,
   stopRunsInTransaction,
+  stopRoleDiscovery,
   submitConversationInput,
   threadStopRunWhere,
   touchGroupUpdatedAt,
@@ -1188,6 +1189,7 @@ export async function cancelThreadBackgroundTask(
         data: { status: "cancelled" },
       });
       const ref = owned.idempotencyKey.slice("work_estimate:".length);
+      await stopRoleDiscovery(tx, scope, ref);
       const wakes = await tx.run.findMany({
         where: {
           ...scope,
@@ -1273,10 +1275,12 @@ export async function stopThreadRuns(
         error: runId === undefined && scope === "turn" ? STOPPED_TURN : null,
       },
     );
+    const searches = [...stops.searches];
+    if (announce && !runId && scope === "turn")
+      searches.push(...(await stopRoleDiscovery(tx, { ...actor, threadId: target.threadId })));
     const { cancelled } = stops;
     let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
-    const searches = [...stops.searches];
     if (runId === undefined && scope === "all")
       searches.push(
         ...(

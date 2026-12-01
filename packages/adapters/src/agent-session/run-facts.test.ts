@@ -317,19 +317,37 @@ describe("run facts", () => {
           roleId: "r1",
           title: "Staff Engineer",
           threadId: "thread",
-          shown: 12,
+          progress: { requestId: "request", counted: 12, target: 20, remaining: 8, stopped: false },
           search: { startedAt: "2026-11-30T08:02:00Z", estimateMs: 180_000 },
           waitingOnRecruiter: true,
-          since: { at: "2026-11-29T22:10:00Z", shown: 4, emailsSent: 3, repliesReceived: 1 },
+          since: {
+            at: "2026-11-29T22:10:00Z",
+            verifiedPresented: 4,
+            emailsSent: 3,
+            repliesReceived: 1,
+          },
+        },
+        {
+          roleId: "to-start",
+          title: "Analyst",
+          threadId: "thread-to-start",
+          progress: { requestId: "pending", counted: 0, target: 5, remaining: 5, stopped: false },
+          search: null,
+          waitingOnRecruiter: false,
         },
         {
           roleId: "r2",
           title: "Designer",
           threadId: "thread-2",
-          shown: 1,
+          progress: { requestId: "second", counted: 0, target: 5, remaining: 5, stopped: true },
           search: null,
           waitingOnRecruiter: false,
-          since: { at: "2026-11-29T22:10:00Z", shown: 0, emailsSent: 0, repliesReceived: 0 },
+          since: {
+            at: "2026-11-29T22:10:00Z",
+            verifiedPresented: 0,
+            emailsSent: 0,
+            repliesReceived: 0,
+          },
         },
       ],
     });
@@ -339,10 +357,13 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      '- "Staff Engineer": 12 people shown; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 more people shown, 3 emails sent, 1 candidate reply received.',
+      '- "Analyst": 0 / 5 verified for this request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Designer": 1 person shown.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+      '- "Staff Engineer": 12 / 20 verified for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
+    );
+    expect(text).toContain(
+      '- "Designer": 0 / 5 verified for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
     );
   });
 

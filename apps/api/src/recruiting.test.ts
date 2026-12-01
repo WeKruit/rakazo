@@ -30,7 +30,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
     getRecruitingWorkspace: vi.fn(),
     getRecruitingWorkspaceRoleId: vi.fn(),
     getRecruitingWorkspaceCrmTarget: vi.fn(),
-    listRecruitingCandidateLinkedinUrls: vi.fn(),
+    listRecruitingRoleCandidateIdentities: vi.fn(),
     listSyncedRecruitingCrmRoleContacts: vi.fn(),
     getRecruitingCrmTarget: vi.fn(),
     getRecruitingCrmCandidateSyncs: vi.fn(),
@@ -6598,7 +6598,8 @@ describe("role candidates (search results + CRM merged list)", () => {
         crmTarget: crm === "unbound" ? null : crmTarget,
       };
     },
-    sourcedLinkedinUrls: async () => sourced.flatMap((row) => row.linkedinUrl ?? []),
+    sourcedIdentities: async () =>
+      sourced.map((row) => ({ key: row.candidateKey, linkedinUrl: row.linkedinUrl })),
     crm: async () =>
       crm === "unavailable" || crm === "unbound"
         ? { status: "unavailable" }
@@ -6643,7 +6644,23 @@ describe("role candidates (search results + CRM merged list)", () => {
     expect(page.total).toBe(1);
   });
 
-  it("dedupes by lowercased email when LinkedIn is absent (one CRM person, two records)", async () => {
+  it("attaches a same-role verified CRM id when the profile and name were changed", async () => {
+    const records = sources(
+      [person("saved", null)],
+      [contact(1, { linkedinUrl: "https://linkedin.com/in/changed" })],
+    );
+    const page = await api.mergeRoleCandidates(
+      { threadId: "thread" },
+      {
+        ...records,
+        sourcedIdentities: async () => [{ key: "saved", crmCandidateId: uuid(1) }],
+      },
+    );
+    expect(page.total).toBe(1);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ key: "sourced:saved", crm: { candidateId: uuid(1) } });
+  });
+  it("keeps separate CRM identifiers sharing a mailbox", async () => {
     const page = await api.mergeRoleCandidates(
       { threadId: "thread" },
       sources(
@@ -6655,7 +6672,11 @@ describe("role candidates (search results + CRM merged list)", () => {
         ],
       ),
     );
-    expect(page.items.map((row) => row.key)).toEqual([`crm:${uuid(1)}`, `crm:${uuid(3)}`]);
+    expect(page.items.map((row) => row.key)).toEqual([
+      `crm:${uuid(1)}`,
+      `crm:${uuid(2)}`,
+      `crm:${uuid(3)}`,
+    ]);
   });
 
   it("puts CRM-only rows after every search row, sorted by score from the search-result read", async () => {
@@ -6736,8 +6757,8 @@ describe("role candidates (search results + CRM merged list)", () => {
         ],
       ),
     );
-    expect(page.counts).toEqual({ shortlisted: 1, replied: 2, bounced: 1 });
-    expect(page.crmCountsComplete).toBe(false);
+    expect(page.counts).toEqual({ shortlisted: 1, replied: 3, bounced: 1 });
+    expect(page.crmCountsComplete).toBe(true);
     expect(page.crmStatus).toBe("ok");
   });
 
@@ -6765,7 +6786,11 @@ describe("role candidates (search results + CRM merged list)", () => {
         { threadId: "thread" },
         sources([person("a", "https://linkedin.com/in/a")], crm),
       );
-      expect(page).toMatchObject({ crmStatus: status, total: 1, nextCursor: null });
+      expect(page).toMatchObject({
+        crmStatus: status,
+        total: status === "not_bound" ? 1 : null,
+        nextCursor: null,
+      });
       expect(page.items.map((row) => [row.key, row.crm])).toEqual([["sourced:a", null]]);
     }
   });

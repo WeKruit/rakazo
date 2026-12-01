@@ -1,7 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { fillRecruitingRoleArgs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { checkUnjudgedPeople } from "../../../recruiting-criteria-check.js";
 import {
   executeRecruitingRoleTool,
   normalizeRecruitingRoleArgs,
@@ -13,7 +12,7 @@ import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { recruitingToolError } from "./errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
-import { loadTurn, turnText } from "./turn.js";
+import { loadTurn } from "./turn.js";
 
 /** The role save's arguments as the executor completed them before the call (applyToolNow). */
 export async function filledRoleArgs(
@@ -22,17 +21,12 @@ export async function filledRoleArgs(
   given: Record<string, unknown>,
   now = new Date().toISOString(),
 ): Promise<Record<string, unknown>> {
-  let args = normalizeRecruitingRoleArgs(
+  const args = normalizeRecruitingRoleArgs(
     given,
     now,
     await runMessageCitation(deps.prisma, turn.run.sourceMessageId, turn.turnMessage),
   );
   if (args.operation === "read") return args;
-  // A brief save that names no intent acts on this turn's message.
-  const quote = (args.intent as { quote?: unknown } | undefined)?.quote;
-  const text = turnText(turn);
-  if (args.operation === "update" && text && !(typeof quote === "string" && quote))
-    args = { ...args, intent: { basis: "direct", quote: text } };
   return fillRecruitingRoleArgs(deps.prisma, turn.actor, { threadId: turn.thread.id }, args);
 }
 
@@ -126,17 +120,6 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
           throw recruitingToolError(name, call, args.operation, error);
         }
       }
-      // People saved before these requirements existed are judged on them now, beside the turn
-      // (P3): nothing waits for it.
-      const savedRole = (saved as { workspace?: { role?: { id?: unknown } } | null }).workspace
-        ?.role?.id;
-      if (typeof savedRole === "string")
-        void checkUnjudgedPeople(
-          deps.judge,
-          deps.prisma,
-          { roleId: savedRole, spaceId: call.scope.spaceId },
-          deps.profileReader,
-        );
       return saved;
     },
   };

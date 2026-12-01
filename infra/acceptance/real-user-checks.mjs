@@ -221,7 +221,7 @@ export function replyTimes(messages, since) {
 const RECAP =
   /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
 
-// Kruit's rule (RECRUITER_LANGUAGE): replies follow the newest message with a clear language;
+// Kruit's shared language rule: replies follow the newest message with a clear language;
 // a word or two ("allow", "OK") says nothing.
 const clearLanguage = (text) =>
   /\p{Script=Han}/u.test(text) || (text.match(/[A-Za-z]{2,}/g) ?? []).length >= 3;

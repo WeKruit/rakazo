@@ -1,8 +1,19 @@
 import type { PreToolUseHookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  RECRUITING_DEFAULT_BOTS,
+  RECRUITING_DEFAULT_SKILLS,
+  RECRUITING_SHARED_INSTRUCTIONS,
+} from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
-import { type ClaudeCardAnswer, createClaudeToolServer } from "./claude-tool-server.js";
+import { BUILTIN_AGENT_SKILLS } from "../builtin-skills.js";
+import { claudeUserInput } from "./claude-driver.js";
+import {
+  type ClaudeCardAnswer,
+  claudeRecruitingSpecialists,
+  createClaudeToolServer,
+} from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 
 async function fixture(
@@ -17,6 +28,7 @@ async function fixture(
     terminate: true,
   }));
   const config = {
+    skills: BUILTIN_AGENT_SKILLS.map((skill) => ({ ...skill, source: "builtin", readOnly: true })),
     toolSet: {
       activeTools: ["send_mail"],
       tools: [
@@ -43,6 +55,7 @@ async function fixture(
         },
       ],
       byName: new Map([
+        ["read_file", { name: "read_file", family: "builtin", effect: "read" }],
         ["send_mail", { name: "send_mail", effect: "send" }],
         [
           "recruiting_scheduling",
@@ -127,6 +140,51 @@ async function fixture(
   };
 }
 
+it("delivers the original inbound email and facts as ordinary SDK input for the agent to interpret", () => {
+  const text = "/sender-text\nOriginal correspondence and attachment names";
+  const context = [{ type: "text" as const, text: "Current role records" }];
+  const inbound = {
+    id: "mail-delivery",
+    messageId: null,
+    trigger: "recruiting_checkin" as const,
+    payload: { internal: true, checkinReplyIds: ["incoming-1"], text },
+  };
+  for (const input of [
+    inbound,
+    { ...inbound, payload: { ...inbound.payload, candidateMailChoice: {} } },
+  ]) {
+    const message = claudeUserInput(input, "native", context);
+    expect(message.message.content).toEqual([...context, { type: "text", text }]);
+    expect(message).not.toHaveProperty("origin");
+  }
+  const human = { ...inbound, trigger: "user" as const, messageId: "human", payload: { text } };
+  expect(claudeUserInput(human, "native", [])).toMatchObject({ origin: { kind: "human" } });
+});
+
+it("gives each native specialist its own prompt and an on-demand catalog of only assigned skills", () => {
+  const skills = BUILTIN_AGENT_SKILLS.map((row) => ({
+    ...row,
+    source: "builtin" as const,
+    readOnly: true,
+  }));
+  const agents = claudeRecruitingSpecialists({
+    skills,
+    toolSet: { tools: [], byName: new Map() },
+  } as unknown as ClaudeRecruitingConfig);
+  for (const bot of RECRUITING_DEFAULT_BOTS.filter((row) => row.key !== "main")) {
+    const agent = agents[bot.key]!;
+    expect(agent.prompt.split(RECRUITING_SHARED_INSTRUCTIONS)).toHaveLength(2);
+    expect(agent.prompt).toContain(bot.instructions);
+    expect(agent.tools).not.toContain("Skill");
+    for (const skill of RECRUITING_DEFAULT_SKILLS) {
+      expect(agent.prompt.includes(skill.description)).toBe(
+        (bot.skills as readonly string[]).includes(skill.name),
+      );
+      expect(agent.prompt).not.toContain(skill.body);
+    }
+  }
+});
+
 describe("product tools on the Claude SDK", () => {
   it("lets Kruit find an archived role and restore its original chat while keeping the tool out of role chats", async () => {
     const name = "restore_role";
@@ -155,6 +213,22 @@ describe("product tools on the Claude SDK", () => {
       );
     } finally {
       await Promise.all([main.client.close(), role.client.close()]);
+    }
+  });
+
+  it("denies an unassigned skill read by the temporary specialist at the actual permission hook", async () => {
+    const f = await fixture();
+    try {
+      const answer = await f.before("toolu_wrong_skill", {
+        agent_id: "sourcing-instance",
+        agent_type: "sourcer",
+        tool_name: "mcp__recruiting__read_file",
+        tool_input: { path: "skills/Book or move an interview/SKILL.md" },
+      });
+      expect(answer).toMatchObject({ permissionDecision: "deny" });
+      expect(f.run.started).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
     }
   });
 

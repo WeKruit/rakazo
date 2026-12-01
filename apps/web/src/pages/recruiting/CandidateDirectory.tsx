@@ -15,6 +15,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
 import { CandidateWindow } from "./CandidateWindow";
 import { CompanyLogo } from "./CompanyLogo";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { PersonAvatar } from "./ProfileImage";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import type { ProfileCriterionRevision } from "./profile";
@@ -31,6 +32,7 @@ import { statusText } from "./shared";
 import type { RoleCandidate } from "./useRoleCandidates";
 
 export type CandidateDirectoryProps = {
+  showQualification?: boolean;
   rows: readonly RoleCandidate[];
   board?: boolean;
   ownerName?: string;
@@ -189,45 +191,24 @@ const Fit = memo(function Fit({
   compact?: boolean;
 }) {
   const { t } = useLingui();
-  const score = ranking
-    ? ranking.score === null
-      ? null
-      : { label: t`Match score`, value: ranking.score.toLocaleString() }
-    : sections.fit?.score;
-  const groupLabel =
-    ranking?.group === "strong_match"
-      ? t`Strong Match`
-      : ranking?.group === "worth_talking"
-        ? t`Worth Talking`
-        : ranking?.group === "partial"
-          ? t`Partial match`
-          : ranking?.group === "uncertain"
-            ? t`Needs a closer look`
-            : ranking?.group === "unreviewed"
-              ? t`Not reviewed yet`
-              : ranking?.group === "unscored"
-                ? t`Not rated yet`
-                : null;
-  const tier = groupLabel
-    ? { label: ranking?.grade ?? groupLabel, value: groupLabel }
-    : sections.fit?.tier;
+  const sourced = ranking?.source === "exa" ? ranking : undefined;
+  const score =
+    sourced?.score != null ? { label: t`Exa score`, value: sourced.score.toLocaleString() } : null;
   const criteria = sections.requirements.slice(0, 2);
-  if (!score && !tier && !criteria.length) return <span className="text-muted-foreground">—</span>;
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
-      {score || tier ? (
-        <div className="flex flex-wrap gap-1">
-          {score ? (
-            <Badge variant="secondary" title={score.label}>
-              {score.value}
-            </Badge>
-          ) : null}
-          {tier ? (
-            <Badge variant="outline" title={tier.label}>
-              {tier.value}
-            </Badge>
-          ) : null}
-        </div>
+      <div className="flex flex-wrap gap-1">
+        {score ? (
+          <Badge variant="secondary" title={score.label}>
+            {score.value}
+          </Badge>
+        ) : null}
+        <Badge variant="outline" title={t`Exa grade`}>
+          {sourced?.grade ?? t`No Exa grade`}
+        </Badge>
+      </div>
+      {ranking?.source === "exa" && ranking.reason ? (
+        <p className="text-xs text-muted-foreground">{ranking.reason}</p>
       ) : null}
       {criteria.length ? (
         <details open={!compact} className="text-xs">
@@ -333,6 +314,7 @@ const Status = memo(function Status({ row }: { row: RoleCandidate }) {
 export function CandidateDirectory({
   rows,
   board = false,
+  showQualification = false,
   ownerName,
   selection,
   criterionRevision,
@@ -410,7 +392,7 @@ export function CandidateDirectory({
             {[
               ["education", t`Education`],
               ["location", t`Location`],
-              ["fit", t`Fit`],
+              ["fit", t`Exa grade`],
             ].map(([key, label]) => (
               <DropdownMenuCheckboxItem
                 key={key}
@@ -495,6 +477,12 @@ export function CandidateDirectory({
                     <p className="line-clamp-2 break-words text-xs text-muted-foreground">
                       {[row.title, profiles[index]!.company].filter(Boolean).join(" · ")}
                     </p>
+                    {showQualification ? (
+                      <CurrentHardRequirements
+                        qualification={row.sourced?.qualification}
+                        withHeading
+                      />
+                    ) : null}
                     {renderActions ? (
                       <div className="flex flex-wrap gap-2">{renderActions(row, index)}</div>
                     ) : null}
@@ -564,9 +552,14 @@ export function CandidateDirectory({
                 <th scope="col" className="w-28 px-3 py-2 font-medium">
                   <Trans>Date added</Trans>
                 </th>
+                {showQualification ? (
+                  <th scope="col" className="w-48 px-3 py-2 font-medium">
+                    <Trans>Current hard requirements</Trans>
+                  </th>
+                ) : null}
                 {showFit ? (
                   <th scope="col" className="w-40 px-3 py-2 font-medium">
-                    <Trans>Fit</Trans>
+                    <Trans>Exa grade</Trans>
                   </th>
                 ) : null}
                 {renderActions ? (
@@ -650,6 +643,11 @@ export function CandidateDirectory({
                     ? new Date(row.sourced.firstDiscoveredAt).toLocaleDateString()
                     : "—"}
                 </td>
+                {showQualification ? (
+                  <td className="px-3 py-2">
+                    <CurrentHardRequirements qualification={row.sourced?.qualification} />
+                  </td>
+                ) : null}
                 {showFit ? (
                   <td className="px-3 py-2">
                     <Fit ranking={profile.ranking} sections={profile.sections} compact />
@@ -723,7 +721,18 @@ export function CandidateDirectory({
                 ) : null}
                 {showFit ? (
                   <div className="mt-4 flex-1 border-t border-border pt-3">
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      <Trans>Exa grade</Trans>
+                    </p>
                     <Fit ranking={profile.ranking} sections={profile.sections} />
+                  </div>
+                ) : null}
+                {showQualification ? (
+                  <div className="mt-3">
+                    <CurrentHardRequirements
+                      qualification={row.sourced?.qualification}
+                      withHeading
+                    />
                   </div>
                 ) : null}
                 <div className="mt-3">

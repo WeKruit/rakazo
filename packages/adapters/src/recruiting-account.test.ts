@@ -83,6 +83,15 @@ const match = (row: ReturnType<typeof role>, where: Record<string, unknown>) =>
       : row.id < (where.id as { lt: string }).lt));
 function fixture() {
   const prisma = {
+    $queryRaw: vi.fn(async (query: { sql: string; values: unknown[] }) =>
+      query.sql.includes('SELECT c."roleId",g.grade,count(*)') && query.values.includes("a")
+        ? [
+            { roleId: "a", grade: "Strong", count: 7 },
+            { roleId: "a", grade: "Promising", count: 13 },
+            { roleId: "a", grade: null, count: 100 },
+          ]
+        : [],
+    ),
     routine: {
       findMany: vi.fn(async ({ where, take }) =>
         routines

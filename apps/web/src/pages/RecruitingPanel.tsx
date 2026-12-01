@@ -167,8 +167,8 @@ function RecruitingWorkspace(props: Props & { userId?: string; ownerName?: strin
             <p>
               <Plural
                 value={candidatePage.counts.candidates}
-                _1="# candidate in the pool"
-                other="# candidates in the pool"
+                _1="# saved candidate"
+                other="# saved candidates"
               />
             </p>
           ) : null}

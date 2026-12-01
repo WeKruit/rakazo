@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import * as candidateArrival from "./candidate-mail-arrival.js";
 import * as calendarApproval from "./google-calendar-approval.js";
+import { loadGroupContext } from "./group-handoff.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
@@ -141,6 +142,56 @@ describe("MCP assignment denial identity", () => {
 });
 
 describe("local native Instantly thread history", () => {
+  it("withholds unconfigured platform mail before discovery and restores it only when a credential is available", async () => {
+    const f = fixture();
+    vi.stubEnv("INSTANTLY_API_KEY", "");
+    Object.assign(f.server, { secretId: null });
+    try {
+      const peer = {
+        id: "peer",
+        name: "Outreach",
+        title: "",
+        description: "",
+        spawnKey: null,
+        mcpServers: [
+          { ...f.assignment, server: { ...f.server, name: "Platform outreach", description: "" } },
+          {
+            allowedTools: ["send_message"],
+            allowAllTools: false,
+            server: {
+              ...f.server,
+              endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+              secretId: "connected",
+              name: "Gmail",
+              description: "",
+            },
+          },
+        ],
+      };
+      const directory = () =>
+        loadGroupContext(
+          {
+            chatGroup: { findUnique: async () => ({ name: "Role", members: [{ bot: peer }] }) },
+          } as never,
+          "role",
+          { id: "self", name: "Main" },
+        );
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await f.connector.discoverTools(f.context as never)).toEqual([]);
+      expect(f.state.initializations).toBe(0);
+      expect(await directory()).toContain("Gmail");
+      expect(await directory()).not.toContain("Platform outreach");
+      vi.stubEnv("INSTANTLY_API_KEY", "fixture-platform-key");
+      const available = await f.connector.discoverTools(f.context as never);
+      expect(available.some((t) => t.route?.toolName === "native_instantly_ensure_sender")).toBe(
+        true,
+      );
+      expect(await directory()).toContain("Platform outreach");
+    } finally {
+      vi.unstubAllEnvs();
+      await f.connector.close();
+    }
+  });
   it("keeps the local mail tools when the remote server cannot list its tools", async () => {
     const f = fixture();
     const inner = globalThis.fetch;

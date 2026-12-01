@@ -1,5 +1,6 @@
 import { neutralToolOperation, renderGroupMembersContext } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { unconnectedOutreachMail } from "./mcp-connector.js";
 
 export async function loadGroupContext(
   prisma: PrismaClient,
@@ -24,7 +25,15 @@ export async function loadGroupContext(
                 select: {
                   allowAllTools: true,
                   allowedTools: true,
-                  server: { select: { name: true, description: true } },
+                  server: {
+                    select: {
+                      name: true,
+                      description: true,
+                      endpoint: true,
+                      transport: true,
+                      secretId: true,
+                    },
+                  },
                 },
                 orderBy: { createdAt: "asc" },
               },
@@ -41,7 +50,12 @@ export async function loadGroupContext(
     group.members.map(({ bot: { mcpServers, spawnKey: _spawnKey, ...bot } }) => ({
       ...bot,
       // Read from the bot's real service assignments, so the roster never drifts from them.
-      capabilities: mcpServers.map(({ server, allowAllTools, allowedTools }) => {
+      capabilities: mcpServers.flatMap(({ server, allowAllTools, allowedTools }) => {
+        if (
+          unconnectedOutreachMail(server) ||
+          (!allowAllTools && Array.isArray(allowedTools) && !allowedTools.length)
+        )
+          return [];
         const tools =
           !allowAllTools && Array.isArray(allowedTools)
             ? allowedTools

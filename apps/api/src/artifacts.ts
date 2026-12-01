@@ -247,13 +247,33 @@ export async function getSpaceArtifact(
   const row = await deps.prisma.artifact.findFirst({
     where: {
       id: input.artifactId,
-      groupId: input.groupId,
       spaceId: actor.spaceId,
       userId: actor.userId,
     },
   });
   if (!row) throw new IsolationError();
   await assertArtifactVisible(deps.prisma, actor, input);
+  if (row.groupId !== input.groupId) {
+    // A role receives the recruiter's original file by reference when Kruit hands off the request.
+    const supplied = await deps.prisma.message.findFirst({
+      where: {
+        role: "user",
+        botId: null,
+        externalTranscriptFor: null,
+        thread: {
+          groupId: input.groupId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          activeRecruitingRoleId: { not: null },
+        },
+        OR: ["file", "image"].map((kind) => ({
+          blocks: { array_contains: [{ kind, artifactId: input.artifactId }] },
+        })),
+      },
+      select: { id: true },
+    });
+    if (!supplied) throw new IsolationError();
+  }
   return readArtifact(deps.artifacts, actor, row, input.contextBotId);
 }
 
@@ -713,7 +733,7 @@ export function buildUserMessageBlocks(
 
 export function buildSendPrompt(
   text: string | undefined,
-  artifacts: Array<{ name: string; mimeType: string; size: number }>,
+  artifacts: Array<{ id: string; name: string; mimeType: string; size: number }>,
   connectorNames: string[] = [],
   correspondenceReference?: RecruitingCorrespondenceReference,
   recruitingContext?: RecruitingChatContext,

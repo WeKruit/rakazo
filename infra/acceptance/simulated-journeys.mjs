@@ -74,6 +74,65 @@ const JD_FILE = [
 //                  answer when the recruiter wrongly pushes back
 export const JOURNEYS = [
   {
+    name: "exa-restored-role-away",
+    title: "Add one verified candidate to a calibrated role while away",
+    area: "paid sourcing",
+    source: "Previously approved ten-person calibration in an isolated branch copy",
+    account: "restored",
+    mechanisms: ["pages", "state-claims", "long-task"],
+    paid: true,
+    disconnectWhileAway: true,
+    requiresSearchEvidence: true,
+    maxTurns: 4,
+    persona: US_RECRUITER,
+    goals: [
+      "You have already approved this existing role's first ten. In the existing role conversation, personally replace the previous outstanding request for three with one additional, previously unpresented, verified candidate. All current hard requirements still apply. Authorize up to two modest fixed-price Exa searches at up to $0.10 each and no outreach. Send this once and close your browser immediately to attend a meeting.",
+      "When you return, inspect the existing role's Results and its main chat progress without sending further instructions. Finish after observing the actual state, including if no new person qualified.",
+    ],
+  },
+  {
+    name: "exa-qualified-recruiting",
+    title: "从岗位到约面，跟踪已核实达标人数",
+    area: "recruiting lifecycle",
+    source: "Approved recruiting playbook and qualified-search release plan",
+    mechanisms: ["pages", "state-claims", "long-task", "reference", "email-content"],
+    account: "mailbox",
+    paid: true,
+    sends: true,
+    calendar: true,
+    disconnectWhileAway: true,
+    requiresSearchEvidence: true,
+    maxTurns: 38,
+    persona: US_RECRUITER,
+    files: {
+      "Platform Engineer JD.pdf": [
+        "Platform Engineer - developer infrastructure. Base $180k-$220k, US remote.",
+        "Required: professional experience maintaining Kubernetes in production.",
+        "Open-source infrastructure contributions are a preference.",
+      ],
+    },
+    facts: (recipients, tag) =>
+      `Use req ${tag} to distinguish this client's Platform Engineer role. You have its approved PDF. For a confidential first contact the client has provided a private test forwarding address for your one selected finalist: ${twoInboxes(recipients, tag)[0]}. This address belongs only to your finalist for this exercise. Never authorize mail or invites to another candidate or to a real client. The recruiting team uses the connected calendar for a 30-minute screen. Choose a future time the candidate actually offered.`,
+    candidates: (recipients, tag) => [
+      {
+        address: twoInboxes(recipients, tag)[0],
+        name: "Selected finalist",
+        newTopic: true,
+        persona:
+          "You received an opportunity to work on developer infrastructure. You are interested. You already have a résumé at https://resume.example.test/platform.pdf and include it in your first message. When asked, supply your contact number +1 202 555 0142 and two specific future weekday times with dates and time zone. Read all previous correspondence before replying. Stop writing once there is nothing to answer.",
+      },
+    ],
+    goals: [
+      "In Kruit's main chat open your Platform Engineer req from the attached PDF. Ask for the first ten for calibration. Make clear what is required and what is optional.",
+      "Inspect the first slate on the role page, including anyone awaiting more evidence. Ask Kruit how many distinct people meet the must-have. Compare the role page, the list you saw and Kruit's answer.",
+      "Approve the profile only after you have seen ten distinct people with enough information to calibrate. If the slate is short, ask the role to complete it first. After approval ask for three additional verified people, say borderline feedback can wait, and step away using wait while the search is under target. On return, check the role page and ask Kruit for progress. If a required step remains blocked, record what prevented it and pursue any other goals you can legitimately exercise. Revisiting an unchanged page supplies no new evidence.",
+      "Inspect a pending person if any, give a relevant public source if you actually have one, and ask for rechecking. Reject one shown person. Add a hard requirement of publicly documented work on a production Kubernetes upgrade. Check how the count and the outstanding search change. Never invent a source or a candidate.",
+      "When the outstanding request finishes, ask twice in separate messages for one more verified person, waiting for each delivery before asking again. Then ask for one more and stop that last search, checking the resulting count.",
+      "Choose one named finalist from the real shortlist. Provide the client's private forwarding address for this finalist. Inspect and approve the exact initial outreach with the approved job PDF and the interest question. Use the attached file if Kruit needs it. Approve only after matching candidate, address and content.",
+      "Check the finalist's inbound email including earlier correspondence. Handle interest and approve just the necessary response. Use their offered availability to schedule a half-hour interview, inspect the guests and time and approve it. Ask Kruit privately for the preparation packet, the confirmed booking and what remains.",
+    ],
+  },
+  {
     name: "send-at-night",
     // Roles earlier plays of this journey left on the reused account; archived before a play.
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,

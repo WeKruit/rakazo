@@ -161,6 +161,7 @@ async function showCard(
   block.approvalEvidenceHash =
     evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
 
+  const blocks = [block, ...(send.card.files ?? [])];
   const shown = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR UPDATE`;
     const waiting = await tx.message.findMany({
@@ -192,7 +193,7 @@ async function showCard(
     const message = await createThreadMessageInTransaction(tx, {
       threadId: scope.threadId,
       role: "bot",
-      blocks: [block],
+      blocks,
       botId: scope.botId,
       runId,
     });
@@ -202,7 +203,7 @@ async function showCard(
       botId: scope.botId,
       type: "thread.message.created",
       runId,
-      payload: { messageId: message.id, role: "bot", blocks: [block] },
+      payload: { messageId: message.id, role: "bot", blocks },
     });
     return true;
   });

@@ -1,6 +1,25 @@
-import type { RecruitingCandidateReport } from "@rakazo/contracts";
+import type {
+  ExaAssessmentEvidence,
+  RecruitingCandidateReport,
+  RecruitingCriterion,
+  RecruitingCriterionExpression,
+} from "@rakazo/contracts";
+import { ExaRunBinding } from "@rakazo/contracts";
+import { exaAssessments } from "@rakazo/core";
+import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
+import {
+  continueRoleDiscovery,
+  RecruitingSearchProviderRefusal,
+  roleDiscoveryGate,
+  roleHardRequirementsSnapshot,
+  roleRequestProgress,
+} from "./recruiting-request-progress.js";
+import {
+  type RecruitingSearchBudget,
+  reserveRecruitingSearchBudget,
+} from "./recruiting-search-budget.js";
 
 /**
  * The judge's verdicts on a person live once, in `recruiting_assessments`: one row per person per
@@ -18,7 +37,344 @@ export type PersonAssessment = {
   /** The person's "Requirements assessment" line: the verdicts, or "Not checked - why". */
   summary: string;
   locationTag: string | null;
+  sourceUrls?: string[];
+  historicalSummary?: string;
 };
+
+function criterionWords(expression: RecruitingCriterionExpression): string {
+  if (expression.kind === "atom") return expression.statement;
+  if (expression.kind === "not") return `not (${criterionWords(expression.item)})`;
+  return `(${expression.items.map(criterionWords).join(expression.kind === "all" ? " and " : " or ")})`;
+}
+
+export function savedHardCriteria(raw: unknown): { id: string; statement: string }[] {
+  if (!Array.isArray(raw)) throw new Error("The saved requirements could not be read.");
+  return (raw as RecruitingCriterion[])
+    .filter((item) => item.priority === "hard")
+    .map((item) => ({ id: item.id, statement: criterionWords(item.expression) }));
+}
+
+/** Admit one discovery for this request until its terminal result has been collected. */
+export async function reserveRecruitingDiscovery(
+  prisma: PrismaClient,
+  scope: { roleId: string; userId: string; spaceId: string },
+  runId: string,
+  creationKey: string,
+  dispatch?: { token: string; createdAt: string; budget: RecruitingSearchBudget },
+) {
+  return prisma.$transaction(async (tx) => {
+    const threads = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT t.id FROM threads t JOIN runs n ON n."threadId"=t.id
+      WHERE n.id=${runId} AND t."activeRecruitingRoleId"=${scope.roleId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId} FOR UPDATE OF t`;
+    const roles = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
+      WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+    if (threads.length !== 1 || roles.length !== 1)
+      throw new Error("This search's role is no longer available.");
+    const { requestId, maxPeople } = await roleDiscoveryGate(tx, scope);
+    const stale = await tx.sessionInput.findFirst({
+      where: {
+        operationId: runId,
+        payload: { path: ["recruitingRequestId"], not: Prisma.AnyNull },
+      },
+      select: { payload: true },
+    });
+    if (
+      stale &&
+      (stale.payload as { recruitingRequestId?: string }).recruitingRequestId !== requestId
+    )
+      throw new Error("This continuation belongs to an earlier search request.");
+    const changed =
+      await tx.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=${creationKey}
+      WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "activeSearchKey" IS NULL AND "stoppedAt" IS NULL`;
+    if (changed !== 1) throw new Error("The search changed or is already in flight.");
+    const snapshot = await roleHardRequirementsSnapshot(tx, scope);
+    const reservedUsd = dispatch
+      ? await reserveRecruitingSearchBudget(tx, scope, runId, creationKey, dispatch.budget)
+      : undefined;
+    if (dispatch)
+      await recordPendingRecruitingSearch(tx, runId, scope.spaceId, dispatch.token, {
+        roleId: scope.roleId,
+        requestId,
+        maxPeople,
+        requirementsRevision: snapshot.revision,
+        hardCriteria: snapshot.hardCriteria,
+        candidateKeys: [],
+        creationKey,
+        createdAt: dispatch.createdAt,
+      });
+    return { requestId, maxPeople, ...snapshot, reservedUsd };
+  });
+}
+
+/** Persist scope and an opaque dispatch token on the native effect before Exa receives a POST. */
+export async function recordPendingRecruitingSearch(
+  db: Pick<PrismaClient, "externalEffect">,
+  runId: string,
+  spaceId: string,
+  token: string,
+  binding: {
+    roleId: string;
+    requestId: string | null;
+    maxPeople?: number;
+    requirementsRevision: number;
+    hardCriteria: { id: string; statement: string }[];
+    candidateKeys: string[];
+    creationKey: string;
+    createdAt: string;
+  },
+) {
+  const changed = await db.externalEffect.updateMany({
+    where: { runId, spaceId, idempotencyKey: binding.creationKey, status: "executing" },
+    data: { result: { pendingRecruitingSearch: { token, binding } } },
+  });
+  if (!changed.count) throw new Error("The native search claim is unavailable.");
+}
+
+/** A second invocation cannot spend again on the same still-uncollected named profile. */
+export async function reserveRecruitingRecheck(
+  db: PrismaClient,
+  scope: { roleId: string; userId: string; spaceId: string },
+  runId: string,
+  token: string,
+  binding: Parameters<typeof recordPendingRecruitingSearch>[4],
+  budget: RecruitingSearchBudget,
+) {
+  return db.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
+      WHERE id=${scope.roleId} AND "userId"=${scope.userId} AND "spaceId"=${scope.spaceId} FOR UPDATE`;
+    if (
+      !locked.length ||
+      (await roleHardRequirementsSnapshot(tx, scope)).revision !== binding.requirementsRevision
+    )
+      throw new Error("The role requirements changed before the recheck.");
+    if (binding.requestId) {
+      const request = await tx.recruitingSearchRequest.findUnique({
+        where: {
+          roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: binding.requestId },
+        },
+        select: { providerRefusal: true },
+      });
+      if (request?.providerRefusal)
+        throw new RecruitingSearchProviderRefusal(
+          request.providerRefusal,
+          await roleRequestProgress(tx, scope),
+        );
+    }
+    const underway = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT e.id FROM external_effects e JOIN runs r ON r.id=e."runId" AND r."userId"=${scope.userId}
+      CROSS JOIN LATERAL (SELECT COALESCE(e.result->'recruitingSearchBinding',e.result #> '{pendingRecruitingSearch,binding}') AS b) bound
+      WHERE e."spaceId"=${scope.spaceId} AND (
+        (e.status IN ('executing','uncertain') AND e.result ? 'pendingRecruitingSearch') OR
+        (e.status='completed' AND e.result ? 'recruitingSearchBinding' AND NOT e.result ? 'recruitingCollectionEffectId'))
+      AND b->>'creationKey'=e."idempotencyKey" AND b->>'roleId'=${scope.roleId}
+      AND b->>'requirementsRevision'=${String(binding.requirementsRevision)}
+      AND (b->'candidateKeys') ?| ARRAY[${Prisma.join(binding.candidateKeys)}]::text[] LIMIT 1`);
+    if (underway.length)
+      throw new Error("A named person is already being rechecked for these requirements.");
+    const reservedUsd = await reserveRecruitingSearchBudget(
+      tx,
+      scope,
+      runId,
+      binding.creationKey,
+      budget,
+    );
+    await recordPendingRecruitingSearch(tx, runId, scope.spaceId, token, binding);
+    return reservedUsd;
+  });
+}
+
+/** A late terminal receipt cannot unlock another request or a later search. */
+export async function releaseRecruitingDiscovery(
+  db: Pick<PrismaClient, "$executeRaw">,
+  binding: { roleId: string; requestId: string | null; creationKey: string },
+) {
+  if (!binding.requestId) return;
+  await db.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=NULL
+    WHERE "roleId"=${binding.roleId} AND "sourceMessageId"=${binding.requestId} AND "activeSearchKey"=${binding.creationKey}`;
+}
+
+/** A definite refusal frees only the original POST's budget and discovery slot. */
+export async function releaseRefusedRecruitingSearch(
+  prisma: PrismaClient,
+  binding: { roleId: string; requestId: string | null; creationKey: string },
+  token: string,
+  refusal?: { reason: string; userId: string; spaceId: string; retryable?: boolean },
+) {
+  return prisma.$transaction(async (tx) => {
+    // Source sequence is shared with native recruiter input. Lock thread then role, as admission does.
+    if (refusal && binding.requestId) {
+      await tx.$queryRaw`SELECT t.id FROM threads t JOIN recruiting_roles r ON r."sourceThreadId"=t.id
+        WHERE r.id=${binding.roleId} AND r."spaceId"=${refusal.spaceId} AND r."userId"=${refusal.userId} FOR UPDATE OF t`;
+      await tx.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${binding.roleId} FOR UPDATE`;
+    }
+    const changed = await tx.$executeRaw`UPDATE external_effects SET result=CASE
+      WHEN ${Boolean(refusal?.retryable && binding.requestId)} AND result#>'{pendingRecruitingSearch,binding,candidateKeys}'='[]'::jsonb
+      THEN jsonb_build_object('retryableRecruitingDiscovery',result#>'{pendingRecruitingSearch,binding}', 'error',${refusal?.reason ?? ""}::text)
+      ELSE '{}'::jsonb END,
+      "recruitingReservedUsd"=NULL, status='executing', "updatedAt"=CURRENT_TIMESTAMP
+      WHERE "idempotencyKey"=${binding.creationKey} AND status IN ('executing','uncertain')
+        AND result #>> '{pendingRecruitingSearch,token}'=${token}
+        AND result #>> '{pendingRecruitingSearch,binding,roleId}'=${binding.roleId}`;
+    if (!changed) return;
+    await releaseRecruitingDiscovery(tx, binding);
+    if (!refusal || refusal.retryable) return;
+    let progress: Awaited<ReturnType<typeof roleRequestProgress>> | undefined;
+    if (binding.requestId) {
+      await tx.$executeRaw`UPDATE recruiting_search_requests q SET
+        "providerRefusal"=${refusal.reason}, "providerRefusedThroughSeq"=t."nextMessageSeq"-1
+        FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId"
+        WHERE q."roleId"=r.id AND r.id=${binding.roleId} AND r."spaceId"=${refusal.spaceId}
+          AND r."userId"=${refusal.userId} AND q."sourceMessageId"=${binding.requestId}`;
+      const current = await roleRequestProgress(tx, { ...refusal, roleId: binding.roleId });
+      if (current.requestId === binding.requestId) progress = current;
+    }
+    const message = new RecruitingSearchProviderRefusal(refusal.reason, progress).message;
+    // A worker crash after this transaction still replays this exact refusal for the original invocation.
+    await tx.externalEffect.updateMany({
+      where: { idempotencyKey: binding.creationKey, spaceId: refusal.spaceId, status: "executing" },
+      data: { status: "failed", result: { error: message } },
+    });
+    return message;
+  });
+}
+
+/** A definite refusal outlives its tool call. The same session can resume a still-open request
+ * after the backoff, including a first calibration search. No external call occurs in the sweep. */
+export async function wakeUnsubmittedRecruitingSearches(
+  prisma: PrismaClient,
+  now: Date,
+  limit: number,
+) {
+  const before = new Date(now.getTime() - 120_000);
+  const retries = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      roleId: string;
+      threadId: string;
+      spaceId: string;
+      userId: string;
+      botId: string;
+      requestId: string;
+    }>
+  >(Prisma.sql`SELECT e.id,r.id AS "roleId",n."threadId",n."spaceId",n."userId",n."botId",
+      e.result#>>'{retryableRecruitingDiscovery,requestId}' AS "requestId"
+    FROM external_effects e JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
+    JOIN recruiting_roles r ON r.id=e.result#>>'{retryableRecruitingDiscovery,roleId}'
+      AND r."userId"=n."userId" AND r."spaceId"=n."spaceId" AND r."sourceThreadId"=n."threadId"
+    WHERE e.status IN ('executing','failed') AND e.result ? 'retryableRecruitingDiscovery'
+      AND e.result#>>'{retryableRecruitingDiscovery,creationKey}'=e."idempotencyKey"
+      AND e."updatedAt" < ${before} ORDER BY e."updatedAt",e.id LIMIT ${limit}`);
+  for (const retry of retries) {
+    await prisma.$transaction(async (tx) => {
+      const eligible = await tx.$queryRaw<{ id: string }[]>`SELECT t.id FROM threads t
+        JOIN recruiting_roles r ON r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
+        WHERE t.id=${retry.threadId} AND r.id=${retry.roleId} AND r."archivedAt" IS NULL
+          AND (t."botId"=${retry.botId} OR EXISTS (SELECT 1 FROM chat_group_members m JOIN bots b ON b.id=m."botId"
+            WHERE m."groupId"=t."groupId" AND m."botId"=${retry.botId} AND b."archivedAt" IS NULL))
+        FOR UPDATE OF t`;
+      const claimed = await tx.$executeRaw`UPDATE external_effects SET status='failed',
+        result=result-'retryableRecruitingDiscovery',"updatedAt"=CURRENT_TIMESTAMP WHERE id=${retry.id}
+        AND status IN ('executing','failed') AND result ? 'retryableRecruitingDiscovery' AND "updatedAt" < ${before}`;
+      if (claimed && eligible.length)
+        await continueRoleDiscovery(tx, retry, `unsubmitted:${retry.id}`, retry.requestId, true);
+    });
+  }
+}
+
+/** Tie completion of autosave to the exact native create, including empty and failed results. */
+export async function markRecruitingSearchCollected(
+  db: Pick<PrismaClient, "$executeRaw">,
+  binding: { roleId: string; creationKey: string; runId: string },
+  terminalEffectId: string,
+) {
+  await db.$executeRaw`UPDATE external_effects SET result =
+    result || jsonb_build_object('recruitingCollectionEffectId', ${terminalEffectId}::text)
+    WHERE "idempotencyKey"=${binding.creationKey} AND status='completed'
+    AND result #>> '{recruitingSearchBinding,roleId}'=${binding.roleId}
+    AND result #>> '{recruitingSearchBinding,runId}'=${binding.runId}
+    AND NOT result ? 'recruitingCollectionEffectId'`;
+}
+
+/** Create receipts survive a restart between provider response, countdown and collection. */
+export async function uncollectedRecruitingSearches(
+  db: Db,
+  batchSize: number,
+  creationKey?: string,
+) {
+  return db.$queryRaw<{ threadId: string; botId: string; agentRunId: string }[]>(Prisma.sql`
+    SELECT r."threadId", r."botId", e.result #>> '{recruitingSearchBinding,runId}' AS "agentRunId"
+      FROM external_effects e JOIN runs r ON r.id=e."runId" AND r."spaceId"=e."spaceId"
+      JOIN threads t ON t.id=r."threadId" AND t."activeRecruitingRoleId"=e.result #>> '{recruitingSearchBinding,roleId}'
+     WHERE e.status='completed' AND e.result ? 'recruitingSearchBinding'
+       AND e.result #>> '{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+       AND NOT e.result ? 'recruitingCollectionEffectId'
+       AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests q
+         WHERE q."roleId"=e.result #>> '{recruitingSearchBinding,roleId}'
+           AND q."sourceMessageId"=e.result #>> '{recruitingSearchBinding,requestId}'
+           AND q."stoppedAt" IS NOT NULL
+           AND coalesce(e.result #> '{recruitingSearchBinding,candidateKeys}', '[]'::jsonb)='[]'::jsonb)
+       AND NOT EXISTS (SELECT 1 FROM external_effects estimate WHERE estimate."idempotencyKey" =
+         concat('work_estimate:', e.result #>> '{recruitingSearchBinding,runId}') AND estimate.status='cancelled')
+       ${creationKey ? Prisma.sql`AND e."idempotencyKey"=${creationKey}` : Prisma.empty}
+     ORDER BY e."createdAt", e.id LIMIT ${batchSize}
+  `);
+}
+
+/** Historical receipts did not retain the original status of an unsupported assertion. */
+export function pendingExaFindingReason(
+  statement: string,
+  finding?: {
+    providerStatus?: unknown;
+    verificationIssue?: unknown;
+    sourceUrls?: unknown;
+    evidence?: unknown;
+  },
+) {
+  const requirement = `“${statement}”`;
+  if (!finding || finding.verificationIssue === "unmatched_requirement")
+    return `No matching Exa finding is available for ${requirement}.`;
+  const judgment =
+    finding.providerStatus === "confirmed"
+      ? `Exa reported a match for ${requirement}.`
+      : finding.providerStatus === "contradicted"
+        ? `Exa reported a contradiction for ${requirement}.`
+        : finding.providerStatus === "insufficient"
+          ? `Exa reported insufficient evidence for ${requirement}.`
+          : undefined;
+  if (finding.verificationIssue === "missing_evidence" || !finding.evidence)
+    return judgment
+      ? `${judgment} The finding lacks supporting detail.`
+      : `Supporting detail is missing for ${requirement}.`;
+  if (
+    finding.verificationIssue === "unattributed_source" ||
+    !Array.isArray(finding.sourceUrls) ||
+    !finding.sourceUrls.length
+  )
+    return judgment
+      ? `${judgment} No source is linked to that finding.`
+      : `No source is linked to the requirement ${requirement}.`;
+  return judgment ?? `The available evidence has not established ${requirement}.`;
+}
+
+/** Keep Jev's historical columns. At a given revision only a newer search may supersede the first receipt. */
+export async function saveExaAssessment(
+  db: Db,
+  roleId: string,
+  candidateKey: string,
+  revision: number,
+  evidence: ExaAssessmentEvidence,
+) {
+  await db.$queryRaw(Prisma.sql`
+    INSERT INTO "recruiting_assessments" AS a ("roleId", "candidateKey", "requirementsRevision", "summary", "exaEvidence")
+    VALUES (${roleId}, ${candidateKey}, ${revision}, '', ${JSON.stringify({ ...evidence, assessor: "exa" })}::jsonb)
+    ON CONFLICT ("roleId","candidateKey","requirementsRevision") DO UPDATE
+    SET "exaEvidence" = EXCLUDED."exaEvidence", "updatedAt" = CURRENT_TIMESTAMP
+    WHERE a."exaEvidence" IS NULL OR
+      (a."exaEvidence"->>'createdAt', a."exaEvidence"->>'creationKey')
+      < (EXCLUDED."exaEvidence"->>'createdAt', EXCLUDED."exaEvidence"->>'creationKey')
+  `);
+}
 
 export type RecruitingAssessmentWrite = PersonAssessment & { candidateKey: string };
 
@@ -86,34 +442,157 @@ export async function claimRecruitingAssessments(
   return rows.map((row) => row.candidateKey);
 }
 
+/** Earlier materialized findings did not retain whether their native source covered the
+ * person or one finding. Re-read those receipts once per distinct effect in this result set. */
+export async function historicalExaEvidence(
+  db: Db,
+  rows: readonly {
+    roleId: string;
+    candidateKey: string | null;
+    requirementsRevision: number;
+    exaEvidence: unknown;
+  }[],
+) {
+  const replayed = new Map<unknown, ExaAssessmentEvidence | null>();
+  const missing = rows.flatMap((row) => {
+    const evidence = row.exaEvidence as ExaAssessmentEvidence | null;
+    return row.candidateKey &&
+      evidence?.sourceEffectId &&
+      Array.isArray(evidence.hardCriteria) &&
+      evidence.hardCriteria.some((finding) => !Array.isArray(finding.sources))
+      ? [{ ...row, candidateKey: row.candidateKey, evidence }]
+      : [];
+  });
+  if (!missing.length) return replayed;
+  const receipts = await db.$queryRaw<{ id: string; receipt: unknown }[]>(Prisma.sql`
+    SELECT e.id, envelope.receipt FROM external_effects e
+      JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
+      CROSS JOIN LATERAL (SELECT coalesce(e.result->'providerResult', e.result) AS receipt) envelope
+      JOIN recruiting_roles r ON r.id=envelope.receipt #>> '{recruitingSearchBinding,roleId}'
+        AND r."spaceId"=e."spaceId" AND r."userId"=n."userId"
+      WHERE e.status='completed' AND e."recruitingExaSource"
+        AND e.id IN (${Prisma.join([...new Set(missing.map((x) => x.evidence.sourceEffectId))])})
+  `);
+  const byEffect = new Map<
+    string,
+    { binding: ExaRunBinding; people: Map<string, ExaAssessmentEvidence> }
+  >();
+  for (const { id, receipt } of receipts) {
+    const binding = ExaRunBinding.safeParse(
+      (receipt as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
+    );
+    if (binding.success)
+      byEffect.set(id, {
+        binding: binding.data,
+        people: exaAssessments(mcpObject(receipt), binding.data, id),
+      });
+  }
+  for (const row of missing) {
+    // A historical assertion without its bound native receipt has no verified source.
+    replayed.set(row.exaEvidence, null);
+    const receipt = byEffect.get(row.evidence.sourceEffectId);
+    if (!receipt) continue;
+    const { binding } = receipt;
+    if (
+      binding.roleId !== row.roleId ||
+      binding.requirementsRevision !== row.requirementsRevision ||
+      binding.runId !== row.evidence.runId ||
+      binding.creationKey !== row.evidence.creationKey ||
+      binding.requestId !== row.evidence.requestId
+    )
+      continue;
+    const evidence = receipt.people.get(row.candidateKey);
+    if (evidence) replayed.set(row.exaEvidence, evidence);
+  }
+  return replayed;
+}
+
 /**
  * Each person's assessment on the role: their verdicts on the latest revision they were judged on,
  * else their latest "not checked" mark. Optionally only the people named.
  */
 export async function readRecruitingAssessments(
-  db: Pick<PrismaClient, "recruitingAssessment">,
+  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw">,
   roleId: string,
   candidateKeys?: readonly string[],
 ): Promise<Map<string, PersonAssessment>> {
-  if (candidateKeys && !candidateKeys.length) return new Map();
+  return (await readRecruitingAssessmentPage(db, roleId, candidateKeys)).assessments;
+}
+
+/** Both report fields and current evidence come from the same batched read for these people. */
+export async function readRecruitingAssessmentPage(
+  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw">,
+  roleId: string,
+  candidateKeys?: readonly string[],
+) {
+  const assessments = new Map<string, PersonAssessment>();
+  const evidenceByKey = new Map<string, unknown>();
+  if (candidateKeys && !candidateKeys.length)
+    return { assessments, evidenceByKey, hardCriteria: [] };
   const rows = await db.recruitingAssessment.findMany({
     where: { roleId, ...(candidateKeys ? { candidateKey: { in: [...candidateKeys] } } : {}) },
     orderBy: { requirementsRevision: "desc" },
     select: {
       candidateKey: true,
+      exaEvidence: true,
       requirementsRevision: true,
       criteria: true,
       summary: true,
       locationTag: true,
     },
   });
-  const assessments = new Map<string, PersonAssessment>();
-  for (const { candidateKey, criteria, ...row } of rows) {
+  const current = rows.some((row) => row.exaEvidence)
+    ? await roleHardRequirementsSnapshot(db, { roleId })
+    : null;
+  const replayed = await historicalExaEvidence(
+    db,
+    rows
+      .filter((row) => row.requirementsRevision === current?.revision)
+      .map((row) => ({ ...row, roleId })),
+  );
+  for (const { candidateKey, criteria, exaEvidence: stored, ...row } of rows) {
+    const exaEvidence = replayed.has(stored) ? replayed.get(stored) : stored;
+    if (exaEvidence) {
+      const active = row.requirementsRevision === current?.revision;
+      if (active) evidenceByKey.set(candidateKey, exaEvidence);
+      const previous = assessments.get(candidateKey);
+      if (!active && previous?.sourceUrls !== undefined) continue;
+      const evidence = exaEvidence as ExaAssessmentEvidence;
+      const labels = { confirmed: "Met", insufficient: "Unknown", contradicted: "Gap" };
+      const levels = { confirmed: "strong", insufficient: "silent", contradicted: "opposite" };
+      const findings = evidence.hardCriteria.map((f) => ({
+        ...f,
+        level: levels[f.status],
+        ...(f.status === "insufficient"
+          ? { pendingReason: pendingExaFindingReason(f.statement, f) }
+          : {}),
+      }));
+      const summary = !active
+        ? "Not checked - requirements have changed"
+        : findings.length
+          ? findings
+              .map((f) => f.pendingReason ?? `${labels[f.status]} - ${f.statement}`)
+              .join("\n")
+          : evidence.sourceUrls.length
+            ? "No explicit hard requirements"
+            : "Not checked - no cited source";
+      assessments.set(candidateKey, {
+        ...row,
+        summary,
+        criteria: active ? findings : null,
+        sourceUrls: active ? evidence.sourceUrls : [],
+        ...(row.summary || previous?.summary
+          ? { historicalSummary: row.summary || previous?.summary }
+          : {}),
+      });
+      continue;
+    }
     const assessment = { ...row, criteria: Array.isArray(criteria) ? criteria : null };
     const kept = assessments.get(candidateKey);
-    if (!kept || (!kept.criteria && assessment.criteria)) assessments.set(candidateKey, assessment);
+    if (!kept || (kept.sourceUrls === undefined && !kept.criteria && assessment.criteria))
+      assessments.set(candidateKey, assessment);
   }
-  return assessments;
+  return { assessments, evidenceByKey, hardCriteria: current?.hardCriteria ?? [] };
 }
 
 /** An assessment as the person's report lines in Results. */
@@ -138,7 +617,23 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
       {
         label: raw.statement.replace(/\s*\n\s*/g, " ") + place,
         level: raw.level,
+        ...("status" in raw && typeof raw.status === "string"
+          ? { evidenceStatus: raw.status }
+          : {}),
+        ...("pendingReason" in raw && typeof raw.pendingReason === "string"
+          ? { pendingReason: raw.pendingReason }
+          : {}),
+        ...("providerStatus" in raw && typeof raw.providerStatus === "string"
+          ? { providerStatus: raw.providerStatus }
+          : {}),
+        ...("verificationIssue" in raw && typeof raw.verificationIssue === "string"
+          ? { verificationIssue: raw.verificationIssue }
+          : {}),
         evidence: "evidence" in raw && typeof raw.evidence === "string" ? raw.evidence : "",
+        ...("sources" in raw && Array.isArray(raw.sources) ? { sources: raw.sources } : {}),
+        ...("sourceUrls" in raw && Array.isArray(raw.sourceUrls)
+          ? { sourceUrls: raw.sourceUrls.filter((url): url is string => typeof url === "string") }
+          : {}),
       },
     ];
   });
@@ -155,8 +650,23 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
           {
             label: "Requirements assessment",
             value: assessment.summary,
-            sourceUrls: [],
+            sourceUrls: assessment.sourceUrls ?? [],
             ...retained,
+            structuredValue: {
+              ...(retained.structuredValue as Record<string, unknown> | undefined),
+              assessor: assessment.sourceUrls !== undefined ? "exa" : "jev",
+              requirementsRevision: assessment.requirementsRevision,
+            },
+          },
+        ]
+      : []),
+    ...(assessment.historicalSummary
+      ? [
+          {
+            label: "Earlier profile assessment",
+            value: assessment.historicalSummary,
+            sourceUrls: [],
+            structuredValue: { assessor: "jev" },
           },
         ]
       : []),
@@ -165,3 +675,9 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
       : []),
   ];
 }
+
+export type {
+  ExaAssessmentEvidence,
+  ExaFindingStatus,
+  ExaVerificationIssue,
+} from "@rakazo/contracts";

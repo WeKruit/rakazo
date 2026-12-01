@@ -93,19 +93,38 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** One role's line: counts and states read from its records, never a stage (P9). */
 function roleText(role: RoleActivity): string {
   const now = [
-    `${plural(role.shown, "person", "people")} shown`,
+    ...(role.progress.target === null
+      ? ["no saved search target"]
+      : [
+          `${role.progress.counted} / ${role.progress.target} verified for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
+        ]),
+    ...(role.progress.providerRefusal
+      ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
+      : []),
+    ...(role.progress.unconfirmedSearch
+      ? [
+          "the search receipt is unconfirmed; the previous dispatch must be reconciled before another search",
+        ]
+      : []),
     ...(role.search
       ? [
           `a people search is running${role.search.startedAt ? ` (started ${minute(role.search.startedAt)}${role.search.estimateMs ? `, estimated ${Math.max(1, Math.round(role.search.estimateMs / 60_000))} min` : ""})` : ""}`,
         ]
-      : []),
+      : role.progress.remaining &&
+          !role.progress.stopped &&
+          !role.progress.limit &&
+          !role.progress.unconfirmedSearch
+        ? ["no active people-search run is recorded"]
+        : []),
     ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),
   ];
   const lines = [`- ${JSON.stringify(role.title).replace(/</g, "\\u003c")}: ${now.join("; ")}.`];
   if (role.since) {
     const changes = [
-      ...(role.since.shown
-        ? [`${plural(role.since.shown, "more person", "more people")} shown`]
+      ...(role.since.verifiedPresented
+        ? [
+            `${plural(role.since.verifiedPresented, "verified person", "verified people")} presented`,
+          ]
         : []),
       ...(role.since.emailsSent ? [`${plural(role.since.emailsSent, "email")} sent`] : []),
       ...(role.since.repliesReceived

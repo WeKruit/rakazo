@@ -10,6 +10,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { journeyModelResponse } from "../../packages/testkit/src/journey-model.ts";
+import { createRecruitingInstructionProbe } from "./fixtures/recruiting-instruction-delivery.mjs";
 
 // From a repo root, run node --import tsx infra/acceptance/product-role-return.mjs <scenario>.
 // Each scenario needs a separate migrated, empty, loopback product_role_* database.
@@ -60,9 +61,12 @@ assert.ok(
     "steer",
     "queued-stop",
     "double",
+    "instructions",
   ].includes(mode),
   "choose a supported scenario",
 );
+const instructionProbe =
+  mode === "instructions" ? await createRecruitingInstructionProbe() : undefined;
 const cardMode = ["edit", "withdraw", "stop"].includes(mode);
 const wakeText = "Independent research update " + randomUUID();
 const typedText = "Use the corrected schedule in my latest note.";
@@ -93,6 +97,11 @@ const server = createServer(async (req, res) => {
   if (!req.url.startsWith("/v1/messages")) {
     res.writeHead(404);
     return res.end();
+  }
+  if (instructionProbe) {
+    const response = journeyModelResponse(simulatedModel, d.stream, instructionProbe.modelBlock(d));
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    return res.end(await response.text());
   }
   const msgs = d.messages ?? [];
   const flat = msgs.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
@@ -355,7 +364,9 @@ try {
     addressing: "coordinator",
     text: "Open a new Platform Product role, and have its lead confirm this exact request.",
   });
-  if (mode === "queued-stop") {
+  if (instructionProbe) {
+    await instructionProbe.verify({ prisma: app.prisma, jobs: app.jobs, rpc, until, userId });
+  } else if (mode === "queued-stop") {
     await until("the original model request is in flight", () => steeringTurnStarted);
     await rpc("threads/send", {
       groupId: global.id,

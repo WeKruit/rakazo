@@ -61,7 +61,7 @@ describe("recruiting_feedback arguments", () => {
     ).toBe("role-2");
   });
 
-  it("fills the role, revision and sources and reads a round review as its direction", async () => {
+  it("fills the role, revision and sources while preserving the agent's chosen round operation", async () => {
     const { args, error } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
       target: "round",
       operation: "review",
@@ -70,14 +70,17 @@ describe("recruiting_feedback arguments", () => {
     expect(error).toBeUndefined();
     expect(args).toEqual({
       target: "round",
-      operation: "scope",
+      operation: "review",
       intent,
       roleId: "role-1",
       expectedRoleRevision: 4,
       sourceRefs: [],
       summary: intent.quote,
     });
-    expect(RecruitingFeedbackInputSchema.safeParse(args).success).toBe(true);
+    expect(RecruitingFeedbackInputSchema.safeParse(args).success).toBe(false);
+    expect(RecruitingFeedbackInputSchema.safeParse({ ...args, operation: "scope" }).success).toBe(
+      true,
+    );
   });
 
   it("reads expectedRevision on role feedback as the role's revision, and keeps it on a preference", async () => {
@@ -87,7 +90,7 @@ describe("recruiting_feedback arguments", () => {
       operation: "review",
       fit: "not_fit",
       expectedRevision: 3,
-      candidateKeys: ["Jane Doe"],
+      candidateKeys: [people[0]!.candidateKey],
       intent,
     });
     expect(args).toMatchObject({
@@ -103,11 +106,11 @@ describe("recruiting_feedback arguments", () => {
     expect(preference.args).toMatchObject({ expectedRevision: 2 });
   });
 
-  it("names people by their full name or profile link", async () => {
+  it("accepts a saved key and the exact profile URL belonging to the other selected candidate", async () => {
     const { args, error } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
       target: "candidate",
       operation: "review",
-      candidateKeys: ["Jane Doe", "https://www.linkedin.com/in/sam-lee-77/"],
+      candidateKeys: [people[0]!.candidateKey, "https://www.linkedin.com/in/sam-lee-77/"],
       intent,
       summary: "Not a fit",
     });
@@ -115,21 +118,21 @@ describe("recruiting_feedback arguments", () => {
     expect(args.candidateKeys).toEqual(people.map((person) => person.candidateKey));
   });
 
-  it("saves which way the recruiter went on people, however the call words it", async () => {
-    for (const [given, fit] of [
-      [{ operation: "review", fit: "Not a fit" }, "not_fit"],
-      [{ operation: "rejected" }, "not_fit"],
-      [{ operation: "review", fit: "good" }, "good_example"],
+  it("leaves unsupported candidate verdicts for the agent to correct", async () => {
+    for (const given of [
+      { operation: "review", fit: "Not a fit" },
+      { operation: "rejected" },
+      { operation: "review", fit: "good" },
     ] as const) {
       const { args, error } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
         target: "candidate",
-        candidateKeys: ["Jane Doe"],
+        candidateKeys: [people[0]!.candidateKey],
         intent,
         ...given,
       });
       expect(error).toBeUndefined();
-      expect(args).toMatchObject({ operation: "review", fit });
-      expect(RecruitingFeedbackInputSchema.safeParse(args).success).toBe(true);
+      expect(args).toMatchObject(given);
+      expect(RecruitingFeedbackInputSchema.safeParse(args).success).toBe(false);
     }
     expect(
       RecruitingFeedbackInputSchema.safeParse({
@@ -147,8 +150,14 @@ describe("recruiting_feedback arguments", () => {
     ).toBe(false);
   });
 
-  it("lists the round's people when a name matches no one or none is given", async () => {
-    for (const candidateKeys of [["Pat Kim"], undefined]) {
+  it("returns saved names and keys for the agent to choose when a key is missing or inexact", async () => {
+    for (const candidateKeys of [
+      ["Pat Kim"],
+      ["Jane Doe"],
+      ["linkedin:/in/jane-doe-placeholder"],
+      ["linkedin:/in/same-lee-77"],
+      undefined,
+    ]) {
       const { error } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
         target: "candidate",
         operation: "review",
@@ -158,7 +167,7 @@ describe("recruiting_feedback arguments", () => {
       expect(error).toMatch(/^Not recorded: nothing was saved\. /);
       expect(error).toContain("Jane Doe = linkedin:/in/jane-doe-1a2b");
       expect(error).toContain('target "round" with operation "scope"');
-      if (candidateKeys) expect(error).toContain('No saved person on this role matches "Pat Kim"');
+      if (candidateKeys) expect(error).toContain(JSON.stringify(candidateKeys[0]));
     }
   });
 

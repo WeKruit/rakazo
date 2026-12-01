@@ -179,6 +179,16 @@ export function MailReplyAskContent({
               ) : (
                 anchor || t`Original email`
               )}
+              {reply.inReplyTo.receivedContent ? (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    {reply.inReplyTo.receivedContent.isSnippet
+                      ? t`Original email preview`
+                      : t`Original email text`}
+                  </summary>
+                  <p className="mt-1 whitespace-pre-wrap">{reply.inReplyTo.receivedContent.text}</p>
+                </details>
+              ) : null}
             </dd>
             <dt className="text-muted-foreground">
               <Trans>To</Trans>

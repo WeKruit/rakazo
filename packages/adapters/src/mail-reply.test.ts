@@ -59,6 +59,7 @@ const connector = (email = "mailbox@example.test") =>
                       sender: "Candidate <candidate@example.test>",
                       to: ["mailbox@example.test"],
                       subject: "Original subject",
+                      messageText: "I already sent my résumé. Thursday works for me.",
                     },
                   ],
                 },
@@ -94,7 +95,8 @@ describe("mail reply provenance", () => {
       from: "mailbox@example.test",
       to: ["candidate@example.test"],
       body: args.message_body,
-      inReplyTo: { emailId: "original", sourceId: "connection", threadId: "gmail-thread" },
+      inReplyTo: { emailId: "original", sourceId: "connection", threadId: "gmail-thread",
+        receivedContent: { text: "I already sent my résumé. Thursday works for me.", isSnippet: false } },
       status: "needs_approval",
     });
     await expect(
@@ -124,6 +126,38 @@ describe("mail reply provenance", () => {
         draft,
       ),
     ).resolves.toMatchObject({ inReplyTo: { emailId: "original" } });
+  });
+  it("indexes the exact incoming Gmail message from the account that read it before providing the Inbox link", async () => {
+    const observed = vi.fn(async () => {});
+    const draft = await readGmailReplyCard(connector(), route, args, context, undefined, observed);
+    expect(observed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sourceId: "connection",
+        providerMessageId: "original",
+        providerThreadId: "gmail-thread",
+        eaccount: "mailbox@example.test",
+        direction: "received",
+        snippet: false,
+        body: "I already sent my résumé. Thursday works for me.",
+      }),
+    );
+    expect(draft.inReplyTo.inboxKey).toBe(
+      JSON.stringify(["connection", null, "mailbox@example.test", "gmail-thread"]),
+    );
+    await expect(
+      readGmailReplyCard(
+        connector(),
+        { ...route, resourceId: "other-account" },
+        args,
+        context,
+        draft,
+      ),
+    ).rejects.toThrow(/changed/);
+    await expect(
+      readGmailReplyCard(connector(), route, args, context, undefined, async () => {
+        throw new Error("The message belongs to another role");
+      }),
+    ).rejects.toThrow(/another role/);
   });
   // Branch play 11-29, candidate-long-conversation: an id copied with one character dropped was
   // told only "The original email is unavailable." and retried three times unchanged.
@@ -206,6 +240,7 @@ describe("mail reply provenance", () => {
         eaccount: "sender@example.test",
         from_address_email: "candidate@example.test",
         subject: "Original",
+        content_preview: "Only the provider preview is available",
         organization_id: "20000000-0000-4000-8000-000000000001",
         thread_id: "provider-thread",
       },
@@ -217,6 +252,7 @@ describe("mail reply provenance", () => {
       body: "Full draft",
       inReplyTo: {
         emailId: "email",
+        receivedContent: { text: "Only the provider preview is available", isSnippet: true },
         inboxKey: JSON.stringify(["source", null, "sender@example.test", "provider-thread"]),
       },
     });

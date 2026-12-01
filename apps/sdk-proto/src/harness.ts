@@ -149,6 +149,7 @@ export type HarnessSessionInput = {
    * Plugins in the Claude Code plugin format (.claude-plugin/plugin.json, skills/, .mcp.json with
    * ${VAR} placeholders), each with the values for its placeholders in this session.
    */
+  skills?: string[];
   plugins: Array<{ path: string; env: Record<string, string> }>;
   /** Postgres connection for the harness's own session storage. */
   databaseUrl: string;

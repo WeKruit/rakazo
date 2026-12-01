@@ -3,9 +3,14 @@ import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core"
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
-import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
+import {
+  isRecruitingSpawnKey,
+  RECRUITING_SHARED_INSTRUCTIONS,
+  recruitingBotKey,
+} from "@rakazo/core";
 import {
   type accountSpend,
+  currentRecruitingBotInstructions,
   parseComputerMode,
   readRoleActivity,
   seesOperatorSpend,
@@ -345,18 +350,20 @@ export async function loadSessionConfig(
   // A recruiter never sees a provider's name; a bot with the people search is recruiting too.
   const hideVendors = Boolean(
     isRecruitingSpawnKey(bot.spawnKey) ||
+      thread.groupId?.startsWith("recruiting-global-") ||
       thread.activeRecruitingRoleId ||
       (!bot.spawnKey && recruitingBotKey(bot) && recruitingBotKey(bot) !== "main") ||
       assembled.recruitingSearch,
   );
-  const [groupContext, botDirectory] = await Promise.all([
+  const [groupContext, botDirectory, instructions] = await Promise.all([
     thread.groupId
       ? loadGroupContext(deps.prisma, thread.groupId, { id: bot.id, name: bot.name })
       : undefined,
     loadBotDirectory(deps.prisma, { ...botScope, groupId: thread.groupId }),
+    currentRecruitingBotInstructions(deps.prisma, scope, bot),
   ]);
   const systemPrompt = runSystemPrompt({
-    botInstructions: botInstructionsFor(thread.groupId, bot, SESSION_TRIGGER),
+    botInstructions: botInstructionsFor(thread.groupId, { ...bot, instructions }, SESSION_TRIGGER),
     groupContext,
     messagingContext: messagingContextFor(hasMessagingIdentity, false),
     // A session always carries its history and compaction summaries.
@@ -390,7 +397,7 @@ export async function loadSessionConfig(
           }),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
-    recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
+    recruitingSharedInstructions: hideVendors ? RECRUITING_SHARED_INSTRUCTIONS : undefined,
     accountName: owner?.name,
   });
   // The guards are made once the tool set exists; a held call reads them when it runs.

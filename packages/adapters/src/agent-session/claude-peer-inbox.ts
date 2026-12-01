@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { submitSessionInput } from "@rakazo/db";
+import { type PeerReturn, sourceCallForReceipt } from "./claude-peer-return.js";
 
 export type NativePeerReceipt = { id: string; sender: string; prompt: string };
 export const peerBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -52,7 +53,7 @@ export async function recordSupervisorInput(
   if (!peer?.title.startsWith("role-") || origin.name !== peer.title)
     throw new Error("The received result does not belong to a role in this account.");
   // A sender can die before flushing its own tool result. Correlate the verified
-  // receiver-side native receipt with that sender's single reserved call and exact body.
+  // receiver-side native receipt with the original reserved call when it is unambiguous.
   const source = await tx.sessionValue.findFirst({
     where: {
       namespace: "claude-agent-sdk",
@@ -67,14 +68,14 @@ export async function recordSupervisorInput(
           },
         },
       },
-      value: { path: ["outgoingHash"], equals: peerBodyHash(origin.body) },
     },
     select: { sessionId: true, value: true },
   });
-  const sent = source?.value as { callId?: string; runId?: string } | null;
+  const sent = source?.value as PeerReturn | null;
+  const sourceCall = sent && sourceCallForReceipt(sent, origin.msg_id, peerBodyHash(origin.body));
   const binding =
-    source && sent?.callId && sent.runId
-      ? { sourceSession: source.sessionId, sourceRun: sent.runId, sourceCall: sent.callId }
+    source && sent?.runId && sourceCall
+      ? { sourceSession: source.sessionId, sourceRun: sent.runId, sourceCall }
       : {};
   const { inputId } = await submitSessionInput(tx, {
     sessionId,

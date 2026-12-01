@@ -16,6 +16,7 @@ import {
 
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
 import { CandidateWindow } from "./CandidateWindow";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 export function RecruitingLegacyResults({
   model,
   candidateKeys,
@@ -57,7 +58,7 @@ export function RecruitingLegacyResults({
       {candidatePage ? (
         <>
           <p className="text-xs text-muted-foreground">
-            <Plural value={candidatePage.total} _1="# candidate" other="# candidates" />
+            <Plural value={candidatePage.total} _1="# saved candidate" other="# saved candidates" />
           </p>
           {candidatePage.crmTarget ? (
             <p className="text-xs text-muted-foreground">
@@ -181,6 +182,10 @@ export function RecruitingLegacyResults({
                             roleRevisionId={workspace?.revision.id}
                             showDiagnostics={showDiagnostics}
                           />
+                          <CurrentHardRequirements
+                            qualification={candidate.qualification}
+                            withHeading
+                          />
                           {showCrm ? (
                             <p className="text-xs text-muted-foreground">
                               <Trans>Pipeline</Trans> · <CrmStatus sync={candidate.crm} />
@@ -228,7 +233,8 @@ export function RecruitingLegacyResults({
                         t`Company`,
                         t`Location`,
                         ...(presentation !== "workspace" ? [t`Profile`] : []),
-                        t`Research match`,
+                        t`Search grade`,
+                        t`Current hard requirements`,
                         ...(candidateTableDetails ? [t`Criteria`] : []),
                         ...(candidateTableDetails ? [t`Research round`, t`Feedback`] : []),
                         ...(showCrm ? [t`Pipeline`] : []),
@@ -294,6 +300,9 @@ export function RecruitingLegacyResults({
                         showDiagnostics={showDiagnostics}
                         compact
                       />
+                    </td>
+                    <td className="min-w-48 py-2 pe-3">
+                      <CurrentHardRequirements qualification={candidate.qualification} />
                     </td>
                     {candidateTableDetails ? (
                       <td className="min-w-48 py-2 pe-3 text-xs">

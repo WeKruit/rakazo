@@ -46,6 +46,7 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
   ): ConnectorCatalogDeps => ({
     prisma: deps.prisma,
     connector,
+    artifacts: deps.artifacts,
     effects,
     context: adapterContext,
     secrets: deps.secrets,
@@ -56,8 +57,6 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
     jobs: deps.jobs,
     ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
     ...(deps.connector ? { connector: deps.connector } : {}),
-    ...(deps.judge ? { judge: deps.judge } : {}),
-    ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
     ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
     adapterContext: (call: Parameters<ReturnType<typeof adapterContextFor>>[1] & object) =>
       adapterContext(call.scope, call),
@@ -113,7 +112,10 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
   return {
     catalogs: [
       ...builtinCatalogs(builtin, async () => builtinNames),
-      recruitingCatalog(recruitingDeps, connector ? { send: createConnectorSend(connector) } : {}),
+      recruitingCatalog(
+        recruitingDeps,
+        connector ? { send: createConnectorSend(connector), connector } : {},
+      ),
       ...(connector ? [connectorCatalog(connector)] : []),
     ],
     services: { effects, confirmation },

@@ -174,7 +174,20 @@ export function candidateSections(
             label: check.label,
             status: SAVED_LEVELS.get(check.level) ?? "unknown",
             text: typeof check.evidence === "string" ? check.evidence : "",
-            sourceUrls: [],
+            sources: Array.isArray(check.sources)
+              ? check.sources.flatMap((s) =>
+                  s &&
+                  typeof s === "object" &&
+                  !Array.isArray(s) &&
+                  typeof s.url === "string" &&
+                  (s.scope === "person" || s.scope === "finding")
+                    ? [{ url: s.url, scope: s.scope }]
+                    : [],
+                )
+              : undefined,
+            sourceUrls: Array.isArray(check.sourceUrls)
+              ? check.sourceUrls.filter((url): url is string => typeof url === "string")
+              : [],
           });
         }
         if (rows.length) return { rows, sourceUrls: [...field.sourceUrls] };
@@ -396,6 +409,7 @@ export type RequirementRow = {
   /** The search's own short name and verdict for this criterion, when it returned them. */
   brief?: { name: string | null; verdict: string | null };
   text: string;
+  sources?: readonly { url: string; scope: "person" | "finding" }[];
   sourceUrls: readonly string[];
 };
 

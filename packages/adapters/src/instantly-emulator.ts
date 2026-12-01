@@ -374,7 +374,7 @@ export class InstantlyEmulator {
    * A candidate's answer to an email this service sent them: received mail in the same thread and
    * campaign (or another campaign, as the real service files a reply under the lead's latest one).
    */
-  receive(input: { replyTo: string; text: string; campaignId?: string }) {
+  receive(input: { replyTo: string; text: string; campaignId?: string; newSubject?: string }) {
     const original = this.emails.find((email) => email.id === input.replyTo);
     if (!original || ![1, 3].includes(Number(original.ue_type)))
       throw new Refused(404, "Email not found");
@@ -387,7 +387,8 @@ export class InstantlyEmulator {
       timestamp_created: at,
       timestamp_email: at,
       message_id: `<${id}@emulated.invalid>`,
-      subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+      thread_id: input.newSubject ? id : original.thread_id,
+      subject: input.newSubject || (/^re:/i.test(subject) ? subject : `Re: ${subject}`),
       from_address_email: original.lead,
       to_address_email_list: original.eaccount,
       body: { text: input.text },

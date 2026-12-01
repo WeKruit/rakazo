@@ -23,7 +23,7 @@ const crmRow = (n: number) =>
 
 /** A CRM that pages like the live one and records every page it is asked for. */
 function pagedSources() {
-  const reads: { offset: number; query: string | undefined }[] = [];
+  const reads: number[] = [];
   const sources: RoleCandidatesSources = {
     sourced: async () =>
       ({
@@ -46,9 +46,11 @@ function pagedSources() {
         counts: { shortlisted: 0 },
         crmTarget: { target: {} },
       }) as never,
-    sourcedLinkedinUrls: async () => ["https://www.linkedin.com/in/saved/"],
-    crm: async (_target, offset, query) => {
-      reads.push({ offset, query });
+    sourcedIdentities: async () => [
+      { key: "saved", linkedinUrl: "https://www.linkedin.com/in/saved/", crmCandidateId: "crm-0" },
+    ],
+    crm: async (_target, offset) => {
+      reads.push(offset);
       const end = Math.min(CRM_TOTAL, offset + CRM_PAGE);
       return {
         status: "ok",
@@ -61,10 +63,48 @@ function pagedSources() {
 }
 
 describe("mergeRoleCandidates pages the CRM instead of reading it all", () => {
+  it("does not report the CRM raw row count as a unique-person total for incomplete coverage", async () => {
+    const { sources } = pagedSources();
+    const saved = await sources.sourced(undefined, 1);
+    const page = await mergeRoleCandidates({ threadId: "thread" }, {
+      ...sources,
+      sourced: async () => ({ ...saved, total: 0, items: [] }),
+      sourcedIdentities: async () => [],
+    });
+    expect(page.total).toBeNull();
+    expect(page.nextCursor).not.toBeNull();
+  });
+  it("keeps the sourced identity when the query matches only its current CRM name", async () => {
+    const { sources } = pagedSources();
+    const saved = await sources.sourced(undefined, 1);
+    const page = await mergeRoleCandidates(
+      { threadId: "thread", query: "Person 0" },
+      {
+        ...sources,
+        sourced: async (_cursor, _limit, keys?: readonly string[]) =>
+          keys?.includes("saved") ? saved : { ...saved, items: [], total: 0 },
+        sourcedIdentities: async () => [
+          { key: "saved", crmCandidateId: "crm-0", matchesQuery: false },
+        ],
+        crm: async () => ({ status: "ok", rows: [crmRow(0)], total: 1 }),
+      },
+    );
+    expect(page).toMatchObject({
+      total: 1,
+      items: [
+        {
+          key: "sourced:saved",
+          sourced: { candidateKey: "saved" },
+          crm: { candidateId: "crm-0" },
+        },
+      ],
+    });
+  });
+
   it("reads one CRM page per request and walks every person exactly once", async () => {
     const { reads, sources } = pagedSources();
     const keys: string[] = [];
-    const totals: number[] = [];
+    const totals: (number | null)[] = [];
     let cursor: string | undefined;
     let requests = 0;
     do {
@@ -84,14 +124,21 @@ describe("mergeRoleCandidates pages the CRM instead of reading it all", () => {
     expect(keys).not.toContain("crm:crm-0");
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toHaveLength(CRM_TOTAL);
-    expect(reads.map((read) => read.offset)).toEqual([0, 50, 100]);
-    // The total is the saved count plus the CRM's own count, the same on every page.
-    expect(totals.every((total) => total === 1 + CRM_TOTAL)).toBe(true);
+    expect(reads).toEqual([0, 50, 100]);
+    expect(totals.every((total) => total === null)).toBe(true);
   });
 
-  it("passes the search to the CRM so later pages are not filtered in memory only", async () => {
+  it("keeps later CRM pages reachable when no one on the first page matches the search", async () => {
     const { reads, sources } = pagedSources();
-    await mergeRoleCandidates({ threadId: "thread", limit: 10, query: "  Person " }, sources);
-    expect(reads).toEqual([{ offset: 0, query: "person" }]);
+    const first = await mergeRoleCandidates(
+      { threadId: "thread", limit: 10, query: "Person 57" },
+      sources,
+    );
+    const second = await mergeRoleCandidates(
+      { threadId: "thread", limit: 10, query: "Person 57", cursor: first.nextCursor! },
+      sources,
+    );
+    expect(second.items).toMatchObject([{ name: "Person 57" }]);
+    expect(reads).toEqual([0, 50]);
   });
 });

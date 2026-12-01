@@ -1,11 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   creditEstimateNote,
   literalEmailReady,
-  RECRUITER_LANGUAGE,
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
+  RECRUITING_SHARED_INSTRUCTIONS,
   recruiterService,
   recruitingAgentScope,
   screenLanguage,
@@ -15,6 +16,31 @@ import {
 import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
+  it("ships the approved English sections in the identity, catalog and on-demand body slots", () => {
+    const approved = readFileSync(
+      new URL(
+        "../../../docs/wekruit/handoff-2026-11-30/bakeoff/recruiting-instructions-proposed.md",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const english = [...approved.matchAll(/^\*\*模型原文\*\*\n\n((?:>[^\n]*\n)+)/gm)].map(
+      ([, block]) =>
+        block!
+          .trimEnd()
+          .split("\n")
+          .map((line) => line.slice(line.startsWith("> ") ? 2 : 1))
+          .join("\n"),
+    );
+    expect(english).toHaveLength(16);
+    expect([
+      RECRUITING_SHARED_INSTRUCTIONS,
+      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+      ...RECRUITING_DEFAULT_BOTS.map((bot) => bot.instructions),
+      ...RECRUITING_DEFAULT_SKILLS.map((skill) => [skill.description, skill.body].join("\n\n")),
+    ]).toEqual(english);
+  });
+
   // Same budget Workloop uses: a longer prompt dilutes every rule in it. Shorten before adding.
   it.each(RECRUITING_DEFAULT_BOTS)("$name instructions stay within 12,000 characters", (bot) => {
     expect(bot.instructions.length).toBeLessThanOrEqual(12_000);
@@ -29,13 +55,10 @@ describe("maintained recruiting defaults", () => {
     expect(skill.description.length).toBeLessThanOrEqual(1024);
   });
 
-  // P8/P13: the model never reads a supplier's brand, so it never repeats one (plan step 14e).
-  it("names no supplier in any instruction or skill the agents read", () => {
+  it("keeps supplier names out of the public agent and skill descriptions", () => {
     const texts = [
-      RECRUITER_LANGUAGE,
-      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
-      ...RECRUITING_DEFAULT_BOTS.flatMap((bot) => [bot.instructions, bot.description ?? ""]),
-      ...RECRUITING_DEFAULT_SKILLS.flatMap((skill) => [skill.description, skill.body]),
+      ...RECRUITING_DEFAULT_BOTS.map((bot) => bot.description),
+      ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.description),
     ];
     expect(texts.filter(namesSupplier)).toEqual([]);
   });

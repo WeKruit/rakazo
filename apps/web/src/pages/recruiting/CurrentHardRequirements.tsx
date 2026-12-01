@@ -1,0 +1,43 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { RecruitingCandidateQualification } from "@rakazo/contracts";
+
+/** Results and historical result views display the qualification supplied for this role today. */
+export function CurrentHardRequirements({
+  qualification,
+  withHeading = false,
+}: {
+  qualification?: RecruitingCandidateQualification;
+  withHeading?: boolean;
+}) {
+  const { t } = useLingui();
+  const reason = qualification?.reason;
+  const explanation =
+    reason === "Awaiting sourced Exa evidence for the current requirements."
+      ? t`Awaiting sourced evidence for the current requirements.`
+      : reason === "The Exa findings do not match the current requirements."
+        ? t`The saved findings do not cover the current requirements.`
+        : reason === "Ruled out by the recruiter."
+          ? t`Ruled out by the recruiter.`
+          : reason;
+  return (
+    <div className="space-y-0.5 break-words text-xs">
+      {withHeading ? (
+        <p className="text-muted-foreground">
+          <Trans>Current hard requirements</Trans>
+        </p>
+      ) : null}
+      <p className="font-medium">
+        {qualification?.state === "verified"
+          ? t`Verified`
+          : qualification?.state === "ineligible"
+            ? t`Ineligible`
+            : t`Pending verification`}
+      </p>
+      {qualification?.state !== "verified" ? (
+        <p className="text-muted-foreground">
+          {explanation ?? t`No verification is available for this row.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}

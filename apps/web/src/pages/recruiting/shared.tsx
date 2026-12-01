@@ -71,6 +71,17 @@ type CacheSlot = { cache?: RecruitingReadCache; key?: string };
  */
 export const RecruitingReadCacheContext = createContext<RecruitingReadCache | undefined>(undefined);
 
+/** Attach browser focus and connection events for the lifetime of this cache's observers. */
+export function useRecruitingQueryCache(shared: RecruitingReadCache | undefined) {
+  const [local] = useState(createRecruitingReadCache);
+  const cache = shared ?? local;
+  useEffect(() => {
+    cache.client.mount();
+    return () => cache.client.unmount();
+  }, [cache]);
+  return cache;
+}
+
 /** Display-cache slot for one tab read; empty without a Shell scope. */
 export function tabCacheSlot(
   props: Pick<RecruitingTabProps, "readCache" | "readCacheScope">,
@@ -88,8 +99,7 @@ export function tabCacheSlot(
  * the cached or loading state stays on screen.
  */
 export function useKeyedRead<T>(key: string | null, load: () => Promise<T>, slot: CacheSlot = {}) {
-  const [local] = useState(createRecruitingReadCache);
-  const cache = slot.cache ?? local;
+  const cache = useRecruitingQueryCache(slot.cache);
   const read = useQuery(
     {
       queryKey: ["recruiting", slot.key ?? key, key],

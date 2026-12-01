@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { callPeopleSearchRun, peopleSearchRunEnded } from "./people-search-runs.js";
+import {
+  callPeopleSearchRun,
+  lookupPeopleSearchCreations,
+  peopleSearchRunEnded,
+} from "./people-search-runs.js";
 
 const fetchOf = (status: number, body: unknown) =>
   vi.fn(async () => new Response(JSON.stringify(body), { status }));
@@ -55,5 +59,38 @@ describe("peopleSearchRunEnded", () => {
   it("is true only for the provider's terminal statuses", () => {
     expect(["completed", "failed", "cancelled"].every(peopleSearchRunEnded)).toBe(true);
     expect(["queued", "running", undefined].some(peopleSearchRunEnded)).toBe(false);
+  });
+});
+
+describe("reconciling an uncertain paid create by its server-issued metadata", () => {
+  it("only uses GET and returns the unique matching receipt across cursors", async () => {
+    const run = (id: string, token: string) => ({
+      id,
+      status: "completed",
+      object: "agent_run",
+      createdAt: "2026-11-16T18:30:00.000Z",
+      request: { metadata: { recruitingDispatch: token } },
+    });
+    const wanted = run("agent_run_owned", "owned-token");
+    const pages = [
+      {
+        data: [run("agent_run_other", "foreign"), run("agent_run_a", "ambiguous")],
+        hasMore: true,
+        nextCursor: "cursor",
+      },
+      { data: [wanted, run("agent_run_b", "ambiguous")], hasMore: false },
+    ];
+    const fetch = vi.fn(async () => new Response(JSON.stringify(pages.shift())));
+    const found = await lookupPeopleSearchCreations(
+      ["owned-token", "ambiguous", "missing"],
+      new Date("2026-11-16T18:00:00Z"),
+      { apiKey: "test", fetch },
+    );
+    expect([...found]).toEqual([["owned-token", wanted]]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining("cursor=cursor"),
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 });

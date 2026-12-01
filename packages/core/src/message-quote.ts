@@ -2,13 +2,10 @@ import type { MessageBlock, ReplyPreview } from "@rakazo/contracts";
 import { droppedTableHtmlText, truncateReplyQuote } from "@rakazo/contracts";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 import { blocksToAgentHistoryText } from "./attachments.js";
+import { markdownParser } from "./document-markdown.js";
 import { replyAttachment } from "./message-replies.js";
 
-const markdownParser = unified().use(remarkParse).use(remarkGfm);
 /** Past this much source text in one message, quote derivation refuses to run. */
 export const MAX_QUOTABLE_SOURCE_LENGTH = 100_000;
 

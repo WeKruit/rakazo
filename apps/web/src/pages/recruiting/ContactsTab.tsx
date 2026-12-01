@@ -280,6 +280,7 @@ export function ContactsTab(
       ) : null}
       {rows.length ? (
         <CandidateDirectory
+          showQualification={Boolean(sourced)}
           rows={rows}
           criterionRevision={props.criterionRevision}
           toolbar={toolbar}

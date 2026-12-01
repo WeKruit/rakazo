@@ -18,14 +18,14 @@ msgstr ""
 msgid "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 msgstr ""
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr ""
-
 #. placeholder {0}: page.total
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "{0, plural, =1 {# contact} other {# contacts}}"
+msgstr ""
+
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
 msgstr ""
 
 #. placeholder {0}: group.entries.length
@@ -70,13 +70,18 @@ msgstr "Conexão {0}"
 msgid "{0} left"
 msgstr ""
 
+#. placeholder {0}: item.candidates.items.length
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "{0} loaded"
+msgstr "{0} carregados"
+
 #. placeholder {0}: plan.calendar.lengthInMinutes
 #. placeholder {0}: value.lengthInMinutes
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{0} minutes"
 msgstr ""
 
-#. placeholder {0}: item.candidates?.total ?? 0
+#. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
 msgstr ""
@@ -1933,6 +1938,10 @@ msgstr "Expressão cron"
 msgid "Current company"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Current hard requirements"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
 msgstr "Senha atual"
@@ -2441,6 +2450,10 @@ msgstr ""
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Evidence quote"
 msgstr ""
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Exa grade"
+msgstr "Classificação da Exa"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3584,6 +3597,10 @@ msgstr ""
 msgid "No events match these statuses in this date range."
 msgstr ""
 
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "No Exa grade"
+msgstr "Sem classificação da Exa"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
 msgstr ""
@@ -4694,7 +4711,6 @@ msgid "Research history"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Research match"
 msgstr ""
 
@@ -5118,6 +5134,10 @@ msgid "Saved sequence file"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Saved source report"
+msgstr "Relatório de origem salvo"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
 msgstr ""
 
@@ -5246,6 +5266,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Search grade"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx

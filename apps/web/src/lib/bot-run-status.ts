@@ -61,7 +61,7 @@ export function applyAccountFrame<
   B extends Pick<Bot, "id" | "status" | "name" | "unread" | "preview" | "runErrorId">,
   G extends Pick<
     Group,
-    "id" | "name" | "unread" | "preview" | "working" | "needsInput" | "shown" | "searching"
+    "id" | "name" | "unread" | "preview" | "working" | "needsInput" | "progress" | "searching"
   >,
 >(
   lists: { bots: B[]; groups: G[] },
@@ -99,7 +99,7 @@ export function applyAccountFrame<
       needsInput: frame.needsInput,
       unread: frame.unread,
       preview: frame.preview,
-      shown: frame.shown,
+      progress: frame.progress,
       searching: frame.searching,
     } as Partial<G>);
     if (next === group) return { ...lists, known: true };

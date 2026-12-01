@@ -47,7 +47,12 @@ const actor = { userId: "u1", spaceId: "w1" } as never;
 
 function fixture(
   rows: ReturnType<typeof crmRow>[],
-  pool: { name: string; linkedinUrl: string | null }[] = [],
+  pool: {
+    name: string;
+    linkedinUrl: string | null;
+    crmCandidateIds?: string[];
+    crm?: { target: typeof target };
+  }[] = [],
 ) {
   vi.mocked(listRecruitingCandidates).mockResolvedValue({
     crmTarget: { bindingEffectId: "binding", target },
@@ -56,9 +61,26 @@ function fixture(
   } as never);
   const calls: ConnectorCall[] = [];
   const mail = { messages: [] as Record<string, unknown>[], fail: false, roleId };
+  const membership = new Set(rows.map((row) => row.candidate_id));
   const connector = {
     async *execute(call: ConnectorCall) {
       calls.push(call);
+      if (call.args.p_view === "presence") {
+        const ids = call.args.p_candidate_ids as string[];
+        yield {
+          type: "result" as const,
+          data: {
+            structuredContent: {
+              data: {
+                version: 2,
+                candidate_ids: ids,
+                role_candidate_ids: ids.filter((id) => membership.has(id)),
+              },
+            },
+          },
+        };
+        return;
+      }
       if (call.route?.toolName === "list_crm_role_correspondence") {
         if (mail.fail) {
           yield { type: "error" as const, message: "provider down" };
@@ -109,11 +131,56 @@ function fixture(
       { roleId: "native-role", nameOrEmail },
       context as never,
     );
-  return { calls, resolve, connector, mail, leadBindings };
+  return { calls, resolve, connector, mail, leadBindings, membership };
 }
 
 describe("resolveRecruitingContact", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("resolves a renamed CRM person from the same role receipt and treats mail shared by two CRM IDs as ambiguous", async () => {
+    const first = crmRow("4", "Current name", "shared@example.test");
+    const second = crmRow("5", "Different person", "shared@example.test");
+    const f = fixture(
+      [first, second],
+      [
+        {
+          name: "Former name",
+          linkedinUrl: null,
+          crmCandidateIds: [first.candidate_id],
+          crm: { target },
+        },
+        {
+          name: "Other binding",
+          linkedinUrl: null,
+          crmCandidateIds: [second.candidate_id],
+          crm: { target: { ...target, serverRevision: 9 } },
+        },
+      ],
+    );
+    expect(await f.resolve("Former name")).toMatchObject({
+      status: "resolved",
+      matches: [
+        {
+          name: "Current name",
+          candidateKey: "key-0",
+          crmCandidateId: first.candidate_id,
+          sources: ["crm_contact", "saved_pool"],
+        },
+      ],
+    });
+    expect(await f.resolve("Other binding")).toMatchObject({
+      matches: [{ candidateKey: "key-1", crmCandidateId: null }],
+    });
+    expect(await f.resolve("shared@example.test")).toMatchObject({
+      status: "ambiguous",
+      matches: [
+        { crmCandidateId: first.candidate_id, candidateKey: "key-0" },
+        { crmCandidateId: second.candidate_id, candidateKey: null },
+      ],
+    });
+    f.membership.delete(first.candidate_id);
+    expect(await f.resolve("Current name")).toMatchObject({ crm: "unavailable", matches: [] });
+  });
 
   it("resolves Sumeet to the role's stored CRM contact via role labels, not the role id", async () => {
     const f = fixture([

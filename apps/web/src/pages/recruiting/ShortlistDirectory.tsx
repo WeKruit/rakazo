@@ -146,7 +146,11 @@ export function ShortlistDirectory({
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm tabular-nums">
-          <Trans>{candidatePage.total} candidates</Trans>
+          {shortlistView ? (
+            <Trans>{candidatePage.total} shortlisted candidates</Trans>
+          ) : (
+            <Trans>{candidatePage.total} saved candidates</Trans>
+          )}
         </p>
         {shortlistView ? (
           <Button
@@ -295,7 +299,15 @@ export function ShortlistDirectory({
       ) : null}
       <footer className="sticky bottom-0 z-20 flex min-h-12 items-center justify-between gap-2 border-t bg-background py-2 text-sm">
         <span className="tabular-nums text-muted-foreground">
-          <Plural value={candidatePage.total} _1="# candidate" other="# candidates" />
+          {shortlistView ? (
+            <Plural
+              value={candidatePage.total}
+              _1="# shortlisted candidate"
+              other="# shortlisted candidates"
+            />
+          ) : (
+            <Plural value={candidatePage.total} _1="# saved candidate" other="# saved candidates" />
+          )}
         </span>
         <ListPager
           page={model.candidatePageIndex}

@@ -5687,8 +5687,16 @@ describe("people search candidate save", () => {
       hash: createHash("sha256").update(bytes).digest("hex"),
     });
     f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
-      (query as { sql: string }).sql.includes('c."grade" IS NOT NULL')
-        ? [{ candidateKey: "linkedin:/in/example" }]
+      (query as { sql: string }).sql.includes('AS "providerEffectId"')
+        ? [
+            {
+              candidateKey: "linkedin:/in/example",
+              grade: "Promising",
+              score: 63,
+              providerEffectId: "exa-source",
+              reason: "original Exa reason",
+            },
+          ]
         : [{ id: "thread" }],
     );
     const result = (await f.save()) as { candidateRows: Array<Record<string, unknown>> };
@@ -5696,7 +5704,7 @@ describe("people search candidate save", () => {
       data: Array<Record<string, unknown>>;
     };
     expect(occurrences.data[0]).toMatchObject({ matchFields: {}, shown: { alreadyGraded: true } });
-    expect(occurrences.data[0]!.shown).not.toHaveProperty("grade");
+    expect(occurrences.data[0]!.shown).toMatchObject({ grade: "Promising", score: 63 });
     expect(result.candidateRows[0]).toEqual({
       rowIndex: 0,
       candidateKey: "linkedin:/in/example",

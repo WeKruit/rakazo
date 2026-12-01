@@ -18,15 +18,15 @@ msgstr ""
 msgid "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 msgstr "{0, plural, other {# 条候选人岗位记录}}"
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr "{0, plural, other {# 位候选人}}"
-
 #. placeholder {0}: page.total
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "{0, plural, =1 {# contact} other {# contacts}}"
 msgstr "{0, plural, other {# 位联系人}}"
+
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
+msgstr "已保存 {0, plural, other {# 位候选人}}"
 
 #. placeholder {0}: group.entries.length
 #: src/pages/ModelSettingsOverlay.tsx
@@ -70,13 +70,18 @@ msgstr "{0} 连接"
 msgid "{0} left"
 msgstr "剩余 {0}"
 
+#. placeholder {0}: item.candidates.items.length
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "{0} loaded"
+msgstr "已加载 {0} 人"
+
 #. placeholder {0}: plan.calendar.lengthInMinutes
 #. placeholder {0}: value.lengthInMinutes
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{0} minutes"
 msgstr "{0} 分钟"
 
-#. placeholder {0}: item.candidates?.total ?? 0
+#. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
 msgstr "{0} 人"
@@ -1933,6 +1938,10 @@ msgstr "Cron 表达式"
 msgid "Current company"
 msgstr "当前公司"
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Current hard requirements"
+msgstr "当前岗位硬性要求"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
 msgstr "当前密码"
@@ -2441,6 +2450,10 @@ msgstr "证据"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Evidence quote"
 msgstr "证据原文"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Exa grade"
+msgstr "Exa 分档"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3585,6 +3598,10 @@ msgstr "还没有邮件。"
 msgid "No events match these statuses in this date range."
 msgstr "此日期范围内没有符合这些状态的事件。"
 
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "No Exa grade"
+msgstr "暂无 Exa 分档"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
 msgstr "尚无反馈。"
@@ -4697,7 +4714,6 @@ msgid "Research history"
 msgstr "调研记录"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Research match"
 msgstr "调研匹配"
 
@@ -5121,6 +5137,10 @@ msgid "Saved sequence file"
 msgstr "已保存的邮件序列文件"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Saved source report"
+msgstr "已保存的来源报告"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
 msgstr "已保存的来源行"
 
@@ -5250,6 +5270,10 @@ msgstr "搜索联系人"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
 msgstr "搜索标准"
+
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Search grade"
+msgstr "搜索评级"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint"

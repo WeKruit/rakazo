@@ -269,7 +269,7 @@ describe("native saved candidate reads", () => {
   // Staging 2d92e0d2 and branch plays 11-25: the brief list took its grade from the ranking, which
   // only the default sort carries and which a brief change marks outdated, so the lead's
   // `sort:"tier", brief:true` read returned no grade for anyone it had already had checked.
-  it("gives the saved grade in a brief list whatever the sort or brief revision", async () => {
+  it("returns only proven Exa grades in the brief list, including score, reason and source", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce("role");
     db.candidates.mockResolvedValueOnce({
@@ -279,7 +279,14 @@ describe("native saved candidate reads", () => {
         {
           candidateKey: "b",
           name: "B",
-          ranking: { source: "reviewer", state: "current", grade: "Promising", score: 70 },
+          ranking: {
+            source: "exa",
+            state: "current",
+            grade: "Promising",
+            score: 70,
+            reason: "Confirmed duties",
+            providerEffectId: "native-receipt",
+          },
           match: { rank: null, tier: "Promising", score: 70 },
         },
         { candidateKey: "c", name: "C", match: { rank: null, tier: null, score: null } },
@@ -296,8 +303,14 @@ describe("native saved candidate reads", () => {
     );
     expect(result).toMatchObject({
       items: [
-        { candidateKey: "a", grade: "Strong" },
-        { candidateKey: "b", grade: "Promising" },
+        { candidateKey: "a", grade: null },
+        {
+          candidateKey: "b",
+          grade: "Promising",
+          score: 70,
+          gradeReason: "Confirmed duties",
+          gradeSourceEffectId: "native-receipt",
+        },
         { candidateKey: "c", grade: null },
       ],
     });
@@ -1009,6 +1022,32 @@ describe("native cross-role recruiting reads", () => {
       context,
     );
     expect(result).toMatchObject({ roles: [{ id: "role" }], nextCursor: "role", total: 2 });
+  });
+
+  it("reads the selected role directory and preserves unknown union coverage and its next page", async () => {
+    const f = fixture();
+    const directory = {
+      items: [],
+      total: null,
+      nextCursor: "next",
+      counts: {},
+      crmStatus: "ok",
+      crmCountsComplete: false,
+    };
+    overview.read.mockResolvedValue({ items: [{ roleId: "role", candidates: directory }] });
+    const result = await executeRecruitingCandidatesTool(
+      { ...f.deps, connector: { execute: vi.fn() } },
+      trusted,
+      { operation: "directory", roleId: "role", itemCursor: "prior" },
+      context,
+    );
+    expect(overview.read).toHaveBeenLastCalledWith(expect.anything(), actor, {
+      view: "contacts",
+      roleId: "role",
+      limit: 1,
+      itemCursor: "prior",
+    });
+    expect(result).toEqual({ operation: "directory", roleId: "role", ...directory });
   });
 
   it("pages a read too large for the model's context at the roles that fit", async () => {

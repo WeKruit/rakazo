@@ -8,7 +8,7 @@ import { requestCounts } from "../../../recruiting-round-check.js";
 import { roleLinkBlocks } from "../../../role-links.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
 import { publishMessage } from "../../run-projection.js";
-import type { ActionToolDefinition, ToolOutput } from "../contract.js";
+import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import { recruitingToolError } from "./errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
@@ -30,7 +30,10 @@ interface RunListing {
 }
 
 /** recruiting_candidates: the executor's case (applyToolNow, `showGlobalRolePeople`), moved. */
-export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
+export function candidatesTool(
+  deps: RecruitingToolDeps,
+  recheck?: (call: ToolCall, candidateKeys: string[], evidence?: string) => Promise<ToolOutput>,
+): ActionToolDefinition {
   const name = "recruiting_candidates";
   const listings = new Map<string, RunListing>();
   const listingOf = (operationId: string) => {
@@ -183,8 +186,9 @@ export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
             artifacts: deps.artifacts,
             ...(deps.connector ? { connector: deps.connector } : {}),
             ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
-            ...(deps.judge ? { judge: deps.judge } : {}),
-            ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
+            ...(recheck
+              ? { recheck: (keys: string[], evidence?: string) => recheck(call, keys, evidence) }
+              : {}),
           },
           {
             actor: turn.actor,
