@@ -1247,6 +1247,10 @@ export async function driveClaudeRecruitingSession(
         close();
     };
     const addresses = await endpoint.addresses();
+    // Approval resumes can start at the native tool result, after the ordinary run facts.
+    const screen = resumeInput && endpoint.recruiting
+      ? await recruiterScreenLanguage(db, key).catch(() => undefined)
+      : undefined;
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1318,6 +1322,9 @@ export async function driveClaudeRecruitingSession(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
+          ...(screen ? [
+            `Address the recruiter directly in ${screen === "zh" ? "Chinese" : "English"} unless they request another language. After a decision, state the verified outcome for each intended recipient. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
+          ] : []),
           "Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, read_send_receipts in this chat for each exact recipient address. In Kruit it covers every role. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. For a new role, new_role returns its address. open_recruiting_chat starts or wakes the session at an exact directory address before ListAgents and SendMessage. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),

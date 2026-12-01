@@ -23,6 +23,7 @@ vi.mock("@rakazo/db", async (load) => ({
   markSessionInputDelivered: native.delivered,
   recordTypedCardAnswers: vi.fn(async () => null),
 }));
+vi.mock("../recruiter-language.js", () => ({ recruiterScreenLanguage: async () => "zh" }));
 vi.mock("../candidate-mail-disposition.js", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
@@ -328,6 +329,7 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
+      expect(config.systemPrompt).toContain("Address the recruiter directly in Chinese");
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse
