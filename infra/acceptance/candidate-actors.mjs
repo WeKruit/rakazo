@@ -87,7 +87,15 @@ export async function observeCandidateDelivery({
 }
 
 /** Read the same role-local person and submitted-material routes the recruiter's profile uses. */
-export async function candidateProfileMaterials(rpc, records, mail, email) {
+export function candidateProfileMaterials(rpc, records, mail, email) {
+  return readCandidateProfile(rpc, records, mail, email).catch((error) => ({
+    email,
+    items: [],
+    readError: error.message,
+  }));
+}
+
+async function readCandidateProfile(rpc, records, mail, email) {
   const campaign = mail.find(
     (m) => m.ue_type === 1 && candidateReceived(m, addressOf(email)),
   )?.campaign_id;
@@ -103,7 +111,12 @@ export async function candidateProfileMaterials(rpc, records, mail, email) {
   const workspace = await rpc("recruiting/getWorkspace", { threadId });
   const roleId = workspace?.role?.id;
   if (!roleId) return { groupId, email, items: [], reason: "No role profile workspace" };
-  const people = await rpc("recruiting/roleCandidates", { threadId, query: email, limit: 100 });
+  const people = await rpc("recruiting/roleCandidates", {
+    groupId,
+    threadId,
+    query: email,
+    limit: 100,
+  });
   const matched = people.items.filter((person) => addressOf(person.email) === addressOf(email));
   const person = matched.length === 1 && !people.nextCursor ? matched[0] : null;
   const candidateKeys = [
@@ -119,7 +132,15 @@ export async function candidateProfileMaterials(rpc, records, mail, email) {
       reason: "No unique candidate profile for this email",
     };
   const { items } = await rpc("recruiting/notes/materials", { roleId, candidateKeys });
-  return { groupId, roleId, email, candidateKeys, items };
+  return {
+    groupId,
+    threadId,
+    roleId,
+    email,
+    displayName: person.name || person.email,
+    candidateKeys,
+    items,
+  };
 }
 
 /** Each actor sees only their profile and their received/sent correspondence. */

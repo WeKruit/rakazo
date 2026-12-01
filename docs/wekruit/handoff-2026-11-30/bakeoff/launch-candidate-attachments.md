@@ -1,5 +1,16 @@
 # 候选人附件、转发身份与重复时刻约面验收
 
+## 12 月 1 日 · 普通招聘者重开原信和档案
+
+在全新迁移的本机 PostgreSQL 中，通过正式产品 API 注册普通招聘者、建立两个岗位并收取三封合成 Gmail 来信。两位候选人都提交了名为 `Resume.pdf` 的文件，其中一人应聘两个岗位，每封都有不同的简历、作品集和首选联系渠道。夹具调用正式岗位工具归档。招聘者随后用 Chromium 从 Inbox 打开三封原信，再通过岗位侧栏和人选档案打开材料。
+
+| 招聘者实际操作 | 对应原件 |
+|---|---|
+| 打开平台岗 Ari，刷新，同岗查看 Sam，再返回 Ari | Ari 的 Matrix 账号、作品集和简历在三次读取一致，简历 SHA-256 前缀为 `0695dbd9916837dd`。Sam 的渠道是 Signal，简历前缀为 `6a3065127e1bbf80`。 |
+| 从侧栏改到研究岗，重开 Ari | 该岗位的 Telegram 账号、作品集和另一份同名简历同时出现，简历前缀为 `033d13c385da20fb`。 |
+
+独立核对五次浏览器下载的完整 SHA-256 与各自原邮件附件全部相同。重复使用新库可得到不同的合成文件，脚本每次与本次的原件做比较。此项验证归档后的存储和展示。岗位能否主动理解并保存材料另由独立模型来信旅程验收。[复跑入口](../../../../infra/acceptance/product-candidate-material-profile.mjs) · [邮件旅程](launch-candidate-correspondence.md)
+
 ## 12 月 1 日的 Drive 原件复核
 
 复现时，连接账号可以下载 PDF 和 Word 简历，候选人档案却只保留链接。正式适配器现从已连接的 Drive 查询可下载权限。对普通文件，使用 Composio 返回的临时下载地址取原始字节，核对 Drive 的文件大小和校验和，再按原邮件、候选人、岗位保存。Google Docs 保存为标明格式的文本导出。下载不完整或校验失败时，界面保留链接与可验证的权限状态。[Google Drive 下载语义](https://developers.google.com/workspace/drive/api/guides/manage-downloads) · [Composio 文件响应](https://docs.composio.dev/docs/extending-sessions/proxy-execute)

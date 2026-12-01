@@ -264,11 +264,29 @@ async function main() {
           () => console.log("judge saved"),
           (error) => console.log(`judge not saved: ${String(error)}`),
         );
+    const sweep =
+      serveMode && process.env.RAKAZO_SIM_MAIL_SWEEP_FIRST === "1"
+        ? (
+            await import("../../../../infra/acceptance/fixtures/mail-observation.mjs")
+          ).mailSweepFixture(handles.prisma, () => thirdParties.instantly.outbox())
+        : undefined;
     let activeRequests = 0;
     const requestWaiters = new Set<() => void>();
     const server = serve({
       fetch: async (request) => {
         const path = new URL(request.url).pathname;
+        if (sweep && path === "/__e2e/outreach-observation") return Response.json(sweep.receipts());
+        if (sweep && path === "/api/v1/mail-push/instantly" && request.method === "POST") {
+          const { isInstantlyPush } = await import("@rakazo/adapters");
+          if (
+            isInstantlyPush(
+              request.headers.get("authorization") ?? undefined,
+              process.env.INSTANTLY_API_KEY!,
+            )
+          ) {
+            return sweep.push(request, (signed: Request) => handles.app.fetch(signed));
+          }
+        }
         if (crm && path.startsWith("/__e2e/issuer/")) return crm.identity(request, path);
         if (crm && path.startsWith("/__e2e/providers/")) {
           const [, , , host, ...segments] = path.split("/");
@@ -342,14 +360,13 @@ async function main() {
             newSubject?: string;
           };
           try {
-            return Response.json(
-              thirdParties.instantly.receive({
-                replyTo: String(body.replyTo ?? ""),
-                text: String(body.text ?? ""),
-                newSubject:
-                  typeof body.newSubject === "string" ? body.newSubject.trim() : undefined,
-              }),
-            );
+            const received = thirdParties.instantly.receive({
+              replyTo: String(body.replyTo ?? ""),
+              text: String(body.text ?? ""),
+              newSubject: typeof body.newSubject === "string" ? body.newSubject.trim() : undefined,
+            });
+            if (sweep) await sweep.original(received);
+            return Response.json(received);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 404 });
           }

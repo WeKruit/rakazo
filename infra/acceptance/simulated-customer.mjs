@@ -35,6 +35,7 @@ import { spawn } from "node:child_process";
 import { reviewerContext, reviewerEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { createHash, randomInt } from "node:crypto";
 import fs from "node:fs";
+import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile } from "./fixtures/mail-observation.mjs";
 import { readModelJson } from "./model-json.mjs";
 import path from "node:path";
 import {
@@ -192,6 +193,7 @@ for (const name of named ?? [])
     throw new Error(`no journey ${name}; journeys: ${JOURNEYS.map((j) => j.name).join(", ")}`);
 const PAID = args.includes("--paid");
 const UI = args.includes("--ui");
+const privateMailObservation = args.includes("--observe-mail");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
 const OUT = option("--out", `simulated-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 fs.mkdirSync(OUT, { recursive: true });
@@ -204,6 +206,9 @@ const log = (text) =>
 // --- The two models ---------------------------------------------------------------------------
 const usage = { calls: 0, usd: 0 };
 function model(system, prompt, name, actorCommand) {
+  if (privateMailObservation && system !== recruiterActionRules && system !== CANDIDATE_RULES)
+    throw new Error("This observation accepts only the two isolated participants");
+
   const custom = actorCommand ?? process.env.RAKAZO_SIM_MODEL_COMMAND;
   const [command, commandArgs] = custom
     ? ["sh", ["-c", custom]]
@@ -870,7 +875,12 @@ async function play(journey, label, owner, mailbox, out) {
       // What the page showed after Kruit's reply to the last move, for the judge to check claims.
       if (screen && last && !last.screen)
         last.screen = { ...screen, text: screen.text.slice(-2500) };
-      const move = await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
+      const move = privateMailObservation
+        ? await askJson(recruiterActionRules, JSON.stringify(recruiterObservation({
+            persona: journey.persona, goals: journey.goals, facts: journey.facts(RECIPIENTS,tag),
+            chats, cards, screen, moves: turns,
+          })), SIMULATOR)
+        : await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
       // The planner model sometimes nests its text ({"text": {"zh": "…"}}); the recruiter types a string.
       if (move.text != null && typeof move.text !== "string")
         move.text =
@@ -1186,6 +1196,10 @@ async function play(journey, label, owner, mailbox, out) {
     const finalRecords = await records(rpc, startedAt, before);
     // For the reviewer include all mail in this play's roles, including any wrong recipient.
     const mail = candidates.length ? await readCandidateMail(true) : undefined;
+    const profile = journey.checkInterestReply ? await candidateProfileMaterials(rpc, finalRecords, mail, candidates[0].address) : undefined;
+    const readback = privateMailObservation
+      ? await reopenSubmittedMailProfile(ui, profile, mail, candidates[0].material)
+      : undefined;
     return {
       turns,
       finalVisibleCards: (await cardsOpen(rpc)).map(cardForReview),
@@ -1202,7 +1216,7 @@ async function play(journey, label, owner, mailbox, out) {
         candidateModel: candidateCommand || process.env.RAKAZO_SIM_MODEL_COMMAND ? "configured command" : candidateModel,
         recruiterModel: process.env.RAKAZO_SIM_MODEL_COMMAND ? "configured command" : SIMULATOR,
       } : {}),
-      ...(journey.checkInterestReply ? { profileMaterials: await candidateProfileMaterials(rpc,finalRecords,mail,candidates[0].address), actorRecipient: candidates[0].address, candidateMaterial: candidates[0].material } : {}),
+      ...(journey.checkInterestReply ? { profileMaterials: profile, ...(readback ? {observerReadback: readback} : {}), actorRecipient: candidates[0].address, candidateMaterial: candidates[0].material } : {}),
       ...(journey.calendar && credentials.fresh ? { calendar: await observedCalendar(journey, tag, startedAt) } : {}),
       variation: journey.variation,
     };
@@ -1768,6 +1782,7 @@ const plays = selected.flatMap((journey) =>
 );
 if (RELEASE_CANARY && (plays.length !== 1 || !plays[0].journey.canary))
   throw new Error("--release-canary requires exactly one selected canary play");
+if (privateMailObservation && savedPlay) throw new Error("Mail observation requires a new play");
 if (savedPlay) {
   const file = path.resolve(savedPlay);
   const persisted = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -1793,6 +1808,12 @@ if (savedPlay) {
   }
   process.exit(0);
 }
+if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.checkInterestReply ||
+    !FRESH_SENDER?.endsWith("@branch-mail.example.test") ||
+    !["127.0.0.1", "localhost"].includes(new URL(BASE).hostname) ||
+    !["127.0.0.1", "localhost"].includes(new URL(ORIGIN).hostname) ||
+    !RECIPIENTS.every(value => value.endsWith("@branch-mail.example.test"))))
+  throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
@@ -1838,6 +1859,26 @@ const giveBack = (mailbox) =>
     : waiting.length
       ? waiting.shift()(mailbox)
       : freeMailboxes.push(mailbox);
+if (privateMailObservation) {
+  const { journey } = plays[0], label = journey.name + "#1", out = path.join(OUT, label);
+  const ready = await fetch(BASE + "/__e2e/outreach-observation");
+  if (!ready.ok || (await ready.json()).length) throw new Error("A fresh sweep-first mailbox fixture is required");
+  fs.mkdirSync(out, { recursive: true });
+  let result, error;
+  try { result = await play(journey, label, owner, await takeMailbox(), out); }
+  catch (cause) { result = cause.partial ?? {}; error = cause.message; }
+  const notifications = await fetch(BASE + "/__e2e/outreach-observation").then(r => r.json());
+  const checks = result.mail ? interestReplyProblems(result) : ["No provider mail readback"];
+  if (!result.observerReadback?.read) checks.push("Signed-in candidate card failed to show both originals");
+  const incoming = result.mail?.filter(email => email.ue_type === 2);
+  if (notifications.length !== 1 || notifications[0]?.mailId !== incoming?.[0]?.id)
+    checks.push("No matching native scheduled pickup followed by the provider notification");
+  if (error) checks.push(error);
+  fs.writeFileSync(path.join(out, "journey.json"), JSON.stringify({journey: journey.name, sha:SHA, result, notifications, checks, externalReviewers:0, score:null},null,2), {mode:0o600});
+  log(checks.length ? "Mail observation failed: " + checks.join(" / ") : "Mail observations completed; independent review is local.");
+  await closeBrowser();
+  process.exit(checks.length ? 1 : 0);
+}
 // A shared fixture account has one main chat, so its journeys play one after another.
 const turnOf = {};
 const rows = [];

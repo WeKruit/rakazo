@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   candidateDeliveryArrived,
-  observeCandidateDelivery,
-  candidateProfileMaterials,
   candidateMailForPlay,
+  candidateProfileMaterials,
   driveCandidateReplies,
   interestReplyProblems,
+  observeCandidateDelivery,
 } from "./candidate-actors.mjs";
 import { JOURNEYS } from "./simulated-journeys.mjs";
 
@@ -444,6 +444,10 @@ test("only this role's uniquely matched profile keys request candidate-submitted
         : { items: [{ category: "resume" }] };
   };
   const data = await candidateProfileMaterials(rpc, records, [email("initial", 1)], address);
+  assert.deepEqual(calls[1], [
+    "recruiting/roleCandidates",
+    { groupId: "role-A", threadId: "role-A", query: address, limit: 100 },
+  ]);
   assert.equal(data.groupId, "role-A");
   assert.deepEqual(data.candidateKeys, ["sourced:one"]);
   assert.deepEqual(calls.at(-1), [
@@ -480,4 +484,17 @@ test("ambiguous or absent identity never reads another person's or role's profil
     [],
   );
   assert.equal(materialCalls, 0);
+});
+
+test("a failed profile read remains an explicit observation and leaves the other mail evidence readable", async () => {
+  const originals = [email("initial", 1)];
+  const rpc = async () => {
+    throw Error("profile lookup denied");
+  };
+  assert.deepEqual(await candidateProfileMaterials(rpc, records, originals, address), {
+    email: address,
+    items: [],
+    readError: "profile lookup denied",
+  });
+  assert.equal(originals[0].id, "initial");
 });

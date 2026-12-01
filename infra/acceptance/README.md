@@ -74,6 +74,18 @@ NODE_ENV=test LAUNCH_REPORT=mail-approval.json node --import tsx infra/acceptanc
 
 The local Messages simulator asks the native worker to draft a reply to the synthetic inbound mail. Two signed-in Chromium pages open the same pending card through the built product and a loopback HTTP/2 listener. The Inbox page goes offline while the role page approves. The report checks the previously opened email and card offline, their state after reconnection, the link to the original message, the recorded approval and one delivery after a duplicate webhook. Screenshots are saved beside the JSON in `mail-approval.json.screens/`.
 
+### Scheduled candidate mail and original-thread approval
+
+For a fresh local or private branch backend, enable `RAKAZO_SIM_MAIL_SWEEP_FIRST=1` on the served test harness. Set the ordinary isolated runner credentials, fresh sender and recipients to the emulated `branch-mail.example.test` mailbox, then run:
+
+```sh
+node infra/acceptance/simulated-customer.mjs --ui --observe-mail --journeys candidate-interest-original-thread --samples 1 --concurrency 1 --out /tmp/recruiting-mail-observation
+```
+
+The recruiter receives their own visible conversations and controls. The candidate receives their own correspondence. The harness holds the signed provider notification until a background mail check records this original email in its role. The runner compares the customer's approvals with the original provider thread, and opens the same person's Results card after the actors finish. The private journey JSON contains the screen capture reference, native notification times, matched profile records, deterministic failures and an ungraded score. This mode sends no post-run reviewer request.
+
+The local preflight uses `node --test infra/acceptance/fixtures/mail-observation.test.mjs infra/acceptance/candidate-actors.test.mjs` and `MAIL_OBSERVATION_TEST_DATABASE_URL=<loopback test database> pnpm exec vitest run packages/testkit/src/mail-observation.postgres.test.ts`. The candidate profile UI uses the same Playwright helper as the candidate-submitted materials journey.
+
 ### Shared candidate question
 
 Set `DATABASE_URL` to a fresh migrated loopback PostgreSQL database named `product_role_*` and run:
@@ -105,3 +117,18 @@ Run this while the test instance and the recruiter’s original attachment are a
 ```sh
 node infra/acceptance/role-round-download.mjs <receipt-and-scope.json> <private-output-directory>
 ```
+
+## Candidate-submitted materials on a role profile
+
+Build the current frontend with `pnpm --filter @rakazo/web build`. Use an installed Playwright Chromium, OpenSSL and a fresh local PostgreSQL database on `127.0.0.1:54887`. The commands below create the run's database under the synthetic acceptance account and apply the product migrations.
+
+```sh
+material_db=m4_material_profiles_$(date +%s)
+printf "CREATE DATABASE %s TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'" "$material_db" |
+  DATABASE_URL=postgresql://acceptance@127.0.0.1:54887/postgres pnpm --filter @rakazo/db exec prisma db execute --stdin
+export DATABASE_URL="postgresql://acceptance@127.0.0.1:54887/$material_db"
+pnpm --filter @rakazo/db migrate
+NODE_ENV=test node --import tsx infra/acceptance/product-candidate-material-profile.mjs "$(mktemp -d)"
+```
+
+The ordinary recruiter registers two role rosters through the product's CSV tool. Three synthetic Gmail originals arrive, including letters from the same person about two roles. The fixture supplies the file-reading and archive tool arguments. Chromium reopens the full messages in Inbox, follows the role directories to each person, and compares the downloaded PDF bytes, portfolio, and preferred contact against the corresponding original before and after reload and navigation. The output directory contains `material-evidence.json` and screenshots. This run exercises local product persistence and retrieval with controlled tool choices.
