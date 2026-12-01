@@ -4,7 +4,7 @@ import type {
   RecruitingCriterion,
   RecruitingCriterionExpression,
 } from "@rakazo/contracts";
-import { ExaRunBinding } from "@rakazo/contracts";
+import { ExaRunBinding, RecruitingCandidateReportSchema } from "@rakazo/contracts";
 import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
@@ -717,6 +717,52 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
       ? [{ label: "Location tag", value: assessment.locationTag, sourceUrls: [] }]
       : []),
   ];
+}
+
+/** Read reports and current requirement evidence for one authorized candidate directory page. */
+export async function readRecruitingCandidateReports(
+  tx: Pick<
+    Prisma.TransactionClient,
+    "$queryRaw" | "recruitingAssessment" | "recruitingCandidateOccurrence"
+  >,
+  roleId: string,
+  candidates: readonly {
+    candidateKey: string;
+    sourcePageId: string | null;
+    sourceRowIndex: number | null;
+  }[],
+) {
+  const sourceOccurrences = candidates.flatMap((row) =>
+    row.sourcePageId && row.sourceRowIndex !== null
+      ? [{ pageId: row.sourcePageId, rowIndex: row.sourceRowIndex }]
+      : [],
+  );
+  const reports = new Map(
+    (sourceOccurrences.length
+      ? await tx.recruitingCandidateOccurrence.findMany({
+          where: { roleId, OR: sourceOccurrences },
+          select: { pageId: true, rowIndex: true, report: true },
+        })
+      : []
+    ).flatMap((row) => {
+      const report = RecruitingCandidateReportSchema.safeParse(row.report);
+      return report.success ? [[`${row.pageId}:${row.rowIndex}`, report.data] as const] : [];
+    }),
+  );
+  const { assessments, evidenceByKey, hardCriteria } = await readRecruitingAssessmentPage(
+    tx,
+    roleId,
+    candidates.map((row) => row.candidateKey),
+  );
+  for (const row of candidates) {
+    if (!row.sourcePageId || row.sourceRowIndex === null) continue;
+    const at = `${row.sourcePageId}:${row.sourceRowIndex}` as const;
+    const report = reports.get(at);
+    const lines = recruitingAssessmentFields(assessments.get(row.candidateKey));
+    if (report && lines.length)
+      reports.set(at, { ...report, fields: [...report.fields, ...lines] });
+  }
+  return { reports, evidenceByKey, hardCriteria };
 }
 
 export type {

@@ -1,6 +1,7 @@
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { emailsWithAttachments, saveEmailAttachments } from "./email-attachments.js";
+import { gmailReceivedFiles } from "./gmail-received-files.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -131,6 +132,86 @@ describe("saveEmailAttachments", () => {
     );
     expect(saved).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Gmail received files", () => {
+  const original = { message: "msg-2", thread: "thread-1", sender: "Ari <ari@example.test>" };
+  const message = {
+    id: original.message,
+    threadId: original.thread,
+    labelIds: ["INBOX"],
+    payload: {
+      headers: [{ name: "From", value: "ari@example.test" }],
+      parts: [
+        {
+          partId: "2",
+          mimeType: "application/pdf",
+          filename: "Resume.pdf",
+          body: { size: pdf.byteLength, attachmentId: "file-3" },
+        },
+      ],
+    },
+  };
+  const attachment = { size: pdf.byteLength, data: Buffer.from(pdf).toString("base64url") };
+
+  it("archives the original attachment using the message and MIME part within the assigned role", async () => {
+    const { deps, owner, rows } = harness();
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(message))
+      .mockResolvedValueOnce(Response.json(attachment));
+    const reauthorize = vi.fn(async () => undefined);
+    const files = await gmailReceivedFiles(
+      read,
+      deps,
+      owner,
+      original,
+      new AbortController().signal,
+      reauthorize,
+    );
+    expect(read.mock.calls).toEqual([
+      ["messages/msg-2?format=full"],
+      ["messages/msg-2/attachments/file-3"],
+    ]);
+    expect(files).toEqual([
+      { id: "artifact-1", name: "Resume.pdf", mimeType: "application/pdf", size: pdf.byteLength },
+    ]);
+    expect(rows[0]).toMatchObject({
+      groupId: owner.groupId,
+      receivedMailSource: {
+        sourceId: owner.sourceId,
+        providerMessageId: original.message,
+        part: "2",
+        target: owner.groupId,
+      },
+    });
+    expect(reauthorize).toHaveBeenCalledOnce();
+    expect(deps.artifacts.put).toHaveBeenCalledWith(
+      expect.objectContaining({ bytes: Buffer.from(pdf) }),
+      expect.objectContaining({ userId: owner.userId }),
+    );
+  });
+
+  it("stops if the thread changed or the file permission was withdrawn during download", async () => {
+    const { deps, owner, rows } = harness();
+    const signal = new AbortController().signal;
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...message, threadId: "another-thread" }))
+      .mockResolvedValueOnce(Response.json(message))
+      .mockResolvedValueOnce(Response.json(attachment));
+    const reauthorize = vi.fn().mockRejectedValue(new Error("permission withdrawn"));
+    await expect(
+      gmailReceivedFiles(read, deps, owner, original, signal, reauthorize),
+    ).rejects.toThrow("different original");
+    expect(reauthorize).not.toHaveBeenCalled();
+    await expect(
+      gmailReceivedFiles(read, deps, owner, original, signal, reauthorize),
+    ).rejects.toThrow("permission withdrawn");
+    expect(reauthorize).toHaveBeenCalledOnce();
+    expect(rows).toEqual([]);
+    expect(deps.artifacts.put).not.toHaveBeenCalled();
   });
 });
 

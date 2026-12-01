@@ -62,7 +62,6 @@ import {
   RecordRecruitingProfileViewInput,
   RecruitingCandidateConsiderationSchema,
   RecruitingCandidateFeedbackSelectionSchema,
-  RecruitingCandidateReportSchema,
   RecruitingCrmBindingInputSchema,
   RecruitingCrmImportArgsSchema,
   RecruitingCrmImportInputSchema,
@@ -120,8 +119,7 @@ import {
 } from "./messages.js";
 import {
   type ExaAssessmentEvidence,
-  readRecruitingAssessmentPage,
-  recruitingAssessmentFields,
+  readRecruitingCandidateReports,
   releaseRecruitingDiscovery,
   saveExaAssessments,
 } from "./recruiting-assessments.js";
@@ -6830,38 +6828,11 @@ export async function listRecruitingCandidates(
         actor,
         selected.map((row) => row.candidateKey),
       );
-      const sourceOccurrences = selected.flatMap((row) =>
-        row.sourcePageId && row.sourceRowIndex !== null
-          ? [{ pageId: row.sourcePageId, rowIndex: row.sourceRowIndex }]
-          : [],
-      );
-      const reports = new Map(
-        (sourceOccurrences.length
-          ? await tx.recruitingCandidateOccurrence.findMany({
-              where: { roleId: role.id, OR: sourceOccurrences },
-              select: { pageId: true, rowIndex: true, report: true },
-            })
-          : []
-        ).flatMap((row) => {
-          const report = RecruitingCandidateReportSchema.safeParse(row.report);
-          return report.success ? [[`${row.pageId}:${row.rowIndex}`, report.data] as const] : [];
-        }),
-      );
-      // The judge's verdicts are kept apart from what the search returned; Results shows them as
-      // the person's report lines.
-      const { assessments, evidenceByKey, hardCriteria } = await readRecruitingAssessmentPage(
+      const { reports, evidenceByKey, hardCriteria } = await readRecruitingCandidateReports(
         tx,
         role.id,
-        selected.map((row) => row.candidateKey),
+        selected,
       );
-      for (const row of selected) {
-        if (!row.sourcePageId || row.sourceRowIndex === null) continue;
-        const at = `${row.sourcePageId}:${row.sourceRowIndex}` as const;
-        const report = reports.get(at);
-        const lines = recruitingAssessmentFields(assessments.get(row.candidateKey));
-        if (report && lines.length)
-          reports.set(at, { ...report, fields: [...report.fields, ...lines] });
-      }
       // Each saved row's own profile facts, on pages already authorized above. Display them
       // before the background projection finishes, without waiting for media.
       const selectedSources = new Map(

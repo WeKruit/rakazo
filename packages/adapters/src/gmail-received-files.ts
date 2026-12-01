@@ -1,16 +1,20 @@
-import type { ArtifactStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, ArtifactStore, ConnectorCall } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { inferAttachmentMimeType } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import { GMAIL_MCP_ENDPOINT, inferAttachmentMimeType } from "@rakazo/core";
+import { IsolationError, type McpServer, type PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
+import { z } from "zod";
+import { materialMail } from "./candidate-mail-materials.js";
 import { readBoundedText } from "./connector-http.js";
 import { bytesMatch, SAVED_TYPES, safeName } from "./email-attachments.js";
+import { gmailRoleScope, requireGmailMailId } from "./gmail-role-mail.js";
 import {
   type MailFileOwner,
   type ReceivedFile,
   receivedPart,
   storeReceivedMailFile,
 } from "./received-mail-file.js";
+import { createSafeRemoteFetch, type RemoteTransportDependencies } from "./remote-mcp.js";
 export const GMAIL_RECEIVED_FILES = "native_gmail_received_files";
 type Part = {
   partId?: string;
@@ -101,4 +105,65 @@ export async function gmailReceivedFiles(
     );
   }
   return files;
+}
+
+export async function readRoleGmailFiles(
+  args: ConnectorCall["args"],
+  context: AdapterContext,
+  deps: {
+    prisma: PrismaClient;
+    artifacts?: ArtifactStore;
+    network?: RemoteTransportDependencies;
+    authorize: () => Promise<McpServer>;
+    mailbox: (server: McpServer) => Promise<string>;
+    accessToken: (server: McpServer) => Promise<string | undefined>;
+  },
+) {
+  const server = await deps.authorize();
+  const scope = await gmailRoleScope(deps.prisma, context, server.id);
+  if (!scope || server.endpoint !== GMAIL_MCP_ENDPOINT || !context.botId || !deps.artifacts)
+    throw new IsolationError();
+  const mailbox = await deps.mailbox(server);
+  const messageId = z.string().min(1).parse(args.messageId);
+  const reauthorize = async () => {
+    await deps.authorize();
+    await requireGmailMailId(deps.prisma, { ...scope, mailbox }, "providerMessageId", messageId);
+  };
+  await reauthorize();
+  const { mail } = await materialMail(
+    deps.prisma,
+    { ...scope, email: "", isDeploymentOwner: false },
+    scope.roleId,
+    { sourceId: server.id, providerMessageId: messageId },
+  );
+  if (
+    mail.eaccount?.toLowerCase() !== mailbox ||
+    mail.providerThreadId !== args.threadId ||
+    !mail.sender
+  )
+    throw new IsolationError();
+  const role = await deps.prisma.recruitingRole.findFirstOrThrow({
+    where: { id: scope.roleId, spaceId: context.spaceId, userId: context.userId },
+    select: { sourceThread: { select: { groupId: true } } },
+  });
+  const token = await deps.accessToken(server);
+  if (!token) throw Error("Gmail is not connected.");
+  const safe = createSafeRemoteFetch(deps.network?.fetch, deps.network?.resolveHostname);
+  try {
+    return await gmailReceivedFiles(
+      (path) =>
+        safe(new URL("https://gmail.googleapis.com/gmail/v1/users/me/" + path), {
+          headers: { authorization: "Bearer " + token },
+          redirect: "error",
+          signal: context.signal,
+        }),
+      { prisma: deps.prisma, artifacts: deps.artifacts },
+      { ...scope, botId: context.botId, groupId: role.sourceThread.groupId, runId: context.runId },
+      { message: messageId, thread: z.string().min(1).parse(args.threadId), sender: mail.sender },
+      context.signal,
+      reauthorize,
+    );
+  } finally {
+    await safe.close();
+  }
 }

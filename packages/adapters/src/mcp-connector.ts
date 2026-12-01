@@ -51,8 +51,7 @@ import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
-import { materialMail } from "./candidate-mail-materials.js";
-import { gmailReceivedFiles, GMAIL_RECEIVED_FILES } from "./gmail-received-files.js";
+import { GMAIL_RECEIVED_FILES, readRoleGmailFiles } from "./gmail-received-files.js";
 import { readBoundedText } from "./connector-http.js";
 import {
   providerRefusesConnection,
@@ -1259,77 +1258,17 @@ export class McpConnector implements ConnectorProvider {
     try {
       if (call.route.toolName === GMAIL_RECEIVED_FILES) {
         const route = call.route;
-        const { server } = await requireMcpToolAssignment(
-          this.prisma,
-          context,
-          route,
-          "get_thread",
-        );
-        const scope = await gmailRoleScope(this.prisma, context, server.id);
-        if (!scope || server.endpoint !== GMAIL_MCP || !context.botId || !this.options.artifacts)
-          throw new IsolationError();
-        const mailbox = await this.connectedGmailMailbox(server, context);
-        const messageId = z.string().min(1).parse(call.args.messageId);
-        const reauthorize = async () => {
-          await requireMcpToolAssignment(this.prisma, context, route, "get_thread");
-          await requireGmailMailId(
-            this.prisma,
-            { ...scope, mailbox },
-            "providerMessageId",
-            messageId,
-          );
-        };
-        await reauthorize();
-        const { mail } = await materialMail(
-          this.prisma,
-          { ...scope, email: "", isDeploymentOwner: false },
-          scope.roleId,
-          { sourceId: server.id, providerMessageId: messageId },
-        );
-        if (
-          mail.eaccount?.toLowerCase() !== mailbox ||
-          mail.providerThreadId !== call.args.threadId ||
-          !mail.sender
-        )
-          throw new IsolationError();
-        const role = await this.prisma.recruitingRole.findFirstOrThrow({
-          where: { id: scope.roleId, spaceId: context.spaceId, userId: context.userId },
-          select: { sourceThread: { select: { groupId: true } } },
+        const files = await readRoleGmailFiles(call.args, context, {
+          prisma: this.prisma,
+          artifacts: this.options.artifacts,
+          network: this.options.network,
+          authorize: async () =>
+            (await requireMcpToolAssignment(this.prisma, context, route, "get_thread")).server,
+          mailbox: (server) => this.connectedGmailMailbox(server, context),
+          accessToken: async (server) =>
+            (await (await this.oauth?.providerFor(server, context))?.tokens())?.access_token,
         });
-        const token = (await (await this.oauth?.providerFor(server, context))?.tokens())
-          ?.access_token;
-        if (!token) throw Error("Gmail is not connected.");
-        const safe = createSafeRemoteFetch(
-          this.options.network?.fetch,
-          this.options.network?.resolveHostname,
-        );
-        try {
-          const files = await gmailReceivedFiles(
-            (path) =>
-              safe(new URL("https://gmail.googleapis.com/gmail/v1/users/me/" + path), {
-                headers: { authorization: "Bearer " + token },
-                redirect: "error",
-                signal: context.signal,
-              }),
-            { prisma: this.prisma, artifacts: this.options.artifacts },
-            {
-              ...scope,
-              botId: context.botId,
-              groupId: role.sourceThread.groupId,
-              runId: context.runId,
-            },
-            {
-              message: messageId,
-              thread: z.string().min(1).parse(call.args.threadId),
-              sender: mail.sender,
-            },
-            context.signal,
-            reauthorize,
-          );
-          yield { type: "result", data: { files } };
-        } finally {
-          await safe.close();
-        }
+        yield { type: "result", data: { files } };
         return;
       }
       if (call.route.toolName === FIND_EMAILS) {

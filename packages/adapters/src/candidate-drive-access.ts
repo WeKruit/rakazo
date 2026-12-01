@@ -23,13 +23,18 @@ export function driveFileReference(link: string) {
     !["drive.google.com", "docs.google.com"].includes(url.hostname)
   )
     return;
-  const id =
-    url.hostname === "drive.google.com"
-      ? (url.pathname.match(/^\/file\/d\/([\w-]+)(?:\/|$)/)?.[1] ??
-        (url.pathname === "/open" ? url.searchParams.get("id") : null))
-      : url.pathname.match(
-          /^\/(?:document|spreadsheets|presentation|drawings)\/(?:u\/\d+\/)?d\/([\w-]+)(?:\/|$)/,
-        )?.[1];
+  const [, resource, action, value, marker, nestedId] = url.pathname.split("/");
+  let id: string | null | undefined;
+  if (url.hostname === "drive.google.com") {
+    if (url.pathname === "/open") id = url.searchParams.get("id");
+    else if (resource === "file" && action === "d") id = value;
+  } else if (
+    resource &&
+    ["document", "spreadsheets", "presentation", "drawings"].includes(resource)
+  ) {
+    if (action === "d") id = value;
+    else if (action === "u" && value && /^\d+$/.test(value) && marker === "d") id = nestedId;
+  }
   if (!id || !/^[-\w]{1,256}$/.test(id)) return;
   const key = url.searchParams.get("resourcekey");
   return { fileId: id, ...(key && /^[-\w]{1,256}$/.test(key) ? { resourceKey: key } : {}) };

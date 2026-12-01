@@ -1,10 +1,25 @@
 import { createHash } from "node:crypto";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readConnectedDriveFile } from "./candidate-drive-access.js";
+import { driveFileReference, readConnectedDriveFile } from "./candidate-drive-access.js";
 import { fetchSafeWebBytes } from "./web-ssrf.js";
 
 vi.mock("./web-ssrf.js", () => ({ fetchSafeWebBytes: vi.fn() }));
+
+it.each([
+  ["https://drive.google.com/file/d/abc-123/view", { fileId: "abc-123" }],
+  ["https://drive.google.com/open?id=sheet_4", { fileId: "sheet_4" }],
+  ["https://docs.google.com/document/d/cv/edit", { fileId: "cv" }],
+  [
+    "https://docs.google.com/spreadsheets/u/2/d/contact/edit?resourcekey=key-1",
+    { fileId: "contact", resourceKey: "key-1" },
+  ],
+  ["https://docs.google.com/document/u/guest/d/cv/edit", undefined],
+  ["https://drive.google.com/drive/folders/cv", undefined],
+  ["https://files.example.test/document/d/cv/edit", undefined],
+] as const)("resolves the provider's document reference for %s", (url, expected) => {
+  expect(driveFileReference(url)).toEqual(expected);
+});
 
 describe("candidate files from the connected Drive account", () => {
   const bytes = Buffer.from([37, 80, 68, 70, 45, 255, 0, 128]);
