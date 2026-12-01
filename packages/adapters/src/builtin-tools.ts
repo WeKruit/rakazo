@@ -791,7 +791,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "wait_for_work",
     description:
-      'Wait, without spending tokens, for what is running for this conversation: teammates\' turns, the jobs it gave with delegate_work (by jobId), cloud agents and automations. A people-search agent run is not waited on here: collect it with agent_run and its runId. mode "all" (default) returns when all of it is done, "any" when the first finishes. Returns done and still running, with ids, kinds and seconds waited. Use it instead of checking again and again. On a long job, wait up to 30 minutes, tell the user the progress, and wait again. A new message from the user ends the wait early so you can answer it.',
+      'Wait, without spending tokens, for what is running for this conversation: teammates\' turns, the jobs it gave with delegate_work (by jobId), cloud agents and automations. A running people search already has a worker that collects it and notifies the role automatically. mode "all" (default) returns when all of it is done, "any" when the first finishes. Returns done and still running, with ids, kinds and seconds waited. Use it instead of checking again and again. On a long job, wait up to 30 minutes, tell the user the progress, and wait again. A new message from the user ends the wait early so you can answer it.',
     inputSchema: {
       type: "object",
       properties: {

@@ -15,7 +15,7 @@ const SERVICE: Readonly<Record<string, string>> = {
 const DESCRIPTIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   people_search: {
     agent_run:
-      "Runs the people search agent. Give it a query that describes who to find; it finds people, grades each one, and skips everyone already in Results. A run can take minutes and its result carries a runId: pass runId to read that run's progress or result, or previousRunId with a new query to continue from an earlier run. effort sets how hard it searches and budget.maxCostDollars caps what one run may cost.",
+      "Runs the people search agent. Give it a query that describes who to find; it finds people, grades each one, and skips everyone already in Results. The role automatically receives a completion notice and valid results are saved in Results. Leave a running search with its background worker. Use runId for a requested status read or previousRunId to continue an earlier run with a new query. effort sets how hard it searches and budget.maxCostDollars caps what one run may cost.",
     web_search_advanced_exa:
       "Searches the web and returns the matching pages with their URL, title and text. The parameters narrow the search: number of results, category, domains, dates and how much text to return. It never adds people to Results.",
     web_search_exa:
