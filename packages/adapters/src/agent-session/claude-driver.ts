@@ -53,7 +53,7 @@ import {
   peerSends,
   reservePeerReturn,
 } from "./claude-peer-return.js";
-import { reviewClaudeRoleOpening } from "./claude-role-opening.js";
+import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
@@ -834,7 +834,7 @@ export async function driveClaudeRecruitingSession(
         const draft = (row?.result as { mailReplyApproval?: Record<string, unknown> } | undefined)
           ?.mailReplyApproval;
         if (roleAgent && draft) {
-          const evidence = await readRoleReplyApprovalEvidence(db, key).catch(() => ({
+          const evidence = await readRoleReplyApprovalEvidence(db, key, draft.inReplyTo).catch(() => ({
             roleInbox: { unavailable: true },
             recruiterHistory: { unavailable: true },
           }));
@@ -914,6 +914,12 @@ export async function driveClaudeRecruitingSession(
       await openingRun;
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
+      const reviewRuntime: Parameters<typeof reviewClaudeRoleOpening>[4] = {
+        cwd: endpoint.cwd,
+        env: modelEnvironment(endpoint),
+        signal: allSignals,
+        recordUsage: (uuid, model, usage) => reportClaudeUsage(current.id, uuid, model, usage),
+      };
       return {
         id: current.id,
         showRole: (role, clientNonce = "open-role:" + role.groupId) =>
@@ -939,12 +945,9 @@ export async function driveClaudeRecruitingSession(
           }),
         signal: allSignals,
         roleOpeningSource: (title, original) =>
-          reviewClaudeRoleOpening(db, key, original, title, {
-            cwd: endpoint.cwd,
-            env: modelEnvironment(endpoint),
-            signal: allSignals,
-            recordUsage: (uuid, model, usage) => reportClaudeUsage(current.id, uuid, model, usage),
-          }),
+          reviewClaudeRoleOpening(db, key, original, title, reviewRuntime),
+        roleQuestion: (draft, original) =>
+          reviewClaudeRoleQuestion(db, key, original, draft, reviewRuntime),
         pauseApproval: async (effectId) => {
           const paused = await deps.load.events.pauseRunForInput({
             ...key,
@@ -1331,7 +1334,7 @@ export async function driveClaudeRecruitingSession(
           ...(endpoint.recruiting ? [
             "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
           ] : []),
-          "Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, read_send_receipts in this chat for each exact recipient address. In Kruit it covers every role. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. For a new role, new_role returns its address. open_recruiting_chat starts or wakes the session at an exact directory address before ListAgents and SendMessage. ToolSearch discovers deferred tools. Current peers:",
+          "Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, read_send_receipts in this chat for each exact recipient address. In Kruit it covers every role. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. For a new role, new_role returns its address. open_recruiting_chat starts or wakes the session at an exact directory address before ListAgents and SendMessage. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -1539,6 +1542,10 @@ export async function driveClaudeRecruitingSession(
                     roleAgent &&
                     target === "kruit" &&
                     (await originalReceipt(event.tool_use_id));
+                  const roleBody =
+                    online && !recorded && roleAgent && target === "kruit"
+                      ? await endpoint.sourceFor(target, raw.message!)
+                      : raw.message;
                   // Reserve the native call before another hook can observe the same ID.
                   const returning =
                     endpoint.title !== "kruit" && target === "kruit" && owed?.runId === run?.id
@@ -1548,7 +1555,7 @@ export async function driveClaudeRecruitingSession(
                     online &&
                     !recorded &&
                     returning &&
-                    reservePeerReturn(returning, event.tool_use_id, peerBodyHash(raw.message!));
+                    reservePeerReturn(returning, event.tool_use_id, peerBodyHash(roleBody!));
                   const reason =
                     !intendedRun || run?.id !== intendedRun.id
                       ? "The originating conversation turn is no longer active."
@@ -1568,9 +1575,9 @@ export async function driveClaudeRecruitingSession(
                   const ok = online && !reason && !sourceError;
                   if (ok && reservation && !("reason" in reservation))
                     await saveReturn(reservation);
-                  const text = ok
+                  const text = ok && !roleAgent
                     ? await endpoint.sourceFor(target!, raw.message!, original)
-                    : raw.message;
+                    : roleBody;
                   if (ok && target) intendedRun?.handoffs?.submitting(target, event.tool_use_id);
                   return {
                     hookSpecificOutput: {

@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "./client.js";
 import { PrismaClient } from "./client.js";
-import { readHistory, roleMessageTextBlocks, searchHistory } from "./history-retrieval.js";
+import { readHistory, roleMessageTextBlocks, roleReportEvidence, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
 const enabled = process.env.VERIFY_DATABASE && process.env.DATABASE_URL;
@@ -34,7 +34,8 @@ postgres("history retrieval (PostgreSQL)", () => {
         "replyToMessageId" text, "createdAt" timestamp(3), blocks jsonb, "botId" text);
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
         "sourceMessageId" text, status text, "createdAt" timestamp(3), "completedAt" timestamp(3), trigger text, "initialRecruitingRoleRevisionId" text);
-      CREATE TEMP TABLE recruiting_role_revisions (id text PRIMARY KEY, "roleId" text);
+      CREATE TEMP TABLE recruiting_role_revisions (id text PRIMARY KEY, "roleId" text, criteria jsonb);
+      CREATE TEMP TABLE recruiting_roles (id text PRIMARY KEY, "spaceId" text, "userId" text, "sourceThreadId" text, "currentRevisionId" text, "archivedAt" timestamp(3));
       CREATE TEMP TABLE external_messages ("threadMessageId" text);
       CREATE TEMP TABLE artifacts (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "runId" text, name text, "mimeType" text, size integer, "createdAt" timestamp(3));
@@ -83,6 +84,29 @@ postgres("history retrieval (PostgreSQL)", () => {
         await roleMessageTextBlocks(prisma, request.scope, request.role, request.message),
       ).toEqual([]);
     }
+  });
+
+  it("reports only actual recruiter criterion excerpts from the sending active role", async () => {
+    await pool.query(`
+      INSERT INTO chat_groups VALUES ('report-group','synthetic-space','synthetic-user',NULL,'Reports');
+      INSERT INTO chat_group_members VALUES ('report-group','synthetic-bot');
+      INSERT INTO threads VALUES ('report-thread','synthetic-space','synthetic-user',NULL,'report-group','report-role');
+      INSERT INTO recruiting_roles VALUES ('report-role','synthetic-space','synthetic-user','report-thread','report-rev',NULL);
+      INSERT INTO messages (id,"threadId",seq,role,blocks) VALUES
+        ('human','report-thread',1,'user','[{"kind":"text","text":"Focus on delivery experience. Contact me tomorrow."}]'),
+        ('candidate','report-thread',2,'user','[{"kind":"text","text":"Outside answer"}]'),
+        ('peer','report-thread',3,'bot','[{"kind":"text","text":"Peer opinion"}]');
+      INSERT INTO external_messages VALUES ('candidate');
+    `);
+    const refs = [["human","delivery experience"],["human","invented"],["candidate","Outside answer"],
+      ["peer","Peer opinion"],["m-100","exports use batching"]].map(([messageId, quote]) => ({
+      kind: "original_material", anchor: { kind: "message", messageId }, quote,
+    }));
+    await pool.query("INSERT INTO recruiting_role_revisions VALUES ('report-rev','report-role',$1)", [JSON.stringify([{ sourceRefs: refs }])]);
+    const here = { ...scope, threadId: "report-thread" };
+    expect((await roleReportEvidence(prisma, here, "report-role")).sources).toEqual([{ messageId: "human", quote: "delivery experience" }]);
+    for (const wrong of [{ ...here, userId: "other" }, { ...here, botId: "stranger" }, scope])
+      expect((await roleReportEvidence(prisma, wrong, "report-role")).sources).toEqual([]);
   });
 
   it("finds a distant fact in 10,000 messages using the full text index", async () => {

@@ -146,6 +146,32 @@ function visible(
     }
   `;
 }
+/** Cite only verbatim criterion sources from the recruiter's own conversation for this role. */
+export async function roleReportEvidence(
+  db: Pick<PrismaClient, "$queryRaw">,
+  scope: HistoryScope,
+  roleId: string,
+) {
+  const sources = await db.$queryRaw<{ messageId: string; quote: string }[]>(Prisma.sql`
+    SELECT DISTINCT m.id AS "messageId", ref->>'quote' AS quote
+    FROM recruiting_roles r
+    JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
+      AND t."userId"=r."userId" AND t."spaceId"=r."spaceId"
+    JOIN recruiting_role_revisions v ON v.id=r."currentRevisionId" AND v."roleId"=r.id
+    CROSS JOIN LATERAL jsonb_array_elements(v.criteria) criterion
+    CROSS JOIN LATERAL jsonb_array_elements(criterion->'sourceRefs') ref
+    JOIN messages m ON m.id=ref->'anchor'->>'messageId' AND m."threadId"=t.id
+      AND m.role='user' AND m."botId" IS NULL
+    WHERE ${visible(scope)} AND r.id=${roleId} AND r."archivedAt" IS NULL
+      AND ref->>'kind' IN ('original_material','recruiter_verified') AND ref->'anchor'->>'kind'='message'
+      AND length(trim(ref->>'quote'))>0
+      AND NOT EXISTS (SELECT FROM external_messages e WHERE e."threadMessageId"=m.id)
+      AND EXISTS (SELECT FROM jsonb_array_elements(m.blocks) b
+        WHERE b->>'kind'='text' AND strpos(b->>'text',ref->>'quote')>0)
+    ORDER BY 1,2`);
+  return { threadId: scope.threadId, sources };
+}
+
 /** Exact public text blocks a role can preserve as an artifact. Reuse the history reader's
  * actor, membership and channel boundaries; hidden work and external transcripts are ineligible. */
 export async function roleMessageTextBlocks(

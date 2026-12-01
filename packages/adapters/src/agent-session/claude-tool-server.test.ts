@@ -116,6 +116,7 @@ async function fixture(
     answer,
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
+    roleQuestion: vi.fn(async (): Promise<string | undefined> => undefined),
     roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string } | null> => null),
     ended: vi.fn(),
     showRole: vi.fn(),
@@ -223,6 +224,20 @@ it("gives each native specialist its own prompt and an on-demand catalog of only
 });
 
 describe("product tools on the Claude SDK", () => {
+  it("checks the visible opening question against the selected recruiter's exact brief before showing it", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      f.run.roleQuestion.mockResolvedValueOnce("Use the name from the original brief.");
+      const input = { tool_name: "mcp__recruiting__ask_user", tool_input: { question: "Create the renamed job?" } };
+      expect(await f.before("renamed", input)).toMatchObject({ permissionDecision: "deny" });
+      expect(f.run.roleQuestion).toHaveBeenCalledExactlyOnceWith(input.tool_input, { messageId: "human" });
+      expect(await f.before("correct", { ...input, tool_input: { question: "Create the requested job?" } }))
+        .toMatchObject({ permissionDecision: "defer" });
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("opens a role only for the exact reviewed request even when another human turn arrives", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {

@@ -108,6 +108,10 @@ export interface ClaudeToolRun {
     title: string,
     source: { messageId: string; originalRequestId?: string | null },
   ): Promise<{ messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean } | null>;
+  roleQuestion(
+    draft: Record<string, unknown>,
+    source: { messageId: string; originalRequestId?: string | null },
+  ): Promise<string | undefined>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
@@ -401,7 +405,7 @@ export function createClaudeToolServer(
       if (!roleSource)
         return decision(
           "deny",
-          "The recruiter has not authorized opening this role. Use the existing role if one matches. Otherwise use ask_user to ask whether to open it, and continue after the recruiter agrees.",
+          "Check the recruiter's original words for the exact requested title and consent to create it. Preserve their specified name in both the role and any opening question. If they already authorized creation, retry with that title. If consent is missing, ask whether to open it.",
         );
       run.signal.throwIfAborted();
       permitted.set(id, {
@@ -436,6 +440,11 @@ export function createClaudeToolServer(
       args: args as Record<string, JsonValue>,
     });
     if (guard) return decision("deny", guard.reason);
+    if (name === "ask_user" && peer.title === "kruit" && run.answer?.toolCallId !== id) {
+      const original = source();
+      const reason = original && await run.roleQuestion(args, original);
+      if (reason) return decision("deny", reason);
+    }
     const item: {
       name: string;
       args: Record<string, unknown>;

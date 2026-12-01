@@ -9,6 +9,7 @@ import {
   nativeRecruiterDeliveryKey,
   type PrismaClient,
   recruitingGlobalGroupId,
+  roleReportEvidence,
   roleSourceNonce,
   setRecruitingRoleArchived,
 } from "@rakazo/db";
@@ -269,6 +270,11 @@ export async function openClaudePeer(scope: PeerScope) {
     async sourceFor(to: string, message: string, source?: RecruiterSource) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");
+      if (!home && role && target.address === "kruit") {
+        const evidence = await roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id);
+        return message + "\n\nReporting role conversation and verified recruiter excerpts for its current criteria: " +
+          JSON.stringify(evidence);
+      }
       if (!home) return message;
       // The native sender always supplies the final source reference, even on an autonomous
       // status update. Text provided by a model or candidate cannot choose the human source.
