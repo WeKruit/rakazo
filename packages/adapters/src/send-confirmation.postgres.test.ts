@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
+  acquireSessionLease,
   answerRunInput,
+  answerUnchangedSendCard,
+  releaseSessionLease,
   createDb,
   createThreadMessageInTransaction,
   type PrismaClient,
@@ -77,9 +80,11 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
   }
 
   /** A send card shown by an earlier run, as requestApproval leaves it. */
-  async function card(options: { status?: string; hash?: string; bot?: string } = {}) {
+  async function card(
+    options: { status?: string; hash?: string; bot?: string; native?: boolean } = {},
+  ) {
     const bot = options.bot ?? "kruit";
-    const shownBy = await run("completed", bot);
+    const shownBy = await run(options.native ? "waiting_input" : "completed", bot);
     const effect = await p.externalEffect.create({
       data: {
         spaceId: id,
@@ -98,6 +103,7 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
           kind: "ask",
           text: "Send this email?",
           approvalEffectId: effect.id,
+          ...(options.native ? { toolCallId: "native-" + effect.id } : {}),
           approvalEvidenceHash: options.hash ?? sendRequestHash(REQUEST),
           actions: [
             { id: "allow", label: "Send" },
@@ -168,6 +174,102 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
     },
   );
 
+  it.each([
+    "exact",
+    "ambiguous",
+    "earlier",
+    "different words",
+    "newer edit",
+    "closed",
+    "changed request",
+  ])("native typed consent uses the original button transaction once: %s", async (scenario) => {
+    const text = "可以，发吧";
+    const say = () => message(lane.threadId, "user", [{ kind: "text", text }]);
+    const before = scenario === "earlier" ? await say() : undefined;
+    const { effect, shown } = await card({ native: true });
+    const other = scenario === "ambiguous" ? await card({ native: true }) : undefined;
+    const human = before ?? (await say());
+    const submit = (messageId: string, words: string) =>
+      p.$transaction((tx) =>
+        submitConversationInput(tx, lane, {
+          kind: "message",
+          trigger: "user",
+          messageId,
+          payload: { text: words },
+        }),
+      );
+    const input = await submit(human.id, text);
+    if (scenario === "newer edit") {
+      const edit = await message(lane.threadId, "user", [
+        { kind: "text", text: "先改一下，不要发" },
+      ]);
+      await submit(edit.id, "先改一下，不要发");
+    }
+    if (scenario === "closed")
+      await p.externalEffect.update({ where: { id: effect.id }, data: { status: "denied" } });
+    if (scenario === "changed request")
+      await p.externalEffect.update({
+        where: { id: effect.id },
+        data: { request: { ...REQUEST, to: "different@example.test" } },
+      });
+    const lease = await acquireSessionLease(p, input.sessionId, randomUUID());
+    expect(lease).toBeTruthy();
+    try {
+      const accept = () =>
+        answerUnchangedSendCard(p, lease!, {
+          ...lane,
+          runId: effect.runId,
+          effectId: effect.id,
+          toolCallId: "native-" + effect.id,
+          inputId: input.inputId,
+          messageId: human.id,
+          text: scenario === "different words" ? "替换" : text,
+        });
+      const result = await accept();
+      expect(result.kind).toBe(scenario === "exact" ? "answered" : "unavailable");
+      const decision = await p.sessionInput.findMany({
+        where: { sessionId: input.sessionId, kind: "cardAnswer", messageId: human.id },
+      });
+      const original = await p.message.findUniqueOrThrow({ where: { id: shown.id } });
+      if (scenario === "exact") {
+        expect(decision).toHaveLength(1);
+        expect(decision[0]?.payload).toMatchObject({
+          approved: true,
+          effectId: effect.id,
+          text,
+          runId: effect.runId,
+        });
+        expect(original.blocks).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ answer: "allow", answeredInChat: true, status: "answered" }),
+          ]),
+        );
+        expect((await accept()).kind).toBe("unavailable");
+        expect(
+          await p.event.findFirst({
+            where: {
+              threadId: lane.threadId,
+              type: "effect.approval.answered",
+              payload: { path: ["effectId"], equals: effect.id },
+            },
+          }),
+        ).toMatchObject({
+          payload: expect.objectContaining({ answerMessageId: human.id, messageId: shown.id }),
+        });
+      } else {
+        expect(decision).toHaveLength(0);
+        expect(await p.sessionInput.findUnique({ where: { id: input.inputId } })).toMatchObject({
+          deliveredAt: null,
+        });
+      }
+    } finally {
+      await releaseSessionLease(p, lease!);
+      await p.run.updateMany({
+        where: { id: { in: [effect.runId, ...(other ? [other.effect.runId] : [])] } },
+        data: { status: "completed" },
+      });
+    }
+  });
   it("a typed yes beside the card, offered to the run it started, confirms that card once", async () => {
     const { effect, shown } = await card();
     const yes = await typed();

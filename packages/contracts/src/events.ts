@@ -929,6 +929,7 @@ export const EffectApprovalAnsweredPayloadSchema = z.strictObject({
     .optional(),
   effectId: Id,
   messageId: Id,
+  answerMessageId: Id.optional(),
   askIndex: z.number().int().nonnegative(),
   answeredByUserId: Id,
   answer: z.enum(["allow", "always", "deny"]),

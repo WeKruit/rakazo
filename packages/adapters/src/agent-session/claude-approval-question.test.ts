@@ -23,8 +23,14 @@ describe("the product's authority after the read-only card turn", () => {
       },
     ],
     ["REPLACE_BODY", { kind: "action", approveUnchanged: false, replacementBody: true }],
-    ["CONTINUE", { kind: "action", approveUnchanged: false }],
-    ["APPROVE", { kind: "action", approveUnchanged: true }],
+    [
+      "CONTINUE",
+      { kind: "action", approveUnchanged: false, uuid: "00000000-0000-4000-8000-000000000001" },
+    ],
+    [
+      "APPROVE",
+      { kind: "action", approveUnchanged: true, uuid: "00000000-0000-4000-8000-000000000001" },
+    ],
   ] as const)(
     "only an explicit unchanged approval can enter typed send confirmation",
     async (text, expected) => {

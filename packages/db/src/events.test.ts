@@ -92,6 +92,13 @@ function sessionInputs(queryRaw: ReturnType<typeof vi.fn>) {
     }));
 }
 
+async function approvalFixtureQuery(sql: TemplateStringsArray, ..._values: unknown[]) {
+  const query = sql.join("");
+  if (query.includes("SELECT newer.id FROM session_inputs") || query.includes("WITH received AS"))
+    return [];
+  return [{ id: "thread-1" }];
+}
+
 function ordinaryAnswerFixture(
   blocks: MessageBlock[] = [{ kind: "ask", text: "Which city?", status: "pending" }],
 ) {
@@ -117,7 +124,7 @@ function ordinaryAnswerFixture(
     { id: "ask-card", threadId: "thread-1", role: "bot", botId: "bot-1", runId: "run-1", blocks },
   ];
   const tx = {
-    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+    $queryRaw: vi.fn(approvalFixtureQuery),
     conversationSession: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     run: {
       findFirst: vi.fn(async () => (run.status === "waiting_input" ? run : null)),
@@ -158,7 +165,10 @@ function ordinaryAnswerFixture(
           Object.assign(rows.find((row) => row.id === where.id)!, data),
       ),
     },
-    thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }) },
+    thread: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ activeRecruitingRoleId: null }),
+      update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }),
+    },
     event: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
         ...event(3),
@@ -446,7 +456,7 @@ describe("native approval answer provenance", () => {
           ? matches
             ? [{ id: "plan-1" }]
             : []
-          : [{ id: "thread-1" }],
+          : approvalFixtureQuery(sql),
       );
       const answered = answerRunInput(f.prisma, {
         ...f.input,

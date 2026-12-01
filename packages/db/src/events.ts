@@ -660,10 +660,11 @@ async function routineInputReceipt(
   });
 }
 
-async function commitAnswerRunInput(
+export async function commitAnswerRunInput(
   tx: Prisma.TransactionClient,
   input: AnswerRunInput,
   runSecretWriter?: RunSecretWriter,
+  typedApproval?: { messageId: string; text: string },
 ): Promise<AnsweredCard | null> {
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
@@ -936,8 +937,8 @@ async function commitAnswerRunInput(
 
   const ordinaryAsk = !approvalAsk && !secretAsk && !connection;
   if (ordinaryAsk && !answerText.trim()) return null;
-  let answerMessageId = input.answerMessageId;
-  if (answerMessageId !== undefined) {
+  let answerMessageId = input.answerMessageId ?? typedApproval?.messageId;
+  if (input.answerMessageId !== undefined) {
     if (!ordinaryAsk) return null;
     const answerMessage = await tx.message.findFirst({
       where: { id: answerMessageId, threadId: input.threadId, role: "user", botId: null },
@@ -1100,7 +1101,9 @@ async function commitAnswerRunInput(
         text: secretAsk
           ? ""
           : approvalAsk
-            ? (pendingAsk.actions?.find((action) => action.id === answerText)?.label ?? answerText)
+            ? (typedApproval?.text ??
+              pendingAsk.actions?.find((action) => action.id === answerText)?.label ??
+              answerText)
             : (choiceLabel ?? (formResponse ? JSON.stringify(formResponse) : answerText)),
       },
     },
@@ -1112,7 +1115,7 @@ async function commitAnswerRunInput(
           ...block,
           status: "answered" as const,
           answer: recordedAnswer,
-          ...(input.answerMessageId ? { answeredInChat: true as const } : {}),
+          ...(input.answerMessageId || typedApproval ? { answeredInChat: true as const } : {}),
           ...(block.mailReply
             ? {
                 mailReply: {
@@ -1184,6 +1187,7 @@ async function commitAnswerRunInput(
       type: "effect.approval.answered",
       payload: {
         effectId: approvalEffect!.id,
+        ...(typedApproval ? { answerMessageId: typedApproval.messageId } : {}),
         ...(pendingAsk.approvalEvidenceHash
           ? { approvalEvidenceHash: pendingAsk.approvalEvidenceHash }
           : {}),

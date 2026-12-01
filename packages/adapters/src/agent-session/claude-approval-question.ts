@@ -35,6 +35,7 @@ export async function questionBesideClaudeApproval(
     return {
       kind: "action" as const,
       approveUnchanged: result.text === "APPROVE",
+      uuid: result.uuid,
     };
   const answer = /^ANSWER\r?\n([\s\S]+)$/.exec(result.text)?.[1]?.trim();
   if (!answer)

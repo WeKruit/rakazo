@@ -20,6 +20,7 @@ import {
 } from "@rakazo/core";
 import {
   acquireSessionLease,
+  answerUnchangedSendCard,
   type ConversationSessionKey,
   markSessionInputDelivered,
   type Prisma,
@@ -30,6 +31,7 @@ import {
   sessionTopic,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { isRequestedMailReplyEdit } from "../mail-reply-edit.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
@@ -627,7 +629,6 @@ export async function driveClaudeRecruitingSession(
     const nextInput = (items: Input[]) =>
       items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
     let first = nextInput(queued);
-    let approvesUnchangedCard = false;
     let replacementBody = false;
     let requestedEdit: Parameters<typeof isRequestedMailReplyEdit>[0] | undefined;
     while (deferred?.effectId && deferred.runId && first?.kind === "message" && first.messageId) {
@@ -636,7 +637,7 @@ export async function driveClaudeRecruitingSession(
       const side = first;
       const messageId = first.messageId;
       const runId = deferred.runId;
-      const reply = await questionBesideClaudeApproval(
+      let reply = await questionBesideClaudeApproval(
         db,
         key,
         { messageId, text: side.payload.text ?? "" },
@@ -647,8 +648,43 @@ export async function driveClaudeRecruitingSession(
           recordUsage: (uuid, model, usage) => reportClaudeUsage(runId, uuid, model, usage),
         },
       );
+      if (reply.kind === "action" && reply.approveUnchanged) {
+        const result = await answerUnchangedSendCard(db, lease, {
+          ...key,
+          runId,
+          effectId: deferred.effectId,
+          toolCallId: deferred.id,
+          inputId: side.id,
+          messageId,
+          text: side.payload.text ?? "",
+        });
+        if (result.kind === "answered") {
+          await deps.projection.events.notify(key.threadId, result.answer.seq);
+          first = (await pending()).find(
+            (i) =>
+              i.kind === "cardAnswer" &&
+              i.messageId === messageId &&
+              i.payload.effectId === deferred?.effectId,
+          );
+          reviewingPendingMessage = false;
+          if (!first) return "released";
+          break;
+        }
+        const chinese = (await recruiterScreenLanguage(db, key)) === "zh";
+        reply = {
+          kind: "reply",
+          uuid: reply.uuid!,
+          text:
+            result.kind === "new_mail"
+              ? chinese
+                ? "收件人有新邮件等待核对，请先查看原信再确认。"
+                : "A recipient has written again. Please review the new message before approving."
+              : chinese
+                ? "这条消息无法对应到唯一一张仍可批准的卡，请在要发送的原卡上确认。"
+                : "I couldn't match this message to one current approval. Please confirm on the card you mean.",
+        };
+      }
       if (reply.kind === "action") {
-        approvesUnchangedCard = reply.approveUnchanged;
         replacementBody = reply.replacementBody === true;
         reviewingPendingMessage = false;
         break;
@@ -845,7 +881,7 @@ export async function driveClaudeRecruitingSession(
           replacementBody,
         });
         // A request to edit or cancel cannot be used as typed consent to send the old draft.
-        if (!approvesUnchangedCard) await closeUnusedCardConfirmations(db, key, first.id);
+        await closeUnusedCardConfirmations(db, key, first.id);
         if (replacementBody && first.payload.text) {
           const original = await db.externalEffect.findFirstOrThrow({
             where: {
