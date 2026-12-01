@@ -9,6 +9,7 @@ import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
+import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "./events.js";
 import {
   continueRoleDiscovery,
   RecruitingSearchProviderRefusal,
@@ -20,6 +21,7 @@ import {
   type RecruitingSearchBudget,
   reserveRecruitingSearchBudget,
 } from "./recruiting-search-budget.js";
+import { terminalDeliveryAttemptSql } from "./recruiting-terminal-delivery.js";
 
 /**
  * The judge's verdicts on a person live once, in `recruiting_assessments`: one row per person per
@@ -308,7 +310,28 @@ export async function uncollectedRecruitingSearches(
       JOIN threads t ON t.id=r."threadId" AND t."activeRecruitingRoleId"=e.result #>> '{recruitingSearchBinding,roleId}'
      WHERE e.status='completed' AND e.result ? 'recruitingSearchBinding'
        AND e.result #>> '{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
-       AND NOT e.result ? 'recruitingCollectionEffectId'
+       AND (NOT e.result ? 'recruitingCollectionEffectId' OR (
+         e.result ? 'recruitingTerminalEffectId'
+         AND EXISTS (SELECT 1 FROM (${terminalDeliveryAttemptSql(
+           Prisma.sql`r."threadId"`,
+           Prisma.sql`r."botId"`,
+           Prisma.sql`concat(${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}::text,e.result#>>'{recruitingSearchBinding,runId}',':ended')`,
+         )}) w
+           WHERE w.status IN ('failed','completed'))
+         AND NOT EXISTS (SELECT 1 FROM recruiting_calibration_rounds listed
+           JOIN external_effects publication ON publication.id=listed."effectId" AND publication.status='completed'
+             AND publication.request->>'requestId'=e.result#>>'{recruitingSearchBinding,requestId}'
+           JOIN messages shown ON shown.id=publication.result#>>'{shownToRecruiter,messageId}'
+             AND shown."threadId"=r."threadId" AND shown."clientNonce"=concat('recruiting-round-list:',publication.id)
+           WHERE listed."roleId"=t."activeRecruitingRoleId" AND EXISTS(SELECT 1 FROM recruiting_candidate_occurrences o
+             WHERE o."profileSourceEffectId"=e.result->>'recruitingTerminalEffectId' AND o."roleId"=listed."roleId" AND o."candidateKey"=ANY(listed."candidateKeys")))
+         AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o
+           WHERE o."roleId"=t."activeRecruitingRoleId" AND o."profileSourceEffectId"=e.result->>'recruitingTerminalEffectId'
+             AND NOT EXISTS (SELECT 1 FROM recruiting_calibration_rounds p WHERE p."roleId"=o."roleId" AND o."candidateKey"=ANY(p."candidateKeys")))))
+       AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests current JOIN recruiting_search_requests newer
+         ON newer."roleId"=current."roleId" AND newer."sourceSeq">current."sourceSeq"
+         WHERE current."roleId"=t."activeRecruitingRoleId" AND current."sourceMessageId"=e.result#>>'{recruitingSearchBinding,requestId}'
+           AND e.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb)
        AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests q
          WHERE q."roleId"=e.result #>> '{recruitingSearchBinding,roleId}'
            AND q."sourceMessageId"=e.result #>> '{recruitingSearchBinding,requestId}'

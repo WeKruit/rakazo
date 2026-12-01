@@ -1,10 +1,12 @@
-import type { BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
+import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  nextTerminalDeliveryKey,
   Prisma,
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
+  RECRUITING_SEARCH_WAIT_MS,
   submitConversationWakeOnce,
   uncollectedRecruitingSearches,
   wakeUnsubmittedRecruitingSearches,
@@ -16,6 +18,7 @@ import {
   peopleSearchRunEnded,
 } from "./people-search-runs.js";
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
+import { observeRecruitingTerminal } from "./recruiting-observed-terminal.js";
 import { mcpObject } from "./recruiting-research.js";
 import {
   countdownReportDue,
@@ -37,8 +40,6 @@ import {
 export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX };
 /** How often a running search is read at the provider (its guide polls every 4 seconds). */
 export const RECRUITING_AGENT_RUN_POLL_MS = 5_000;
-/** Runs nobody has collected after this long since they started are left alone. */
-const MAX_WAIT_MS = 12 * 60 * 60_000;
 const STILL_RUNNING = new Set(["running", "pending", "queued", "in_progress"]);
 
 /** The agent run a wake was started for, read back from its run nonce. */
@@ -90,6 +91,7 @@ export async function waitForRecruitingAgentRun(
     prisma: PrismaClient;
     jobs: Pick<JobPublisher, "enqueue">;
     events: Pick<ThreadEvents, "wakeSessions">;
+    artifacts?: ArtifactStore;
     /** Reads the run once at the provider. */
     readRun?: (agentRunId: string) => Promise<unknown>;
   },
@@ -119,7 +121,7 @@ export async function waitForRecruitingAgentRun(
       AND: [
         {
           OR: [
-            { createdAt: { gte: new Date(now - MAX_WAIT_MS) } },
+            { createdAt: { gte: new Date(now - RECRUITING_SEARCH_WAIT_MS) } },
             { result: { path: ["recruitingSearchBinding", "runId"], equals: payload.agentRunId } },
           ],
         },
@@ -202,18 +204,35 @@ export async function waitForRecruitingAgentRun(
     };
   }
   const prefix = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:`;
-  const wakeKey = prefix + (recoverTerminal ? `collect:${latest.id}` : ended ? "ended" : "overdue");
+  const observed =
+    ended && bound && outstanding && deps.artifacts
+      ? await observeRecruitingTerminal(
+          deps.prisma,
+          deps.artifacts,
+          key,
+          bound.creationKey,
+          payload.agentRunId,
+          read,
+        )
+      : undefined;
+  const originalKey =
+    prefix + (recoverTerminal && !observed ? `collect:${latest.id}` : ended ? "ended" : "overdue");
   const text = overdue
     ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
+  let skipReason = "already woken";
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    if (overdue || discovery) {
+    if (overdue || discovery || observed) {
       // Stop can commit while the provider's GET is in flight.
       await tx.thread.updateMany({
         where: { id: thread.id, spaceId: thread.spaceId },
         data: { nextEventSeq: { increment: 0 } },
       });
-      if (discovery && !(await uncollectedRecruitingSearches(tx, 1, discovery.creationKey)).length)
+      if (
+        bound &&
+        (discovery || observed) &&
+        !(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length
+      )
         return null;
     }
     if (overdue) {
@@ -242,6 +261,20 @@ export async function waitForRecruitingAgentRun(
       });
       if (!updated.count) return null;
     }
+    const wakeKey =
+      observed && bound
+        ? await nextTerminalDeliveryKey(
+            tx,
+            key,
+            originalKey,
+            new Date(now),
+            new Date(bound.createdAt),
+          )
+        : originalKey;
+    if (!wakeKey) {
+      skipReason = "no eligible terminal redelivery";
+      return null;
+    }
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
@@ -249,12 +282,13 @@ export async function waitForRecruitingAgentRun(
         text,
         internal: true,
         wakeKey,
+        ...(observed ? { recruitingTerminalKey: originalKey } : {}),
         ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
       },
     });
     return submitted?.sessionId ?? null;
   });
-  if (!sessionId) return skipped("already woken");
+  if (!sessionId) return skipped(skipReason);
   getLogger().info("recruiting.agent_run_wait.woken", { ...payload, status, sessionId });
   // The session sweep drives a session whose input was not taken after a lost wake.
   await deps.events.wakeSessions([sessionId]);

@@ -8,10 +8,8 @@ import type { Prisma } from "@rakazo/db";
 import {
   continueRoleDiscovery,
   createResearchArtifact,
-  isRetryableTransactionConflict,
   markRecruitingSearchCollected,
   RecruitingCalibrationRoundError,
-  RecruitingConflictError,
   readRecruitingAssessments,
   releaseRecruitingDiscovery,
   roleRequestFacts,
@@ -25,7 +23,7 @@ import {
 } from "../../../recruiting-agent-run-wait.js";
 import { ExaRunBinding } from "../../../recruiting-exa-evidence.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
-import { keepProfileText, mcpObject, searchThatFoundNobody } from "../../../recruiting-research.js";
+import { mcpObject, searchThatFoundNobody } from "../../../recruiting-research.js";
 import {
   requestCounts,
   roundCountLine,
@@ -33,8 +31,11 @@ import {
   withoutShownBefore,
 } from "../../../recruiting-round-check.js";
 import {
+  observedRecruitingResults,
+  saveReturnedPeopleReceipt,
+} from "../../../recruiting-terminal-collection.js";
+import {
   importRecruitingCandidateCsv,
-  PEOPLE_SEARCH_AUTOSAVE_KEY,
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
   savedSearchPeople,
@@ -468,7 +469,23 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             }
             if (input.operation === "save_search")
               return (await saveRecruitingPeopleSearch(
-                { prisma: deps.prisma, artifacts },
+                {
+                  prisma: deps.prisma,
+                  artifacts,
+                  observedPage: async (id, binding) => {
+                    const page = await observedRecruitingResults(
+                      { prisma: deps.prisma, artifacts },
+                      id,
+                      turn.run,
+                    );
+                    if (page.state !== "saved") return null;
+                    await deps.prisma.$transaction(async (tx) => {
+                      await markRecruitingSearchCollected(tx, binding, id);
+                      await releaseRecruitingDiscovery(tx, binding);
+                    });
+                    return page.output;
+                  },
+                },
                 trusted,
                 input,
                 turn.context,
@@ -602,67 +619,41 @@ async function saveAsItReturns(
     const turn = await loadTurn(deps, call);
     const roleId = turn.thread.activeRecruitingRoleId;
     if (!roleId) return null;
-    const nobody = searchThatFoundNobody(returned, endpoint);
-    if (nobody) return nobody as Record<string, unknown>;
-    const research = actorOf(turn);
-    const artifacts = deps.artifacts;
-    // A brief saved in the same step moves the revision; one retry reads the new one.
-    for (const attempt of ["", ":2"]) {
-      const role = await deps.prisma.recruitingRole.findFirst({
-        where: {
-          id: roleId,
-          spaceId: turn.run.spaceId,
-          userId: turn.run.userId,
-          archivedAt: null,
-        },
-        select: { revision: true },
-      });
-      if (!role) return null;
-      const request = { operation: "save_search" as const, expectedRoleRevision: role.revision };
-      try {
-        const saved = (await withEffect(
-          call,
-          NAME,
-          request,
-          async (effect) =>
-            (await saveRecruitingPeopleSearch(
-              { prisma: deps.prisma, artifacts },
-              { ...research, effectId: effect.effectId, effectRequest: effect.request },
-              request,
-              turn.context,
-              searchEffectId,
-              async (found) => {
-                await keepProfileText(
-                  deps.prisma,
-                  { userId: turn.run.userId, spaceId: turn.run.spaceId, runId: turn.run.id },
-                  found,
-                );
-              },
-            )) as ToolOutput,
-          {
-            atomic: deps.prisma,
-            storedKey: `${PEOPLE_SEARCH_AUTOSAVE_KEY}${searchEffectId}${attempt}`,
-          },
-        )) as Record<string, unknown>;
-        const rows = await savedRowsForAgent(deps, roleId, saved);
-        const counts = await requestCounts(deps.prisma, {
-          roleId,
-          userId: turn.run.userId,
-          spaceId: turn.run.spaceId,
-        });
-        return {
-          savedToResults: true,
-          newPeople: saved.newPeople,
-          ...counts,
-          people: rows.slice(0, PEOPLE_SHOWN),
-          expectedRoleRevision: role.revision,
-        };
-      } catch (error) {
-        if (!(error instanceof RecruitingConflictError) && !isRetryableTransactionConflict(error))
-          throw error;
-      }
+    const services = { prisma: deps.prisma, artifacts: deps.artifacts };
+    const bound = ExaRunBinding.safeParse(
+      (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
+    );
+    let receipt: Awaited<ReturnType<typeof saveReturnedPeopleReceipt>>;
+    if (bound.success && mcpObject(returned)?.status === "completed") {
+      const observed = await observedRecruitingResults(services, searchEffectId, turn.run);
+      if (observed.state === "empty") return observed.empty;
+      if (observed.state === "obsolete") return null;
+      receipt = observed;
+    } else {
+      const nobody = searchThatFoundNobody(returned, endpoint);
+      if (nobody) return nobody;
+      receipt = await saveReturnedPeopleReceipt(
+        services,
+        turn.run,
+        roleId,
+        searchEffectId,
+        turn.context,
+      );
     }
-    return null;
+    if (!receipt) return null;
+    const rows = await savedRowsForAgent(deps, roleId, receipt.output);
+    const counts = await requestCounts(deps.prisma, {
+      roleId,
+      userId: turn.run.userId,
+      spaceId: turn.run.spaceId,
+    });
+    return {
+      savedToResults: true,
+      newPeople: (receipt.output as { newPeople?: number }).newPeople,
+      ...counts,
+      people: rows.slice(0, PEOPLE_SHOWN),
+      expectedRoleRevision: receipt.revision,
+    };
   } catch (error) {
     getLogger().warn("people search not saved as it returned", { error: String(error) });
     return null;

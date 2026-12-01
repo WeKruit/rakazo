@@ -3581,17 +3581,31 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(
       (await accountRows()).items.find((row) => row.personKey === f.input.candidateKey)?.email,
     ).toBe("receipt-person@example.test");
-    const accountPerson = (await accountRows()).items.find((row) => row.personKey === f.input.candidateKey)!;
+    const accountPerson = (await accountRows()).items.find(
+      (row) => row.personKey === f.input.candidateKey,
+    )!;
     expect(accountPerson.roles.map((role) => role.id)).toContain(f.input.roleId);
     expect(accountPerson.roles.map((role) => role.id)).not.toContain(`crm:${crmRole.id}`);
-    expect((await recruiting.recruitingContactFacets(prisma, actor)).roles.map((role) => role.id))
-      .not.toContain(`crm:${crmRole.id}`);
-    const decoy = await prisma.recruitingCrmContact.create({ data: {
-      ...storedScope, crmCandidateId: "40000000-0000-4000-8000-000000000009", name: "Different saved person",
-      email: "separate-contact@example.test", identityKey: "li:linkedin.com/in/example",
-      contactStatus: "found", outreachStatus: "", clientLabel: f.target.clientLabel, roleLabel: f.target.roleLabel, syncedAt: new Date(),
-    } });
-    const separate = await recruiting.listRecruitingContacts(prisma, actor, { filters: { query: "separate-contact@example.test" } });
+    expect(
+      (await recruiting.recruitingContactFacets(prisma, actor)).roles.map((role) => role.id),
+    ).not.toContain(`crm:${crmRole.id}`);
+    const decoy = await prisma.recruitingCrmContact.create({
+      data: {
+        ...storedScope,
+        crmCandidateId: "40000000-0000-4000-8000-000000000009",
+        name: "Different saved person",
+        email: "separate-contact@example.test",
+        identityKey: "li:linkedin.com/in/example",
+        contactStatus: "found",
+        outreachStatus: "",
+        clientLabel: f.target.clientLabel,
+        roleLabel: f.target.roleLabel,
+        syncedAt: new Date(),
+      },
+    });
+    const separate = await recruiting.listRecruitingContacts(prisma, actor, {
+      filters: { query: "separate-contact@example.test" },
+    });
     expect(separate.items.map((person) => person.personKey)).toEqual([`crm:${decoy.id}`]);
     await prisma.recruitingCrmContact.delete({ where: { id: decoy.id } });
     await prisma.recruitingRole.update({

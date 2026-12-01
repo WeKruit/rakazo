@@ -291,6 +291,18 @@ export function ShellConversation({
   );
   // While another role opens, its predecessor's pages and chat are not shown under its name.
   const switchingRole = Boolean(openingCrmRole && !openingCrmRole.error);
+  const resultsTarget = inGroup ? groupId && { groupId } : active && { botId: active.id };
+  const resultsRound =
+    recruitingWorkspaceView === "results" && !emptyCrmChat && knownThreadId && resultsTarget ? (
+      <CalibrationRoundCard
+        conversation={resultsTarget}
+        refreshSignal={recruitingRefresh}
+        readCache={recruitingReadCache.current}
+        readCacheScope={recruitingCacheScope}
+        onSend={sendRoleText}
+        hideWhenAccepted
+      />
+    ) : null;
   return (
     <main
       aria-hidden={mobileSidebarOpen || undefined}
@@ -390,6 +402,7 @@ export function ShellConversation({
             recruitingWorkspaceView === "contacts" && "hire-contacts-view",
           )}
         >
+          {effectiveCrmSelection && resultsRound}
           {effectiveCrmSelection ? (
             <RecruitingPanel
               onAskChat={(text) => openRoleChat(text)}
@@ -510,16 +523,7 @@ export function ShellConversation({
           )}
         >
           <div className="recruiting-workspace-content">
-            {recruitingWorkspaceView === "results" ? (
-              <CalibrationRoundCard
-                conversation={inGroup ? { groupId: groupId! } : { botId: active!.id }}
-                refreshSignal={recruitingRefresh}
-                readCache={recruitingReadCache.current}
-                readCacheScope={recruitingCacheScope}
-                onSend={sendRoleText}
-                hideWhenAccepted
-              />
-            ) : null}
+            {resultsRound}
             <RecruitingPanel
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}

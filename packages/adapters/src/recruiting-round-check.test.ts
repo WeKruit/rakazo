@@ -54,6 +54,9 @@ describe("roundCountLine", () => {
     expect(roundCountLine({ counted: 6, target: 6 }, false)).toBe(
       "6 / 6 verified for this request.",
     );
+    expect(roundCountLine({ counted: 1, target: 2, verifiedAwaitingPresentation: 1 }, true)).toBe(
+      "本次请求已核实达标 2 / 2 人。已展示 1 人。",
+    );
   });
 });
 

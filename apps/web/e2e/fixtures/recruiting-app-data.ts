@@ -4,6 +4,7 @@ import type {
   AppBootstrap,
   RecruitingCandidate,
   RecruitingCandidateReport,
+  RecruitingRequestProgress,
   RecruitingRoleRevision,
   RecruitingSchedulingPlan,
   RecruitingSourceRef,
@@ -375,12 +376,15 @@ export async function mockRecruitingApp(
     calendarStatus?: "booked" | "pending";
     candidateReport?: RecruitingCandidateReport;
     workingRole?: boolean;
+    searchProgress?: RecruitingRequestProgress;
     kruitHandoff?: boolean;
   } = {},
 ) {
-  const roleGroups = options.workingRole
-    ? bootstrap.groups.map((item) => ({ ...item, working: true }))
-    : bootstrap.groups;
+  const roleGroups = bootstrap.groups.map((item) => ({
+    ...item,
+    ...(options.workingRole && { working: true }),
+    ...(options.searchProgress && { progress: options.searchProgress, searching: true }),
+  }));
   // Kruit's own conversation, which hands work to the role.
   const kruitGroup = {
     ...group,
@@ -794,6 +798,12 @@ export async function mockRecruitingApp(
           botSections: [],
         },
       };
+    else if (method === "recruiting/calibrationRound")
+      value = {
+        roleId: appRoleId,
+        round: null,
+        ...(options.searchProgress && { progress: options.searchProgress }),
+      };
     else if (method === "threads/get") value = requestedSnapshot;
     else if (method === "threads/head")
       value = { threadId: requestedSnapshot.threadId, cursor: requestedSnapshot.cursor };
@@ -829,6 +839,8 @@ export async function mockRecruitingApp(
         "skills/list",
         "connections/list",
         "connections/catalog",
+        "mcp/servers/list",
+        "mcp/assignments/all",
         "bots/listArchived",
         "groups/listArchived",
         "memory/list",

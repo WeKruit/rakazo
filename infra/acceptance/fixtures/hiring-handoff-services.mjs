@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { GoogleCalendarEmulator } from "../../../packages/adapters/src/google-calendar-emulator.ts";
 import {
+  configureJourneyIdentity,
   JourneyCrm,
   journeyCrmHost,
   journeyProviderTransport,
-  configureJourneyIdentity,
 } from "../../../packages/testkit/src/journey-crm.ts";
 
 export const gmailHost = "gmailmcp.googleapis.com";
@@ -25,8 +25,7 @@ export function decodeSubmission(raw) {
   const split = mime.indexOf("\r\n\r\n");
   assert.ok(split >= 0);
   const header = mime.slice(0, split);
-  const field = (name) =>
-    header.match(new RegExp(`^${name}: (.+)$`, "mi"))?.[1].trim();
+  const field = (name) => header.match(new RegExp(`^${name}: (.+)$`, "mi"))?.[1].trim();
   assert.equal(field("Content-Transfer-Encoding"), "base64");
   assert.equal(field("Cc"), undefined);
   assert.equal(field("Bcc"), undefined);
@@ -84,24 +83,17 @@ export async function handoffServices() {
       });
     if (url.hostname === gmailHost) {
       const req = JSON.parse(init.body);
-      const reply = (result) =>
-        Response.json({ jsonrpc: "2.0", id: req.id, result });
+      const reply = (result) => Response.json({ jsonrpc: "2.0", id: req.id, result });
       if (req.method === "initialize")
         return reply({
           protocolVersion: req.params.protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: "Internal Gmail", version: "1" },
         });
-      if (req.method === "notifications/initialized")
-        return new Response(null, { status: 202 });
+      if (req.method === "notifications/initialized") return new Response(null, { status: 202 });
       if (req.method === "tools/list")
         return reply({
-          tools: [
-            "send_message",
-            "get_message",
-            "get_thread",
-            "search_threads",
-          ].map((name) => ({
+          tools: ["send_message", "get_message", "get_thread", "search_threads"].map((name) => ({
             name,
             description: name,
             inputSchema: { type: "object", additionalProperties: true },
@@ -113,10 +105,8 @@ export async function handoffServices() {
         });
       return new Response(null, { status: 404 });
     }
-    if (url.hostname !== "gmail.googleapis.com")
-      return new Response(null, { status: 404 });
-    if (url.pathname.endsWith("/profile"))
-      return Response.json({ emailAddress: owner });
+    if (url.hostname !== "gmail.googleapis.com") return new Response(null, { status: 404 });
+    if (url.pathname.endsWith("/profile")) return Response.json({ emailAddress: owner });
     if (url.pathname.endsWith("/messages/send") && init.method === "POST") {
       const message = decodeSubmission(JSON.parse(init.body).raw);
       if (message.from !== owner || !inbox.has(message.to))
@@ -134,8 +124,7 @@ export async function handoffServices() {
         labelIds: ["SENT"],
       });
     }
-    if (url.pathname.endsWith("/messages"))
-      return Response.json({ messages: [] });
+    if (url.pathname.endsWith("/messages")) return Response.json({ messages: [] });
     return new Response(null, { status: 404 });
   };
   const server = createServer(async (req, res) => {
@@ -158,21 +147,11 @@ export async function handoffServices() {
           response = new Response(null, { status: 404 });
         else if (target === sourceResume && init.method === "GET")
           response = new Response(
-            await readFile(
-              new URL("./cases/handoff-resume.pdf", import.meta.url),
-            ),
+            await readFile(new URL("./cases/handoff-resume.pdf", import.meta.url)),
             { headers: { "content-type": "application/pdf" } },
           );
-        else if (host === journeyCrmHost)
-          response = await crm.mcp(new Request(target, init));
-        else if (
-          [
-            gmailHost,
-            calendarHost,
-            "gmail.googleapis.com",
-            ...googleAuth,
-          ].includes(host)
-        )
+        else if (host === journeyCrmHost) response = await crm.mcp(new Request(target, init));
+        else if ([gmailHost, calendarHost, "gmail.googleapis.com", ...googleAuth].includes(host))
           response = await google(new URL(target), init);
         else response = new Response(null, { status: 404 });
       }
@@ -194,10 +173,7 @@ export async function handoffServices() {
     prescreenReturns,
     receivePrescreen(messageId, body, role) {
       const letter = inbox.get(candidate).find((item) => item.id === messageId);
-      assert.ok(
-        letter,
-        "A candidate can only answer their own received prescreen",
-      );
+      assert.ok(letter, "A candidate can only answer their own received prescreen");
       const original = {
         id: randomBytes(8).toString("hex"),
         inReplyTo: letter.id,
@@ -214,13 +190,9 @@ export async function handoffServices() {
     transport: journeyProviderTransport(origin),
     consent(url, owner, service) {
       const callback = new URL(
-        calendar.consent(
-          url,
-          service === gmailHost ? "mail-oauth@calendar.example.test" : owner,
-        ),
+        calendar.consent(url, service === gmailHost ? "mail-oauth@calendar.example.test" : owner),
       );
-      if (service === gmailHost)
-        codes.set(callback.searchParams.get("code"), owner);
+      if (service === gmailHost) codes.set(callback.searchParams.get("code"), owner);
       return callback;
     },
     close() {

@@ -169,7 +169,7 @@ export function createBackgroundJobHandlers(deps: {
     },
     "recruiting_agent_run.wait": async (payload) => {
       await waitForRecruitingAgentRun(
-        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events },
+        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events, artifacts: deps.artifacts },
         payload,
       );
     },

@@ -1,0 +1,226 @@
+import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
+import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
+import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  IsolationError,
+  isRetryableTransactionConflict,
+  RecruitingConflictError,
+} from "@rakazo/db";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { keepProfileText, searchThatFoundNobody } from "./recruiting-research.js";
+import { PEOPLE_SEARCH_AUTOSAVE_KEY, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
+
+type Deps = { prisma: PrismaClient; artifacts: ArtifactStore };
+type Owner = {
+  id: string;
+  userId: string;
+  spaceId: string;
+  sourceMessageId: string | null;
+  botId: string;
+  threadId: string;
+};
+const record = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+
+/** The saved page for one native receipt, shared by the connector return and background observation. */
+export async function saveReturnedPeopleReceipt(
+  deps: Deps,
+  run: Owner,
+  roleId: string,
+  sourceId: string,
+  context: AdapterContext,
+  binding?: ExaRunBinding,
+) {
+  const { prisma } = deps;
+  const actor = { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
+  for (const attempt of ["", ":2"]) {
+    const role = await prisma.recruitingRole.findFirst({
+      where: { id: roleId, spaceId: run.spaceId, userId: run.userId, archivedAt: null },
+      select: { revision: true },
+    });
+    if (!role) return null;
+    const request = { operation: "save_search" as const, expectedRoleRevision: role.revision };
+    const key = PEOPLE_SEARCH_AUTOSAVE_KEY + sourceId + attempt;
+    const effect = await prisma.externalEffect.upsert({
+      where: { idempotencyKey: key },
+      update: {},
+      create: {
+        idempotencyKey: key,
+        spaceId: run.spaceId,
+        runId: run.id,
+        kind: "recruiting_research",
+        status: "executing",
+        request,
+      },
+      select: {
+        id: true,
+        spaceId: true,
+        runId: true,
+        kind: true,
+        status: true,
+        result: true,
+        request: true,
+      },
+    });
+    if (
+      effect.spaceId !== run.spaceId ||
+      effect.runId !== run.id ||
+      effect.kind !== "recruiting_research"
+    )
+      throw new IsolationError();
+    if (effect.status === "completed") return { output: effect.result, revision: role.revision };
+    if (
+      effect.status !== "executing" ||
+      stableJsonValue(effect.request) !== stableJsonValue(request)
+    )
+      continue;
+    try {
+      const output = await saveRecruitingPeopleSearch(
+        deps,
+        {
+          actor,
+          runId: run.id,
+          sourceMessageId: run.sourceMessageId,
+          effectId: effect.id,
+          effectRequest: request,
+          ...(binding
+            ? {
+                observedTerminal: {
+                  requestId: binding.requestId,
+                  creationKey: binding.creationKey,
+                  recheck: binding.candidateKeys.length > 0,
+                },
+              }
+            : {}),
+        },
+        request,
+        context,
+        sourceId,
+        (rows) => keepProfileText(prisma, { ...actor, runId: run.id }, rows),
+      );
+      return output ? { output, revision: role.revision } : null;
+    } catch (error) {
+      if (!(error instanceof RecruitingConflictError) && !isRetryableTransactionConflict(error))
+        throw error;
+    }
+  }
+  throw new RecruitingConflictError();
+}
+
+async function terminalSource(prisma: PrismaClient, id: string) {
+  const effect = await prisma.externalEffect.findFirstOrThrow({
+    where: { id, status: "completed", recruitingExaSource: true },
+    select: {
+      id: true,
+      spaceId: true,
+      result: true,
+      run: {
+        select: {
+          id: true,
+          spaceId: true,
+          userId: true,
+          sourceMessageId: true,
+          botId: true,
+          threadId: true,
+          thread: { select: { activeRecruitingRoleId: true } },
+        },
+      },
+    },
+  });
+  const envelope = record(record(effect.result)?.providerResult ?? effect.result);
+  const binding = ExaRunBinding.parse(envelope?.recruitingSearchBinding);
+  const body = ExaCompletedPeopleRun.parse(mcpObject(envelope));
+  if (
+    effect.spaceId !== effect.run.spaceId ||
+    body.id !== binding.runId ||
+    effect.run.thread.activeRecruitingRoleId !== binding.roleId
+  )
+    throw new IsolationError();
+  return { effect, binding, envelope };
+}
+
+/** The first bound terminal read owns the page even when the agent and the wait job return together. */
+export async function observedRecruitingResults(
+  deps: Deps,
+  id: string,
+  expected?: Pick<Owner, "userId" | "spaceId" | "threadId">,
+) {
+  const { prisma } = deps;
+  let terminal = await terminalSource(prisma, id);
+  const { binding } = terminal;
+  const run = terminal.effect.run;
+  if (
+    expected &&
+    (run.spaceId !== expected.spaceId ||
+      run.userId !== expected.userId ||
+      run.threadId !== expected.threadId)
+  )
+    throw new IsolationError();
+  const origin = await prisma.externalEffect.findFirstOrThrow({
+    where: {
+      idempotencyKey: binding.creationKey,
+      spaceId: run.spaceId,
+      recruitingExaSource: true,
+      status: "completed",
+      run: { userId: run.userId, threadId: run.threadId },
+    },
+    select: { id: true, result: true },
+  });
+  const original = record(origin.result);
+  if (
+    stableJsonValue(ExaRunBinding.parse(original?.recruitingSearchBinding)) !==
+    stableJsonValue(binding)
+  )
+    throw new IsolationError();
+  if (!original?.recruitingTerminalEffectId) {
+    await prisma.$executeRaw`UPDATE external_effects SET result = result || jsonb_build_object('recruitingTerminalEffectId', ${id}::text)
+      WHERE id=${origin.id} AND NOT result ? 'recruitingTerminalEffectId'`;
+  }
+  const winner = record(
+    (
+      await prisma.externalEffect.findUniqueOrThrow({
+        where: { id: origin.id },
+        select: { result: true },
+      })
+    ).result,
+  )?.recruitingTerminalEffectId;
+  if (typeof winner !== "string") throw new IsolationError();
+  if (winner !== id) {
+    terminal = await terminalSource(prisma, winner);
+    if (
+      terminal.effect.run.spaceId !== run.spaceId ||
+      terminal.effect.run.userId !== run.userId ||
+      terminal.effect.run.threadId !== run.threadId ||
+      stableJsonValue(terminal.binding) !== stableJsonValue(binding)
+    )
+      throw new IsolationError();
+  }
+  const empty = searchThatFoundNobody(terminal.envelope, PLATFORM_PEOPLE_SEARCH_ENDPOINT);
+  if (empty) return { state: "empty" as const, empty };
+  const owner = terminal.effect.run;
+  const context = {
+    spaceId: owner.spaceId,
+    userId: owner.userId,
+    botId: owner.botId,
+    runId: owner.id,
+    operationId: owner.id,
+    traceId: owner.id,
+    signal: new AbortController().signal,
+  };
+  const saved = await saveReturnedPeopleReceipt(
+    deps,
+    owner,
+    binding.roleId,
+    winner,
+    context,
+    binding,
+  );
+  return saved ? { state: "saved" as const, ...saved } : { state: "obsolete" as const };
+}
+
+export async function collectRecruitingTerminalPeople(deps: Deps, id: string) {
+  return (await observedRecruitingResults(deps, id)).state;
+}

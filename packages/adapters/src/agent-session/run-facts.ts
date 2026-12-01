@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import { type MessageBlock, verifiedRequestCount } from "@rakazo/contracts";
 import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
 import {
   RUN_COST_LIMIT_USD,
@@ -96,10 +96,17 @@ function roleText(role: RoleActivity): string {
     ...(role.progress.target === null
       ? ["no saved search target"]
       : [
-          `${role.progress.counted} / ${role.progress.target} verified for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
+          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified for this request, ${role.progress.counted} already presented${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
         ]),
     ...(role.progress.providerRefusal
       ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
+      : []),
+    ...(role.progress.searchDelivery
+      ? [
+          role.progress.searchDelivery === "blocked"
+            ? "the provider finished the search; the presentation is blocked until the model can resume"
+            : "the provider finished the search; its presentation is pending",
+        ]
       : []),
     ...(role.progress.unconfirmedSearch
       ? [
@@ -113,7 +120,8 @@ function roleText(role: RoleActivity): string {
       : role.progress.remaining &&
           !role.progress.stopped &&
           !role.progress.limit &&
-          !role.progress.unconfirmedSearch
+          !role.progress.unconfirmedSearch &&
+          !role.progress.searchDelivery
         ? ["no active people-search run is recorded"]
         : []),
     ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),

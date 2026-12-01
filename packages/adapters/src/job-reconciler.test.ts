@@ -133,7 +133,7 @@ describe("createJobReconciler", () => {
     const prisma = fakePrisma();
     const before = Date.now();
     vi.mocked(prisma.$queryRaw).mockImplementation((async (query: { sql: string }) =>
-      query.sql.includes("conversation_sessions") ? [{ id: "thread-1:bot-1" }] : []) as never);
+      query.sql.includes('s."leaseExpiresAt"') ? [{ id: "thread-1:bot-1" }] : []) as never);
     const { jobs, enqueue } = publisher();
     await createJobReconciler({ prisma, jobs }).reconcileOnce();
     expect(enqueue).toHaveBeenCalledWith({
@@ -145,7 +145,7 @@ describe("createJobReconciler", () => {
     const sweep = vi
       .mocked(prisma.$queryRaw)
       .mock.calls.map(([query]) => query as unknown as { sql: string; values: unknown[] })
-      .find((query) => query.sql.includes("conversation_sessions"))!;
+      .find((query) => query.sql.includes('s."leaseExpiresAt"'))!;
     expect(sweep.sql).toContain('s."leaseExpiresAt" IS NULL OR s."leaseExpiresAt" <=');
     expect(sweep.sql).toContain('i."deliveredAt" IS NULL');
     expect((sweep.values[0] as Date).getTime()).toBeGreaterThanOrEqual(before);

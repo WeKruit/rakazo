@@ -150,10 +150,13 @@ export async function readRoleActivity(
             title: role.title,
             threadId: thread.id,
             progress: facts.progress,
-            search: facts.progress.unconfirmedSearch
-              ? null
-              : (roleSearch(conversation) ??
-                (facts.progress.activeSearchRunId ? { startedAt: null, estimateMs: null } : null)),
+            search:
+              facts.progress.unconfirmedSearch || facts.progress.searchDelivery
+                ? null
+                : (roleSearch(conversation) ??
+                  (facts.progress.activeSearchRunId
+                    ? { startedAt: null, estimateMs: null }
+                    : null)),
             waitingOnRecruiter: conversation?.waitingInput ?? false,
             ...(input.since
               ? {

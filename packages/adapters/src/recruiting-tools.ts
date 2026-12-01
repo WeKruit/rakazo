@@ -552,10 +552,14 @@ export async function savedSearchPeople(
  * the moment it returns. A later save_search then returns those already-saved rows too.
  */
 export async function saveRecruitingPeopleSearch(
-  deps: ResearchDeps,
+  deps: ResearchDeps & {
+    /** Explicit agent saves reuse the same page as a concurrent native terminal observation. */
+    observedPage?: (effectId: string, binding: ExaRunBinding) => Promise<unknown>;
+  },
   trusted: ResearchActor & {
     effectId: string;
     effectRequest: unknown;
+    observedTerminal?: { requestId: string | null; creationKey: string; recheck: boolean };
   },
   input: Extract<RecruitingResearchToolInput, { operation: "save_search" }>,
   context: AdapterContext,
@@ -610,17 +614,28 @@ export async function saveRecruitingPeopleSearch(
   );
   // A reused person is named by their row on the page that saved them (`savedSearchPeople`).
   const reused = new Map<string, SavedSearchRow>();
-  for (const save of autoSaved)
-    for (const row of savedRows(save.result))
+  const reusePage = (pageId: string, result: unknown) => {
+    for (const row of savedRows(result))
       if (!reused.has(row.candidateKey))
         reused.set(row.candidateKey, {
           rowIndex: row.rowIndex,
           candidateKey: row.candidateKey,
           alreadyInPool: row.alreadyInPool,
-          pageId: row.pageId ?? save.id,
+          pageId: row.pageId ?? pageId,
         });
+  };
+  for (const save of autoSaved) reusePage(save.id, save.result);
   // Oldest call first, so the page keeps the order the searches returned people in.
-  const calls = (await listRunToolResults(deps.prisma, trusted.actor, trusted.runId)).reverse();
+  const calls = (
+    await listRunToolResults(
+      deps.prisma,
+      trusted.actor,
+      trusted.runId,
+      undefined,
+      undefined,
+      onlyEffectId,
+    )
+  ).reverse();
   for (const call of calls) {
     if (onlyEffectId ? call.effectId !== onlyEffectId : autoSavedCalls.has(call.effectId)) continue;
     const endpoint = call.recruitingExaSource ? PLATFORM_PEOPLE_SEARCH_ENDPOINT : call.endpoint;
@@ -632,6 +647,17 @@ export async function saveRecruitingPeopleSearch(
       call.toolName === "agent_run" && call.recruitingExaSource && object(result)
         ? ExaRunBinding.safeParse(result.recruitingSearchBinding).data
         : undefined;
+    if (
+      !onlyEffectId &&
+      binding &&
+      deps.observedPage &&
+      mcpObject(result)?.status === "completed"
+    ) {
+      const page = await deps.observedPage(call.effectId, binding);
+      if (object(page) && typeof page.sourceEffectId === "string")
+        reusePage(page.sourceEffectId, page);
+      continue;
+    }
     const assessments = binding ? exaAssessments(mcpObject(result), binding, call.effectId) : null;
     const people = peopleFromSearch(result, endpoint);
     if (!people.length) continue;
@@ -714,7 +740,22 @@ export async function saveRecruitingPeopleSearch(
         clientNonce: `recruiting-people-search:${trusted.effectId}`,
       },
     },
-  );
+  ).finally(async () => {
+    if (!trusted.observedTerminal) return;
+    // A stopped request or concurrent save may have kept a different upload. A failed
+    // commit acknowledgement is ambiguous, so delete only a file confirmed unreferenced.
+    const retained = await deps.prisma.artifact
+      .count({
+        where: { spaceId: trusted.actor.spaceId, storageKey: stored.id },
+      })
+      .catch(() => null);
+    if (retained === 0)
+      await deps.artifacts.remove(stored.id, context).catch((error) =>
+        getLogger().warn("Unused people-search upload could not be removed", {
+          error: String(error),
+        }),
+      );
+  });
   if (!reused.size) return saved;
   const fresh = savedRows(saved).filter((row) => !reused.has(row.candidateKey));
   const candidateRows = [...reused.values(), ...fresh];

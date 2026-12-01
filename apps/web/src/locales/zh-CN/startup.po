@@ -47,15 +47,6 @@ msgstr "{0, plural, other {# 件事需要你处理}}"
 msgid "{0, plural, one {# person with email} other {# people with email}}"
 msgstr "{0, plural, other {# 人有邮箱}}"
 
-#. placeholder {0}: progress.counted
-#. placeholder {0}: round.progress.counted
-#. placeholder {1}: progress.target
-#. placeholder {1}: round.progress.target
-#: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/shell/RecruitingNavigation.tsx
-msgid "{0} / {1} verified"
-msgstr "已核实达标 {0} / {1} 人"
-
 #. placeholder {0}: campaign.leads.length
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "{0} contacts loaded · coverage incomplete"
@@ -133,6 +124,11 @@ msgstr "{0} 位邮件序列联系人"
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "{0} sequences"
 msgstr "{0} 个邮件序列"
+
+#. placeholder {0}: progress.counted
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{0} shared"
+msgstr "已展示 {0} 人"
 
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
@@ -282,6 +278,15 @@ msgstr "{stepCount, plural, other {处理中… · # 个工具}}"
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{total, plural, =1 {# candidate} other {# candidates}}"
 msgstr "{total, plural, other {# 位候选人}}"
+
+#. placeholder {0}: progress.target
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{verified} / {0} verified"
+msgstr "已核实 {verified} / {0} 人"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{verified} verified"
+msgstr "已核实 {verified} 人"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
@@ -1786,6 +1791,10 @@ msgstr "发送时段和时区适用于整个邮件序列。"
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "送达尚未确认。请先查看对话，再决定是否重试。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Delivery paused"
+msgstr "名单交付已暂停"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -3648,6 +3657,10 @@ msgstr "为选中的 {0} 位候选人准备一份可以发给客户的短名单 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Prepare adding exactly {0} selected people to the saved sequence {1} in role {2}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: {3}. Requested start: {schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending."
 msgstr "准备将恰好 {0} 位已选人员添加到岗位 {2} 中已保存的邮件序列 {1}。更改前，核实此确切序列、发件人及当前加入情况。发件人：{3}。请求的开始时间：{schedule}。仅使用已保存的邮箱；加入前与我确认并解决缺失邮箱。发送前，通过现有审批流程展示最终收件人、内容和发送安排。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Preparing results"
+msgstr "正在整理名单"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "Present"

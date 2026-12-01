@@ -54,14 +54,19 @@ for (const width of [1440, 390]) {
     const toggleNetwork = async (offline: boolean) => {
       disconnected = offline;
       await network.send("Network.emulateNetworkConditions", {
-        offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+        offline,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
       });
     };
     const register = async (path: string, handle: (route: Route) => unknown) => {
-      for (const tab of [page, inboxTab]) await tab.route(path, async (route) => {
-        if (tab === inboxTab && disconnected) return route.abort("internetdisconnected").catch(() => {});
-        await handle(route);
-      });
+      for (const tab of [page, inboxTab])
+        await tab.route(path, async (route) => {
+          if (tab === inboxTab && disconnected)
+            return route.abort("internetdisconnected").catch(() => {});
+          await handle(route);
+        });
     };
     const mailReads: Array<{ thread?: { roleId: string; key: string; emailId?: string } }> = [];
     let anchorOutsideFirstPage = false;
@@ -149,9 +154,7 @@ for (const width of [1440, 390]) {
     await register("**/rpc/bootstrap", (route) =>
       route.fulfill({ json: { json: { ...bootstrap, thread: snapshot() } } }),
     );
-    await register("**/rpc/threads/get", (route) =>
-      route.fulfill({ json: { json: snapshot() } }),
-    );
+    await register("**/rpc/threads/get", (route) => route.fulfill({ json: { json: snapshot() } }));
     await register("**/rpc/threads/head", (route) =>
       route.fulfill({
         json: { json: { threadId: bootstrap.thread.threadId, cursor: eventCursor } },
@@ -247,9 +250,14 @@ for (const width of [1440, 390]) {
     await card.getByRole("textbox", { name: "Cc", exact: true }).fill("coordinator@example.test");
     expect(answers).toHaveLength(0);
     await captureScreenshot(page, info, `mail-editing-${width}`);
-    const originalUrl = "/app?" + new URLSearchParams({
-      view: "inbox", role: original.roleId, mailThread: original.key, mailMessage: email.providerMessageId,
-    });
+    const originalUrl =
+      "/app?" +
+      new URLSearchParams({
+        view: "inbox",
+        role: original.roleId,
+        mailThread: original.key,
+        mailMessage: email.providerMessageId,
+      });
     await inboxTab.goto(originalUrl);
     const observed = inboxTab.getByTestId("mail-reply-card").first();
     await expect(observed).toHaveAttribute("data-status", "needs_approval");

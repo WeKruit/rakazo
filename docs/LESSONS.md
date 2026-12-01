@@ -3,6 +3,8 @@
 - The candidate directory and inbox rewrote Exa's grade into a recommendation. Render the grade from the original record and use the provider's own grade vocabulary for filtering.
 - Refreshing only the newest mail drafts left older loaded approvals outside the read. Refresh all displayed pages after a message update and verify the visible outcome across a disconnected Inbox tab and the approving role tab.
 - An Inbox tab kept showing a pending card after reconnecting without a replayed event. Connect the shared query client to browser focus and network changes, then reopen an older approval whose state changed while the recruiter was offline.
+- A delivery attempt left a paid search result stranded when the role model stopped. Save the provider’s evidence against the original request, track its delivery until publication, and verify the saved and shared counts separately after the recruiter returns.
+- A CRM-linked role showed current search progress in navigation but omitted it from Results. Open the actual bound role at desktop and mobile widths and compare both views against the same request.
 - Refreshing Inbox temporarily discarded the open conversation during an interruption. Keep its identity scoped to the same account, role, mail source and message selection while fetching a new version. Remove the previous read immediately on access denial.
 
 - A recruiter could approve the profile after seeing nine people. Validate the size of the calibration sample when publishing it and when accepting it. The verified count answers a separate question and can be zero even after ten people have been presented.

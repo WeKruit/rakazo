@@ -41,6 +41,7 @@ export async function listRunToolResults(
   runId: string,
   limit = 40,
   skip = 0,
+  effectId?: string,
 ): Promise<RunToolResult[]> {
   const run = await prisma.run.findFirst({
     where: { id: runId, spaceId: actor.spaceId, userId: actor.userId },
@@ -51,6 +52,7 @@ export async function listRunToolResults(
     where: {
       spaceId: actor.spaceId,
       runId: run.id,
+      ...(effectId ? { id: effectId } : {}),
       status: "completed",
       request: { path: ["0"], equals: "__rakazoCatalogTool" },
     },

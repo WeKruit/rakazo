@@ -282,15 +282,30 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     const base = await prisma.recruitingCrmContact.findFirstOrThrow({
       where: { spaceId, userId, email: "dee@example.test" },
     });
-    const extra = await prisma.recruitingCrmContact.create({ data: {
-      spaceId, userId, organizationId: base.organizationId, mcpServerId: base.mcpServerId,
-      crmCandidateId: "77777777-7777-4777-8777-777777777777", name: "Other Dee",
-      email: base.email, identityKey: base.identityKey, contactStatus: "new", outreachStatus: "",
-      clientLabel: base.clientLabel, roleLabel: base.roleLabel, syncedAt: new Date(),
-    } });
+    const extra = await prisma.recruitingCrmContact.create({
+      data: {
+        spaceId,
+        userId,
+        organizationId: base.organizationId,
+        mcpServerId: base.mcpServerId,
+        crmCandidateId: "77777777-7777-4777-8777-777777777777",
+        name: "Other Dee",
+        email: base.email,
+        identityKey: base.identityKey,
+        contactStatus: "new",
+        outreachStatus: "",
+        clientLabel: base.clientLabel,
+        roleLabel: base.roleLabel,
+        syncedAt: new Date(),
+      },
+    });
     try {
-      const page = await listRecruitingContacts(prisma, actor, { filters: { query: "dee@example.test" } });
-      expect(page.items.map((row) => row.personKey).sort()).toEqual([`crm:${base.id}`, `crm:${extra.id}`].sort());
+      const page = await listRecruitingContacts(prisma, actor, {
+        filters: { query: "dee@example.test" },
+      });
+      expect(page.items.map((row) => row.personKey).sort()).toEqual(
+        [`crm:${base.id}`, `crm:${extra.id}`].sort(),
+      );
     } finally {
       await prisma.recruitingCrmContact.delete({ where: { id: extra.id } });
     }

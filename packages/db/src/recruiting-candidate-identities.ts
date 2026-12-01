@@ -1,5 +1,4 @@
 import type { Actor, RecruitingCrmCandidateSync, RecruitingCrmTarget } from "@rakazo/contracts";
-import { RecruitingConflictError } from "./recruiting-errors.js";
 import { matchRoleCandidateIdentities } from "@rakazo/core";
 import { Prisma, type PrismaClient } from "./client.js";
 import {
@@ -9,6 +8,7 @@ import {
   crmSourceSync,
   requireRecruitingRoleForRead,
 } from "./recruiting.js";
+import { RecruitingConflictError } from "./recruiting-errors.js";
 
 type Tx = Prisma.TransactionClient;
 

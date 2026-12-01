@@ -1,6 +1,33 @@
 import { expect, test } from "@playwright/test";
 import { appGroupId, appRoleId, mockRecruitingApp } from "./fixtures/recruiting-app-data";
 
+for (const width of [390, 1440]) {
+  test(`Results and navigation show verified people awaiting delivery at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const fixture = await mockRecruitingApp(page, {
+      searchProgress: {
+        requestId: "fixture-request",
+        target: 1,
+        counted: 0,
+        remaining: 1,
+        verifiedAwaitingPresentation: 1,
+        searchDelivery: "blocked",
+        stopped: false,
+      },
+    });
+    await page.goto(`/app/g/${appGroupId}?view=results`);
+    const progress = "1 / 1 verified · 0 shared · Delivery paused";
+    await expect(page.locator("p").filter({ hasText: progress })).toBeVisible();
+    if (width < 768)
+      await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
+    const role = page.getByRole("navigation", { name: "Role conversations" });
+    await expect(role.getByTestId("role-activity")).toHaveText(progress);
+    expect(fixture.unknown).toEqual([]);
+  });
+}
+
 for (const source of ["native", "crm"]) {
   test(`search sequence deep link selects the exact ${source} campaign`, async ({ page }) => {
     const fixture = await mockRecruitingApp(page, { multipleCampaigns: true });

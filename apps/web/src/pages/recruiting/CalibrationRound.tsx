@@ -4,6 +4,7 @@ import { Badge, Button, Input, Textarea, Toggle } from "@rakazo/ui-web";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { rpc } from "../../lib/rpc";
+import { SearchRequestProgress } from "./SearchRequestProgress";
 import type { RecruitingTabProps } from "./shared";
 import { tabCacheSlot, useKeyedRead } from "./shared";
 
@@ -72,11 +73,9 @@ export function CalibrationRoundView({
         {/* The round is a sample to react to; the role's full list can be longer. */}
         <Trans>Review these {round.candidates.length} people first</Trans>
       </h2>
-      {round.progress && round.progress.target !== null ? (
+      {round.progress && (round.progress.target !== null || round.progress.searchDelivery) ? (
         <p>
-          <Trans>
-            {round.progress.counted} / {round.progress.target} verified
-          </Trans>
+          <SearchRequestProgress progress={round.progress} />
         </p>
       ) : null}
       {approved ? (
@@ -261,11 +260,9 @@ export function CalibrationRoundCard({
   const round = read.data?.round;
   if (!round || (hideWhenAccepted && round.approvedAt !== null)) {
     const progress = read.data?.progress;
-    return progress && progress.target !== null ? (
+    return progress && (progress.target !== null || progress.searchDelivery) ? (
       <p className="text-sm">
-        <Trans>
-          {progress.counted} / {progress.target} verified
-        </Trans>
+        <SearchRequestProgress progress={progress} />
       </p>
     ) : null;
   }

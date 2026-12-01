@@ -117,7 +117,8 @@ export function claudeUserInput(
 }
 type Run = {
   id: string;
-  stopKind?: RunBudgetLimit;
+  stopKind?: RunBudgetLimit | "model_blocked";
+  apiFailure?: string;
   input?: Input;
   source?: Source;
   answer?: ClaudeCardAnswer;
@@ -1262,6 +1263,7 @@ export async function driveClaudeRecruitingSession(
           await admittingPeer;
           admittingPeer = undefined;
         }
+        if (m.type === "assistant" && !m.parent_tool_use_id && run) run.apiFailure = m.error;
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
           if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
             humanDecisionConsumed =
@@ -1289,6 +1291,23 @@ export async function driveClaudeRecruitingSession(
               ? new Error(m.result)
               : undefined
             : new Error([m.subtype, ...m.errors].join(" "));
+        if (error && m.subtype === "success" && m.terminal_reason === "api_error") {
+          // Some SDK versions label an HTTP 402 as "unknown"; the SDK still reports its HTTP status.
+          if (
+            [
+              "billing_error",
+              "authentication_failed",
+              "oauth_org_not_allowed",
+              "account_on_hold",
+              "verification_required",
+              "cloud_credential_error",
+              "model_not_found",
+              "invalid_request",
+            ].includes(run.apiFailure ?? "") ||
+            /^API Error: (?:400|401|402|403|404|422)\b/.test(m.result)
+          )
+            run.stopKind = "model_blocked";
+        }
         if (m.subtype === "error_max_budget_usd") {
           run.stopKind = "cost";
           error = new Error(

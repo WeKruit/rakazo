@@ -95,8 +95,15 @@ describe("mail reply provenance", () => {
       from: "mailbox@example.test",
       to: ["candidate@example.test"],
       body: args.message_body,
-      inReplyTo: { emailId: "original", sourceId: "connection", threadId: "gmail-thread",
-        receivedContent: { text: "I already sent my résumé. Thursday works for me.", isSnippet: false } },
+      inReplyTo: {
+        emailId: "original",
+        sourceId: "connection",
+        threadId: "gmail-thread",
+        receivedContent: {
+          text: "I already sent my résumé. Thursday works for me.",
+          isSnippet: false,
+        },
+      },
       status: "needs_approval",
     });
     await expect(

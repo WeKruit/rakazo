@@ -89,7 +89,9 @@ export async function readGmailOriginals(
     ];
   });
   const projected = new Map<string, Original>();
-  const originalContent = new Map(cards.map(({ effectId, draft }) => [effectId, draft.inReplyTo.receivedContent]));
+  const originalContent = new Map(
+    cards.map(({ effectId, draft }) => [effectId, draft.inReplyTo.receivedContent]),
+  );
   if (!anchors.length) return projected;
   const rows = await db.$queryRaw<
     {
@@ -125,7 +127,8 @@ export async function readGmailOriginals(
       roleId: row.roleId,
       inboxKey: row.key,
       ...(row.body?.trim() && originalContent.get(row.effectId)?.isSnippet !== false
-        ? { receivedContent: { text: row.body, isSnippet: row.snippet } } : {}),
+        ? { receivedContent: { text: row.body, isSnippet: row.snippet } }
+        : {}),
     });
   return projected;
 }

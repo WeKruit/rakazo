@@ -47,15 +47,6 @@ msgstr "{0, plural, one {# Eintrag braucht deine Aufmerksamkeit} other {# Eintr�
 msgid "{0, plural, one {# person with email} other {# people with email}}"
 msgstr ""
 
-#. placeholder {0}: progress.counted
-#. placeholder {0}: round.progress.counted
-#. placeholder {1}: progress.target
-#. placeholder {1}: round.progress.target
-#: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/shell/RecruitingNavigation.tsx
-msgid "{0} / {1} verified"
-msgstr ""
-
 #. placeholder {0}: campaign.leads.length
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "{0} contacts loaded · coverage incomplete"
@@ -133,6 +124,11 @@ msgstr ""
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "{0} sequences"
 msgstr ""
+
+#. placeholder {0}: progress.counted
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{0} shared"
+msgstr "{0} vorgestellt"
 
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
@@ -282,6 +278,15 @@ msgstr ""
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{total, plural, =1 {# candidate} other {# candidates}}"
 msgstr ""
+
+#. placeholder {0}: progress.target
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{verified} / {0} verified"
+msgstr "{verified} / {0} bestätigt"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{verified} verified"
+msgstr "{verified} bestätigt"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
@@ -1786,6 +1791,10 @@ msgstr ""
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr ""
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Delivery paused"
+msgstr "Bereitstellung pausiert"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -3648,6 +3657,10 @@ msgstr ""
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Prepare adding exactly {0} selected people to the saved sequence {1} in role {2}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: {3}. Requested start: {schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending."
 msgstr ""
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Preparing results"
+msgstr "Ergebnisse werden vorbereitet"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "Present"

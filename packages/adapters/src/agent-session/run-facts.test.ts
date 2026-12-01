@@ -328,6 +328,23 @@ describe("run facts", () => {
           },
         },
         {
+          roleId: "observed",
+          title: "Observed",
+          threadId: "observed-role",
+          progress: {
+            requestId: "unpublished",
+            counted: 0,
+            target: 3,
+            remaining: 3,
+            stopped: false,
+            searchDelivery: "blocked",
+            verifiedAwaitingPresentation: 1,
+            activeSearchRunId: "agent_run_private",
+          },
+          search: null,
+          waitingOnRecruiter: false,
+        },
+        {
           roleId: "to-start",
           title: "Analyst",
           threadId: "thread-to-start",
@@ -357,13 +374,17 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      '- "Analyst": 0 / 5 verified for this request; no active people-search run is recorded.',
+      "1 / 3 verified for this request, 0 already presented; the provider finished the search; the presentation is blocked",
+    );
+    expect(text).not.toContain("agent_run_private");
+    expect(text).toContain(
+      '- "Analyst": 0 / 5 verified for this request, 0 already presented; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Staff Engineer": 12 / 20 verified for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
+      '- "Staff Engineer": 12 / 20 verified for this request, 12 already presented; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": 0 / 5 verified for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+      '- "Designer": 0 / 5 verified for this request, 0 already presented, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
     );
   });
 

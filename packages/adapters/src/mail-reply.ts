@@ -122,7 +122,11 @@ export function mailReplyFromAnchor(
       threadId,
       subject: typeof original.subject === "string" ? original.subject : null,
       sender: typeof original.from_address_email === "string" ? original.from_address_email : null,
-      ...receivedMailContent(object(original.body)?.text, object(original.body)?.html, original.content_preview),
+      ...receivedMailContent(
+        object(original.body)?.text,
+        object(original.body)?.html,
+        original.content_preview,
+      ),
       ...(indexedMailbox && threadId
         ? {
             inboxKey: inboxThreadKey({
@@ -308,11 +312,16 @@ export async function readGmailReplyCard(
 }
 
 function receivedMailContent(text: unknown, html: unknown, snippet: unknown) {
-  const full = typeof text === "string" && text.trim() ? text :
-    typeof html === "string" ? htmlToPlainText(html) : "";
+  const full =
+    typeof text === "string" && text.trim()
+      ? text
+      : typeof html === "string"
+        ? htmlToPlainText(html)
+        : "";
   if (full.trim()) return { receivedContent: { text: full, isSnippet: false } };
   return typeof snippet === "string" && snippet.trim()
-    ? { receivedContent: { text: snippet, isSnippet: true } } : {};
+    ? { receivedContent: { text: snippet, isSnippet: true } }
+    : {};
 }
 
 /** The recorded card outcome is business state, not an instruction to repeat the original tool. */

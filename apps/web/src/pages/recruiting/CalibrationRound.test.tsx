@@ -125,3 +125,20 @@ it("shows a rejected calibration and prevents approval of the superseded sample"
   expect(button("Looks good, find more")).toBeUndefined();
   expect(container?.textContent).toContain("Person 0");
 });
+
+it("shows a verified provider result awaiting delivery without counting it as shared", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "additional",
+    target: 1,
+    counted: 0,
+    remaining: 1,
+    stopped: false,
+    searchDelivery: "blocked",
+    verifiedAwaitingPresentation: 1,
+  };
+  await mount(value);
+  expect(container!.textContent).toContain("1 / 1 verified");
+  expect(container!.textContent).toContain("0 shared");
+  expect(container!.textContent).toContain("Delivery paused");
+});

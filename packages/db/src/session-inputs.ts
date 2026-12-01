@@ -28,6 +28,8 @@ export interface SessionInputPayload {
   wakeKey?: string;
   /** The human sourcing request a partial-round notification serves. */
   recruitingRequestId?: string;
+  /** The original terminal search wake, including on redelivery. */
+  recruitingTerminalKey?: string;
   /** For a card answer: the paused call's result (a takeover's hand-back outcome). */
   result?: Record<string, unknown>;
   /** For a card answer: the person handed back the computer a takeover asked for. */

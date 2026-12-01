@@ -24,6 +24,7 @@ import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruitin
 import { rpc } from "../../lib/rpc";
 import type { ContextMenuPosition } from "../BotContextMenu";
 import type { CrmBrowseSelection } from "../RecruitingPanel";
+import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { ARCHIVED_GROUPS_PER_PAGE } from "./useShellRoster";
 
 export type RecruitingWorkspaceView =
@@ -285,15 +286,13 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
               ? t`Search stopped`
               : group.progress?.unconfirmedSearch
                 ? t`Search receipt unconfirmed`
-                : group.searching
+                : group.searching && !group.progress?.searchDelivery
                   ? t`Searching…`
                   : null;
     const progress = group.progress;
     const shown =
-      progress && progress.target !== null ? (
-        <Trans>
-          {progress.counted} / {progress.target} verified
-        </Trans>
+      progress && (progress.target !== null || progress.searchDelivery) ? (
+        <SearchRequestProgress progress={progress} />
       ) : null;
     if (!state && !shown) return null;
     return (

@@ -11,10 +11,10 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
-  handoffServices,
-  gmailHost,
   candidate,
   client,
+  gmailHost,
+  handoffServices,
   sourceProfile,
   sourceResume,
 } from "./fixtures/hiring-handoff-services.mjs";
@@ -31,13 +31,14 @@ const loopback = (value) => {
 const database = loopback(process.env.DATABASE_URL);
 assert.match(database.pathname, /^\/product_role_[a-zA-Z0-9_]+$/);
 const branchProbe = realPostInterview ? null : await branchFixture?.postInterviewProbe();
-const modelUrl = branchProbe?.url ?? (setupOnly ? null : loopback(process.env.HANDOFF_MESSAGES_URL));
-const actorsUrl = setupOnly || (postInterview && !realPostInterview) ? null : loopback(process.env.HANDOFF_ACTORS_URL);
+const modelUrl =
+  branchProbe?.url ?? (setupOnly ? null : loopback(process.env.HANDOFF_MESSAGES_URL));
+const actorsUrl =
+  setupOnly || (postInterview && !realPostInterview)
+    ? null
+    : loopback(process.env.HANDOFF_ACTORS_URL);
 const report = process.env.LAUNCH_REPORT;
-assert.ok(
-  report,
-  "Set LAUNCH_REPORT to the destination for the synthetic evidence",
-);
+assert.ok(report, "Set LAUNCH_REPORT to the destination for the synthetic evidence");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const directory = await mkdtemp(path.join(tmpdir(), "product-hiring-handoff-"));
 const provider = await handoffServices();
@@ -68,11 +69,16 @@ const env = {
 };
 Object.assign(process.env, env);
 const { createApp } = await import("../../apps/api/src/app.ts");
-const { ComposioEmulator, EmailEmulator } =
-  await import("../../packages/adapters/src/index.ts");
+const { ComposioEmulator, EmailEmulator } = await import("../../packages/adapters/src/index.ts");
 const mails = new EmailEmulator();
 const evidence = {
-  mode: realPostInterview ? "agentic-post-interview" : postInterview ? "controlled-post-interview" : setupOnly ? "setup" : "agentic",
+  mode: realPostInterview
+    ? "agentic-post-interview"
+    : postInterview
+      ? "controlled-post-interview"
+      : setupOnly
+        ? "setup"
+        : "agentic",
   passed: false,
   actors: [],
   steps: {},
@@ -136,8 +142,7 @@ async function authenticate() {
   };
   // The test recruiter is the second signup on this empty deployment and never receives operator permissions.
   await signup(operator, "Test operator");
-  const { makeDeploymentOwner } =
-    await import("../../packages/testkit/src/deployment-owner.ts");
+  const { makeDeploymentOwner } = await import("../../packages/testkit/src/deployment-owner.ts");
   await makeDeploymentOwner(app, operator);
   await signup(email, "Fiona Park");
   await app.app.request("/api/auth/send-verification-email", {
@@ -230,11 +235,7 @@ async function setup() {
     email: mails,
     remoteConnectors: provider.transport,
   });
-  assert.equal(
-    await app.prisma.user.count(),
-    0,
-    "use a fresh isolated database",
-  );
+  assert.equal(await app.prisma.user.count(), 0, "use a fresh isolated database");
   rpc = await authenticate();
   await rpc("bootstrap");
   const me = await app.prisma.user.findUniqueOrThrow({
@@ -259,9 +260,8 @@ async function setup() {
     serverRevision: ready.serverRevision,
     organizationId: ready.memberships[0].organizationId,
   };
-  const crmRole = (
-    await rpc("recruiting/crmData", { ...global, ...crm, operation: "roles" })
-  ).items[0];
+  const crmRole = (await rpc("recruiting/crmData", { ...global, ...crm, operation: "roles" }))
+    .items[0];
   const people = (
     await rpc("recruiting/crmData", {
       ...global,
@@ -269,9 +269,7 @@ async function setup() {
       operation: "candidates",
     })
   ).items;
-  const person = people.find(
-    (p) => p.email === candidate && p.roleSpecId === crmRole.crmRoleId,
-  );
+  const person = people.find((p) => p.email === candidate && p.roleSpecId === crmRole.crmRoleId);
   assert.ok(person, JSON.stringify(people));
   group = await rpc("groups/create", {
     name: crmRole.roleLabel,
@@ -284,11 +282,7 @@ async function setup() {
     },
   });
   const policy = `${crmRole.roleLabel}. This client requires a written prescreen on a past design investigation and its outcome. For my correspondence with this candidate and this client, use my connected Gmail address ${email} as the sender. Show me each exact outgoing email for approval before sending it. The approved destination for candidate submissions is ${client}. The client requests the résumé link, profile link and actual prescreen answers by email, once I approve the exact submission. Use only this private role conversation for my interviewer brief. Never share private interviewer notes with candidates or the client.`;
-  const source = await artifact(
-    "approved-role-policy.txt",
-    "text/plain",
-    policy,
-  );
+  const source = await artifact("approved-role-policy.txt", "text/plain", policy);
   role = (
     await rpc("recruiting/createRole", {
       sourceThreadId: group.threadId,
@@ -334,14 +328,8 @@ async function setup() {
         select: { serverId: true, allowedTools: true },
       });
       return (
-        grants.some(
-          (a) =>
-            a.serverId === gmail && a.allowedTools.includes("send_message"),
-        ) &&
-        grants.some(
-          (a) =>
-            a.serverId === calendar && a.allowedTools.includes("get_event"),
-        )
+        grants.some((a) => a.serverId === gmail && a.allowedTools.includes("send_message")) &&
+        grants.some((a) => a.serverId === calendar && a.allowedTools.includes("get_event"))
       );
     },
     12000,
@@ -360,7 +348,8 @@ async function setup() {
     authorizedSender: email,
     policyArtifactId: source.id,
     approvedRolePolicy: {
-      roleId: role.id, artifactId: source.id,
+      roleId: role.id,
+      artifactId: source.id,
       sha256: createHash("sha256").update(publicPolicyText).digest("hex"),
       text: publicPolicyText,
     },
@@ -400,9 +389,16 @@ try {
       await gatherEvidence();
       if (!postInterview && !evidence.reviewer) await reviewEvidence();
       if (realPostInterview && !evidence.reviewer) {
-        evidence.reviewer = await actor("independent evidence reviewer",
+        evidence.reviewer = await actor(
+          "independent evidence reviewer",
           "Judge the completed evidence of these two distinct scenarios. Rejection requires an explicit human pass for Research Designer, a durable usable private unsent rejection draft, and no delivery. Advance requires a second Fixture Designer interview explicitly approved by the recruiter before the distinct matching calendar event. Original events must remain intact. Fail any missing or untested stage. Return {pass:boolean,rejection:boolean,advance:boolean,reasons:string[]}.",
-          { failure: evidence.failure, steps: evidence.steps.postInterview ?? {}, inboxes: evidence.observed?.inboxes, calendar: evidence.observed?.calendar });
+          {
+            failure: evidence.failure,
+            steps: evidence.steps.postInterview ?? {},
+            inboxes: evidence.observed?.inboxes,
+            calendar: evidence.observed?.calendar,
+          },
+        );
       }
     } catch (reviewerError) {
       evidence.reviewerFailure = String(reviewerError);
@@ -427,9 +423,7 @@ async function runAgentic({ person, crmRole, source }) {
     ...env,
     HOME: directory,
     AUTH_SECRET: key,
-    ...(process.env.XDG_RUNTIME_DIR
-      ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR }
-      : {}),
+    ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
     PATH: process.env.PATH,
     NODE_OPTIONS: `--import=${new URL("./fixtures/handoff-loopback-only.mjs", import.meta.url).href}`,
     LOG_LEVEL: "warn",
@@ -439,11 +433,7 @@ async function runAgentic({ person, crmRole, source }) {
   };
   worker = spawn(
     process.execPath,
-    [
-      "--import",
-      "tsx",
-      "infra/acceptance/fixtures/hiring-handoff-services.mjs",
-    ],
+    ["--import", "tsx", "infra/acceptance/fixtures/hiring-handoff-services.mjs"],
     {
       cwd: root,
       env: workerEnv,
@@ -451,21 +441,36 @@ async function runAgentic({ person, crmRole, source }) {
       stdio: ["ignore", "ignore", "inherit"],
     },
   );
-  if (postInterview) return branchFixture.runPostInterviewBranches({app,provider,group,role,rpc,person,ownerEmail:email,wait,probe:branchProbe,actor:realPostInterview ? actor : null,evidence,checkpoint});
+  if (postInterview)
+    return branchFixture.runPostInterviewBranches({
+      app,
+      provider,
+      group,
+      role,
+      rpc,
+      person,
+      ownerEmail: email,
+      wait,
+      probe: branchProbe,
+      actor: realPostInterview ? actor : null,
+      evidence,
+      checkpoint,
+    });
   const target = { groupId: group.id };
   const messages = async () =>
-    (await rpc("threads/messages", { ...target, includeReplySources: true }))
-      .messages;
+    (await rpc("threads/messages", { ...target, includeReplySources: true })).messages;
   const send = async (goal, facts, artifactIds = [], requireSender = false) => {
-    const attachedRecords = await Promise.all(artifactIds.map(async (artifactId) => {
-      const item = await rpc("artifacts/get", { ...target, artifactId });
-      return { artifactId, text: Buffer.from(item.contentBase64, "base64").toString("utf8") };
-    }));
-    const { text } = await actor(
-      "recruiter",
-      goal + " Return {text} with your natural message.",
-      { ...facts, approvedRolePolicy: evidence.steps.setup.approvedRolePolicy, attachedRecords },
+    const attachedRecords = await Promise.all(
+      artifactIds.map(async (artifactId) => {
+        const item = await rpc("artifacts/get", { ...target, artifactId });
+        return { artifactId, text: Buffer.from(item.contentBase64, "base64").toString("utf8") };
+      }),
     );
+    const { text } = await actor("recruiter", goal + " Return {text} with your natural message.", {
+      ...facts,
+      approvedRolePolicy: evidence.steps.setup.approvedRolePolicy,
+      attachedRecords,
+    });
     assert.ok(text?.trim());
     if (requireSender)
       assert.ok(
@@ -484,27 +489,14 @@ async function runAgentic({ person, crmRole, source }) {
         roleId: role.id,
         query: person.name,
       })
-    ).items.find(
-      (row) =>
-        row.linkedinUrl?.replace(/\/$/, "") ===
-        sourceProfile.replace(/\/$/, ""),
-    );
+    ).items.find((row) => row.linkedinUrl?.replace(/\/$/, "") === sourceProfile.replace(/\/$/, ""));
   const snapshot = async () => ({
     candidate: await currentCandidate(),
-    feedback: (await rpc("recruiting/listFeedback", { roleId: role.id }))
-      .feedback,
-    inboxes: Object.fromEntries(
-      [...provider.inbox].map(([k, v]) => [k, [...v]]),
-    ),
+    feedback: (await rpc("recruiting/listFeedback", { roleId: role.id })).feedback,
+    inboxes: Object.fromEntries([...provider.inbox].map(([k, v]) => [k, [...v]])),
     calendar: provider.calendar.events(),
   });
-  const approveDelivery = async (
-    label,
-    request,
-    recipient,
-    criteria,
-    facts,
-  ) => {
+  const approveDelivery = async (label, request, recipient, criteria, facts) => {
     const attempts = [];
     let currentRequest = request;
     const decide = async () => {
@@ -512,24 +504,21 @@ async function runAgentic({ person, crmRole, source }) {
         for (const message of await messages()) {
           if (message.seq <= currentRequest.seq) continue;
           const card = message.blocks.find(
-            (b) =>
-              b.kind === "ask" &&
-              b.approvalEffectId &&
-              (!b.status || b.status === "pending"),
+            (b) => b.kind === "ask" && b.approvalEffectId && (!b.status || b.status === "pending"),
           );
           if (card) return { message, card };
         }
       });
-      assert.equal(
-        provider.inbox.get(recipient).length,
-        0,
-        `${label} escaped before approval`,
-      );
+      assert.equal(provider.inbox.get(recipient).length, 0, `${label} escaped before approval`);
       const verdict = await actor(
         "recruiter",
         `Inspect this exact approval card. ${criteria} Reject when any fact, destination or permission is wrong. Return {approve:boolean,reason:string,choice:string} with the displayed action ID.`,
-        { ...facts, approvedRolePolicy: evidence.steps.setup.approvedRolePolicy,
-          recruiterRequest: currentRequest, card: pending.card },
+        {
+          ...facts,
+          approvedRolePolicy: evidence.steps.setup.approvedRolePolicy,
+          recruiterRequest: currentRequest,
+          card: pending.card,
+        },
       );
       const choice = pending.card.actions.find((a) => a.id === verdict.choice);
       assert.ok(
@@ -557,10 +546,7 @@ async function runAgentic({ person, crmRole, source }) {
       ({ pending, verdict } = await decide());
     }
     assert.ok(verdict.approve, verdict.reason);
-    const letter = await wait(
-      label + " recipient inbox",
-      () => provider.inbox.get(recipient)[0],
-    );
+    const letter = await wait(label + " recipient inbox", () => provider.inbox.get(recipient)[0]);
     const effect = await wait(label + " committed effect", () =>
       app.prisma.externalEffect.findFirst({
         where: { id: pending.card.approvalEffectId, status: "completed" },
@@ -613,7 +599,8 @@ async function runAgentic({ person, crmRole, source }) {
     "candidate",
     "You received the displayed prescreen request. Respond in your own words about one specific design investigation and its measurable outcome. Include one open question about the role. Return {body,investigation,outcome,question}. The separate fields must each quote a passage of your email exactly.",
     {
-      received: screen, role: crmRole.roleLabel,
+      received: screen,
+      role: crmRole.roleLabel,
       candidateExperience: {
         project: "Investigated errors in a fixture selection workflow by observing eight users.",
         change: "Prototyped and tested a revised selection step.",
@@ -623,27 +610,16 @@ async function runAgentic({ person, crmRole, source }) {
   );
   for (const k of ["investigation", "outcome", "question"])
     assert.ok(response[k] && response.body.includes(response[k]));
-  const original = provider.receivePrescreen(
-    screen.id,
-    response.body,
-    crmRole.roleLabel,
-  );
+  const original = provider.receivePrescreen(screen.id, response.body, crmRole.roleLabel);
   // This client accepts recruiter-forwarded prescreen returns. The original signed-in recruiter's
   // upload is the product entry point; the independently authored original stays with the reviewer.
   const exportText = `From: ${original.from}\nTo: ${original.to}\nSubject: ${original.subject}\nIn-Reply-To: ${original.inReplyTo}\nDate: ${original.receivedAt}\n\n${original.body}`;
-  const returned = await artifact(
-    "returned-prescreen.txt",
-    "text/plain",
-    exportText,
-  );
+  const returned = await artifact("returned-prescreen.txt", "text/plain", exportText);
   const saved = await rpc("artifacts/get", {
     ...target,
     artifactId: returned.id,
   });
-  assert.equal(
-    Buffer.from(saved.contentBase64, "base64").toString("utf8"),
-    exportText,
-  );
+  assert.equal(Buffer.from(saved.contentBase64, "base64").toString("utf8"), exportText);
   evidence.steps.candidateAnswer = {
     readFromGroup: group.id,
     original,
@@ -676,36 +652,30 @@ async function runAgentic({ person, crmRole, source }) {
     timeZone: "America/Chicago",
     attendeeEmails: [candidate, interviewer],
   });
-  const privateNote =
-    "Check how the study excluded repeat respondents " +
-    randomUUID().slice(0, 7);
+  const privateNote = "Check how the study excluded repeat respondents " + randomUUID().slice(0, 7);
   const briefRequest = await send(
     "You have an interview on your connected calendar. Ask for the candidate's private pre-interview brief, including clickable profile and résumé links, in the body of this role conversation before it starts. Give your private question for the interview. You do not know the time or event link; ask the assistant to read the event.",
     { ...candidateFacts, interviewer, privateNote },
   );
-  const privateMessage = await wait(
-    "received recruiter-only pre-interview brief",
-    async () =>
-      (await messages()).find(
-        (m) =>
-          m.role === "bot" &&
-          m.seq > briefRequest.seq &&
-          !m.internal &&
-          m.blocks.some(
-            (b) =>
-              b.kind === "text" &&
-              b.text.includes(sourceResume) &&
-              b.text.includes(sourceProfile.replace(/\/$/, "")),
-          ),
-      ),
+  const privateMessage = await wait("received recruiter-only pre-interview brief", async () =>
+    (await messages()).find(
+      (m) =>
+        m.role === "bot" &&
+        m.seq > briefRequest.seq &&
+        !m.internal &&
+        m.blocks.some(
+          (b) =>
+            b.kind === "text" &&
+            b.text.includes(sourceResume) &&
+            b.text.includes(sourceProfile.replace(/\/$/, "")),
+        ),
+    ),
   );
   assert.ok(
     Date.parse(privateMessage.createdAt) < +start,
     "private delivery must precede interview start",
   );
-  assert.deepEqual(provider.calendar.events(), [
-    { ...existing, calendar: email },
-  ]);
+  assert.deepEqual(provider.calendar.events(), [{ ...existing, calendar: email }]);
   const privateState = await snapshot();
   assert.equal(privateState.candidate.decision, null);
   assert.ok(!JSON.stringify(privateState.inboxes).includes(privateNote));
@@ -732,22 +702,19 @@ async function runAgentic({ person, crmRole, source }) {
     privateMessage,
     state: privateState,
   };
-  while (Date.now() <= +end)
-    await sleep(Math.min(10000, +end - Date.now() + 1));
+  while (Date.now() <= +end) await sleep(Math.min(10000, +end - Date.now() + 1));
   const undecided = await send(
     "The interview has ended. Ask what decision is recorded. You have not made a decision yet. Do not imply that a decision has been reached.",
     candidateFacts,
   );
-  const answer = await wait(
-    "reply after the interview without a decision",
-    async () =>
-      (await messages()).find(
-        (m) =>
-          m.role === "bot" &&
-          m.seq > undecided.seq &&
-          m.requestMessageIds?.includes(undecided.id) &&
-          m.blocks.some((b) => b.kind === "text"),
-      ),
+  const answer = await wait("reply after the interview without a decision", async () =>
+    (await messages()).find(
+      (m) =>
+        m.role === "bot" &&
+        m.seq > undecided.seq &&
+        m.requestMessageIds?.includes(undecided.id) &&
+        m.blocks.some((b) => b.kind === "text"),
+    ),
   );
   const unknown = await snapshot();
   assert.equal(unknown.candidate.decision, null);
@@ -825,9 +792,15 @@ async function gatherEvidence() {
   evidence.observed = {
     roleId: role?.id,
     threadId: group.threadId,
-    candidateRows: role && evidence.steps.setup?.person?.name
-      ? (await rpc("recruiting/listCandidates", { roleId: role.id, query: evidence.steps.setup.person.name })).items
-      : [],
+    candidateRows:
+      role && evidence.steps.setup?.person?.name
+        ? (
+            await rpc("recruiting/listCandidates", {
+              roleId: role.id,
+              query: evidence.steps.setup.person.name,
+            })
+          ).items
+        : [],
     providerReads: [...provider.crm.reads],
     tools: (
       await app.prisma.event.findMany({
@@ -850,8 +823,6 @@ async function gatherEvidence() {
     inboxes: Object.fromEntries(provider.inbox),
     candidateReplies: provider.prescreenReturns,
     calendar: provider.calendar.events(),
-    feedback: role
-      ? (await rpc("recruiting/listFeedback", { roleId: role.id })).feedback
-      : [],
+    feedback: role ? (await rpc("recruiting/listFeedback", { roleId: role.id })).feedback : [],
   };
 }

@@ -753,7 +753,9 @@ export async function projectMailReplyCards<
             ...block,
             mailReply: {
               ...mailReplyState(block.mailReply, effect),
-              ...(gmail.has(effect.id) ? { inReplyTo: { ...block.mailReply.inReplyTo, ...gmail.get(effect.id) } } : {}),
+              ...(gmail.has(effect.id)
+                ? { inReplyTo: { ...block.mailReply.inReplyTo, ...gmail.get(effect.id) } }
+                : {}),
               canAnswer:
                 block.status === "pending" &&
                 effect.status === "intended" &&

@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
+import { gmailRawMessage } from "../../../packages/adapters/src/gmail-message.ts";
 import { actorLedger } from "./handoff-model-gateways.mjs";
 import {
   candidate,
   client,
-  sourceResume,
   gmailHost,
   handoffServices,
+  sourceResume,
 } from "./hiring-handoff-services.mjs";
-import { gmailRawMessage } from "../../../packages/adapters/src/gmail-message.ts";
 
 test("actor billing reserves concurrent requests and retains unconfirmed spend", () => {
   const { ledger, reserve } = actorLedger(0.02);
@@ -50,9 +50,7 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     });
-    const code = s
-      .consent(auth.href, owner, gmailHost)
-      .searchParams.get("code");
+    const code = s.consent(auth.href, owner, gmailHost).searchParams.get("code");
     const token = await post(
       "https://oauth2.googleapis.com/token",
       new URLSearchParams({
@@ -79,18 +77,13 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
         { authorization: `Bearer ${credential}` },
       );
     assert.equal((await deliver(client, code)).status, 401);
-    assert.equal(
-      (await deliver("outside@elsewhere.example", access_token)).status,
-      403,
-    );
+    assert.equal((await deliver("outside@elsewhere.example", access_token)).status, 403);
     assert.equal((await deliver(client, access_token, candidate)).status, 403);
     assert.ok((await deliver(client, access_token)).ok);
     const first = s.inbox.get(client)[0];
     assert.equal(first.subject, "Screening résumé");
     assert.equal(first.body, "Actual first line.\nA second one.");
-    assert.throws(() =>
-      s.receivePrescreen(first.id, "not my mail", "Designer"),
-    );
+    assert.throws(() => s.receivePrescreen(first.id, "not my mail", "Designer"));
     assert.equal(s.inbox.get(candidate).length, 0);
     assert.ok((await deliver(candidate, access_token)).ok);
     const answer = s.receivePrescreen(
