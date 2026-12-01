@@ -24,6 +24,7 @@ import { recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
 import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
 import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
+import { claudeCardReplyResult } from "./claude-card-checkpoint.js";
 import type { openClaudePeer } from "./claude-peers.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
@@ -450,13 +451,7 @@ export function createClaudeToolServer(
           content: [
             {
               type: "text",
-              text: JSON.stringify({
-                source: answer.typed ? "recruiter_chat" : "recruiter_card",
-                decision: answer.typed ? "recruiter_replied" : "recruiter_declined",
-                toolCallId: id,
-                dispatched: false,
-                recruiterMessage: answer.text,
-              }),
+              text: claudeCardReplyResult(id, answer.typed === true, answer.text),
             },
           ],
         };

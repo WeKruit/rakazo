@@ -34,7 +34,7 @@ import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
 import { readRoleMailEvidence } from "./role-mail-evidence.js";
-import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
+import { type ClaudeCardCheckpoint, claudeToolSawCardMessage, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
   type NativePeerReceipt,
@@ -1324,7 +1324,11 @@ export async function driveClaudeRecruitingSession(
                     event.session_id === endpoint.nativeSessionId &&
                     resumeInput?.kind === "message" &&
                     !humanDecisionConsumed &&
-                    event.tool_use_id !== deferred?.id
+                    event.tool_use_id !== deferred?.id &&
+                    !(humanDecisionSent && deferred && resumeInput.payload.text &&
+                      await claudeToolSawCardMessage(db, key.sessionId, event.tool_use_id, {
+                        id: resumeInput.id, text: resumeInput.payload.text, originalToolUseId: deferred.id,
+                      }))
                   ) {
                     return {
                       hookSpecificOutput: {

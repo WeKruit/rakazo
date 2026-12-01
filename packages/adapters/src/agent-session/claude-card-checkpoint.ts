@@ -11,6 +11,44 @@ export type ClaudeCardCheckpoint = {
   interruptedBeforeDeferral?: boolean;
 };
 
+export function claudeCardReplyResult(id: string, typed: boolean, text?: string) {
+  return JSON.stringify({
+    source: typed ? "recruiter_chat" : "recruiter_card",
+    decision: typed ? "recruiter_replied" : "recruiter_declined",
+    toolCallId: id,
+    dispatched: false,
+    recruiterMessage: text,
+  });
+}
+
+/** A typed edit can reach the SDK through the restored card's result before its separate
+ * human-message echo. Only a tool request descended from that decision may proceed. */
+export async function claudeToolSawCardMessage(
+  db: Pick<PrismaClient, "$queryRaw">,
+  sessionId: string,
+  toolUseId: string,
+  decision: { id: string; text: string; originalToolUseId: string },
+) {
+  const [match] = await db.$queryRaw<{ seen: boolean }[]>`
+    WITH RECURSIVE ancestry AS (
+      SELECT seq, body FROM session_entries
+      WHERE "sessionId"=${sessionId} AND type='claude' AND "customType"=''
+        AND body->>'type'='assistant'
+        AND body->'message'->'content' @> jsonb_build_array(jsonb_build_object('type','tool_use','id',${toolUseId}::text))
+      UNION ALL
+      SELECT parent.seq,parent.body FROM ancestry child
+      JOIN session_entries parent ON parent."sessionId"=${sessionId}
+        AND parent.id=concat('["claude","","', child.body->>'parentUuid', '"]') AND parent.seq<child.seq
+    )
+    SELECT EXISTS (SELECT 1 FROM ancestry
+      WHERE body->'attachment' @> jsonb_build_object('type','queued_command','source_uuid',${decision.id}::text,
+        'origin',jsonb_build_object('kind','human'),'prompt',${decision.text}::text)
+        OR (body->>'type'='user' AND body->'message'->'content' @> jsonb_build_array(
+          jsonb_build_object('type','tool_result','tool_use_id',${decision.originalToolUseId}::text,
+            'content',jsonb_build_array(jsonb_build_object('type','text','text',${claudeCardReplyResult(decision.originalToolUseId, true, decision.text)}::text)))))) AS seen`;
+  return match?.seen === true;
+}
+
 /** The product card can commit before the SDK writes its deferral attachment/result. A
  * replacement must resume that exact card, even if a prior decision was still in the outbox. */
 export async function currentClaudeCard(
