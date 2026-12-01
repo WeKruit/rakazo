@@ -124,6 +124,16 @@ it("lists notes newest first with author and relative time", async () => {
   expect(items[2]).toContain("3 days ago");
 });
 
+it("focuses the requested role note after it loads, even alongside newer notes", async () => {
+  const original = window.location.href;
+  window.history.replaceState(null, "", "?note=saved");
+  try {
+    notesMock([note("newer"), note("saved", { body: "Private interview preparation" })]);
+    await mount(tab());
+    expect(document.activeElement?.id).toBe("candidate-note-saved");
+    expect(document.activeElement?.textContent).toContain("Private interview preparation");
+  } finally { window.history.replaceState(null, "", original); }
+});
 it("adds a note once it has text and clears the box", async () => {
   const api = notesMock([]);
   const view = await mount(tab());

@@ -98,6 +98,12 @@ export function pendingDetailTarget(
     "sequences",
     "roles",
   ];
+  const sourced = target.candidate?.candidateKey ?? target.person.searchCandidateKey;
+  if (
+    (sourced && pending === `notes.sourced:${sourced}`) ||
+    (target.crm && pending === `notes.crm:${target.person.candidateId}`)
+  )
+    return { ...target, view: "notes" };
   const view = views.find((view) => pending === `${view}.${target.person.candidateId}`);
   return view ? { ...target, view } : undefined;
 }
@@ -248,7 +254,8 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
     [setSearchParams],
   );
   const restore = useCallback((target: RecruitingDetailTarget) => {
-    if (pendingRef.current !== detailKey(target) || stackRef.current.length) return;
+    const key = pendingRef.current;
+    if (!key || pendingDetailTarget(target, key)?.view !== target.view || stackRef.current.length) return;
     setPending(null);
     stackRef.current = [target];
     setStack([target]);

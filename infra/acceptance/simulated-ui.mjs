@@ -101,11 +101,13 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       globalThis.localStorage.setItem("rakazo.uiLocale", value);
     } catch {}
   }, locale);
-  const page = await context.newPage();
+  let page = await context.newPage();
   // Retain only the exact public receipt for a recruiting action made in this browser.
   const actionReceipts = [];
-  page.on("request", (request) => {
-    const route = new URL(request.url()).pathname;
+  context.on("request", (request) => {
+    const requested = new URL(request.url());
+    if (requested.origin !== new URL(origin).origin) return;
+    const route = requested.pathname;
     if (!["/rpc/threads/send", "/rpc/threads/answer"].includes(route)) return;
     const input = request.postDataJSON()?.json;
     if (!input?.groupId) return;
@@ -213,7 +215,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     ).filter((name, index, all) => all.indexOf(name) === index);
 
   return {
-    page,
+    get page() { return page; },
     open,
     async actionsSince(since) {
       const receipts = actionReceipts.filter((a) => a.at >= since).map((a) => a.receipt);
@@ -278,7 +280,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           const destination = new URL(href, page.url());
           openedLink = { label: name, destination: destination.origin + destination.pathname };
         }
-        await tab.close();
+        const destination = new URL(tab.url());
+        if (destination.origin === new URL(origin).origin && destination.pathname.startsWith("/app/")) {
+          page = tab;
+          await page.bringToFront();
+        } else await tab.close();
       }
       await settle();
       return true;
@@ -404,6 +410,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const surface = panel ?? page.locator("main, body:not(:has(main))").first();
       const text = await surface.evaluate((surface) => {
         let text = surface.innerText;
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && surface.contains(focused) &&
+            focused.matches("li[tabindex], article[tabindex], section[tabindex]") &&
+            focused.innerText && focused.getClientRects().length) {
+          text = focused.innerText + "\n" + text.replace(focused.innerText, "");
+        }
         // Chromium includes every option of a closed native dropdown in innerText.
         for (const select of surface.querySelectorAll("select")) {
           if (select.multiple || select.size > 1 || !select.getClientRects().length) continue;

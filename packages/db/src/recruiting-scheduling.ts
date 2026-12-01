@@ -1088,6 +1088,20 @@ export async function prepareRecruitingSchedulingPlan(
     throw new IsolationError(
       "Neither the candidate's emailId nor their address (candidate.email) was given",
     );
+  if (!input.emailId && input.candidate.email) {
+    const originals = await prisma.$queryRaw<{ messageId: string; sourceId: string }[]>`
+      SELECT email->>'providerMessageId' AS "messageId", source_id AS "sourceId"
+      FROM recruiting_inbox_messages
+      WHERE role_id=${workspace.role.id} AND user_id=${actor.userId} AND space_id=${actor.spaceId}
+        AND source_kind='observed' AND direction='received' AND organization_id IS NULL
+        AND lower(email->>'sender')=${input.candidate.email.trim().toLowerCase()}
+        AND NULLIF(email->>'providerMessageId','') IS NOT NULL
+      ORDER BY message_at DESC NULLS LAST, id LIMIT 5`;
+    if (originals.length)
+      throw new IsolationError(
+        `This person has incoming correspondence in the selected role. Read the agreed message and prepare with its emailId. Available original references: ${JSON.stringify(originals)}`,
+      );
+  }
   const received = gmail ?? (mail && successful(mail));
   const body = obj(received?.body);
   let emailBody = typeof received?.body === "string" ? received.body : body?.text;

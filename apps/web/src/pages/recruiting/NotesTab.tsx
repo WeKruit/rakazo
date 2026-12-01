@@ -4,7 +4,7 @@ import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { inferAttachmentMimeType } from "@rakazo/core";
 import { Button, Textarea } from "@rakazo/ui-web";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../lib/artifact-open";
 import { readFileAsBase64 } from "../../lib/pending-attachments";
 import { rpc } from "../../lib/rpc";
@@ -203,6 +203,17 @@ export function NotesTab({
       return false;
     }
   };
+  const openedId = new URLSearchParams(window.location.search).get("note");
+  useEffect(() => {
+    if (
+      !openedId ||
+      !read.data?.items.some(
+        (item) => item.id === openedId && (!item.roleId || item.roleId === roleId),
+      )
+    )
+      return;
+    document.getElementById(`candidate-note-${openedId}`)?.focus();
+  }, [openedId, read.data, roleId]);
   const now = Date.now();
   const newest = (a: RecruitingCandidateNote, b: RecruitingCandidateNote) =>
     Date.parse(b.createdAt) - Date.parse(a.createdAt);
@@ -256,7 +267,12 @@ export function NotesTab({
                 />
               </li>
             ) : (
-              <li key={note.id} className="rounded-lg border px-3 py-2">
+              <li
+                key={note.id}
+                id={`candidate-note-${note.id}`}
+                tabIndex={-1}
+                className="rounded-lg border px-3 py-2 focus-visible:outline-ring"
+              >
                 <p className="flex items-start justify-between gap-2 text-xs text-muted-foreground">
                   <span className="min-w-0 truncate font-medium text-foreground">
                     {author(note)}

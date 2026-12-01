@@ -57,6 +57,18 @@ it("restores only an exact candidate and known tab, including dotted candidate k
   }
 });
 
+it("opens a saved note link using the source or CRM identity of the same role row", () => {
+  const merged = {
+    ...target,
+    crm: true,
+    person: { ...target.person, candidateId: "crm-pk", searchCandidateKey: key },
+  };
+  expect(pendingDetailTarget(merged, "notes.sourced:" + key)?.view).toBe("notes");
+  expect(pendingDetailTarget(merged, "notes.crm:crm-pk")?.view).toBe("notes");
+  expect(pendingDetailTarget(merged, "notes.sourced:another")).toBeUndefined();
+  expect(pendingDetailTarget({ ...merged, crm: false }, "notes.crm:crm-pk")).toBeUndefined();
+});
+
 it("restores a reloaded Notes tab when Contacts loads its person without adding history", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rows.value = [];
@@ -83,7 +95,7 @@ it("restores a reloaded Notes tab when Contacts loads its person without adding 
     await act(async () => root.unmount());
     host.remove();
   };
-  const path = `/role?view=contacts&detail=${encodeURIComponent(`notes.${key}`)}`;
+  const path = `/role?view=contacts&detail=${encodeURIComponent(`notes.sourced:${key}`)}&note=saved-note`;
   const render = () =>
     root.render(
       <MemoryRouter initialEntries={["/previous", path]} initialIndex={1}>
@@ -92,14 +104,14 @@ it("restores a reloaded Notes tab when Contacts loads its person without adding 
     );
   await act(async () => render());
   expect(current!.current).toBeUndefined();
-  expect(current!.pending).toBe(`notes.${key}`);
+  expect(current!.pending).toBe(`notes.sourced:${key}`);
   // The exact loaded search-result identity supplies the snapshot. No synthetic profile or
   // URL-only target is inserted while the list is still absent.
   rows.value = [{ key, name: "Synthetic person", sourced: { candidateKey: key }, crm: null }];
   await act(async () => render());
   expect(current!.current).toMatchObject({ view: "notes", person: { candidateId: key } });
   expect(current!.pending).toBeNull();
-  expect(location).toBe(path);
+  expect(new URL(location, "https://app.example.test").searchParams.get("note")).toBe("saved-note");
   expect(current!.stack).toHaveLength(1);
   await act(async () => back());
   expect(location).toBe("/previous");

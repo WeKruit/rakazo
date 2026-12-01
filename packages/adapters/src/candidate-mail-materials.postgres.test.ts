@@ -79,6 +79,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     recordTools(
       {
         prisma,
+        webOrigin: "https://app.example.test",
         artifacts,
         events: {} as never,
         connector,
@@ -245,6 +246,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const body = "Interview preparation for this role";
     const saved = await run({ operation: "create", candidateKey, body });
     expect(saved).toMatchObject({ candidateKey, roleId, body });
+    if (!saved || typeof saved !== "object" || !("id" in saved)) throw new Error("No saved note");
+    const expectedPage = new URL("/app/g/" + groupId, "https://app.example.test");
+    expectedPage.search = new URLSearchParams({
+      view: "contacts",
+      detail: "notes." + candidateKey,
+      note: String(saved.id),
+    }).toString();
+    expect(saved).toMatchObject({ notesPage: expectedPage.href });
     expect(await run({ operation: "list", candidateKeys: [candidateKey] })).toMatchObject({
       items: [expect.objectContaining({ roleId, body })],
     });

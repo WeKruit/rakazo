@@ -121,10 +121,25 @@ export function recordTools(
       if (roleId && (input.operation === "create" || input.operation === "list")) {
         if (input.roleId && input.roleId !== roleId)
           throw new Error("Open the selected role to read or write its candidate notes.");
-        return executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
+        const result = await executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
           ...input,
           roleId,
         });
+        if (deps.webOrigin && turn.thread.groupId) {
+          const notesPage = (note: { id: string; candidateKey: string }) => {
+            const url = new URL(
+              `/app/g/${encodeURIComponent(turn.thread.groupId!)}`,
+              deps.webOrigin,
+            );
+            url.searchParams.set("view", "contacts");
+            url.searchParams.set("detail", "notes." + note.candidateKey);
+            url.searchParams.set("note", note.id);
+            return { ...note, notesPage: url.href };
+          };
+          if ("items" in result) return { items: result.items.map(notesPage) };
+          if ("candidateKey" in result) return notesPage(result);
+        }
+        return result;
       }
       return executeRecruitingNotesTool(
         deps.prisma,

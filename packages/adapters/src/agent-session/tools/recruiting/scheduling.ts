@@ -103,6 +103,17 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         const input = RecruitingSchedulingToolInputSchema.parse(args);
         if (input.operation === "prepare") {
           const { operation: _operation, ...prepare } = input;
+          if (prepare.interviewerIsOrganizer)
+            await checkOrganizer(
+              turn,
+              {
+                connectorId: "mcp",
+                resourceId: calendar.id,
+                resourceRevision: calendar.revision,
+                toolName: "create_event",
+              },
+              prepare.interviewer.email,
+            );
           return await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
             ...prepare,
             threadId: turn.thread.id,

@@ -344,6 +344,18 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       emails: [original],
       observedAt: new Date(),
     });
+    await expect(
+      prepareRecruitingSchedulingPlan(prisma, actor, {
+        threadId: input.threadId,
+        runId,
+        calendar: { sourceId: calendarId, sourceRevision: 1 },
+        start: "2026-12-08T10:00:00-05:00",
+        startTimeZone: "America/New_York",
+        lengthInMinutes: 30,
+        candidate: { name: "Ada", email: sender.toUpperCase(), timeZone: "America/New_York" },
+        interviewer: input.interviewer,
+      }),
+    ).rejects.toThrow(providerId);
     await expect(prepare(providerId, "alex@example.test")).rejects.toThrow();
     await expect(prepare(providerId, sender, "email:alex@example.test")).rejects.toThrow();
     const plan = await prepare(providerId);
