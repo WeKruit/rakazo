@@ -46,6 +46,7 @@ export * from "./recruiting-inbox.js";
 export * from "./recruiting-person-record.js";
 export * from "./recruiting-referents.js";
 export * from "./recruiting-reminders.js";
+export { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
 export * from "./recruiting-request-progress.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-saved-profiles.js";
@@ -70,5 +71,3 @@ export * from "./transaction-retry.js";
 export * from "./usage.js";
 export * from "./voice-credentials.js";
 export * from "./work-metrics.js";
-
-export {readRecruitingSearchBudgets} from "./recruiting-request-budget.js";

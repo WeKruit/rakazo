@@ -1408,108 +1408,112 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         spawnKey: `recruiting:${userId}:main`,
       },
     });
-    const thread = await prisma.thread.create({ data: { userId, spaceId, botId: main.id } });
-    const instruction = await recruiting.createThreadMessage(prisma, {
-      threadId: thread.id,
-      role: "user",
-      blocks: [{ kind: "text", text: "What would it cost to finish that search?" }],
-    });
-    const run = await prisma.run.create({
-      data: {
-        spaceId,
-        userId,
-        botId: main.id,
+    try {
+      const thread = await prisma.thread.create({ data: { userId, spaceId, botId: main.id } });
+      const instruction = await recruiting.createThreadMessage(prisma, {
         threadId: thread.id,
-        sourceMessageId: instruction.id,
-        status: "running",
-        trigger: "user",
-      },
-    });
-    const effects = createEffectLedger(prisma),
-      events = {
-        notify: vi.fn(async () => {}),
-        publishTransient: vi.fn(async () => {}),
-        append: vi.fn(async () => {
-          throw new Error("unexpected append");
-        }),
-      };
-    const tool = researchTool({ prisma, events });
-    const invoke = (
-      runId: string,
-      threadId: string,
-      speaker: string,
-      input: Record<string, unknown>,
-    ) =>
-      tool.run(input, {
-        scope: { ...scope, threadId, botId: speaker, sessionId: threadId },
-        operationId: runId,
-        invocationId: crypto.randomUUID(),
-        signal: new AbortController().signal,
-        memo: { getMemo: async () => undefined, setMemo: async () => {} },
-        progress: () => {},
-        services: { effects, confirmation: createSendConfirmation({ prisma, effects }) },
+        role: "user",
+        blocks: [{ kind: "text", text: "What would it cost to finish that search?" }],
       });
-    const base = {
-      requestId: f.message.id,
-      totalUsd: 7.25,
-      currency: "USD",
-      previousTotalUsd: null,
-    };
-    await invoke(run.id, thread.id, main.id, {
-      ...base,
-      operation: "propose_search_budget",
-      roleId: scope.roleId,
-      question: "May I use a total of {{totalUsd}} for this search?",
-    });
-    const question = await prisma.message.findFirstOrThrow({
-      where: { threadId: thread.id, role: "bot", runId: run.id },
-    });
-    expect(question.blocks).toEqual([
-      { kind: "text", text: "May I use a total of USD 7.25 for this search?" },
-    ]);
-    expect(events.notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
-    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBeNull();
-    const human = await recruiting.createThreadMessage(prisma, {
-      threadId: thread.id,
-      role: "user",
-      blocks: [{ kind: "text", text: "Yes, continue." }],
-    });
-    await copyRecruiterMessageToRole(
-      { prisma, events },
-      { spaceId, threadId: thread.id, sourceMessageId: human.id },
-      {
-        threadId: f.thread.id,
-        botId,
-        deliveryKey: recruiting.nativeRecruiterDeliveryKey(human.id),
-        askedMessageId: human.id,
-      },
-    );
-    const copy = await prisma.message.findFirstOrThrow({
-      where: {
-        threadId: f.thread.id,
-        clientNonce: recruiting.roleSourceNonce(recruiting.nativeRecruiterDeliveryKey(human.id)),
-      },
-    });
-    await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
-    const roleRun = await prisma.run.create({
-      data: {
-        userId,
-        spaceId,
-        botId,
-        threadId: f.thread.id,
-        trigger: "user",
-        status: "running",
-        sourceMessageId: copy.id,
-      },
-    });
-    await invoke(roleRun.id, f.thread.id, botId, {
-      ...base,
-      operation: "set_search_budget",
-      authorizationQuote: "Yes, continue.",
-      amountSourceMessageId: question.id,
-    });
-    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(7.25);
-    expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(1);
+      const run = await prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          botId: main.id,
+          threadId: thread.id,
+          sourceMessageId: instruction.id,
+          status: "running",
+          trigger: "user",
+        },
+      });
+      const effects = createEffectLedger(prisma),
+        events = {
+          notify: vi.fn(async () => {}),
+          publishTransient: vi.fn(async () => {}),
+          append: vi.fn(async () => {
+            throw new Error("unexpected append");
+          }),
+        };
+      const tool = researchTool({ prisma, events });
+      const invoke = (
+        runId: string,
+        threadId: string,
+        speaker: string,
+        input: Record<string, unknown>,
+      ) =>
+        tool.run(input, {
+          scope: { ...scope, threadId, botId: speaker, sessionId: threadId },
+          operationId: runId,
+          invocationId: crypto.randomUUID(),
+          signal: new AbortController().signal,
+          memo: { getMemo: async () => undefined, setMemo: async () => {} },
+          progress: () => {},
+          services: { effects, confirmation: createSendConfirmation({ prisma, effects }) },
+        });
+      const base = {
+        requestId: f.message.id,
+        totalUsd: 7.25,
+        currency: "USD",
+        previousTotalUsd: null,
+      };
+      await invoke(run.id, thread.id, main.id, {
+        ...base,
+        operation: "propose_search_budget",
+        roleId: scope.roleId,
+        question: "May I use a total of {{totalUsd}} for this search?",
+      });
+      const question = await prisma.message.findFirstOrThrow({
+        where: { threadId: thread.id, role: "bot", runId: run.id },
+      });
+      expect(question.blocks).toEqual([
+        { kind: "text", text: "May I use a total of USD 7.25 for this search?" },
+      ]);
+      expect(events.notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
+      expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBeNull();
+      const human = await recruiting.createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Yes, continue." }],
+      });
+      await copyRecruiterMessageToRole(
+        { prisma, events },
+        { spaceId, threadId: thread.id, sourceMessageId: human.id },
+        {
+          threadId: f.thread.id,
+          botId,
+          deliveryKey: recruiting.nativeRecruiterDeliveryKey(human.id),
+          askedMessageId: human.id,
+        },
+      );
+      const copy = await prisma.message.findFirstOrThrow({
+        where: {
+          threadId: f.thread.id,
+          clientNonce: recruiting.roleSourceNonce(recruiting.nativeRecruiterDeliveryKey(human.id)),
+        },
+      });
+      await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
+      const roleRun = await prisma.run.create({
+        data: {
+          userId,
+          spaceId,
+          botId,
+          threadId: f.thread.id,
+          trigger: "user",
+          status: "running",
+          sourceMessageId: copy.id,
+        },
+      });
+      await invoke(roleRun.id, f.thread.id, botId, {
+        ...base,
+        operation: "set_search_budget",
+        authorizationQuote: "Yes, continue.",
+        amountSourceMessageId: question.id,
+      });
+      expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(7.25);
+      expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(1);
+    } finally {
+      await prisma.bot.update({ where: { id: main.id }, data: { spawnKey: null } });
+    }
   });
   it("reserves the final dollar once across discovery and a named recheck, including uncertain dispatch", async () => {
     const roles = await Promise.all([roleRunFixture(), roleRunFixture()]);

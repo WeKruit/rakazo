@@ -367,3 +367,5 @@ that repeats into the existing line instead of adding another.
 - A recruiter may reject one person without rejecting everyone with the same title. Clarify the scope of ambiguous feedback before changing a role’s search, including the wording of the next query.
 - Check the downloadable CSV from the same published roster in subsequent rounds as well as in calibration. A message that mentions an attachment is insufficient evidence that a recruiter can open it.
 - A reservation may cover work already in flight. Release the resulting list and files independently of the decision to authorize another paid search.
+
+- Bind a roster download check to the published message and its attachment ID. A progress update can mention the same person or filename earlier. Capture the authenticated file hash and the browser download while the test instance is still available.
