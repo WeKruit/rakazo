@@ -417,6 +417,7 @@ async function renderFeedbackShell(
     crmTarget?: ListRecruitingCandidatesOutput["crmTarget"];
     groupName?: string;
     groupNeedsInput?: boolean;
+    roleSearchActive?: boolean;
     groupAttention?: "approval" | "question";
     crmRoleReference?: {
       sourceId: string;
@@ -516,6 +517,7 @@ async function renderFeedbackShell(
       : { botId: bot.id }),
     cursor: 1,
     messages: [pending, ...(options.messages ?? [])],
+    roleSearchActive: options.roleSearchActive,
     olderCursor: null,
     run: {
       id: "run-main",
@@ -4447,6 +4449,18 @@ it.each([
   },
 );
 
+it("can stop a role search after the conversation's last run ended", async () => {
+  const view = await renderFeedbackShell("group", [], {
+    roleSearchActive: true,
+    openFeedback: false,
+  });
+  shellApi.get.mockResolvedValue({ ...view.thread, run: null, activeRuns: [], roleSearchActive: false });
+  shellApi.stop.mockResolvedValue({ ok: true });
+  await view.click("Stop");
+  expect(shellApi.stop).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", scope: "turn", uiLocale: "en" });
+  expect(document.querySelector('button[aria-label="Stop"]')).toBeNull();
+});
+
 it("stops one group member while preserving the other working run and global Stop", async () => {
   const view = await renderFeedbackShell("group", ["waiting_input", "running"]);
   await view.click("Close");
@@ -4459,13 +4473,14 @@ it("stops one group member while preserving the other working run and global Sto
     groupId: "group-1",
     runId: "run-0",
     scope: "turn",
+    uiLocale: "en",
   });
   expect(document.body.querySelector('button[aria-label="Stop Main"]')).toBeNull();
   expect(document.body.querySelector('button[aria-label="Stop Sourcer"]')).not.toBeNull();
   expect(document.body.textContent).toContain("Sourcer · Working…");
   shellApi.get.mockResolvedValue({ ...view.thread, run: null, activeRuns: [] });
   await view.click("Stop");
-  expect(shellApi.stop).toHaveBeenLastCalledWith({ groupId: "group-1", scope: "turn" });
+  expect(shellApi.stop).toHaveBeenLastCalledWith({ groupId: "group-1", scope: "turn", uiLocale: "en" });
   expect(document.body.querySelector('button[aria-label="Stop Sourcer"]')).toBeNull();
 });
 
