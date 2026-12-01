@@ -98,6 +98,18 @@ function bounded<
 }
 export const searchableText = Prisma.sql`jsonb_path_query_array(m.blocks,
   '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(m.blocks, '$[*] ? (@.kind == "subagent").result')::text`;
+/** Original wording may sit inside a PostgreSQL lexeme, especially in unsegmented text. */
+function containsOriginalWording(query: string) {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM jsonb_array_elements(m.blocks) AS part(block)
+    CROSS JOIN (SELECT lower(${query}::text) AS needle) AS literal
+    WHERE CASE WHEN block->>'kind' IN ('text','channel_message','bot_message_received','bot_message_sent','handoff')
+      THEN strpos(lower(block->>'text'), needle) > 0
+      WHEN block->>'kind' = 'subagent'
+      THEN strpos(lower(block->>'task'), needle) > 0 OR strpos(lower(block->>'result'), needle) > 0
+      ELSE false END
+  )`;
+}
 const columns = Prisma.sql`m.id, m.seq, m.role, m."runId", m."replyToMessageId", m."createdAt", m.blocks, t."groupId" AS "groupId"`;
 const MINE_SNIPPET_LENGTH = 200;
 
@@ -283,7 +295,7 @@ function answerability(
     };
   return {
     answerability: "none",
-    missingEvidence: `No message in ${where} matches "${query}". Do not answer from memory: say it is not in the history, or search again with one distinctive keyword${input.scope === "mine" ? "" : ' or scope "mine"'}.`,
+    missingEvidence: `No message in ${where} matches "${query}". This lookup did not locate the source. Read the relevant conversation or search again with a distinctive phrase${input.scope === "mine" ? "" : ' or scope "mine"'}.`,
   };
 }
 
@@ -305,15 +317,21 @@ async function searchMine(
       : before
         ? Prisma.sql`AND m."createdAt" < ${before}`
         : Prisma.empty;
+  const originalScope = Prisma.sql`${visible(scope, { mine: null })}
+      ${after ? Prisma.sql`AND m."createdAt" >= ${after}` : Prisma.empty}
+      ${cursor}`;
   const rows = await prisma.$queryRaw<Array<MineRow>>(Prisma.sql`
     SELECT ${columns}, m."threadId" AS "threadId",
       (SELECT owner.name FROM bots owner WHERE owner.id = t."botId") AS "botName",
       (SELECT g.name FROM chat_groups g WHERE g.id = t."groupId") AS "groupName", t."groupId" AS "groupId", t."botId" AS "ownerBotId"
     FROM messages m JOIN threads t ON t.id = m."threadId"
-    WHERE ${visible(scope, { mine: null })}
-      ${after ? Prisma.sql`AND m."createdAt" >= ${after}` : Prisma.empty}
-      ${cursor}
-      AND to_tsvector('simple', ${searchableText}) @@ plainto_tsquery('simple', ${query})
+    WHERE m.id IN (
+      SELECT m.id FROM messages m JOIN threads t ON t.id = m."threadId"
+      WHERE ${originalScope} AND to_tsvector('simple', ${searchableText}) @@ plainto_tsquery('simple', ${query})
+      UNION ALL
+      SELECT m.id FROM messages m JOIN threads t ON t.id = m."threadId"
+      WHERE ${originalScope} AND ${containsOriginalWording(query)}
+    )
     ORDER BY m."createdAt" DESC, m.id DESC LIMIT ${limit + 1}
   `);
   // Every word missed. Rank by meaning first, then by how many of the words a message shares: a
@@ -502,6 +520,9 @@ async function searchConversation(
         AND to_tsvector('simple', ${searchableText} || jsonb_path_query_array(m.blocks,
           '$[*] ? (@.kind == "file").name')::text || regexp_replace(jsonb_path_query_array(m.blocks,
           '$[*] ? (@.kind == "file").name')::text, '[[:punct:]]+', ' ', 'g')) @@ plainto_tsquery('simple', ${query})
+      UNION ALL
+      SELECT m.id FROM messages m JOIN threads t ON t.id = m."threadId"
+      WHERE ${searchScope} AND ${containsOriginalWording(query)}
     )
     ORDER BY m.seq DESC LIMIT ${limit + 1}
   `);

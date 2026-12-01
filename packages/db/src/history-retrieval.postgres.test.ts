@@ -274,6 +274,23 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect(result.messages[0]!.text).toContain("ledger-indexer");
     expect(result.messages[0]!.text).toContain("aurora-investigation.txt");
   });
+  it("retrieves the original authorized human wording inside unsegmented text", async () => {
+    await pool.query(`INSERT INTO threads (id,"spaceId","userId","botId")
+      VALUES ('literal-reader','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO messages VALUES
+      ('literal-source','synthetic-thread',12500,'user',NULL,NULL,now(),
+        '[{"kind":"text","text":"只要搭过支付系统的，接着继续找。"}]'),
+      ('literal-hidden','synthetic-thread',12501,'system',NULL,NULL,now(),
+        '[{"kind":"progress","text":"支付系统"}]')`);
+    for (const searchScope of ["thread", "mine"] as const) {
+      const input = searchScope === "mine" ? { query: "支付系统", scope: "mine" as const } : { query: "支付系统" };
+      const caller = searchScope === "mine" ? { ...scope, threadId: "literal-reader" } : scope;
+      const result = await searchHistory(prisma, caller, input);
+      expect(result.messages.map((message) => message.messageId)).toEqual(["literal-source"]);
+      expect(result.answerability).toBe("found");
+    }
+  });
+
   it("finds an open task-only background investigation through its original-backed snapshot topic", async () => {
     await pool.query(`INSERT INTO runs VALUES ('task-only-run','synthetic-space','synthetic-user','synthetic-thread',
         'synthetic-bot',NULL,'running',now(),NULL);
