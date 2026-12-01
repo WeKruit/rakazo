@@ -399,6 +399,23 @@ describe("buildApprovalAskBlock", () => {
     expect(`${block.text}\n${block.detail}`).not.toContain("Instantly");
   });
 
+  it("uses the recruiter's screen language for envelope fields and preserves quoted mail", () => {
+    const block = buildApprovalAskBlock("approval", "activate_campaign", {}, [], {
+      language: "zh",
+      instantlyActivation: {
+        campaignName: "Platform", status: "Draft", mailbox: "owner@example.test",
+        recipients: [{name: "Ada", email: "ada@example.test"}], recipientCount: 1,
+        stopOnReply: true, schedule: "Now",
+        senderState: {state: "active", warmup: "active", readyAt: null},
+        firstEmail: {subject: "Send time: Now", body: "Warmup: warming up"},
+      },
+    });
+    expect(block.detail).toContain("发送时间：立即发送");
+    expect(block.detail).toContain("收件人（1）");
+    expect(block.detail).toContain("主题：Send time: Now");
+    expect(block.detail?.match(/Warmup: warming up/g)).toHaveLength(1);
+  });
+
   it("shows the first email on the activation card, or that there is none", () => {
     const display = {
       campaignName: "Founding Engineer",

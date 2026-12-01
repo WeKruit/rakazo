@@ -13,6 +13,7 @@ import {
 } from "@rakazo/db";
 import type { SendCardDisplay } from "./approval-ask.js";
 import { describeSend, sendCard } from "./campaign-send-card.js";
+import { recruiterScreenLanguage } from "./recruiter-language.js";
 import { repeatedSendRefusal } from "./campaign-send-record.js";
 import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
@@ -161,7 +162,7 @@ async function activationCard(
   const card = sendCard(display, args.send_now === true);
   return {
     request: args,
-    display: { instantlyActivation: display },
+    display: { instantlyActivation: display, language: await recruiterScreenLanguage(input.prisma, input.context) },
     // The executor's keys: the send checks this hash, and a waiting card is found by it.
     evidence: {
       instantlyActivationCard: campaignSendCardHash(card),
