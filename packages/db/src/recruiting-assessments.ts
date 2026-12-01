@@ -396,9 +396,21 @@ export async function saveExaAssessment(
   revision: number,
   evidence: ExaAssessmentEvidence,
 ) {
+  await saveExaAssessments(db, roleId, [{ candidateKey, revision, evidence }]);
+}
+
+/** One database write preserves a native list, including its individual citations. */
+export async function saveExaAssessments(
+  db: Db,
+  roleId: string,
+  findings: { candidateKey: string; revision: number; evidence: ExaAssessmentEvidence }[],
+) {
+  if (!findings.length) return;
   await db.$queryRaw(Prisma.sql`
     INSERT INTO "recruiting_assessments" AS a ("roleId", "candidateKey", "requirementsRevision", "summary", "exaEvidence")
-    VALUES (${roleId}, ${candidateKey}, ${revision}, '', ${JSON.stringify({ ...evidence, assessor: "exa" })}::jsonb)
+    SELECT ${roleId}, f."candidateKey", f.revision, '', f.evidence || '{"assessor":"exa"}'::jsonb
+    FROM jsonb_to_recordset(${JSON.stringify(findings)}::jsonb)
+      AS f("candidateKey" text, revision int, evidence jsonb)
     ON CONFLICT ("roleId","candidateKey","requirementsRevision") DO UPDATE
     SET "exaEvidence" = EXCLUDED."exaEvidence", "updatedAt" = CURRENT_TIMESTAMP
     WHERE a."exaEvidence" IS NULL OR

@@ -468,7 +468,7 @@ export async function importRecruitingCandidateCsv(
 
 export class RecruitingPeopleSearchError extends Error {}
 
-/** One agent run can return up to 500 people; all of them reach Results on one page. */
+/** Bound ad hoc imports. A role-bound search retains its full native result. */
 const PEOPLE_SEARCH_PAGE_LIMIT = 500;
 
 /** Idempotency prefix of the save the server makes the moment one people search returns. */
@@ -659,7 +659,7 @@ export async function saveRecruitingPeopleSearch(
       continue;
     }
     const assessments = binding ? exaAssessments(mcpObject(result), binding, call.effectId) : null;
-    const people = peopleFromSearch(result, endpoint);
+    const people = peopleFromSearch(result, endpoint, call.toolName);
     if (!people.length) continue;
     sources.push({
       effectId: call.effectId,
@@ -671,7 +671,7 @@ export async function saveRecruitingPeopleSearch(
       if (binding?.candidateKeys.length && (!key || !binding.candidateKeys.includes(key))) continue;
       if (seen.has(person.linkedin_url)) continue;
       const assessment = key && assessments ? assessments.get(key) : undefined;
-      if (rows.length >= PEOPLE_SEARCH_PAGE_LIMIT) {
+      if (!binding && rows.length >= PEOPLE_SEARCH_PAGE_LIMIT) {
         truncated = true;
         break;
       }

@@ -94,3 +94,29 @@ describe("reconciling an uncertain paid create by its server-issued metadata", (
     );
   });
 });
+
+describe("native search progress", () => {
+  it("resumes the same SSE stream and counts source events without treating them as people", async () => {
+    const { readPeopleSearchEvents } = await import("./people-search-runs.js");
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          "id: 2\nevent: agent_run.started\ndata: {}\n\n" +
+            "id: 3\nevent: agent_run.source.added\ndata: {}\n\n" +
+            "id: 3\nevent: agent_run.source.added\ndata: {}\n\n" +
+            "id: 4\nevent: agent_run.completed\ndata: {}\n\n",
+          { headers: { "content-type": "text/event-stream; charset=utf-8" } },
+        ),
+    );
+    const page = await readPeopleSearchEvents("agent_run_a", "2", { apiKey: "test", fetch });
+    expect(page).toEqual({ cursor: "4", sources: 1, started: false });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.exa.ai/agent/runs/agent_run_a/events",
+      expect.objectContaining({
+        method: "GET",
+        redirect: "error",
+        headers: expect.objectContaining({ Accept: "text/event-stream", "Last-Event-ID": "2" }),
+      }),
+    );
+  });
+});

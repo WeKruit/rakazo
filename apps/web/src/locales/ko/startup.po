@@ -125,11 +125,6 @@ msgstr ""
 msgid "{0} sequences"
 msgstr ""
 
-#. placeholder {0}: progress.counted
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{0} shared"
-msgstr "{0}명 공유됨"
-
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -1802,8 +1797,8 @@ msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Delivery paused"
-msgstr "공유 일시 중지"
+msgid "Chat update paused"
+msgstr "채팅 업데이트 일시 중지됨"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -3668,8 +3663,8 @@ msgid "Prepare adding exactly {0} selected people to the saved sequence {1} in r
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Preparing results"
-msgstr "결과 준비 중"
+msgid "Preparing chat update"
+msgstr "채팅 업데이트 준비 중"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "Present"

@@ -6,12 +6,9 @@ import { RecruitingResearchToolInputSchema } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  continueRoleDiscovery,
   createResearchArtifact,
-  markRecruitingSearchCollected,
   RecruitingCalibrationRoundError,
   readRecruitingAssessments,
-  releaseRecruitingDiscovery,
   roleRequestFacts,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
@@ -33,6 +30,7 @@ import {
 import {
   observedRecruitingResults,
   saveReturnedPeopleReceipt,
+  settleRecruitingSearchReceipt,
 } from "../../../recruiting-terminal-collection.js";
 import {
   importRecruitingCandidateCsv,
@@ -489,10 +487,9 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                       turn.run,
                     );
                     if (page.state !== "saved") return null;
-                    await deps.prisma.$transaction(async (tx) => {
-                      await markRecruitingSearchCollected(tx, binding, id);
-                      await releaseRecruitingDiscovery(tx, binding);
-                    });
+                    await deps.prisma.$transaction((tx) =>
+                      settleRecruitingSearchReceipt(tx, call.scope, binding, id, true),
+                    );
                     return page.output;
                   },
                 },
@@ -593,23 +590,15 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
       binding &&
       (status === "failed" || status === "cancelled" || (status === "completed" && saved))
     ) {
-      await deps.prisma.$transaction(async (tx) => {
-        await markRecruitingSearchCollected(tx, binding, searchEffectId);
-        await releaseRecruitingDiscovery(tx, binding);
-        if (
-          status === "completed" &&
-          !binding.candidateKeys.length &&
-          binding.requestId &&
-          (saved?.newPeople === 0 || (Array.isArray(saved?.people) && !saved.people.length))
-        ) {
-          await continueRoleDiscovery(
-            tx,
-            { ...call.scope, roleId: binding.roleId },
-            `empty:${binding.creationKey}`,
-            binding.requestId,
-          );
-        }
-      });
+      await deps.prisma.$transaction((tx) =>
+        settleRecruitingSearchReceipt(
+          tx,
+          call.scope,
+          binding,
+          searchEffectId,
+          status === "completed",
+        ),
+      );
     }
     const result = saved ?? returned;
     return (countdown ? withWorkNote(result, countdown) : result) as JsonValue;

@@ -139,6 +139,12 @@ export const RecruitingCriterionSchema = z
   .strictObject({
     id: RecruitingId,
     priority: z.enum(["hard", "preferred"]),
+    verificationMethod: z
+      .enum(["profile", "spoken_language"])
+      .optional()
+      .describe(
+        "Classify a new requirement by its meaning. Use spoken_language when meeting it requires human language proficiency, including any stated level. Use profile for other requirements.",
+      ),
     expression: RecruitingCriterionExpressionSchema,
     sourceRefs: z.array(RecruitingSourceRefSchema).min(1).readonly(),
     definitionQuestions: Questions,
@@ -349,7 +355,7 @@ const RecruitingCandidateEvidenceReference = {
 };
 /** A calibration round shows ten people, or every fitting person the searches found when fewer fit. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
-export const RECRUITING_SEARCH_WAVE_MAX_PEOPLE = 20;
+export const RECRUITING_SEARCH_TARGET_MAX = 10_000;
 
 export const RecruitingActionDeliveryStateSchema = z.enum([
   "prepared",
@@ -850,7 +856,7 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("set_search_target"),
-    asked: z.number().int().positive().max(10_000),
+    asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
     sourceMessageId: RecruitingId.optional().describe(
       "Original recruiter message ID, if supplied. The server binds the current human input, including one forwarded from Kruit.",
     ),

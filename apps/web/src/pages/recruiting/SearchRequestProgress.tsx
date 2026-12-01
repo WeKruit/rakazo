@@ -30,19 +30,23 @@ export function SearchRequestProgress({
       ) : awaiting > 0 ? (
         <Trans>{verified} verified</Trans>
       ) : null}
-      {awaiting > 0 ? (
+      {progress.sourceProgress ? (
         <>
-          {" "}
-          · <Trans>{progress.counted} shared</Trans>
+          {" · "}
+          {progress.sourceProgress.sources ? (
+            <Trans>Source updates received: {progress.sourceProgress.sources}</Trans>
+          ) : (
+            <Trans>Search in progress</Trans>
+          )}
         </>
       ) : null}
       {progress.searchDelivery ? (
         <>
           {progress.target !== null || awaiting > 0 ? " · " : ""}
           {progress.searchDelivery === "blocked" ? (
-            <Trans>Delivery paused</Trans>
+            <Trans>Chat update paused</Trans>
           ) : (
-            <Trans>Preparing results</Trans>
+            <Trans>Preparing chat update</Trans>
           )}
         </>
       ) : null}

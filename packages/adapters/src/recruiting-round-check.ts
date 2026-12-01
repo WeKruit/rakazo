@@ -108,11 +108,9 @@ export function roundCountLine(
 ): string {
   if (counts.target === null) return "";
   const verified = verifiedRequestCount(counts);
-  const total = chinese
+  return chinese
     ? `本次请求已核实达标 ${verified} / ${counts.target} 人。`
     : `${verified} / ${counts.target} verified for this request.`;
-  if (!counts.verifiedAwaitingPresentation) return total;
-  return chinese ? `${total}已展示 ${counts.counted} 人。` : `${total} ${counts.counted} shared.`;
 }
 
 type StoredBlock = { kind?: unknown; text?: unknown; recruitingRoundList?: { roundId?: unknown } };

@@ -125,11 +125,6 @@ msgstr "{0} sequence contacts"
 msgid "{0} sequences"
 msgstr "{0} sequences"
 
-#. placeholder {0}: progress.counted
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{0} shared"
-msgstr "{0} shared"
-
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -1802,8 +1797,8 @@ msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "Delivery is not confirmed. Check the conversation before trying again."
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Delivery paused"
-msgstr "Delivery paused"
+msgid "Chat update paused"
+msgstr "Chat update paused"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -3668,8 +3663,8 @@ msgid "Prepare adding exactly {0} selected people to the saved sequence {1} in r
 msgstr "Prepare adding exactly {0} selected people to the saved sequence {1} in role {2}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: {3}. Requested start: {schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending."
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Preparing results"
-msgstr "Preparing results"
+msgid "Preparing chat update"
+msgstr "Preparing chat update"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "Present"

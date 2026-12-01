@@ -76,10 +76,15 @@ export type RecruitingRequestBudget = z.infer<typeof RecruitingRequestBudgetSche
 export const RecruitingRequestProgressSchema = z.object({
   requestId: z.string().min(1).nullable(),
   target: z.number().int().positive().nullable(),
+  /** Verified people already included in a chat round for this request. */
   counted: z.number().int().nonnegative(),
+  /** Remaining sourcing need after all verified people in Results, including the unshared ones. */
   remaining: z.number().int().nonnegative().nullable(),
   /** The native creation receipt on the current request, while it is still being collected. */
   activeSearchRunId: z.string().nullable().optional(),
+  sourceProgress: z
+    .object({ started: z.boolean(), sources: z.number().int().nonnegative() })
+    .optional(),
   /** The provider finished and the session still owes the recruiter its presentation. */
   searchDelivery: z.enum(["pending", "blocked"]).optional(),
   verifiedAwaitingPresentation: z.number().int().nonnegative().optional(),

@@ -8,7 +8,6 @@ import type {
 import {
   DEFAULT_SEARCH_WAVE_MAX_USD,
   MIN_SEARCH_RUN_USD,
-  RECRUITING_SEARCH_WAVE_MAX_PEOPLE,
   RecruitingResearchReadArtifactSchema,
 } from "@rakazo/contracts";
 import {
@@ -127,12 +126,6 @@ const EDUCATION_SCHEMA = {
   items: { type: "string" },
 } as const;
 
-/** Output shape a people-search agent run returns when the request names none. */
-/**
- * The largest discovery wave. A role's calibration or outstanding request can call for fewer.
- */
-export const AGENT_RUN_MAX_PEOPLE = RECRUITING_SEARCH_WAVE_MAX_PEOPLE;
-
 /** The grades a search gives a person it found, in the words Results already reads. */
 export const PEOPLE_MATCH_TIERS = ["Strong", "Promising", "Uncertain", "Partial"] as const;
 
@@ -146,7 +139,6 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
   properties: {
     people: {
       type: "array",
-      maxItems: AGENT_RUN_MAX_PEOPLE,
       items: {
         type: "object",
         required: [
@@ -345,7 +337,7 @@ async function profileTexts(
     for (const runId of [actor.runId!, ...earlier.map(({ id }) => id)])
       for (const call of await listRunToolResults(prisma, { ...actor } as Actor, runId))
         if (isPeopleSearchEndpoint(call.endpoint))
-          for (const person of peopleFromSearch(call.result, call.endpoint)) {
+          for (const person of peopleFromSearch(call.result, call.endpoint, call.toolName)) {
             const key = linkedinPersonKey(person.linkedin_url);
             if (key && person._profile_text && !texts.has(key))
               texts.set(key, person._profile_text);
@@ -377,7 +369,7 @@ export async function keepProfileText(
 /**
  * The people search's tools as the agent sees them. agent_run comes without the options
  * prepareAgentRun sets or leaves out itself (its own return format, its own system prompt for the
- * search, people to grade in input.data, the ultra effort). The web search comes without its
+ * search, people to grade in input.data). The web search comes without its
  * people index: staging 9be9b522 found the first ten with agent_run, then ten more through that
  * index, and those ten reached Results with no grade.
  * What the server would override is not offered, as Anthropic's tool guide advises ("poka-yoke
@@ -404,9 +396,6 @@ export function searchSchemaForAgent(
     const { data: _data, ...rest } = inputProperties;
     offered.input = { ...input, properties: rest, ...withoutRequired(input.required, "data") };
   }
-  const effort = record(offered.effort);
-  if (effort && Array.isArray(effort.enum))
-    offered.effort = { ...effort, enum: effort.enum.filter((value) => value !== "ultra") };
   return { ...schema, properties: offered, ...withoutRequired(schema.required, "outputSchema") };
 }
 
@@ -469,10 +458,8 @@ export async function prepareAgentRun(
         );
   }
   if (args.runId !== undefined) return { runId: args.runId };
-  // Every search is a small try of 10 to 20 people (the recruiter's rule), so ultra, which is for
-  // thousand-person sweeps, runs as auto.
-  const effort = args.effort === "ultra" ? "auto" : args.effort;
-  const metered = effort === undefined || effort === "auto";
+  const effort = args.effort;
+  const metered = effort === undefined || effort === "auto" || effort === "ultra";
   const spend = roleId ? await accountSpend(prisma, actor.userId) : null;
   const budgetRecord = roleId
     ? (await readRecruitingSearchBudgets(prisma, actor, [roleId])).get(roleId)
@@ -485,7 +472,8 @@ export async function prepareAgentRun(
         )
       : DEFAULT_SEARCH_WAVE_MAX_USD;
   const available = spend ? Math.max(0, spend.capUsd - spend.spentUsd) : Number.POSITIVE_INFINITY;
-  const cap = Math.min(available, waveCeiling);
+  // Exa accepts a per-run ceiling of at most USD 100. The request keeps its full authorization.
+  const cap = Math.min(available, waveCeiling, 100);
   const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
   if (
     budgetRecord?.approvedTotalUsd != null &&
@@ -544,7 +532,7 @@ export async function prepareAgentRun(
     targeted &&
     (!Array.isArray(recheckCandidateKeys) ||
       !recheckCandidateKeys.length ||
-      recheckCandidateKeys.length > AGENT_RUN_MAX_PEOPLE ||
+      recheckCandidateKeys.length > 20 ||
       !recheckCandidateKeys.every((k) => typeof k === "string" && k.startsWith("linkedin:/in/")))
   )
     throw new IsolationError("Recheck requires up to twenty saved LinkedIn identities.");
@@ -639,6 +627,7 @@ export async function prepareAgentRun(
       },
     };
   }
+  prepared.query += `\nRequested list size for this search: ${maxPeople} distinct people. Return the people supported by the evidence within the authorized budget.`;
   prepared.outputSchema = {
     ...AGENT_RUN_PEOPLE_SCHEMA,
     properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: maxPeople } },
@@ -821,6 +810,16 @@ async function readLookedUpContacts(
   prisma: PrismaClient,
   actor: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
+  const saved = await nativeContactLookupReceipts(prisma, actor);
+  await importedContactEmails(prisma, actor, saved.emails);
+  return saved;
+}
+
+/** Completed contact-tool receipts, keyed by the stable LinkedIn identity on the native result. */
+export async function nativeContactLookupReceipts(
+  prisma: PrismaClient,
+  actor: Pick<AdapterContext, "userId" | "spaceId">,
+) {
   const servers = await prisma.mcpServer.findMany({
     where: {
       spaceId: actor.spaceId,
@@ -833,7 +832,6 @@ async function readLookedUpContacts(
   const saved = emptyLookups();
   for (const server of servers)
     await savedContactLookups(prisma, actor, server, "native_find_emails", saved);
-  await importedContactEmails(prisma, actor, saved.emails);
   return saved;
 }
 

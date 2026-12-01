@@ -97,7 +97,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.progress.target === null
       ? ["no saved search target"]
       : [
-          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified for this request, ${role.progress.counted} already presented${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
+          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
         ]),
     ...(budget
       ? [
@@ -118,8 +118,8 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.progress.searchDelivery
       ? [
           role.progress.searchDelivery === "blocked"
-            ? "the provider finished the search; the presentation is blocked until the model can resume"
-            : "the provider finished the search; its presentation is pending",
+            ? "the provider finished the search; the chat update is paused until the model can resume"
+            : "the provider finished the search; the chat update is pending",
         ]
       : []),
     ...(role.progress.unconfirmedSearch
@@ -134,8 +134,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
       : role.progress.remaining &&
           !role.progress.stopped &&
           !role.progress.limit &&
-          !role.progress.unconfirmedSearch &&
-          !role.progress.searchDelivery
+          !role.progress.unconfirmedSearch
         ? ["no active people-search run is recorded"]
         : []),
     ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),

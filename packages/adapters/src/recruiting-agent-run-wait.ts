@@ -3,6 +3,7 @@ import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  appendEventInTransaction,
   continueRoleDiscovery,
   nextTerminalDeliveryKey,
   Prisma,
@@ -18,6 +19,7 @@ import {
   callPeopleSearchRun,
   lookupPeopleSearchCreations,
   peopleSearchRunEnded,
+  type readPeopleSearchEvents,
 } from "./people-search-runs.js";
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import { observeRecruitingTerminal } from "./recruiting-observed-terminal.js";
@@ -88,6 +90,64 @@ export async function memberOf(
   return Boolean(member);
 }
 
+/** The request's existing creation receipt owns both the native event cursor and its preview.
+ * A concurrent observer can advance it just once; a stopped or replaced request cannot. */
+async function observeSearchProgress(
+  prisma: PrismaClient,
+  thread: { id: string; userId: string; spaceId: string },
+  botId: string,
+  bound: ExaRunBinding,
+  readEvents: typeof readPeopleSearchEvents,
+) {
+  const original = await prisma.externalEffect.findFirst({
+    where: {
+      idempotencyKey: bound.creationKey,
+      spaceId: thread.spaceId,
+      recruitingExaSource: true,
+      run: { threadId: thread.id, userId: thread.userId, botId },
+    },
+    select: { id: true, result: true },
+  });
+  if (!original) return;
+  const preview = (
+    original.result as {
+      recruitingSearchPreview?: { cursor: string; sources: number; started: boolean };
+    } | null
+  )?.recruitingSearchPreview;
+  const after = preview?.cursor ?? null;
+  const page = await readEvents(bound.runId, after);
+  if (!page.cursor || page.cursor === after) return;
+  const next = {
+    cursor: page.cursor,
+    sources: (preview?.sources ?? 0) + page.sources,
+    started: Boolean(preview?.started || page.started),
+  };
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`SELECT id FROM threads WHERE id=${thread.id} AND "userId"=${thread.userId} AND "spaceId"=${thread.spaceId} FOR NO KEY UPDATE`;
+    if (!locked.length) return;
+    const changed =
+      await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
+      FROM recruiting_search_requests q
+      WHERE e.id=${original.id} AND e."spaceId"=${thread.spaceId} AND e.status='completed'
+        AND q."roleId"=${bound.roleId} AND q."sourceMessageId"=${bound.requestId}
+        AND q."activeSearchKey"=e."idempotencyKey" AND q."stoppedAt" IS NULL
+        AND e.result #>> '{recruitingSearchBinding,runId}'=${bound.runId}
+        AND NOT (e.result ? 'recruitingTerminalEffectId')
+        AND (e.result #>> '{recruitingSearchPreview,cursor}') IS NOT DISTINCT FROM ${after}::text`;
+    if (changed && (page.sources || (next.started && !preview?.started))) {
+      return appendEventInTransaction(tx, {
+        spaceId: thread.spaceId,
+        threadId: thread.id,
+        botId,
+        type: "recruiting.changed",
+        payload: { roleId: bound.roleId },
+      });
+    }
+  });
+}
+
 export async function waitForRecruitingAgentRun(
   deps: {
     prisma: PrismaClient;
@@ -96,6 +156,8 @@ export async function waitForRecruitingAgentRun(
     artifacts?: ArtifactStore;
     /** Reads the run once at the provider. */
     readRun?: (agentRunId: string) => Promise<unknown>;
+    readEvents?: typeof readPeopleSearchEvents;
+    notify?: ThreadEvents["notify"];
   },
   payload: BackgroundJobPayloads["recruiting_agent_run.wait"],
   now = Date.now(),
@@ -195,6 +257,23 @@ export async function waitForRecruitingAgentRun(
     await again();
     // Only a fresh observation of this exact run can justify a progress notice.
     if (!STILL_RUNNING.has(status)) return;
+    if (discovery && deps.readEvents) {
+      try {
+        const event = await observeSearchProgress(
+          deps.prisma,
+          thread,
+          payload.botId,
+          discovery,
+          deps.readEvents,
+        );
+        if (event) await deps.notify?.(thread.id, event.seq);
+      } catch (error) {
+        getLogger().warn("recruiting.agent_run_wait.preview_unavailable", {
+          agentRunId: payload.agentRunId,
+          error: String(error),
+        });
+      }
+    }
     const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
     if (!estimate?.estimateMs || estimate.reported) return;
     const due = countdownReportDue(estimate, now);
@@ -284,7 +363,7 @@ export async function waitForRecruitingAgentRun(
         !facts ||
         facts.progress.requestId !== discovery.requestId ||
         facts.progress.stopped ||
-        (!facts.progress.remaining && !facts.needsNewCalibrationSample)
+        (facts.calibrated && !facts.progress.remaining && !facts.progress.searchDelivery)
       ) {
         skipReason = "request stopped, replaced or fulfilled";
         return null;

@@ -35,6 +35,7 @@ import type { Prisma, PrismaClient } from "./client.js";
 import { createDb, Prisma as PrismaSql } from "./client.js";
 import * as recruiting from "./index.js";
 import { roleRequestProgress } from "./recruiting-request-progress.js";
+import { accountSpend } from "./usage.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -418,10 +419,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "blocked",
     "recovered",
     "after collection",
+    "empty results",
     "prior refusal",
     "unpublished",
     "published directly",
     "target filled",
+    "credit ownership",
   ] as const)(
     "recovers an unpresented terminal search after a %s model failure without another recruiter or provider POST",
     async (failure) => {
@@ -441,7 +444,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           approvedAt: new Date(),
         },
       });
-      const target = failure === "target filled" ? 1 : 3;
+      const target = ["target filled", "credit ownership"].includes(failure) ? 1 : 3;
       await prisma.$transaction((tx) =>
         recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: target }),
       );
@@ -501,7 +504,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             id: providerId,
             status: "completed",
             costDollars: { total: 0.025 },
-            output,
+            output: failure === "empty results" ? { structured: { people: [] } } : output,
           });
         throw new Error("Unexpected search operation");
       });
@@ -530,6 +533,53 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       try {
         await paidSearchCaller(connector, route)(f, "terminal-" + providerId);
         await startWorkEstimate(prisma, f.run, { ref: providerId, kind: "search", people: 3 });
+
+        if (failure === "target filled") {
+          const job = { threadId: f.thread.id, botId, agentRunId: providerId };
+          const progressDeps = {
+            ...deps,
+            readRun: async () => ({
+              content: [
+                { type: "text", text: JSON.stringify({ id: providerId, status: "running" }) },
+              ],
+            }),
+            readEvents: async (_id: string, after: string | null) => ({
+              cursor: "evt-3",
+              sources: after ? 0 : 2,
+              started: true,
+            }),
+            notify: vi.fn(async () => {}),
+          };
+          await Promise.all([
+            waitForRecruitingAgentRun(progressDeps, job, start),
+            waitForRecruitingAgentRun(progressDeps, job, start),
+          ]);
+          await waitForRecruitingAgentRun(progressDeps, job, start);
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            counted: 0,
+            remaining: target,
+            sourceProgress: { started: true, sources: 2 },
+          });
+          expect(progressDeps.notify).toHaveBeenCalledTimes(1);
+          expect(await wakes()).toHaveLength(0);
+        }
+
+        if (failure === "empty results") {
+          await check(start);
+          await check(start + 180_000);
+          const inputs = await wakes();
+          expect(inputs).toHaveLength(1);
+          expect(inputs[0]?.payload).toMatchObject({
+            wakeKey: expect.stringContaining(":collected:"),
+          });
+          expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+            remaining: target,
+            maxPeople: target,
+          });
+          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+          expect(methods.filter((m) => m === "GET")).toHaveLength(1);
+          return;
+        }
 
         if (failure === "prior refusal") {
           // A historical SDK operation retained the actual HTTP result before stopKind existed.
@@ -570,6 +620,90 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await check(start + 1000);
         expect(await wakes()).toHaveLength(1);
         await Promise.all([check(start + 180_000), check(start + 180_000)]);
+        if (failure === "credit ownership") {
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            requestId: f.message.id,
+            verifiedAwaitingPresentation: 1,
+            counted: 0,
+            remaining: 0,
+          });
+          const next = await recruiting.createThreadMessage(prisma, {
+            role: "user",
+            threadId: f.thread.id,
+            blocks: [{ kind: "text", text: "Find one more new person." }],
+          });
+          // Re-open a pre-ownership deployment snapshot: only the complete bound original may reserve this person.
+          await prisma.$executeRaw`UPDATE recruiting_candidates SET "creditedRequestId"=NULL WHERE "roleId"=${scope.roleId}`;
+          await prisma.$executeRaw`UPDATE recruiting_search_requests SET "needsCreditReplay"=true WHERE "roleId"=${scope.roleId}`;
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            requestId: f.message.id,
+            remaining: 0,
+            verifiedAwaitingPresentation: 1,
+          });
+          await Promise.all(
+            [0, 1].map(() =>
+              prisma.$transaction((tx) =>
+                recruiting.setRoleSearchTarget(tx, scope, next, { asked: 1 }),
+              ),
+            ),
+          );
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            requestId: next.id,
+            counted: 0,
+            remaining: 1,
+          });
+          expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+            requestId: next.id,
+            remaining: 1,
+            maxPeople: 1,
+          });
+          const publishing = await prisma.run.create({
+            data: {
+              spaceId,
+              userId,
+              botId,
+              threadId: f.thread.id,
+              status: "running",
+              trigger: "user",
+              sourceMessageId: next.id,
+            },
+          });
+          const raw = {
+            operation: "calibration_round" as const,
+            expectedRoleRevision: f.role.role.revision,
+            candidateKeys: [candidateKey],
+            requestId: next.id,
+          };
+          const effect = await prisma.externalEffect.create({
+            data: {
+              spaceId,
+              runId: publishing.id,
+              kind: "recruiting_research",
+              status: "executing",
+              request: raw,
+              idempotencyKey: `duplicate-round:${publishing.id}`,
+            },
+          });
+          const publish = vi.fn(async () => {
+            throw Error("Already credited person reached the publisher");
+          });
+          await expect(
+            recruiting.saveRecruitingCalibrationRound(
+              prisma,
+              actor,
+              {
+                runId: publishing.id,
+                effectId: effect.id,
+                effectRequest: raw,
+              },
+              raw,
+              publish,
+            ),
+          ).rejects.toThrow("already credited");
+          expect(publish).not.toHaveBeenCalled();
+          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+          return;
+        }
         const expected = failure === "blocked" ? 1 : 2;
         expect(await wakes()).toHaveLength(expected);
         if (
@@ -583,10 +717,20 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ) {
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             counted: 0,
-            remaining: target,
+            remaining: target - 1,
             verifiedAwaitingPresentation: 1,
             searchDelivery: "pending",
           });
+          if (target === 1) {
+            await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow(
+              "Request complete",
+            );
+          } else {
+            expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+              remaining: target - 1,
+              maxPeople: target - 1,
+            });
+          }
           const next = (await wakes()).at(-1)!;
           const run = await prisma.run.create({
             data: {
@@ -685,14 +829,37 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           }
           const publish = researchTool(services);
           if (publish.effect !== "internal") throw new Error("Expected native research tool");
-          await publish.run(
-            {
-              operation: "calibration_round",
-              requestId: f.message.id,
-              candidateKeys: [candidateKey],
-            },
-            { ...call, invocationId: "publish-" + providerId },
-          );
+          const publishSavedPeople = () =>
+            publish.run(
+              {
+                operation: "calibration_round",
+                requestId: f.message.id,
+                candidateKeys: [candidateKey],
+              },
+              { ...call, invocationId: "publish-" + providerId },
+            );
+          if (failure === "target filled") {
+            const before = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
+            await prisma.deploymentSettings.upsert({
+              where: { id: "default" },
+              create: { id: "default", accountMonthlySpendCapUsd: 0 },
+              update: { accountMonthlySpendCapUsd: 0 },
+            });
+            try {
+              expect(await accountSpend(prisma, userId)).toMatchObject({
+                capUsd: 0,
+                reached: true,
+              });
+              await publishSavedPeople();
+            } finally {
+              if (before)
+                await prisma.deploymentSettings.update({
+                  where: { id: "default" },
+                  data: { accountMonthlySpendCapUsd: before.accountMonthlySpendCapUsd },
+                });
+              else await prisma.deploymentSettings.delete({ where: { id: "default" } });
+            }
+          } else await publishSavedPeople();
           await check(start + 900_000);
           const progress = await roleRequestProgress(prisma, scope);
           expect(progress).toMatchObject({
@@ -772,8 +939,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             where: { id: third.id },
             data: { operationId: third.id, deliveredAt: new Date() },
           });
-          await check(start + 13 * 60 * 60_000);
-          expect(await wakes()).toHaveLength(3);
+          await Promise.all([check(start + 13 * 60 * 60_000), check(start + 13 * 60 * 60_000)]);
+          expect(await wakes()).toHaveLength(4);
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
@@ -782,7 +949,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         expect(await roleRequestProgress(prisma, scope)).toMatchObject({
           requestId: f.message.id,
           counted: 0,
-          remaining: 3,
+          remaining: 2,
           searchDelivery: "blocked",
         });
         const recoveredAt = new Date(start + 800_000);
@@ -823,7 +990,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         expect(await roleRequestProgress(prisma, scope)).toMatchObject({
           requestId: f.message.id,
           counted: 0,
-          remaining: 3,
+          remaining: 2,
           searchDelivery: "pending",
         });
         expect(methods.filter((m) => m === "POST")).toHaveLength(1);
@@ -2228,7 +2395,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           roleId: scope.roleId,
           sourceMessageId: f.message.id,
           sourceSeq: f.message.seq,
-          target: 1,
+          target: race ? 2 : 1,
           afterRound: 0,
           activeSearchKey: creationKey,
         },
@@ -2389,7 +2556,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           (await recruiting.roleRequestFacts(prisma, scope, [scope.roleId])).get(scope.roleId),
         ).toMatchObject({
           readyToShow: 1,
-          progress: { counted: 0, remaining: 1 },
+          progress: { counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 },
         });
         expect(
           await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
@@ -2444,6 +2611,19 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         { ...call, invocationId: "explicit-" + suffix },
       );
       expect(explicit).toMatchObject({ candidateRows: [{ name: "Synthetic Person" }] });
+      if (race) {
+        expect(await roleRequestProgress(prisma, scope)).toMatchObject({ remaining: 1 });
+        const continuations = await prisma.sessionInput.count({
+          where: {
+            session: { threadId: f.thread.id, botId },
+            payload: {
+              path: ["wakeKey"],
+              equals: `recruiting-request:${scope.roleId}:${f.message.id}:collected:${creationKey}`,
+            },
+          },
+        });
+        expect(continuations).toBe(1);
+      }
       expect(await prisma.recruitingCandidatePage.count({ where: { roleId: scope.roleId } })).toBe(
         1,
       );

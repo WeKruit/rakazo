@@ -1,0 +1,359 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import "./fixtures/handoff-loopback-only.mjs";
+import { createApp } from "../../apps/api/src/app.ts";
+import { ComposioEmulator, createArtifactStore } from "../../packages/adapters/src/index.ts";
+import {
+  callPeopleSearchRun,
+  PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+} from "../../packages/adapters/src/people-search-runs.ts";
+import { waitForRecruitingAgentRun } from "../../packages/adapters/src/recruiting-agent-run-wait.ts";
+import { prepareAgentRun } from "../../packages/adapters/src/recruiting-research.ts";
+import { boundDirectApprovalRequest } from "../../packages/core/src/action-approval.ts";
+import { createThreadEvents } from "../../packages/db/src/events.ts";
+import { createThreadMessage } from "../../packages/db/src/messages.ts";
+import {
+  roleRequestFacts,
+  setRoleSearchTarget,
+} from "../../packages/db/src/recruiting-request-progress.ts";
+import { makeDeploymentOwner } from "../../packages/testkit/src/deployment-owner.ts";
+import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";
+
+const { chromium, expect } = createRequire(
+  new URL("../../packages/testkit/package.json", import.meta.url),
+)("@playwright/test");
+// Run with a freshly migrated loopback database and a current apps/web build.
+// Observe the production fetch stream from Chromium without replacing fetch or emitting events.
+async function observeAccountChanges(context, page, roleId, record) {
+  const session = await context.newCDPSession(page);
+  await session.send("Network.enable");
+  const accountRequests = new Set();
+  const pending = new Map();
+  const decode = (id, base64) => {
+    if (!base64) return;
+    const lines = ((pending.get(id) ?? "") + Buffer.from(base64, "base64").toString()).split("\n");
+    pending.set(id, lines.pop());
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const frame = JSON.parse(line.slice(5)).json;
+      if (frame?.recruiting?.roleId === roleId) record.roleChangeFrames++;
+    }
+  };
+  session.on("Network.dataReceived", (event) => {
+    if (accountRequests.has(event.requestId)) decode(event.requestId, event.data);
+  });
+  session.on("Network.responseReceived", async ({ requestId, response }) => {
+    if (new URL(response.url).pathname !== "/rpc/spaces/subscribe" || response.status !== 200)
+      return;
+    accountRequests.add(requestId);
+    try {
+      const { bufferedData } = await session.send("Network.streamResourceContent", { requestId });
+      decode(requestId, bufferedData);
+      record.observing = true;
+    } catch (error) {
+      record.observationError = String(error);
+    }
+  });
+}
+const dbUrl = new URL(process.env.DATABASE_URL);
+assert.equal(dbUrl.hostname, "127.0.0.1");
+assert.equal(dbUrl.port, "54887");
+assert.match(dbUrl.pathname, /^\/m7_browsertabs_\d+$/);
+assert.equal(process.env.NODE_ENV, "test");
+const directory = process.argv[2];
+assert.ok(directory);
+await mkdir(directory, { recursive: true });
+const edge = await openMailBrowserOrigin(directory);
+const { origin } = edge;
+const evidence = { provider: "local synthetic Exa transport", attempts: [], pages: [] };
+let app, browser;
+try {
+  const secret = randomUUID() + randomUUID();
+  app = await createApp({
+    databaseUrl: dbUrl.href,
+    realtimeDatabaseUrl: dbUrl.href,
+    authUrl: origin,
+    webOrigin: origin,
+    dataDir: directory,
+    authSecret: secret,
+    encryptionKey: secret,
+    agentRuntime: "claude",
+    wakeupDriver: "graphile",
+    signupsEnabled: "true",
+    sandboxProvider: "fake",
+    composio: new ComposioEmulator(),
+  });
+  await edge.attach(app.app);
+  const signup = async (email) => {
+    const res = await app.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ email, name: "Synthetic Recruiter", password: randomUUID() }),
+    });
+    assert.ok(res.ok, "Local sign-up must succeed");
+    return res.headers
+      .getSetCookie()
+      .map((header) => header.split(";")[0])
+      .join("; ");
+  };
+  const address = () => `${randomUUID()}@browser.example.test`;
+  const admin = address();
+  await signup(admin);
+  await makeDeploymentOwner(app, admin);
+  const cookie = await signup(address());
+  async function rpc(route, input = {}) {
+    const res = await app.app.request(`/rpc/${route}`, {
+      method: "POST",
+      headers: { origin, cookie, "content-type": "application/json" },
+      body: JSON.stringify({ json: input }),
+    });
+    const data = await res.json();
+    assert.ok(res.ok, `${route}: ${JSON.stringify(data)}`);
+    return data.json;
+  }
+  const me = await rpc("me");
+  assert.equal(me.isDeploymentOwner, false);
+  const { groupId } = await rpc("onboarding/ensureRecruiting");
+  const group = await rpc("groups/duplicate", { groupId });
+  const { prisma, jobs } = app;
+  const { threadId } = group;
+  const actor = { userId: me.userId, spaceId: me.spaceId };
+  const statement = "At least seven years of production systems experience";
+  const source = await createThreadMessage(prisma, {
+    threadId,
+    role: "user",
+    blocks: [{ kind: "text", text: `Find one person. ${statement}` }],
+  });
+  const ref = {
+    id: "original",
+    kind: "original_material",
+    anchor: { kind: "message", messageId: source.id, locator: "text:0" },
+    readState: "read",
+    readAt: new Date().toISOString(),
+    quote: statement,
+  };
+  const { role } = await rpc("recruiting/createRole", {
+    sourceThreadId: threadId,
+    expectedRevision: 0,
+    title: "Systems Engineer",
+    sourceRefs: [ref],
+    preferences: [],
+    definitionQuestions: [],
+    criteria: [
+      {
+        id: "experience",
+        priority: "hard",
+        expression: { kind: "atom", id: "experience", statement },
+        sourceRefs: [ref],
+        definitionQuestions: [],
+      },
+    ],
+  });
+  const scope = { ...actor, roleId: role.id, threadId, botId: group.members[0].botId };
+  await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, source, { asked: 1 }));
+  const run = await prisma.run.create({
+    data: {
+      ...actor,
+      threadId,
+      botId: scope.botId,
+      trigger: "user",
+      status: "running",
+      sourceMessageId: source.id,
+    },
+  });
+  const server = await prisma.mcpServer.findFirstOrThrow({
+    where: { ...actor, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT },
+  });
+  const route = {
+    connectorId: "mcp",
+    resourceId: server.id,
+    resourceRevision: server.revision,
+    toolName: "agent_run",
+  };
+  const creationKey = `m7-${randomUUID()}`;
+  const providerId = `agent_run_${randomUUID()}`;
+  const args = { query: "Find systems engineers matching the saved requirements", effort: "low" };
+  const effect = await prisma.externalEffect.create({
+    data: {
+      runId: run.id,
+      spaceId: actor.spaceId,
+      kind: "mcp",
+      status: "executing",
+      idempotencyKey: creationKey,
+      request: boundDirectApprovalRequest(route, args, "__rakazoCatalogTool"),
+    },
+  });
+  let binding;
+  const prepared = await prepareAgentRun(
+    prisma,
+    { ...actor, runId: run.id },
+    server,
+    "agent_run",
+    args,
+    {
+      creationKey,
+      dispatch: { token: creationKey, createdAt: new Date().toISOString() },
+      bind(value) {
+        binding = value;
+      },
+    },
+  );
+  assert.equal(binding.roleId, role.id);
+  assert.equal(binding.requestId, source.id);
+  const name = "Morgan Synthetic";
+  const terminal = {
+    id: providerId,
+    status: "completed",
+    costDollars: { total: 0 },
+    output: {
+      structured: {
+        people: [
+          {
+            name,
+            linkedin_url: "https://www.linkedin.com/in/m7-synthetic",
+            match_tier: "Strong",
+            match_score: 95,
+            fit_reasons: "Eight documented years.",
+            hard_criteria: [
+              {
+                id: "experience",
+                status: "confirmed",
+                evidence: "The supplied profile records eight years of production systems work.",
+              },
+            ],
+          },
+        ],
+      },
+      grounding: [
+        {
+          field: "structured.people[0]",
+          citations: [{ url: "https://example.test/synthetic-evidence" }],
+        },
+      ],
+    },
+  };
+  const transport = async (url, init) => {
+    const method = init?.method ?? "GET";
+    evidence.attempts.push(method);
+    if (method === "POST") return Response.json({ id: providerId, status: "running" });
+    assert.equal(method, "GET");
+    assert.ok(new URL(url).pathname.endsWith(`/${providerId}`));
+    return Response.json(terminal);
+  };
+  const provider = (input) =>
+    callPeopleSearchRun(input, { apiKey: "loopback-fixture", fetch: transport });
+  const created = await provider(prepared);
+  await prisma.externalEffect.update({
+    where: { id: effect.id },
+    data: {
+      status: "completed",
+      result: { ...created, recruitingSearchBinding: { ...binding, runId: providerId } },
+    },
+  });
+  await prisma.run.update({
+    where: { id: run.id },
+    data: { status: "completed", completedAt: new Date() },
+  });
+  browser = await chromium.launch({ headless: true, args: ["--disable-background-networking"] });
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
+  await context.route("**/*", (r) =>
+    new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+  );
+  await context.addCookies(
+    cookie.split("; ").map((entry) => {
+      const sep = entry.indexOf("=");
+      return { name: entry.slice(0, sep), value: entry.slice(sep + 1), url: origin };
+    }),
+  );
+  const pages = [];
+  for (const width of [1440, 390]) {
+    const page = await context.newPage();
+    pages.push(page);
+    const state = { width, stream: 0, roleChangeFrames: 0, candidateReads: 0 };
+    await observeAccountChanges(context, page, role.id, state);
+    evidence.pages.push(state);
+    page.on("response", (res) => {
+      const path = new URL(res.url()).pathname;
+      if (res.status() === 200 && path === "/rpc/spaces/subscribe") state.stream++;
+      if (res.status() === 200 && path === "/rpc/recruiting/readView") {
+        const input = res.request().postDataJSON()?.json;
+        if (input?.kind === "candidates" && input.roleId === role.id) state.candidateReads++;
+      }
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${origin}/app/g/${group.id}?view=results`);
+    const main = page.getByRole("main");
+    await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
+    await expect(main.locator("p").filter({ hasText: "0 / 1 verified" })).toBeVisible();
+    await expect.poll(() => state.stream).toBe(1);
+    await expect.poll(() => state.observing).toBe(true);
+    assert.ok(state.candidateReads > 0);
+    state.initialReads = state.candidateReads;
+    await page.screenshot({ path: join(directory, `before-${width}.png`) });
+  }
+  console.log(
+    "Both authenticated tabs show the same empty Results and have their own account stream.",
+  );
+  for (const state of evidence.pages) state.initialRoleChanges = state.roleChangeFrames;
+  const facts = async () =>
+    (await roleRequestFacts(prisma, actor, [role.id])).get(role.id)?.progress;
+  evidence.before = await facts();
+  const artifacts = createArtifactStore(directory);
+  await waitForRecruitingAgentRun(
+    {
+      prisma,
+      jobs,
+      events: createThreadEvents(prisma, undefined, { jobs }),
+      artifacts,
+      readRun: (runId) => provider({ runId }),
+    },
+    { threadId, botId: scope.botId, agentRunId: providerId },
+  );
+  evidence.after = await facts();
+  assert.equal(evidence.after.remaining, 0);
+  assert.equal(evidence.after.counted, 0);
+  assert.equal(evidence.after.verifiedAwaitingPresentation, 1);
+  const occ = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+    where: { roleId: role.id },
+  });
+  evidence.sameTerminal =
+    (await prisma.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).result
+      .recruitingTerminalEffectId === occ.profileSourceEffectId;
+  assert.equal(evidence.sameTerminal, true);
+  assert.equal(await prisma.recruitingCandidateOccurrence.count({ where: { roleId: role.id } }), 1);
+  assert.equal(await prisma.recruitingCalibrationRound.count({ where: { roleId: role.id } }), 0);
+  await Promise.all(
+    pages.map(async (page, index) => {
+      const state = evidence.pages[index];
+      const main = page.getByRole("main");
+      const candidate = main.getByRole("button", { name, exact: true });
+      await expect(candidate).toBeVisible({ timeout: 15_000 });
+      await expect(candidate).toHaveCount(1);
+      await expect(main.getByText("Verified", { exact: true })).toBeVisible();
+      await expect(main.locator("p").filter({ hasText: "1 / 1 verified" })).toBeVisible();
+      await expect.poll(() => state.roleChangeFrames).toBeGreaterThan(state.initialRoleChanges);
+      assert.ok(state.candidateReads > state.initialReads);
+      assert.equal(state.stream, 1);
+      state.navigationCount = await page.evaluate(
+        () => performance.getEntriesByType("navigation").length,
+      );
+      assert.equal(state.navigationCount, 1);
+      await page.screenshot({ path: join(directory, `after-${state.width}.png`) });
+    }),
+  );
+  assert.deepEqual(evidence.attempts, ["POST", "GET"]);
+  evidence.passed = true;
+  console.log(
+    "Both original tabs show the single verified person, without a published list or reload.",
+  );
+} finally {
+  await writeFile(join(directory, "two-tab-evidence.json"), JSON.stringify(evidence, null, 2), {
+    mode: 0o600,
+  });
+  await browser?.close();
+  await edge.close();
+  await app?.stop();
+}

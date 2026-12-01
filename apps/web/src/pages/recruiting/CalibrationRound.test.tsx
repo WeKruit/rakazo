@@ -126,21 +126,21 @@ it("shows a rejected calibration and prevents approval of the superseded sample"
   expect(container?.textContent).toContain("Person 0");
 });
 
-it("shows a verified provider result awaiting delivery without counting it as shared", async () => {
+it("shows the saved Results count immediately even when the chat update pauses", async () => {
   const value = round();
   value.progress = {
     requestId: "additional",
     target: 1,
     counted: 0,
-    remaining: 1,
+    remaining: 0,
     stopped: false,
     searchDelivery: "blocked",
     verifiedAwaitingPresentation: 1,
   };
   await mount(value);
   expect(container!.textContent).toContain("1 / 1 verified");
-  expect(container!.textContent).toContain("0 shared");
-  expect(container!.textContent).toContain("Delivery paused");
+  expect(container!.textContent).toContain("Chat update paused");
+  expect(container!.textContent).not.toContain("0 shared");
 });
 
 it("shows the approved request total separately from actual charges and open reservations", async () => {
@@ -165,4 +165,19 @@ it("shows the approved request total separately from actual charges and open res
   expect(text).toContain("Spent USD 0.025 · Reserved USD 1.97");
   expect(text).toContain("Approved for this request USD 2.00");
   expect(text).not.toContain("You can raise the budget in chat");
+});
+
+it("keeps incoming source events separate from verified progress", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "sources",
+    target: 1001,
+    remaining: 1000,
+    counted: 1,
+    stopped: false,
+    sourceProgress: { started: true, sources: 37 },
+  };
+  await mount(value);
+  expect(container!.textContent).toContain("1 / 1001 verified");
+  expect(container!.textContent).toContain("Source updates received: 37");
 });

@@ -8,7 +8,10 @@ import { type Prisma, type PrismaClient, uncollectedRecruitingSearches } from "@
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import { mcpObject, recordAgentRunCost } from "./recruiting-research.js";
-import { collectRecruitingTerminalPeople } from "./recruiting-terminal-collection.js";
+import {
+  collectRecruitingTerminalPeople,
+  settleRecruitingSearchReceipt,
+} from "./recruiting-terminal-collection.js";
 import { finishWorkEstimate } from "./work-estimate.js";
 
 const marker = "__rakazoCatalogTool";
@@ -98,7 +101,7 @@ export async function observeRecruitingTerminal(
         AND coalesce(e.result->'providerResult',e.result)#>>'{recruitingSearchBinding,creationKey}'=${creationKey}
         AND coalesce(e.result->'providerResult',e.result)#>>'{recruitingSearchBinding,runId}'=${providerRunId}`;
     if (!winner) throw new Error("The terminal search receipt could not be verified.");
-    return { winner, server, runId: creation.runId, creationId: creation.id };
+    return { winner, server, runId: creation.runId, creationId: creation.id, binding };
   });
   if (!receipt) return;
   await finishWorkEstimate(prisma, scope.spaceId, providerRunId);
@@ -117,8 +120,12 @@ export async function observeRecruitingTerminal(
   if (mcpObject(provider)?.status === "completed") {
     const outcome = await collectRecruitingTerminalPeople({ prisma, artifacts }, receipt.winner.id);
     if (outcome !== "obsolete")
-      await prisma.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingResultsSaved":true}'::jsonb
-      WHERE id=${receipt.creationId} AND result->>'recruitingTerminalEffectId'=${receipt.winner.id} AND NOT result ? 'recruitingResultsSaved'`;
+      await prisma.$transaction(async (tx) => {
+        if (outcome === "empty")
+          await settleRecruitingSearchReceipt(tx, scope, receipt.binding, receipt.winner.id, true);
+        await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingResultsSaved":true}'::jsonb
+          WHERE id=${receipt.creationId} AND result->>'recruitingTerminalEffectId'=${receipt.winner.id} AND NOT result ? 'recruitingResultsSaved'`;
+      });
   }
   return receipt.winner.id;
 }

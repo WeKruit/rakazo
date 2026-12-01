@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
-import { createDb } from "./client.js";
+import { createDb, Prisma } from "./client.js";
 import { createGroupRepos } from "./groups.js";
 import { listRecruitingCandidates } from "./recruiting.js";
 import {
@@ -497,9 +497,150 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       remaining: 2,
     });
     await target(role, 5, 31);
-    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 31, maxPeople: 20 });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 31, maxPeople: 31 });
   });
 
+  it("assigns verified free stock on a human request once, even at a spending limit", async () => {
+    const role = await openRole("Recruiter requests people already saved");
+    const scope = { ...actor, roleId: role.roleId };
+    await prisma.recruitingCalibrationRound.create({
+      data: {
+        roleId: role.roleId,
+        round: 1,
+        approvedAt: new Date(),
+        candidateKeys: ["already-listed"],
+        effectId: `legacy-stock-${role.roleId}`,
+      },
+    });
+    for (const key of ["already-listed", "free-a", "free-b", "rejected"])
+      await qualify(role.roleId, key);
+    await prisma.recruitingCandidate.update({
+      where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: "rejected" } },
+      data: { verdict: { fit: "not_fit" } },
+    });
+    await prisma.recruitingCandidate.create({
+      data: { roleId: role.roleId, candidateKey: "waiting" },
+    });
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+      requestId: null,
+      counted: 0,
+      remaining: null,
+    });
+    // No unaffiliated stock was already attributed to a request.
+    const first = await target(role, 1, 1);
+    expect(first).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 });
+    const second = await target(role, 2, 1);
+    expect(second).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 1 });
+    const owners = () => prisma.$queryRaw<
+      { candidateKey: string; creditedRequestId: string }[]
+    >`SELECT "candidateKey","creditedRequestId" FROM recruiting_candidates
+      WHERE "roleId"=${role.roleId} AND "creditedRequestId" IS NOT NULL ORDER BY "candidateKey"`;
+    expect(await owners()).toEqual([
+      { candidateKey: "free-a", creditedRequestId: first.requestId },
+      { candidateKey: "free-b", creditedRequestId: second.requestId },
+    ]);
+    const previousSettings = await prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+    });
+    await prisma.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", accountMonthlySpendCapUsd: 0 },
+      update: { accountMonthlySpendCapUsd: 0 },
+    });
+    try {
+      const third = await target(role, 3, 1);
+      expect(third).toMatchObject({ remaining: 1, limit: "account" });
+      await qualify(role.roleId, "waiting");
+      // Evidence arriving without a source for this request never silently fills it.
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+        remaining: 1,
+        limit: "account",
+      });
+      const resume = await prisma.message.create({
+        data: {
+          threadId: role.threadId,
+          seq: 4,
+          role: "user",
+          blocks: [
+            { kind: "text", text: "Please continue using the qualified people we already have." },
+          ],
+        },
+      });
+      const use = () =>
+        prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, resume, { resume: true }));
+      const [a, b] = await Promise.all([use(), use()]);
+      for (const result of [a, b]) {
+        expect(result).toMatchObject({
+          requestId: third.requestId,
+          counted: 0,
+          remaining: 0,
+          verifiedAwaitingPresentation: 1,
+        });
+        expect(result.limit).toBeUndefined();
+      }
+      expect(await owners()).toHaveLength(3);
+      await prisma.recruitingCandidate.update({
+        where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: "waiting" } },
+        data: { verdict: { fit: "not_fit" } },
+      });
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+        remaining: 1,
+        limit: "account",
+      });
+      expect((await owners()).at(-1)?.creditedRequestId).toBe(third.requestId);
+      const requirement = { id: "depth", statement: "Maintained a distributed database" };
+      const revision = await prisma.recruitingRoleRevision.create({
+        data: {
+          roleId: role.roleId,
+          revision: 2,
+          sourceRefs: [],
+          preferences: [],
+          definitionQuestions: [],
+          criteria: [
+            {
+              id: requirement.id,
+              priority: "hard",
+              expression: { kind: "atom", ...requirement },
+              sourceRefs: [],
+              definitionQuestions: [],
+            },
+          ],
+        },
+      });
+      await prisma.recruitingRole.update({
+        where: { id: role.roleId },
+        data: { revision: 2, currentRevisionId: revision.id },
+      });
+      await prisma.recruitingCandidate.update({
+        where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: "waiting" } },
+        data: { verdict: Prisma.DbNull },
+      });
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({ remaining: 1 });
+      const url = "https://evidence.example.test/maintainer";
+      await qualify(role.roleId, "waiting", 2, [
+        {
+          ...requirement,
+          status: "confirmed",
+          evidence: "Maintainer credit",
+          sourceUrls: [url],
+          sources: [{ url, scope: "finding" }],
+        },
+      ]);
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+        requestId: third.requestId,
+        remaining: 0,
+        verifiedAwaitingPresentation: 1,
+      });
+      expect(await owners()).toHaveLength(3);
+    } finally {
+      if (previousSettings)
+        await prisma.deploymentSettings.update({
+          where: { id: "default" },
+          data: { accountMonthlySpendCapUsd: previousSettings.accountMonthlySpendCapUsd },
+        });
+      else await prisma.deploymentSettings.delete({ where: { id: "default" } });
+    }
+  });
   it("cancelling one provider job only stops the request that owns it", async () => {
     const role = await openRole("Two searches in one role");
     const scope = { ...actor, roleId: role.roleId, threadId: role.threadId };
@@ -694,7 +835,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         effectId: `spend-${role.roleId}`,
       },
     });
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("Publish from Results");
+    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("Use the saved people");
     await prisma.externalEffect.create({
       data: {
         spaceId,

@@ -27,6 +27,7 @@ import { warmBotDiscovery } from "./discovery-prewarm.js";
 import type { createRunExecutor } from "./executor.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
 import { closePollAndWake } from "./poll-close.js";
+import { readPeopleSearchEvents } from "./people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting-profiles.js";
@@ -169,7 +170,14 @@ export function createBackgroundJobHandlers(deps: {
     },
     "recruiting_agent_run.wait": async (payload) => {
       await waitForRecruitingAgentRun(
-        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events, artifacts: deps.artifacts },
+        {
+          prisma: deps.prisma,
+          jobs: deps.jobs,
+          events: deps.events,
+          artifacts: deps.artifacts,
+          readEvents: readPeopleSearchEvents,
+          notify: (id, seq) => deps.events.notify(id, seq),
+        },
         payload,
       );
     },

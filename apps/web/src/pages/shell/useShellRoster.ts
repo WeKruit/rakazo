@@ -359,9 +359,17 @@ export function useShellRoster({
     const spaceId = bootstrapMe?.spaceId;
     if (!userId || !spaceId) return;
     const abort = new AbortController();
+    let attempted = false;
     void runAccountSubscription({
       signal: abort.signal,
-      subscribe: () => rpc.spaces.subscribe({}, { signal: abort.signal }),
+      subscribe: async () => {
+        const reconnecting = attempted;
+        attempted = true;
+        const stream = await rpc.spaces.subscribe({}, { signal: abort.signal });
+        // The roster is replayed on reconnect. Recruiting row-change hints missed offline are not.
+        if (reconnecting && !abort.signal.aborted) publishRecruitingChange(null);
+        return stream;
+      },
       onFrame: (frame) => {
         if (frame.recruiting) {
           publishRecruitingChange(frame.recruiting.roleId);

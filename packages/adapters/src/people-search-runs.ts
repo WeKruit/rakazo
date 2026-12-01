@@ -3,6 +3,8 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 export const PLATFORM_PEOPLE_SEARCH_ENDPOINT =
   "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
 
+import { EventSourceParserStream } from "eventsource-parser/stream";
+
 const AGENT_RUNS = "https://api.exa.ai/agent/runs";
 const REQUEST_TIMEOUT_MS = 30_000;
 const ENDED = new Set(["completed", "failed", "cancelled"]);
@@ -141,4 +143,62 @@ export async function lookupPeopleSearchCreations(
     cursors.add(page.nextCursor);
     url.searchParams.set("cursor", page.nextCursor);
   }
+}
+
+/** Replay a bounded slice of the provider's native event stream. The terminal GET remains
+ * authoritative for people, judgments and spend. No source preview becomes a candidate. */
+export async function readPeopleSearchEvents(
+  runId: string,
+  after: string | null,
+  options: PeopleSearchRunOptions = {},
+) {
+  const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
+  if (!apiKey) throw new Error("Search progress credentials are unavailable.");
+  const timeout = AbortSignal.timeout(4000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const response = await (options.fetch ?? globalThis.fetch)(
+    `${AGENT_RUNS}/${encodeURIComponent(runId)}/events`,
+    {
+      method: "GET",
+      redirect: "error",
+      headers: {
+        "x-api-key": apiKey,
+        Accept: "text/event-stream",
+        ...(after ? { "Last-Event-ID": after } : {}),
+      },
+      signal,
+    },
+  );
+  if (
+    !response.ok ||
+    !response.body ||
+    !response.headers.get("content-type")?.startsWith("text/event-stream")
+  ) {
+    await response.body?.cancel();
+    throw new Error(`Search event replay unavailable (HTTP ${response.status}).`);
+  }
+  const reader = response.body
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(new EventSourceParserStream())
+    .getReader();
+  const seen = new Set(after ? [after] : []);
+  let cursor = after;
+  let sources = 0;
+  let started = false;
+  try {
+    while (seen.size <= 100) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.id || seen.has(value.id)) continue;
+      seen.add(value.id);
+      cursor = value.id;
+      if (value.event === "agent_run.source.added") sources++;
+      if (value.event === "agent_run.started") started = true;
+    }
+  } catch (error) {
+    if (!timeout.aborted || options.signal?.aborted) throw error;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return { cursor, sources, started };
 }

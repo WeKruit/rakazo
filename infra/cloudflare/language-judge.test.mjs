@@ -96,3 +96,34 @@ test("uses its own evidence choice and returns only an excerpt from this applica
   expect(seen[0].questions.evidence.criteria).toHaveProperty("none");
   expect(seen[1].questions.evidence.criteria).not.toHaveProperty("p2");
 });
+
+test("confirms the requested level only for an explicit judgement with a passage from this profile", async () => {
+  const calls = [];
+  globalThis.fetch = async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    calls.push(payload);
+    const explicit = payload.state.profile.includes("interpreted");
+    return Response.json({
+      answers: {
+        answer: { noul: 0.99 },
+        proficiency: { choice: explicit ? "meets" : "not_established" },
+        evidence: { choice: "p1" },
+      },
+    });
+  };
+  const a = "I interpreted technical negotiations in Spanish.",
+    b = "Studied in Madrid.";
+  const response = await post({
+    requirement: "Professional Spanish for negotiations",
+    rows: [
+      { id: "1", profile: a, passages: { p1: a } },
+      { id: "2", profile: b, passages: { p1: b } },
+    ],
+  });
+  const { verdicts } = await response.json();
+  expect(verdicts["1"]).toMatchObject({ verdict: "confirmed", evidence: a });
+  expect(verdicts["2"].verdict).not.toBe("confirmed");
+  expect(calls[0].questions.proficiency.instructions).toContain(
+    "Professional Spanish for negotiations",
+  );
+});

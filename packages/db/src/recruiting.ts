@@ -53,7 +53,6 @@ import {
   ListRecruitingFeedbackOutput,
   MessageBlock as MessageBlockSchema,
   ProductEventSchema,
-  RECRUITING_CALIBRATION_ROUND_SIZE,
   RecordRecruitingProfileViewInput,
   RecruitingCandidateConsiderationSchema,
   RecruitingCandidateFeedbackSelectionSchema,
@@ -118,7 +117,7 @@ import {
   readRecruitingAssessmentPage,
   recruitingAssessmentFields,
   releaseRecruitingDiscovery,
-  saveExaAssessment,
+  saveExaAssessments,
 } from "./recruiting-assessments.js";
 import {
   applyRecruitingSearchInstruction,
@@ -137,8 +136,10 @@ import {
   RecruitingSourceCheckError,
   staleRoleRevision,
 } from "./recruiting-errors.js";
+import { requestPresentationPeople } from "./recruiting-request-ownership.js";
 import { recordFirstGrades, recordRecruitingVerdict } from "./recruiting-person-record.js";
 import {
+  assignQualifiedRequestPeople,
   continueChangedRoleDiscovery,
   continueRoleDiscovery,
   currentCandidateQualification,
@@ -3746,20 +3747,33 @@ export async function saveRecruitingCandidatePeopleSearch(
           .candidateRows ?? []
       ).map((row) => [row.rowIndex, row.candidateKey]),
     );
-    for (const entry of captured.rows) {
-      const key = keys.get(entry.rowIndex);
-      if (key && entry.binding && entry.assessment) {
-        if (entry.assessment.sourceEffectId !== entry.sourceEffectId) throw new IsolationError();
-        await saveExaAssessment(tx, role.id, key, entry.binding.revision, entry.assessment);
-      }
-    }
+    const findings = captured.rows.flatMap((entry) => {
+      const candidateKey = keys.get(entry.rowIndex);
+      if (!candidateKey || !entry.binding || !entry.assessment) return [];
+      if (entry.assessment.sourceEffectId !== entry.sourceEffectId) throw new IsolationError();
+      return [{ candidateKey, revision: entry.binding.revision, evidence: entry.assessment }];
+    });
+    await saveExaAssessments(tx, role.id, findings);
     const bindings = new Map(
       captured.rows.flatMap((entry) =>
         entry.binding ? [[entry.binding.creationKey, entry.binding] as const] : [],
       ),
     );
-    if (!trusted.observedTerminal)
-      for (const binding of bindings.values()) await releaseRecruitingDiscovery(tx, binding);
+    // Once its people and evidence commit, this receipt no longer occupies the provider slot.
+    for (const binding of bindings.values()) {
+      await releaseRecruitingDiscovery(tx, binding);
+      if (!binding.requestId) continue;
+      const boundKeys = captured.rows.flatMap((row) => {
+        const key = keys.get(row.rowIndex);
+        return key && row.binding?.creationKey === binding.creationKey ? [key] : [];
+      });
+      await assignQualifiedRequestPeople(
+        tx,
+        { ...actor, roleId: role.id },
+        boundKeys,
+        binding.requestId,
+      );
+    }
     return saved;
   });
 }
@@ -7448,24 +7462,7 @@ export async function saveRecruitingCalibrationRound(
       throw new RecruitingCalibrationRoundError(
         "This round must name the current requestId from the role's progress.",
       );
-    if (progress.stopped || (progress.remaining === 0 && !facts.needsNewCalibrationSample))
-      throw new RecruitingCalibrationRoundError(
-        `The request ${progress.stopped ? "was stopped" : "is complete"} (${progress.counted} / ${progress.target} verified). Its saved results are available.`,
-      );
-    // The first round is the calibration sample. Subsequent lists end when the requested
-    // number of verified people is reached; any surplus stays available in Results.
-    const calibrating = !facts.calibrated || facts.replacementCalibration;
-    if (calibrating && input.candidateKeys.length !== RECRUITING_CALIBRATION_ROUND_SIZE)
-      throw new RecruitingCalibrationRoundError(
-        `Calibration requires exactly ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people. Keep the current people in Results, report verified progress separately, and complete the sample before publishing it for approval.`,
-      );
-    const keys: string[] = [];
-    let slots = progress.remaining;
-    for (const key of input.candidateKeys) {
-      if (!calibrating && slots === 0) break;
-      keys.push(key);
-      if (slots !== null && facts.candidates.get(key)?.state === "verified") slots--;
-    }
+    const { keys, calibrating } = requestPresentationPeople(facts, input.candidateKeys);
     const saved = await tx.recruitingCandidate.findMany({
       where: { roleId: role.id, candidateKey: { in: [...keys] } },
       select: { candidateKey: true },

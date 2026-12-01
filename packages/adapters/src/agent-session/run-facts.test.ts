@@ -335,7 +335,7 @@ describe("run facts", () => {
             requestId: "unpublished",
             counted: 0,
             target: 3,
-            remaining: 3,
+            remaining: 2,
             stopped: false,
             searchDelivery: "blocked",
             verifiedAwaitingPresentation: 1,
@@ -374,17 +374,17 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      "1 / 3 verified for this request, 0 already presented; the provider finished the search; the presentation is blocked",
+      "1 / 3 verified in Results for this request; the provider finished the search; the chat update is paused",
     );
     expect(text).not.toContain("agent_run_private");
     expect(text).toContain(
-      '- "Analyst": 0 / 5 verified for this request, 0 already presented; no active people-search run is recorded.',
+      '- "Analyst": 0 / 5 verified in Results for this request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Staff Engineer": 12 / 20 verified for this request, 12 already presented; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
+      '- "Staff Engineer": 12 / 20 verified in Results for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": 0 / 5 verified for this request, 0 already presented, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+      '- "Designer": 0 / 5 verified in Results for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
     );
   });
 
@@ -418,7 +418,7 @@ describe("run facts", () => {
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
-    expect(text).toContain("3 / 5 verified for this request, 2 already presented");
+    expect(text).toContain("3 / 5 verified in Results for this request");
     expect(text).toContain("cumulative maximum USD 4 for this request");
     expect(text).toContain("confirmed search fees USD 0.025, reserved USD 1");
     expect(text).toContain("22 min elapsed");

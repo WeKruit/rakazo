@@ -53,13 +53,14 @@ describe("people-search agent runs", () => {
   function fixture(
     roleId: string | null = "role-1",
     spend?: { capUsd: number; ledgerUsd: number },
+    request = { target: 10, calibrated: false },
   ) {
     return {
       user: { findUnique: vi.fn(async () => null) },
       $queryRaw: vi.fn(async (query: Parameters<typeof receiptScope>[0]) => {
         if (Array.isArray(query)) return spend ? [{ owner: false, lookupsUsd: 0, ...spend }] : []; // accountSpend uses a tagged SQL template.
         if (query.sql.includes("WITH roles AS"))
-          return [{ roleId, requestId: "request-1", criteria: [], target: 10, stopped: false }];
+          return [{ roleId, requestId: "request-1", criteria: [], ...request, stopped: false }];
         if (query.sql.includes("AS revision, v.criteria")) return [{ revision: 1, criteria: [] }];
         return receiptQuery((scope) =>
           scope.userId === actor.userId && scope.spaceId === actor.spaceId ? [started] : [],
@@ -133,7 +134,7 @@ describe("people-search agent runs", () => {
     await expect(
       prepare(db, { query: "Find 50 people", input: { exclusion: [{ name: "Given" }] } }),
     ).resolves.toEqual({
-      query: "Find 50 people\nExplicit hard requirements for the individual judgments: []",
+      query: expect.stringContaining("Requested list size for this search: 10 distinct people"),
       budget: { maxCostDollars: 2 },
       outputSchema: {
         ...AGENT_RUN_PEOPLE_SCHEMA,
@@ -176,19 +177,18 @@ describe("people-search agent runs", () => {
     );
   });
 
-  it("keeps every search a small try: 20 people, two dollars, never ultra", async () => {
+  it("allows native large-list effort within the authorized cost", async () => {
     const db = fixture(null);
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.maxItems).toBe(20);
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people).not.toHaveProperty("maxItems");
     await expect(prepare(db, { query: "Find", effort: "auto" })).resolves.toMatchObject({
       effort: "auto",
       budget: { maxCostDollars: AGENT_RUN_FIND_MAX_COST_USD },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
-    // A thousand-person sweep is no longer one run: ultra runs as auto under the same limits.
     await expect(
       prepare(db, { query: "Find 5,000 people", effort: "ultra", budget: { maxCostDollars: 50 } }),
     ).resolves.toMatchObject({
-      effort: "auto",
+      effort: "ultra",
       budget: { maxCostDollars: 2 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
@@ -198,6 +198,17 @@ describe("people-search agent runs", () => {
     // Fixed-price efforts take no budget; one the agent sent anyway is dropped.
     const low = await prepare(db, { query: "Find", effort: "low", budget: { maxCostDollars: 3 } });
     expect(low).not.toHaveProperty("budget");
+  });
+
+  it("passes the authorized outstanding list size to Exa after calibration", async () => {
+    const db = fixture("role-1", undefined, { target: 1001, calibrated: true });
+    const args = await prepare(db, { query: "Find people matching the brief", effort: "ultra" });
+    expect(args).toMatchObject({
+      effort: "ultra",
+      budget: { maxCostDollars: 2 },
+      outputSchema: { properties: { people: { maxItems: 1001 } } },
+    });
+    expect(String(args.query)).toContain("1001");
   });
 
   it("caps automatic effort at the account balance and refuses uncovered fixed effort before discovery", async () => {
@@ -286,7 +297,7 @@ describe("people-search agent runs", () => {
     expect(searchThatFoundNobody(finished([], "running"), server.endpoint)).toBeNull();
   });
 
-  it("offers the agent only the options a run keeps: no own format, no people to grade, no ultra", async () => {
+  it("offers the agent only the options a run keeps: no own format and no people to grade", async () => {
     const schema = {
       type: "object",
       properties: {
@@ -306,7 +317,7 @@ describe("people-search agent runs", () => {
       type: "object",
       properties: {
         query: { type: "string" },
-        effort: { type: "string", enum: ["low", "auto"] },
+        effort: { type: "string", enum: ["low", "auto", "ultra"] },
         input: { type: "object", properties: { exclusion: { type: "array" } }, required: [] },
       },
       required: ["query"],

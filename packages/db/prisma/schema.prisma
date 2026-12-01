@@ -1685,6 +1685,9 @@ model RecruitingSearchRequest {
   sourceSeq Int
   target Int
   afterRound Int
+  /// Existing requests retain their historical native receipt ownership until the next role write.
+  needsCreditReplay Boolean @default(false)
+  creditedCandidates RecruitingCandidate[]
   activeSearchKey String?
   providerRefusal String?
   providerRefusedThroughSeq Int?
@@ -1767,6 +1770,9 @@ model RecruitingCandidate {
   roleId String
   role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
   candidateKey String
+  /// One durable sourcing credit per person on a role. Qualification is evaluated separately.
+  creditedRequestId String?
+  creditedRequest RecruitingSearchRequest? @relation(fields: [roleId, creditedRequestId], references: [roleId, sourceMessageId], onDelete: NoAction)
   shortlisted Boolean @default(false)
   shortlistedAt DateTime?
   consideration Json?
@@ -1783,6 +1789,7 @@ model RecruitingCandidate {
   assessments RecruitingAssessment[]
 
   @@id([roleId, candidateKey])
+  @@index([roleId, creditedRequestId])
   @@map("recruiting_candidates")
 }
 

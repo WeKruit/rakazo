@@ -5,8 +5,9 @@ import type {
   RecruitingProfilesToolInput,
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
-import { RecruitingSavedProfileSchema } from "@rakazo/contracts";
+import { ExaCompletedPeopleRun, RecruitingSavedProfileSchema } from "@rakazo/contracts";
 import { recruitingLinkedinPersonKey } from "@rakazo/core";
+import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -399,19 +400,15 @@ function snippetOf(text: string): string | undefined {
  * result order. Only hosts this adapter knows count; anything without a name and LinkedIn is
  * left out, since a round needs both.
  */
-export function peopleFromSearch(result: unknown, endpoint: string): PeopleSearchRow[] {
+export function peopleFromSearch(
+  result: unknown,
+  endpoint: string,
+  toolName?: string,
+): PeopleSearchRow[] {
   if (!isPeopleSearchEndpoint(endpoint)) return [];
   const listing = LISTING_SEARCH_HOSTS.has(host(endpoint) ?? "");
   const people = new Map<string, PeopleSearchRow>();
-  const found = listing
-    ? objects(result).flatMap((record) =>
-        typeof record.text !== "string"
-          ? []
-          : record.text.trimStart().startsWith("{")
-            ? peopleFromResults(record.text)
-            : peopleFromListing(record.text),
-      )
-    : objects(result);
+  const found = listing ? listingRows(result, toolName) : objects(result);
   for (const record of found) {
     const name = first(record, PEOPLE_NAME_KEYS);
     const href = PEOPLE_LINK_KEYS.map((key) => link(record[key])).find(
@@ -594,37 +591,37 @@ function peopleFromListing(text: string): Record_[] {
   return found;
 }
 
-/** People in a JSON search response ({results:[{url, entities:[{properties}]}]}). */
-/**
- * People in a finished agent run's structured output: every listed person with a name and a
- * profile link, the run's evidence kept as the passage shown with them.
- */
-function peopleFromAgentRun(parsed: unknown): Record_[] {
-  const structured = (parsed as { output?: { structured?: unknown } } | null)?.output?.structured;
-  if (!structured || typeof structured !== "object") return [];
-  return Object.values(structured as Record_).flatMap((list) =>
-    Array.isArray(list)
-      ? list.flatMap((item: Record_) =>
-          item && typeof item === "object" && text(item.name)
-            ? [
-                {
-                  ...item,
-                  full_name: text(item.name),
-                  linkedin_url: text(item.linkedin_url),
-                  job_title: text(item.current_role ?? item.current_title),
-                  company_name:
-                    typeof item.current_company === "string" ? item.current_company : null,
-                  location: typeof item.location === "string" ? item.location : null,
-                  snippet: typeof item.evidence === "string" ? snippetOf(item.evidence) : undefined,
-                  why_recommended: text(item.fit_reasons),
-                  ...(Array.isArray(item.education) && item.education.some(isRecord)
-                    ? {}
-                    : { education: educationText(item.education) }),
-                },
-              ]
-            : [],
-        )
-      : [],
+function listingRows(result: unknown, toolName?: string): Record_[] {
+  const body = mcpObject(result);
+  if (
+    toolName === "agent_run" ||
+    (typeof body?.id === "string" && body.id.startsWith("agent_run_"))
+  ) {
+    const completed = ExaCompletedPeopleRun.safeParse(body);
+    if (!completed.success || (isRecord(result) && result.isError === true)) return [];
+    // An Agent Run can mention people in progress text and citations as well as its final list.
+    return completed.data.output.structured.people
+      .filter((item): item is Record_ => isRecord(item) && Boolean(text(item.name)))
+      .map((item) => ({
+        ...item,
+        full_name: text(item.name),
+        linkedin_url: text(item.linkedin_url),
+        job_title: text(item.current_role ?? item.current_title),
+        company_name: typeof item.current_company === "string" ? item.current_company : null,
+        location: typeof item.location === "string" ? item.location : null,
+        snippet: typeof item.evidence === "string" ? snippetOf(item.evidence) : undefined,
+        why_recommended: text(item.fit_reasons),
+        ...(Array.isArray(item.education) && item.education.some(isRecord)
+          ? {}
+          : { education: educationText(item.education) }),
+      }));
+  }
+  return objects(result).flatMap((record) =>
+    typeof record.text !== "string"
+      ? []
+      : record.text.trimStart().startsWith("{")
+        ? peopleFromResults(record.text)
+        : peopleFromListing(record.text),
   );
 }
 
@@ -645,8 +642,8 @@ function peopleFromResults(body: string): Record_[] {
   } catch {
     return [];
   }
-  const results = (parsed as { results?: unknown }).results;
-  if (!Array.isArray(results)) return peopleFromAgentRun(parsed);
+  const results = isRecord(parsed) ? parsed.results : undefined;
+  if (!Array.isArray(results)) return [];
   return results.flatMap((item: Record_) => {
     const entity = Array.isArray(item?.entities) ? (item.entities[0] as Record_) : undefined;
     const person = (entity?.properties ?? {}) as {

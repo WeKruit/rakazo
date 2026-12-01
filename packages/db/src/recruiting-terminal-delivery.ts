@@ -78,11 +78,7 @@ export async function nextTerminalDeliveryKey(
   // A session operation may finish without publishing the original search. Its durable input
   // count supplies Graphile's exponential backoff even after the polling job has completed.
   const backoffMs = Math.max(120_000, 1_000 * Math.exp(Math.min(last.attempts, 10)));
-  if (
-    !last.blocked &&
-    now.getTime() - createdAt.getTime() < RECRUITING_SEARCH_WAIT_MS &&
-    now.getTime() - last.completedAt.getTime() >= backoffMs
-  )
+  if (!last.blocked && now.getTime() - last.completedAt.getTime() >= backoffMs)
     return key + ":retry:" + last.id;
   if (last.modelProvider && last.modelId) {
     const recovered = await tx.run.findFirst({
@@ -149,10 +145,10 @@ export async function settlePublishedTerminal(
   await tx.$executeRaw`WITH received AS (
     UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingCollectionEffectId}',e.result->'recruitingTerminalEffectId')
     FROM recruiting_search_requests q
-    WHERE q."roleId"=${publication.roleId} AND q."sourceMessageId"=${publication.requestId} AND q."activeSearchKey"=e."idempotencyKey"
+    WHERE q."roleId"=${publication.roleId} AND q."sourceMessageId"=${publication.requestId}
       AND e."spaceId"=${publication.spaceId} AND e."recruitingExaSource" AND e.status='completed' AND e.result ? 'recruitingTerminalEffectId'
       AND e.result#>>'{recruitingSearchBinding,roleId}'=q."roleId" AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
-      AND e.result#>>'{recruitingSearchBinding,creationKey}'=q."activeSearchKey" AND e.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb
+      AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey" AND e.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb
       AND EXISTS (SELECT 1 FROM messages m WHERE m.id=${publication.messageId} AND m."threadId"=${publication.threadId}
         AND m."clientNonce"=${"recruiting-round-list:" + publication.effectId})
       AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=q."roleId"

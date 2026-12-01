@@ -1,8 +1,14 @@
-import { expect, test } from "@playwright/test";
-import { appGroupId, appRoleId, mockRecruitingApp } from "./fixtures/recruiting-app-data";
+import { expect, type Page, test } from "@playwright/test";
+import {
+  appGroupId,
+  appRoleId,
+  candidates,
+  mockLiveSearchResults,
+  mockRecruitingApp,
+} from "./fixtures/recruiting-app-data";
 
 for (const width of [390, 1440]) {
-  test(`Results and navigation show verified people awaiting delivery at ${width}px`, async ({
+  test(`Results and navigation reflect saved people while the chat update is paused at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -11,19 +17,231 @@ for (const width of [390, 1440]) {
         requestId: "fixture-request",
         target: 1,
         counted: 0,
-        remaining: 1,
+        remaining: 0,
         verifiedAwaitingPresentation: 1,
         searchDelivery: "blocked",
         stopped: false,
       },
     });
     await page.goto(`/app/g/${appGroupId}?view=results`);
-    const progress = "1 / 1 verified · 0 shared · Delivery paused";
+    const progress = "1 / 1 verified · Chat update paused";
     await expect(page.locator("p").filter({ hasText: progress })).toBeVisible();
     if (width < 768)
       await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
     const role = page.getByRole("navigation", { name: "Role conversations" });
     await expect(role.getByTestId("role-activity")).toHaveText(progress);
+    expect(fixture.unknown).toEqual([]);
+  });
+}
+
+function liveRoleNavigation(page: Page, width: number) {
+  const open = async () => {
+    if (width < 768)
+      await page
+        .getByRole("button", { name: /^(Open|Show) navigation$/ })
+        .first()
+        .click();
+  };
+  return {
+    open,
+    async read(check: () => Promise<void>) {
+      await open();
+      await check();
+      if (width < 768) await page.getByRole("button", { name: "Close navigation" }).click();
+    },
+  };
+}
+
+for (const width of [390, 1440]) {
+  test(`an open Results page receives saved people through the account stream at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const nav = liveRoleNavigation(page, width);
+    const fixture = await mockLiveSearchResults(page);
+    const roles = page.getByRole("navigation", { name: "Role conversations" });
+    const firstRole = roles.getByRole("button", { name: /^Staff Platform Engineer/ });
+    const otherRole = roles.getByRole("button", { name: /^Design Engineer/ });
+    const main = page.getByRole("main");
+    const resultProgress = main.locator("p").filter({ hasText: /\d \/ \d verified/ });
+    const candidate = main.getByRole("button", { name: "Avery Example", exact: true });
+    const pageUrl = `/app/g/${appGroupId}?view=results`;
+    const zero = { requestId: "live-search", target: 1, counted: 0, remaining: 1, stopped: false };
+    const person = candidates[0]!;
+    const verifiedPerson = {
+      ...person,
+      qualification: {
+        state: "verified" as const,
+        reason: "Exa confirmed the saved hard requirement.",
+      },
+    };
+    const screenshot = async (name: string) => {
+      const path = info.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await info.attach(name, { path, contentType: "image/png" });
+    };
+    const reads = () =>
+      fixture.calls.filter(
+        ({ method, input }) =>
+          method === "recruiting/readView" &&
+          input.kind === "candidates" &&
+          input.roleId === appRoleId,
+      ).length;
+
+    await page.goto(pageUrl);
+    await expect(resultProgress).toHaveText("0 / 1 verified");
+    await nav.read(() =>
+      expect(firstRole.getByTestId("role-activity")).toHaveText("0 / 1 verified"),
+    );
+    await expect.poll(() => fixture.subscriberCount()).toBe(1);
+    await expect.poll(reads).toBeGreaterThan(0);
+    await expect(candidate).toHaveCount(0);
+    fixture.writeResults([], { ...zero, sourceProgress: { started: true, sources: 3 } });
+    fixture.announce();
+    const sourcesOnly = "0 / 1 verified · Source updates received: 3";
+    await expect(resultProgress).toHaveText(sourcesOnly);
+    await nav.read(() =>
+      expect(firstRole.getByTestId("role-activity")).toHaveText(`Searching… · ${sourcesOnly}`),
+    );
+    await expect(candidate).toHaveCount(0);
+    await screenshot("source-progress-without-a-person");
+
+    fixture.writeResults(
+      [
+        {
+          ...person,
+          qualification: { state: "pending", reason: "C++ experience still needs a source." },
+        },
+      ],
+      zero,
+    );
+    fixture.announce();
+    await expect(candidate).toBeVisible();
+    await expect(main.getByText("Pending verification", { exact: true })).toBeVisible();
+    await expect(resultProgress).toHaveText("0 / 1 verified");
+    await nav.read(() =>
+      expect(firstRole.getByTestId("role-activity")).toHaveText("0 / 1 verified"),
+    );
+
+    fixture.writeResults([verifiedPerson], {
+      ...zero,
+      remaining: 0,
+      verifiedAwaitingPresentation: 1,
+      searchDelivery: "blocked",
+    });
+    fixture.announce();
+    const verified = "1 / 1 verified · Chat update paused";
+    await expect(resultProgress).toHaveText(verified);
+    await nav.read(() => expect(firstRole.getByTestId("role-activity")).toHaveText(verified));
+    await expect(main.getByText("Verified", { exact: true })).toBeVisible();
+    await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(0);
+    await expect(candidate).toHaveCount(1);
+    await screenshot("saved-result-before-chat-publication");
+
+    const beforeReplay = reads();
+    fixture.announce();
+    await expect.poll(reads).toBeGreaterThan(beforeReplay);
+    await expect(candidate).toHaveCount(1);
+    await expect(resultProgress).toHaveText(verified);
+    const beforeReload = reads();
+    await page.reload();
+    await expect.poll(reads).toBeGreaterThan(beforeReload);
+    await expect(resultProgress).toHaveText(verified);
+    await expect(candidate).toHaveCount(1);
+
+    await nav.open();
+    await otherRole.click();
+    await expect(page).toHaveURL(new RegExp(`/app/g/${fixture.otherGroup.id}\\?view=results`));
+    await expect(resultProgress).toHaveText("0 / 2 verified");
+    const otherReads = () =>
+      fixture.calls.filter(
+        ({ method, input }) =>
+          method === "recruiting/readView" &&
+          input.kind === "candidates" &&
+          input.threadId === fixture.otherGroup.threadId,
+      ).length;
+    await expect.poll(otherReads).toBeGreaterThan(0);
+    await expect.poll(() => fixture.subscriberCount()).toBe(1);
+    fixture.writeResults([verifiedPerson], { ...zero, counted: 1, remaining: 0 });
+    fixture.announce();
+    await nav.read(async () => {
+      await expect(firstRole.getByTestId("role-activity")).toHaveText("1 / 1 verified");
+      await expect(otherRole.getByTestId("role-activity")).toHaveText("0 / 2 verified");
+    });
+    await expect(candidate).toHaveCount(0);
+    await expect(resultProgress).toHaveText("0 / 2 verified");
+    await screenshot("other-role-after-account-update");
+    await nav.open();
+    await firstRole.click();
+    await expect(page).toHaveURL(new RegExp(`/app/g/${appGroupId}\\?view=results`));
+    await expect(resultProgress).toHaveText("1 / 1 verified");
+    await expect(candidate).toHaveCount(1);
+    expect(fixture.unknown).toEqual([]);
+  });
+
+  test(`an offline Results page reads the saved people on account reconnect at ${width}px`, async ({
+    page,
+    context,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const fixture = await mockLiveSearchResults(page);
+    const nav = liveRoleNavigation(page, width);
+    const main = page.getByRole("main");
+    const progress = main.locator("p").filter({ hasText: /\d \/ \d verified/ });
+    await page.goto(`/app/g/${appGroupId}?view=results`);
+    await expect(progress).toHaveText("0 / 1 verified");
+    await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
+    await expect.poll(fixture.subscriberCount).toBe(1);
+    const failedStream = page.waitForEvent("requestfailed", (req) =>
+      req.url().includes("/rpc/spaces/subscribe"),
+    );
+    await context.setOffline(true);
+    fixture.disconnect();
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await expect.poll(fixture.subscriberCount).toBe(0);
+    await failedStream;
+    fixture.writeResults(
+      [
+        {
+          ...candidates[0]!,
+          qualification: { state: "verified", reason: "The provider verified the saved criteria." },
+        },
+      ],
+      {
+        requestId: "live-search",
+        target: 1,
+        counted: 0,
+        remaining: 0,
+        verifiedAwaitingPresentation: 1,
+        searchDelivery: "blocked",
+        stopped: false,
+      },
+    );
+    await expect(progress).toHaveText("0 / 1 verified");
+    const before = fixture.calls.length;
+    await context.setOffline(false);
+    await expect.poll(fixture.subscriberCount).toBe(1);
+    const restored = "1 / 1 verified · Chat update paused";
+    await nav.read(() =>
+      expect(
+        page.getByRole("button", { name: /^Staff Platform Engineer/ }).getByTestId("role-activity"),
+      ).toHaveText(restored),
+    );
+    await expect(progress).toHaveText(restored);
+    await expect(main.getByRole("button", { name: "Avery Example", exact: true })).toHaveCount(1, {
+      timeout: 8_000,
+    });
+    expect(
+      fixture.calls
+        .slice(before)
+        .some(
+          ({ method, input }) =>
+            method === "recruiting/readView" &&
+            input.kind === "candidates" &&
+            input.roleId === appRoleId,
+        ),
+    ).toBe(true);
+    await page.screenshot({ path: info.outputPath("results-after-offline.png") });
     expect(fixture.unknown).toEqual([]);
   });
 }
