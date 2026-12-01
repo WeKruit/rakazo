@@ -1531,7 +1531,9 @@ export async function driveClaudeRecruitingSession(
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
-            if (!activeMailInput()) {
+            // Approval tools publish their own card state. Wait for the SDK result before
+            // adding a conversational account of the outcome to that same role.
+            if (!activeMailInput() && !(run.input?.kind === "cardAnswer" && run.input.payload.effectId)) {
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
               else await projection.postText(run.id, text, m.uuid);
@@ -1650,8 +1652,9 @@ export async function driveClaudeRecruitingSession(
             );
           });
           if (
-            mailSettled &&
-            (!mailProgress?.pendingClarification || answeredSteer || m.origin?.kind === "peer") &&
+            ((mailSettled &&
+              (!mailProgress?.pendingClarification || answeredSteer || m.origin?.kind === "peer")) ||
+              (!mailInputId && run.input?.kind === "cardAnswer" && run.input.payload.effectId)) &&
             m.subtype === "success" &&
             m.result.trim()
           ) {

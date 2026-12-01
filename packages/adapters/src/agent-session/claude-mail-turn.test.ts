@@ -462,9 +462,14 @@ it("completes the approved action when native resume returns without replaying t
     yield success("native-resume");
     expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual(["original-effect"]);
     expect(native.delivered).not.toHaveBeenCalled();
-    yield success(await next());
+    const input = await next();
+    for (const [uuid, text] of [["progress", "I have the receipt."], ["final", "Ethan's original was sent."]]) {
+      yield { type: "assistant", uuid, user_message_uuid: input, message: { content: [{ type: "text", text }] } };
+    }
+    yield { ...success(input), result: "Ethan's original was sent." };
   }, state);
   expect(native.delivered.mock.calls.map((call) => call[2])).toContain(answer.id);
+  expect(native.post.mock.calls).toEqual([[answer.id, "Ethan's original was sent.", "final"]]);
 });
 
 it("inherits mail provenance only from the exact checkpoint that the recovered run continued", async () => {
