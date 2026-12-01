@@ -87,3 +87,11 @@ Use a fresh migrated loopback `product_role_*` database and set `LAUNCH_REPORT` 
 From an authorized Modal test environment, `python3 infra/modal/branch_backend.py --hiring-handoff /tmp/hiring-handoff.json 2.00` runs the native Sonnet SDK through the product API and Graphile worker. The maximum model charge is $2.00 per invocation. The independent simulated recruiter, candidate and reviewer share $0.30, leaving $1.70 for the product. The sandbox has two vCPUs, 4 GiB of RAM and an 840-second lifetime. Its compute charges are separate. Only the model gateways can reach external model endpoints. Every business destination is synthetic.
 
 The report records the CRM person and role, exact approvals, their persisted answers, the candidate's completed prescreen and its uploaded original, actual recipient messages, the recruiter's private brief, the calendar event and the human message authorizing the subsequent hold. Independent review receives these records even if a business step fails. `sourceSha256` identifies the fixture version and `modelBilling` records measured and unresolved charges. The role policy identifies the recruiter’s connected Gmail address as the sender for both approved emails. The recipient checks compare the actual From and To addresses. This role submits by approved customer email. Workable, Drive, next-round decisions and rejection are outside this scenario.
+
+## Download a published recruiting roster
+
+Run this while the test instance and the recruiter’s original attachment are available. Use the signed-in recruiter’s test environment and a scope file containing the group ID, role ID, request ID, round, expected names and native publication receipt. The check opens that exact public message in Chromium and compares the downloaded CSV with the file returned by the authenticated API. Keep the output directory private because it contains the roster.
+
+```sh
+node infra/acceptance/role-round-download.mjs <receipt-and-scope.json> <private-output-directory>
+```
