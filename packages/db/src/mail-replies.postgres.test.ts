@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Actor, MailReply } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { inboxThreadKey, MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -1247,5 +1247,66 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       data: { providerRef: "relinked-account" },
     });
     expect((await readGmailOriginals(prisma, f.actor, [card])).size).toBe(0);
+  });
+  it("publishes the exact sent message to the role inbox before the first mailbox refresh", async () => {
+    const original = randomUUID();
+    const f = await fixture(false, identity.botId, original);
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId: identity.threadId,
+        title: "Sent mail",
+      }),
+    );
+    const blocks = MessageBlockSchema.array().parse(f.message.blocks);
+    const block = blocks[0];
+    if (block?.kind !== "ask" || !block.mailReply)
+      throw new Error("Expected reply card");
+    const draft = block.mailReply;
+    const key = inboxThreadKey({
+      sourceId: draft.inReplyTo.sourceId,
+      organizationId: null,
+      mailbox: draft.from!,
+      threadId: draft.inReplyTo.threadId!,
+    });
+    draft.inReplyTo.roleId = role.id;
+    draft.inReplyTo.inboxKey = key;
+    await prisma.message.update({
+      where: { id: f.message.id },
+      data: { blocks },
+    });
+    const emailId = randomUUID();
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        status: "completed",
+        result: {
+          status: "sent_recorded",
+          receipt: {
+            emailId,
+            threadId: draft.inReplyTo.threadId,
+            replyToEmailId: original,
+          },
+        },
+      },
+    });
+    const query = (id: string) =>
+      readGlobalRecruitingInbox(prisma, f.actor, {
+        thread: { roleId: role.id, key, emailId: id },
+        limit: 1,
+      });
+    expect((await query(emailId)).items).toHaveLength(0);
+    await Promise.all([
+      publishMailReplyCard(prisma, f.actor, f.effect.id),
+      publishMailReplyCard(prisma, f.actor, f.effect.id),
+    ]);
+    expect((await query(emailId)).items.map((row) => row.email)).toMatchObject([
+      {
+        providerMessageId: emailId,
+        direction: "sent",
+        recipients: draft.to,
+        body: draft.body,
+      },
+    ]);
+    expect((await query(original)).items).toHaveLength(0);
   });
 });

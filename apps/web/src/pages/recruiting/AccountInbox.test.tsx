@@ -328,6 +328,9 @@ it("lists sent emails nobody has answered yet, named by their recipient", async 
       ),
     );
     expect(container.querySelector("article")?.textContent).toContain(sent.body);
+    expect(container.querySelector('[data-testid="email-conversation"] h3')?.textContent).toBe(
+      "ada@example.test",
+    );
     const card = container.querySelector('button[aria-label^="ada@example.test"]');
     expect(card?.textContent).toContain("Sent");
     expect(card?.textContent).not.toContain("Received");

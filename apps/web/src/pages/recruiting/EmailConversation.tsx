@@ -3,6 +3,8 @@ import { inboxThreadKey, needsInboxAttachmentRead } from "@rakazo/contracts";
 import { Badge, Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { inboxMessagePath } from "../../lib/inbox-message-path";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
@@ -27,6 +29,7 @@ export type EmailConversationProps = {
   items: readonly EmailConversationItem[];
   candidateId?: string;
   selectedId?: string;
+  linkToInbox?: boolean;
   onSelect: (email: EmailConversationItem) => void;
   candidateName?: string | null;
   candidateTitle?: string | null;
@@ -143,6 +146,7 @@ export function EmailConversation({
   items,
   candidateId,
   selectedId,
+  linkToInbox,
   onSelect,
   candidateName,
   candidateTitle,
@@ -410,6 +414,22 @@ export function EmailConversation({
                   <div className="flex gap-3 p-4">
                     <MessageHeading email={email} />
                   </div>
+                  {linkToInbox &&
+                  selectedIdentity &&
+                  roleId &&
+                  email.providerMessageId &&
+                  email.direction === "sent" ? (
+                    <Link
+                      className="mx-4 mb-3 inline-block text-sm underline underline-offset-2"
+                      to={inboxMessagePath(
+                        roleId,
+                        inboxThreadKey(selectedIdentity),
+                        email.providerMessageId,
+                      )}
+                    >
+                      <Trans>Sent email</Trans>
+                    </Link>
+                  ) : null}
                   {bodyStatus?.key === bodyKey ? (
                     bodyStatus.failed ? (
                       <RetryNotice onRetry={() => setRetryBody((value) => value + 1)}>

@@ -284,6 +284,8 @@ export const MailReplySchema = z.strictObject({
   }),
   status: z.enum(["needs_approval", "sending", "sent", "discarded", "not_sent", "failed", "unknown"]),
   sentAt: IsoDate.nullable(),
+  /** Provider ID of the sent reply, as recorded by the send receipt. */
+  sentEmailId: Id.optional(),
   canAnswer: z.boolean().optional(),
   error: z.string().optional(),
   /** The candidate's questions that the agent says nothing the recruiter said or saved answers. */

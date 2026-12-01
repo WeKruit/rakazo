@@ -5,6 +5,7 @@ import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { inboxMessagePath } from "../lib/inbox-message-path";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 
@@ -115,47 +116,64 @@ export function MailReplyAskContent({
     }
   }
 
+  const { inboxKey, roleId } = reply.inReplyTo;
+  const sentPath =
+    status === "sent" && reply.sentEmailId && roleId && inboxKey
+      ? inboxMessagePath(roleId, inboxKey, reply.sentEmailId)
+      : undefined;
+  const heading = (
+    <>
+      <Mail className="size-4 shrink-0" aria-hidden="true" />
+      <span className="font-medium">
+        <Trans>Mail</Trans>
+      </span>
+      {status === "sent" ? (
+        <span className="shrink-0">
+          <Trans>Sent email</Trans>
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">{reply.to.join(", ")}</span>
+      <Badge
+        variant="outline"
+        className={
+          status === "sent" ? "text-success" : status === "failed" ? "text-destructive" : undefined
+        }
+      >
+        {labels[status]}
+      </Badge>
+    </>
+  );
   return (
     <div className="space-y-4" data-testid="mail-reply-card" data-status={status}>
-      <button
-        type="button"
-        className="flex w-full min-w-0 items-center gap-2 text-left text-sm"
-        aria-expanded={expanded}
-        aria-controls={`${id}-email`}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <Mail className="size-4 shrink-0" aria-hidden="true" />
-        <span className="font-medium">
-          <Trans>Mail</Trans>
-        </span>
-        {status === "sent" ? (
-          <span className="shrink-0">
-            <Trans>Sent email</Trans>
-          </span>
+      <div className="flex w-full min-w-0 items-center gap-2 text-sm">
+        {sentPath ? (
+          <Link to={sentPath} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
+            {heading}
+          </Link>
         ) : null}
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{reply.to.join(", ")}</span>
-        <Badge
-          variant="outline"
+        <button
+          type="button"
           className={
-            status === "sent"
-              ? "text-success"
-              : status === "failed"
-                ? "text-destructive"
-                : undefined
+            sentPath ? "shrink-0 rounded p-2" : "flex w-full min-w-0 items-center gap-2 text-left"
           }
+          aria-label={sentPath ? t`More details` : undefined}
+          aria-expanded={expanded}
+          aria-controls={`${id}-email`}
+          onClick={() => setExpanded((value) => !value)}
         >
-          {labels[status]}
-        </Badge>
-        <ChevronDown
-          className={`size-4 shrink-0 ${expanded ? "rotate-180" : ""}`}
-          aria-hidden="true"
-        />
-      </button>
+          {sentPath ? null : heading}
+          <ChevronDown
+            className={`size-4 shrink-0 ${expanded ? "rotate-180" : ""}`}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
       {status === "sent" && reply.sentAt && Number.isFinite(Date.parse(reply.sentAt)) ? (
         <time className="block text-xs text-muted-foreground" dateTime={reply.sentAt}>
-          {new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(
-            new Date(reply.sentAt),
-          )}
+          {new Intl.DateTimeFormat(i18n.locale, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(reply.sentAt))}
         </time>
       ) : null}
       {status === "sending" ? <LoadingState label={t`Sending…`} /> : null}
@@ -173,7 +191,11 @@ export function MailReplyAskContent({
               {reply.inReplyTo.inboxKey && reply.inReplyTo.roleId ? (
                 <Link
                   className="underline underline-offset-2"
-                  to={`/app?${new URLSearchParams({ view: "inbox", role: reply.inReplyTo.roleId, mailThread: reply.inReplyTo.inboxKey, mailMessage: reply.inReplyTo.emailId })}`}
+                  to={inboxMessagePath(
+                    reply.inReplyTo.roleId,
+                    reply.inReplyTo.inboxKey,
+                    reply.inReplyTo.emailId,
+                  )}
                 >
                   {anchor || t`Original email`}
                 </Link>

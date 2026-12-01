@@ -81,6 +81,10 @@ export function accountInboxPerson(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function conversationAddress(email: EmailConversationItem) {
+  return email.direction === "sent" ? email.recipients[0] : email.sender;
+}
+
 /** A list entry keeps its exact role/source/mailbox; missing provider threads stay single messages. */
 export function accountInboxThreads(items: readonly AccountItem[]) {
   const rows = new Map<
@@ -396,7 +400,7 @@ export function AccountInbox({
                 row.emails.find((message) => message.direction === "received") ?? latest;
               // Nobody has replied yet: the thread is the email Kruit sent, so name its recipient.
               const sentOnly = incoming.direction === "sent";
-              const counterpart = sentOnly ? incoming.recipients[0] : incoming.sender;
+              const counterpart = conversationAddress(incoming);
               const unread = row.emails.some((message) => readState.unread(message) === true);
               const person = row.person;
               const profile = person?.sourced?.savedProfile;
@@ -672,8 +676,9 @@ export function AccountInbox({
                   selectedId={email.id}
                   candidateName={
                     selected.person?.name ||
-                    (selected.emails.find((message) => message.direction === "received") ?? email)
-                      .sender
+                    conversationAddress(
+                      selected.emails.find((message) => message.direction === "received") ?? email,
+                    )
                   }
                   candidateTitle={selected.person?.title}
                   candidatePhotoUrl={selected.person?.sourced?.savedProfile?.profileImageUrl}

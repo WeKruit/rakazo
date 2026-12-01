@@ -332,6 +332,7 @@ it("uses only the same native POST identity for Sent and displays its actual rec
     const state = mailReplyState(draft, effect({ ...receipt, body }));
     expect(state).toMatchObject({
       status: "sent",
+      sentEmailId: "new-email",
       body: expected,
       sentAt: "2026-11-02T04:32:00.000Z",
     });
@@ -347,8 +348,17 @@ it("uses only the same native POST identity for Sent and displays its actual rec
     { to_address_email_list: "foreign@example.test" },
     { cc_address_email_list: "foreign@example.test" },
     { subject: "foreign" },
-  ])
-    expect(mailReplyState(draft, effect({ ...receipt, ...changed })).status).toBe("unknown");
+  ]) {
+    const state = mailReplyState(draft, effect({ ...receipt, ...changed }));
+    expect(state.status).toBe("unknown");
+    expect(state.sentEmailId).toBeUndefined();
+  }
+  const historical = mailReplyState(draft, {
+    ...effect(receipt),
+    result: { status: "sent_recorded" },
+  });
+  expect(historical.status).toBe("sent");
+  expect(historical.sentEmailId).toBeUndefined();
   expect(mailReplyState(draft, effect(receipt, "untrusted-source")).status).toBe("unknown");
   const { thread_id: _, ...missingThread } = receipt;
   expect(mailReplyState(draft, effect(missingThread)).status).toBe("unknown");

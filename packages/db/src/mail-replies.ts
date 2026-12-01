@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Actor, MailReply, MailReplySendAnswer, ThreadMessage } from "@rakazo/contracts";
 import {
+  inboxThreadKey,
   MailReplyErrorCodeSchema,
   MailReplySchema,
   MailReplySendAnswerSchema,
@@ -19,6 +20,7 @@ import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { originalRecruiterMessageId } from "./messages.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
+import { projectRecruitingInboxInTransaction } from "./recruiting-global-inbox.js";
 import { readGmailOriginals } from "./recruiting-gmail-original.js";
 import { IsolationError } from "./scope.js";
 
@@ -170,9 +172,29 @@ export function mailReplyState(draft: MailReply, effect: Effect): MailReply {
     !error &&
     effect.status === "completed" &&
     (result?.status === "sent_recorded" || nativeReceipt || gmailReceipt);
+  const receipt = object(result?.receipt);
+  const sentId = nativeReceipt
+    ? payload?.id
+    : gmailReceipt
+      ? (payload?.id ?? payload?.messageId)
+      : route?.connectorId === "mcp" &&
+          route.toolName === "reply_to_email" &&
+          result?.status === "sent_recorded" &&
+          receipt?.replyToEmailId === draft.inReplyTo.emailId &&
+          receipt.threadId === draft.inReplyTo.threadId
+        ? receipt.emailId
+        : undefined;
   const reason = MailReplyErrorCodeSchema.safeParse(provider?.error ?? envelope?.error).data;
   return {
     ...draft,
+    sentEmailId:
+      sent &&
+      route?.resourceId === draft.inReplyTo.sourceId &&
+      typeof sentId === "string" &&
+      sentId.trim() &&
+      sentId !== draft.inReplyTo.emailId
+        ? sentId
+        : undefined,
     body:
       sent && nativeReceipt
         ? typeof nativeBody?.html === "string"
@@ -931,6 +953,13 @@ export async function publishMailReplyCard(
       include: { run: true },
     });
     if (!effect) return null;
+    // Card publication changes the message and the thread's event sequence. Lock the thread
+    // before reading the card or taking the Inbox projector's shared role locks.
+    const [thread] = await tx.$queryRaw<{ roleId: string | null }[]>`
+      SELECT "activeRecruitingRoleId" AS "roleId" FROM threads
+      WHERE id=${effect.run.threadId} AND "spaceId"=${actor.spaceId} AND "userId"=${actor.userId}
+      FOR UPDATE`;
+    if (!thread) return null;
     const [origin] = await answeredMailCardOrigins(tx, actor, [effectId]);
     const message = await tx.message.findFirst({
       where: {
@@ -948,6 +977,55 @@ export async function publishMailReplyCard(
         ? { ...block, mailReply: { ...mailReplyState(block.mailReply, effect), canAnswer: false } }
         : block,
     );
+    // The card can be opened before the next provider poll. Publish its exact receipt and
+    // the corresponding Inbox message together, under the role that actually made the send.
+    const reply = blocks.find(
+      (block) => block.kind === "ask" && block.approvalEffectId === effectId,
+    );
+    const sent = reply?.kind === "ask" ? reply.mailReply : undefined;
+    if (
+      sent?.sentEmailId &&
+      sent.status === "sent" &&
+      sent.sentAt &&
+      sent.from &&
+      sent.inReplyTo.roleId &&
+      sent.inReplyTo.threadId
+    ) {
+      const { sourceId, threadId, roleId } = sent.inReplyTo;
+      const key = inboxThreadKey({
+        sourceId,
+        threadId,
+        organizationId: null,
+        mailbox: sent.from,
+      });
+      if (sent.inReplyTo.inboxKey === key && thread.roleId === roleId) {
+        await projectRecruitingInboxInTransaction(tx, actor, {
+          roleId,
+          observedAt: effect.updatedAt,
+          emails: [
+            {
+              id: `${sourceId}:${sent.sentEmailId}`,
+              sourceId,
+              sourceName: "Email",
+              providerMessageId: sent.sentEmailId,
+              providerThreadId: threadId,
+              eaccount: sent.from,
+              direction: "sent",
+              sender: sent.from,
+              recipients: sent.to,
+              cc: sent.cc,
+              bcc: sent.bcc,
+              subject: sent.subject,
+              body: sent.body,
+              date: sent.sentAt,
+              snippet: false,
+              savedRead: null,
+              url: null,
+            },
+          ],
+        });
+      }
+    }
     await tx.message.update({ where: { id: message.id }, data: { blocks } });
     return appendEventInTransaction(tx, {
       spaceId: actor.spaceId,

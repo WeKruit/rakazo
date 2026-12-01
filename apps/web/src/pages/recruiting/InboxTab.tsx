@@ -534,6 +534,7 @@ export function InboxTab({
             {selected ? (
               <>
                 <EmailConversation
+                  linkToInbox
                   spaceId={props.spaceId}
                   roleId={props.roleId}
                   readState={inboxReadState}
