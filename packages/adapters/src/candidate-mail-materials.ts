@@ -182,6 +182,23 @@ export async function verifyMailMaterial(
     if (!extractLinksFromText(mail.body).includes(input.source.url))
       throw new IsolationError("The exact link is absent from the original message body.");
     source = input.source;
+  } else if (input.source.kind === "text_range") {
+    const { startText, endText } = input.source;
+    const start = mail.body.indexOf(startText);
+    const end = mail.body.indexOf(endText);
+    if (
+      !startText.trim() ||
+      !endText.trim() ||
+      start < 0 ||
+      end < start ||
+      start !== mail.body.lastIndexOf(startText) ||
+      end !== mail.body.lastIndexOf(endText) ||
+      end + endText.length < start + startText.length
+    )
+      throw new IsolationError(
+        "Choose unique opening and closing text in order from the original message.",
+      );
+    source = { kind: "text", text: mail.body.slice(start, end + endText.length) };
   } else {
     if (!input.source.text.trim() || !mail.body.includes(input.source.text))
       throw new IsolationError("The selected text is absent from the original message.");

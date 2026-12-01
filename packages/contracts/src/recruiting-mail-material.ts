@@ -3,7 +3,14 @@ import { Id, IsoDate } from "./ids.js";
 
 const category = z.enum(["resume", "portfolio", "profile", "contact", "other"]);
 const link = z.strictObject({ kind: z.literal("url"), url: z.httpUrl().max(8192) });
-const excerpt = z.strictObject({ kind: z.literal("text"), text: z.string().min(1).max(2000) });
+const filedText = z.strictObject({ kind: z.literal("text"), text: z.string().min(1) });
+const excerpt = filedText.extend({ text: z.string().min(1).max(2000) });
+const boundary = z.string().min(1).max(2000);
+const textRange = z.strictObject({
+  kind: z.literal("text_range"),
+  startText: boundary.describe("Exact unique opening words of the material in the original email."),
+  endText: boundary.describe("Exact unique closing words, inclusive of the final item."),
+});
 const attachment = z.strictObject({ kind: z.literal("attachment"), artifactId: Id });
 const original = z.strictObject({ sourceId: Id, providerMessageId: Id });
 export const ReadMailDispositionInput = original.extend({
@@ -59,12 +66,16 @@ export const ArchiveMailMaterialInput = original
     category,
     preferredContact: z.literal(true).optional(),
     channel: z.string().trim().min(1).max(80).optional(),
-    source: z.discriminatedUnion("kind", [link, attachment, excerpt]),
+    source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),
   })
   .refine(
     (x) => !(x.preferredContact || x.channel) || x.category === "contact",
     "Contact preferences require contact material",
+  )
+  .refine(
+    (x) => x.category !== "resume" || x.source.kind !== "text",
+    "Use a text_range covering every section of an inline résumé in the original email.",
   )
   .refine((x) => !x.currentResume || x.category === "resume", "Only a résumé can be current");
 export type ArchiveMailMaterial = z.infer<typeof ArchiveMailMaterialInput>;
@@ -105,7 +116,7 @@ export const ArchivedMailMaterialSchema = original.extend({
         })
         .optional(),
     }),
-    excerpt,
+    filedText,
     attachment.extend(savedFile.shape),
   ]),
 });

@@ -39,7 +39,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     runId = randomUUID(),
     groupId = randomUUID(),
     sender = "robin@example.test",
-    friend = "casey@example.test";
+    friend = "casey@example.test",
+    inlineOwner = "erin@example.test";
   const old = randomUUID(),
     update = randomUUID(),
     portfolio = "https://example.test/a",
@@ -191,7 +192,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         endpoint: "https://mcp.instantly.ai/mcp",
       },
     });
-    for (const address of [sender, friend]) {
+    for (const address of [sender, friend, inlineOwner]) {
       const slug = address.split("@")[0]!;
       await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: profileKey(slug) } });
       await prisma.externalEffect.create({
@@ -599,9 +600,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await expect(
       run(item("resume", { kind: "attachment", artifactId: second.id })),
     ).rejects.toThrow(/exact role/i);
-    await expect(run(item("resume", { kind: "text", text: "invented" }))).rejects.toThrow(
-      /absent/i,
-    );
+    await expect(run(item("other", { kind: "text", text: "invented" }))).rejects.toThrow(/absent/i);
     await run(item("resume", { kind: "url", url: cv }, { currentResume: true }));
     const { items } = await readCandidateMailMaterials(prisma, actor, {
       roleId,
@@ -1214,5 +1213,53 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         wake.inputId,
       ),
     ).rejects.toThrow();
+  });
+  it("copies the complete selected résumé directly from its original, keeping the contact and negotiation separate", async () => {
+    const providerMessageId = randomUUID();
+    const first = "Platform engineer with five years of experience.";
+    const last = "- Improved the on-call process.";
+    const middle = "- Built deployment templates. ".repeat(90);
+    const resume = [first, "", middle, "- Managed Kubernetes.", last].join("\r\n");
+    const text = `Preferred contact: ${inlineOwner}\r\nRésumé: ${resume} Could we discuss timing?`;
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date(),
+      emails: [
+        {
+          ...receipt(providerMessageId, text, "2025-01-07T00:00:00Z"),
+          sender: inlineOwner,
+          providerThreadId: providerMessageId,
+        },
+      ],
+    });
+    const make = (source: Record<string, unknown>) => ({
+      operation: "archive_material",
+      category: "resume",
+      ownerEmail: inlineOwner,
+      currentResume: true,
+      sourceId,
+      providerMessageId,
+      source,
+    });
+    await expect(run(make({ kind: "text", text: first }))).rejects.toThrow(/range/i);
+    await expect(
+      run(make({ kind: "text_range", startText: "templates", endText: last })),
+    ).rejects.toThrow(/unique/i);
+    const archived = await run(make({ kind: "text_range", startText: first, endText: last }));
+    const contact = await run(
+      item(
+        "contact",
+        { kind: "text", text: inlineOwner },
+        { providerMessageId, ownerEmail: inlineOwner, preferredContact: true, channel: "email" },
+      ),
+    );
+    const result = await readCandidateMailMaterials(prisma, actor, {
+      roleId,
+      candidateKeys: ["sourced:" + profileKey("erin")],
+    });
+    expect(result.items.filter((x) => x.providerMessageId === providerMessageId)).toEqual(
+      expect.arrayContaining([archived, contact]),
+    );
+    expect(archived).toMatchObject({ currentResume: true, source: { kind: "text", text: resume } });
   });
 });
