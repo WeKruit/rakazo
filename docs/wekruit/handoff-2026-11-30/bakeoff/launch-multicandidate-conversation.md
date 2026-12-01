@@ -150,3 +150,11 @@ Leo 的第一封奖金询问与招聘者已经批准的薪资回复在途交叉�
 四个浏览器回归通过，覆盖新增入口和原来的审批、编辑、撤销、原信与离线重连。另有 34 个真实 PostgreSQL 测试、17 个卡片投影单测和 5 个收件箱界面单测通过。此次本地回放外部服务费用 $0。
 
 [桌面已发卡打开后的详情](./sent-reply-ravi-desktop.png) · [手机 CRM 打开后的详情](./sent-reply-ravi-mobile.png) · [浏览器回归](../../../../apps/web/e2e/sent-mail-details.spec.ts) · [冻结邮件原件](../../../../apps/web/e2e/fixtures/sent-reply-receipts.json)
+
+## Confirmed private candidate addresses, 1 December 2026
+
+In isolated F7 run `951e3b64b`, the recruiter named Hazel Vale and specified one forwarding address. Gmail delivered the approved JD to that address. Hazel replied in the same thread with a résumé link and phone number. The role recorded `needs_clarification` because the approved card stored the recipient but had no reference to Hazel’s Results profile.
+
+Gmail approval now shows the selected role candidate’s saved name alongside the address being confirmed. The role record checks the completed delivery and its Sent original. A recruiter can also identify an earlier delivered address by citing their own role message naming the candidate and that address. The role’s contact lookup returns the confirmed address and the evidence identifies the sending mailbox, message and thread.
+
+Isolated PostgreSQL regression covered filing the résumé and preferred phone, reopening the candidate profile, and settling the reply as `archived`. The same unique address worked in a new subject. Under a shared address, each matching original thread retained its candidate, and a new subject remained ambiguous. A different sender and a thread belonging to another role could not file under the first candidate. Local verification incurred $0. The independent recruiter’s browser run is tracked separately.

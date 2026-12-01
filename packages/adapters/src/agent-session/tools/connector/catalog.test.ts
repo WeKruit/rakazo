@@ -103,6 +103,7 @@ describe("the recruiter's own Gmail send", () => {
       "to",
       "subject",
       "body",
+      "candidateKey",
     ]);
   });
 });

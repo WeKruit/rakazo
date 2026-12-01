@@ -1,3 +1,4 @@
+import { reviewedCandidateAddresses, roleContactAddressRows } from "./candidate-contact-address.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
@@ -791,6 +792,7 @@ export type ResolvedRecruitingContact = {
   name: string | null;
   email: string | null;
   linkedinUrl: string | null;
+  confirmedContactAddresses?: { address: string; shared: boolean }[];
   sources: ("crm_contact" | "saved_pool" | "confirmed_campaign_recipient")[];
   crmCandidateId: string | null;
   candidateKey: string | null;
@@ -804,6 +806,7 @@ type PoolRow = {
   linkedinUrl: string | null;
   email?: string | null;
   campaignEmail?: string | null;
+  confirmedAddress?: string;
   crmCandidateIds?: string[];
 };
 
@@ -813,7 +816,9 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
   const matches: ResolvedRecruitingContact[] = [];
   const sourceMatches = (row: PoolRow) =>
     email
-      ? [row.email, row.campaignEmail].some((address) => fold(address ?? "") === email)
+      ? [row.email, row.campaignEmail, row.confirmedAddress].some(
+          (address) => fold(address ?? "") === email,
+        )
       : personNameMatches(row.name, nameOrEmail);
   const candidateKeys = matchRoleCandidateIdentities(
     pool.map((row) => ({ ...row, key: row.candidateKey })),
@@ -839,7 +844,8 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
       continue;
     matches.push({
       name: row.full_name,
-      email: row.email ?? source?.campaignEmail ?? source?.email ?? null,
+      email:
+        source?.confirmedAddress ?? row.email ?? source?.campaignEmail ?? source?.email ?? null,
       linkedinUrl: row.linkedin_url ?? source?.linkedinUrl ?? null,
       sources: source ? ["crm_contact", "saved_pool"] : ["crm_contact"],
       crmCandidateId: row.candidate_id,
@@ -852,7 +858,7 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
     if (joined.has(row.candidateKey) || !sourceMatches(row)) continue;
     matches.push({
       name: row.name,
-      email: row.campaignEmail ?? row.email ?? null,
+      email: row.confirmedAddress ?? row.campaignEmail ?? row.email ?? null,
       linkedinUrl: row.linkedinUrl,
       sources: ["saved_pool"],
       crmCandidateId: null,
@@ -942,7 +948,7 @@ export async function resolveRecruitingContact(
 ) {
   const pool: PoolRow[] = [];
   let crmTarget: Awaited<ReturnType<typeof listRecruitingCandidates>>["crmTarget"] = null;
-  for (let cursor: string | undefined; ; ) {
+  for (let cursor: string | undefined; ;) {
     const result = await listRecruitingCandidates(deps.prisma, actor, {
       roleId: input.roleId,
       limit: 200,
@@ -992,6 +998,10 @@ export async function resolveRecruitingContact(
   });
   const leadEmails = new Map(roleCampaignLeadAddresses(campaigns));
   const email = input.nameOrEmail.includes("@") ? input.nameOrEmail.trim().toLowerCase() : null;
+  const confirmed = email
+    ? await reviewedCandidateAddresses(deps.prisma, actor, input.roleId, [email])
+    : [];
+  const viaAddress = new Set(confirmed.map((row) => row.candidateKey));
   const found = pool.length ? await lookedUpContactEmails(deps.prisma, actor) : new Map();
   const result = matchRecruitingContacts(
     input.nameOrEmail,
@@ -999,9 +1009,11 @@ export async function resolveRecruitingContact(
     pool.map((row) => ({
       ...row,
       campaignEmail: leadEmails.get(row.candidateKey),
+      ...(email && viaAddress.has(row.candidateKey) ? { confirmedAddress: email } : {}),
       email: bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address,
     })),
   );
+  if (confirmed.some((row) => row.ambiguous) && result.matches.length) result.status = "ambiguous";
   const resolved = result.status === "resolved" ? result.matches[0] : undefined;
   if (target && resolved?.crmCandidateId && !resolved.candidateKey) {
     const person = crmRows.find((row) => row.candidate_id === resolved.crmCandidateId)!;
@@ -1036,7 +1048,27 @@ export async function resolveRecruitingContact(
       });
     }
   }
-  if (context.runId) rememberResolvedContactEmails(context.runId, result.matches);
+  const roleAddresses = await roleContactAddressRows(
+    deps.prisma,
+    actor,
+    input.roleId,
+    result.matches.flatMap((m) => (m.candidateKey ? [m.candidateKey] : [])),
+  );
+  for (const match of result.matches) {
+    const addresses = new Map(
+      roleAddresses
+        .filter((a) => a.candidateKey === match.candidateKey)
+        .map((a) => [a.address, { address: a.address, shared: a.shared }]),
+    );
+    if (!addresses.size) continue;
+    match.confirmedContactAddresses = [...addresses.values()];
+    if (!email) {
+      const unique = match.confirmedContactAddresses.filter((a) => !a.shared);
+      match.email = unique.length === 1 ? unique[0]!.address : null;
+    }
+  }
+  if (context.runId && result.status === "resolved")
+    rememberResolvedContactEmails(context.runId, result.matches);
   const contacts = result.matches.filter((match) => match.crmCandidateId);
   if (!target || crm !== "read" || !contacts.length) return { ...result, crm };
   // The Inbox's source: the role's stored correspondence is the primary "latest mail" answer.
@@ -1141,7 +1173,7 @@ async function readCrmRoleContacts(
   context: AdapterContext,
 ) {
   const rows: CrmRow[] = [];
-  for (let offset = 0; ; ) {
+  for (let offset = 0; ;) {
     // list_crm_candidates filters by client/role LABELS, not role_spec_id; unreviewed-only is its default.
     const page = RecruitingCrmCandidatesReadSchema.parse(
       await crmData(connector, target, context, "list_crm_candidates", {

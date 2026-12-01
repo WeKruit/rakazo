@@ -11,6 +11,10 @@ import {
   executeRecruitingRemindersTool,
   getRecruitingCrmTarget,
 } from "@rakazo/db";
+import {
+  confirmCandidateAddress,
+  listCandidateContactAddresses,
+} from "../../../candidate-contact-address.js";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
 import {
   readCandidateMailDisposition,
@@ -68,6 +72,21 @@ export function recordTools(
       const turn = await loadTurn(deps, call);
       const input = RecruitingNotesToolInputSchema.parse(args);
       const actor = turn.actor;
+      if (
+        input.operation === "confirm_contact_address" ||
+        input.operation === "list_contact_addresses"
+      ) {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId) throw new Error("Confirm the address in the selected person's role.");
+        if (input.operation === "list_contact_addresses")
+          return listCandidateContactAddresses(deps.prisma, actor, roleId, input.candidateKey);
+        return confirmCandidateAddress(
+          deps.prisma,
+          actor,
+          { roleId, threadId: turn.thread.id, runId: turn.run.id },
+          input,
+        );
+      }
       if (
         input.operation === "resolve_mail_materials" ||
         input.operation === "read_mail_disposition"

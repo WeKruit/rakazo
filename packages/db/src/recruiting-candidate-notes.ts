@@ -180,6 +180,8 @@ export function executeRecruitingNotesTool(
     RecruitingNotesToolInput,
     {
       operation:
+        | "list_contact_addresses"
+        | "confirm_contact_address"
         | "archive_material"
         | "read_mail_files"
         | "list_materials"

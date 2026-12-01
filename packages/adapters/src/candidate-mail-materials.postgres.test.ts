@@ -13,6 +13,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adapterContextFor } from "./agent-session/tools/adapter-context.js";
+import { gmailBatchDefinition } from "./agent-session/tools/connector/gmail-batch.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
 import type { ToolCall } from "./agent-session/tools/contract.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
@@ -24,6 +25,8 @@ import {
   roleMailDispositionProgress,
 } from "./candidate-mail-disposition.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import { resolveRecruitingContact } from "./recruiting-tools.js";
+import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
@@ -242,6 +245,352 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.user.deleteMany({ where: { id } });
     await prisma.$disconnect();
     await pool.end();
+  });
+  it("files from the reviewed person's delivered forwarding address and preserves ambiguity", async () => {
+    const gmail = await prisma.mcpServer.create({
+      data: {
+        ...scope,
+        name: "Gmail",
+        slug: "gmail",
+        transport: "streamable_http",
+        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      },
+    });
+    for (const slug of ["reviewed-first", "reviewed-second"])
+      await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: profileKey(slug) } });
+    const artifact = await prisma.artifact.create({
+      data: {
+        ...scope,
+        name: "Sourced profiles",
+        mimeType: "application/json",
+        size: 3,
+        hash: "a".repeat(64),
+        storageKey: randomUUID(),
+      },
+    });
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId,
+        kind: "recruiting_research",
+        status: "completed",
+        request: { operation: "save_search", expectedRoleRevision: 1 },
+        idempotencyKey: randomUUID(),
+      },
+    });
+    await prisma.recruitingCandidatePage.create({
+      data: {
+        effectId: effect.id,
+        roleId,
+        roleRevisionId: roleId,
+        observedAt: new Date(),
+        artifactId: artifact.id,
+        artifactHash: artifact.hash,
+        rowCount: 2,
+      },
+    });
+    await prisma.recruitingCandidateOccurrence.createMany({
+      data: ["reviewed-first", "reviewed-second"].map((slug, i) => ({
+        pageId: effect.id,
+        rowIndex: i,
+        roleId,
+        candidateKey: profileKey(slug),
+        name: i === 0 ? "Hazel Vale" : "Casey Morgan",
+        email: slug + "@example.test",
+        issues: [],
+      })),
+    });
+    const alias = "forwarding@example.test",
+      box = "hiring@example.test";
+    const tool = gmailBatchDefinition(
+      {
+        prisma,
+        context: async () => ({
+          ...scope,
+          operationId: runId,
+          runId,
+          botId,
+          signal: new AbortController().signal,
+        }),
+        connector: {
+          async *execute() {
+            yield { type: "result", data: { mailbox: box } };
+          },
+        },
+      } as never,
+      {
+        name: "mcp__gmail__send_message",
+        inputSchema: { type: "object", properties: {} },
+        route: {
+          connectorId: "mcp",
+          resourceId: gmail.id,
+          resourceRevision: 1,
+          toolName: "send_message",
+        },
+      } as never,
+      "gmail_send",
+      vi.fn(),
+      vi.fn(),
+    );
+    const card = await tool.prepareSend(
+      {
+        emails: [
+          {
+            to: [alias],
+            candidateKey: profileKey("reviewed-first"),
+            subject: "Role",
+            body: "Hello",
+          },
+        ],
+      },
+      {
+        scope: { ...scope, threadId: roleId, botId, sessionId: id, roleId, hideVendors: true },
+        invocationId: randomUUID(),
+        operationId: runId,
+        signal: new AbortController().signal,
+        services,
+        progress: vi.fn(),
+        memo: { getMemo: async () => undefined, setMemo: async () => undefined },
+      },
+    );
+    if (!("card" in card)) throw new Error("Gmail address review missing");
+    expect(card.card.content).toContain("Hazel Vale <" + alias + ">");
+    expect(card.request).toMatchObject({
+      candidateBindings: {
+        [alias]: {
+          candidateKey: profileKey("reviewed-first"),
+          name: "Hazel Vale",
+          sourceId: gmail.id,
+          roleId,
+        },
+      },
+    });
+    expect((card.request as { emails: unknown[] }).emails[0]).not.toHaveProperty("candidateKey");
+
+    const email = (
+      messageId: string,
+      thread: string,
+      from: string,
+      to: string,
+      direction: "sent" | "received",
+    ) => ({
+      ...receipt(
+        messageId,
+        "My current resume: " + cv + ". Phone is best: +1 202 555 0142.",
+        "2026-01-04T09:00:00Z",
+      ),
+      id: gmail.id + ":" + messageId,
+      sourceId: gmail.id,
+      providerThreadId: thread,
+      eaccount: box,
+      sender: from,
+      recipients: [to],
+      direction,
+    });
+    const approve = async (key: string, thread: string, targetRole = roleId, legacy = false) => {
+      const op =
+        targetRole === roleId
+          ? runId
+          : (
+              await prisma.run.create({
+                data: { ...scope, botId, threadId: targetRole, trigger: "user", status: "running" },
+              })
+            ).id;
+      const sentId = randomUUID();
+      await projectRecruitingInboxMessages(prisma, actor, {
+        roleId: targetRole,
+        observedAt: new Date(),
+        emails: [email(sentId, thread, box, alias, "sent")],
+      });
+      await prisma.externalEffect.create({
+        data: {
+          spaceId: id,
+          runId: op,
+          status: "completed",
+          kind: "mcp__gmail__send_message",
+          idempotencyKey: randomUUID(),
+          request: {
+            emails: [{ to: [alias], body: "Hello", subject: "Role" }],
+            mailbox: box,
+            ...(legacy
+              ? {}
+              : {
+                  candidateBindings: {
+                    [alias]: {
+                      roleId: targetRole,
+                      sourceId: gmail.id,
+                      candidateKey: key,
+                      name: "Reviewed candidate",
+                    },
+                  },
+                }),
+          },
+          result: {
+            emails: [
+              {
+                to: alias,
+                status: "sent",
+                result: {
+                  structuredContent: {
+                    to: alias,
+                    from: box,
+                    sent: true,
+                    messageId: sentId,
+                    threadId: thread,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+      return sentId;
+    };
+    const sendIn = (thread: string, from = alias) =>
+      projectRecruitingInboxMessages(prisma, actor, {
+        roleId,
+        observedAt: new Date(),
+        emails: [email(thread + "-in-" + from, thread, from, box, "received")],
+      });
+    const file = (thread: string, from = alias, ownerEmail = from) =>
+      run(
+        item(
+          "resume",
+          { kind: "url", url: cv },
+          { ownerEmail, sourceId: gmail.id, providerMessageId: thread + "-in-" + from },
+        ),
+      );
+    await sendIn("first");
+    await expect(file("first")).rejects.toThrow();
+    await approve(profileKey("reviewed-first"), "first");
+    await expect(file("first")).resolves.toMatchObject({
+      candidateKey: "sourced:" + profileKey("reviewed-first"),
+    });
+    const anchored = { sourceId: gmail.id, providerMessageId: "first-in-" + alias };
+    const wake = await deliverOriginals(roleId, [anchored.providerMessageId], gmail.id);
+    await run(
+      item(
+        "resume",
+        { kind: "url", url: cv },
+        { ...anchored, ownerEmail: alias, currentResume: true },
+      ),
+    );
+    await run(
+      item(
+        "contact",
+        { kind: "text", text: "+1 202 555 0142" },
+        { ...anchored, ownerEmail: alias, channel: "phone", preferredContact: true },
+      ),
+    );
+    const profile = await readCandidateMailMaterials(prisma, actor, {
+      roleId,
+      candidateKeys: ["sourced:" + profileKey("reviewed-first")],
+    });
+    const filed = profile.items.filter((m) => m.providerMessageId === anchored.providerMessageId);
+    expect(filed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ category: "resume", currentResume: true }),
+        expect.objectContaining({ category: "contact", preferredContact: true }),
+      ]),
+    );
+    const disposition = await run({
+      operation: "resolve_mail_materials",
+      ...anchored,
+      outcome: "archived",
+      materialReceiptIds: filed.map((m) => m.materialReceiptId),
+    });
+    expect(disposition).toMatchObject({ outcome: "archived" });
+    expect(await wake.outstanding()).toEqual([]);
+    const search = (query: string) =>
+      resolveRecruitingContact(
+        { prisma },
+        actor,
+        { roleId, nameOrEmail: query },
+        {
+          ...scope,
+          operationId: runId,
+          traceId: runId,
+          botId,
+          signal: new AbortController().signal,
+        },
+      );
+    expect(await search("Hazel Vale")).toMatchObject({
+      status: "resolved",
+      matches: [{ email: alias, candidateKey: profileKey("reviewed-first") }],
+    });
+    expect(await search(alias)).toMatchObject({
+      status: "resolved",
+      matches: [{ email: alias, candidateKey: profileKey("reviewed-first") }],
+    });
+    const addressBook = await roleAddressBook(prisma, scope, roleId, [
+      profileKey("reviewed-first"),
+    ]);
+    expect(addressBook({ candidateKey: profileKey("reviewed-first"), occurrences: [] })).toContain(
+      alias,
+    );
+    await sendIn("other-subject");
+    await expect(file("other-subject")).resolves.toMatchObject({
+      candidateKey: "sourced:" + profileKey("reviewed-first"),
+    });
+    await sendIn("first", "third@example.test");
+    await expect(file("first", "third@example.test")).rejects.toThrow();
+    const legacySent = await approve(profileKey("reviewed-first"), "legacy", roleId, true);
+    const quote = "Hazel Vale owns the forwarding address " + alias + ".";
+    const designation = {
+      operation: "confirm_contact_address",
+      candidateKey: profileKey("reviewed-first"),
+      address: alias,
+      sourceId: gmail.id,
+      sentMessageId: legacySent,
+      authorizationQuote: quote,
+    };
+    await expect(run(designation)).rejects.toThrow();
+    await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: roleId,
+        role: "user",
+        blocks: [{ kind: "text", text: quote }],
+      }),
+    );
+    await expect(
+      run({ ...designation, candidateKey: profileKey("reviewed-second") }),
+    ).rejects.toThrow();
+    await expect(run({ ...designation, sentMessageId: "unrelated-outbound" })).rejects.toThrow();
+    const confirmed = await run(designation);
+    expect(confirmed).toMatchObject({
+      address: alias,
+      candidateKey: profileKey("reviewed-first"),
+      threadId: "legacy",
+    });
+    await expect(run(designation)).resolves.toEqual(confirmed);
+    await approve(profileKey("reviewed-second"), "second");
+    expect(await search(alias)).toMatchObject({ status: "ambiguous" });
+    await sendIn("ambiguous");
+    await expect(file("ambiguous")).rejects.toThrow();
+    await sendIn("second");
+    await expect(file("second")).resolves.toMatchObject({
+      candidateKey: "sourced:" + profileKey("reviewed-second"),
+    });
+    await prisma.recruitingCandidate.create({
+      data: { roleId: other, candidateKey: profileKey("reviewed-first") },
+    });
+    await approve(profileKey("reviewed-first"), "different-role", other);
+    await sendIn("legacy");
+    await expect(file("legacy")).resolves.toMatchObject({
+      candidateKey: "sourced:" + profileKey("reviewed-first"),
+    });
+    expect(
+      await run({
+        operation: "list_contact_addresses",
+        candidateKey: profileKey("reviewed-first"),
+      }),
+    ).toMatchObject({
+      addresses: expect.arrayContaining([
+        expect.objectContaining({ address: alias, threadId: "legacy", shared: true }),
+      ]),
+    });
+    await sendIn("different-role");
+    await expect(file("different-role")).rejects.toThrow();
   });
   it("reports role-verified identity separately from accessible archived material", async () => {
     const candidateKey = profileKey("casey");
@@ -851,12 +1200,16 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       await pending;
     }
   });
-  async function deliverOriginals(threadId: string, [first, ...context]: [string, ...string[]]) {
+  async function deliverOriginals(
+    threadId: string,
+    [first, ...context]: [string, ...string[]],
+    mailSourceId = sourceId,
+  ) {
     const anchor = await prisma.recruitingInboxMessage.findFirstOrThrow({
       where: {
         ...scope,
         roleId: threadId,
-        sourceId,
+        sourceId: mailSourceId,
         email: { path: ["providerMessageId"], equals: first },
       },
       select: { id: true },

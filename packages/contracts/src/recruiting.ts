@@ -2738,6 +2738,15 @@ export const UpdateRecruitingCandidateNoteInput = z.strictObject({
 export type UpdateRecruitingCandidateNoteInput = z.infer<typeof UpdateRecruitingCandidateNoteInput>;
 export const DeleteRecruitingCandidateNoteInput = z.strictObject({ id: RecruitingId });
 export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("list_contact_addresses"), candidateKey: Id }),
+  z.strictObject({
+    operation: z.literal("confirm_contact_address"),
+    candidateKey: Id,
+    address: z.email(),
+    sourceId: Id,
+    sentMessageId: Id,
+    authorizationQuote: z.string().trim().min(1).max(5000),
+  }),
   ArchiveMailMaterialInput,
   ReadMailDispositionInput,
   ResolveMailMaterialsInput,

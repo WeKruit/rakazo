@@ -9,6 +9,7 @@ import {
   saveRoleCampaign,
 } from "@rakazo/db";
 import { z } from "zod";
+import { roleContactAddressRows } from "./candidate-contact-address.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { lookedUpContactEmails } from "./recruiting-research.js";
 
@@ -164,6 +165,10 @@ export async function roleAddressBook(
     );
     for (const person of people)
       if (person.email) byKey.set(person.requestedKey, [address(person.email)]);
+  }
+  for (const item of await roleContactAddressRows(prisma, context, roleId, candidateKeys)) {
+    if (!item.shared)
+      byKey.set(item.candidateKey, [...(byKey.get(item.candidateKey) ?? []), item.address]);
   }
   const found = await lookedUpContactEmails(prisma, context);
   return (candidate: { candidateKey: string; occurrences: { linkedinUrl: string | null }[] }) => {

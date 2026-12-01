@@ -129,9 +129,11 @@ export async function verifyMailMaterial(
       roleId: scope.roleId,
       threadId: scope.threadId,
       emails: [email],
+      original: mail,
+      excludeReviewedAddress: sender !== email,
     })
   ).get(email);
-  const candidateKey = person?.candidateKey
+  const candidateKey = person?.candidateKey && !person.candidateKey.startsWith("crm-contact:")
     ? `sourced:${person.candidateKey}`
     : person?.crm?.candidateId
       ? `crm:${person.crm.candidateId}`
