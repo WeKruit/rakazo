@@ -124,6 +124,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   // How long the last page took to show, for the judge (slow or stuck pages are a UX failure).
   let loadMs = null;
   let openedLink = null;
+  let openedDisclosure = null;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
 
@@ -152,6 +153,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   };
   const open = async (url) => {
     openedLink = null;
+    openedDisclosure = null;
     const at = Date.now();
     const seen = [];
     const record = (request) => {
@@ -267,6 +269,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       // A control that is covered or never becomes clickable is the page's problem, not a crash.
       if (!(await press(target))) return false;
       openedLink = null;
+      openedDisclosure = (await target.evaluate(el => el.tagName === "SUMMARY").catch(() => false))
+        ? target.locator("xpath=..") : null;
       const tab = newTab && await newTab;
       if (tab) {
         const href = await target.getAttribute("href");
@@ -408,9 +412,16 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         }
         return text.replace(/\n{3,}/g, "\n\n").trim();
       });
+      // An expanded original can be below a long transcript. The actor and judge
+      // should see the disclosure the recruiter opened, in its current DOM state.
+      const disclosure = openedDisclosure && await openedDisclosure.isVisible() &&
+        await openedDisclosure.getAttribute("open") !== null
+        ? await openedDisclosure.innerText() : "";
+      const visibleText = disclosure && !text.slice(0, limit).includes(disclosure)
+        ? disclosure + "\n\n" + text : text;
       const seen = {
         url: page.url().replace(origin, ""),
-        text: text.length > limit ? `${text.slice(0, limit)}\n…` : text,
+        text: visibleText.length > limit ? `${visibleText.slice(0, limit)}\n…` : visibleText,
         buttons: await buttons(panel),
         fields: await fields(panel),
         ...(openedLink ? { openedLink } : {}),
