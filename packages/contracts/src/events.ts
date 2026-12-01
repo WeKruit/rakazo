@@ -961,7 +961,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 22;
+export const EVENT_FORMAT_VERSION = 23;
 
 export const ProductEventSchema = z
   .object({

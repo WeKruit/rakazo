@@ -57,9 +57,22 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   21: "6a7e85109092733955e67a35e57fa2a6a6ecb52ad6c4385d1a5fd2fa2d320779",
   // 22: optional original SDK tool-call ID and candidate inbox ID on saved question cards.
   22: "237b3334e6fc4264610a70f3943439086087746366f4c0b4efe00c4fee484a95",
+  // 23: a recruiter can identify the earlier candidate email whose role assignment changed.
+  23: "2d67b611c077761f5342cb762275cf5418f1113927585adc8864c8df60f91d27",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask",
+    text: "Which role is this email about?",
+    candidateMailInboxId: "original-inbox",
+    actions: [
+      { id: "platform", label: "Platform Engineer" },
+      { id: "analytics", label: "Analytics Engineer" },
+    ],
+    status: "answered",
+    answer: "analytics",
+  },
   { kind: "text", text: "Found ten people for the role." },
   { kind: "handoff", fromBotId: "bot-a", toBotId: "bot-b", text: "Find ten people." },
   { kind: "handoff", fromBotId: "bot-a", toBotId: "bot-b", text: "Next stage.", hop: 2 },
