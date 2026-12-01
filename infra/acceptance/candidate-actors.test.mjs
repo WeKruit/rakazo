@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   candidateDeliveryArrived,
+  observeCandidateDelivery,
+  candidateProfileMaterials,
   candidateMailForPlay,
   driveCandidateReplies,
   interestReplyProblems,
@@ -79,7 +81,7 @@ test("mail receipt check requires the original thread, two acted-on approvals an
   const base = { ...email("first", 1), body: { text: "Interested?" } };
   const material = "https://case.example.test/resume.pdf";
   const incoming = email("inbound", 2, {
-    body: { text: material },
+    body: { text: `Email is best for me. ${material}` },
     timestamp_created: "2026-01-01T00:00:40Z",
   });
   const outgoing = email("last", 3, { timestamp_created: "2026-01-01T00:01:00Z" });
@@ -96,7 +98,7 @@ test("mail receipt check requires the original thread, two acted-on approvals an
     messageId: "approval-2",
     recipients: [address],
     mailReply: {
-      inReplyTo: { emailId: "inbound", threadId: "thread-A" },
+      inReplyTo: { emailId: "inbound", threadId: "thread-A", sourceId: "role-mailbox" },
       from: sender,
       to: [address],
       subject: "Platform opening",
@@ -107,13 +109,49 @@ test("mail receipt check requires the original thread, two acted-on approvals an
     records,
     mail: [base, incoming, outgoing],
     turns: [
-      { ...first, candidateMail: [{ id: "inbound", replyTo: "first", text: material }] },
+      { ...first, candidateMail: [{ id: "inbound", replyTo: "first", text: incoming.body.text }] },
       { ...reply, at: "2026-01-01T00:00:50Z" },
     ],
     actorRecipient: address,
     candidateMaterial: material,
+    profileMaterials: {
+      groupId: "role-A",
+      email: address,
+      candidateKeys: ["sourced:case"],
+      items: [
+        {
+          candidateKey: "sourced:case",
+          category: "resume",
+          currentResume: true,
+          providerMessageId: "inbound",
+          sourceId: "role-mailbox",
+          source: { kind: "url", url: material },
+        },
+        {
+          candidateKey: "sourced:case",
+          category: "contact",
+          preferredContact: true,
+          channel: "email",
+          providerMessageId: "inbound",
+          sourceId: "role-mailbox",
+          source: { kind: "text", text: "Email is best for me." },
+        },
+      ],
+    },
   };
   assert.deepEqual(interestReplyProblems(result), []);
+  for (const patch of [
+    { profileMaterials: undefined },
+    { profileMaterials: { ...result.profileMaterials, groupId: "other" } },
+    {
+      profileMaterials: {
+        ...result.profileMaterials,
+        items: result.profileMaterials.items.map((m) => ({ ...m, providerMessageId: "unrelated" })),
+      },
+    },
+  ])
+    assert.ok(interestReplyProblems({ ...result, ...patch }).length);
+
   assert.ok(interestReplyProblems({ ...result, mail: [...result.mail, outgoing] }).length);
   assert.ok(
     interestReplyProblems({
@@ -331,7 +369,10 @@ test("the branch provider delivers the initial outreach and accepts only an orig
         approved(reply, decision),
       ],
     }),
-    [],
+    [
+      "The candidate’s profile did not return the current résumé link from this role’s original incoming email.",
+      "The candidate’s profile did not return a preferred contact channel with its original supporting passage.",
+    ],
   );
   assert.equal(provider.outbox().length, 4);
   assert.equal(read().length, 3);
@@ -359,4 +400,84 @@ test("a candidate following up on their own message reuses the original outbound
   await run();
   assert.deepEqual(await run(), []);
   assert.deepEqual(delivered, [{ replyTo: "first-delivery", text: "A further note." }]);
+});
+
+test("an observed delivery wakes the candidate in the last recruiter turn, before another move", async () => {
+  const attempted = new Set();
+  let calls = 0;
+  const observed = [email("first", 1)];
+  const posted = [];
+  const answer = (mail) =>
+    driveCandidateReplies({
+      candidates: [candidate],
+      mail,
+      attempted,
+      askCandidate: async () => {
+        calls++;
+        return { reply: "Interested" };
+      },
+      postReply: async (input) => {
+        posted.push(input);
+        return { id: "incoming" };
+      },
+    });
+  const act = () =>
+    observeCandidateDelivery({
+      readMail: async () => observed,
+      candidates: [candidate],
+      answer,
+      limitMs: 5000,
+    });
+  assert.equal((await act()).answers.length, 1);
+  assert.deepEqual((await act()).answers, []);
+  assert.equal(calls, 1);
+  assert.equal(posted[0].replyTo, "first");
+});
+test("only this role's uniquely matched profile keys request candidate-submitted material", async () => {
+  const calls = [];
+  const rpc = async (route, input) => {
+    calls.push([route, input]);
+    return route.endsWith("getWorkspace")
+      ? { role: { id: "role-db" } }
+      : route.endsWith("roleCandidates")
+        ? { items: [{ email: address, sourced: { candidateKey: "one" } }] }
+        : { items: [{ category: "resume" }] };
+  };
+  const data = await candidateProfileMaterials(rpc, records, [email("initial", 1)], address);
+  assert.equal(data.groupId, "role-A");
+  assert.deepEqual(data.candidateKeys, ["sourced:one"]);
+  assert.deepEqual(calls.at(-1), [
+    "recruiting/notes/materials",
+    { roleId: "role-db", candidateKeys: ["sourced:one"] },
+  ]);
+});
+
+test("ambiguous or absent identity never reads another person's or role's profile materials", async () => {
+  let materialCalls = 0;
+  const rpc = async (route) => {
+    if (route.endsWith("getWorkspace")) return { role: { id: "db-role" } };
+    if (route.endsWith("roleCandidates"))
+      return {
+        items: [
+          { email: address, sourced: { candidateKey: "a" } },
+          { email: address, sourced: { candidateKey: "b" } },
+        ],
+      };
+    materialCalls++;
+    return { items: [] };
+  };
+  const mail = [email("out", 1)];
+  assert.deepEqual((await candidateProfileMaterials(rpc, records, mail, address)).items, []);
+  assert.deepEqual(
+    (
+      await candidateProfileMaterials(
+        rpc,
+        [...records, { ...records[0], groupId: "other" }],
+        mail,
+        address,
+      )
+    ).items,
+    [],
+  );
+  assert.equal(materialCalls, 0);
 });

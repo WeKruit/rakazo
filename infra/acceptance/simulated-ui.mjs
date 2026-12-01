@@ -195,11 +195,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await page
         .locator("main input:visible:not([type=checkbox]):not([type=radio]), main textarea:visible")
         .evaluateAll((nodes) =>
-          nodes
-            .map((node) =>
-              (node.getAttribute("aria-label") || node.getAttribute("placeholder") || "").trim(),
-            )
-            .filter((name) => name && name.length <= 80),
+          nodes.flatMap((node) => {
+            const label = (node.getAttribute("aria-label") || node.getAttribute("placeholder") || "").trim();
+            if (!label || label.length > 80) return [];
+            // innerText omits the live value a person sees in an editable message form.
+            const visibleDraft = node.matches("textarea") && node.closest("[data-message-id] form, [data-testid=mail-reply-card]") &&
+              !node.closest("[data-testid=secret-ask-card]") && node.value;
+            return [visibleDraft ? `${label}: ${node.value}` : label];
+          }),
         )
         .catch(() => [])
     ).filter((name, index, all) => all.indexOf(name) === index);
@@ -273,16 +276,22 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       return true;
     },
     /** Presses a card's button, whichever language the page shows it in. */
-    async clickLabel(label) {
+    async clickLabel(label, { messageId, editedReply } = {}) {
+      const card = messageId ? page.locator(`[data-message-id=${JSON.stringify(messageId)}]`) : page;
+      if (editedReply) {
+        const body = card.getByTestId("mail-reply-card").locator("textarea:visible");
+        if (!(await body.isVisible().catch(() => false))) return false;
+        await body.fill(editedReply);
+      }
       for (const name of [label, inChinese(label)].filter(Boolean)) {
-        const target = page.getByRole("button", { name, exact: true }).last();
+        const target = card.getByRole("button", { name, exact: true }).last();
         if (await target.isVisible().catch(() => false)) {
           if (!(await press(target))) return false;
           await settle();
           return true;
         }
         // A multiple-choice card shows its options as checkboxes and sends them with one button.
-        const option = page
+        const option = card
           .locator("label")
           .filter({ has: page.getByRole("checkbox") })
           .filter({
@@ -291,7 +300,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           .last();
         if (await option.isVisible().catch(() => false)) {
           if (!(await press(option.getByRole("checkbox").first()))) return false;
-          const send = page.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
+          const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
           if (!(await send.isEnabled().catch(() => false))) return false;
           if (!(await press(send))) return false;
           await settle();
@@ -301,11 +310,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       return false;
     },
     /** Types a custom answer into the card's answer box and sends it; false when there is none. */
-    async answerTyped(text) {
-      let box = page.getByRole("textbox", { name: /^(Answer|回答|答案)$/ }).last();
+    async answerTyped(text, messageId) {
+      const card = messageId ? page.locator(`[data-message-id=${JSON.stringify(messageId)}]`) : page;
+      let box = card.getByRole("textbox", { name: /^(Answer|回答|答案)$/ }).last();
       if (!(await box.isVisible().catch(() => false))) {
         // A form card names each field by its label; one text field takes the typed answer.
-        const fields = page
+        const fields = card
           .locator("form")
           .filter({ has: page.getByRole("button", { name: /^(Send answer|发送回答)$/ }) })
           .last()
@@ -314,7 +324,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         box = fields.first();
       }
       await box.fill(text);
-      const send = page.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
+      const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
       if (!(await send.isEnabled().catch(() => false))) return false;
       if (!(await press(send))) return false;
       await settle();

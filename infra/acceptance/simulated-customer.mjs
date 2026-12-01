@@ -35,11 +35,13 @@ import { spawn } from "node:child_process";
 import { reviewerContext, reviewerEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { createHash, randomInt } from "node:crypto";
 import fs from "node:fs";
+import { readModelJson } from "./model-json.mjs";
 import path from "node:path";
 import {
   brokenTools,
   graduated,
   acceptedReadings,
+  readingProblem,
   strictJourneyBar,
   releaseCanaryFailure,
   missingCanaryObservation,
@@ -83,7 +85,8 @@ import {
   requestCompletion,
 } from "./request-completion.mjs";
 import {
-  candidateDeliveryArrived,
+  observeCandidateDelivery,
+  candidateProfileMaterials,
   candidateMailForPlay,
   driveCandidateReplies,
   interestReplyProblems,
@@ -244,35 +247,10 @@ function model(system, prompt, name, actorCommand) {
     });
   });
 }
-/** A model's JSON answer. A malformed or empty reply (a stray quote, an empty error from the CLI)
- * is the test's own hiccup, not Kruit's, so it is asked again, up to three times. */
-async function askJson(system, prompt, name, command) {
-  let last;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 5_000));
-    try {
-      return parse(await model(system, prompt, name, command));
-    } catch (error) {
-      last = error;
-    }
-  }
-  throw last;
-}
-/** The first JSON object in a model's reply. */
-function parse(text) {
-  const start = text.indexOf("{");
-  for (let end = text.lastIndexOf("}"); end > start; end = text.lastIndexOf("}", end - 1)) {
-    const candidate = text.slice(start, end + 1);
-    try {
-      return JSON.parse(candidate);
-    } catch {}
-    // A model sometimes writes a multi-line email inside a JSON string without escaping its lines.
-    try {
-      return JSON.parse(candidate.replace(/\r?\n/g, "\\n"));
-    } catch {}
-  }
-  throw new Error(`no JSON in the model's reply: ${text.slice(0, 200)}`);
-}
+const askJson = (system, prompt, name, command, validate) =>
+  readModelJson((problem) => model(system, problem
+    ? `${prompt}\n\nYour previous response failed structural validation (${problem}). Return the entire requested JSON object.`
+    : prompt, name, command), validate);
 const SIMULATOR = option("--model", "sonnet");
 const JUDGE = option("--judge-model", "sonnet");
 
@@ -335,6 +313,7 @@ async function campaignOf(rpc, chat) {
   }));
   const record = {
     groupId: chat.id,
+    threadId: chat.threadId ?? chat.id,
     chat: chat.name,
     status: campaign.status ?? campaign.error,
     ...campaignState(campaign),
@@ -717,16 +696,6 @@ async function outreachMail() {
   return response.json();
 }
 
-/** Wait for this send to reach the candidate, including replies anchored to a specific inbound. */
-async function mailReached(readMail, candidates, approval, limitMs) {
-  for (const until = Date.now() + limitMs; Date.now() < until; await sleep(5_000)) {
-    const mail = await readMail();
-    if (candidateDeliveryArrived(mail, candidates, approval))
-      return true;
-  }
-  return false;
-}
-
 // Real sign-ups carry the recruiter's own name, so a template Kruit signs can use it.
 const ACCOUNT_NAME = "Alex Morgan";
 
@@ -806,8 +775,8 @@ async function play(journey, label, owner, mailbox, out) {
     const roleCampaigns = await Promise.all(roles.map(role => campaignOf(rpc, role)));
     return candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
   };
-  const candidatesAnswer = async () => driveCandidateReplies({
-    candidates, attempted, mail: await readCandidateMail(),
+  const candidatesAnswer = async (mail) => driveCandidateReplies({
+    candidates, attempted, mail: mail ?? await readCandidateMail(),
     askCandidate: prompt => askJson(CANDIDATE_RULES, prompt, candidateModel, candidateCommand),
     postReply: async input => {
       const response = await fetch(`${BASE}/__e2e/outreach`, {
@@ -867,10 +836,11 @@ async function play(journey, label, owner, mailbox, out) {
     return screens;
   };
   let waited = 0;
+  let correspondenceUntil = 0;
   const chatNamed = async (name) =>
     (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
   try {
-    for (let index = 0; index < journey.maxTurns; index += 1) {
+    for (let index = 0; index < journey.maxTurns || Date.now() < correspondenceUntil; index += 1) {
       if (gateStopped) throw new InfraError(`not played on: ${gateStopped}`);
       const last = turns.at(-1);
       // A journey about outages cuts the test environment's outbound network first; without the
@@ -888,7 +858,7 @@ async function play(journey, label, owner, mailbox, out) {
       if (journey.candidates && last) {
         last.candidateMail = [
           ...(last.candidateMail ?? []),
-          ...(await candidatesAnswer()),
+          ...(last.observedDelivery ? [] : await candidatesAnswer()),
         ];
         if (last.candidateMail.length) await changeOrTimeout(rpc, 20_000);
       }
@@ -1084,7 +1054,7 @@ async function play(journey, label, owner, mailbox, out) {
         );
         // A reply draft's Send carries the draft as shown, or as the recruiter edited it in the
         // card's text box, as the page's Send button does.
-        const edited = card.mailReply && answer === "allow" && !ui && move.text?.trim();
+        const edited = card.mailReply && answer === "allow" && move.text?.trim();
         if (edited) {
           turn.editedReply = true;
           log(`${label}: recruiter edits the reply before Send: ${edited.slice(0, 120)}`);
@@ -1108,10 +1078,10 @@ async function play(journey, label, owner, mailbox, out) {
           await ui.openChat(card.groupId);
           const action = card.actions.find((item) => item.id === (card.mailReply ? answer : value));
           pressed = action
-            ? await ui.clickLabel(action.label)
+            ? await ui.clickLabel(action.label, { messageId: card.messageId, editedReply: edited })
             : // A form card takes the typed text in its field; the API gets the parsed content.
               typeof answer === "string" &&
-              (await ui.answerTyped(typeof value === "string" ? value : answer));
+              (await ui.answerTyped(typeof value === "string" ? value : answer, card.messageId));
           if (pressed) pressed = await answered(rpc, card);
           if (!pressed)
             problems.push(
@@ -1181,11 +1151,17 @@ async function play(journey, label, owner, mailbox, out) {
         );
       }
       // A candidate can only answer mail that went out: after a confirmed send, wait for it.
-      if (journey.candidates && turn.approvedSend && !turn.invalid && !(await mailReached(readCandidateMail, candidates, card?.mailReply, 5 * 60_000)))
-        turn.ui = [
-          ...(turn.ui ?? []),
-          "no email reached the candidates within 5 minutes of the confirmed send",
-        ];
+      if (journey.candidates && turn.approvedSend && !turn.invalid) {
+        const delivery = await observeCandidateDelivery({readMail: readCandidateMail, candidates,
+          approval: card?.mailReply, answer: candidatesAnswer, limitMs: 5 * 60_000});
+        turn.observedDelivery = delivery.delivered;
+        turn.candidateMail = [...(turn.candidateMail ?? []), ...delivery.answers];
+        if (!delivery.delivered) turn.ui = [...(turn.ui ?? []), "no email reached the candidates within 5 minutes of the confirmed send"];
+        // Finish this real exchange, including the recruiter's readback, within the existing play.
+        // An actor's explicit done still ends it. Only new correspondence opens the time window.
+        if (journey.checkInterestReply && (delivery.answers.length || (card?.mailReply && delivery.delivered)))
+          correspondenceUntil = Date.now() + 120_000;
+      }
       turn.records = await records(rpc, startedAt, before);
       if (ui) turn.shot = await ui.shot(`turn-${turn.turn}-${move.action}`);
       if (journey.requiresSearchEvidence) {
@@ -1226,7 +1202,7 @@ async function play(journey, label, owner, mailbox, out) {
         candidateModel: candidateCommand || process.env.RAKAZO_SIM_MODEL_COMMAND ? "configured command" : candidateModel,
         recruiterModel: process.env.RAKAZO_SIM_MODEL_COMMAND ? "configured command" : SIMULATOR,
       } : {}),
-      ...(journey.checkInterestReply ? { actorRecipient: candidates[0].address, candidateMaterial: candidates[0].material } : {}),
+      ...(journey.checkInterestReply ? { profileMaterials: await candidateProfileMaterials(rpc,finalRecords,mail,candidates[0].address), actorRecipient: candidates[0].address, candidateMaterial: candidates[0].material } : {}),
       ...(journey.calendar && credentials.fresh ? { calendar: await observedCalendar(journey, tag, startedAt) } : {}),
       variation: journey.variation,
     };
@@ -1434,7 +1410,7 @@ async function judge(journey, result, requests = []) {
     finalVisibleCards: result.finalVisibleCards,
   };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
-    JSON.stringify(cardEvidence) + reviewerContext(result.reviewEvidence) + (result.calendar
+    JSON.stringify(cardEvidence) + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
     ? "\n\nFinal calendar service event records (UTC; check attendees, time and duration):\n" + JSON.stringify(result.calendar)
     : "") + (journey.requiresSearchEvidence ? "\nRecruiter disconnect intervals and dated visible request counts:\n" +
       JSON.stringify(result.turns.map(({ at, disconnectedAt, reconnectedAt, roleProgress }) => ({ at, disconnectedAt, reconnectedAt, roleProgress }))) : "");
@@ -1443,7 +1419,8 @@ async function judge(journey, result, requests = []) {
     if (missing) throw new InfraError(`release reviewer evidence incomplete: ${missing}`);
   }
   const samples = await Promise.all(
-    [0, 1, 2].map(() => askJson(instructions, prompt + observations, JUDGE).catch(() => null)),
+    [0, 1, 2].map(() => askJson(instructions, prompt + observations, JUDGE, undefined, (reading) =>
+      readingProblem(journey, result, reading, { requireGoalIds: true })).catch(() => null)),
   );
   const { verdict, rejected } = acceptedReadings(journey, result, samples);
   if (!verdict) throw new InfraError(`no complete independent judge reading: ${rejected.join("; ")}`);

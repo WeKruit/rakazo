@@ -66,6 +66,62 @@ export function candidateDeliveryArrived(mail, candidates, draft) {
   );
 }
 
+/** A delivered email is a candidate event even when the recruiter has no further move. */
+export async function observeCandidateDelivery({
+  readMail,
+  candidates,
+  approval,
+  answer,
+  limitMs,
+}) {
+  const until = Date.now() + limitMs;
+  do {
+    const mail = await readMail();
+    if (candidateDeliveryArrived(mail, candidates, approval))
+      return { delivered: true, answers: await answer(mail) };
+    const remaining = until - Date.now();
+    if (remaining <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(5000, remaining)));
+  } while (Date.now() <= until);
+  return { delivered: false, answers: [] };
+}
+
+/** Read the same role-local person and submitted-material routes the recruiter's profile uses. */
+export async function candidateProfileMaterials(rpc, records, mail, email) {
+  const campaign = mail.find(
+    (m) => m.ue_type === 1 && candidateReceived(m, addressOf(email)),
+  )?.campaign_id;
+  const roles = campaign
+    ? records.filter((r) =>
+        [r, ...(r.otherCampaigns ?? [])].some((c) => c.campaign?.id === campaign),
+      )
+    : [];
+  if (roles.length !== 1)
+    return { email, items: [], reason: "No unique role for the original delivery" };
+  const groupId = roles[0].groupId;
+  const threadId = roles[0].threadId ?? groupId;
+  const workspace = await rpc("recruiting/getWorkspace", { threadId });
+  const roleId = workspace?.role?.id;
+  if (!roleId) return { groupId, email, items: [], reason: "No role profile workspace" };
+  const people = await rpc("recruiting/roleCandidates", { threadId, query: email, limit: 100 });
+  const matched = people.items.filter((person) => addressOf(person.email) === addressOf(email));
+  const person = matched.length === 1 && !people.nextCursor ? matched[0] : null;
+  const candidateKeys = [
+    person?.sourced?.candidateKey && `sourced:${person.sourced.candidateKey}`,
+    person?.crm?.candidateId && `crm:${person.crm.candidateId}`,
+  ].filter(Boolean);
+  if (!candidateKeys.length)
+    return {
+      groupId,
+      roleId,
+      email,
+      items: [],
+      reason: "No unique candidate profile for this email",
+    };
+  const { items } = await rpc("recruiting/notes/materials", { roleId, candidateKeys });
+  return { groupId, roleId, email, candidateKeys, items };
+}
+
 /** Each actor sees only their profile and their received/sent correspondence. */
 export async function driveCandidateReplies({
   candidates,
@@ -215,5 +271,41 @@ export function interestReplyProblems(result) {
   ) {
     return ["The delivered reply differs from the approved subject, body or recipients."];
   }
-  return [];
+  const profile = result.profileMaterials;
+  const originals =
+    profile?.groupId === role.groupId && addressOf(profile.email) === address
+      ? (profile.items ?? []).filter(
+          (m) =>
+            profile.candidateKeys?.includes(m.candidateKey) &&
+            m.sourceId === draft.inReplyTo.sourceId &&
+            m.providerMessageId === inbound.id,
+        )
+      : [];
+  const problems = [];
+  if (
+    !originals.some(
+      (m) =>
+        m.category === "resume" &&
+        m.currentResume &&
+        m.source.kind === "url" &&
+        m.source.url === result.candidateMaterial,
+    )
+  )
+    problems.push(
+      "The candidate’s profile did not return the current résumé link from this role’s original incoming email.",
+    );
+  if (
+    !originals.some(
+      (m) =>
+        m.category === "contact" &&
+        m.preferredContact &&
+        m.channel?.trim() &&
+        m.source.kind === "text" &&
+        inbound.body?.text?.includes(m.source.text),
+    )
+  )
+    problems.push(
+      "The candidate’s profile did not return a preferred contact channel with its original supporting passage.",
+    );
+  return problems;
 }
