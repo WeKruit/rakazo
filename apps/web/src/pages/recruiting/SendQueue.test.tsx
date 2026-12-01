@@ -38,11 +38,29 @@ const read = (status: number, extra: Partial<RecruitingRoleCampaign> = {}) =>
     ...extra,
   }) as RecruitingRoleCampaign;
 
+const preview = {
+  revision: "a".repeat(64),
+  emails: [
+    {
+      name: "Nicholas",
+      email: "nicholas@x.test",
+      subject: "A role for Nicholas",
+      body: "Nicholas, your first email.",
+    },
+    {
+      name: "Weijie",
+      email: "weijie@x.test",
+      subject: "Meet our team",
+      body: "Weijie, a different invitation.",
+    },
+  ],
+};
 it("shows who waits for their first email, when it goes out, and offers to send now", () => {
   const html = renderToStaticMarkup(
     <SendQueue
       campaign={read(1, { queuedFirstEmail: "Fri 09:00 America/Chicago" })}
       onAskChat={() => {}}
+      onPreview={async () => preview}
       onSendNow={async () => {}}
     />,
   );
@@ -62,6 +80,7 @@ it("offers to send now while people wait behind the gap between emails", () => {
     <SendQueue
       campaign={read(1, { queuedFirstEmail: "now" })}
       onAskChat={() => {}}
+      onPreview={async () => preview}
       onSendNow={async () => {}}
     />,
   );
@@ -104,7 +123,7 @@ it("confirms Send now on one dialog listing who gets which email, then sends the
     root.render(
       <SendQueue
         campaign={read(1, { queuedFirstEmail: "Fri 09:00 America/Chicago" })}
-        subject="A role you might like"
+        onPreview={async () => preview}
         onAskChat={onAskChat}
         onSendNow={onSendNow}
       />,
@@ -115,12 +134,16 @@ it("confirms Send now on one dialog listing who gets which email, then sends the
   await act(async () => button("Send now")[0]!.click());
   const dialog = document.querySelector('[role="alertdialog"]');
   expect(dialog?.textContent).toContain("Send these emails now?");
-  expect(dialog?.textContent).toContain("Nicholas <nicholas@x.test>, Weijie <weijie@x.test>");
-  expect(dialog?.textContent).toContain("A role you might like");
+  const messages = [...(dialog?.querySelectorAll("article") ?? [])].map((row) => row.textContent);
+  expect(messages).toEqual(preview.emails.map((row) => expect.stringContaining(row.body)));
+  for (const [index, row] of preview.emails.entries()) {
+    expect(messages[index]).toContain(row.email);
+    expect(messages[index]).toContain(row.subject);
+  }
   expect(onSendNow).not.toHaveBeenCalled();
   await act(async () => button("Send now").at(-1)!.click());
   expect(onSendNow).toHaveBeenCalledOnce();
-  expect(onSendNow).toHaveBeenCalledWith(["nicholas@x.test", "weijie@x.test"], expect.any(String));
+  expect(onSendNow).toHaveBeenCalledWith(preview, expect.any(String));
   expect(onAskChat).not.toHaveBeenCalled();
   await act(async () => root.unmount());
   host.remove();
@@ -131,6 +154,7 @@ it("offers Send now only on a full list of the people waiting", () => {
     <SendQueue
       campaign={read(1, { nextLeadCursor: "more" })}
       onAskChat={() => {}}
+      onPreview={async () => preview}
       onSendNow={async () => {}}
     />,
   );

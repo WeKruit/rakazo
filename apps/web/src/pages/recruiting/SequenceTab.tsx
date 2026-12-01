@@ -627,6 +627,7 @@ export function SequenceTab(
         </TabNotice>
       ) : null}
       <SendQueue
+        key={JSON.stringify([props.roleId, campaign?.serverId, campaign?.campaign?.id])}
         campaign={campaign}
         onAskChat={props.onSendChat ?? props.onAskChat}
         onPause={
@@ -642,21 +643,31 @@ export function SequenceTab(
               }
             : undefined
         }
-        subject={
-          campaign?.status === "ready" && nativeDrafts.data?.campaign?.id === campaign.campaign?.id
-            ? (nativeDrafts.data?.campaign?.steps[0]?.subject ?? null)
-            : null
+        onPreview={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async () => {
+                const result = await executeDraft({
+                  operation: "preview_send_now",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                });
+                if (!result.sendNowPreview) throw new Error("Queued emails could not be read.");
+                return result.sendNowPreview;
+              }
+            : undefined
         }
         onSendNow={
           campaign?.status === "ready" && campaign.serverId && campaign.campaign
-            ? async (recipients, pressId) => {
+            ? async (preview, pressId) => {
                 await executeDraft({
                   operation: "send_now",
                   roleId: props.roleId,
                   serverId: campaign.serverId!,
                   campaignId: campaign.campaign!.id,
                   clientNonce: pressId,
-                  recipients,
+                  recipients: preview.emails.map((row) => row.email),
+                  expectedRevision: preview.revision,
                 });
                 setReload((value) => value + 1);
               }

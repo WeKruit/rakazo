@@ -13,6 +13,7 @@ import {
   roleSequenceKey,
 } from "@rakazo/db";
 import { confirmedRecipients } from "./campaign-send-record.js";
+import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
 import { getRecruitingRoleCampaign } from "./recruiting-reads.js";
 
@@ -136,6 +137,7 @@ export async function executeRecruitingSequence(
   };
   const call = async (
     tool:
+      | "get_campaign"
       | "get_role_draft"
       | "create_role_draft"
       | "update_role_draft"
@@ -271,14 +273,13 @@ export async function executeRecruitingSequence(
     if (current.campaign?.id !== input.campaignId) throw new IsolationError();
     await call("pause_campaign", { campaign_id: input.campaignId });
   }
-  if (input.operation === "send_now") {
+  if (input.operation === "preview_send_now" || input.operation === "send_now") {
     const source = await getRecruitingRoleCampaign(deps, actor, target, {
       serverId: input.serverId,
       campaignId: input.campaignId,
     });
     await guard();
     if (
-      !run ||
       source.status !== "ready" ||
       source.serverId !== input.serverId ||
       source.campaign?.id !== input.campaignId
@@ -288,25 +289,54 @@ export async function executeRecruitingSequence(
     const queued = source.leads
       .filter((lead) => !lead.contactedAt && lead.status !== BOUNCED)
       .map((lead) => lower(lead.email));
-    const shown = new Set(input.recipients.map(lower));
-    // The press confirms exactly the people its dialog listed: the whole queue, read in full.
     if (
       source.nextLeadCursor ||
       source.leadsComplete === false ||
-      queued.length !== shown.size ||
-      queued.some((email) => !shown.has(email))
+      source.leads.some((lead) => lead.contactedAt === undefined)
     )
-      throw new Error("Nothing was sent: the people waiting are not the ones the page showed.");
+      throw new Error("The whole queue could not be read.");
     const confirmed = await confirmedRecipients(deps.prisma, actor, input.campaignId);
     const unconfirmed = queued.filter((email) => !confirmed.has(email));
     if (unconfirmed.length)
       throw new Error(
         `Nothing was sent: no send card confirmed ${unconfirmed.join(", ")} for this campaign.`,
       );
+    if (input.operation === "preview_send_now") {
+      const display = await describeCampaignActivation(
+        async (tool, args) =>
+          (await call(
+            tool === "native_instantly_get_campaign" ? "get_campaign" : "list_leads",
+            args,
+          )) as Record<string, unknown> | undefined,
+        input.campaignId,
+        null,
+        null,
+        undefined,
+        true,
+      );
+      const preview = queuedEmailPreview(input.campaignId, display);
+      const emails = new Set(preview.emails.map((row) => lower(row.email)));
+      if (emails.size !== queued.length || queued.some((email) => !emails.has(email)))
+        throw new Error("The queue changed while reading the emails.");
+      return RecruitingSequenceOutputSchema.parse({
+        roleId: input.roleId,
+        roleTitle: workspace.role.title,
+        campaign: null,
+        mailboxes: [],
+        sendNowPreview: preview,
+      });
+    }
+    if (!run) throw new IsolationError();
+    const shown = new Set(input.recipients.map(lower));
+    if (queued.length !== shown.size || queued.some((email) => !shown.has(email)))
+      throw new Error("Nothing was sent: the people waiting are not the ones the page showed.");
+    context.sendNowRevision = input.expectedRevision;
     // One press, one send-now: the same press arriving again changes nothing.
     const idempotencyKey = `instantly-send-now:${actor.spaceId}:${input.campaignId}:${input.clientNonce}`;
     const pressed = await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey } });
     if (pressed && pressed.spaceId !== actor.spaceId) throw new IsolationError();
+    if (pressed && pressed.status !== "completed")
+      throw new Error("This press did not complete. Review the queue again.");
     if (!pressed) {
       await deps.prisma.externalEffect.create({
         data: {
@@ -319,6 +349,7 @@ export async function executeRecruitingSequence(
             serverId: input.serverId,
             campaignId: input.campaignId,
             recipients: queued,
+            expectedRevision: input.expectedRevision,
             confirmedOn: "page",
           },
         },
