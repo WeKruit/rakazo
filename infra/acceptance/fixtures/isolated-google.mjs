@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { GoogleCalendarEmulator } from "../../../packages/adapters/src/google-calendar-emulator.ts";
 
+import { checkMailConsent, isIsolatedAddress } from "./loopback-mail.mjs";
+
 export const gmailHost = "gmailmcp.googleapis.com";
 const gmailSend = "https://www.googleapis.com/auth/gmail.send";
 const gmailRead = "https://www.googleapis.com/auth/gmail.readonly";
@@ -65,7 +67,7 @@ export function decodeSubmission(raw) {
 }
 
 /** OAuth and mailbox boundaries shared by isolated browser journeys. */
-export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailReads = [] } = {}) {
+export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailReads = [], loopbackOrigin = undefined } = {}) {
   const calendar = new GoogleCalendarEmulator();
   const gmail = `https://${gmailHost}/mcp/v1`;
   const refreshGrants = new Map();
@@ -199,11 +201,12 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
           {name:"From",value:m.from},{name:"To",value:m.to}, ...(m.inReplyTo?[{name:"In-Reply-To",value:m.inReplyTo.startsWith("<")?m.inReplyTo:`<${m.inReplyTo}@branch-mail.example.test>`}]:[])]} }));
       return Response.json({id:threadId,messages});
     }
-    if (url.pathname.endsWith("/messages/send") && init.method === "POST") {
+    if (url.pathname === "/gmail/v1/users/me/messages/send" && init.method === "POST") {
       if (!grant.scopes.includes(gmailSend)) return new Response(null, { status: 403 });
       const submission = JSON.parse(init.body);
       const message = decodeSubmission(submission.raw);
-      if (message.from !== owner || !inbox.has(message.to))
+      if (message.from !== owner || !inbox.has(message.to) ||
+          (loopbackOrigin && (!isIsolatedAddress(message.from) || !isIsolatedAddress(message.to))))
         return new Response(null, { status: 403 });
       if (submission.threadId) {
         const chain = threadMessages(submission.threadId);
@@ -231,6 +234,7 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
     calendar,
     mailReceipts() {
       return {
+        ...(loopbackOrigin ? { transport: "in-process mail emulator", browserOrigin: loopbackOrigin } : {}),
         accounts: [...new Set([...grants.values()].map(grant => grant.owner))],
         sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt, subject, body, attachments = []}) => ({
           id, threadId, from, to, receivedAt, subject, body, attachments: attachments.map(({bytes, ...metadata}) => metadata),
@@ -244,6 +248,7 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       return google(url, { ...init, body });
     },
     consent(url, owner, service) {
+      if (loopbackOrigin) checkMailConsent(url, loopbackOrigin, owner);
       const requested = new URL(url).searchParams.get("scope")?.split(" ") ?? [];
       const isMail =
         service === gmailHost ||

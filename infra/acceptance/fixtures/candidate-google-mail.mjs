@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-const testMailbox = (address) => typeof address === "string" && /^[^\s@]+@branch-mail\.example\.test$/i.test(address);
+import { isIsolatedAddress } from "./loopback-mail.mjs";
 
 function candidateView(message, inbound) {
   return {
@@ -26,7 +26,7 @@ export function candidateGoogleMail() {
   return {
     inbox, clientReplies,
     register(addresses) {
-      if (!Array.isArray(addresses) || !addresses.length || !addresses.every(testMailbox))
+      if (!Array.isArray(addresses) || !addresses.length || !addresses.every(isIsolatedAddress))
         throw Error("Only isolated candidate inboxes can be registered.");
       for (const address of addresses) if (!inbox.has(address)) inbox.set(address, []);
     },

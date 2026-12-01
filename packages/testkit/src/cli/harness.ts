@@ -199,8 +199,9 @@ async function main() {
     const candidateInbox = serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
       ? (await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")).candidateGoogleMail()
       : undefined;
+    const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
     const google = serveMode
-      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle(candidateInbox)
+      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle({ ...candidateInbox, loopbackOrigin: loopbackMail ? webOrigin : undefined })
       : undefined;
     const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode, google });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
@@ -226,6 +227,10 @@ async function main() {
     if (crm) process.env.SIGNUP_ALLOWLIST = crm.email;
     const restoreIdentity = crm ? configureJourneyIdentity(process.env.API_URL!) : undefined;
     const emulatedProvider = journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch;
+    if (loopbackMail) {
+      const { checkMailHarness } = await import("../../../../infra/acceptance/fixtures/loopback-mail.mjs");
+      checkMailHarness({ webOrigin, liveHosts: process.env.HARNESS_LIVE_HOSTS, candidateInbox, crm });
+    }
     const pipedream = new PipedreamConnector(
       {
         clientId: "fake-client-id",
@@ -243,7 +248,9 @@ async function main() {
       composio: new ComposioEmulator(),
       pipedream,
       email,
-      remoteConnectors: crm
+      remoteConnectors: loopbackMail
+        ? { fetch: thirdParties.fetch, resolveHostname: thirdParties.resolveHostname }
+        : crm
         ? journeyProviderTransport(process.env.API_URL!)
         : liveConnectors(emulatedProvider, thirdParties.resolveHostname),
       integrationsCatalogUrl: "https://catalog.example.test/",

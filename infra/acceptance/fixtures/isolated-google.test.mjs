@@ -20,8 +20,10 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
     id, threadId: id + "-thread", from: sender, to,
     subject: "Availability", body: "Thursday at noon", receivedAt: "2026-12-01T11:00:00Z",
   });
-  const google = isolatedGoogle({ clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
-  const redirect = "http://localhost/mcp/oauth/callback";
+  const inbox = new Map([[sender, []], ["outside@example.org", []]]);
+  const origin = "http://127.0.0.1:5180";
+  const google = isolatedGoogle({ inbox, loopbackOrigin: origin, clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
+  const redirect = `${origin}/mcp/oauth/callback`;
   const request = (url, body, headers = {}) =>
     google.fetch(new URL(url), {
       method: "POST",
@@ -62,6 +64,15 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
     grant_type: "refresh_token",
     refresh_token: first.refresh_token,
   });
+  const headers = { authorization: `Bearer ${second.access_token}` };
+  const send = (to) => request("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+    JSON.stringify({ raw: gmailRawMessage({ from: owner, to, subject: "Test", body: "Hello" }) }), headers);
+  assert.equal((await send("outside@example.org")).status, 403);
+  assert.equal((await send("unregistered@branch-mail.example.test")).status, 403);
+  assert.deepEqual(google.mailReceipts().sent, []);
+  assert.equal((await send(sender)).status, 200);
+  assert.equal(google.mailReceipts().sent.length, 1);
+  assert.equal(inbox.get(sender)[0].body, "Hello");
   for (const token of [first, second]) {
     assert.equal(token.scope, scope);
     const tools = await request(

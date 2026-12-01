@@ -732,6 +732,16 @@ function noteBrokenTools(name, chats) {
   }
 }
 async function play(journey, label, owner, mailbox, out) {
+  if (journey.requireLoopbackMail) {
+    const { loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
+    if (process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY !== "1")
+      throw new InfraError("The send-after-connect journey requires a loopback-only mail fixture.");
+    const origin = loopbackMailOrigin(ORIGIN);
+    const evidence = await fetch(`${loopbackMailOrigin(BASE)}/__e2e/google-mail`, { redirect: "error" });
+    const receipt = evidence.ok && await evidence.json();
+    if (receipt?.transport !== "in-process mail emulator" || receipt.browserOrigin !== origin)
+      throw new InfraError("The local backend has not confirmed its in-process mail transport.");
+  }
   if (journey.checkInterestReply) await outreachMail();
   const user = client();
   let credentials = mailbox;

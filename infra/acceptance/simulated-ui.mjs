@@ -1,3 +1,4 @@
+import { loopbackBrowserRequest, loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 import { fillRecruiterForm } from "./recruiter-form.mjs";
 // The simulated customer's browser (simulated-customer.mjs --ui): the recruiter uses the real
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
@@ -53,16 +54,25 @@ export const STANDING_BUTTON = /(Send when I say send|always|一律|总是|以�
 // signing in again (sign-ins are rate limited across every test on the environment).
 export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false }) {
   const testkit = createRequire(new URL("../../packages/testkit/package.json", import.meta.url));
-  browser ??= await testkit("@playwright/test").chromium.launch(
-    process.env.RAKAZO_SIM_SYSTEM_CHROMIUM === "1" ? { executablePath: "/usr/bin/chromium" } : {},
-  );
+  const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
+  if (loopbackMail) loopbackMailOrigin(origin);
+  browser ??= await testkit("@playwright/test").chromium.launch({
+    ...(process.env.RAKAZO_SIM_SYSTEM_CHROMIUM === "1" ? { executablePath: "/usr/bin/chromium" } : {}),
+    // Chromium also applies this closed local proxy to redirects and popup navigations.
+    ...(loopbackMail ? { args: ["--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1"] } : {}),
+  });
   // A phone-width journey uses a phone's screen, so layout and touch problems show up too.
   const context = await browser.newContext({
     ...(mobile
       ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
       : { viewport: { width: 1440, height: 900 } }),
+    ...(loopbackMail ? { serviceWorkers: "block" } : {}),
     locale: chinese ? "zh-CN" : "en-US",
   });
+  if (loopbackMail) {
+    await context.route("**/*", route => loopbackBrowserRequest(route.request().url(), origin)
+      ? route.continue() : route.abort("blockedbyclient"));
+  }
   if (cookie)
     await context.addCookies(
       cookie.split("; ").map((pair) => {
@@ -81,6 +91,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   for (let attempt = 0; !cookie; attempt += 1) {
     const response = await context.request.post(`${origin}/api/auth/sign-in/email`, {
       headers: { origin },
+      ...(loopbackMail ? { maxRedirects: 0 } : {}),
       data: { email, password },
       failOnStatusCode: false,
     });
