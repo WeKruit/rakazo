@@ -386,3 +386,5 @@ that repeats into the existing line instead of adding another.
 - Follow a recruiter-provided address from the first observed send to its role profile. Reopen a saved item after the person gains a sourced or CRM identity, after a verified address change, and with conflicting identifiers. Check both the number of visible people and access to the original material.
 
 - A periodic mail preview reached the role before the full message and suppressed its delivery. Have the scan and push paths hand off the same source-scoped original. Replay both arrival orders and two mailboxes that use the same provider ID, then verify independently what reached the inbox and what the role saved in the person's profile.
+
+- Keep one owning module on each historical expectation and journey. Link a newer scenario only when the actual acceptance condition carries over. When a failure spans search, mail, or profile views, trace the same request, person, role and source across the handoff and reopen the first module that lost that record.
