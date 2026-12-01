@@ -616,7 +616,8 @@ test("cardAnswer sends a button id, a filled form, or the typed text", () => {
       },
     },
   };
-  assert.deepEqual(cardAnswer(form, "会说就行 5年"), {
+  assert.equal(cardAnswer(form, "会说就行 5年"), null);
+  assert.deepEqual(cardAnswer(form, "会说就行 5年", { level: "会说", years: 5, note: "会说就行 5年" }), {
     action: "accept",
     content: { level: "会说", years: 5, note: "会说就行 5年" },
   });

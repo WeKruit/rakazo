@@ -501,6 +501,7 @@ const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant calle
 Use "stop" only when a goal tells you to press Stop: name the role chat in "chat"; you press its Stop button and write nothing. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
+For a form, use "fields" as a JSON object containing the values you choose for its named fields. Use true/false for switches, numbers for numeric fields, and a list for multiple choices. If you only know part of the answer, say that part in chat.
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
 - {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
@@ -516,7 +517,7 @@ const describeCards = (cards) =>
     ? cards
         .map(
           (card, i) =>
-            `[${i}] in "${card.chat}"${card.send ? " SEND CONFIRMATION" : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : card.approval ? ` APPROVAL (approve_send presses ${buttonLabel(card, "allow")}, deny_send presses ${buttonLabel(card, "deny")}; answer_card types your words under it instead)` : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${Object.keys(card.schema.properties ?? {}).join(", ")} (type your answer)` : ""}`,
+            `[${i}] in "${card.chat}"${card.send ? " SEND CONFIRMATION" : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : card.approval ? ` APPROVAL (approve_send presses ${buttonLabel(card, "allow")}, deny_send presses ${buttonLabel(card, "deny")}; answer_card types your words under it instead)` : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${JSON.stringify(card.schema)} (fill the fields you can answer)` : ""}`,
         )
         .join("\n")
     : "(none)";
@@ -1175,7 +1176,7 @@ async function play(journey, label, owner, mailbox, out) {
             ? { action: "send", body: edited || card.mailReply.body, cc: card.mailReply.cc ?? [] }
             : card.send
               ? answer
-              : cardAnswer(card, answer);
+              : cardAnswer(card, answer, move.fields);
         if (value === null && !connectedInBrowser) {
           log(`${label}: recruiter writes under the card: ${answer}`);
           if (ui) {
@@ -1190,7 +1191,9 @@ async function play(journey, label, owner, mailbox, out) {
           const action = card.actions.find((item) => item.id === (card.mailReply ? answer : value));
           pressed = action
             ? await ui.clickLabel(action.label, { messageId: card.messageId, editedReply: edited })
-            : // A form card takes the typed text in its field; the API gets the parsed content.
+            : card.schema && value?.content
+              ? await ui.answerForm(card.schema, value.content, card.messageId)
+              :
               typeof answer === "string" &&
               (await ui.answerTyped(typeof value === "string" ? value : answer, card.messageId));
           if (!pressed) problems.push(`could not use "${action?.label ?? "Answer"}" on the selected card`);

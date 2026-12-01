@@ -953,7 +953,7 @@ export const JOURNEYS = [
     sends: true,
     calendar: true,
     chinese: true,
-    maxTurns: 20,
+    maxTurns: 36,
     persona: `${AGENCY_RECRUITER} You emailed three candidates for a client role and want Kruit to run the conversations with them, over many emails each, until the right one has a call booked.`,
     facts: (recipients, tag) => {
       const [first] = recipients;

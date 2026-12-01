@@ -1,3 +1,4 @@
+import { fillRecruiterForm } from "./recruiter-form.mjs";
 // The simulated customer's browser (simulated-customer.mjs --ui): the recruiter uses the real
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
 // pages such as Sequence, Inbox and Contacts and reads what they show, and every step leaves a
@@ -359,6 +360,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       return false;
     },
     /** Types a custom answer into the card's answer box and sends it; false when there is none. */
+    async answerForm(schema, content, messageId) {
+      const card = page.locator(`[data-message-id=${JSON.stringify(messageId)}]`);
+      if (!(await fillRecruiterForm(card, schema, content))) return false;
+      await settle();
+      return true;
+    },
     async answerTyped(text, messageId) {
       const card = messageId ? page.locator(`[data-message-id=${JSON.stringify(messageId)}]`) : page;
       let box = card.getByRole("textbox", { name: /^(Answer|回答|答案)$/ }).last();

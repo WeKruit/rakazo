@@ -1,3 +1,4 @@
+import { recruiterFormAnswer } from "./recruiter-form.mjs";
 import { profilesIn } from "./request-completion.mjs";
 import { SUPPLIER, TOOL_NAME } from "./ui-regressions-checks.mjs";
 
@@ -424,37 +425,9 @@ export function recipientsOf(title, detail) {
  * one of its labels, a filled form for a form card, otherwise the typed text as a custom answer.
  * Null when a form's choices, or an approval's buttons, hold none of the answer: the recruiter
  * writes it in the chat instead. */
-export function cardAnswer(card, text) {
+export function cardAnswer(card, text, fields) {
   const typed = String(text ?? "").trim();
-  if (card.schema) {
-    const content = {};
-    // A form with several fields takes "field: value" lines, one per field, as the page's
-    // separate boxes do; anything else fills each field with the whole answer.
-    const lines = new Map(
-      typed.split("\n").flatMap((line) => {
-        const at = line.indexOf(":");
-        return at > 0 ? [[line.slice(0, at).trim(), line.slice(at + 1).trim()]] : [];
-      }),
-    );
-    for (const [name, field] of Object.entries(card.schema.properties ?? {})) {
-      const own = lines.get(name) ?? (field.title ? lines.get(field.title) : undefined);
-      const choices = field.enum ?? field.oneOf?.map((option) => option.const) ?? null;
-      if (choices) {
-        const chosen = choices.find((choice) => typed.includes(String(choice)));
-        // An answer none of the choices holds is typed under the card, as a recruiter would.
-        if (chosen === undefined) return null;
-        content[name] = chosen;
-      } else if (field.type === "boolean") content[name] = /^(是|对|要|yes|y|true)/i.test(typed);
-      else if (field.type === "number" || field.type === "integer")
-        content[name] = Number(typed.match(/\d+/)?.[0] ?? field.minimum ?? 0);
-      else if (field.type === "array") {
-        const items = field.items?.enum ?? field.items?.anyOf?.map((option) => option.const) ?? [];
-        const picked = items.filter((item) => typed.includes(String(item)));
-        content[name] = picked.length ? picked : items.slice(0, 1);
-      } else content[name] = own || typed || "按 JD 来";
-    }
-    return { action: "accept", content };
-  }
+  if (card.schema) return recruiterFormAnswer(card.schema, typed, fields);
   const button = card.actions.find((action) => action.label === typed || action.id === typed);
   // An approval card takes only its buttons: other words are typed under it, as on the page.
   return button ? button.id : card.approval ? null : typed;

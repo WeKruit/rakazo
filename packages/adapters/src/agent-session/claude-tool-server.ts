@@ -202,7 +202,7 @@ export function createClaudeToolServer(
             {
               name: "open_recruiting_chat",
               description:
-                "Open the selected existing recruiting conversation so its SDK process can receive a native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
+                "Prepare the selected existing recruiting conversation to receive a native SendMessage. Opening alone delivers no assignment. Use its exact address from the recruiting directory: kruit or role-<id>.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -540,7 +540,7 @@ export function createClaudeToolServer(
         content: [
           {
             type: "text",
-            text: JSON.stringify({ address: to, ready: true }),
+            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: false }),
           },
         ],
       };
@@ -569,7 +569,7 @@ export function createClaudeToolServer(
       bindSource?.(item.run.id, role.address, req);
       const ready = await peer.prepareSend(role.address, item.run.signal);
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...role, ready }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...role, ready, assignmentDispatched: false }) }],
       };
     }
     if (item.approvedEffectId) {

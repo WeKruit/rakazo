@@ -88,6 +88,8 @@ import {
 } from "./session-load.js";
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
+import { RoleHandoffs } from "./claude-role-handoff.js";
+
 const STATE = "claude-agent-sdk";
 type Source = {
   messageId: string;
@@ -134,7 +136,7 @@ type Run = {
   input?: Input;
   source?: Source;
   recruiterSources?: Map<string, Source>;
-  handoffSources?: Map<string, Source>;
+  handoffs?: RoleHandoffs;
   answer?: ClaudeCardAnswer;
 };
 function roleMailInputId(input: Input | undefined) {
@@ -563,7 +565,8 @@ export async function driveClaudeRecruitingSession(
       // recruiter addressed this role directly and no peer return is owed.
       awaitingBackground = Boolean(event.background_tasks?.length);
       if (awaitingBackground) return {};
-      const reasons: string[] = [];
+      const pendingHandoff = run?.handoffs?.beforeStop();
+      const reasons: string[] = pendingHandoff ? [pendingHandoff] : [];
       const mailInputId = activeMailInput();
       if (mailInputId && !event.stop_hook_active) {
         const { error } = await checkMailDisposition(mailInputId);
@@ -1026,7 +1029,7 @@ export async function driveClaudeRecruitingSession(
       withdrawn,
       (runId, address, original) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
-        (run.handoffSources ??= new Map()).set(address, original);
+        (run.handoffs ??= new RoleHandoffs()).prepare(address, original);
       },
     );
     toolEndpoint = await listenClaudeTools(tools.server);
@@ -1374,12 +1377,14 @@ export async function driveClaudeRecruitingSession(
                   if (
                     e.hook_event_name !== "PostToolUse" ||
                     e.agent_id ||
-                    e.session_id !== endpoint.nativeSessionId ||
-                    !owed
+                    e.session_id !== endpoint.nativeSessionId
                   )
                     return {};
                   const receipt = nativeMessageReceipt(e.tool_response);
-                  if (receipt) await confirmReturn(owed, e.tool_use_id, receipt);
+                  if (receipt) {
+                    run?.handoffs?.acknowledge(e.tool_use_id, receipt);
+                    if (owed) await confirmReturn(owed, e.tool_use_id, receipt);
+                  }
                   return {};
                 },
               ],
@@ -1552,7 +1557,7 @@ export async function driveClaudeRecruitingSession(
                         : reservation && "reason" in reservation
                           ? reservation.reason
                           : undefined;
-                  const prepared = target && intendedRun?.handoffSources?.get(target);
+                  const prepared = target && intendedRun?.handoffs?.source(target);
                   const original = prepared || handoffSource();
                   const sourceError =
                     endpoint.title === "kruit" &&
@@ -1566,7 +1571,7 @@ export async function driveClaudeRecruitingSession(
                   const text = ok
                     ? await endpoint.sourceFor(target!, raw.message!, original)
                     : raw.message;
-                  if (ok && target) intendedRun?.handoffSources?.delete(target);
+                  if (ok && target) intendedRun?.handoffs?.submitting(target, event.tool_use_id);
                   return {
                     hookSpecificOutput: {
                       hookEventName: "PreToolUse",
