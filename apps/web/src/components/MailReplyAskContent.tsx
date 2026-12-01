@@ -55,6 +55,7 @@ export function MailReplyAskContent({
     sending: t`Sending…`,
     sent: t`Sent`,
     discarded: t`Discarded`,
+    not_sent: t`This reply was not sent.`,
     failed: t`Failed`,
     unknown: t`Delivery unconfirmed`,
   };
@@ -132,7 +133,7 @@ export function MailReplyAskContent({
             <Trans>Sent email</Trans>
           </span>
         ) : null}
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{reply.from}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{reply.to.join(", ")}</span>
         <Badge
           variant="outline"
           className={

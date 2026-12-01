@@ -327,6 +327,7 @@ function receivedMailContent(text: unknown, html: unknown, snippet: unknown) {
 /** The recorded card outcome is business state, not an instruction to repeat the original tool. */
 export function mailReplyOutcome(reply: Pick<MailReply, "status">) {
   const outcome = {
+    not_sent: "This draft closed before dispatch. No email was sent from this card. Other cards have their own receipts.",
     discarded:
       "The reply card was created and the user discarded it. Nothing was sent from this card.",
     failed: "The reply card recorded a definite send failure; it was not sent.",

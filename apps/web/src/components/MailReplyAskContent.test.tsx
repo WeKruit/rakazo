@@ -170,7 +170,15 @@ it("validates Cc and preserves the edited draft after a submission failure witho
     await view.close();
   }
 });
-it.each(["sent", "discarded", "failed", "unknown"] as const)(
+it("identifies a closed unsent draft by its recipient while collapsed", async () => {
+  const view = await mount({ ...reply, status: "not_sent" });
+  const summary = view.container.querySelector('[data-testid="mail-reply-card"] button');
+  expect(summary?.textContent).toContain(reply.to[0]);
+  expect(summary?.textContent).toContain("This reply was not sent.");
+  await view.close();
+});
+
+it.each(["sent", "discarded", "failed", "unknown", "not_sent"] as const)(
   "renders persisted %s history without another send action",
   async (status) => {
     const view = await mount({ ...reply, status });

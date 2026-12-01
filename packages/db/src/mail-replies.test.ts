@@ -282,6 +282,15 @@ it.each([
   },
 );
 
+it("distinguishes an unsubmitted approval closed by a later conversation from a provider failure", () => {
+  const state = mailReplyState(draft, {
+    status: "failed", request: null, updatedAt: new Date(),
+    result: { dispatched: false, cardConfirmation: { closed: true, runId: "later" } },
+  });
+  expect(state).toMatchObject({ status: "not_sent", sentAt: null });
+  expect(state.error).toBeUndefined();
+});
+
 it("uses only the same native POST identity for Sent and displays its actual receipt body", () => {
   const request = boundDirectApprovalRequest(
     { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_reply_to_email" },

@@ -282,7 +282,7 @@ export const MailReplySchema = z.strictObject({
     inboxKey: z.string().optional(),
     roleId: Id.optional(),
   }),
-  status: z.enum(["needs_approval", "sending", "sent", "discarded", "failed", "unknown"]),
+  status: z.enum(["needs_approval", "sending", "sent", "discarded", "not_sent", "failed", "unknown"]),
   sentAt: IsoDate.nullable(),
   canAnswer: z.boolean().optional(),
   error: z.string().optional(),

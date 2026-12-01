@@ -107,6 +107,14 @@ export function mailReplyState(draft: MailReply, effect: Effect): MailReply {
     object(provider?.data) ??
     provider;
   const payload = object(envelope?.data) ?? envelope;
+  if (
+    effect.status === "failed" &&
+    result?.dispatched === false &&
+    object(result.cardConfirmation)?.closed === true
+  ) {
+    const { error: _error, ...unchangedDraft } = draft;
+    return { ...unchangedDraft, status: "not_sent", sentAt: null };
+  }
   const error =
     effect.status === "failed" ||
     provider?.isError === true ||
