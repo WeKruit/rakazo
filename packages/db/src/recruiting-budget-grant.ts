@@ -177,6 +177,71 @@ export async function proposeRecruitingSearchBudget(
   return result;
 }
 
+/** An opening choice forwards both the request and the recruiter's later button press. Only
+ * the native, unchanged choice for the request which created this exact role may cite it. */
+async function roleOpeningBudgetSource(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  source: SourceMessage,
+  choice: SourceMessage,
+  quote: string,
+) {
+  if (!choice.runId || !quotesText(source.blocks, quote)) return null;
+  const [original] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT original.id FROM events e
+    JOIN runs owner ON owner.id=e."runId" AND owner.id=${choice.runId}
+      AND owner."threadId"=e."threadId" AND owner."spaceId"=e."spaceId" AND owner."userId"=${scope.userId}
+    JOIN messages original ON original.id=owner."sourceMessageId" AND original."threadId"=owner."threadId"
+    JOIN messages card ON card.id=e.payload->>'messageId' AND card."threadId"=owner."threadId" AND card."runId"=owner.id
+    CROSS JOIN LATERAL (SELECT card.blocks->(e.payload->>'askIndex')::integer AS block) ask
+    JOIN recruiting_role_revisions seed ON seed."roleId"=${scope.roleId} AND seed.revision=1
+    WHERE e."spaceId"=${scope.spaceId} AND e."threadId"=${choice.threadId} AND e.type='thread.choice'
+      AND e.payload->>'answerMessageId'=${choice.id} AND e.payload->>'answeredByUserId'=${scope.userId}
+      AND seed."sourceRefs" @> jsonb_build_array(jsonb_build_object('kind','original_material',
+        'anchor',jsonb_build_object('kind','message','messageId',original.id)))
+      AND ask.block->>'kind'='ask' AND ask.block->>'status'='answered'
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements(ask.block->'actions') a
+                  WHERE a->>'id'=ask.block->>'answer'
+                    AND a->>'label'=(SELECT m.blocks->0->>'text' FROM messages m WHERE m.id=${choice.id}))
+      AND original.seq < ${choice.seq} AND NOT EXISTS (SELECT 1 FROM messages interrupted
+        WHERE interrupted."threadId"=original."threadId" AND interrupted.role='user'
+          AND interrupted.seq>original.seq AND interrupted.seq<${choice.seq})`;
+  if (!original) return null;
+  return tx.message.findFirst({
+    where: { id: original.id, threadId: choice.threadId },
+    include: humanMessageInclude,
+  });
+}
+
+async function currentSearchSource(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  source: SourceMessage,
+) {
+  const forwarded = originalRecruiterMessageId(source.clientNonce);
+  const current = forwarded
+    ? await tx.message.findFirst({
+        where: { id: forwarded, thread: { userId: scope.userId, spaceId: scope.spaceId } },
+        include: humanMessageInclude,
+      })
+    : source;
+  if (!current || !isNativeHumanMessage(current)) throw new IsolationError();
+  await tx.$queryRaw`SELECT id FROM threads WHERE id=${current.threadId} FOR UPDATE`;
+  const newer = await tx.message.findFirst({
+    where: {
+      role: "user",
+      OR: [
+        { threadId: current.threadId, seq: { gt: current.seq } },
+        { threadId: source.threadId, seq: { gt: source.seq } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (newer)
+    throw new IsolationError("Read the recruiter's newer message before changing the budget.");
+  return current;
+}
+
 async function grantRecruitingSearchBudget(
   tx: Prisma.TransactionClient,
   scope: Scope,
@@ -184,13 +249,13 @@ async function grantRecruitingSearchBudget(
   effectId: string,
   input: Grant,
 ) {
-  const forwarded = originalRecruiterMessageId(source.clientNonce);
-  const human = forwarded
-    ? await tx.message.findFirst({
-        where: { id: forwarded, thread: { userId: scope.userId, spaceId: scope.spaceId } },
-        include: humanMessageInclude,
-      })
-    : source;
+  const current = await currentSearchSource(tx, scope, source);
+  const human =
+    current.id !== source.id &&
+    !input.amountSourceMessageId &&
+    !quotesText(current.blocks, input.authorizationQuote)
+      ? await roleOpeningBudgetSource(tx, scope, source, current, input.authorizationQuote)
+      : current;
   const request = await tx.recruitingSearchRequest.findFirst({
     where: { roleId: scope.roleId },
     orderBy: { sourceSeq: "desc" },
@@ -206,19 +271,13 @@ async function grantRecruitingSearchBudget(
     throw new IsolationError(
       "The decision must cite the recruiter's current message and the current search request.",
     );
-  const newer = await tx.message.findFirst({
-    where: { threadId: human.threadId, role: "user", seq: { gt: human.seq } },
-    select: { id: true },
-  });
-  if (newer)
-    throw new IsolationError("Read the recruiter's newer message before changing the budget.");
   await lockRecruitingSearchBudget(tx, scope.userId);
   const applied = await tx.externalEffect.findFirst({
     where: {
       spaceId: scope.spaceId,
       kind: "recruiting_research",
       status: "completed",
-      run: { userId: scope.userId, threadId: scope.threadId },
+      run: { userId: scope.userId, spaceId: scope.spaceId },
       request: { path: ["operation"], equals: "set_search_budget" },
       result: { path: ["sourceMessageId"], equals: human.id },
     },
@@ -226,7 +285,11 @@ async function grantRecruitingSearchBudget(
   });
   if (applied) {
     const prior = applied.request as unknown as Grant;
-    if (prior.requestId !== input.requestId || prior.totalUsd !== input.totalUsd)
+    if (
+      (applied.result as { budgetRoleId?: string })?.budgetRoleId !== scope.roleId ||
+      prior.requestId !== input.requestId ||
+      prior.totalUsd !== input.totalUsd
+    )
       throw new IsolationError("This original decision has already been applied.");
     const result = await roleRequestProgress(tx, scope);
     await tx.externalEffect.update({
@@ -286,7 +349,7 @@ async function grantRecruitingSearchBudget(
     const { amountExpression: amount, amountUsd, change } = input;
     if (
       !amount ||
-      !amountUsd ||
+      amountUsd == null ||
       !change ||
       !input.authorizationQuote.includes(amount) ||
       (input.authorizationQuote === amount &&
@@ -375,12 +438,45 @@ export async function applyRecruitingSearchInstruction(
     input.sourceMessageId !== originalRecruiterMessageId(message.clientNonce)
   )
     throw new IsolationError("The named message is not the recruiter's current input.");
+  if (input.operation !== "set_search_target" || !input.initialBudget)
+    await currentSearchSource(tx, scope, message);
   let progress = await setRoleSearchTarget(
     tx,
     scope,
     message,
     input.operation === "resume_search" ? { resume: true } : input,
   );
+  if (input.operation === "set_search_target" && input.initialBudget) {
+    if (!progress.requestId) throw new IsolationError();
+    const terms = input.initialBudget;
+    const grant: Grant = {
+      operation: "set_search_budget",
+      requestId: progress.requestId,
+      currency: terms.currency,
+      previousTotalUsd: null,
+      totalUsd: terms.totalUsd,
+      amountUsd: terms.totalUsd,
+      change: "total",
+      authorizationQuote: terms.authorizationQuote,
+      amountExpression: terms.amountExpression,
+      ...(terms.currencyExpression ? { currencyExpression: terms.currencyExpression } : {}),
+    };
+    const parent = await tx.externalEffect.findUniqueOrThrow({
+      where: { id: effectId },
+      select: { runId: true },
+    });
+    const child = await tx.externalEffect.create({
+      data: {
+        spaceId: scope.spaceId,
+        runId: parent.runId,
+        kind: "recruiting_research",
+        status: "executing",
+        idempotencyKey: "search-target-budget:" + effectId,
+        request: grant,
+      },
+    });
+    progress = await grantRecruitingSearchBudget(tx, scope, message, child.id, grant);
+  }
   await tx.externalEffect.update({
     where: { id: effectId },
     data: { status: "completed", result: progress },
@@ -389,7 +485,7 @@ export async function applyRecruitingSearchInstruction(
     progress = await roleRequestProgress(tx, scope);
     await tx.externalEffect.update({ where: { id: effectId }, data: { result: progress } });
   }
-  if (progress.requestId)
+  if (progress.requestId && !(input.operation === "set_search_target" && input.initialBudget))
     await continueRoleDiscovery(tx, scope, `target:${message.id}`, progress.requestId);
   return progress;
 }

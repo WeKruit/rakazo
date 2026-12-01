@@ -5,8 +5,8 @@ export const MIN_SEARCH_RUN_USD = 0.012;
 const budgetTerms = {
   requestId: z.string().min(1),
   currency: z.literal("USD"),
-  previousTotalUsd: z.number().finite().positive().nullable(),
-  totalUsd: z.number().finite().positive(),
+  previousTotalUsd: z.number().finite().nonnegative().nullable(),
+  totalUsd: z.number().finite().nonnegative(),
 };
 export const RecruitingSearchBudgetProposalSchema = z.strictObject({
   ...budgetTerms,
@@ -50,7 +50,7 @@ export const RecruitingSearchBudgetInputSchema = z.strictObject({
   amountUsd: z
     .number()
     .finite()
-    .positive()
+    .nonnegative()
     .optional()
     .describe("USD value of the amountExpression, before computing any cumulative total."),
   change: z

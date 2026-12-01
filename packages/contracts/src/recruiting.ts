@@ -870,6 +870,17 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("set_search_target"),
+    initialBudget: RecruitingSearchBudgetInputSchema.pick({
+      totalUsd: true,
+      currency: true,
+      currencyExpression: true,
+      authorizationQuote: true,
+    })
+      .extend({ amountExpression: z.string().trim().min(1).max(150) })
+      .nullable()
+      .describe(
+        "The recruiter's explicit USD ceiling for this new request, quoted in their own words. Use null only when they gave no spend limit. Target and limit take effect together before paid discovery.",
+      ),
     asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
     sourceMessageId: RecruitingId.optional().describe(
       "Original recruiter message ID, if supplied. The server binds the current human input, including one forwarded from Kruit.",
