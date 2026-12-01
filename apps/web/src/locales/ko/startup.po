@@ -5903,3 +5903,19 @@ msgstr ""
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "채용 담당자가 제공함 · 연락 완료"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "응답 대기 중"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "잠정 수락"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "초대 수락"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Declined"
+msgstr ""

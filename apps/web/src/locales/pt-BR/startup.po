@@ -5903,3 +5903,19 @@ msgstr ""
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "Fornecido pelo recrutador · contato realizado"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "Aguardando resposta"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "Aceito provisoriamente"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "Convite aceito"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Declined"
+msgstr ""

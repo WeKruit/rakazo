@@ -6501,15 +6501,3 @@ msgstr "Fourni par le recruteur · contacté"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Removed from Files"
 msgstr "Supprimé des fichiers"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Awaiting response"
-msgstr "En attente de réponse"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Tentatively accepted"
-msgstr "Participation provisoire"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Accepted invitation"
-msgstr "Invitation acceptée"
