@@ -341,3 +341,5 @@ that repeats into the existing line instead of adding another.
 
 - When an approval adds a field to a stored ask block, run the event-format golden test. Record the new format and verify a previously answered role-choice card without that field still opens.
 - 2026-11-30 — A repeated role archive left the saved timestamp untouched and still told the agent that it changed. Carry the transaction’s actual change flag through the native tool, its stored effect and event. Check both the first and repeated archive and restore on the same published shortlist.
+- 2026-11-30 — Saving a first email for named people must carry its requested schedule through the same operation. An ordinary approval keeps the sending service’s existing window. Verify each mailbox timestamp and recipient against the approved window, including after an overnight wait.
+- 2026-11-30 — A native recipient lookup can use POST for a read. Distinguish completing sender setup from dispatching the requested draft. A declined draft can have a definite outcome while a lost response to a real mailbox or draft write remains uncertain.

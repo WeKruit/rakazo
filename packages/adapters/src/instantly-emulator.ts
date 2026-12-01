@@ -431,8 +431,6 @@ export class InstantlyEmulator {
     const now = this.now();
     for (const campaign of this.campaigns.values()) {
       if (campaign.status !== 1) continue;
-      const window = nextSendWindow(campaign, now);
-      if (window && !window.now) continue;
       const gap = this.atOnce
         ? 0
         : (Number(campaign.email_gap) > 0 ? Number(campaign.email_gap) : 10) * 60_000;
@@ -440,6 +438,9 @@ export class InstantlyEmulator {
       let next = this.nextSend.get(campaign.id) ?? now.getTime();
       for (const lead of this.leads.values()) {
         if (lead.campaign !== campaign.id || lead.timestamp_last_contact) continue;
+        if (next > now.getTime()) break;
+        const window = nextSendWindow(campaign, new Date(next));
+        if (window && !window.now) next = Date.parse(window.at);
         if (next > now.getTime()) break;
         const first = firstStep(campaign);
         const at = new Date(next).toISOString();

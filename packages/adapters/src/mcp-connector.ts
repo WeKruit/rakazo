@@ -2026,7 +2026,8 @@ export class McpConnector implements ConnectorProvider {
             await assertScope();
             if (call.route!.toolName === "native_instantly_reply_to_email")
               await this.assertSchedulingConfirmationDispatch(call, context, rest);
-            wrote = true;
+            // Instantly lists leads with POST. The read cannot modify a lead or campaign.
+            if (method !== "POST" || path !== "/leads/list") wrote = true;
           }
           return rest(method, path, body);
         },
@@ -2057,6 +2058,10 @@ export class McpConnector implements ConnectorProvider {
                   ).campaigns,
               }))
           : undefined,
+        () => {
+          // Mailbox setup has completed. Track writes for the requested operation from here.
+          wrote = false;
+        },
       );
       // The provider and role binding have both committed by this point. A failed subscription
       // cannot undo a saved draft; the send boundary verifies it again before releasing outreach.

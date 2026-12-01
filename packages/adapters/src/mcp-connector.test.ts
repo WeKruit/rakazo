@@ -4349,6 +4349,24 @@ describe("local native Instantly campaign and lead tools", () => {
     },
   );
 
+  it("keeps a failed lead listing a read even though the provider uses POST", async () => {
+    const f = fixture();
+    const fetch = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        if (
+          init?.method === "POST" &&
+          new URL(logicalHref(input, init)).pathname === "/api/v2/leads/list"
+        )
+          throw new DOMException("lost read response", "TimeoutError");
+        return fetch(input, init);
+      }),
+    );
+    const events = await f.run("list_leads", { campaign_id: CAMPAIGN });
+    expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+  });
+
   it("a write that never started has a known outcome", async () => {
     const f = fixture();
     vi.stubGlobal(
@@ -4978,6 +4996,21 @@ describe("local native Instantly campaign and lead tools", () => {
     ).toHaveLength(1);
   });
 
+  it("asks for a timezone before creating an exact schedule on a new role", async () => {
+    const f = fixture();
+    const events = await f.run("ensure_role_campaign", {
+      role_id: "role-1",
+      send_hours: {
+        timing: { from: "09:00", to: "20:00" },
+        days: { "0": false, "1": true, "2": true, "3": true, "4": true, "5": true, "6": false },
+      },
+    });
+    expect(events[0]).toMatchObject({ type: "error", message: expect.stringMatching(/timezone/i) });
+    expect(
+      f.state.requests.some((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
+    ).toBe(false);
+  });
+
   it("schedules Pacific weekday hours in Mountain time one hour later", async () => {
     const f = fixture();
     delete f.state.campaign.sequences;
@@ -5582,43 +5615,64 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(sends(f)).toEqual([]);
     });
 
-    it("sends a confirmed send at once on an older weekday-hours campaign at night", async () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(NIGHT);
-      try {
-        const { f } = await roleWithSixteen();
-        f.state.campaign.status = 1;
-        f.state.campaign.campaign_schedule = WEEKDAYS_9_TO_5;
-        await f.run("add_shortlist_leads", {
-          candidates: [{ candidate_key: "nick", email: "nick@x.test", first_name: "Nick" }],
+    it.each(["09:00–17:00", "09:00–20:00"])(
+      "saves %s Pacific hours together with a person's own email",
+      async (range) => {
+        const { f, binding } = await roleWithSixteen();
+        const hours =
+          range === "09:00–17:00"
+            ? "weekdays_9_to_5"
+            : {
+                timing: { from: "09:00", to: "20:00" },
+                days: WEEKDAYS_9_TO_5.schedules[0]!.days,
+              };
+        const saved = f.result(
+          await f.run("ensure_role_campaign", {
+            steps: [{ subject: "Hello Abe", body: "Abe, interested?" }],
+            recipients: ["abe@x.test"],
+            send_hours: hours,
+            timezone: "America/Los_Angeles",
+          }),
+        );
+        expect(saved).toMatchObject({ ownEmailSavedFor: ["abe@x.test"], sendHours: hours });
+        expect(binding.state.sendHours).toEqual(hours);
+        expect(f.state.campaign.campaign_schedule).toMatchObject({
+          schedules: [
+            {
+              timing: { from: "10:00", to: range === "09:00–17:00" ? "18:00" : "21:00" },
+              timezone: "America/Boise",
+            },
+          ],
         });
-        f.state.requests.length = 0;
-        const out = f.result(await f.run("activate_campaign", { recipients: ["nick@x.test"] }));
-        const calls = f.state.requests
-          .filter((r) => r.method !== "GET" && !r.path.endsWith("/leads/list"))
-          .map((r) => `${r.method} ${r.path}`);
-        // Paused only to widen the hours, then the named person is added and sending resumes.
-        expect(calls).toEqual([
-          `POST /api/v2/campaigns/${CAMPAIGN}/pause`,
-          `PATCH /api/v2/campaigns/${CAMPAIGN}`,
-          "POST /api/v2/leads/add",
-          `POST /api/v2/campaigns/${CAMPAIGN}/activate`,
-        ]);
-        expect(JSON.stringify(f.state.campaign.campaign_schedule)).toContain('"name":"Any time"');
-        // Queued, not sent: one mailbox sends about one email every 10 minutes.
-        expect(out).toMatchObject({
-          queued: true,
-          recipients: ["nick@x.test"],
-          state: expect.stringContaining(
-            // Minutes, never a local clock: gate b2005684 converted one to the wrong day.
-            "it should be out within about 15 minutes from now at the latest",
-          ),
-        });
-        expect(out).not.toHaveProperty("firstEmailAt");
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+        expect(sends(f)).toEqual([]);
+      },
+    );
+
+    it.each(["17:00", "20:00"])(
+      "keeps an existing window ending at %s on ordinary approval",
+      async (to) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NIGHT);
+        try {
+          const { f } = await roleWithSixteen();
+          f.state.campaign.status = 1;
+          const savedWindow = {
+            schedules: [{ ...WEEKDAYS_9_TO_5.schedules[0]!, timing: { from: "09:00", to } }],
+          };
+          f.state.campaign.campaign_schedule = savedWindow;
+          await f.run("add_shortlist_leads", {
+            candidates: [{ candidate_key: "nick", email: "nick@x.test", first_name: "Nick" }],
+          });
+          f.state.requests.length = 0;
+          const out = f.result(await f.run("activate_campaign", { recipients: ["nick@x.test"] }));
+          expect(f.state.campaign.campaign_schedule).toEqual(savedWindow);
+          expect(f.state.requests.some((r) => r.path.endsWith("/pause"))).toBe(false);
+          expect(out).toMatchObject({ queued: true, firstEmailAt: "2026-11-13T15:00:00.000Z" });
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it("keeps business hours the recruiter asked for and says when the first email goes out", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -6346,6 +6400,30 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({ ownEmailSavedFor: ["noah@x.test", "ada@x.test"] });
       });
 
+      it("keeps a named recipient draft uncertain when the provider applied its write but the response was lost", async () => {
+        const { f } = await roleWithSixteen();
+        const fetch = globalThis.fetch;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            const response = await fetch(input, init);
+            if (
+              init?.method === "PATCH" &&
+              new URL(logicalHref(input, init)).pathname === "/api/v2/leads/lead-abe"
+            )
+              throw new DOMException("lost acknowledgement", "TimeoutError");
+            return response;
+          }),
+        );
+        const events = await saveForAbe(f);
+        expect(
+          f.state.campaignLeads.find((person) => person.email === "abe@x.test")?.payload,
+        ).toEqual(OWN_VARIABLES);
+        expect(events).toEqual([
+          { type: "error", message: expect.any(String), outcome: "uncertain" },
+        ]);
+      });
+
       it("still refuses an unknown or ambiguous person with one question, adding nobody", async () => {
         const { f } = await roleWithSixteen();
         f.state.addToCampaign = true;
@@ -6360,12 +6438,11 @@ describe("local native Instantly campaign and lead tools", () => {
             { linkedin_url: "https://www.linkedin.com/in/sam-b", address: "sam.b@x.test" },
           ]),
         ];
-        const message = async (recipients: string[]) =>
-          (
-            (await f.run("ensure_role_campaign", { steps: [OWN], recipients }))[0] as {
-              message: string;
-            }
-          ).message;
+        const message = async (recipients: string[]) => {
+          const events = await f.run("ensure_role_campaign", { steps: [OWN], recipients });
+          expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+          return (events[0] as { message: string }).message;
+        };
         for (const who of ["Sam Lee", "Sam", "Nobody Known"])
           expect(await message([who])).toContain(
             `Nothing was saved: ${who} is not one of this role's candidates with a saved email, or more than one person matches.`,
