@@ -453,7 +453,7 @@ export async function waitForRecruitingAgentRun(
     ended && bound && outstanding && deps.artifacts
       ? await observeRecruitingTerminal(
           deps.prisma,
-          deps.artifacts,
+          { kind: "worker", artifacts: deps.artifacts },
           key,
           bound.creationKey,
           payload.agentRunId,
@@ -508,7 +508,7 @@ export async function waitForRecruitingAgentRun(
     }
     let fulfilledInResults = false;
     let deliveryText = text;
-    if (observed && discovery?.requestId) {
+    if (observed && discovery?.requestId && status === "completed") {
       const role = { ...key, roleId: discovery.roleId };
       const facts = (await roleRequestFacts(tx, role, [role.roleId])).get(role.roleId);
       if (!facts || facts.progress.requestId !== discovery.requestId || facts.progress.stopped) {
@@ -581,6 +581,8 @@ ${asked}`;
               ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
             },
           });
+    if (observed && discovery && (status === "cancelled" || status === "failed"))
+      await settleRecruitingSearchReceipt(tx, key, discovery, observed, false);
     if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
       await settleRecruitingSearchReceipt(tx, key, discovery, observed, true);
       await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingTargetMetInResults":true}'::jsonb

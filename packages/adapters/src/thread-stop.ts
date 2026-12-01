@@ -29,7 +29,8 @@ import { cancelComputerRunWork } from "./computer-idle.js";
 import { screenLeaseIdForRun } from "./computer-lifecycle.js";
 import { toComputerRef } from "./computer-support.js";
 import { cancelPeopleSearchRuns } from "./people-search-cancel.js";
-import { peopleSearchRunEnded } from "./people-search-runs.js";
+import { callPeopleSearchRun, peopleSearchRunEnded } from "./people-search-runs.js";
+import { observeRecruitingTerminal } from "./recruiting-observed-terminal.js";
 
 function backgroundRunWhere(scope: {
   spaceId: string;
@@ -415,6 +416,7 @@ export async function stopThreadRuns(
     }
     return {
       stopNotice,
+      bindings: discovery?.bindings ?? [],
       runIds: ids,
       computers,
       leases,
@@ -433,6 +435,30 @@ export async function stopThreadRuns(
   await deps.events.wakeSessions(sessionIds);
   // Ask the provider to end each active search after the local stop commits.
   const outcome = await cancelPeopleSearchRuns(searches);
+  for (const binding of stopped.bindings) {
+    if (
+      !outcome.ended.some((end) => end.id === binding.providerRunId && end.status === "cancelled")
+    )
+      continue;
+    // Read the native terminal object, including incurred cost, through the original route.
+    // A failed verification keeps the reservation for the worker to reconcile after resume.
+    try {
+      const receipt = await callPeopleSearchRun({ runId: binding.providerRunId });
+      await observeRecruitingTerminal(
+        deps.prisma,
+        { kind: "stop" },
+        { ...actor, ...target, botId: binding.botId },
+        binding.creationKey,
+        binding.providerRunId,
+        receipt,
+      );
+    } catch (error) {
+      getLogger().warn("people_search.stop_receipt", {
+        id: binding.providerRunId,
+        error: String(error),
+      });
+    }
+  }
   const notice = stopped.stopNotice;
   if (notice && outcome.ended.length && !outcome.failed.length) {
     const provider = outcome.ended.every(({ status }) => status === "cancelled")

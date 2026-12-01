@@ -309,6 +309,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     async stop(groupId) {
       const names = ["Stop", inChinese("Stop")].filter(Boolean);
       const bar = page.getByTestId("composer-bar");
+      // The native request may commit before the subscribed role UI paints its Stop control.
+      const buttonVisible = bar.getByRole("button", {name: new RegExp("^(" + names.join("|") + ")$")});
+      await buttonVisible.waitFor({state:"visible",timeout:10_000}).catch(() => undefined);
       for (const name of names) {
         const button = bar.getByRole("button", { name, exact: true });
         if (!(await button.isVisible())) continue;

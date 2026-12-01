@@ -2739,7 +2739,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const { stopThreadRuns } = await import("../../adapters/src/thread-stop.js");
       const selected = await roleRunFixture("在上海找工程师");
       const other = await roleRunFixture();
-      const ids = [];
+      const ids: string[] = [];
+      const native = await exaRoute(userId);
       for (const f of [selected, other]) {
         const roleId = f.role.role.id;
         const creationKey = "stop-create-" + roleId;
@@ -2762,10 +2763,24 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             kind: "mcp",
             status: "completed",
             idempotencyKey: creationKey,
-            request: {},
+            request: boundDirectApprovalRequest(
+              native,
+              { query: "Shanghai engineers" },
+              "__rakazoCatalogTool",
+            ) as Prisma.InputJsonValue,
             recruitingExaSource: true,
             result: {
-              recruitingSearchBinding: { roleId, requestId: f.message.id, creationKey, runId },
+              recruitingSearchBinding: {
+                roleId,
+                requestId: f.message.id,
+                creationKey,
+                runId,
+                createdAt: new Date().toISOString(),
+                requirementsRevision: 1,
+                candidateKeys: [],
+                hardCriteria: [],
+                maxPeople: 10,
+              },
             },
           },
         });
@@ -2795,7 +2810,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       });
       const fetch = vi.fn(async () =>
         confirmed
-          ? Response.json({ id: ids[0], status: "cancelled" })
+          ? Response.json({ id: ids[0], status: "cancelled", costDollars: { total: 0.025 } })
           : new Response(null, { status: 503 }),
       );
       vi.stubEnv("EXA_API_KEY", "isolated-test");
@@ -2818,10 +2833,36 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         vi.unstubAllGlobals();
         vi.unstubAllEnvs();
       }
-      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect(fetch).toHaveBeenCalledWith(
         "https://api.exa.ai/agent/runs/" + ids[0] + "/cancel",
         expect.objectContaining({ method: "POST" }),
       );
+      expect(fetch).toHaveBeenCalledTimes(confirmed ? 2 : 1);
+      const matches = { roleId: selected.role.role.id, sourceMessageId: selected.message.id };
+      const savedRequest = await prisma.recruitingSearchRequest.findUniqueOrThrow({
+        where: { roleId_sourceMessageId: matches },
+      });
+      expect(savedRequest.activeSearchKey).toBe(confirmed ? null : "stop-create-" + matches.roleId);
+      expect(savedRequest.stoppedAt).toBeInstanceOf(Date);
+      if (confirmed) {
+        const source = await recruiting.createThreadMessage(prisma, {
+          threadId: selected.thread.id,
+          role: "user",
+          blocks: [{ kind: "text", text: "只要做过支付系统的，继续找10个" }],
+        });
+        const scope = paidScope(selected);
+        await prisma.$transaction((tx) =>
+          recruiting.setRoleSearchTarget(tx, scope, source, { resume: true }),
+        );
+        expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+          requestId: selected.message.id,
+          remaining: 10,
+        });
+        const charge = await prisma.usageRecord.findFirst({
+          where: { runId: selected.run.id, model: "agent_run", usageSource: "provider_receipt" },
+        });
+        expect(Number(charge?.costUsd)).toBe(0.025);
+      }
       expect((await list(selected)).roleSearchActive).toBeFalsy();
       expect((await list(selected)).background).toEqual([]);
       expect((await list(other)).roleSearchActive).toBe(true);

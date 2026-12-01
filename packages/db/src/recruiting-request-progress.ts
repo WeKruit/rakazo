@@ -732,7 +732,7 @@ export async function stopRoleDiscovery(
   providerRunId?: string,
 ) {
   const stopped = await tx.$queryRaw<
-    { activeSearchKey: string | null; runId: string | null }[]
+    { activeSearchKey: string | null; runId: string | null; botId: string | null }[]
   >`WITH stopped AS (
     UPDATE recruiting_search_requests current_request SET "stoppedAt"=CURRENT_TIMESTAMP
     WHERE ("roleId","sourceMessageId") = (SELECT q."roleId",q."sourceMessageId" FROM recruiting_search_requests q
@@ -752,8 +752,8 @@ export async function stopRoleDiscovery(
         AND e.result#>>'{recruitingSearchBinding,requestId}'=current_request."sourceMessageId"
     )`
     } RETURNING "roleId","sourceMessageId","activeSearchKey")
-    SELECT q."activeSearchKey", bound."runId" FROM stopped q LEFT JOIN LATERAL (
-    SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId" FROM external_effects e
+    SELECT q."activeSearchKey", bound."runId", bound."botId" FROM stopped q LEFT JOIN LATERAL (
+    SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId", n."botId" FROM external_effects e
     JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
     WHERE e."idempotencyKey"=q."activeSearchKey" AND e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
       AND e.status='completed' AND e."recruitingExaSource" AND NOT e.result ? 'recruitingCollectionEffectId'
@@ -762,6 +762,11 @@ export async function stopRoleDiscovery(
       AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
       AND starts_with(e.result#>>'{recruitingSearchBinding,runId}', 'agent_run_')) bound ON true`;
   return {
+    bindings: stopped.flatMap((row) =>
+      row.runId && row.botId && row.activeSearchKey
+        ? [{ providerRunId: row.runId, botId: row.botId, creationKey: row.activeSearchKey }]
+        : [],
+    ),
     stopped: stopped.length > 0,
     awaitingReceipt: stopped.some((row) => row.activeSearchKey && !row.runId),
     searches: stopped.flatMap((row) => (row.runId ? [row.runId] : [])),

@@ -20,7 +20,7 @@ const marker = "__rakazoCatalogTool";
  * The first receipt wins, including one collected concurrently by the ordinary connector. */
 export async function observeRecruitingTerminal(
   prisma: PrismaClient,
-  artifacts: ArtifactStore,
+  observer: { kind: "worker"; artifacts: ArtifactStore } | { kind: "stop" },
   scope: { threadId: string; botId: string; spaceId: string; userId: string },
   creationKey: string,
   providerRunId: string,
@@ -28,7 +28,14 @@ export async function observeRecruitingTerminal(
 ) {
   const receipt = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
-    if (!(await uncollectedRecruitingSearches(tx, 1, creationKey)).length) return;
+    // An explicit Stop can settle a confirmed cancellation even while the request is paused.
+    // Any people in an already completed search still belong to the ordinary collection path.
+    if (observer.kind === "stop" && mcpObject(returned)?.status !== "cancelled") return;
+    if (
+      observer.kind === "worker" &&
+      !(await uncollectedRecruitingSearches(tx, 1, creationKey)).length
+    )
+      return;
     const creation = await tx.externalEffect.findFirst({
       where: {
         idempotencyKey: creationKey,
@@ -49,6 +56,20 @@ export async function observeRecruitingTerminal(
       binding.creationKey !== creationKey ||
       providerRunId !== binding.runId ||
       mcpObject(returned)?.id !== providerRunId
+    )
+      return;
+    if (
+      observer.kind === "stop" &&
+      (!binding.requestId ||
+        !(await tx.recruitingSearchRequest.findFirst({
+          where: {
+            roleId: binding.roleId,
+            sourceMessageId: binding.requestId,
+            activeSearchKey: creationKey,
+            role: { sourceThreadId: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
+          },
+          select: { roleId: true },
+        })))
     )
       return;
     const route =
@@ -117,8 +138,15 @@ export async function observeRecruitingTerminal(
     "agent_run",
     provider,
   );
-  if (mcpObject(provider)?.status === "completed") {
-    const outcome = await collectRecruitingTerminalPeople({ prisma, artifacts }, receipt.winner.id);
+  if (observer.kind === "stop" && mcpObject(provider)?.status === "cancelled") {
+    await prisma.$transaction((tx) =>
+      settleRecruitingSearchReceipt(tx, scope, receipt.binding, receipt.winner.id, false),
+    );
+  } else if (observer.kind === "worker" && mcpObject(provider)?.status === "completed") {
+    const outcome = await collectRecruitingTerminalPeople(
+      { prisma, artifacts: observer.artifacts },
+      receipt.winner.id,
+    );
     if (outcome !== "obsolete")
       await prisma.$transaction(async (tx) => {
         if (outcome === "empty")
