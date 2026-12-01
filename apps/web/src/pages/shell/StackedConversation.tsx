@@ -227,6 +227,7 @@ export function StackedConversation({
     <section
       aria-label={title}
       data-docked-conversation={docked ? "" : undefined}
+      data-stacked-conversation-panel={docked ? undefined : ""}
       className={
         docked
           ? "hidden w-96 shrink-0 flex-col border-e border-border bg-background lg:flex"

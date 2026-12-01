@@ -172,10 +172,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       .sort((a, b) => b.doneMs - a.doneMs)
       .slice(0, 8);
   };
-  const buttons = async () =>
+  const buttons = async (panel) =>
     (
-      await page
-        .locator("main button:visible, main a:visible, section button:visible")
+      await (panel ?? page)
+        .locator(panel ? "button:visible, a:visible" : "main button:visible, main a:visible, section button:visible")
         .evaluateAll((nodes) =>
           nodes
             .map((node) => (node.getAttribute("aria-label") || node.innerText || "").trim())
@@ -185,10 +185,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     ).filter((name, index, all) => all.indexOf(name) === index);
   // Gate 8856cf75 (mobile-first-look): page text leaves out input boxes, so a search box on the
   // screen read as missing and Kruit's true "you can search" was graded a false claim.
-  const fields = async () =>
+  const fields = async (panel) =>
     (
-      await page
-        .locator("main input:visible:not([type=checkbox]):not([type=radio]), main textarea:visible")
+      await (panel ?? page)
+        .locator(panel ? "input:visible:not([type=checkbox]):not([type=radio]), textarea:visible" : "main input:visible:not([type=checkbox]):not([type=radio]), main textarea:visible")
         .evaluateAll((nodes) =>
           nodes.flatMap((node) => {
             const label = (node.getAttribute("aria-label") || node.getAttribute("placeholder") || "").trim();
@@ -328,8 +328,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** What the recruiter sees now: the address, the page's text, and the buttons on it. */
     async view(limit = 3500) {
       await settle();
-      const text = await page.evaluate(() => {
-        const surface = document.querySelector("main") ?? document.body;
+      const stacked = page.locator("[data-stacked-conversation-panel]:visible").last();
+      const panel = await stacked.isVisible() ? stacked : null;
+      const surface = panel ?? page.locator("main, body:not(:has(main))").first();
+      const text = await surface.evaluate((surface) => {
         let text = surface.innerText;
         // Chromium includes every option of a closed native dropdown in innerText.
         for (const select of surface.querySelectorAll("select")) {
@@ -342,8 +344,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const seen = {
         url: page.url().replace(origin, ""),
         text: text.length > limit ? `${text.slice(0, limit)}\n…` : text,
-        buttons: await buttons(),
-        fields: await fields(),
+        buttons: await buttons(panel),
+        fields: await fields(panel),
         ...(openedLink ? { openedLink } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
         ...(calls?.length ? { calls } : {}),

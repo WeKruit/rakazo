@@ -29,6 +29,15 @@ test("the recruiter reads the editable draft and acts only on the chosen message
     const calendar = await ui.view();
     assert.match(calendar.text, /UTC/);
     assert.doesNotMatch(calendar.text, /Pacific\/Midway/);
+    await ui.page.setContent(`<main>Kruit main chat<button>Open role</button><textarea aria-label="Main message"></textarea></main>
+      <section aria-label="Seattle role" data-stacked-conversation-panel>
+        <h2>Seattle role</h2><p>Confirm the first email to Ethan</p><button>Approve</button><textarea aria-label="Role message"></textarea>
+      </section>`);
+    const role = await ui.view();
+    assert.match(role.text, /Confirm the first email to Ethan/);
+    assert.deepEqual(role.buttons, ["Approve"]);
+    assert.deepEqual(role.fields, ["Role message"]);
+
   } finally {
     await ui.close();
   }
