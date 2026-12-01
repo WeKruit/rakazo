@@ -365,3 +365,5 @@ that repeats into the existing line instead of adding another.
 - Check each edited recruiting instruction in its installed skill as well as the product source. Exercise the account route, approved timing and recipient separately, and check the skill still fits its 8,000-character limit.
 - For opposite answers from two devices, compare when the second answer entered the original card’s session with when the role creation committed. Test both arrival orders and an answer after commit using two actual logins.
 - A recruiter may reject one person without rejecting everyone with the same title. Clarify the scope of ambiguous feedback before changing a role’s search, including the wording of the next query.
+- Check the downloadable CSV from the same published roster in subsequent rounds as well as in calibration. A message that mentions an attachment is insufficient evidence that a recruiter can open it.
+- A reservation may cover work already in flight. Release the resulting list and files independently of the decision to authorize another paid search.
