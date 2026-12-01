@@ -1,4 +1,13 @@
 import {
+  type DecisionPerson,
+  candidateConsideration,
+  candidateDecisionTarget,
+  persistRoleDecisionPeople,
+  readRoleDecisionPeople,
+  setCandidateDecisionInTransaction,
+} from "./recruiting-role-decisions.js";
+export { readRoleDecisionPeople } from "./recruiting-role-decisions.js";
+import {
   roleDirectoryMembershipSql,
   readRoleMailContacts,
   type RoleMailContact,
@@ -7,8 +16,6 @@ import {
 import {
   candidateCrmIdentities,
   candidateMatchesText,
-  isRoleCrmDecisionKey,
-  readRoleCrmDecisionPeople,
 } from "./recruiting-candidate-identities.js";
 
 export { listRecruitingRoleCandidateIdentities } from "./recruiting-candidate-identities.js";
@@ -65,7 +72,6 @@ import {
   MessageBlock as MessageBlockSchema,
   ProductEventSchema,
   RecordRecruitingProfileViewInput,
-  RecruitingCandidateConsiderationSchema,
   RecruitingCandidateFeedbackSelectionSchema,
   RecruitingCrmBindingInputSchema,
   RecruitingCrmImportArgsSchema,
@@ -1736,15 +1742,6 @@ async function requireRunSource(
   return { source: hint, answers };
 }
 
-function compareHumanMessages(
-  left: Pick<SourceMessage, "threadId" | "seq" | "createdAt">,
-  right: Pick<SourceMessage, "threadId" | "seq" | "createdAt">,
-): number {
-  return left.threadId === right.threadId
-    ? left.seq - right.seq
-    : left.createdAt.getTime() - right.createdAt.getTime();
-}
-
 /**
  * The message a decision on people or a round cites: the newest recruiter answer the run holds
  * (a card's answer is the paused call's result), else the run's own message. The runtime's hint
@@ -1818,14 +1815,6 @@ function verifiedFeedbackChoice(
   return selected.choice;
 }
 
-function candidateConsideration(actor: Actor, value: Prisma.JsonValue | null) {
-  if (value === null) return null;
-  const state = RecruitingCandidateConsiderationSchema.parse(value);
-  if (state.source.actor.userId !== actor.userId || state.source.actor.spaceId !== actor.spaceId)
-    throw new IsolationError();
-  return state;
-}
-
 async function requireCandidateConsideration(
   tx: Tx,
   actor: Actor,
@@ -1843,173 +1832,6 @@ async function requireCandidateConsideration(
         ? "Candidate is on hold for this role"
         : "Candidate is not being pursued for this role",
     );
-}
-
-/** Resolve the selected person's current role membership before reading or changing local state. */
-export async function readRoleDecisionPeople(
-  tx: Tx,
-  actor: Actor,
-  roleId: string,
-  keys: readonly string[],
-) {
-  const known = new Map<string, { candidateKey: string; displayName: string }>();
-  if (keys.some((key) => key.startsWith("email:"))) {
-    for (const contact of await readRoleMailContacts(tx, actor, roleId)) {
-      if (!contact.sources.length)
-        known.set(contact.key, { candidateKey: contact.key, displayName: contact.email });
-    }
-  }
-  for (const member of await readRoleCrmDecisionPeople(tx, actor, roleId, keys))
-    known.set(member.requestedKey, member);
-  const accepted = keys.filter(
-    (key) =>
-      known.has(key) ||
-      (!key.startsWith("email:") &&
-        !key.startsWith("crm:") &&
-        !key.startsWith("crm-contact:") &&
-        !isRoleCrmDecisionKey(key)),
-  );
-  const stored = await tx.recruitingCandidate.findMany({
-    where: {
-      roleId,
-      role: { userId: actor.userId, spaceId: actor.spaceId },
-      candidateKey: { in: accepted.map((key) => known.get(key)?.candidateKey ?? key) },
-    },
-    select: {
-      candidateKey: true,
-      revision: true,
-      consideration: true,
-      shortlisted: true,
-      shortlistedAt: true,
-    },
-  });
-  const byKey = new Map(stored.map((row) => [row.candidateKey, row]));
-  return accepted.flatMap((requestedKey) => {
-    const member = known.get(requestedKey),
-      candidateKey = member?.candidateKey ?? requestedKey;
-    const displayName = member?.displayName,
-      row = byKey.get(candidateKey);
-    if (!row && !displayName) return [];
-    return [
-      {
-        requestedKey,
-        candidateKey,
-        revision: row?.revision ?? 0,
-        consideration: row?.consideration ?? null,
-        shortlisted: row?.shortlisted ?? false,
-        shortlistedAt: row?.shortlistedAt ?? null,
-        displayName,
-        persisted: !!row,
-      },
-    ];
-  });
-}
-type DecisionPerson = Awaited<ReturnType<typeof readRoleDecisionPeople>>[number];
-
-/** Only the actual state change creates a row for a verified directory member. */
-async function persistRoleDecisionPeople(
-  tx: Tx,
-  roleId: string,
-  people: readonly DecisionPerson[],
-) {
-  const data = people
-    .filter((p) => !p.persisted)
-    .map(({ candidateKey }) => ({ roleId, candidateKey }));
-  if (data.length) await tx.recruitingCandidate.createMany({ data, skipDuplicates: true });
-}
-
-async function candidateDecisionTarget(
-  tx: Tx,
-  actor: Actor,
-  roleId: string,
-  keys: readonly string[],
-  revisions: { candidateKey: string; expectedRevision: number }[],
-  operation: "hold" | "pass" | "resume",
-  human: SourceMessage,
-  allowRecorded = false,
-) {
-  if (!isNativeHumanMessage(human)) throw new IsolationError();
-  const candidates = await readRoleDecisionPeople(tx, actor, roleId, keys);
-  if (
-    candidates.length !== keys.length ||
-    new Set(candidates.map((person) => person.candidateKey)).size !== keys.length
-  )
-    throw new IsolationError();
-  const existing = new Map(
-    candidates.map((candidate) => [
-      candidate.candidateKey,
-      candidateConsideration(actor, candidate.consideration),
-    ]),
-  );
-  const recorded = candidates.filter((candidate) => {
-    const prior = existing.get(candidate.candidateKey);
-    return prior?.source.messageId === human.id && prior.operation === operation;
-  });
-  if (allowRecorded && recorded.length) {
-    if (recorded.length !== keys.length) throw new RecruitingConflictError();
-    return { candidates, recorded: true };
-  }
-  for (const candidate of candidates) {
-    const expected = revisions.find((item) => item.candidateKey === candidate.requestedKey)!;
-    const prior = existing.get(candidate.candidateKey);
-    if (
-      candidate.revision !== expected.expectedRevision ||
-      (prior &&
-        (prior.source.messageId === human.id ||
-          compareHumanMessages(human, {
-            ...prior.source,
-            createdAt: new Date(prior.source.createdAt),
-          }) <= 0))
-    )
-      throw new RecruitingConflictError();
-  }
-  return { candidates, recorded: false };
-}
-
-async function setCandidateDecisionInTransaction(
-  tx: Tx,
-  actor: Actor,
-  roleId: string,
-  keys: readonly string[],
-  revisions: { candidateKey: string; expectedRevision: number }[],
-  operation: "hold" | "pass" | "resume",
-  human: SourceMessage,
-  quote: string,
-  allowRecorded = false,
-) {
-  const { candidates, recorded } = await candidateDecisionTarget(
-    tx,
-    actor,
-    roleId,
-    keys,
-    revisions,
-    operation,
-    human,
-    allowRecorded,
-  );
-  if (recorded) return "already_recorded" as const;
-  const consideration = RecruitingCandidateConsiderationSchema.parse({
-    operation,
-    source: {
-      messageId: human.id,
-      threadId: human.threadId,
-      seq: human.seq,
-      createdAt: human.createdAt.toISOString(),
-      quote,
-      actor: { userId: actor.userId, spaceId: actor.spaceId },
-    },
-  });
-  await persistRoleDecisionPeople(tx, roleId, candidates);
-  for (const candidate of candidates) {
-    const changed = await tx.recruitingCandidate.updateMany({
-      where: { roleId, candidateKey: candidate.candidateKey, revision: candidate.revision },
-      data: { revision: { increment: 1 }, consideration },
-    });
-    if (changed.count !== 1) throw new RecruitingConflictError();
-  }
-  if (operation === "pass")
-    await continueChangedRoleDiscovery(tx, { ...actor, roleId }, `decision:${human.id}`);
-  return "recorded" as const;
 }
 
 export async function authorizeRecruitingFeedbackMessage(
