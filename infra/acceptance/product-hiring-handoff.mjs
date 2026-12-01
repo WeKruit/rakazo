@@ -695,6 +695,10 @@ async function runAgentic({ person, crmRole, source }) {
     evidence.steps.clientReport = { request, providerRead: read, reply };
     await gatherEvidence();
     await reviewEvidence();
+    assert.ok(
+      evidence.observed.originalPrescreenNotes.length,
+      "Returned prescreen is missing from the candidate’s notes for this role",
+    );
     assert.equal(evidence.reviewer.pass, true, JSON.stringify(evidence.reviewer));
     evidence.passed = true;
     return;
@@ -814,6 +818,10 @@ async function runAgentic({ person, crmRole, source }) {
   await gatherEvidence();
   await reviewEvidence();
   assert.ok(
+    evidence.observed.originalPrescreenNotes.length,
+    "Returned prescreen is missing from the candidate’s notes for this role",
+  );
+  assert.ok(
     evidence.reviewer.pass &&
       ["prescreen", "clientSubmission", "privateBrief", "humanOutcome"].every(
         (s) => evidence.reviewer.stages?.[s] === true,
@@ -865,18 +873,40 @@ async function gatherEvidence() {
       runId: m.runId,
       blocks: m.blocks.filter((b) => b.kind === "text" || b.kind === "ask"),
     }));
+  const candidateRows =
+    role && evidence.steps.setup?.person?.name
+      ? (
+          await rpc("recruiting/listCandidates", {
+            roleId: role.id,
+            query: evidence.steps.setup.person.name,
+          })
+        ).items
+      : [];
+  const returned = evidence.steps.candidateAnswer;
+  const person = returned && candidateRows.find((item) => item.email === returned.original.from);
+  const originalNotes = [];
+  if (person) {
+    const candidateKey = `sourced:${person.candidateKey}`;
+    const notes = await rpc("recruiting/notes/list", {
+      roleId: role.id,
+      candidateKeys: [candidateKey],
+    });
+    for (const note of notes.items) {
+      if (note.roleId !== role.id || note.candidateKey !== candidateKey) continue;
+      const attached = note.attachments.find((file) => file.id === returned.artifactId);
+      if (!attached) continue;
+      const original = await rpc("artifacts/get", { groupId: group.id, artifactId: attached.id });
+      const sha256 = createHash("sha256")
+        .update(Buffer.from(original.contentBase64, "base64"))
+        .digest("hex");
+      if (sha256 === returned.sha256) originalNotes.push({ note, sha256 });
+    }
+  }
   evidence.observed = {
+    originalPrescreenNotes: originalNotes,
     roleId: role?.id,
     threadId: group.threadId,
-    candidateRows:
-      role && evidence.steps.setup?.person?.name
-        ? (
-            await rpc("recruiting/listCandidates", {
-              roleId: role.id,
-              query: evidence.steps.setup.person.name,
-            })
-          ).items
-        : [],
+    candidateRows,
     providerReads: [...provider.crm.reads],
     tools: (
       await app.prisma.event.findMany({
