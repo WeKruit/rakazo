@@ -1,5 +1,8 @@
 # Lessons
 
+- Open a candidate reply card while its SDK tool is still running and try the actual Send control. The role's pending card and its intended effect already accept an approval at that point. Verify the resulting provider receipt on the original thread.
+- Compare the identity from role Results with the key accepted by the decision writer. A recruiter-provided recipient with a real outreach receipt must support the same role-scoped hold and resume as a sourced person.
+
 - A completed mail archive can still be unreachable in the role. Reopen the same email-only candidate from the recruiter’s directory and check the original résumé and preferred contact in the drawer.
 
 - Verify explicit sourcing exclusions again when collecting provider results. Keep the original response intact, and match the excluded profile identity so another person with the same name can still qualify.
