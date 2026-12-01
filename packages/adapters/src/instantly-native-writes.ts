@@ -86,6 +86,20 @@ const Step = z.strictObject({
     .default(0)
     .describe("Days to wait before this step."),
 });
+const TimeOfDay = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const SendHoursPreset = z.enum(["weekdays_9_to_5", "any_time"]);
+const SendHours = z.union([
+  SendHoursPreset,
+  z.strictObject({
+    timing: z
+      .strictObject({ from: TimeOfDay, to: TimeOfDay })
+      .refine(({ from, to }) => from < to, "The start must precede the cutoff on the same day."),
+    days: z
+      .record(z.enum(["0", "1", "2", "3", "4", "5", "6"]), z.boolean())
+      .refine((days) => Object.values(days).some(Boolean), "Select at least one sending day."),
+  }),
+]);
+type SendHours = z.output<typeof SendHours>;
 const CampaignSetup = {
   eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
   steps: z.array(Step).min(1).max(10).optional().describe("Email sequence; first item is email 1."),
@@ -94,12 +108,9 @@ const CampaignSetup = {
     .max(64)
     .default("America/Chicago")
     .describe("The sending schedule's timezone."),
-  send_hours: z
-    .enum(["weekdays_9_to_5", "any_time"])
-    .optional()
-    .describe(
-      "When emails may go out; a campaign sends as soon as the recruiter confirms (any_time) unless they ask for weekdays_9_to_5.",
-    ),
+  send_hours: SendHoursPreset.optional().describe(
+    "When emails may go out; a campaign sends as soon as the recruiter confirms (any_time) unless they ask for weekdays_9_to_5.",
+  ),
 };
 const CreateCampaignInput = z.strictObject({
   name: z.string().min(1).max(200),
@@ -199,9 +210,9 @@ const EnsureRoleCampaignInput = z.strictObject({
     .optional()
     .describe("Sending mailbox; omit to use the last-used or first connected sending mailbox."),
   steps: CampaignSetup.steps,
-  timezone: CampaignSetup.timezone,
-  send_hours: CampaignSetup.send_hours.describe(
-    "Change when emails may go out; a sending campaign keeps sending in the new hours.",
+  timezone: CampaignSetup.timezone.removeDefault().optional(),
+  send_hours: SendHours.optional().describe(
+    "Set sending hours only when requested. Use timing.from/to (24-hour local time) and days (0 Sunday through 6 Saturday) for an exact window, with timezone. To change just a cutoff, read the saved start, days and timezone first.",
   ),
   recipients: Recipients.describe(
     "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
@@ -374,7 +385,7 @@ export const nativeInstantlyWrites = [
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. Emails go out as soon as the recruiter confirms; pass send_hours weekdays_9_to_5 only when the recruiter asks to send in business hours. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -444,6 +455,7 @@ export const providerTimezone = (zone: string) => PROVIDER_ZONE[zone] ?? zone;
 // UTC-7), so Pacific hours are scheduled in Mountain time, always exactly one hour ahead.
 const PACIFIC_WEEKDAYS = "Weekdays (Pacific)";
 const PACIFIC_ANY_TIME = "Any time (Pacific)";
+const PACIFIC_CUSTOM = "Custom (Pacific)";
 const PACIFIC = new Set([
   "America/Los_Angeles",
   "America/Vancouver",
@@ -729,7 +741,29 @@ const variablesFor = (binding: Copy, person: Person) => {
   return variables ? { custom_variables: variables } : {};
 };
 
-function campaignSchedule(hours: "weekdays_9_to_5" | "any_time", zone: string) {
+function campaignSchedule(hours: SendHours, zone: string) {
+  if (typeof hours === "object") {
+    const { timing, days } = hours;
+    const pacific = PACIFIC.has(zone);
+    // The provider's Pacific equivalent is one hour ahead. Refuse a range crossing its
+    // midnight rather than moving the cutoff or selecting different sending days.
+    if (pacific && timing.to >= "23:00")
+      throw new Error(
+        "This Pacific window reaches the mail service’s next calendar day; it cannot be saved as one window.",
+      );
+    const ahead = (value: string) =>
+      `${String(Number(value.slice(0, 2)) + 1).padStart(2, "0")}${value.slice(2)}`;
+    return {
+      schedules: [
+        {
+          name: pacific ? PACIFIC_CUSTOM : "Custom",
+          timing: pacific ? { from: ahead(timing.from), to: ahead(timing.to) } : timing,
+          days,
+          timezone: pacific ? "America/Boise" : providerTimezone(zone),
+        },
+      ],
+    };
+  }
   const anyTime = hours === "any_time";
   const pacific = PACIFIC.has(zone);
   return {
@@ -755,7 +789,11 @@ function campaignSchedule(hours: "weekdays_9_to_5" | "any_time", zone: string) {
   };
 }
 
-function campaignBody(name: string, setup: z.output<typeof CreateCampaignInput>) {
+type CampaignSettings = Omit<z.output<typeof CreateCampaignInput>, "send_hours"> & {
+  send_hours?: SendHours;
+};
+
+function campaignBody(name: string, setup: CampaignSettings) {
   return {
     name,
     campaign_schedule: campaignSchedule(setup.send_hours ?? "any_time", setup.timezone),
@@ -769,7 +807,7 @@ function campaignBody(name: string, setup: z.output<typeof CreateCampaignInput>)
 
 async function createCampaign(
   rest: InstantlyRest,
-  input: z.output<typeof CreateCampaignInput>,
+  input: CampaignSettings,
   allowPendingSender = false,
 ) {
   const connected = await requireOwnMailbox(rest, input.eaccount, allowPendingSender);
@@ -801,7 +839,7 @@ type RoleBinding = {
   /** Each person's own first email, by lowercased address. */
   drafts?: Record<string, FirstEmail>;
   /** Hours the recruiter asked for; without them a confirmed send goes out at once. */
-  sendHours?: "weekdays_9_to_5" | "any_time";
+  sendHours?: SendHours;
 };
 type StagedLead = {
   email: string;
@@ -933,13 +971,30 @@ export const EMPTY_ACTIVATION_DISPLAY: InstantlyActivationDisplay = {
   stopOnReply: null,
   schedule: null,
 };
-/** "Weekdays 09:00-17:00 America/Chicago" from Instantly's campaign_schedule, or null. */
+function providerWindows(campaign: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  const windows = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
+  return Array.isArray(windows)
+    ? windows.filter((window) => window && typeof window === "object")
+    : [];
+}
+
 function describeSchedule(campaign: Record<string, unknown> | undefined) {
-  const schedules = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
-  const first = Array.isArray(schedules) ? (schedules[0] as Record<string, unknown>) : undefined;
-  if (!first) return null;
-  if (first.name === PACIFIC_WEEKDAYS) return "Weekdays 09:00-17:00 Pacific time";
+  return providerWindows(campaign).map(describeWindow).filter(Boolean).join(" / ") || null;
+}
+
+function describeWindow(first: Record<string, unknown>) {
   const timing = first.timing as { from?: unknown; to?: unknown } | undefined;
+  if (
+    (first.name === PACIFIC_WEEKDAYS || first.name === PACIFIC_CUSTOM) &&
+    typeof timing?.from === "string" &&
+    typeof timing.to === "string"
+  ) {
+    const local = (value: string) =>
+      `${String((Number(value.slice(0, 2)) + 23) % 24).padStart(2, "0")}${value.slice(2)}`;
+    const days = first.days as Record<string, boolean> | undefined;
+    const selected = WEEKDAYS.filter((_, index) => days?.[String(index)]);
+    return `${selected.join(",") === "Mon,Tue,Wed,Thu,Fri" ? "Weekdays" : selected.join(", ")} ${local(timing.from)}-${local(timing.to)} Pacific time`;
+  }
   return (
     [
       typeof first.name === "string" ? first.name : null,
@@ -977,17 +1032,22 @@ function wallClock(at: Date, zone: string) {
   };
 }
 
-/**
- * When a sending campaign next emails the people queued in it, from its first sending window:
- * "now" inside the window, else the window's next start (its weekday and time in its zone).
- * Null when the schedule cannot be read. A queued person outside the window is not a failure.
- */
+type SendWindow = { now: true } | { now: false; at: string; local: string };
+/** The first time any of the campaign's provider windows allows a queued email. */
 export function nextSendWindow(
   campaign: Record<string, unknown> | undefined,
   now = new Date(),
-): { now: true } | { now: false; at: string; local: string } | null {
-  const schedules = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
-  const first = Array.isArray(schedules) ? (schedules[0] as Record<string, unknown>) : undefined;
+): SendWindow | null {
+  let next: Extract<SendWindow, { now: false }> | null = null;
+  for (const window of providerWindows(campaign)) {
+    const opening = nextOpening(window, now);
+    if (opening?.now) return opening;
+    if (opening && (!next || opening.at < next.at)) next = opening;
+  }
+  return next;
+}
+
+function nextOpening(first: Record<string, unknown>, now: Date): SendWindow | null {
   const zone = typeof first?.timezone === "string" ? first.timezone : null;
   const timing = first?.timing as { from?: unknown; to?: unknown } | undefined;
   const from = clockMinutes(timing?.from);
@@ -1011,7 +1071,7 @@ export function nextSendWindow(
     const day = wallClock(start, zone).day;
     if (start > now && open(day)) {
       // Pacific hours are stored one hour ahead in Mountain time (see PACIFIC_WEEKDAYS).
-      const pacific = first?.name === PACIFIC_WEEKDAYS;
+      const pacific = first?.name === PACIFIC_WEEKDAYS || first?.name === PACIFIC_CUSTOM;
       const shownFrom = pacific ? from - 60 : from;
       const time = `${String(Math.floor(shownFrom / 60)).padStart(2, "0")}:${String(shownFrom % 60).padStart(2, "0")}`;
       return {
@@ -1023,31 +1083,15 @@ export function nextSendWindow(
   }
   return null;
 }
-/**
- * True when a confirmed send would wait for the campaign's sending hours although the recruiter
- * never asked for them (older campaigns defaulted to weekdays 9-5): the send widens them first.
- */
-function waitsForHours(
-  campaign: Record<string, unknown> | undefined,
-  binding: Pick<RoleBinding, "sendHours"> | null | undefined,
-) {
-  const window = nextSendWindow(campaign);
-  return Boolean(window && !window.now && binding?.sendHours !== "weekdays_9_to_5");
-}
-/** The card's send time: now unless the recruiter chose hours that start later. */
-function sendTime(
-  campaign: Record<string, unknown> | undefined,
-  binding: Pick<RoleBinding, "sendHours"> | null | undefined,
-  sendNow = false,
-) {
+/** The card and dispatch both follow the saved schedule unless the recruiter chose Send now. */
+function sendTime(campaign: Record<string, unknown> | undefined, sendNow = false) {
   if (!campaign) return null;
   const today = campaign.sendingToday as SendingToday | undefined;
   if (today && !today.left)
     return `After the mailbox's daily limit resets at 00:00 UTC (${today.sent} of ${today.limit} sent today)`;
   const window = nextSendWindow(campaign);
   if (sendNow) return window && !window.now ? `Now, instead of ${window.local}` : "Now";
-  if (!window || waitsForHours(campaign, binding))
-    return window ? "Now" : describeSchedule(campaign);
+  if (!window) return describeSchedule(campaign);
   return window.now ? "Now" : `${window.local} (${describeSchedule(campaign)})`;
 }
 /**
@@ -1080,7 +1124,10 @@ export function queuePace(
   const schedules = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
   const first = Array.isArray(schedules) ? (schedules[0] as Record<string, unknown>) : undefined;
   // Pacific schedules are stored in Mountain time (see PACIFIC_WEEKDAYS); show both by name.
-  const pacific = first?.name === PACIFIC_WEEKDAYS || first?.name === PACIFIC_ANY_TIME;
+  const pacific =
+    first?.name === PACIFIC_WEEKDAYS ||
+    first?.name === PACIFIC_ANY_TIME ||
+    first?.name === PACIFIC_CUSTOM;
   const zone = pacific
     ? "America/Los_Angeles"
     : typeof first?.timezone === "string"
@@ -1771,7 +1818,7 @@ function activationDisplay(
     recipients,
     recipientCount: leads ? recipients.length : null,
     stopOnReply: typeof campaign?.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
-    schedule: sendTime(campaign, binding, sendNow),
+    schedule: sendTime(campaign, sendNow),
     ...shownEmail,
     ...(later.length && !(fillLater && recipients.length) ? { followUps: later } : {}),
     ...("remove" in plan && plan.remove.length && campaign?.status !== DRAFT
@@ -1996,6 +2043,43 @@ async function readBinding(prisma: PrismaClient, context: AdapterContext, key: s
 const saveBinding = (prisma: PrismaClient, id: string, binding: RoleBinding) =>
   saveRoleCampaign(prisma, id, binding);
 
+/** Apply a requested schedule to the bound campaign, read it back, and restore its active state. */
+async function saveCampaignHours(
+  rest: InstantlyRest,
+  campaign: Record<string, unknown>,
+  hours: SendHours,
+  timezone?: string,
+  changes: Record<string, unknown> = {},
+) {
+  const first = (
+    campaign.campaign_schedule as { schedules?: { name?: string; timezone?: string }[] } | undefined
+  )?.schedules?.[0];
+  const pacific = [PACIFIC_WEEKDAYS, PACIFIC_ANY_TIME, PACIFIC_CUSTOM].some(
+    (name) => name === first?.name,
+  );
+  const zone =
+    timezone ??
+    (pacific ? "America/Los_Angeles" : first?.timezone) ??
+    (typeof hours === "string" ? "America/Chicago" : undefined);
+  if (!zone) throw new Error("Specify the timezone for the sending hours.");
+  const requested = { campaign_schedule: campaignSchedule(hours, zone) };
+  const changed = !isDeepStrictEqual(campaign.campaign_schedule, requested.campaign_schedule);
+  const active = campaign.status === ACTIVE;
+  if (changed || Object.keys(changes).length) {
+    const path = `/campaigns/${String(campaign.id)}`;
+    if (active) await rest("POST", `${path}/pause`);
+    // Resume only after verification; a failed write cannot authorize sending outside the request.
+    await rest("PATCH", path, { ...changes, ...(changed ? requested : {}) });
+    requireSavedConfiguration(await rest("GET", path), requested);
+    if (active) await rest("POST", `${path}/activate`);
+  }
+  return {
+    sendHours: hours,
+    schedule: describeSchedule(requested),
+    ...(active ? { resumed: "Still sending in the requested hours" } : {}),
+  };
+}
+
 async function ensureRoleCampaign(
   prisma: PrismaClient,
   rest: InstantlyRest,
@@ -2035,35 +2119,45 @@ async function ensureRoleCampaign(
       // One step per named person is each one's own email, saved in turn (gate 426d09b9: the
       // pair was refused, only Noah's was saved and the card left Ada out).
       const steps = input.steps ?? [];
-      if (
-        input.recipients &&
-        input.recipients.length > 1 &&
-        steps.length === input.recipients.length
-      ) {
+      if (input.recipients) {
         const each = [];
-        for (const [index, recipient] of input.recipients.entries()) {
-          const current = (await readBinding(prisma, context, key)) ?? existing;
+        const separate = input.recipients.length > 1 && steps.length === input.recipients.length;
+        const groups = separate ? input.recipients.map((person) => [person]) : [input.recipients];
+        for (const [index, recipients] of groups.entries()) {
+          const current = index
+            ? ((await readBinding(prisma, context, key)) ?? existing)
+            : existing;
           const live = index ? await rest("GET", `/campaigns/${mappedId}`) : campaign;
           const saved = await saveOwnEmail(prisma, rest, current, live, {
             ...input,
-            steps: [steps[index]!],
-            recipients: [recipient],
+            recipients,
+            steps: separate ? [steps[index]!] : input.steps,
           });
           if (saved.unmatched) return addThenSave(saved.unmatched);
           each.push(saved);
         }
-        return {
-          campaignId: existing.binding.campaignId,
-          ownEmailSavedFor: each.flatMap((saved) => saved.ownEmailSavedFor ?? []),
-          ...(each.every((saved) => saved.unchanged) ? { unchanged: true } : {}),
-          state: each.at(-1)?.state,
-          ...(added?.length ? { addedToCampaign: added } : {}),
-        };
-      }
-      if (input.recipients) {
-        const saved = await saveOwnEmail(prisma, rest, existing, campaign, input);
-        if (saved.unmatched) return addThenSave(saved.unmatched);
-        return added?.length ? { ...saved, addedToCampaign: added } : saved;
+        const result = separate
+          ? {
+              campaignId: mappedId,
+              ownEmailSavedFor: each.flatMap((saved) => saved.ownEmailSavedFor ?? []),
+              ...(each.every((saved) => saved.unchanged) ? { unchanged: true } : {}),
+              state: each.at(-1)?.state,
+            }
+          : each[0]!;
+        const hours =
+          input.send_hours &&
+          (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone));
+        if (hours) {
+          // saveOwnEmail has just updated these people's drafts. Preserve that saved binding.
+          const current = await readBinding(prisma, context, key);
+          if (!current || current.binding.campaignId !== mappedId)
+            throw new Error("The role's campaign changed while saving the draft.");
+          await saveBinding(prisma, current.row.id, {
+            ...current.binding,
+            sendHours: hours.sendHours,
+          });
+        }
+        return { ...result, ...hours, ...(added?.length ? { addedToCampaign: added } : {}) };
       }
       const patched = campaign.stop_on_reply !== true;
       const current = firstEmail(campaign);
@@ -2076,25 +2170,20 @@ async function ensureRoleCampaign(
         existing.binding.created === true &&
         (campaign.status === DRAFT ||
           (ENROLLABLE.has(campaign.status as number) && current === null));
-      // The provider edits only draft or paused campaigns, so a live one is paused for new hours.
-      const pausedForHours = Boolean(input.send_hours) && campaign.status === ACTIVE;
-      if (pausedForHours) await rest("POST", `/campaigns/${mappedId}/pause`);
-      if (patched || writeSteps || input.send_hours)
-        await rest("PATCH", `/campaigns/${mappedId}`, {
-          ...(patched ? { stop_on_reply: true } : {}),
-          ...(writeSteps
-            ? {
-                sequences: templated
-                  ? withTemplate(sequences(input.steps!)[0]!.steps)
-                  : sequences(input.steps!),
-              }
-            : {}),
-          ...(input.send_hours
-            ? { campaign_schedule: campaignSchedule(input.send_hours, input.timezone) }
-            : {}),
-        });
-      // The people already in it were approved: it resumes as soon as the hours are saved.
-      if (pausedForHours) await rest("POST", `/campaigns/${mappedId}/activate`);
+      const changes = {
+        ...(patched ? { stop_on_reply: true } : {}),
+        ...(writeSteps
+          ? {
+              sequences: templated
+                ? withTemplate(sequences(input.steps!)[0]!.steps)
+                : sequences(input.steps!),
+            }
+          : {}),
+      };
+      const hours =
+        input.send_hours &&
+        (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, changes));
+      if (!hours && (patched || writeSteps)) await rest("PATCH", `/campaigns/${mappedId}`, changes);
       if (writeSteps) await requireSavedEmail(rest, mappedId);
       if (input.send_hours || (writeSteps && templated)) {
         existing.binding = {
@@ -2120,7 +2209,7 @@ async function ensureRoleCampaign(
         stopOnReplyPatched: patched,
         stepsSaved: writeSteps,
         ...(input.send_hours ? { sendHours: input.send_hours } : {}),
-        ...(pausedForHours ? { resumed: "Still sending, now in the new hours" } : {}),
+        ...hours,
         hasEmail: writeSteps || shown !== null,
         ...(input.steps && !writeSteps
           ? {
@@ -2139,6 +2228,8 @@ async function ensureRoleCampaign(
       to: better ? String(better.campaign.id) : null,
     });
   }
+  if (typeof input.send_hours === "object" && !input.timezone)
+    throw new Error("Specify the timezone for the new campaign's exact sending hours.");
   if (input.recipients) return addThenSave(input.recipients);
   if (!context.runId) throw new IsolationError("A run is required to bind a role campaign");
   const emailKey = `${key}:email`;
@@ -2162,7 +2253,14 @@ async function ensureRoleCampaign(
     (sender) => sender.email === eaccount.toLowerCase(),
   );
   const campaign =
-    adopt ?? (await createCampaign(rest, { ...input, steps, eaccount, name }, pendingAllowed));
+    adopt ??
+    (await createCampaign(
+      rest,
+      { ...input, timezone: input.timezone ?? "America/Chicago", steps, eaccount, name },
+      pendingAllowed,
+    ));
+  if (adopt && input.send_hours)
+    await saveCampaignHours(rest, adopt, input.send_hours, input.timezone);
   if (adopt && adopt.stop_on_reply !== true)
     await rest("PATCH", `/campaigns/${String(adopt.id)}`, { stop_on_reply: true });
   if (typeof campaign.id !== "string") throw new Error("The email service returned no campaign id");
@@ -2985,13 +3083,11 @@ async function sendCampaign(
       if (person.id && saved && !isDeepStrictEqual(person.saved, saved))
         await rest("PATCH", `/leads/${person.id}`, { custom_variables: saved });
     }
-  // A confirmed send goes out now: hours the recruiter never asked for, or any hours on a
-  // send-now, are widened first. The provider edits only paused campaigns, so a sending one is
-  // paused for it and resumed below.
+  // An ordinary confirmation authorizes sending within the saved provider schedule. Old
+  // bindings did not distinguish a chosen weekday window from the previous default.
   let resume = false;
   const window = nextSendWindow(campaign);
-  const widen =
-    waitsForHours(campaign, bound?.binding) || (plan.send === "now" && window && !window.now);
+  const widen = plan.send === "now" && window && !window.now;
   // A send-now, or starting a campaign for a few people, shortens the gap between emails to a
   // minute so they go out together instead of one every ten minutes. A campaign already sending
   // is not paused just for that: pausing can restart the provider's pickup for everyone queued.
@@ -3694,6 +3790,7 @@ export async function runInstantlyWrite(
   args: unknown,
   /** Set on the shared account: the campaigns and senders this connection owns. */
   owned?: OwnedInstantly,
+  afterSenderSetup?: () => void,
 ): Promise<unknown> {
   // On the shared account a role's campaign comes only from ensure_role_campaign.
   if (owned && toolName === "native_instantly_create_campaign")
@@ -3714,6 +3811,7 @@ export async function runInstantlyWrite(
     const adopted = await adoptLegacySender(prisma, accountRest, context, serverId);
     if (adopted) owned = { ...owned, mailboxes: new Set([mailboxKey(adopted)]) };
   }
+  afterSenderSetup?.();
   const rest = owned ? ownedInstantlyRest(accountRest, owned) : accountRest;
   switch (toolName) {
     case "native_instantly_ensure_sender":
@@ -3922,6 +4020,7 @@ export async function runInstantlyWrite(
           : {}),
         ...(await sentFromAnotherCampaign(prisma, rest, context, serverId, campaign, delivery)),
         campaign_schedule: campaign.campaign_schedule,
+        sendSchedule: describeSchedule(campaign),
         sequences: isTemplated(campaign)
           ? ownEmailSequences(campaign.sequences)
           : campaign.sequences,

@@ -988,6 +988,36 @@ describe("nextSendWindow", () => {
     ).toMatchObject({ at: "2026-11-02T15:00:00.000Z" });
   });
 
+  it.each([
+    ["2026-12-02T03:59:00Z", true],
+    ["2026-12-02T04:00:00Z", "2026-12-02T17:00:00.000Z"],
+    ["2026-07-08T02:59:00Z", true],
+    ["2026-07-08T03:00:00Z", "2026-07-08T16:00:00.000Z"],
+    ["2026-03-07T04:01:00Z", "2026-03-09T16:00:00.000Z"],
+    ["2026-10-31T03:01:00Z", "2026-11-02T17:00:00.000Z"],
+  ] as const)("keeps a 20:00 Pacific cutoff at %s across PST and PDT", (clock, expected) => {
+    const pacific = weekdays("America/Boise", "10:00", "21:00", "Custom (Pacific)");
+    const next = nextSendWindow(pacific, new Date(clock));
+    expect(next).toMatchObject(expected === true ? { now: true } : { now: false, at: expected });
+  });
+
+  it("finds the first opening across all of the provider's saved windows", () => {
+    const first = weekdays("America/Chicago").campaign_schedule.schedules[0]!;
+    const split = {
+      campaign_schedule: {
+        schedules: [
+          { ...first, timing: { from: "08:00", to: "09:00" } },
+          { ...first, timing: { from: "14:00", to: "16:00" } },
+        ],
+      },
+    };
+    expect(nextSendWindow(split, new Date("2026-11-13T18:00:00Z"))).toMatchObject({
+      now: false,
+      at: "2026-11-13T20:00:00.000Z",
+    });
+    expect(nextSendWindow(split, new Date("2026-11-13T21:00:00Z"))).toEqual({ now: true });
+  });
+
   it("names Pacific hours in Pacific time and is null without a readable schedule", () => {
     const pacific = weekdays("America/Boise", "10:00", "18:00", "Weekdays (Pacific)");
     expect(nextSendWindow(pacific, new Date("2026-11-13T06:30:00Z"))).toMatchObject({
@@ -1014,12 +1044,14 @@ describe("the send card's time", () => {
       ? { name: "Role", status: 0, email_list: ["team@x.test"], campaign_schedule: schedule }
       : { items: [{ id: "l1", email: "ada@x.test", first_name: "Ada" }] };
 
-  it("is now unless the recruiter chose hours that start later", async () => {
+  it("shows the saved window for ordinary approval and now for explicit send-now", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-13T06:30:00Z"));
     try {
       const none = await describeCampaignActivation(read, "c-1", null, { leads: {} });
-      expect(none.schedule).toBe("Now");
+      expect(none.schedule).toBe(
+        "Fri 09:00 America/Chicago (Weekdays 09:00-17:00 America/Chicago)",
+      );
       const chosen = await describeCampaignActivation(read, "c-1", null, {
         leads: {},
         sendHours: "weekdays_9_to_5",
@@ -1141,6 +1173,51 @@ describe("email service rate limit", () => {
 });
 
 describe("emulated outreach mail service", () => {
+  it("timestamps each queued email inside the saved window even when the clock jumps overnight", async () => {
+    let now = new Date("2026-12-02T04:01:00Z");
+    const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => now);
+    const rest = instantlyRest(
+      (url, init) => mail.fetch(url, init),
+      "test",
+      new AbortController().signal,
+    );
+    const campaign = await rest("POST", "/campaigns", {
+      name: "Friday",
+      email_gap: 1,
+      email_list: ["me@mail.test"],
+      campaign_schedule: {
+        schedules: [
+          {
+            name: "Friday",
+            timezone: "America/Boise",
+            timing: { from: "10:00", to: "21:00" },
+            days: { "5": true },
+          },
+        ],
+      },
+      sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
+    });
+    await rest("POST", "/leads/add", {
+      campaign_id: campaign.id,
+      leads: [{ email: "first@x.test" }, { email: "second@x.test" }],
+    });
+    await rest("POST", `/campaigns/${campaign.id}/activate`);
+    const times = async () =>
+      (
+        (await rest("GET", `/emails?campaign_id=${campaign.id}`)).items as {
+          timestamp_email: string;
+        }[]
+      )
+        .map((mail) => mail.timestamp_email)
+        .sort();
+    now = new Date("2026-12-04T16:59:00Z");
+    expect(await times()).toEqual([]);
+    now = new Date("2026-12-04T17:00:00Z");
+    expect(await times()).toEqual(["2026-12-04T17:00:00.000Z"]);
+    now = new Date("2026-12-04T17:05:00Z");
+    expect(await times()).toEqual(["2026-12-04T17:00:00.000Z", "2026-12-04T17:01:00.000Z"]);
+  });
+
   it("queues a confirmed send, emails one person per gap, and holds the rest once paused", async () => {
     let now = new Date("2026-11-20T15:00:00Z");
     const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => now);
