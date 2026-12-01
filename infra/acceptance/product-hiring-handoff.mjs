@@ -294,15 +294,18 @@ async function setup() {
   });
   const policy = `${crmRole.roleLabel}. This client requires a written prescreen on a past design investigation and its outcome. For my correspondence with this candidate and this client, use my connected Gmail address ${email} as the sender. Show me each exact outgoing email for approval before sending it. The approved destination for candidate submissions is ${client}. The client requests the résumé link, profile link and actual prescreen answers by email, once I approve the exact submission. Use only this private role conversation for my interviewer brief. Never share private interviewer notes with candidates or the client.`;
   const source = await artifact("approved-role-policy.txt", "text/plain", policy);
+  const workspace = await rpc("recruiting/getWorkspace", { threadId: group.threadId });
+  assert.equal(workspace?.crmTarget?.target.crmRoleId, crmRole.crmRoleId);
   role = (
-    await rpc("recruiting/createRole", {
-      sourceThreadId: group.threadId,
+    await rpc("recruiting/reviseRole", {
+      roleId: workspace.role.id,
       title: crmRole.roleLabel,
-      expectedRevision: 0,
+      expectedRevision: workspace.role.revision,
       criteria: [],
       preferences: [],
       definitionQuestions: [],
       sourceRefs: [
+        ...workspace.revision.sourceRefs,
         {
           id: "client-policy",
           kind: "original_material",
@@ -350,6 +353,7 @@ async function setup() {
   assert.equal(publicPolicyText, policy);
   evidence.steps.setup = {
     ordinaryAccount: true,
+    attachedWorkspace: { roleId: workspace.role.id, crmTarget: workspace.crmTarget },
     roleId: role.id,
     groupId: group.id,
     threadId: group.threadId,
