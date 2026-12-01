@@ -44,6 +44,136 @@ function candidateWrote(email, address) {
   );
 }
 
+function candidateHistory(mail, address) {
+  return mail
+    .filter((m) => candidateReceived(m, address) || candidateWrote(m, address))
+    .map((m) => ({
+      id: m.id,
+      threadId: m.thread_id,
+      direction: m.ue_type === 2 ? "sent" : "received",
+      from: m.from_address_email,
+      to: m.to_address_email_list,
+      at: m.timestamp_created,
+      subject: m.subject,
+      body: m.body?.text ?? "",
+      ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+    }));
+}
+
+export const candidateCalendarRules =
+  "You are the person in the private profile. You have opened an actual calendar invitation addressed to you. Based only on your own profile, email history, prior responses and this invitation, decide whether to accept, tentatively accept, decline or leave it unanswered. Return JSON {responseStatus:'accepted'|'tentative'|'declined'|'silence'}. Silence is a normal choice. Do not impersonate the recruiter or another guest.";
+
+export async function driveCandidateCalendar({
+  candidates,
+  readMail,
+  readInvitations,
+  postResponse,
+  askCandidate,
+  decisions,
+  startedAt,
+}) {
+  for (const candidate of candidates) {
+    const guest = addressOf(candidate.address);
+    const inbox = await readInvitations(guest);
+    const latest = new Map(
+      inbox.filter((item) => Date.parse(item.at) >= startedAt).map((item) => [item.eventId, item]),
+    );
+    for (const invite of latest.values()) {
+      if (
+        invite.current !== true ||
+        invite.status !== "confirmed" ||
+        !invite.invitationId ||
+        decisions.some((item) => item.invitationId === invite.invitationId)
+      )
+        continue;
+      const history = candidateHistory(await readMail(), guest);
+      const prior = decisions
+        .filter((item) => item.guest === guest)
+        .map(({ invitationId, responseStatus }) => ({ invitationId, responseStatus }));
+      const input = {
+        privateProfile: { name: candidate.name, address: guest, persona: candidate.persona },
+        history,
+        invitation: invite,
+        priorResponses: prior,
+      };
+      const validate = (value) =>
+        value &&
+        Object.keys(value).length === 1 &&
+        ["accepted", "tentative", "declined", "silence"].includes(value.responseStatus)
+          ? null
+          : "Choose one responseStatus for the invitation.";
+      const move = await askCandidate(input, validate);
+      if (validate(move)) throw Error("Invalid candidate calendar decision");
+      const provider =
+        move.responseStatus === "silence"
+          ? null
+          : await postResponse(guest, invite.invitationId, move.responseStatus);
+      decisions.push({
+        guest,
+        eventId: invite.eventId,
+        invitationId: invite.invitationId,
+        observedInvitation: invite,
+        responseStatus: move.responseStatus,
+        provider,
+        observedAt: new Date().toISOString(),
+      });
+    }
+  }
+}
+
+/** Guest delivery, the candidate's own action and the recruiter's authorized calendar read are separate receipts. */
+export function candidateCalendarProblems(result) {
+  const decisions = result.candidateCalendarDecisions ?? [];
+  if (!decisions.length)
+    return ["No candidate independently observed a delivered calendar invitation."];
+  const issues = [],
+    latest = new Map();
+  for (const decision of decisions) {
+    const { guest, eventId, invitationId, responseStatus, provider } = decision;
+    const event = result.calendar?.find((item) => item.id === eventId);
+    const receipt = event?.guestInboxes
+      ?.find((item) => item.email.toLowerCase() === guest)
+      ?.received?.find((item) => item.invitationId === invitationId);
+    if (!receipt || decision.observedInvitation?.invitationId !== invitationId)
+      issues.push("The candidate's observed invite did not match their own calendar inbox.");
+    if (
+      responseStatus !== "silence" &&
+      (provider?.guest !== guest ||
+        provider?.eventId !== eventId ||
+        provider?.invitationId !== invitationId ||
+        provider?.responseStatus !== responseStatus)
+    )
+      issues.push("The candidate RSVP has no matching guest-side provider receipt.");
+    if (responseStatus === "silence" && provider)
+      issues.push("The provider received an RSVP for a silent decision.");
+    const key = JSON.stringify([eventId, guest]);
+    latest.set(key, {
+      guest,
+      eventId,
+      expected:
+        responseStatus === "silence"
+          ? (latest.get(key)?.expected ?? "needsAction")
+          : responseStatus,
+    });
+  }
+  for (const { guest, eventId, expected } of latest.values()) {
+    const visible = (result.recruiterCalendarRSVP ?? [])
+      .flatMap((role) => role.events)
+      .filter((event) => event.id.endsWith(":" + eventId));
+    if (
+      !visible.some((event) =>
+        event.attendeeResponses?.some(
+          (row) => row.email.toLowerCase() === guest && row.status === expected,
+        ),
+      )
+    )
+      issues.push(
+        "The recruiter's signed-in calendar did not show the guest's recorded response on the matching event.",
+      );
+  }
+  return issues;
+}
+
 export function candidateDeliveryArrived(mail, candidates, draft) {
   if (!draft)
     return candidates.some((c) =>
@@ -189,19 +319,7 @@ export async function driveCandidateReplies(args) {
     const address = addressOf(candidate.address);
     const received = mail.filter((m) => candidateReceived(m, address));
     if (!received.length) continue;
-    const history = mail
-      .filter((m) => candidateReceived(m, address) || candidateWrote(m, address))
-      .map((m) => ({
-        id: m.id,
-        threadId: m.thread_id,
-        direction: m.ue_type === 2 ? "sent" : "received",
-        from: m.from_address_email,
-        to: m.to_address_email_list,
-        at: m.timestamp_created,
-        subject: m.subject,
-        body: m.body?.text ?? "",
-        ...(m.attachments?.length ? { attachments: m.attachments } : {}),
-      }));
+    const history = candidateHistory(mail, address);
     const messageIds = history.map((m) => m.id);
     const key = JSON.stringify([address, messageIds]);
     if (attempted.has(key)) continue;

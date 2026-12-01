@@ -33,6 +33,7 @@ export type EmulatedCalendarEvent = {
   updated: string;
 };
 type GuestInvitation = {
+  invitationId: string;
   eventId: string;
   summary: string;
   description: string | null;
@@ -200,19 +201,41 @@ export class GoogleCalendarEmulator {
   private readonly calendars: Calendar[] = [];
 
   private readonly guestInboxes = new Map<string, GuestInvitation[]>();
+  private readonly currentInvitations = new Map<string, Map<string, string>>();
 
-  invitations(address: string): GuestInvitation[] {
-    return [...(this.guestInboxes.get(address.toLowerCase()) ?? [])];
+  invitations(address: string) {
+    const guest = address.toLowerCase();
+    return (this.guestInboxes.get(guest) ?? []).map(item => ({ ...item, current: this.currentInvitations.get(item.eventId)?.get(guest) === item.invitationId }));
+  }
+
+  respondToInvitation(address: string, invitationId: string, responseStatus: string) {
+    if (!["accepted", "declined", "tentative"].includes(responseStatus)) throw Error("Unknown RSVP");
+    const guest = address.toLowerCase();
+    const invitation = this.guestInboxes.get(guest)?.find(item => item.invitationId === invitationId);
+    if (!invitation || this.currentInvitations.get(invitation.eventId)?.get(guest) !== invitationId)
+      throw Error("This guest has no current delivered invitation");
+    const event = this.calendars.map(calendar => calendar.events.get(invitation.eventId)).find(Boolean);
+    const attendee = event?.attendees.find(person => !person.organizer && person.email.toLowerCase() === guest);
+    if (!event || event.status !== "confirmed" || !attendee) throw Error("The invitation is no longer current");
+    if (attendee.responseStatus !== responseStatus) {
+      attendee.responseStatus = responseStatus;
+      event.updated = this.now().toISOString();
+    }
+    return { invitationId, eventId: event.id, guest, responseStatus };
   }
 
   private notifyGuests(event: EmulatedCalendarEvent, level: unknown) {
+    const current = new Map<string, string>();
+    this.currentInvitations.set(event.id, current);
     if (level !== "ALL") return;
     for (const attendee of event.attendees) {
       if (attendee.organizer || attendee.email.toLowerCase() === event.organizer.email.toLowerCase()) continue;
       const address = attendee.email.toLowerCase();
       const inbox = this.guestInboxes.get(address) ?? [];
+      const invitationId = randomUUID();
+      current.set(address, invitationId);
       inbox.push({
-        eventId: event.id, summary: event.summary, description: event.description ?? null,
+        invitationId, eventId: event.id, summary: event.summary, description: event.description ?? null,
         start: event.start.dateTime, end: event.end.dateTime, conferenceUrl: event.conferenceUrl ?? null,
         status: event.status, at: event.updated,
       });
@@ -529,6 +552,7 @@ export class GoogleCalendarEmulator {
       }
       case "delete_event": {
         const event = find();
+        this.currentInvitations.delete(event.id);
         calendar.events.set(event.id, {
           ...event,
           status: "cancelled",

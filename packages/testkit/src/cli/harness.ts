@@ -1,3 +1,4 @@
+import { handleCalendarFixture } from "./calendar-fixture.js";
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -412,24 +413,7 @@ async function main() {
         // A served backend's calendar: a play allows access on the emulated consent screen (POST
         // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
         if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
-          if (request.method === "GET") {
-            const guest = new URL(request.url).searchParams.get("guest");
-            if (guest) return Response.json(thirdParties.googleCalendar.invitations(guest), {
-              headers: { "cache-control": "no-store" },
-            });
-          }
-          if (request.method !== "POST")
-            return Response.json(thirdParties.googleCalendar.events(), {
-              headers: { "cache-control": "no-store" },
-            });
-          const body = (await request.json()) as { authorizationUrl?: string };
-          try {
-            return Response.json({
-              redirect: google!.consent(String(body.authorizationUrl ?? "")).href,
-            });
-          } catch (error) {
-            return Response.json({ message: String(error) }, { status: 400 });
-          }
+          return handleCalendarFixture(request, thirdParties.googleCalendar, url => google!.consent(url).href);
         }
         activeRequests += 1;
         try {

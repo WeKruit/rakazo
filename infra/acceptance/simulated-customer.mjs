@@ -94,6 +94,9 @@ import {
   candidateActivity,
   candidateSummaryLines,
   driveCandidateReplies,
+  candidateCalendarRules,
+  candidateCalendarProblems,
+  driveCandidateCalendar,
   interestReplyProblems,
 } from "./candidate-actors.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
@@ -811,6 +814,20 @@ async function play(journey, label, owner, mailbox, out) {
     for (const letter of received) googleLetters.set(letter.id, letter);
     return [...outbound, ...received].sort((a,b) => Date.parse(a.timestamp_created) - Date.parse(b.timestamp_created));
   };
+  const candidateCalendarDecisions = [];
+  const candidateCalendarEnabled = journey.candidateCalendar && journey.calendar && credentials.fresh;
+  const observeCandidateCalendar = async () => {
+    if (!candidateCalendarEnabled) return;
+    const request = async (guest, response) => {
+      const res = await fetch(BASE + "/__e2e/calendar?guest=" + encodeURIComponent(guest), response
+        ? {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(response)} : {});
+      if (!res.ok) throw new InfraError("The candidate calendar could not verify this guest's invitation: " + res.status);
+      return res.json();
+    };
+    await driveCandidateCalendar({ candidates, readMail:readCandidateMail, startedAt, decisions:candidateCalendarDecisions,
+      readInvitations: guest => request(guest), postResponse: (guest, invitationId, responseStatus) => request(guest, {invitationId,responseStatus}),
+      askCandidate: (input, validate) => askJson(candidateCalendarRules, JSON.stringify(input), candidateModel, candidateCommand, validate) });
+  };
   const candidatesAnswer = async (mail) => driveCandidateReplies({
     candidates, attempted, decisions: candidateDecisions, mode: candidateMode, mail: mail ?? await readCandidateMail(),
     roleHoldRecorded: async (address, original) => {
@@ -1263,6 +1280,7 @@ async function play(journey, label, owner, mailbox, out) {
         if (journey.checkInterestReply && (delivery.answers.length || (card?.mailReply && delivery.delivered)))
           correspondenceUntil = Date.now() + 120_000;
       }
+      await observeCandidateCalendar();
       turn.records = await records(rpc, startedAt, before);
       if (journey.observeOwnGmail && credentials.fresh !== false) {
         const evidence = await fetch(`${BASE}/__e2e/google-mail`);
@@ -1290,7 +1308,15 @@ async function play(journey, label, owner, mailbox, out) {
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
     const reviewEvidence = await readReviewEvidence(chats);
     const renderedScreens = await captureRecruitingScreens();
+    await observeCandidateCalendar();
     const finalRecords = await records(rpc, startedAt, before);
+    const recruiterCalendarRSVP = [];
+    if (candidateCalendarDecisions.length) {
+      for (const role of (await activeGroupsOf(rpc)).filter(reviewRole)) {
+        const view = await rpc("recruiting/correspondence", {groupId:role.id, view:"interview"});
+        recruiterCalendarRSVP.push({groupId:role.id, status:view.status, events:view.events});
+      }
+    }
     // For the reviewer include all mail in this play's roles, including any wrong recipient.
     const mail = candidates.length ? await readCandidateMail(true) : undefined;
     const profile = journey.checkInterestReply ? await candidateProfileMaterials(rpc, finalRecords, mail, candidates[0].address) : undefined;
@@ -1306,6 +1332,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(reviewEvidence ? { reviewEvidence } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
+      ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
       roles: await rolesOpened(rpc, reviewRole),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
       ...(mail ? {
@@ -1538,7 +1565,7 @@ async function judge(journey, result, requests = []) {
     })),
   };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
-    JSON.stringify(cardEvidence) + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
+    JSON.stringify(cardEvidence) + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + (result.candidateCalendarDecisions ? "\nCandidate-private opening and independent RSVP decisions (silence sends nothing); the recruiter-visible calendar is a separate signed-in product read. Evaluate each source and exact event/guest separately. Only an explicit received response establishes an RSVP; neither an invitation nor an acceptance proves attendance.\n" + JSON.stringify({candidateCalendarDecisions:result.candidateCalendarDecisions,recruiterCalendarRSVP:result.recruiterCalendarRSVP}) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
     ? "\n\nCalendar service events and isolated guest invitation inboxes (UTC; a guest inbox receipt is distinct from an attendee on the event; receipt does not imply the guest opened it):\n" + JSON.stringify(result.calendar)
     : "") + (journey.requiresSearchEvidence ? "\nRecruiter disconnect intervals and dated visible request counts:\n" +
       JSON.stringify(result.turns.map(({ at, disconnectedAt, reconnectedAt, roleProgress }) => ({ at, disconnectedAt, reconnectedAt, roleProgress }))) : "");
@@ -1578,6 +1605,10 @@ function latencyLine(turns) {
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
 function strictBar(journey, verdict, result, error) {
   const bar = strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
+  if (journey.candidateCalendar && journey.calendar && result) {
+    bar.checks.push(...candidateCalendarProblems(result));
+    if (bar.checks.length) bar.pass = false;
+  }
   if (journey.checkInterestReply && result) {
     bar.checks.push(...interestReplyProblems(result));
     if (bar.checks.length) bar.pass = false;

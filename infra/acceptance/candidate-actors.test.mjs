@@ -7,6 +7,8 @@ import {
   candidateProfileMaterials,
   candidateSummaryLines,
   driveCandidateReplies,
+  driveCandidateCalendar,
+  candidateCalendarProblems,
   interestReplyProblems,
   observeCandidateDelivery,
 } from "./candidate-actors.mjs";
@@ -675,4 +677,68 @@ test("scoreboard keeps autonomous decisions apart from controlled actions and ve
     /autonomous.*整场通过 1\/2.*沉默 1 次、回原线程 1 次、另起主题 1 次.*实收 1 封.*核对 1\/2/,
   );
   assert.match(lines[1], /controlled.*整场通过 1\/1.*实收 1 封.*核对 1\/1/);
+});
+
+
+test("a calendar actor sees its own inbox and delivered invite; silence never posts, and the same invitation is decided once", async () => {
+  const other = "someone@branch-mail.example.test";
+  for (const choice of ["accepted", "declined", "tentative", "silence"]) {
+    const decisions = [],
+      responses = [],
+      observed = [];
+    const invite = {
+      invitationId: "current",
+      eventId: "event-A",
+      status: "confirmed",
+      current: true,
+      at: "2026-01-01T01:00:00Z",
+    };
+    const args = {
+      candidates: [candidate],
+      readMail: async () => [
+        email("mine", 1),
+        email("private", 1, { lead: other, to_address_email_list: other }),
+      ],
+      startedAt: since,
+      decisions,
+      readInvitations: async (guest) => {
+        assert.equal(guest, address);
+        return [{ ...invite, invitationId: "old", current: false }, invite];
+      },
+      askCandidate: async (input) => {
+        observed.push(input);
+        return { responseStatus: choice };
+      },
+      postResponse: async (...args) => {
+        responses.push(args);
+        return { responseStatus: choice };
+      },
+    };
+    await driveCandidateCalendar(args);
+    await driveCandidateCalendar(args);
+    assert.equal(decisions.length, 1);
+    assert.deepEqual(
+      observed[0].history.map((row) => row.id),
+      ["mine"],
+    );
+    assert.equal(observed[0].invitation.invitationId, "current");
+    assert.equal(decisions[0].responseStatus, choice);
+    assert.deepEqual(responses, choice === "silence" ? [] : [[address, "current", choice]]);
+  }
+});
+
+test("an invitation and guest-only response do not establish the recruiter's visible RSVP", () => {
+  const reference = { guest: address, eventId: "e", invitationId: "i", responseStatus: "accepted" };
+  const result = {
+    candidateCalendarDecisions: [
+      { ...reference, observedInvitation: { invitationId: "i" }, provider: reference },
+    ],
+    calendar: [{ id: "e", guestInboxes: [{ email: address, received: [{ invitationId: "i" }] }] }],
+    recruiterCalendarRSVP: [],
+  };
+  assert.equal(candidateCalendarProblems(result).length, 1);
+  result.recruiterCalendarRSVP.push({
+    events: [{ id: "calendar:e", attendeeResponses: [{ email: address, status: "accepted" }] }],
+  });
+  assert.deepEqual(candidateCalendarProblems(result), []);
 });
