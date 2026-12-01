@@ -22,6 +22,7 @@ vi.mock("../../lib/rpc", () => ({
     artifacts,
     recruiting: {
       notes,
+      candidateContact: vi.fn(async () => ({ addresses: [], stopped: false })),
       reminders: { list: vi.fn(async () => ({ items: [], overdueCount: 0 })) },
     },
   },

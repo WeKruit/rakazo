@@ -81,11 +81,14 @@ export function useExternalLinkConfirm() {
 
 export function ConfirmableAnchor({ href, ...props }: React.ComponentPropsWithoutRef<"a">) {
   const request = useContext(ConfirmLinkContext);
+  const origin = pageOrigin();
+  const destination = href && origin ? URL.parse(href, origin) : null;
+  const workspacePage = destination?.origin === origin && destination?.pathname.startsWith("/app/");
   return (
     <a
       {...props}
       href={href}
-      target="_blank"
+      target={workspacePage ? "_self" : "_blank"}
       rel="noreferrer noopener"
       onClick={(event) => holdExternalLink(event, request)}
       onAuxClick={(event) => holdExternalLink(event, request)}

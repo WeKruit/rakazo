@@ -184,6 +184,18 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       .sort((a, b) => b.doneMs - a.doneMs)
       .slice(0, 8);
   };
+  const activePanel = async () => {
+    const layers = [
+      page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, dialog[open]:visible'),
+      page.locator("[data-stacked-conversation-panel]:visible"),
+      page.locator('[data-testid="recruiting-detail-panel"]:visible'),
+    ];
+    for (const layer of layers) {
+      const panel = layer.last();
+      if (await panel.isVisible()) return panel;
+    }
+    return null;
+  };
   const buttons = async (panel) =>
     (
       await (panel ?? page)
@@ -259,10 +271,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     },
     /** Opens a visible link or disclosure, or presses a button with this exact name. */
     async click(name) {
-      const target = page
+      const scope = await activePanel() ?? page;
+      const target = scope
         .getByRole("button", { name, exact: true })
-        .or(page.getByRole("link", { name, exact: true }))
-        .or(page.locator("summary:visible").and(page.getByText(name, { exact: true })))
+        .or(scope.getByRole("link", { name, exact: true }))
+        .or(scope.locator("summary:visible").and(scope.getByText(name, { exact: true })))
         .first();
       if (!(await target.isVisible().catch(() => false))) return false;
       const newTab = (await target.getAttribute("target")) === "_blank"
@@ -402,11 +415,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** What the recruiter sees now: the address, the page's text, and the buttons on it. */
     async view(limit = 3500) {
       await settle();
-      const stacked = page.locator("[data-stacked-conversation-panel]:visible").last();
-      // A portaled modal sits above the workspace. Only its contents and controls
-      // can be used until the recruiter dismisses it.
-      const modal = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, dialog[open]:visible').last();
-      const panel = await modal.isVisible() ? modal : await stacked.isVisible() ? stacked : null;
+      const panel = await activePanel();
       const surface = panel ?? page.locator("main, body:not(:has(main))").first();
       const text = await surface.evaluate((surface) => {
         let text = surface.innerText;

@@ -67,8 +67,8 @@ test("follows a saved internal record in its own browser tab and reads the focus
     await ui.page.context().route("http://localhost/app/**", async route => {
       const original = new URL(route.request().url()).pathname === "/app/original";
       await route.fulfill({ contentType: "text/html", body: original
-        ? '<main><a href="/app/role?note=mine" target="_blank">Open the saved note</a></main>'
-        : '<main><div>' + "Older entries. ".repeat(60) + '</div><ul><li tabindex="-1" id="saved">My interview brief</li></ul></main><script>document.querySelector("#saved").focus()</script>' });
+        ? '<main><a href="/app/other">Open the saved note</a></main><section data-stacked-conversation-panel><a href="/app/role?note=mine" target="_blank">Open the saved note</a></section>'
+        : '<main><div>' + "Older entries. ".repeat(60) + '</div><section data-testid="recruiting-detail-panel"><ul><li tabindex="-1" id="saved">My interview brief</li></ul></section></main><script>document.querySelector("#saved").focus()</script>' });
     });
     await ui.open("/app/original");
     assert.equal(await ui.click("Open the saved note"), true);
