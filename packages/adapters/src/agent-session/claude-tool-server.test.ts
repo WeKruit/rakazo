@@ -8,6 +8,7 @@ import type { ClaudeRecruitingConfig } from "./session-load.js";
 async function fixture(
   answer?: ClaudeCardAnswer,
   withdrawn?: { id: string; name: string; reason: string },
+  peerTitle = "role-test",
 ) {
   const id = "toolu_original";
   const execute = vi.fn(async () => ({
@@ -75,13 +76,19 @@ async function fixture(
     runApproved,
     recordRecruiterDecision: vi.fn(async () => {}),
   };
+  const archivedRoles = vi.fn(async () => [{ roleId: "saved", title: "Seattle" }]);
+  const restoreRole = vi.fn(async () => ({
+    address: "role-saved",
+    title: "Seattle",
+    groupId: "original",
+  }));
   const endpoint = createClaudeToolServer(
     config,
     {} as never,
     1,
     async () => run,
-    { title: "role-test", nativeSessionId: "native-session" } as never,
-    () => undefined,
+    { title: peerTitle, nativeSessionId: "native-session", archivedRoles, restoreRole } as never,
+    () => ({ messageId: "human" }),
     withdrawn,
   );
   const [host, worker] = InMemoryTransport.createLinkedPair();
@@ -121,6 +128,36 @@ async function fixture(
 }
 
 describe("product tools on the Claude SDK", () => {
+  it("lets Kruit find an archived role and restore its original chat while keeping the tool out of role chats", async () => {
+    const name = "restore_role";
+    const main = await fixture(undefined, undefined, "kruit");
+    const role = await fixture();
+    try {
+      expect((await main.client.listTools()).tools.map((tool) => tool.name)).toContain(name);
+      expect((await role.client.listTools()).tools.map((tool) => tool.name)).not.toContain(name);
+      for (const [id, args] of [
+        ["list", {}],
+        ["restore", { roleId: "saved" }],
+      ] as const) {
+        const call = { tool_name: "mcp__recruiting__restore_role", tool_input: args };
+        expect(await role.before(id, call)).toMatchObject({ permissionDecision: "deny" });
+        expect(await main.before(id, call)).toMatchObject({ permissionDecision: "allow" });
+        const result = await main.client.callTool({
+          name,
+          arguments: args,
+          _meta: { "claudecode/toolUseId": id },
+        });
+        expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("saved") }]);
+      }
+      expect(main.run.showRole).toHaveBeenCalledWith(
+        { groupId: "original", title: "Seattle" },
+        "restore-role:run:original",
+      );
+    } finally {
+      await Promise.all([main.client.close(), role.client.close()]);
+    }
+  });
+
   it("rejects a native Scheduling specialist's booking before any tool dispatch", async () => {
     const f = await fixture();
     try {
