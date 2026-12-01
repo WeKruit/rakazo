@@ -1,11 +1,16 @@
 import type { ConnectorCall } from "@rakazo/adapter-kit";
 import type * as Database from "@rakazo/db";
-import { confirmedSendRecipients, listRecruitingCandidates } from "@rakazo/db";
+import {
+  confirmedSendRecipients,
+  listRecruitingCandidates,
+  rememberRoleCrmDecisionPerson,
+} from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmCandidatesArgs } from "./mcp-connector.js";
 import {
   resolveRecruitingContact,
   resolveRecruitingContactAcrossRoles,
+  verifyRoleCrmDecisionKeys,
   unresolvedContactEmailError,
 } from "./recruiting-tools.js";
 
@@ -13,6 +18,9 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Database>()),
   listRecruitingCandidates: vi.fn(),
   confirmedSendRecipients: vi.fn().mockResolvedValue(new Set()),
+  rememberRoleCrmDecisionPerson: vi.fn().mockResolvedValue("crm-contact:verified"),
+  recruitingRoleContactScope: vi.fn(async () => ({ target })),
+  readRoleCrmDecisionPeople: vi.fn().mockResolvedValue([]),
 }));
 
 // Same CRM shapes as apps/api recruiting.test.ts "live CRM browser reads".
@@ -137,6 +145,42 @@ function fixture(
 describe("resolveRecruitingContact", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("reads cold CRM UUIDs once and saves only verified members of the current role", async () => {
+    const first = crmRow("4", "First", "first@example.test");
+    const other = crmRow("5", "Second", "second@example.test");
+    const absent = crmRow("6", "Elsewhere", "elsewhere@example.test");
+    const f = fixture([first, other]);
+    const prisma = { $transaction: (read: (tx: object) => unknown) => read({}) };
+    await verifyRoleCrmDecisionKeys(
+      { prisma: prisma as never, connector: f.connector as never },
+      actor,
+      "native-role",
+      [
+        first.candidate_id,
+        `crm:${other.candidate_id}`,
+        absent.candidate_id,
+        "email:elsewhere@example.test",
+      ],
+      { operationId: "decision", traceId: "trace", signal: AbortSignal.timeout(5000) } as never,
+    );
+    expect(f.calls.filter((call) => call.args.p_view === "presence")).toHaveLength(1);
+    expect(
+      vi.mocked(rememberRoleCrmDecisionPerson).mock.calls.map((call) => call[4].candidate_id),
+    ).toEqual([first.candidate_id, other.candidate_id]);
+    f.membership.delete(first.candidate_id);
+    vi.mocked(rememberRoleCrmDecisionPerson).mockClear();
+    await expect(
+      verifyRoleCrmDecisionKeys(
+        { prisma: prisma as never, connector: f.connector as never },
+        actor,
+        "native-role",
+        [first.candidate_id],
+        { signal: AbortSignal.timeout(5000) } as never,
+      ),
+    ).rejects.toThrow();
+    expect(rememberRoleCrmDecisionPerson).not.toHaveBeenCalled();
+  });
+
   it("resolves a renamed CRM person from the same role receipt and treats mail shared by two CRM IDs as ambiguous", async () => {
     const first = crmRow("4", "Current name", "shared@example.test");
     const second = crmRow("5", "Different person", "shared@example.test");
@@ -194,12 +238,21 @@ describe("resolveRecruitingContact", () => {
       matches: [
         {
           name: "Sumeet Parekh",
+          candidateKey: "crm-contact:verified",
           email: "sumeetparekh1@gmail.com",
           sources: ["crm_contact"],
           outreachStatus: "replied",
         },
       ],
     });
+    expect(rememberRoleCrmDecisionPerson).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      expect.any(String),
+      target,
+      expect.objectContaining({ full_name: "Sumeet Parekh" }),
+      expect.any(Date),
+    );
     expect(f.calls[0]).toMatchObject({
       route: { resourceId: "crm", resourceRevision: 3, toolName: "list_crm_candidates" },
       args: { p_org: org, p_client: "Dyna", p_role: "Data Infra", p_not_reviewed: false },

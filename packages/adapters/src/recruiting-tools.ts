@@ -18,6 +18,10 @@ import type {
 } from "@rakazo/db";
 import {
   confirmedSendRecipients,
+  rememberRoleCrmDecisionPerson,
+  isRoleCrmDecisionKey,
+  readRoleCrmDecisionPeople,
+  recruitingRoleContactScope,
   executeRecruitingRoleMutation,
   getRecruitingWorkspace,
   IsolationError,
@@ -827,7 +831,12 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
     const direct = email
       ? fold(row.email ?? "") === email
       : personNameMatches(row.full_name, nameOrEmail);
-    if (!direct && !(source && sourceMatches(source))) continue;
+    if (
+      !direct &&
+      row.candidate_id !== nameOrEmail.replace(/^crm:/, "") &&
+      !(source && sourceMatches(source))
+    )
+      continue;
     matches.push({
       name: row.full_name,
       email: row.email ?? source?.campaignEmail ?? source?.email ?? null,
@@ -880,6 +889,47 @@ export function unresolvedContactEmailError(runId: string, email: string, name?:
     : null;
 }
 
+/** Verify cold external UUIDs on the authorized role directory before a native candidate decision. */
+export async function verifyRoleCrmDecisionKeys(
+  deps: { prisma: PrismaClient; connector?: Pick<ConnectorProvider, "execute"> },
+  actor: Actor,
+  roleId: string,
+  keys: readonly string[],
+  context: AdapterContext,
+) {
+  const rawKeys = [
+    ...new Set(
+      keys.filter(
+        (key) => isRoleCrmDecisionKey(key) && /^[0-9a-f]{8}-/i.test(key.replace(/^crm:/, "")),
+      ),
+    ),
+  ];
+  if (!rawKeys.length || !deps.connector) return;
+  const stored = await deps.prisma.$transaction((tx) =>
+    readRoleCrmDecisionPeople(tx, actor, roleId, rawKeys),
+  );
+  const known = new Set(stored.map((person) => person.crmCandidateId));
+  const missing = new Set(
+    rawKeys.map((key) => key.replace(/^crm:/, "")).filter((id) => !known.has(id)),
+  );
+  if (!missing.size) return;
+  const { target } = await recruitingRoleContactScope(deps.prisma, actor, roleId);
+  if (!target) return;
+  const readStartedAt = new Date();
+  const people = await readCrmRoleContacts(deps.connector, target, context);
+  for (const person of people)
+    if (missing.has(person.candidate_id)) {
+      await rememberRoleCrmDecisionPerson(
+        deps.prisma,
+        actor,
+        roleId,
+        target,
+        person,
+        readStartedAt,
+      );
+    }
+}
+
 /** Resolve a named person through the role's CRM-bound contacts and saved candidate pool. */
 export async function resolveRecruitingContact(
   deps: {
@@ -921,6 +971,7 @@ export async function resolveRecruitingContact(
     cursor = result.nextCursor;
   }
   const crmRows: CrmRow[] = [];
+  const crmReadStartedAt = new Date();
   let crm: "read" | "not_bound" | "unavailable" = crmTarget ? "read" : "not_bound";
   const target = crmTarget?.target;
   if (target && !deps.connector) crm = "unavailable";
@@ -951,6 +1002,18 @@ export async function resolveRecruitingContact(
       email: bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address,
     })),
   );
+  const resolved = result.status === "resolved" ? result.matches[0] : undefined;
+  if (target && resolved?.crmCandidateId && !resolved.candidateKey) {
+    const person = crmRows.find((row) => row.candidate_id === resolved.crmCandidateId)!;
+    resolved.candidateKey = await rememberRoleCrmDecisionPerson(
+      deps.prisma,
+      actor,
+      input.roleId,
+      target,
+      person,
+      crmReadStartedAt,
+    );
+  }
   if (email && !result.matches.length) {
     const recipients = await confirmedSendRecipients(
       deps.prisma,

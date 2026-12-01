@@ -126,6 +126,7 @@ export async function readCandidateRecords(
           },
         },
         select: {
+          id: true,
           email: true,
           crmCandidateId: true,
           linkedinUrl: true,
@@ -136,6 +137,14 @@ export async function readCandidateRecords(
         },
       })
     : [];
+  const crmKeys = contacts.map((person) => `crm-contact:${person.id}`);
+  if (crmKeys.length) {
+    const decisions = await prisma.recruitingCandidate.findMany({
+      where: { roleId, role: owner, candidateKey: { in: crmKeys } },
+      select: { candidateKey: true, consideration: true, verdict: true },
+    });
+    for (const person of decisions) byKey.set(person.candidateKey, person);
+  }
   for (const email of emails) {
     const matches = [...claims.get(email)!]
       .filter((key) => key !== namedByEmail.get(email)?.key)
@@ -153,9 +162,12 @@ export async function readCandidateRecords(
     const ambiguous =
       matches.length > 1 || crmMatches.length > 1 || Boolean(source && crm && !sameIdentity);
     const named = namedByEmail.get(email);
+    const crmDecision = crm && byKey.get(`crm-contact:${crm.id}`);
     const saved = ambiguous
       ? undefined
-      : (source ?? (named && !named.sources.length ? byKey.get(named.key) : undefined));
+      : (crmDecision ??
+        source ??
+        (named && !named.sources.length ? byKey.get(named.key) : undefined));
     const contact = ambiguous ? undefined : crm;
     const consideration = RecruitingCandidateConsiderationSchema.safeParse(
       saved?.consideration,

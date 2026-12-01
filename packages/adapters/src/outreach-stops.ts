@@ -1,6 +1,13 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
-import { IsolationError, listRoleCampaigns, Prisma, saveRoleCampaign } from "@rakazo/db";
+import {
+  IsolationError,
+  isRoleCrmDecisionKey,
+  listRoleCampaigns,
+  Prisma,
+  readRoleCrmDecisionPeople,
+  saveRoleCampaign,
+} from "@rakazo/db";
 import { z } from "zod";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { lookedUpContactEmails } from "./recruiting-research.js";
@@ -108,7 +115,12 @@ export async function outreachStops(
     return operation === "hold" || operation === "pass" ? [{ ...candidate, operation }] : [];
   });
   if (!held.length) return stops;
-  const addressesOf = await roleAddressBook(prisma, context, roleId);
+  const addressesOf = await roleAddressBook(
+    prisma,
+    context,
+    roleId,
+    held.map((person) => person.candidateKey),
+  );
   for (const candidate of held)
     for (const email of addressesOf(candidate))
       if (wanted.includes(email) && !stops.has(email))
@@ -124,6 +136,7 @@ export async function roleAddressBook(
   prisma: PrismaClient,
   context: Pick<AdapterContext, "spaceId" | "userId">,
   roleId: string,
+  candidateKeys: readonly string[] = [],
 ) {
   const bindings = await listRoleCampaigns(prisma, { spaceId: context.spaceId, roleId });
   const byKey = new Map<string, string[]>();
@@ -138,6 +151,19 @@ export async function roleAddressBook(
     ])
       if (typeof lead?.email === "string")
         byKey.set(key, [...(byKey.get(key) ?? []), address(lead.email)]);
+  }
+  const crmKeys = candidateKeys.filter(isRoleCrmDecisionKey);
+  if (crmKeys.length) {
+    const people = await prisma.$transaction((tx) =>
+      readRoleCrmDecisionPeople(
+        tx,
+        { ...context, email: "", isDeploymentOwner: false },
+        roleId,
+        crmKeys,
+      ),
+    );
+    for (const person of people)
+      if (person.email) byKey.set(person.requestedKey, [address(person.email)]);
   }
   const found = await lookedUpContactEmails(prisma, context);
   return (candidate: { candidateKey: string; occurrences: { linkedinUrl: string | null }[] }) => {

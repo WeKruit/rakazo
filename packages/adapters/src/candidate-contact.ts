@@ -52,7 +52,9 @@ export async function executeCandidateContact(
     select: { candidateKey: true, occurrences: { select: { linkedinUrl: true } } },
   });
   if (!candidate) throw new IsolationError();
-  const addresses = (await roleAddressBook(deps.prisma, actor, input.roleId))(candidate);
+  const addresses = (
+    await roleAddressBook(deps.prisma, actor, input.roleId, [candidate.candidateKey])
+  )(candidate);
   const read = async () => {
     const stops = await outreachStops(deps.prisma, actor, null, addresses);
     return {

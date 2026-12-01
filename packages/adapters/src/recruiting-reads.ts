@@ -2582,6 +2582,28 @@ export const listRecruitingCandidates = (
     const page = options.exactKeys
       ? await recruiting.listRecruitingCandidates(deps.prisma, actor, input, options.exactKeys)
       : await recruiting.listRecruitingCandidates(deps.prisma, actor, input);
+    const crmKeys = page.items
+      .map((person) => person.candidateKey)
+      .filter((key) => key.startsWith("crm-contact:"));
+    if (crmKeys.length) {
+      const people = await deps.prisma.$transaction((tx) =>
+        recruiting.readRoleCrmDecisionPeople(tx, actor, input.roleId, crmKeys),
+      );
+      const byKey = new Map(people.map((person) => [person.requestedKey, person]));
+      for (const candidate of page.items) {
+        const crm = byKey.get(candidate.candidateKey);
+        if (crm) {
+          candidate.name = crm.displayName;
+          candidate.email = crm.email;
+          candidate.linkedinUrl = crm.linkedinUrl;
+          candidate.crmCandidateIds = [crm.crmCandidateId];
+        }
+      }
+      page.items = page.items.filter(
+        (candidate) =>
+          !candidate.candidateKey.startsWith("crm-contact:") || byKey.has(candidate.candidateKey),
+      );
+    }
     if (options.reports === false) {
       for (const candidate of page.items) delete candidate.latestSource?.report;
     } else {

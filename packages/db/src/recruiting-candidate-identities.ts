@@ -1,5 +1,10 @@
 import { readRoleMailContacts } from "./recruiting-role-mail-contacts.js";
-import type { Actor, RecruitingCrmCandidateSync, RecruitingCrmTarget } from "@rakazo/contracts";
+import type {
+  Actor,
+  RecruitingCrmCandidateSync,
+  RecruitingCrmTarget,
+  RecruitingCrmCandidatesReadSchema,
+} from "@rakazo/contracts";
 import { matchRoleCandidateIdentities, recruitingLinkedinPersonKey } from "@rakazo/core";
 import { Prisma, type PrismaClient } from "./client.js";
 import {
@@ -20,7 +25,14 @@ export async function roleMaterialCandidateIdentities(tx: Tx, actor: Actor, role
   const matches = new Map<string, string>();
   const crm = new Map<
     string,
-    { id: string; email: string | null; firstSyncedAt: Date; otherScopeSince?: Date }
+    {
+      id: string;
+      name: string;
+      linkedinUrl: string | null;
+      email: string | null;
+      firstSyncedAt: Date;
+      otherScopeSince?: Date;
+    }
   >();
   const result = {
     threadId: role.sourceThreadId,
@@ -61,6 +73,7 @@ export async function roleMaterialCandidateIdentities(tx: Tx, actor: Actor, role
       contact: {
         select: {
           id: true,
+          name: true,
           crmCandidateId: true,
           linkedinUrl: true,
           email: true,
@@ -132,7 +145,194 @@ export async function roleMaterialCandidateIdentities(tx: Tx, actor: Actor, role
   // A shared address alone is insufficient to disclose application documents.
   for (const [key, source] of matchRoleCandidateIdentities(sources, contacts))
     matches.set(key, source);
+  const saved = new Set(candidates.map(({ candidateKey }) => candidateKey));
+  for (const [raw, contact] of crm) {
+    const native = crmDecisionKey(contact.id);
+    if (!saved.has(native)) continue;
+    const canonical = matches.get(raw);
+    if (canonical) matches.set(`sourced:${native}`, canonical);
+    else matches.set(raw, `sourced:${native}`);
+  }
   return result;
+}
+
+const CRM_UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const crmDecisionKey = (id: string) => `crm-contact:${id}`;
+
+export function isRoleCrmDecisionKey(key: string): boolean {
+  return /^(?:crm-contact|crm):c[a-z0-9]+$/.test(key) || CRM_UUID.test(key.replace(/^crm:/, ""));
+}
+
+/** Resolve only identities from the active owner, CRM connection, organization and role. */
+export async function readRoleCrmDecisionPeople(
+  tx: Tx,
+  actor: Actor,
+  roleId: string,
+  keys: readonly string[],
+) {
+  const selected = keys.filter(
+    (key) =>
+      key &&
+      !key.startsWith("email:") &&
+      !key.startsWith("sourced:") &&
+      (!(key.startsWith("crm:") || key.startsWith("crm-contact:")) || isRoleCrmDecisionKey(key)),
+  );
+  if (!selected.length) return [];
+  const materialized = await tx.recruitingCandidate.findMany({
+    where: {
+      roleId,
+      role: { spaceId: actor.spaceId, userId: actor.userId },
+      candidateKey: { startsWith: "crm-contact:" },
+    },
+    select: { candidateKey: true },
+  });
+  if (!materialized.length && !selected.some(isRoleCrmDecisionKey)) return [];
+  const existing = new Set(materialized.map((row) => row.candidateKey));
+  const { crm, matches } = await roleMaterialCandidateIdentities(tx, actor, roleId);
+  const contacts = new Map(
+    [...crm.entries()].map(([key, person]) => [crmDecisionKey(person.id), key]),
+  );
+  const sources = new Map(
+    [...matches]
+      .filter(([raw]) => {
+        const contact = crm.get(raw);
+        return contact && existing.has(crmDecisionKey(contact.id));
+      })
+      .map(([raw, source]) => [source, raw]),
+  );
+  return selected.flatMap((requestedKey) => {
+    const raw = isRoleCrmDecisionKey(requestedKey)
+      ? (contacts.get(requestedKey.replace(/^crm:(c[a-z0-9]+)$/, "crm-contact:$1")) ??
+        (requestedKey.startsWith("crm:") ? requestedKey : `crm:${requestedKey}`))
+      : sources.get(`sourced:${requestedKey}`);
+    if (!raw) return [];
+    const person = crm.get(raw);
+    if (!person?.name.trim()) return [];
+    const own = crmDecisionKey(person.id);
+    const matched = matches.get(raw)?.replace(/^sourced:/, "");
+    const source = matched === own ? undefined : matched;
+    return [
+      {
+        requestedKey,
+        candidateKey: existing.has(own) ? own : (source ?? own),
+        displayName: person.name,
+        crmCandidateId: raw.slice(4),
+        email: person.email,
+        linkedinUrl: person.linkedinUrl,
+        sourceKey: source ?? null,
+      },
+    ];
+  });
+}
+
+/** Remember the one contact a live CRM role-membership read verified, including on a cold directory. */
+export async function rememberRoleCrmDecisionPerson(
+  prisma: PrismaClient,
+  actor: Actor,
+  roleId: string,
+  observed: RecruitingCrmTarget,
+  row: ReturnType<typeof RecruitingCrmCandidatesReadSchema.parse>["rows"][number],
+  readStartedAt: Date,
+) {
+  return prisma.$transaction(async (tx) => {
+    const role = await requireRecruitingRoleForRead(tx, actor, roleId, true);
+    const current =
+      (await attachedCrmTarget(tx, actor, roleId, role.sourceThreadId)) ??
+      (role.crmBindingEffectId
+        ? (await crmBindingReceipt(tx, actor, roleId, role.crmBindingEffectId)).target
+        : null);
+    if (
+      !current ||
+      current.mcpServerId !== observed.mcpServerId ||
+      current.serverRevision !== observed.serverRevision ||
+      current.organizationId !== observed.organizationId ||
+      current.crmRoleId !== observed.crmRoleId
+    )
+      throw new RecruitingConflictError("The role CRM connection changed during the read");
+    const owner = {
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+      mcpServerId: current.mcpServerId,
+      organizationId: current.organizationId,
+    };
+    const roleKey = { ...owner, crmRoleId: current.crmRoleId };
+    const contactKey = { ...owner, crmCandidateId: row.candidate_id };
+    const crmRole = await tx.recruitingCrmRole.upsert({
+      where: { userId_spaceId_mcpServerId_organizationId_crmRoleId: roleKey },
+      create: {
+        ...roleKey,
+        clientId: current.crmClientId,
+        clientLabel: current.clientLabel,
+        roleLabel: current.roleLabel,
+        syncedAt: readStartedAt,
+      },
+      update: {},
+      select: { id: true, archivedAt: true },
+    });
+    const profile = recruitingLinkedinPersonKey(row.linkedin_url ?? "");
+    const contact = await tx.recruitingCrmContact.upsert({
+      where: { userId_spaceId_mcpServerId_organizationId_crmCandidateId: contactKey },
+      create: {
+        ...contactKey,
+        name: row.full_name,
+        email: row.email,
+        linkedinUrl: row.linkedin_url,
+        phone: row.phone,
+        identityKey: profile
+          ? `li:linkedin.com${profile.slice("linkedin:".length)}`
+          : row.email
+            ? `em:${row.email.toLowerCase()}`
+            : null,
+        stage: row.stage,
+        contactStatus: row.contact_status,
+        outreachStatus: row.outreach_status,
+        crmRoleId: row.role_spec_id,
+        clientLabel: row.client_label,
+        roleLabel: row.role_label,
+        syncedAt: readStartedAt,
+      },
+      update: {},
+      select: { id: true, archivedAt: true },
+    });
+    if (
+      (crmRole.archivedAt && crmRole.archivedAt > readStartedAt) ||
+      (contact.archivedAt && contact.archivedAt > readStartedAt)
+    )
+      throw new RecruitingConflictError("The CRM directory changed during the read");
+    if (crmRole.archivedAt)
+      await tx.recruitingCrmRole.updateMany({
+        where: { id: crmRole.id, syncedAt: { lte: readStartedAt } },
+        data: { archivedAt: null, syncedAt: readStartedAt },
+      });
+    await tx.recruitingCrmContact.updateMany({
+      where: { id: contact.id, syncedAt: { lt: readStartedAt } },
+      data: {
+        name: row.full_name,
+        email: row.email,
+        linkedinUrl: row.linkedin_url,
+        stage: row.stage,
+        contactStatus: row.contact_status,
+        outreachStatus: row.outreach_status,
+        archivedAt: null,
+        syncedAt: readStartedAt,
+      },
+    });
+    const link = await tx.recruitingCrmRoleContact.upsert({
+      where: { roleId_contactId: { roleId: crmRole.id, contactId: contact.id } },
+      create: { roleId: crmRole.id, contactId: contact.id, syncedAt: readStartedAt },
+      update: {},
+      select: { archivedAt: true },
+    });
+    if (link.archivedAt) {
+      if (link.archivedAt > readStartedAt)
+        throw new RecruitingConflictError("The CRM role membership changed during the read");
+      await tx.recruitingCrmRoleContact.updateMany({
+        where: { roleId: crmRole.id, contactId: contact.id, syncedAt: { lte: readStartedAt } },
+        data: { archivedAt: null, syncedAt: readStartedAt },
+      });
+    }
+    return crmDecisionKey(contact.id);
+  });
 }
 
 export function candidateMatchesText(query: string) {
@@ -330,10 +530,23 @@ export async function listRecruitingRoleCandidateIdentities(
         Prisma.sql`${candidateIndexQuery(roleId, undefined, undefined, undefined, named)} SELECT b."candidateKey" AS key, b."linkedinUrl", b.email,
         ${query ? candidateMatchesText(query) : Prisma.sql`true`} AS "matchesQuery" FROM base b`,
       );
-      return rows.map((row) => ({
-        ...row,
-        crmCandidateIds: [...(identityIds.get(row.key) ?? [])],
-      }));
+      const currentContacts = await readRoleCrmDecisionPeople(
+        tx,
+        actor,
+        roleId,
+        rows.map((row) => row.key),
+      );
+      const byKey = new Map(currentContacts.map((person) => [person.requestedKey, person]));
+      return rows
+        .filter((row) => !row.key.startsWith("crm-contact:") || byKey.has(row.key))
+        .map((row) => {
+          const crm = byKey.get(row.key);
+          return {
+            ...row,
+            ...(crm ? { linkedinUrl: crm.linkedinUrl, email: crm.email } : {}),
+            crmCandidateIds: crm ? [crm.crmCandidateId] : [...(identityIds.get(row.key) ?? [])],
+          };
+        });
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
