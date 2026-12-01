@@ -18,8 +18,13 @@ for (const [locale, width] of [
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    const fixture = await mockRecruitingApp(page, { locale });
     const person = candidates[0]!;
+    let sourceVisible = true;
+    const fixture = await mockRecruitingApp(page, {
+      locale,
+      sourcedCandidates: () =>
+        sourceVisible ? candidates : candidates.filter((row) => row.candidateKey !== person.candidateKey),
+    });
     const candidateKey = "sourced:" + person.candidateKey;
     const crmKey = `crm:${people[0]!.candidateId}`;
     const reads: string[][] = [];
@@ -107,6 +112,7 @@ for (const [locale, width] of [
     expect(await readFile((await original.path())!)).toEqual(content);
     expect(reads).toContainEqual([candidateKey, crmKey]);
     allowed = false;
+    sourceVisible = false;
     await page.reload();
     await expect(material).toContainText(
       locale === "en" ? "Connected Drive was denied access." : "关联的云端硬盘无权访问。",

@@ -469,6 +469,7 @@ export async function mockRecruitingApp(
     sequenceDraft?: boolean;
     calendarStatus?: "booked" | "pending";
     candidateReport?: RecruitingCandidateReport;
+    sourcedCandidates?: () => RecruitingCandidate[];
     workingRole?: boolean;
     searchProgress?: RecruitingRequestProgress;
     kruitHandoff?: boolean;
@@ -989,7 +990,7 @@ export async function mockRecruitingApp(
     else if (method === "recruiting/searchQuality")
       value = { rounds: [], goodExample: 0, notFit: 0 };
     else if (method === "recruiting/listCandidates") {
-      const sourceRows = live ? (other ? [] : live.rows) : candidates;
+      const sourceRows = live ? (other ? [] : live.rows) : options.sourcedCandidates?.() ?? candidates;
       const items = sourceRows
         .map((candidate, index) =>
           index === 0 && options.candidateReport && candidate.latestSource
