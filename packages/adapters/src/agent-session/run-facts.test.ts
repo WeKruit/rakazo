@@ -93,6 +93,7 @@ function fakeDeps(
     reads,
     roleReads,
     prisma,
+    readRoleMail: async () => null,
     async roleActivity(_actor, input) {
       roleReads.push(input);
       return rows.roles ?? [];

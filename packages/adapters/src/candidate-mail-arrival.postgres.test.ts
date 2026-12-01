@@ -31,6 +31,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cardTools } from "./agent-session/tools/builtin/cards.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
+import { readRoleMailEvidence } from "./agent-session/role-mail-evidence.js";
 import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
 import { outreachStops } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
@@ -2515,5 +2516,52 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     } finally {
       mailboxRead.mockRestore();
     }
+  });
+
+  it("reads arrived originals while their notifications are queued, only in the recipient role", async () => {
+    const first = `queued-a-${id}@example.test`,
+      second = `queued-b-${id}@example.test`,
+      privateAddress = `queued-other-${id}@example.test`;
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [
+        email(first, "First invitation", "sent"),
+        email(second, "Second invitation", "sent"),
+      ],
+      observedAt: new Date(),
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: analytics,
+      emails: [email(privateAddress, "Other opening", "sent")],
+      observedAt: new Date(),
+    });
+    await ingest({
+      ...email(first, "Pay question", "received"),
+      body: "Could you confirm the base range?",
+    });
+    await ingest(email(second, "Interview format", "received"));
+    await ingest({
+      ...email(privateAddress, "Other question", "received"),
+      body: "Only visible in the other role.",
+    });
+    const key = { ...scope, botId: bot, threadId: platform };
+    const evidence = await readRoleMailEvidence(prisma, key);
+    expect(evidence?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          from: first,
+          direction: "received",
+          text: "Could you confirm the base range?",
+          textIsExcerpt: false,
+        }),
+        expect.objectContaining({ from: second, direction: "received", textIsExcerpt: true }),
+      ]),
+    );
+    expect(JSON.stringify(evidence)).not.toContain(privateAddress);
+    expect(
+      JSON.stringify(await readRoleMailEvidence(prisma, key, { includeText: false })),
+    ).not.toContain("Could you confirm");
+    expect(await readRoleMailEvidence(prisma, { ...key, botId: randomUUID() })).toBeNull();
+    expect(await readRoleMailEvidence(prisma, { ...key, userId: randomUUID() })).toBeNull();
   });
 });

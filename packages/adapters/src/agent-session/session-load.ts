@@ -39,6 +39,7 @@ import { createAccountModels } from "./harness-models.js";
 import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import type { ContextSeen } from "./role-context.js";
 import { roleContextFor } from "./role-context.js";
+import { readRoleMailEvidence } from "./role-mail-evidence.js";
 import { runFactsFor } from "./run-facts.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
@@ -482,6 +483,7 @@ export async function loadSessionConfig(
         readAccountSpend: deps.readAccountSpend,
         prisma: deps.prisma,
         memory: deps.memory,
+        readRoleMail: (scope) => readRoleMailEvidence(deps.prisma, scope, { includeText: false }),
         roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
       },
       { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },

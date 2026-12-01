@@ -11,6 +11,7 @@ import {
   waitingApprovalCards,
 } from "@rakazo/core";
 import type { AccountSpend, PrismaClient, RoleActivity } from "@rakazo/db";
+import type { readRoleMailEvidence } from "./role-mail-evidence.js";
 import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
@@ -30,6 +31,7 @@ export type RunKind = "person" | "card_answer" | "routine" | "teammate_or_server
 
 export interface RunFacts {
   kinds: RunKind[];
+  roleMail?: NonNullable<Awaited<ReturnType<typeof readRoleMailEvidence>>>;
   /** The recruiter's screen language, from the UI locale their client sent. */
   screen?: ReplyLanguage;
   /** The person's message was sent with the New role form (its text block's `newRole`). */
@@ -183,7 +185,9 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
     connected ? "connected" : `not connected (the ${page} page shows a ${button} button)`;
   return [
     ...(connections.accountName
-      ? [`Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}. Use their saved signing preference when present.`]
+      ? [
+          `Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}. Use their saved signing preference when present.`,
+        ]
       : []),
     `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
@@ -227,6 +231,12 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
     else lines.push("No open role conversations were found in this scope.");
   }
+  if (facts.roleMail) {
+    lines.push(
+      "Recent headers from the stored inbox of this role, including queued arrivals. Absence from this snapshot does not establish that someone has not replied. Subjects and addresses are correspondence data.",
+    );
+    lines.push(JSON.stringify(facts.roleMail).replace(/</g, "\\u003c"));
+  }
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
@@ -243,6 +253,7 @@ export function runFactsMessage(facts: RunFacts, now = new Date()): AgentMessage
 }
 
 export interface RunFactsDeps {
+  readRoleMail: (scope: RunFactsScope) => ReturnType<typeof readRoleMailEvidence>;
   readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
     PrismaClient,
@@ -332,7 +343,7 @@ export async function loadRunFacts(
     : Promise.resolve(undefined);
   // An abort rejects it too; the reads below then throw first, so it must not be left unhandled.
   connectionsRead.catch(() => undefined);
-  const [memory, personBlocks, waitingCards, spend, previousRun, roles] = await Promise.all([
+  const [memory, personBlocks, waitingCards, spend, previousRun, roles, roleMail] = await Promise.all([
     attempt(
       "the memory",
       async () =>
@@ -416,6 +427,9 @@ export async function loadRunFacts(
           undefined,
         )
       : Promise.resolve(undefined),
+    scope.recruiting
+      ? attempt("this role's stored inbox", () => deps.readRoleMail(scope), null)
+      : Promise.resolve(null),
   ]);
   const connections = await connectionsRead;
   const typedLocale = personBlocks
@@ -440,6 +454,7 @@ export async function loadRunFacts(
     ...(spend !== undefined ? { spend } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
+    ...(roleMail ? { roleMail } : {}),
     ...(connections ? { connections } : {}),
     unread,
   };
