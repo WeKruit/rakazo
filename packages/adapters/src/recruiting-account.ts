@@ -57,14 +57,17 @@ const ROLE_READ_CONCURRENCY = 2;
 // Interview reads share the account calendar, so they take Home's limit for the same reads.
 const INTERVIEW_READ_CONCURRENCY = 8;
 
-type RoleStatus = NonNullable<RecruitingAccountViewOutput["items"][number]["status"]>;
+type RoleStatusFacts = Omit<
+  NonNullable<RecruitingAccountViewOutput["items"][number]["status"]>,
+  "savedPeople"
+>;
 
 /** Saved counts, latest activity and any open card per role, in five bounded reads. */
 async function readRoleStatuses(
   prisma: PrismaClient,
   actor: Actor,
   roles: readonly { id: string; sourceThreadId: string }[],
-): Promise<Map<string, RoleStatus>> {
+): Promise<Map<string, RoleStatusFacts>> {
   const roleIds = roles.map((role) => role.id);
   const threadIds = roles.map((role) => role.sourceThreadId);
   if (!roleIds.length) return new Map();
@@ -110,13 +113,11 @@ async function readRoleStatuses(
           )
         : undefined;
       const at = latest.find((row) => row.threadId === role.sourceThreadId)?._max.createdAt;
-      // The denominator and every grade describe the same people in the same database read.
       const groups = saved.filter((row) => row.roleId === role.id);
       return [
         role.id,
         {
           progress: facts.get(role.id)?.progress,
-          savedPeople: groups.reduce((total, row) => total + row.count, 0),
           grades: Object.fromEntries(
             groups.flatMap((row) => (row.grade ? [[row.grade, row.count]] : [])),
           ),
@@ -263,7 +264,7 @@ export async function readRecruitingAccountView(
     const statuses =
       input.view === "roles"
         ? await readRoleStatuses(deps.prisma, actor, page)
-        : new Map<string, RoleStatus>();
+        : new Map<string, RoleStatusFacts>();
     const crmMemberships: CrmMembershipReads = new Map();
     const readItem = async (
       row: (typeof page)[number],
@@ -304,7 +305,6 @@ export async function readRecruitingAccountView(
         if (bot.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
         return { kind: "bot", botId: bot.id, threadId: thread.id };
       };
-      if (input.view === "roles") return { roleId: row.id, status: statuses.get(row.id) };
       // Each database round trip is slow, so the workspace read starts with the check; the check's
       // answer still comes first, so a role whose conversation moved is skipped as before.
       const reading = getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id });
@@ -333,6 +333,16 @@ export async function readRecruitingAccountView(
         firstPartyMcpUrl: deps.firstPartyMcpUrl ?? crmServer?.endpoint ?? undefined,
         reauthorize: authorize,
       };
+      if (input.view === "roles") {
+        const results = await getRecruitingRoleCandidates(
+          reads,
+          actor,
+          target,
+          { threadId: thread.id, limit: 1 },
+          { summary: true },
+        );
+        return { roleId: row.id, status: { ...statuses.get(row.id)!, savedPeople: results.total } };
+      }
       const item: RecruitingAccountViewOutput["items"][number] = {
         roleId: row.id,
       };

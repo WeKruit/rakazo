@@ -330,6 +330,18 @@ describe("account recruiting reads", () => {
   });
   it("reports each role's status from saved records for the global agent", async () => {
     const { deps, prisma } = fixture();
+    // The merged Results page includes an email-only person without an Exa grade.
+    // Another role's CRM membership is incomplete, so its total is unknown.
+    vi.mocked(reads.getRecruitingRoleCandidates).mockImplementation(
+      async (_deps, _actor, target) => ({
+        items: [],
+        nextCursor: null,
+        total: target.threadId === "thread-a" ? 121 : null,
+        counts: { shortlisted: 0, replied: 0 },
+        crmStatus: "ok",
+        crmCountsComplete: false,
+      }),
+    );
     const view = await readRecruitingAccountView(deps, actor, {
       view: "roles",
       limit: 2,
@@ -339,7 +351,7 @@ describe("account recruiting reads", () => {
       {
         roleId: "b",
         status: {
-          savedPeople: 0,
+          savedPeople: null,
           grades: {},
           shortlisted: 0,
           lastActivityAt: null,
@@ -349,7 +361,7 @@ describe("account recruiting reads", () => {
       {
         roleId: "a",
         status: {
-          savedPeople: 120,
+          savedPeople: 121,
           grades: { Strong: 7, Promising: 13 },
           shortlisted: 3,
           lastActivityAt: "2026-10-30T12:00:00.000Z",

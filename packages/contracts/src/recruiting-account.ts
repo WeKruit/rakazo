@@ -117,11 +117,11 @@ export const RecruitingAccountViewOutputSchema = z.strictObject({
         .optional(),
       reminders: ListRecruitingRemindersOutput.optional(),
       feedback: ListRecruitingFeedbackOutput.optional(),
-      /** Roles view: where the role stands, from saved records only. */
+      /** Roles view: current Results, search progress, and outstanding recruiter decisions. */
       status: z
         .strictObject({
           progress: RecruitingRequestProgressSchema.optional(),
-          savedPeople: z.number().int().min(0),
+          savedPeople: z.number().int().min(0).nullable(),
           grades: z.record(z.string(), z.number().int().nonnegative()),
           shortlisted: z.number().int().min(0),
           lastActivityAt: IsoDate.nullable(),
