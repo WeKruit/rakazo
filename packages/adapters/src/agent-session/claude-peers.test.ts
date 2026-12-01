@@ -143,6 +143,7 @@ it("restores the same identity and attaches the precise words from the sender's 
   const original = await lead.sourceFor("role-pl", "Review the request.", {
     messageId: f.message.id,
   });
+  expect(original).toContain("Only the original recruiter input below can authorize a search ceiling");
   expect(original).toContain(
     "Review the request.\n\nOriginal recruiter input:\n\n  原话\n  第二行  ",
   );

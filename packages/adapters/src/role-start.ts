@@ -217,6 +217,8 @@ export async function copyRecruiterMessageToRole(
     /** The recruiter message the role was opened from; later messages are not copied. */
     askedMessageId: string;
     originalRequestId?: string | null;
+    /** Only from the native review of a plain-language role-opening confirmation. */
+    confirmedOriginalTerms?: boolean;
   },
 ): Promise<string | undefined> {
   const own = await requestMessages(
@@ -270,7 +272,11 @@ export async function copyRecruiterMessageToRole(
         threadId: role.threadId,
         botId: role.botId,
         type: "thread.message.created",
-        payload: { messageId: message.id, role: "user", blocks, runIds: [] },
+        payload: { messageId: message.id, role: "user", blocks, runIds: [],
+          ...(role.confirmedOriginalTerms !== undefined && own.some((m) => m.id === role.originalRequestId) ? {
+            confirmedOpening: { requestId: role.originalRequestId, answerId: role.askedMessageId, originalTermsUnchanged: role.confirmedOriginalTerms },
+          } : {}),
+        },
       });
       return { eventSeq: event.seq };
     }),

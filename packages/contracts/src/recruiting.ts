@@ -879,7 +879,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       .extend({ amountExpression: z.string().trim().min(1).max(150) })
       .nullable()
       .describe(
-        "The recruiter's explicit USD ceiling for this new request, quoted in their own words. Use null only when they gave no spend limit. Target and limit take effect together before paid discovery.",
+        "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
       ),
     asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
     sourceMessageId: RecruitingId.optional().describe(

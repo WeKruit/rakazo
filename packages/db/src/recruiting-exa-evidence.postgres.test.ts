@@ -1969,25 +1969,31 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const helper = await prisma.bot.create({
         data: { spaceId, userId, name: "Role colleague", color: "blue" },
       });
-      const open = async (title: string) => {
+      const open = async (
+        title: string,
+        origin = main,
+        decision = answer,
+        confirmedOriginalTerms?: boolean,
+      ) => {
         const created = await openRoleGroup(prisma, {
           ...actor,
-          threadId: main.thread.id,
+          threadId: origin.thread.id,
           title,
           botIds: [botId, helper.id],
-          askedMessageId: main.message.id,
-          decisionMessageId: answer.id,
+          askedMessageId: origin.message.id,
+          decisionMessageId: decision.id,
         });
         const threadId = created.group.thread!.id;
         await copyRecruiterMessageToRole(
           { prisma, events: { notify: async () => {} } },
-          { spaceId, threadId: main.thread.id },
+          { spaceId, threadId: origin.thread.id },
           {
             threadId,
             botId,
-            deliveryKey: recruiting.nativeRecruiterDeliveryKey(answer.id),
-            askedMessageId: answer.id,
-            originalRequestId: main.message.id,
+            deliveryKey: recruiting.nativeRecruiterDeliveryKey(decision.id),
+            askedMessageId: decision.id,
+            originalRequestId: origin.message.id,
+            confirmedOriginalTerms,
           },
         );
         const copied = await prisma.message.findFirstOrThrow({ where: { threadId, role: "user" } });
@@ -2012,7 +2018,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         totalUsd: 0.025,
       };
       const input = { operation: "set_search_target" as const, asked: 50, initialBudget };
-      const save = async (runId: string, params: typeof input, key = crypto.randomUUID()) => {
+      const save = async (
+        runId: string,
+        params: Extract<RecruitingResearchToolInput, { operation: "set_search_target" }>,
+        key = crypto.randomUUID(),
+      ) => {
         const effect = await prisma.externalEffect.upsert({
           where: { idempotencyKey: key },
           update: {},
@@ -2042,7 +2052,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       await save(role.runId, input, key);
       await save(role.runId, input, key);
       await save(role.runId, input);
-      expect(await roleRequestProgress(prisma, { ...actor, ...role, botId })).toMatchObject({
+      expect(await roleRequestProgress(prisma, { ...actor, ...role })).toMatchObject({
         target: 50,
         searchBudget: { approvedTotalUsd: 0.025, reservedUsd: 0, settledUsd: 0 },
       });
@@ -2055,6 +2065,71 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           },
         }),
       ).toBe(1);
+      const uncapped = await roleRunFixture(
+        "Find ten production Kubernetes maintainers. Show each person's evidence.",
+      );
+      await expect(
+        save(uncapped.run.id, {
+          ...input,
+          asked: 10,
+          initialBudget: {
+            currency: "USD",
+            authorizationQuote: "Spend cap for this request: $5.",
+            amountExpression: "$5",
+            totalUsd: 5,
+          },
+        }),
+      ).rejects.toThrow("initialBudget: null");
+      expect(await requests(uncapped.role.role.id)).toBe(0);
+      await save(uncapped.run.id, {
+        operation: "set_search_target",
+        asked: 10,
+        initialBudget: null,
+      });
+      expect(await roleRequestProgress(prisma, paidScope(uncapped))).toMatchObject({
+        target: 10,
+        searchBudget: { approvedTotalUsd: null },
+      });
+      const freeText = await roleRunFixture("Find 50 engineers. " + quote);
+      await recruiting.createThreadMessage(prisma, {
+        threadId: freeText.thread.id,
+        botId,
+        runId: freeText.run.id,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Open a new role for this request?" }],
+      });
+      const plain = await recruiting.createThreadMessage(prisma, {
+        threadId: freeText.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Yes, open the role as discussed." }],
+      });
+      const typed = await open("Payments from chat", freeText, plain, true);
+      await save(typed.runId, input);
+      expect(await roleRequestProgress(prisma, { ...actor, ...typed })).toMatchObject({
+        target: 50,
+        searchBudget: { approvedTotalUsd: 0.025 },
+      });
+      const changed = await roleRunFixture("Find 50 engineers. " + quote);
+      const correction = await recruiting.createThreadMessage(prisma, {
+        threadId: changed.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text: "Open it, but the budget is now USD 0." }],
+      });
+      const revised = await open("Updated terms", changed, correction);
+      await expect(save(revised.runId, input)).rejects.toThrow();
+      expect(await requests(revised.roleId)).toBe(0);
+      await save(revised.runId, {
+        ...input,
+        initialBudget: {
+          currency: "USD",
+          authorizationQuote: "the budget is now USD 0",
+          amountExpression: "USD 0",
+          totalUsd: 0,
+        },
+      });
+      expect(await roleRequestProgress(prisma, { ...actor, ...revised })).toMatchObject({
+        searchBudget: { approvedTotalUsd: 0 },
+      });
       const other = await open("Other role");
       await expect(save(other.runId, input)).rejects.toThrow(/already been applied/);
       expect(await requests(other.roleId)).toBe(0);

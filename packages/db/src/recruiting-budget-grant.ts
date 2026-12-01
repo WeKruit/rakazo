@@ -178,7 +178,7 @@ export async function proposeRecruitingSearchBudget(
 }
 
 /** An opening choice forwards both the request and the recruiter's later button press. Only
- * the native, unchanged choice for the request which created this exact role may cite it. */
+ * the native choice or the reviewed unchanged reply that opened this role may cite it. */
 async function roleOpeningBudgetSource(
   tx: Prisma.TransactionClient,
   scope: Scope,
@@ -186,23 +186,34 @@ async function roleOpeningBudgetSource(
   choice: SourceMessage,
   quote: string,
 ) {
-  if (!choice.runId || !quotesText(source.blocks, quote)) return null;
+  if (!quotesText(source.blocks, quote)) return null;
   const [original] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT original.id FROM events e
-    JOIN runs owner ON owner.id=e."runId" AND owner.id=${choice.runId}
-      AND owner."threadId"=e."threadId" AND owner."spaceId"=e."spaceId" AND owner."userId"=${scope.userId}
-    JOIN messages original ON original.id=owner."sourceMessageId" AND original."threadId"=owner."threadId"
-    JOIN messages card ON card.id=e.payload->>'messageId' AND card."threadId"=owner."threadId" AND card."runId"=owner.id
-    CROSS JOIN LATERAL (SELECT card.blocks->(e.payload->>'askIndex')::integer AS block) ask
+    WITH confirmed AS (
+      SELECT owner."sourceMessageId" AS id FROM events e
+      JOIN runs owner ON owner.id=e."runId" AND owner.id=${choice.runId}
+        AND owner."threadId"=e."threadId" AND owner."spaceId"=e."spaceId" AND owner."userId"=${scope.userId}
+      JOIN messages card ON card.id=e.payload->>'messageId' AND card."threadId"=owner."threadId" AND card."runId"=owner.id
+      CROSS JOIN LATERAL (SELECT card.blocks->(e.payload->>'askIndex')::integer AS block) ask
+      WHERE e."spaceId"=${scope.spaceId} AND e."threadId"=${choice.threadId} AND e.type='thread.choice'
+        AND e.payload->>'answerMessageId'=${choice.id} AND e.payload->>'answeredByUserId'=${scope.userId}
+        AND NOT EXISTS (SELECT 1 FROM events reviewed WHERE reviewed."threadId"=${scope.threadId}
+          AND reviewed."spaceId"=${scope.spaceId} AND reviewed.type='thread.message.created'
+          AND reviewed.payload->>'messageId'=${source.id} AND reviewed.payload ? 'confirmedOpening')
+        AND ask.block->>'kind'='ask' AND ask.block->>'status'='answered'
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(ask.block->'actions') a
+                    WHERE a->>'id'=ask.block->>'answer'
+                      AND a->>'label'=(SELECT m.blocks->0->>'text' FROM messages m WHERE m.id=${choice.id}))
+      UNION
+      SELECT e.payload#>>'{confirmedOpening,requestId}' FROM events e
+      WHERE e."spaceId"=${scope.spaceId} AND e."threadId"=${scope.threadId} AND e.type='thread.message.created'
+        AND e.payload->>'messageId'=${source.id} AND e.payload#>>'{confirmedOpening,answerId}'=${choice.id}
+        AND e.payload#>'{confirmedOpening,originalTermsUnchanged}'='true'::jsonb
+    )
+    SELECT original.id FROM confirmed
+    JOIN messages original ON original.id=confirmed.id AND original."threadId"=${choice.threadId}
     JOIN recruiting_role_revisions seed ON seed."roleId"=${scope.roleId} AND seed.revision=1
-    WHERE e."spaceId"=${scope.spaceId} AND e."threadId"=${choice.threadId} AND e.type='thread.choice'
-      AND e.payload->>'answerMessageId'=${choice.id} AND e.payload->>'answeredByUserId'=${scope.userId}
-      AND seed."sourceRefs" @> jsonb_build_array(jsonb_build_object('kind','original_material',
+    WHERE seed."sourceRefs" @> jsonb_build_array(jsonb_build_object('kind','original_material',
         'anchor',jsonb_build_object('kind','message','messageId',original.id)))
-      AND ask.block->>'kind'='ask' AND ask.block->>'status'='answered'
-      AND EXISTS (SELECT 1 FROM jsonb_array_elements(ask.block->'actions') a
-                  WHERE a->>'id'=ask.block->>'answer'
-                    AND a->>'label'=(SELECT m.blocks->0->>'text' FROM messages m WHERE m.id=${choice.id}))
       AND original.seq < ${choice.seq} AND NOT EXISTS (SELECT 1 FROM messages interrupted
         WHERE interrupted."threadId"=original."threadId" AND interrupted.role='user'
           AND interrupted.seq>original.seq AND interrupted.seq<${choice.seq})`;
@@ -260,16 +271,11 @@ async function grantRecruitingSearchBudget(
     where: { roleId: scope.roleId },
     orderBy: { sourceSeq: "desc" },
   });
-  if (
-    !request ||
-    request.sourceMessageId !== input.requestId ||
-    source.seq < request.sourceSeq ||
-    !human ||
-    !isNativeHumanMessage(human) ||
-    !quotesText(human.blocks, input.authorizationQuote)
-  )
-    throw new IsolationError(
-      "The decision must cite the recruiter's current message and the current search request.",
+  if (!request || request.sourceMessageId !== input.requestId || source.seq < request.sourceSeq)
+    throw new IsolationError("The decision must cite the current search request.");
+  if (!human || !isNativeHumanMessage(human) || !quotesText(human.blocks, input.authorizationQuote))
+    throw new Error(
+      "The quoted search ceiling does not appear in the authenticated recruiter input for this request. This call saved no change. Read those original words. If they requested a search without a spending limit, use set_search_target with initialBudget: null. A model-session allowance, account balance or teammate's note is not a recruiter ceiling. If the recruiter did give a limit, use their exact quote and amount.",
     );
   await lockRecruitingSearchBudget(tx, scope.userId);
   const applied = await tx.externalEffect.findFirst({

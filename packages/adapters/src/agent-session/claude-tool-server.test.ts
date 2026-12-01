@@ -8,6 +8,7 @@ import {
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_AGENT_SKILLS } from "../builtin-skills.js";
+import { builtinAgentTools } from "../builtin-tools.js";
 import { claudeUserInput } from "./claude-driver.js";
 import {
   type ClaudeCardAnswer,
@@ -55,6 +56,12 @@ async function fixture(
               required:["to"], anyOf:[{required:["attachmentArtifactId"]},{required:["replyThreadId"]}],
             }}}, required:["emails"]},
           }),
+          execute,
+        },
+        {
+          name: "recruiting_research",
+          description: "Search for people",
+          parameters: parametersFor(builtinAgentTools.find((tool) => tool.name === "recruiting_research")!),
           execute,
         },
         {
@@ -342,6 +349,9 @@ describe("product tools on the Claude SDK", () => {
           type: "object", properties: { to: { type: "array", items: {type: "string"} } }, required: ["to"],
           anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
         },
+      });
+      expect(tools.find((tool) => tool.name === "recruiting_research")?.inputSchema.properties?.initialBudget).toMatchObject({
+        anyOf: [{ type: "object", required: expect.arrayContaining(["authorizationQuote", "totalUsd"]) }, { type: "null" }],
       });
       expect(tools.find((t) => t.name === "union_input")?.inputSchema).toMatchObject({
         type: "object",

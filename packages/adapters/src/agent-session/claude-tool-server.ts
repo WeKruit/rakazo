@@ -107,7 +107,7 @@ export interface ClaudeToolRun {
   roleOpeningSource(
     title: string,
     source: { messageId: string; originalRequestId?: string | null },
-  ): Promise<{ messageId: string; originalRequestId?: string | null } | null>;
+  ): Promise<{ messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean } | null>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
@@ -157,7 +157,7 @@ export function createClaudeToolServer(
       name: string;
       args: Record<string, unknown>;
       run: ClaudeToolRun;
-      roleSource?: { messageId: string; originalRequestId?: string | null };
+      roleSource?: { messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
       approvedEffectId?: string;
       result?: CallToolResult;
     }
