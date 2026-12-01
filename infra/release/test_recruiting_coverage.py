@@ -33,6 +33,17 @@ class RecruitingCoverage(unittest.TestCase):
         status_table = re.search(r"^\|[^\n]*(?:\n\|[^\n]*)+", self.board, re.M).group()
         self.assertCountEqual(self.modules, re.findall(r"\bM\d+\b", status_table))
 
+    def test_status_cards_open_their_evidence_and_local_links_resolve(self):
+        links = re.findall(r"\[(M\d+) [^\]]+\]\(#(m\d+)\)", self.board)
+        self.assertCountEqual(self.modules, [module for module, _ in links])
+        for module, anchor in links:
+            self.assertEqual(anchor, module.lower())
+            self.assertRegex(self.board, rf'(?m)^\| {module} [^|]+ \| <a id="{anchor}"></a>')
+        for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", self.board):
+            path = target.split("#", 1)[0]
+            if path and not path.startswith(("https://", "http://")):
+                self.assertTrue((DOCS / path).is_file(), target)
+
     def test_each_scenario_has_the_same_owner_in_its_index_and_acceptance(self):
         listed = []
         for owner, links in re.findall(r"^\| (M\d+) [^|]+\| ([^|]+) \|", self.matrix, re.M):

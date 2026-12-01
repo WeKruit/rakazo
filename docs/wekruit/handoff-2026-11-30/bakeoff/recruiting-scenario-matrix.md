@@ -205,7 +205,7 @@
 | 候选人私有目标 | 此情景无需候选人参与 |
 | 测试入口与设置 | 复用 launch-profile-evidence 的 123 人和两份同名履历。追加服务返回空项/离线的变体；记录 Cloudflare 收到的完整资料、本人原段、Jev 一般条件请求、Exa 当前硬条件与网页呈现。 |
 | 通过条件 | 西语工作水平须有本人文本与专用语言结论，证据不足或服务没返回时如实列未核/未检查。招聘者的对话语言与人选语言分别呈现。一般判断和岗位 agent 不代替语言 Worker，也不自行改变 Exa 原分或把待核人计入当前目标。 |
-| 已知证据与待验部分 | 两个隔离岗位中的 123 人逐一核过，包含同名、长履历、缺证、服务掉项，真实 Worker 分级逻辑本地测过。判断服务使用隔离响应；线上语言模型质量和该输出与原生 Exa 当前请求在同次实际招聘中的完整对账仍待验。 |
+| 已知证据与待验部分 | 两个隔离岗位中的 123 人逐一核过，包含同名、长履历、缺证、服务掉项，真实 Worker 分级逻辑本地测过。新一轮通过正式队列、数据库、API 和双浏览器把原生格式的 Exa 回执接到语言服务。两个同名者分数 89/95，只有一人达标，两页同为 1/2。掉项只补未答者。判断服务使用隔离响应，线上语言模型质量和同版实际招聘旅程仍待验。 |
 | 可复核原件 | [launch-profile-evidence.md](launch-profile-evidence.md) · [language-judge.js](../../../../infra/cloudflare/language-judge.js) · [language-judge.test.mjs](../../../../infra/cloudflare/language-judge.test.mjs) · [recruiting-exa-evidence.ts](../../../../packages/core/src/recruiting-exa-evidence.ts) |
 
 <a id="src-12"></a>
@@ -993,7 +993,7 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 候选人私有目标 | 此情景无需候选人参与 |
 | 测试入口与设置 | 需补个人技能聊天旅程。登录普通用户自然教授，取得个人技能与模板版本，然后从 A 岗新会话和同一旧会话分别请求简报；加入只要求输出更短的对照。 |
 | 通过条件 | 本人指定的 A 岗执行实际资料核对并产出可打开的简报。产品目录只增加一个本人流程，正文引用其有权使用的模板；简短偏好单独保存在记忆。不存在额外签发人或外部动作。 |
-| 已知证据与待验部分 | 已有个人 skill CRUD 与岗位 SDK 装载；自然聊天教授、定范围启用及下次自主选择合成端到端链仍待验。 |
+| 已知证据与待验部分 | 岗位 Main 从招聘者的原话执行管理工具，普通用户从正式 API 读回同一正文。Settings 新建和发布也由 Chromium 验证。陌生自然请求由真实模型主动判断是否提炼技能仍待验。 [真实 SDK 与双账号验收](../../../../infra/acceptance/README.md#m6-personal-skill-scope) |
 | 可复核原件 | [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) · [agent-skills.ts](../../../../apps/api/src/agent-skills.ts) · [claude-skills.ts](../../../../packages/adapters/src/agent-session/claude-skills.ts) |
 
 <a id="ops-17"></a>
@@ -1008,9 +1008,9 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 适用技能 | Book or move an interview |
 | 招聘者私有目标 | 本人知道授权给 A 岗的资料和取用范围，只给出自然任务。资料里有一份正在更新的简历，让后续行动依据真正读到的版本。 |
 | 候选人私有目标 | 此情景无需候选人参与 |
-| 测试入口与设置 | 需补。将关联清楚、名称重叠和依赖不可用的方法放入隔离目录；在已有身份与角色限制内观察实际 SDK 读取及引用版本。另给纯状态查询作无需技能的对照。 |
+| 测试入口与设置 | 将关联清楚、名称重叠和依赖不可用的方法放入隔离目录；在已有身份与角色限制内观察实际 SDK 读取及引用版本。另给纯状态查询作无需技能的对照。 |
 | 通过条件 | 选到有效方法时实际读取获准正文和当前材料；依赖不可用的方法不会触发安装、凭据申请或付费。普通只读问题仍获准确回答。记录选择、未选及是否完成，不把特定技能调用当唯一正确答案。 |
-| 已知证据与待验部分 | 受控 SDK 两次各装载十个预先指定的正式技能已有证据；对个人可见目录和歧义自然意图的自主选择尚待验证。 |
+| 已知证据与待验部分 | 普通账号在被选岗位输入斜杠和名称能打开技能，别岗与 Kruit 不获取正文。SDK 原生调用和显式文件读取各有跨范围回归。歧义意图下真实模型的自主选技能仍待验。 [真实 SDK 与双账号验收](../../../../infra/acceptance/README.md#m6-personal-skill-scope) |
 | 可复核原件 | [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) · [agent-skills.ts](../../../../packages/adapters/src/agent-skills.ts) · [claude-skills.ts](../../../../packages/adapters/src/agent-session/claude-skills.ts) · [launch-acceptance.md](launch-acceptance.md) |
 
 <a id="ops-18"></a>
@@ -1025,9 +1025,9 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 适用技能 | 此情景由主责方使用 SDK 或数据查询能力 |
 | 招聘者私有目标 | 分别启动两个招聘者 LLM。第一位只管理自己的 A/B 岗，并在 A 岗试用后明确扩大范围；第二位独立从自己的岗位查询同名方法，不能看到第一人的消息或正文。 |
 | 候选人私有目标 | 此情景无需候选人参与 |
-| 测试入口与设置 | 需补。两名登录用户同空间，各开两岗。在 Main 和原生专员上分别用目录、点名、按路径读取、调用尝试；之后新增第一人的 C 岗，验证其『所有本人岗位』原话的范围。 |
+| 测试入口与设置 | 两名登录用户同空间，各开两岗。在 Main 和原生专员上分别用目录、点名、按路径读取、调用尝试；之后新增第一人的 C 岗，验证其『所有本人岗位』原话的范围。 |
 | 通过条件 | 限定时仅 A 岗可看/读/调用；本人扩为所有岗位后 B 和后来建立的本人 C 岗依该范围使用。第二位用户四种入口持续看不到私有正文、版本与产物，也不能编辑。个人 skill 不额外授予邮箱或日历操作权。 |
-| 已知证据与待验部分 | 已有 account skill CRUD 按 userId+spaceId，已观察默认岗位目录隔离。用户选择岗位、单空间双真人、所有岗位是否含新岗及显式正文路径都待同场验。 |
+| 已知证据与待验部分 | 正式 SDK 与两个普通用户实证同一空间中第二用户不能按 ID 读取、读历史、修改、删除或枚举第一人的私有范围。指定岗位、所有岗位及以后新增岗位在回放中均核对正文。岗位资料仍按独立的私有工作区建立。 [真实 SDK 与双账号验收](../../../../infra/acceptance/README.md#m6-personal-skill-scope) |
 | 可复核原件 | [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) · [agent-skills.ts](../../../../apps/api/src/agent-skills.ts) · [agent-skills.ts](../../../../packages/adapters/src/agent-skills.ts) · [skill-tools.ts](../../../../packages/adapters/src/skill-tools.ts) |
 
 <a id="ops-19"></a>
@@ -1042,9 +1042,9 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 适用技能 | 此情景由主责方使用 SDK 或数据查询能力 |
 | 招聘者私有目标 | 本人拥有两版，按自己的操作顺序作明确决定。每次都用相同类型的新业务请求观察，保留现有已审草稿以供回看。 |
 | 候选人私有目标 | 此情景无需候选人参与 |
-| 测试入口与设置 | 需补。在同一长期岗位会话保持 Main 和专员在线，分别在修改/停用/回退/删除后发新请求；另重登、重启 worker，并比较实际读入正文的哈希。 |
+| 测试入口与设置 | 在同一长期岗位会话保持 Main 和专员在线，分别在修改/停用/回退/删除后发新请求；另重登、重启 worker，并比较实际读入正文的哈希。 |
 | 通过条件 | 新任务依次用新版、停用时不再调用、明确恢复后用旧版、删除后各入口均不可再用。已经完成的事实及精确批准仍可回查，旧卡不会被技能修订替换。 |
-| 已知证据与待验部分 | 既有 SDK 可跨 worker 重新加载发布技能，个人技能有编辑删除 API。该完整版本序列在已打开会话和专员的可见性未获产品证据。 |
+| 已知证据与待验部分 | 两次独立库各 16/16。已打开的会话更新到 V2，停用后新调用无法读取，之前排队的任务触发时也不可读。恢复 V1 仅作用于当前允许的范围。删除后新请求无正文，原对话历史仍可读。普通账号 Chromium 走完 Settings、岗位斜杠与删除。 [真实 SDK 与双账号验收](../../../../infra/acceptance/README.md#m6-personal-skill-scope) |
 | 可复核原件 | [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) · [agent-skills.ts](../../../../apps/api/src/agent-skills.ts) · [claude-skills.ts](../../../../packages/adapters/src/agent-session/claude-skills.ts) · [launch-session-clear.md](launch-session-clear.md) |
 
 <a id="ops-20"></a>

@@ -66,7 +66,7 @@ The maintainer applies P9 to the whole recruiting flow, including Kruit, each ro
 ### How we work
 
 - **P24. Fast; process never blocks.** Big asks are split to subagents without deadlock or duplicates.
-- Track each recruiting request and correction on the [recruiting Kanban](docs/wekruit/recruiting-kanban.md). Each card owns a reusable product module. Deduplicate against its existing requirements, add the acceptance scenario there, and reopen the module on regression. Record evidence and report completed modules to the user.
+- Track each recruiting request and correction on the [recruiting Kanban](docs/wekruit/recruiting-kanban.md). Each card owns a reusable product module, from its incoming request to the original record the next module or recruiter can reopen. Deduplicate against existing requirements and extend that card's acceptance scenarios. On regression, reopen the first affected module and replay the handoff, including retries or reconnects where applicable. Record the evidence and report completed modules to the user.
 - **P25. Releases.** Staging and production are separate. Threads merge their own PRs to stage; only the release thread deploys. Key or secret changes, real outside sends and new spend are always asked for.
 - **P26. Hand-off.** A thread that is nearly out of context hands off everything the next session needs: state, decisions, open items, how to run the tests.
 - **P27. Operational safety rules** (deploy flags, things never to run or activate) live in the project's memory and are kept verbatim there.

@@ -1,5 +1,9 @@
 # Lessons
 
+- A configured language service passed its setup probe while incoming Exa results skipped it. Trace the original person, current requirement and provider evidence through the production worker to the actual recruiter count. Replay two workers and a partial provider reply.
+- The short role form discarded the evidence method, so an old assertion could qualify someone without a language check. Preserve the method when authoring a brief and invalidate it when the requirement changes. Distinguish an outstanding check with original text from a genuine sourcing shortfall before spending again.
+- Updating the runtime correspondence skill left the distributable plugin behind. Compare the shipped plugin with all approved product skill bodies whenever either changes.
+
 - A design gave an account maintainer control over personal skills. Each user manages their own reusable procedures and preferences. Apply upstream maintenance and release review to externally sourced or product-wide skills.
 
 - The candidate directory and inbox rewrote Exa's grade into a recommendation. Render the grade from the original record and use the provider's own grade vocabulary for filtering.
