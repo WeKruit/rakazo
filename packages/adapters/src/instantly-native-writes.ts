@@ -14,6 +14,7 @@ import {
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  campaignSendCardHash,
   candidateMailDispatchLock,
   createRoleCampaign,
   findRoleCampaign,
@@ -1645,17 +1646,42 @@ export async function describeCampaignActivation(
   wanted?: string[],
   sendNow = false,
 ): Promise<InstantlyActivationDisplay> {
-  const types = new Map(
-    [...Object.values(binding?.leads ?? {}), ...stagedPeople(binding)].flatMap((lead) =>
-      lead.emailType ? [[lead.email.toLowerCase(), lead.emailType] as const] : [],
-    ),
-  );
   const [campaign, leads] = await Promise.all([
     read("native_instantly_get_campaign", { campaign_id: campaignId }).catch(() => undefined),
     readCampaignPeople((paging) =>
       read("native_instantly_list_leads", { campaign_id: campaignId, ...paging }),
     ).catch(() => undefined),
   ]);
+  return activationDisplay(campaign, leads?.people, fallbackMailbox, binding, wanted, sendNow);
+}
+
+function activationDisplay(
+  campaign: Record<string, unknown> | undefined,
+  leads: Person[] | undefined,
+  fallbackMailbox: string | null,
+  binding: Pick<RoleBinding, "leads" | "staged" | "roleEmail" | "drafts" | "sendHours"> | null,
+  wanted: string[] | undefined,
+  sendNow: boolean,
+): InstantlyActivationDisplay {
+  if (sendNow && Array.isArray(campaign?.sequences)) {
+    const [first, ...rest] = liveSteps(campaign);
+    const enabled = first?.variants.filter((variant) => !variant.v_disabled);
+    if (campaign.sequences.length > 1 || (enabled && enabled.length !== 1))
+      return {
+        ...EMPTY_ACTIVATION_DISPLAY,
+        refusal: "The provider has not identified a single first email for each queued recipient.",
+      };
+    if (first && enabled?.length === 1 && first.variants.length > 1)
+      campaign = {
+        ...campaign,
+        sequences: [{ steps: [{ ...first, variants: enabled }, ...rest] }],
+      };
+  }
+  const types = new Map(
+    [...Object.values(binding?.leads ?? {}), ...stagedPeople(binding)].flatMap((lead) =>
+      lead.emailType ? [[lead.email.toLowerCase(), lead.emailType] as const] : [],
+    ),
+  );
   // get_campaign names the sending mailbox sendingMailbox; the raw provider read calls it email_list.
   const emails = Array.isArray(campaign?.sendingMailbox)
     ? campaign.sendingMailbox
@@ -1663,7 +1689,7 @@ export async function describeCampaignActivation(
       ? campaign.email_list
       : [];
   const templated = isTemplated(campaign);
-  const people = leads?.people ?? [];
+  const people = leads ?? [];
   const plan =
     campaign && leads
       ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow)
@@ -1751,6 +1777,26 @@ export async function describeCampaignActivation(
     ...("remove" in plan && plan.remove.length && campaign?.status !== DRAFT
       ? { takenOut: plan.remove.map((person) => person.email) }
       : {}),
+  };
+}
+
+/** Snapshot the exact first email already queued at the provider for each person. */
+export function queuedEmailPreview(campaignId: string, display: InstantlyActivationDisplay) {
+  if (display.refusal) throw new Error(display.refusal);
+  if (!display.recipients.length) throw new Error("No queued emails could be read.");
+  const emails = display.recipients.map(({ name, email, firstEmail }) => {
+    const copy = firstEmail ?? display.firstEmail;
+    if (!copy?.subject.trim() || !copy.body.trim())
+      throw new Error("The complete queued email could not be read.");
+    return { name, email, subject: copy.subject, body: copy.body };
+  });
+  const revision = campaignSendCardHash({ campaignId, mailbox: display.mailbox, emails });
+  return {
+    revision,
+    emails: emails.map((row) => ({
+      ...row,
+      body: /<[a-z][^>]*>/i.test(row.body) ? htmlToPlainText(row.body) : row.body,
+    })),
   };
 }
 
@@ -2896,6 +2942,12 @@ async function sendCampaign(
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
+  if (context.sendNowRevision) {
+    // A change made while the dialog was open cannot pass the same lock as a sequence edit.
+    const display = activationDisplay(campaign, leads, null, null, undefined, true);
+    if (queuedEmailPreview(campaignId, display).revision !== context.sendNowRevision)
+      throw new Error("The queued emails changed. Review them again before sending.");
+  }
   const plan = planSend(
     campaign,
     leads,

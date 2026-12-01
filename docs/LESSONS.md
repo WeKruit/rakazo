@@ -331,3 +331,5 @@ that repeats into the existing line instead of adding another.
 - An approved campaign can email people who have no CRM profile. Resolve an exact recipient against that recruiter’s completed send for the selected role. Read the recipient’s actual mailbox before answering what they said. Counts from the local inbox only describe mail already saved there.
 
 - A recruiter can ask Kruit to reopen a role after it disappears from the open-role directory. Exercise the archived directory, the original role and its conversation after restoration. Repeat the request and the link click, then check both the state-change count and the original people.
+
+- For a queued first email moved to an earlier time, open the real browser dialog and check the exact subject and body per recipient. Change the queued copy with that dialog open and verify the superseded confirmation leaves the outbox empty.

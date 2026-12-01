@@ -22,6 +22,8 @@ export interface AdapterContext {
   mailboxCheckinThreadId?: string;
   /** Trusted in-process scheduling confirmation binding; never a provider argument. */
   schedulingConfirmationEffectId?: string;
+  /** Reviewed queue content; checked inside the same campaign lock as edits and dispatch. */
+  sendNowRevision?: string;
   /** Trusted native approval for creating/selecting a sending identity; never an RPC/tool argument. */
   senderConfirmationEffectId?: string;
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */

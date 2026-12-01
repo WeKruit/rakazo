@@ -472,6 +472,7 @@ describe("send now from the page", () => {
     });
     const command = {
       operation: "send_now" as const,
+      expectedRevision: "a".repeat(64),
       roleId: "role",
       serverId: "server",
       campaignId,
@@ -482,6 +483,62 @@ describe("send now from the page", () => {
       (deps.execute.mock.calls as unknown as [{ tool: string }][]).map(([call]) => call.tool);
     return { deps, effects, command, tools };
   }
+
+  it("renders each waiting person's source email and changes the revision for a body-only edit", async () => {
+    const { deps } = sendNow([["ada@x.test", "bo@x.test"]]);
+    let body = "Hi {{firstName}}, this is your first email.";
+    const execute = vi.fn(async function* (call: { tool: string }) {
+      const result =
+        call.tool === "native_instantly_get_campaign"
+          ? {
+              status: 1,
+              email_gap: 10,
+              email_list: ["recruiter@x.test"],
+              sequences: [
+                { steps: [{ variants: [{ subject: "A role for {{firstName}}", body }] }] },
+              ],
+            }
+          : {
+              items: [
+                { email: "ada@x.test", first_name: "Ada" },
+                { email: "bo@x.test", first_name: "Bo" },
+              ],
+            };
+      yield { type: "result", data: { structuredContent: { result } } };
+    });
+    deps.connectors = { execute } as never;
+    const read = async () =>
+      (
+        await executeRecruitingSequence(deps, actor, target, {
+          operation: "preview_send_now",
+          roleId: "role",
+          serverId: "server",
+          campaignId,
+        })
+      ).sendNowPreview!;
+    const shown = await read();
+    expect(shown.emails).toEqual([
+      {
+        email: "ada@x.test",
+        name: "Ada",
+        subject: "A role for Ada",
+        body: "Hi Ada, this is your first email.",
+      },
+      {
+        email: "bo@x.test",
+        name: "Bo",
+        subject: "A role for Bo",
+        body: "Hi Bo, this is your first email.",
+      },
+    ]);
+    body = "Hi {{firstName}}, the wording changed.";
+    expect((await read()).revision).not.toBe(shown.revision);
+    expect(
+      execute.mock.calls.every(([call]) =>
+        ["native_instantly_get_campaign", "native_instantly_list_leads"].includes(call.tool),
+      ),
+    ).toBe(true);
+  });
 
   // Plan R4 E13: Send now on the page wrote a chat message for the recruiter and brought a second
   // card; the page's own dialog press is the one confirmation, for a send already confirmed.

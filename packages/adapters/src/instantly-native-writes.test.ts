@@ -252,6 +252,28 @@ describe("activation card for one person's own first email", () => {
     expect(display.refusal).toBeUndefined();
   });
 
+  it("shows the only enabled first email and refuses an unassigned A/B variant for Send now", async () => {
+    const variants = [
+      { subject: "Old", body: "Disabled email", v_disabled: true },
+      { subject: "Live", body: "Current email", v_disabled: false },
+    ];
+    const preview = () =>
+      describeCampaignActivation(
+        async (tool) =>
+          tool === "native_instantly_get_campaign"
+            ? { status: 1, email_gap: 10, sequences: [{ steps: [{ variants }] }] }
+            : { items: leads },
+        "c-1",
+        null,
+        null,
+        undefined,
+        true,
+      );
+    expect((await preview()).firstEmail).toEqual({ subject: "Live", body: "Current email" });
+    variants[0]!.v_disabled = false;
+    expect((await preview()).refusal).toContain("single first email");
+  });
+
   it("shows the email saved for that person even before the mail service returns it", async () => {
     // Gate deb21fb1, stop-after-approve: the card read the mail service right after a save, so
     // the copy check at approval saw different text and refused three approved cards.

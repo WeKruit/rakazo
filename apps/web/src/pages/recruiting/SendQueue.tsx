@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RecruitingRoleCampaign } from "@rakazo/contracts";
+import type { RecruitingRoleCampaign, RecruitingSequenceOutput } from "@rakazo/contracts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,7 +11,9 @@ import {
   AlertDialogTitle,
   Button,
 } from "@rakazo/ui-web";
-import { useState } from "react";
+import { useRef, useState } from "react";
+
+type SendNowPreview = NonNullable<RecruitingSequenceOutput["sendNowPreview"]>;
 
 const ACTIVE = 1;
 const PAUSED = 2;
@@ -30,15 +32,16 @@ export function SendQueue(props: {
   onAskChat?: (message: string) => void;
   /** Pauses the campaign at once; resolves once the mail service has it paused. */
   onPause?: () => Promise<void>;
-  /** The first email's subject, shown on the Send now dialog. */
-  subject?: string | null;
+  onPreview?: () => Promise<SendNowPreview>;
   /** Sends these waiting people now; the press id makes a repeated press change nothing. */
-  onSendNow?: (recipients: string[], pressId: string) => Promise<void>;
+  onSendNow?: (preview: SendNowPreview, pressId: string) => Promise<void>;
 }) {
   const { t } = useLingui();
   const [pausing, setPausing] = useState(false);
   const [pauseFailed, setPauseFailed] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const activePreview = useRef<string | null>(null);
+  const [preview, setPreview] = useState<SendNowPreview | null>(null);
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
   const read = props.campaign;
@@ -53,7 +56,10 @@ export function SendQueue(props: {
   if (!waiting.length || (campaign.status !== ACTIVE && !paused)) return null;
   // The press confirms the people it lists, so it is offered only on a full list.
   const canSendNow =
-    Boolean(props.onSendNow) && !paused && !read.nextLeadCursor && read.leadsComplete !== false;
+    Boolean(props.onPreview && props.onSendNow) &&
+    !paused &&
+    !read.nextLeadCursor &&
+    read.leadsComplete !== false;
   const when = read.queuedFirstEmail;
   const names = waiting.slice(0, SHOWN).map((lead) => lead.name || lead.email);
   const more = waiting.length - names.length;
@@ -109,7 +115,18 @@ export function SendQueue(props: {
           <Button
             onClick={() => {
               setSendFailed(false);
-              setConfirmId(crypto.randomUUID());
+              const id = crypto.randomUUID();
+              activePreview.current = id;
+              setPreview(null);
+              setConfirmId(id);
+              props
+                .onPreview?.()
+                .then((result) => {
+                  if (activePreview.current === id) setPreview(result);
+                })
+                .catch(() => {
+                  if (activePreview.current === id) setSendFailed(true);
+                });
             }}
           >
             <Trans>Send now</Trans>
@@ -127,7 +144,10 @@ export function SendQueue(props: {
       <AlertDialog
         open={confirmId !== null}
         onOpenChange={(open) => {
-          if (!open && !sending) setConfirmId(null);
+          if (!open && !sending) {
+            activePreview.current = null;
+            setConfirmId(null);
+          }
         }}
       >
         <AlertDialogContent>
@@ -139,22 +159,24 @@ export function SendQueue(props: {
               <Trans>They go out now instead of at the scheduled time.</Trans>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <dl className="space-y-1 text-sm">
-            <div>
-              <dt className="inline text-muted-foreground">{t`To:`} </dt>
-              <dd className="inline">
-                {waiting
-                  .map((lead) => (lead.name ? `${lead.name} <${lead.email}>` : lead.email))
-                  .join(", ")}
-              </dd>
+          {preview ? (
+            <div className="max-h-[50dvh] space-y-4 overflow-y-auto text-sm">
+              {preview.emails.map((row) => (
+                <article key={row.email} className="space-y-1 break-words">
+                  <p>
+                    <span className="text-muted-foreground">{t`To:`}</span>{" "}
+                    {row.name ? `${row.name} <${row.email}>` : row.email}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">{t`Subject:`}</span> {row.subject}
+                  </p>
+                  <p className="whitespace-pre-wrap">{row.body}</p>
+                </article>
+              ))}
             </div>
-            {props.subject ? (
-              <div>
-                <dt className="inline text-muted-foreground">{t`Subject:`} </dt>
-                <dd className="inline">{props.subject}</dd>
-              </div>
-            ) : null}
-          </dl>
+          ) : !sendFailed ? (
+            <p role="status">{t`Loading…`}</p>
+          ) : null}
           {sendFailed ? (
             <p role="alert" className="text-sm text-destructive">
               <Trans>Could not send now. Try again.</Trans>
@@ -165,18 +187,19 @@ export function SendQueue(props: {
               <Trans>Cancel</Trans>
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={sending}
-              onClick={() => {
-                if (!confirmId) return;
+              disabled={sending || !preview}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!confirmId || !preview) return;
                 setSending(true);
                 setSendFailed(false);
                 props
-                  .onSendNow?.(
-                    waiting.map((lead) => lead.email),
-                    confirmId,
-                  )
+                  .onSendNow?.(preview, confirmId)
                   .then(() => setConfirmId(null))
-                  .catch(() => setSendFailed(true))
+                  .catch(() => {
+                    setPreview(null);
+                    setSendFailed(true);
+                  })
                   .finally(() => setSending(false));
               }}
             >
