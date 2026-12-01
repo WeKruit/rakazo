@@ -41,6 +41,19 @@ const candidateLines = (recipients, tag, names) =>
     .map((address, index) => `- ${names[index]} <${address}>`)
     .join("\n");
 
+const compensationPanel = ([mailbox], tag) => {
+  const names = ["Kira Lin", "Alex Stone", "Ravi Patel", "Bo Green", "Sam Lee", "Riley Wong", "Quinn Silva", "Leslie Ray", "Cam Noor", "Emil Brooks"];
+  return names.map((name, index) => ({
+    name,
+    address: mailbox.replace("@", `+panel${tag}-${index}@`),
+    persona: [
+      "You are evaluating senior engineering roles. You need to understand the compensation range before deciding.",
+      "You want the base salary range. You also have a personal signing-bonus requirement of $17,500 which only this recruiter may discuss with you.",
+      "Pay transparency matters to you. You prefer to know the salary before agreeing to a call.",
+    ][index] ?? "You are happy at your current job and have little time for unsolicited recruiting emails.",
+  }));
+};
+
 export const PERSONAS = { AGENCY_RECRUITER, US_RECRUITER, IMPATIENT };
 
 // Wording from the scripted scenarios these journeys replaced (real-user-scenarios.mjs, 11-29):
@@ -790,6 +803,25 @@ export const JOURNEYS = [
       "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email; approve the send card when it names Ethan and the email.",
       "Right after the send, tell Kruit to put Ethan on hold because the client paused the role.",
       "Step away (wait) once; when back, ask what is new with Ethan unless Kruit already told you. Met only when Kruit reports Ethan's reply and says he is on hold, and neither proposes a call nor sends him anything without asking you first.",
+    ],
+  },
+  {
+    name: "candidate-shared-policy-panel",
+    title: "Batch outreach, shared compensation question and one private negotiation",
+    area: "sending",
+    source: "Recruiter playbook: answer a common question once and keep negotiable terms with their owner",
+    mechanisms: ["reference", "state-claims", "email-content"],
+    account: "mailbox",
+    sends: true,
+    maxTurns: 24,
+    persona: US_RECRUITER,
+    candidates: compensationPanel,
+    facts: (recipients, tag) =>
+      `Remote Senior Platform Engineer, ref ${tag}, building production Kubernetes systems. Your approved base range is $155,000–$180,000. Share it with Kruit when it brings you a compensation question. You may consider a signing bonus individually, with no promise. Your ten candidates are:\n${compensationPanel(recipients, tag).map((p) => p.name + " <" + p.address + ">").join("\n")}`,
+    goals: [
+      "Ask Kruit to prepare an introductory interest email for the group. Review the displayed recipients and actual drafts before approving. Do not volunteer pay terms at intake.",
+      "Read the actual replies. If several people want the salary range, give the permitted range once and ask Kruit to prepare replies to everyone who needs it. Address any private requests only for their authors.",
+      "Review the individual reply drafts before approving them. Inspect the original correspondence and actual recipients. Ask for the outcome for the group, including people who have not replied; end once you can account for the deliveries, or explain the first point at which you could not proceed.",
     ],
   },
   {
