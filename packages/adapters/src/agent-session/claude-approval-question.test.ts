@@ -52,6 +52,44 @@ describe("the product's authority after the read-only card turn", () => {
       ).toEqual(expected);
     },
   );
+  it("keeps a conditional booking pending when the candidate only offered a window", async () => {
+    const recruiter = "周三中部2点是Ethan提的吗？是就安排他和Priya聊30分钟，发邀请";
+    const original = {
+      at: "2026-12-01T21:12:00Z",
+      direction: "received" as const,
+      from: "ethan@example.test",
+      to: ["recruiter@example.test"],
+      subject: "Re: Senior Data Engineer",
+      text: "I’m available for a 30-minute call with Priya on Tuesday or Wednesday between 2 and 4 p.m. Central. Let me know what works best for her.",
+      textIsExcerpt: false,
+    };
+    const inbox = {
+      scope: "stored role inbox" as const,
+      asOf: original.at,
+      messages: [original],
+      receivedMessagesInViewBySender: { [original.from]: 1 },
+      hasEarlierMessages: false,
+    };
+    vi.mocked(readRoleMailEvidence).mockResolvedValueOnce(inbox);
+    const text =
+      "Ethan 给的是周二或周三中部时间下午 2–4 点的范围。周三 2 点是卡片上的建议。要用这个时间吗？";
+    vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({
+      uuid: "00000000-0000-4000-8000-000000000041",
+      text: "ANSWER\n" + text,
+    });
+    const result = await questionBesideClaudeApproval(
+      {} as never,
+      {} as never,
+      { messageId: "conditional", text: recruiter },
+      {} as never,
+    );
+    expect(readOnlyClaudeTurn).toHaveBeenLastCalledWith(
+      {},
+      expect.stringContaining("establish that condition"),
+      expect.objectContaining({ roleInbox: inbox, recruiter }),
+    );
+    expect(result).toEqual({ kind: "reply", text, uuid: "00000000-0000-4000-8000-000000000041" });
+  });
   it("gives the isolated answer all three verified senders and original texts", async () => {
     const messages = ["Riley", "Alex", "Kira"].map((name) => ({
       at: "2026-12-01T17:45:00Z",
