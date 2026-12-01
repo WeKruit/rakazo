@@ -61,6 +61,7 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   23: "2d67b611c077761f5342cb762275cf5418f1113927585adc8864c8df60f91d27",
   // 24: a reply card can include the original received email text or its marked preview.
   24: "55083aa94fc19e807730172f78f502b82f220ec784bcad81a4d64859bcbe2ed6",
+  25: "da5b76f7d66c6e60c08fa42be1f80a5810fc74e05139dfd789a769c8da40c083",
 };
 
 const OLD_ROWS: unknown[] = [
@@ -89,6 +90,34 @@ const OLD_ROWS: unknown[] = [
       },
       status: "needs_approval",
       sentAt: null,
+    },
+  },
+  {
+    kind: "ask",
+    text: "Send this reply?",
+    status: "answered",
+    answer: "allow",
+    approvalEffectId: "original-effect",
+    actions: [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ],
+    mailReply: {
+      from: "role@example.test",
+      to: ["person@example.test"],
+      cc: [],
+      bcc: [],
+      subject: "Re: Role",
+      body: "Thank you for your reply.",
+      inReplyTo: {
+        emailId: "received-email",
+        sourceId: "source-mailbox",
+        threadId: "mail-thread",
+        subject: "Role",
+        sender: "person@example.test",
+      },
+      status: "sent",
+      sentAt: "2026-11-30T12:00:00Z",
     },
   },
   {
