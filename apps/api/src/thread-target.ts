@@ -725,6 +725,8 @@ export async function sendThreadMessage(
   target: ThreadTarget,
   input: {
     text?: string;
+    /** Only the authenticated card-answer route supplies this provenance. */
+    answeredCard?: { messageId: string; runId: string };
     correspondenceReference?: RecruitingCorrespondenceReference;
     recruitingContext?: RecruitingChatContext;
     uiLocale?: string;
@@ -745,6 +747,9 @@ export async function sendThreadMessage(
     releaseTakeover,
   );
   if (existing) return existing;
+  const cardSource = input.answeredCard
+    ? { answeredCardId: input.answeredCard.messageId, runId: input.answeredCard.runId }
+    : {};
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
   const callId = callIdFromClientNonce(input.clientNonce);
@@ -863,6 +868,7 @@ export async function sendThreadMessage(
               trigger: "user",
               messageId: message.id,
               payload: {
+                ...cardSource,
                 text: buildSendPrompt(
                   input.text,
                   artifacts,
@@ -973,7 +979,7 @@ export async function sendThreadMessage(
               kind: queueMode === "follow_up" ? "followUp" : "message",
               trigger: "user",
               messageId: message.id,
-              payload: { text: prompt },
+              payload: { ...cardSource, text: prompt },
             },
           );
           sessionIds.push(submitted.sessionId);

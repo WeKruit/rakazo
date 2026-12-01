@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma, PrismaClient } from "./client.js";
@@ -100,6 +101,41 @@ describe("closed cards", () => {
       text: "Cancelled",
       recorded: "Cancelled",
     });
+  });
+
+  it("compares form values across realms and independent of field order", async () => {
+    const form = {
+      kind: "ask",
+      text: "Confirm details",
+      status: "answered",
+      requestedSchema: {
+        type: "object",
+        properties: { city: { type: "string" }, level: { type: "string" } },
+      },
+      answer: "city: Austin\nlevel: Senior",
+      formResponse: runInNewContext(
+        '({ action: "accept", content: { city: "Austin", level: "Senior" } })',
+      ),
+    };
+    const db = client({ runStatus: "completed", blocks: [form] }).prisma as unknown as PrismaClient;
+    await expect(
+      findClosedAskAnswer(db, {
+        ...target,
+        answer: {
+          action: "accept",
+          content: { level: "Senior", city: "Austin" },
+        },
+      }),
+    ).resolves.toMatchObject({ alreadyApplied: true });
+    await expect(
+      findClosedAskAnswer(db, {
+        ...target,
+        answer: {
+          action: "accept",
+          content: { level: "Senior", city: "Dallas" },
+        },
+      }),
+    ).resolves.not.toHaveProperty("alreadyApplied");
   });
 
   it("reads a press on an expired card as the message the person would have typed", async () => {

@@ -84,6 +84,7 @@ type Input = SessionInputRow & {
     runId?: string;
     text?: string;
     originalRequestId?: string;
+    answeredCardId?: string;
     nativePeer?: NativePeerReceipt;
   } & ClaudeCardAnswer;
 };
@@ -466,7 +467,7 @@ export async function driveClaudeRecruitingSession(
     const source = async (input: Input): Promise<Source | undefined> => {
       if (!input.messageId) return undefined;
       const cardRun =
-        input.kind === "cardAnswer" && input.payload.runId
+        (input.kind === "cardAnswer" || input.payload.answeredCardId) && input.payload.runId
           ? await db.run.findFirst({
               where: {
                 id: input.payload.runId,

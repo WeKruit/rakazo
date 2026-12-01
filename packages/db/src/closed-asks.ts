@@ -183,7 +183,9 @@ export async function findClosedAskAnswer(
   // A retry of this card's saved decision must not become a second recruiter message.
   const alreadyApplied =
     ask.status === "answered" &&
-    isDeepStrictEqual(ask.formResponse ?? ask.answer, answer.formResponse ?? answer.recorded);
+    (ask.formResponse || answer.formResponse
+      ? isDeepStrictEqual(structuredClone(ask.formResponse), structuredClone(answer.formResponse))
+      : ask.answer === answer.recorded);
   return {
     ...answer,
     botId: card.botId,

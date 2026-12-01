@@ -144,6 +144,7 @@ describe("answering a card whose wait expired", () => {
         text: "Onsite only",
         replyToMessageId: "ask-1",
         clientNonce: "closed-ask:ask-1",
+        answeredCard: { messageId: "ask-1", runId: "run-1" },
       },
       expect.any(Function),
     );
@@ -180,6 +181,7 @@ describe("answering a card whose wait expired", () => {
         text: "Remote is fine",
         replyToMessageId: "ask-1",
         clientNonce: "closed-ask:ask-1",
+        answeredCard: { messageId: "ask-1", runId: "run-1" },
       },
       undefined,
     );
