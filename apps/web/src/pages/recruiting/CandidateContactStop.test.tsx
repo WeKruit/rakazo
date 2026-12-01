@@ -20,6 +20,7 @@ it("stops a person's email for good from the page and takes it back", async () =
   const state = (stopped: boolean) => ({
     candidateKey: "ada",
     addresses: ["ada@x.test"],
+    stoppedAddresses: stopped ? ["ada@x.test"] : [],
     stopped,
   });
   contact
@@ -42,7 +43,7 @@ it("stops a person's email for good from the page and takes it back", async () =
   await press("Don't contact again");
   expect(host.textContent).toContain("Won't be contacted again.");
   await press("Allow contact again");
-  expect(host.textContent).toContain("Don't contact again");
+  expect(host.textContent).toContain("ada@x.test · Email contact allowed");
   expect(contact.mock.calls.map(([input]) => input.command.action)).toEqual([
     "read",
     "stop",
@@ -64,5 +65,25 @@ it("shows nothing for a person the role has no address for", async () => {
     root.render(<CandidateContactStop target={{ groupId: "g" }} roleId="role" candidateKey="bo" />);
   });
   expect(host.textContent).toBe("");
+  await act(async () => root.unmount());
+});
+
+it("shows each address's permission when the selected person has both permitted and stopped addresses", async () => {
+  contact.mockResolvedValueOnce({
+    candidateKey: "ada",
+    addresses: ["ada@x.test", "other@x.test"],
+    stoppedAddresses: ["other@x.test"],
+    stopped: false,
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(<CandidateContactStop target={{ groupId: "g" }} roleId="role" candidateKey="ada" />);
+  });
+  expect([...host.querySelectorAll("li")].map(item => item.textContent)).toEqual([
+    "ada@x.test · Email contact allowed",
+    "other@x.test · Won't be contacted again.",
+  ]);
+  expect(host.querySelectorAll("button")).toHaveLength(2);
   await act(async () => root.unmount());
 });

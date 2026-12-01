@@ -1985,6 +1985,18 @@ msgstr "Effort: {0}"
 msgid "Email"
 msgstr "Email"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Email contact allowed"
+msgstr "Email contact allowed"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions"
+msgstr "Email contact permissions"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions for {name}"
+msgstr "Email contact permissions for {name}"
+
 #. placeholder {0}: index + 1
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email {0}"

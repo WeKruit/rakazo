@@ -326,6 +326,19 @@ export function ContactsTab(
                       )}
                     </Button>
                   ) : null}
+                  {detail && props.conversation && (row.email || lookupsFor(row).some(lookup => lookup.emails.length)) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={t`Email contact permissions for ${name}`}
+                      onClick={() => {
+                        const next = target(index);
+                        if (next) detail.open(next);
+                      }}
+                    >
+                      <Trans>Email contact permissions</Trans>
+                    </Button>
+                  ) : null}
                   {candidate && sourced?.sendEmail ? (
                     <Button
                       size="sm"

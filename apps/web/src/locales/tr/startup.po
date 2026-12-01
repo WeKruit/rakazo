@@ -1985,6 +1985,18 @@ msgstr ""
 msgid "Email"
 msgstr "E-posta"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Email contact allowed"
+msgstr "E-posta ile iletişime izin veriliyor"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions"
+msgstr "E-posta ile iletişim izinleri"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions for {name}"
+msgstr "{name} için e-posta ile iletişim izinleri"
+
 #. placeholder {0}: index + 1
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email {0}"

@@ -1985,6 +1985,18 @@ msgstr ""
 msgid "Email"
 msgstr "이메일"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Email contact allowed"
+msgstr "이메일 연락 허용됨"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions"
+msgstr "이메일 연락 권한"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions for {name}"
+msgstr "{name}의 이메일 연락 권한"
+
 #. placeholder {0}: index + 1
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Email {0}"

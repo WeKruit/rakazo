@@ -968,14 +968,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       result: { structuredContent: { source: "local_native_instantly_rest", result: {
         delivery: "sent", campaignId, recipients: [address], emailed: [address], emailedAt: { [address]: sentAt },
       } } } } });
-    expect(await change("read")).toMatchObject({ addresses: [address], stopped: false });
-    expect(await change("stop")).toMatchObject({ stopped: true });
+    expect(await change("read")).toMatchObject({ addresses: [address], stoppedAddresses: [], stopped: false });
+    expect(await change("stop")).toMatchObject({ stoppedAddresses: [address], stopped: true });
     expect(removed).toBe(true);
     expect(await retained()).toMatchObject({ candidateKey: key });
     expect((await outreachStops(prisma, scope, analytics, [address])).get(address)).toBe("do_not_contact");
     expect((await outreachStops(prisma, { ...scope, userId: "different-recruiter" }, null, [address])).size).toBe(0);
     const providerCalls = rest.mock.calls.length;
-    expect(await change("allow_again")).toMatchObject({ stopped: false });
+    expect(await change("allow_again")).toMatchObject({ stoppedAddresses: [], stopped: false });
     expect(rest.mock.calls).toHaveLength(providerCalls);
     expect(await retained()).toMatchObject({ candidateKey: key });
     const directory = await listRecruitingAccountContacts(prisma, actor, { filters: { query:address, contacted:true, roleIds:[platform] } });

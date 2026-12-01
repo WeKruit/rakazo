@@ -63,6 +63,7 @@ export async function executeCandidateContact(
     return {
       candidateKey: input.candidateKey,
       addresses,
+      stoppedAddresses: addresses.filter(email => stops.has(email)),
       stopped: addresses.length > 0 && addresses.every((email) => stops.has(email)),
     };
   };

@@ -121,6 +121,8 @@ export const CandidateContactOutputSchema = z.strictObject({
   candidateKey: z.string(),
   /** The addresses the role's records hold for this person. */
   addresses: z.array(z.string()),
+  /** The subset stopped for this recruiter across roles. */
+  stoppedAddresses: z.array(z.string()),
   /** Whether every one of them is stopped for good. */
   stopped: z.boolean(),
 });

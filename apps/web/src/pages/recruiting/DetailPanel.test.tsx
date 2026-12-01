@@ -92,7 +92,7 @@ beforeEach(() => {
   let stopped = false;
   candidateContact.mockImplementation(async ({ command }) => {
     if (command.action !== "read") stopped = command.action === "stop";
-    return { candidateKey: command.candidateKey, addresses: ["ada@example.test"], stopped };
+    return { candidateKey: command.candidateKey, addresses: ["ada@example.test"], stoppedAddresses: stopped ? ["ada@example.test"] : [], stopped };
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   roleCampaign.mockResolvedValue({ status: "none" });
@@ -220,8 +220,11 @@ it("opens a person beside the current view and tells the chat who is open", asyn
 
 it("stops and reallows outreach from the open contact without altering their role consideration", async () => {
   const view = await mount(<Workbench />);
-  await act(async () => button(view, "Ada")!.click());
-  await settle();
+  const openPermissions = async () => {
+    await act(async () => button(view, "Email contact permissions for Ada")!.click());
+    await settle();
+  };
+  await openPermissions();
   const click = async (label: string) => {
     const button = [...panel(view)!.querySelectorAll("button")].find(b => b.textContent === label);
     expect(button).toBeDefined();
@@ -231,8 +234,12 @@ it("stops and reallows outreach from the open contact without altering their rol
   await click("Don't contact again");
   expect(panel(view)?.textContent).toContain("Won't be contacted again.");
   await click("Allow contact again");
+  await act(async () => button(panel(view)!, "Close")!.click());
+  await settle();
+  await openPermissions();
+  expect(panel(view)?.textContent).toContain("ada@example.test · Email contact allowed");
   expect(candidateContact.mock.calls.map(([input]) => input.command)).toEqual(
-    ["read", "stop", "allow_again"].map(action => ({ roleId: "role-1", candidateKey: ADA, action })),
+    ["read", "stop", "allow_again", "read"].map(action => ({ roleId: "role-1", candidateKey: ADA, action })),
   );
 });
 
