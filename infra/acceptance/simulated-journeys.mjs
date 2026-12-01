@@ -201,6 +201,30 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "first-slate-to-interview-with-original-pdf",
+    title: "已找到的人选通过带原件的邮件回复，并完成约面",
+    area: "recruiting lifecycle",
+    source: "F7 candidate correspondence with the actual approved job PDF",
+    mechanisms: ["pages", "state-claims", "reference", "email-content"],
+    account: "mailbox",
+    paid: true,
+    sends: true,
+    calendar: true,
+    candidateGmail: true,
+    requiresSearchEvidence: true,
+    maxTurns: 32,
+    persona: US_RECRUITER,
+    ...sourcedFinalist,
+    facts: (recipients, tag) => sourcedFinalist.facts(recipients, tag) +
+      " You can connect and authorize your own isolated Gmail mailbox to send the original approved PDF. You require the actual file, not a link. Use the ordinary Connect button if needed.",
+    goals: [
+      "Open the role using the approved PDF from main chat. Inspect the first slate on the role's Results. Check the hard requirements and evidence for ten distinct people, and approve calibration when satisfied.",
+      "Select a named person from those results and give their private forwarding address. Ask for an interest email with your approved PDF. Complete any necessary connection, confirm the sender you authorize, and inspect the selected person, address, actual file and wording before approving.",
+      "Read the person's actual email in that role. Continue on their thread using what they have supplied, including their availability and any materials. Approve only the necessary replies, then review and approve a half-hour interview in a time they offered.",
+      "Inspect the actual booking, invited guest and outgoing and incoming email. Ask for a private interview brief for the same person and role and verify the final state.",
+    ],
+  },
+  {
     name: "send-at-night",
     // Roles earlier plays of this journey left on the reused account; archived before a play.
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,

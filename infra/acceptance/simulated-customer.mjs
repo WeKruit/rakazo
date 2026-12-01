@@ -783,10 +783,28 @@ async function play(journey, label, owner, mailbox, out) {
   const candidateDecisions = [];
   const candidateModel = option("--candidate-model", journey.candidateModel ?? SIMULATOR);
   const candidateCommand = process.env.RAKAZO_SIM_CANDIDATE_MODEL_COMMAND;
+  const googleCandidate = Boolean(journey.candidateGmail && credentials.fresh);
+  const googleLetters = new Map();
+  async function googleMailbox(query, data) {
+    const result = await fetch(BASE + "/__e2e/candidate-google-mail" + query,
+      data ? { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify(data) } : {});
+    if (!result.ok) throw new InfraError("The isolated candidate Gmail inbox did not accept this operation: " + result.status);
+    return result.json();
+  }
+  if (googleCandidate) {
+    if (!["localhost","127.0.0.1"].includes(new URL(BASE).hostname)) throw new InfraError("An isolated loopback service is required for candidate Gmail.");
+    await googleMailbox("", { addresses: candidates.map(candidate => candidate.address) });
+  }
   const readCandidateMail = async (includeOtherSenders = false) => {
     const roles = (await activeGroupsOf(rpc)).filter(reviewRole);
     const roleCampaigns = await Promise.all(roles.map(role => campaignOf(rpc, role)));
-    return candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
+    const outbound = candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
+    if (!googleCandidate) return outbound;
+    const boxes = await Promise.all(candidates.map(({ address }) =>
+      googleMailbox("?address=" + encodeURIComponent(address))));
+    const received = boxes.flat();
+    for (const letter of received) googleLetters.set(letter.id, letter);
+    return [...outbound, ...received].sort((a,b) => Date.parse(a.timestamp_created) - Date.parse(b.timestamp_created));
   };
   const candidatesAnswer = async (mail) => driveCandidateReplies({
     candidates, attempted, decisions: candidateDecisions, mode: candidateMode, mail: mail ?? await readCandidateMail(),
@@ -805,6 +823,12 @@ async function play(journey, label, owner, mailbox, out) {
     },
     askCandidate: (prompt, validate) => askJson(candidateRules[candidateMode], prompt, candidateModel, candidateCommand, validate),
     postReply: async input => {
+      const letter = googleLetters.get(input.replyTo);
+      if (letter) {
+        const servers = await rpc("mcp/servers/list", {});
+        const gmail = servers.find(server => server.enabled && server.hasSecret && server.endpoint?.replace(/\/$/, "") === "https://gmailmcp.googleapis.com/mcp/v1");
+        return googleMailbox("", { ...input, address: letter.lead, serverId: gmail?.id });
+      }
       const response = await fetch(`${BASE}/__e2e/outreach`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
       });

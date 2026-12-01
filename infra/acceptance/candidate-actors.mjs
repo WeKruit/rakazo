@@ -200,6 +200,7 @@ export async function driveCandidateReplies(args) {
         at: m.timestamp_created,
         subject: m.subject,
         body: m.body?.text ?? "",
+        ...(m.attachments?.length ? { attachments: m.attachments } : {}),
       }));
     const messageIds = history.map((m) => m.id);
     const key = JSON.stringify([address, messageIds]);

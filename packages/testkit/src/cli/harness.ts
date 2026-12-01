@@ -194,8 +194,11 @@ async function main() {
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
     // A replay backend's mail goes out at once instead of the real two-minute pickup.
+    const candidateInbox = serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
+      ? (await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")).candidateGoogleMail()
+      : undefined;
     const google = serveMode
-      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle()
+      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle(candidateInbox)
       : undefined;
     const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode, google });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
@@ -372,6 +375,34 @@ async function main() {
             return Response.json(received);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 404 });
+          }
+        }
+        if (candidateInbox && path === "/__e2e/candidate-google-mail") {
+          try {
+            if (request.method === "GET")
+              return Response.json(candidateInbox.read(new URL(request.url).searchParams.get("address")), { headers: { "cache-control": "no-store" } });
+            if (request.method !== "POST") return new Response(null, { status: 405 });
+            const input = await request.json() as { addresses?: string[]; address?: string; replyTo?: string; text?: string; newSubject?: string; serverId?: string };
+            if (input.addresses) {
+              candidateInbox.register(input.addresses);
+              return Response.json({ registered: input.addresses.length });
+            }
+            const server = input.serverId && await handles.prisma.mcpServer.findFirst({
+              where: { id: input.serverId, endpoint: "https://gmailmcp.googleapis.com/mcp/v1", enabled: true },
+              select: { id: true, spaceId: true, userId: true },
+            });
+            const original = candidateInbox.read(input.address).find(m => m.id === input.replyTo && m.ue_type !== 2);
+            if (!server || !original) throw Error("The recipient has no such original on this connection.");
+            const { gmailSendersInThreads } = await import("../../../adapters/src/recruiting-checkin-mail.js");
+            const threads = await gmailSendersInThreads(handles.prisma, new Map([[server.id, new Set<string>([original.thread_id])]]), new Date(0), 500);
+            if (!threads.length) throw Error("The sending role has no receipt on this connection.");
+            const letter = candidateInbox.reply(input.address, input);
+            const { receiveGmailPush } = await import("../../../adapters/src/mail-push.js");
+            const data = Buffer.from(JSON.stringify({ emailAddress: original.eaccount })).toString("base64");
+            await receiveGmailPush(handles, new Map([[original.eaccount, [server]]]), { message: { data } });
+            return Response.json(letter);
+          } catch (error) {
+            return Response.json({ message: String(error) }, { status: 400 });
           }
         }
         if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
