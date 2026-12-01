@@ -68,7 +68,7 @@ def inside():
     search = os.environ.get("BRANCH_SEARCH") == "1"
     bounded = search and "RAKAZO_LAUNCH_TOTAL_TARGETS" in os.environ
     runtime = os.environ["BRANCH_AGENT_RUNTIME"]
-    keep = {"PATH", "HOME", "LANG", "NODE_VERSION", "SIGNUP_ALLOWLIST", *MODEL_ENV,
+    keep = {"PATH", "HOME", "LANG", "NODE_VERSION", "SIGNUP_ALLOWLIST", "FAULT_INJECTION", *MODEL_ENV,
             *(("ANTHROPIC_API_KEY",) if runtime == "claude" else ()),
             *(("EXA_API_KEY",) if bounded else SEARCH_ENV if search else ())}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("RAKAZO_")}
