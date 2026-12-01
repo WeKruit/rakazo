@@ -33,6 +33,7 @@ import { getLogger } from "@rakazo/logging";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
+import { readRoleMailEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -626,6 +627,7 @@ export async function driveClaudeRecruitingSession(
       items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
     let first = nextInput(queued);
     let approvesUnchangedCard = false;
+    let replacementBody = false;
     while (deferred?.effectId && deferred.runId && first?.kind === "message" && first.messageId) {
       // A side question must not resolve the native tool or open a run that retires its card.
       reviewingPendingMessage = true;
@@ -645,6 +647,7 @@ export async function driveClaudeRecruitingSession(
       );
       if (reply.kind === "action") {
         approvesUnchangedCard = reply.approveUnchanged;
+        replacementBody = reply.replacementBody === true;
         reviewingPendingMessage = false;
         break;
       }
@@ -692,7 +695,7 @@ export async function driveClaudeRecruitingSession(
           {
             type: "text",
             text: JSON.stringify({
-              resolvedCard: { toolCallId, outcome: resolution },
+              resolvedCard: { toolCallId, outcome: resolution, roleInbox: answer.roleInbox },
             }),
           },
         ]),
@@ -778,6 +781,10 @@ export async function driveClaudeRecruitingSession(
         });
         const draft = (row?.result as { mailReplyApproval?: Record<string, unknown> } | undefined)
           ?.mailReplyApproval;
+        if (roleAgent && draft)
+          answer.roleInbox = await readRoleMailEvidence(db, key, { includeText: false }).catch(
+            () => ({ unavailable: true }),
+          );
         if (draft)
           answer.approvedDraft = {
             body: draft.body,
@@ -825,6 +832,7 @@ export async function driveClaudeRecruitingSession(
           runId: first.id,
           messageId: first.messageId,
           effectIds: [deferred.effectId],
+          replacementBody,
         });
         // A request to edit or cancel cannot be used as typed consent to send the old draft.
         if (!approvesUnchangedCard) await closeUnusedCardConfirmations(db, key, first.id);
