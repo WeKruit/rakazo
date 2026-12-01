@@ -23,6 +23,12 @@ test("the recruiter reads the editable draft and acts only on the chosen message
     assert.equal(await ui.page.locator("body").getAttribute("data-sent"), "Reviewed new version");
     assert.equal(await ui.page.locator("body").getAttribute("data-wrong"), null);
     assert.equal(await ui.clickLabel("Send", { messageId: "missing" }), false);
+    await ui.page.setContent('<main><p>Review the localized invitation.</p><select><option selected>UTC</option><option>Pacific/Midway</option></select><article data-message-id="translated"><button onclick="this.dataset.sent=1">发送</button></article></main>');
+    assert.equal(await ui.clickLabel("Send", { messageId: "translated" }), true);
+    assert.equal(await ui.page.getByRole("button").getAttribute("data-sent"), "1");
+    const calendar = await ui.view();
+    assert.match(calendar.text, /UTC/);
+    assert.doesNotMatch(calendar.text, /Pacific\/Midway/);
   } finally {
     await ui.close();
   }

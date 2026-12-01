@@ -1,8 +1,7 @@
 // The simulated customer's browser (simulated-customer.mjs --ui): the recruiter uses the real
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
 // pages such as Sequence, Inbox and Contacts and reads what they show, and every step leaves a
-// screenshot. Where the page offers no way to do what the recruiter wants, that is reported as a
-// UI problem and the step falls back to the API, so one missing control does not end the journey.
+// screenshot. A missing action remains visible to the recruiter and reviewer.
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -19,14 +18,10 @@ let catalog;
 /** A card button's label as the Chinese page shows it (from the web app's own catalog). */
 function inChinese(label) {
   catalog ??= Object.fromEntries(
-    [
-      ...fs
-        .readFileSync(
-          new URL("../../apps/web/src/locales/zh-CN/messages.po", import.meta.url),
-          "utf8",
-        )
-        .matchAll(/^msgid "(.+)"\nmsgstr "(.+)"$/gm),
-    ].map(([, id, text]) => [id, text]),
+    ["startup", "messages"].flatMap((file) => {
+      const po = fs.readFileSync(new URL(`../../apps/web/src/locales/zh-CN/${file}.po`, import.meta.url), "utf8");
+      return Array.from(po.matchAll(/^msgid "(.+)"\nmsgstr "(.+)"$/gm), ([, id, text]) => [id, text]);
+    }),
   );
   return catalog[label];
 }
@@ -40,7 +35,7 @@ export const ACCOUNT_PAGES = [
   "interview",
   "analytics",
 ];
-export const ROLE_PAGES = ["conversation", "results", "brief", "sequence", "inbox", "contacts"];
+export const ROLE_PAGES = ["conversation", "results", "brief", ...ACCOUNT_PAGES];
 // Buttons that send email or grant a standing send permission. The harness checks the recipients
 // before it lets the recruiter press one, and never presses a standing permission.
 export const SEND_BUTTON = /^(Confirm and send|确认发送|确认并发送|发送|Send)$/i;
@@ -333,15 +328,17 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** What the recruiter sees now: the address, the page's text, and the buttons on it. */
     async view(limit = 3500) {
       await settle();
-      const text = (
-        await page
-          .locator("main")
-          .first()
-          .innerText()
-          .catch(() => page.locator("body").innerText())
-      )
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
+      const text = await page.evaluate(() => {
+        const surface = document.querySelector("main") ?? document.body;
+        let text = surface.innerText;
+        // Chromium includes every option of a closed native dropdown in innerText.
+        for (const select of surface.querySelectorAll("select")) {
+          if (select.multiple || select.size > 1 || !select.getClientRects().length) continue;
+          const options = select.innerText.trim();
+          if (options) text = text.replace(options, () => select.selectedOptions[0]?.label ?? "");
+        }
+        return text.replace(/\n{3,}/g, "\n\n").trim();
+      });
       const seen = {
         url: page.url().replace(origin, ""),
         text: text.length > limit ? `${text.slice(0, limit)}\n…` : text,

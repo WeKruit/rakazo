@@ -987,8 +987,12 @@ async function play(journey, label, owner, mailbox, out) {
       } else if (move.action === "stop") {
         log(`${label}: recruiter presses Stop`);
         for (const group of await activeGroupsOf(rpc))
-          if (await working(rpc, group.id))
-            await rpc("threads/stop", { groupId: group.id }).catch(() => {});
+          if (await working(rpc, group.id)) {
+            if (ui) {
+              await ui.openChat(group.id);
+              if (!(await ui.clickLabel("Stop"))) problems.push("Stop was unavailable in the chat");
+            } else await rpc("threads/stop", { groupId: group.id }).catch(() => {});
+          }
         waitForKruit = false;
         await sleep(3_000);
       } else if (move.action === "say") {
@@ -1014,7 +1018,7 @@ async function play(journey, label, owner, mailbox, out) {
           turns.push(turn);
           throw new Error(problems.join(". "));
         }
-        if (!typed)
+        if (!ui)
           await sendTracked(
             chat.id,
             move.text,
@@ -1079,9 +1083,10 @@ async function play(journey, label, owner, mailbox, out) {
               : cardAnswer(card, answer);
         if (value === null) {
           log(`${label}: recruiter writes under the card: ${answer}`);
-          if (ui) await ui.openChat(card.groupId);
-          if (!(ui && (await ui.say(answer))))
-            await sendTracked(card.groupId, answer);
+          if (ui) {
+            await ui.openChat(card.groupId);
+            if (!(await ui.say(answer))) problems.push("could not send the answer in the chat composer");
+          } else await sendTracked(card.groupId, answer);
           turn.underCard = true;
         }
         let pressed = value === null;
@@ -1094,11 +1099,21 @@ async function play(journey, label, owner, mailbox, out) {
             : // A form card takes the typed text in its field; the API gets the parsed content.
               typeof answer === "string" &&
               (await ui.answerTyped(typeof value === "string" ? value : answer, card.messageId));
-          if (pressed) pressed = await answered(rpc, card);
-          if (!pressed)
-            problems.push(
-              `could not answer the card "${card.text.slice(0, 40)}" on the page${action ? ` (no "${action.label}" button)` : ""}`,
-            );
+          if (!pressed) problems.push(`could not use "${action?.label ?? "Answer"}" on the selected card`);
+          else if (!(await answered(rpc, card))) {
+            pressed = false;
+            problems.push("the selected card remained pending after the browser submitted the answer");
+          }
+          if (!pressed) {
+            turn.approvedSend = false;
+            turn.invalid = problems.at(-1);
+            turn.ui = problems;
+            turn.screen = await ui.view();
+            turn.shot = await ui.shot(`turn-${turn.turn}-card`);
+            log(`${label}:   UI: ${turn.invalid}`);
+            turns.push(turn);
+            continue;
+          }
         }
         if (!pressed)
           try {
@@ -1123,7 +1138,7 @@ async function play(journey, label, owner, mailbox, out) {
           const typed = ui ? await ui.say(move.text) : false;
           if (ui && !typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
-          if (!typed) await sendTracked(card.groupId, move.text);
+          if (!ui) await sendTracked(card.groupId, move.text);
         }
       } else {
         turn.invalid = `no card ${move.card} to ${move.action}`;
