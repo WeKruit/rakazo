@@ -66,6 +66,12 @@ async function fixture(
           execute,
         },
         {
+          name: "request_connection",
+          description: "Connect a mailbox",
+          parameters: { type: "object", properties: {}, additionalProperties: true },
+          execute,
+        },
+        {
           name: "union_input",
           description: "A discriminated union of two object inputs",
           parameters: {
@@ -178,6 +184,52 @@ async function fixture(
     run,
   };
 }
+
+it("returns the existing OAuth card normally instead of deferring a second SDK tool call", async () => {
+  const f = await fixture();
+  try {
+    f.execute.mockResolvedValueOnce({
+      content: [{ type: "text", text: "original card still awaits OAuth" }],
+      details: { approval: "", card: "" },
+      terminate: false,
+    });
+    const hook = await f.before("connect-retry", {
+      tool_name: "mcp__recruiting__request_connection",
+      tool_input: {},
+    });
+    expect(hook).toMatchObject({ permissionDecision: "allow" });
+    const result = await f.client.callTool({
+      name: "request_connection",
+      arguments: {},
+      _meta: { "claudecode/toolUseId": "connect-retry" },
+    });
+    expect(result.content).toEqual([{ type: "text", text: "original card still awaits OAuth" }]);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.client.close();
+  }
+});
+
+it("retains an OAuth card’s exact addressed draft on a later native turn", () => {
+  const drafts = [
+    { to: ["wei@example.test"], subject: "Engineering opportunity", body: "Hi Wei!\nAlex" },
+  ];
+  const input = {
+    id: "card",
+    kind: "cardAnswer" as const,
+    messageId: null,
+    trigger: "user" as const,
+    payload: { text: "connected", result: { app: "Gmail", connected: true, drafts } },
+  };
+  expect(claudeUserInput(input, "native", []).message.content).toContainEqual({
+    type: "text",
+    text: JSON.stringify({
+      connectedAccount: "Gmail",
+      preservedEmailDrafts: drafts,
+      sendingRequiresSeparateApproval: true,
+    }),
+  });
+});
 
 it("delivers the original inbound email and facts as ordinary SDK input for the agent to interpret", () => {
   const text = "/sender-text\nOriginal correspondence and attachment names";

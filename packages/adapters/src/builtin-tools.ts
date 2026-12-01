@@ -3,6 +3,7 @@ import {
   ArtifactReadInputSchema,
   AskUserInputJsonSchema,
   BotSecretName,
+  ConnectionEmailDrafts,
   botSecretDestinationSchema,
   PersonalSkillsToolInput,
   RecruitingCandidatesToolInputSchema,
@@ -411,10 +412,17 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "request_connection",
     description:
-      "When a task needs the user's Gmail or Google Calendar and it is not connected to you, show a Connect card and wait; the task resumes after the user connects. These are the only services a user connects. Pass serverId for a known server, or provider gmail or google-calendar when there is none. Use instead of asking the user to open settings.",
+      "When a task needs the user's Gmail or Google Calendar and it is not connected to you, show a Connect card and wait; the task resumes after the user connects. These are the only services a user connects. Pass serverId for a known server, or provider gmail or google-calendar when there is none. Use instead of asking the user to open settings. For email outreach, use purpose send_email and include every complete literal draft for the recruiter to see before connecting. Reuse any copy already written. After connecting, use the same drafts for a separate send approval.",
     inputSchema: {
       type: "object",
       properties: {
+        purpose: {
+          type: "string",
+          enum: ["send_email", "other"],
+          description:
+            "Choose send_email when connecting in order to send or reply to email. Other covers reading a mailbox or using a calendar.",
+        },
+        drafts: z.toJSONSchema(ConnectionEmailDrafts, { io: "input" }),
         serverId: { type: "string", minLength: 1 },
         provider: {
           type: "string",
@@ -428,7 +436,7 @@ export const builtinAgentTools: ConnectorTool[] = [
             "One sentence, in the language the user writes in, on what connecting lets you do for them.",
         },
       },
-      required: ["reason"],
+      required: ["purpose", "reason"],
       additionalProperties: false,
     },
   },

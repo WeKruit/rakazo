@@ -111,7 +111,7 @@ type Input = SessionInputRow & {
 };
 /** Correspondence and room facts enter the native conversation as text blocks. */
 export function claudeUserInput(
-  input: Pick<Input, "id" | "trigger" | "messageId" | "payload">,
+  input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
   nativeSessionId: string,
   context: { type: "text"; text: string }[],
 ): SDKUserMessage {
@@ -125,7 +125,24 @@ export function claudeUserInput(
       : {}),
     message: {
       role: "user",
-      content: [...context, { type: "text", text: input.payload.text ?? "" }],
+      content: [
+        ...context,
+        ...(input.kind === "cardAnswer" &&
+        input.payload.result?.connected === true &&
+        input.payload.result.drafts
+          ? [
+              {
+                type: "text" as const,
+                text: JSON.stringify({
+                  connectedAccount: input.payload.result.app,
+                  preservedEmailDrafts: input.payload.result.drafts,
+                  sendingRequiresSeparateApproval: true,
+                }),
+              },
+            ]
+          : []),
+        { type: "text", text: input.payload.text ?? "" },
+      ],
     },
   };
 }

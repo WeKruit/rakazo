@@ -375,6 +375,22 @@ export const AskUserInputSchema = z.union([
 ]);
 export const AskUserInputJsonSchema = z.toJSONSchema(AskUserInputSchema);
 
+/** Literal messages shown before a Gmail account is authorized. They are never a send approval. */
+export const ConnectionEmailDrafts = z
+  .array(
+    z.strictObject({
+      to: z.array(z.email().max(254)).length(1),
+      subject: z.string().trim().min(1).max(500),
+      body: z
+        .string()
+        .min(1)
+        .max(50_000)
+        .refine((v) => Boolean(v.trim()), "Provide the complete email body."),
+    }),
+  )
+  .min(1)
+  .max(50);
+
 /** An integration the agent needs the user to connect, shown as a connect card. */
 export const AskConnectionSchema = z.strictObject({
   /** The MCP server whose existing OAuth flow the card runs. */
@@ -385,6 +401,7 @@ export const AskConnectionSchema = z.strictObject({
     .url()
     .refine((value) => value.startsWith("https://"), "Expected an HTTPS icon URL")
     .optional(),
+  drafts: ConnectionEmailDrafts.optional(),
   /** One sentence on why the agent needs it. */
   reason: z.string().trim().min(1).max(240),
 });

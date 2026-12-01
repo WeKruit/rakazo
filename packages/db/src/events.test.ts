@@ -190,6 +190,52 @@ function ordinaryAnswerFixture(
   return { tx, prisma, input, rows, run };
 }
 
+it("requires the owner's verified OAuth on the original expired or deferred card and resumes its exact draft", async () => {
+  const drafts = [{ to: ["wei@example.test"], subject: "An opportunity", body: "Hi Wei!\nAlex" }];
+  for (const status of ["expired", "answered"] as const) {
+    const f = ordinaryAnswerFixture([
+      {
+        kind: "ask",
+        text: "Connect Gmail",
+        status,
+        ...(status === "answered" ? { answer: "not_connected" } : {}),
+        toolCallId: "original-connect",
+        connection: { serverId: "gmail", name: "Gmail", reason: "Email Wei", drafts },
+      },
+    ]);
+    const server = {
+      id: "gmail",
+      name: "Gmail",
+      slug: "gmail",
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      transport: "streamable_http",
+      secretId: null as string | null,
+    };
+    Object.assign(f.tx, {
+      mcpServer: { findFirst: vi.fn(async () => server) },
+      botMcpServer: { findFirst: vi.fn(async () => ({ id: "assigned" })) },
+    });
+    const input = { ...f.input, answer: "connected" };
+    expect(
+      await answerRunInput(f.prisma, { ...input, answeredByUserId: "another-recruiter" }),
+    ).toBe(false);
+    expect(await answerRunInput(f.prisma, input)).toBe(false);
+    server.secretId = "verified-secret";
+    expect(await answerRunInput(f.prisma, input)).toBe(true);
+    expect(f.rows[0]!.blocks[0]).toMatchObject({ status: "answered", answer: "connected" });
+    expect(sessionInputs(f.tx.$queryRaw)).toContainEqual(
+      expect.objectContaining({
+        kind: "cardAnswer",
+        payload: expect.objectContaining({
+          toolCallId: "original-connect",
+          result: { app: "Gmail", connected: true, drafts },
+        }),
+      }),
+    );
+    expect(await answerRunInput(f.prisma, input)).toBe(false);
+  }
+});
+
 const persistedApprovalRequest = [
   "__rakazoCatalogTool",
   "direct",

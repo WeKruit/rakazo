@@ -197,7 +197,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             runId: run.id,
             blocks: [{ ...block, toolCallId: call.toolCallId }],
           });
-          if (!paused) throw new Error("Could not pause this run for the connection card.");
+          if (!paused) return false;
           await notifyRun(deps, run, {
             kind: "help",
             title: hideVendors ? block.text : `${bot.name} needs ${block.connection.name}`,

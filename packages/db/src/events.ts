@@ -23,6 +23,7 @@ import {
   boundDirectApprovalDetails,
   callIdFromClientNonce,
   catalogApprovalDetails,
+  connectCardOpen,
   isApprovalAskBlock,
   isSecretAskBlock,
   isWorkActivity,
@@ -37,7 +38,7 @@ import { getLogger } from "@rakazo/logging";
 import { cancelRunsInTransaction } from "./cancel-runs.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
-import { loadConnectServer } from "./connect-asks.js";
+import { findAccountConnectAsk, loadConnectServer } from "./connect-asks.js";
 import { editMailReplyRequest, findSameMailReply, isCandidateReply } from "./mail-replies.js";
 import {
   assertRunCanWriteHistory,
@@ -695,7 +696,11 @@ export async function commitAnswerRunInput(
   const parsed = MessageBlockSchema.array().safeParse(message?.blocks);
   if (!message || !parsed.success) return null;
   const pendingAsk = parsed.data.find(
-    (block) => block.kind === "ask" && block.status !== "answered" && block.status !== "expired",
+    (block) =>
+      block.kind === "ask" &&
+      (block.connection
+        ? connectCardOpen(block) && !(block.status === "answered" && block.answer === input.answer)
+        : block.status !== "answered" && block.status !== "expired"),
   );
   if (pendingAsk?.kind !== "ask") return null;
   const replyAnswer = pendingAsk.mailReply
@@ -721,7 +726,14 @@ export async function commitAnswerRunInput(
   const secretAsk = isSecretAskBlock(pendingAsk);
   const connection = pendingAsk.connection;
   // Only a verified connection for this bot answers "connected"; anything else is not_connected.
-  if (connection && (input.answerMessageId || input.username)) return null;
+  if (
+    connection &&
+    (input.answerMessageId ||
+      input.username ||
+      input.answeredByUserId !== run.userId ||
+      (answerText !== "connected" && answerText !== "not_connected"))
+  )
+    return null;
   const connectAnswer: ConnectionAskAnswer | undefined = connection
     ? answerText === "connected" &&
       (
@@ -734,6 +746,7 @@ export async function commitAnswerRunInput(
       ? "connected"
       : "not_connected"
     : undefined;
+  if (connection && connectAnswer !== answerText) return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(answerText, pendingAsk.actions) : undefined;
   if (secretAsk && !runSecretWriter) return null;
@@ -1083,7 +1096,13 @@ export async function commitAnswerRunInput(
         result: secretAsk
           ? { entered: true }
           : connection
-            ? { app: connection.name, connected: connectAnswer === "connected" }
+            ? {
+                app: connection.name,
+                connected: connectAnswer === "connected",
+                ...(connectAnswer === "connected" && connection.drafts
+                  ? { drafts: connection.drafts }
+                  : {}),
+              }
             : { answer: formResponse ?? choiceLabel ?? answerText },
       };
   const cardInput = await submitConversationInput(
@@ -1271,6 +1290,21 @@ export async function pauseRunForInput(
     // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
     // concurrent clear cannot deadlock against this transaction.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    const connect = input.blocks.find((block) => block.kind === "ask" && block.connection);
+    if (connect?.kind === "ask" && connect.connection) {
+      const [owner] = await tx.$queryRaw<{ userId: string }[]>`SELECT s."userId" FROM mcp_servers s
+        JOIN threads t ON t.id=${input.threadId} AND t."userId"=s."userId" AND t."spaceId"=s."spaceId"
+        WHERE s.id=${connect.connection.serverId} AND s."spaceId"=${input.spaceId} FOR UPDATE OF s`;
+      if (
+        !owner ||
+        (await findAccountConnectAsk(tx, {
+          ...owner,
+          spaceId: input.spaceId,
+          serverId: connect.connection.serverId,
+        }))
+      )
+        return null;
+    }
     if (input.existingApprovalEffectId) {
       await tx.$queryRaw`SELECT id FROM external_effects WHERE id = ${input.existingApprovalEffectId} FOR UPDATE`;
       const effect = await tx.externalEffect.findFirst({

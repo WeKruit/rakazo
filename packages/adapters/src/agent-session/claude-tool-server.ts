@@ -511,7 +511,10 @@ export function createClaudeToolServer(
         config.requiresApproval(id)
       ) {
         const result = await invoke(name, id, args, run);
-        if (result.terminate || (asks && !toolResultError(result))) {
+        if (
+          result.terminate ||
+          (CARD_TOOL_NAMES.has(config.storedToolName(name)) && !toolResultError(result))
+        ) {
           const effectId = pausedApprovalEffectId(result.details);
           if (effectId) await run.pauseApproval(effectId);
           return decision("defer");

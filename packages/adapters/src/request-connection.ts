@@ -1,8 +1,8 @@
+import { ConnectionEmailDrafts } from "@rakazo/contracts";
 import { sendRecipients, USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
 import {
   connectAskBlock,
   findAccountConnectAsk,
-  findPendingConnectAsk,
   loadConnectServer,
   type PrismaClient,
 } from "@rakazo/db";
@@ -86,7 +86,7 @@ export async function requestConnection(
   prisma: PrismaClient,
   scope: Scope,
   args: Record<string, unknown>,
-  pause: (block: ConnectBlock) => Promise<void>,
+  pause: (block: ConnectBlock) => Promise<boolean | void>,
   recruiterText = "",
 ) {
   let serverId = typeof args.serverId === "string" ? args.serverId.trim() : "";
@@ -117,31 +117,47 @@ export async function requestConnection(
     return {
       error: `${server.name} is not assigned to you.`,
     };
-  const pending = await findPendingConnectAsk(prisma, { threadId: scope.threadId, serverId });
-  if (pending)
-    return {
-      status: "pending" as const,
-      askId: pending.askId,
-      message: `The ${server.name} card is still showing above, waiting for the recruiter; no second card was shown.`,
-    };
-  const elsewhere = await findAccountConnectAsk(prisma, {
-    spaceId: scope.spaceId,
-    userId: scope.userId,
-    serverId,
-  });
-  if (elsewhere && elsewhere.threadId !== scope.threadId)
-    return {
-      status: "pending" as const,
-      askId: elsewhere.askId,
-      message: `The recruiter already has a ${server.name} Connect card open in another conversation, waiting for them; no second card was shown.`,
-    };
   const mail = connection.slug === "gmail";
-  await pause(
+  const drafts = ConnectionEmailDrafts.safeParse(args.drafts);
+  if (args.purpose === "send_email" || args.drafts !== undefined) {
+    if (!mail || !drafts.success)
+      return {
+        error:
+          "To connect Gmail for sending, include the complete addressed email draft(s) in drafts. Connecting only grants account access; sending requires separate approval.",
+      };
+  }
+  const existingCard = async () => {
+    const pending = await findAccountConnectAsk(prisma, {
+      spaceId: scope.spaceId,
+      userId: scope.userId,
+      serverId,
+    });
+    return pending
+      ? {
+          status: "pending" as const,
+          askId: pending.id,
+          message:
+            pending.threadId === scope.threadId
+              ? `The original ${server.name} connection card is still available here. The recruiter can use its Connect button to authorize their account.`
+              : `The recruiter already has a ${server.name} Connect card open in another conversation, waiting for them; no second card was shown.`,
+        }
+      : null;
+  };
+  const existing = await existingCard();
+  if (existing) return existing;
+  const shown = await pause(
     connectAskBlock({
       serverId,
       name: server.name.slice(0, 80),
+      ...(drafts.success ? { drafts: drafts.data } : {}),
       reason: mail ? mailReason(reason, recruiterText) : reason,
     }),
   );
+  if (shown === false)
+    return (
+      (await existingCard()) ?? {
+        error: "The connection card could not be opened in this conversation.",
+      }
+    );
   return undefined;
 }

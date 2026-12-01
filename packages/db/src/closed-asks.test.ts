@@ -178,26 +178,25 @@ describe("closed cards", () => {
     expect(prisma.message.update).not.toHaveBeenCalled();
   });
 
-  it("records a sign-in on a connect card that typing closed as not connected", async () => {
+  it("leaves verification of a reopened OAuth card to the authenticated card transaction", async () => {
     const connect = {
       kind: "ask",
       text: "Connect Gmail",
       status: "answered",
       answer: "not_connected",
-      connection: { serverId: "server-1", name: "Gmail", reason: "Send the email" },
+      connection: { serverId: "gmail", name: "Gmail", reason: "Send mail" },
     };
     const { prisma, blocks } = client({ runStatus: "completed", blocks: [connect] });
-    const found = await findClosedAskAnswer(prisma as unknown as PrismaClient, {
-      ...target,
-      answer: "connected",
-    });
-    expect(found).toEqual({ botId: "sourcer", text: "Connected Gmail.", recorded: "connected" });
-    await recordClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: found! });
-    expect(blocks()).toEqual([{ ...connect, answer: "connected" }]);
-    // Signed in: nothing more to record.
     await expect(
       findClosedAskAnswer(prisma as unknown as PrismaClient, { ...target, answer: "connected" }),
     ).resolves.toBeNull();
+    await expect(
+      recordClosedAskAnswer(prisma as unknown as PrismaClient, {
+        ...target,
+        answer: { recorded: "connected", text: "Connected Gmail" },
+      }),
+    ).resolves.toBeNull();
+    expect(blocks()).toEqual([connect]);
   });
 
   it("records the answer on the card exactly as a live answer does", async () => {

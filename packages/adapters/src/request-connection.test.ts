@@ -35,51 +35,12 @@ function fixture({
       create: vi.fn(async () => ({ id: "assignment" })),
     },
     message: {
-      findMany: vi.fn(async ({ where }: { where: { threadId: unknown } }) =>
-        typeof where.threadId === "object"
-          ? elsewhere
-            ? [
-                {
-                  id: "ask-main",
-                  threadId: "thread-main",
-                  blocks: [
-                    {
-                      kind: "ask",
-                      text: "Connect Instantly",
-                      status: "pending",
-                      connection: { serverId: "server-1", name: "Instantly", reason: "x" },
-                    },
-                  ],
-                },
-              ]
-            : []
-          : pendingRun
-            ? [
-                {
-                  id: "ask-1",
-                  runId: pendingRun,
-                  blocks: [
-                    {
-                      kind: "ask",
-                      text: "Connect Instantly",
-                      status: "pending",
-                      connection: { serverId: "server-1", name: "Instantly", reason: "x" },
-                    },
-                  ],
-                },
-              ]
-            : [],
-      ),
-    },
-    run: {
-      findMany: vi.fn(async ({ where }: { where: { status: string; threadId?: string } }) =>
-        where.threadId
-          ? pendingRun
-            ? [{ id: pendingRun }]
-            : []
+      findFirst: vi.fn(async () =>
+        pendingRun
+          ? { id: "ask-1", threadId: scope.threadId }
           : elsewhere
-            ? [{ id: "run-main", threadId: "thread-main" }]
-            : [],
+            ? { id: "ask-main", threadId: "thread-main" }
+            : null,
       ),
     },
   };
@@ -168,7 +129,7 @@ describe("request_connection", () => {
     expect(await requestConnection(f.db, scope, args, f.pause)).toMatchObject({
       status: "pending",
       askId: "ask-1",
-      message: expect.stringContaining("no second card was shown"),
+      message: expect.stringContaining("original"),
     });
     expect(f.pause).not.toHaveBeenCalled();
   });
@@ -182,6 +143,47 @@ describe("request_connection", () => {
       message: expect.stringContaining("open in another conversation"),
     });
     expect(f.pause).not.toHaveBeenCalled();
+  });
+
+  it("persists exactly the addressed draft before OAuth and requires complete copy for sending", async () => {
+    const f = fixture();
+    const drafts = [
+      {
+        to: ["wei@example.test"],
+        subject: "Platform lead",
+        body: "Hi Wei,\nWould you like to talk?",
+      },
+    ];
+    expect(
+      await requestConnection(f.db, scope, { ...args, purpose: "send_email" }, f.pause),
+    ).toHaveProperty("error");
+    expect(f.pause).not.toHaveBeenCalled();
+    await requestConnection(f.db, scope, { ...args, purpose: "send_email", drafts }, f.pause);
+    expect(f.pause).toHaveBeenCalledWith(
+      expect.objectContaining({ connection: expect.objectContaining({ drafts }) }),
+    );
+    const existing = fixture({ pendingRun: "finished-run" });
+    await requestConnection(existing.db, scope, args, existing.pause);
+    expect(existing.prisma.message.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          thread: expect.objectContaining({ spaceId: scope.spaceId, userId: scope.userId }),
+          runId: { not: null },
+          NOT: {
+            blocks: {
+              array_contains: [
+                {
+                  kind: "ask",
+                  connection: { serverId: "server-1" },
+                  status: "answered",
+                  answer: "connected",
+                },
+              ],
+            },
+          },
+        }),
+      }),
+    );
   });
 
   it("refuses an unassigned server and a missing reason without a card", async () => {

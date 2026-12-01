@@ -229,6 +229,13 @@ function ConnectionAskCard({
           <span className="block text-[13px] text-muted-foreground">{connection.reason}</span>
         </span>
       </div>
+      {connection.drafts?.map((draft, index) => (
+        <article key={index} className="mt-3 min-w-0 border-t border-border pt-3 text-sm">
+          <p className="break-words">{draft.to.join(", ")}</p>
+          <p className="mt-1 break-words font-medium">{draft.subject}</p>
+          <p className="mt-2 whitespace-pre-wrap break-words">{draft.body}</p>
+        </article>
+      ))}
       {connected ? (
         <div className="mt-3">
           <SuccessPop label={t`Connected`} />

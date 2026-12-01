@@ -102,6 +102,20 @@ it("renders the connect card from a connection ask with a fallback icon and the 
   expect(container.querySelector("textarea")).toBeNull();
 });
 
+it("shows the complete addressed email before connecting without a send control", () => {
+  const draft = {
+    to: ["wei@example.test"],
+    subject: "Backend opportunity",
+    body: "Hi Wei,\nCould we talk?\nAlex",
+  };
+  render({ ...block, connection: { ...block.connection!, drafts: [draft] } });
+  const article = container.querySelector("article")!;
+  for (const text of [...draft.to, draft.subject, draft.body])
+    expect(article.textContent).toContain(text);
+  expect(button("Connect")).toBeDefined();
+  expect(button("Send")).toBeUndefined();
+});
+
 it("shows the provided icon", () => {
   render({ ...block, connection: { ...block.connection!, iconUrl: "https://example.test/g.png" } });
   expect(container.querySelector("img")?.getAttribute("src")).toBe("https://example.test/g.png");

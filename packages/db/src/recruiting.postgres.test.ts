@@ -815,6 +815,104 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     };
     return { ...f, pause };
   }
+  it("reuses one OAuth card across concurrent runs, retains the draft after leaving and verifies its own Google account", async () => {
+    const a = await pauseFixture(),
+      b = await pauseFixture();
+    const effectsForRuns = { where: { runId: { in: [a.run.id, b.run.id] } } };
+    const initialEffects = await prisma.externalEffect.findMany({
+      ...effectsForRuns,
+      orderBy: { id: "asc" },
+    });
+
+    const server = await prisma.mcpServer.create({
+      data: {
+        userId,
+        spaceId,
+        name: "Gmail",
+        slug: `mail-connect-${suffix}`,
+        transport: "streamable_http",
+        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      },
+    });
+    await prisma.botMcpServer.create({ data: { spaceId, userId, botId, serverId: server.id } });
+    const drafts = [
+      {
+        to: ["wei@example.test"],
+        subject: "Engineering opportunity",
+        body: "Hi Wei,\nWould you like to talk?",
+      },
+    ];
+    const connection = {
+      serverId: server.id,
+      name: "Gmail",
+      reason: "Show Wei's email for approval.",
+      drafts,
+    };
+    const make = (f: typeof a) => ({
+      ...f.pause,
+      offeredActions: [],
+      blocks: [
+        {
+          kind: "ask" as const,
+          text: "Connect Gmail",
+          status: "pending" as const,
+          toolCallId: `connect-${f.run.id}`,
+          connection,
+        },
+      ],
+    });
+    const results = await Promise.all(
+      [a, b].map((f) => recruiting.pauseRunForInput(prisma, make(f))),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const winner = results[0] ? a : b;
+    const query = { spaceId, userId, serverId: server.id };
+    const original = await recruiting.findAccountConnectAsk(prisma, query);
+    expect(original?.threadId).toBe(winner.thread.id);
+    expect(
+      await recruiting.findAccountConnectAsk(prisma, { ...query, userId: otherUserId }),
+    ).toBeNull();
+    await prisma.run.update({ where: { id: winner.run.id }, data: { status: "completed" } });
+    expect(await recruiting.findAccountConnectAsk(prisma, query)).toEqual(original);
+    const answer = {
+      spaceId,
+      threadId: winner.thread.id,
+      runId: winner.run.id,
+      messageId: original!.id,
+      answeredByUserId: userId,
+      answer: "connected",
+    };
+    expect(await recruiting.answerRunInput(prisma, answer)).toBe(false);
+    expect(await recruiting.answerRunInput(prisma, { ...answer, answer: "not_connected" })).toBe(
+      true,
+    );
+    expect(await recruiting.findAccountConnectAsk(prisma, query)).toEqual(original);
+    const secret = await prisma.secret.create({
+      data: { spaceId, userId, kind: "synthetic-oauth", ciphertext: "fixture" },
+    });
+    await prisma.mcpServer.update({ where: { id: server.id }, data: { secretId: secret.id } });
+    expect(
+      await recruiting.answerRunInput(prisma, { ...answer, answeredByUserId: otherUserId }),
+    ).toBe(false);
+    expect(await recruiting.answerRunInput(prisma, answer)).toBe(true);
+    expect(await recruiting.answerRunInput(prisma, answer)).toBe(false);
+    expect(await recruiting.findAccountConnectAsk(prisma, query)).toBeNull();
+    const inputs = await prisma.sessionInput.findMany({
+      where: { session: { threadId: winner.thread.id }, kind: "cardAnswer" },
+      select: { payload: true },
+    });
+    const payloads = inputs.map((i) => i.payload as { result?: { connected?: boolean } });
+    expect(payloads.filter((p) => p.result?.connected)).toEqual([
+      expect.objectContaining({
+        toolCallId: `connect-${winner.run.id}`,
+        result: { app: "Gmail", connected: true, drafts },
+      }),
+    ]);
+    expect(
+      await prisma.externalEffect.findMany({ ...effectsForRuns, orderBy: { id: "asc" } }),
+    ).toEqual(initialEffects);
+  });
+
   it("returns new-role supplied facts before background photo work and eventually projects Contacts", async () => {
     await prisma.member.create({
       data: {
