@@ -6,6 +6,7 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-co
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { answerRunInput, createDb, createThreadMessageInTransaction } from "@rakazo/db";
 import { expect, it } from "vitest";
+import { gmailSendersInThreads, gmailSends } from "./recruiting-checkin-mail.js";
 import { fileTools } from "./agent-session/tools/builtin/files.js";
 import { memoryTools } from "./agent-session/tools/builtin/memory.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
@@ -322,6 +323,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const result = await send.dispatch(first.row.request as never, first.job, first.row.id);
       expect(result.result).toMatchObject({ emails: [{ status: "sent" }] });
       expect(posted).toHaveLength(1);
+      const since = new Date(0);
+      expect(await gmailSendersInThreads(p, new Map([[server.id, new Set(["facecafe"])]]), since, 10)).toContain(thread.id);
+      expect(await gmailSendersInThreads(p, new Map([[server.id, new Set(["other-thread"])]]), since, 10)).not.toContain(thread.id);
+      expect(await gmailSends(p, thread, [], since)).toEqual([expect.objectContaining({
+        threadId:"facecafe", serverId:server.id, to:"candidate@example.test"
+      })]);
       const mime = Buffer.from(posted[0]!, "base64url").toString("utf8");
       expect(mime).toContain(
         "Content-Disposition: attachment; filename*=UTF-8''Platform%20Engineer.pdf",

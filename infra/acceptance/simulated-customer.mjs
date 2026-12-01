@@ -789,7 +789,10 @@ async function play(journey, label, owner, mailbox, out) {
   async function googleMailbox(query, data) {
     const result = await fetch(BASE + "/__e2e/candidate-google-mail" + query,
       data ? { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify(data) } : {});
-    if (!result.ok) throw new InfraError("The isolated candidate Gmail inbox did not accept this operation: " + result.status);
+    if (!result.ok) {
+      const detail = await result.json().catch(() => ({}));
+      throw new InfraError(`The isolated candidate Gmail inbox rejected the operation (${result.status}): ${detail.message ?? "no detail"}`);
+    }
     return result.json();
   }
   if (googleCandidate) {

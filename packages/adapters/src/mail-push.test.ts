@@ -105,6 +105,7 @@ describe("Instantly reply push", () => {
 
   it("starts the check-in of the role whose campaign got the reply, and only that", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingRoleCampaign: { findMany: vi.fn(async () => [{ roleId: "role-1" }]) },
       // A one-off campaign from before every email belonged to a role.
       externalEffect: {
@@ -143,6 +144,7 @@ describe("Gmail reply push", () => {
 
   it("watches each connected mailbox and keeps whose address it is", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       mcpServer: { findMany: vi.fn(async () => servers) },
     } as unknown as PrismaClient;
     const watched: unknown[] = [];
@@ -175,6 +177,7 @@ describe("Gmail reply push", () => {
       { id: "thread-1", activeRecruitingRole: null },
     ]);
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       mcpServer: { findMany: vi.fn(async () => []) },
@@ -220,6 +223,7 @@ describe("Gmail reply push", () => {
     });
     const sweep = vi.fn(async (_query: unknown) => []);
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       externalEffect: {
         findMany: vi.fn(async () => [sentIn("t-1", "conv-1"), sentIn("t-2", "conv-2")]),
       },
@@ -268,6 +272,7 @@ describe("Gmail reply push", () => {
       { id: "thread-1", activeRecruitingRole: null },
     ]);
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       mcpServer: { findMany: vi.fn(async () => []) },

@@ -398,7 +398,7 @@ export async function startRecruitingCheckin(
     thread,
     new Date(now - CHECKIN_ACTIVE_WITHIN_MS),
   );
-  const gmail = await gmailSends(deps.prisma, thread, calls);
+  const gmail = await gmailSends(deps.prisma, thread, calls, new Date(now - CHECKIN_ACTIVE_WITHIN_MS));
   if (!role && !direct.length && !gmail.length) return skipped("nothing sent");
   const actor = {
     spaceId: thread.spaceId,

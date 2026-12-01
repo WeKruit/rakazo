@@ -25,6 +25,7 @@ const submitConversationWakeOnce = vi.fn(
 );
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
+  readRecruitingGmailSends: vi.fn(async () => []),
   recruitingRoleContactScope: (...args: unknown[]) => recruitingRoleContactScope(...args),
   readRoleMailContacts: async () => [],
   projectRecruitingInboxMessages: (...args: unknown[]) => projectRecruitingInboxMessages(...args),

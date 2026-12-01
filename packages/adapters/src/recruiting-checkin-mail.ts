@@ -10,7 +10,7 @@ import {
   GMAIL_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import type { PrismaClient } from "@rakazo/db";
+import { readRecruitingGmailSends, type PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { GMAIL_THREAD_SIGNALS, gmailThreadSignals } from "./gmail-message.js";
@@ -236,7 +236,11 @@ export async function recentGmailSenders(
   });
   const gmail = new Set(servers.map((server) => server.id));
   if (!gmail.size) return [];
-  return gmailSenders(prisma, since, take, (call) => gmail.has(call.route.resourceId));
+  const [archived, recorded] = await Promise.all([
+    readRecruitingGmailSends(prisma, since, { take }),
+    gmailSenders(prisma, since, take, (call) => gmail.has(call.route.resourceId)),
+  ]);
+  return [...new Set([...archived.map((row) => row.conversationId), ...recorded])].slice(0, take);
 }
 
 /**
@@ -249,9 +253,14 @@ export async function gmailSendersInThreads(
   since: Date,
   take: number,
 ): Promise<string[]> {
-  return gmailSenders(prisma, since, take, (call, sent) =>
-    Boolean(threads.get(call.route.resourceId)?.has(sent.threadId)),
-  );
+  if (!threads.size) return [];
+  const [archived, recorded] = await Promise.all([
+    readRecruitingGmailSends(prisma, since, { threads, take }),
+    gmailSenders(prisma, since, take, (call, sent) =>
+      Boolean(threads.get(call.route.resourceId)?.has(sent.threadId)),
+    ),
+  ]);
+  return [...new Set([...archived.map((row) => row.conversationId), ...recorded])].slice(0, take);
 }
 
 async function gmailSenders(
@@ -388,12 +397,14 @@ export async function gmailSends(
   prisma: PrismaClient,
   conversation: Conversation,
   calls: readonly SavedCall[],
+  since: Date,
 ): Promise<GmailSend[]> {
+  const archived = await readRecruitingGmailSends(prisma, since, { conversation });
   const sends = calls.flatMap((call): GmailSend[] => {
     const sent = sentRecord(call);
     return sent ? [{ serverId: call.route.resourceId, ...sent }] : [];
   });
-  if (!sends.length) return [];
+  if (!sends.length) return archived;
   const gmail = await prisma.mcpServer.findMany({
     where: {
       id: { in: [...new Set(sends.map((send) => send.serverId))] },
@@ -405,7 +416,10 @@ export async function gmailSends(
     select: { id: true },
   });
   const ids = new Set(gmail.map((server) => server.id));
-  return sends.filter((send) => ids.has(send.serverId));
+  const unique = new Map<string, GmailSend>();
+  for (const send of [...sends.filter((send) => ids.has(send.serverId)), ...archived])
+    unique.set(JSON.stringify([send.serverId, send.messageId, send.to]), send);
+  return [...unique.values()];
 }
 
 export const mailHeaderAddress = (value: unknown) =>
