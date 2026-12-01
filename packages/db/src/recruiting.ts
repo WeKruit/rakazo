@@ -4,7 +4,12 @@ import {
   type RoleMailContact,
   readRoleMailContactAliases,
 } from "./recruiting-role-mail-contacts.js";
-import { candidateCrmIdentities, candidateMatchesText } from "./recruiting-candidate-identities.js";
+import {
+  candidateCrmIdentities,
+  candidateMatchesText,
+  isRoleCrmDecisionKey,
+  readRoleCrmDecisionPeople,
+} from "./recruiting-candidate-identities.js";
 
 export { listRecruitingRoleCandidateIdentities } from "./recruiting-candidate-identities.js";
 export {
@@ -1840,25 +1845,35 @@ async function requireCandidateConsideration(
     );
 }
 
-/** A first invitation can establish a role member before a decision has ever been written. */
+/** Resolve the selected person's current role membership before reading or changing local state. */
 export async function readRoleDecisionPeople(
   tx: Tx,
-  actor: Pick<Actor, "userId" | "spaceId">,
+  actor: Actor,
   roleId: string,
   keys: readonly string[],
 ) {
-  const names = new Map<string, string>();
+  const known = new Map<string, { candidateKey: string; displayName: string }>();
   if (keys.some((key) => key.startsWith("email:"))) {
     for (const contact of await readRoleMailContacts(tx, actor, roleId)) {
-      if (!contact.sources.length) names.set(contact.key, contact.email);
+      if (!contact.sources.length)
+        known.set(contact.key, { candidateKey: contact.key, displayName: contact.email });
     }
   }
-  const accepted = keys.filter((key) => !key.startsWith("email:") || names.has(key));
+  for (const member of await readRoleCrmDecisionPeople(tx, actor, roleId, keys))
+    known.set(member.requestedKey, member);
+  const accepted = keys.filter(
+    (key) =>
+      known.has(key) ||
+      (!key.startsWith("email:") &&
+        !key.startsWith("crm:") &&
+        !key.startsWith("crm-contact:") &&
+        !isRoleCrmDecisionKey(key)),
+  );
   const stored = await tx.recruitingCandidate.findMany({
     where: {
       roleId,
       role: { userId: actor.userId, spaceId: actor.spaceId },
-      candidateKey: { in: accepted },
+      candidateKey: { in: accepted.map((key) => known.get(key)?.candidateKey ?? key) },
     },
     select: {
       candidateKey: true,
@@ -1869,12 +1884,15 @@ export async function readRoleDecisionPeople(
     },
   });
   const byKey = new Map(stored.map((row) => [row.candidateKey, row]));
-  return accepted.flatMap((candidateKey) => {
-    const row = byKey.get(candidateKey),
-      displayName = names.get(candidateKey);
+  return accepted.flatMap((requestedKey) => {
+    const member = known.get(requestedKey),
+      candidateKey = member?.candidateKey ?? requestedKey;
+    const displayName = member?.displayName,
+      row = byKey.get(candidateKey);
     if (!row && !displayName) return [];
     return [
       {
+        requestedKey,
         candidateKey,
         revision: row?.revision ?? 0,
         consideration: row?.consideration ?? null,
@@ -1912,7 +1930,11 @@ async function candidateDecisionTarget(
 ) {
   if (!isNativeHumanMessage(human)) throw new IsolationError();
   const candidates = await readRoleDecisionPeople(tx, actor, roleId, keys);
-  if (candidates.length !== keys.length) throw new IsolationError();
+  if (
+    candidates.length !== keys.length ||
+    new Set(candidates.map((person) => person.candidateKey)).size !== keys.length
+  )
+    throw new IsolationError();
   const existing = new Map(
     candidates.map((candidate) => [
       candidate.candidateKey,
@@ -1928,7 +1950,7 @@ async function candidateDecisionTarget(
     return { candidates, recorded: true };
   }
   for (const candidate of candidates) {
-    const expected = revisions.find((item) => item.candidateKey === candidate.candidateKey)!;
+    const expected = revisions.find((item) => item.candidateKey === candidate.requestedKey)!;
     const prior = existing.get(candidate.candidateKey);
     if (
       candidate.revision !== expected.expectedRevision ||
@@ -7252,7 +7274,10 @@ export async function executeNativeRecruitingShortlist(
       const result = RecruitingShortlistToolResultSchema.parse(effect.result);
       if (
         result.roleId !== input.roleId ||
-        result.candidateKey !== input.candidateKey ||
+        (result.candidateKey !== input.candidateKey &&
+          !(await readRoleDecisionPeople(tx, actor, input.roleId, [input.candidateKey])).some(
+            (person) => person.candidateKey === result.candidateKey,
+          )) ||
         result.shortlisted !== input.shortlisted
       )
         throw new IsolationError();

@@ -85,6 +85,9 @@ function fixture() {
     recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
     recruitingCandidate: {
       findUnique: vi.fn(async () => candidate),
+      findMany: vi.fn(async ({ where }: { where: { candidateKey: { in?: string[] } } }) =>
+        where.candidateKey.in?.includes(candidate.candidateKey) ? [candidate] : [],
+      ),
       updateMany: vi.fn(async () => ({ count: 1 })),
       count: vi.fn(async () => 0),
     },
@@ -969,6 +972,7 @@ describe("candidate listing and shortlist boundaries", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
+          candidateKey: f.candidate.candidateKey,
           name: "Synthetic Avery",
           linkedinUrl: "https://www.linkedin.com/in/synthetic-avery",
           resumeUrl: null,
@@ -1036,6 +1040,7 @@ describe("candidate listing and shortlist boundaries", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
+          candidateKey: f.candidate.candidateKey,
           name: "Synthetic Avery",
           linkedinUrl: null,
           resumeUrl: "r",
@@ -4655,6 +4660,7 @@ describe("native candidate shortlist", () => {
       f.tx.$queryRaw.mockResolvedValue([
         {
           id: "thread",
+          candidateKey: input.candidateKey,
           name,
           linkedinUrl: null,
           resumeUrl: null,
@@ -4697,6 +4703,7 @@ describe("native candidate shortlist", () => {
     f.tx.$queryRaw.mockResolvedValue([
       {
         id: "thread",
+        candidateKey: input.candidateKey,
         name: "Synthetic Avery",
         linkedinUrl: null,
         resumeUrl: null,
@@ -4786,6 +4793,7 @@ describe("native candidate shortlist", () => {
     f.tx.$queryRaw.mockResolvedValue([
       {
         id: "thread",
+        candidateKey: input.candidateKey,
         name: "Synthetic Avery",
         linkedinUrl: null,
         resumeUrl: null,

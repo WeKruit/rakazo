@@ -22,6 +22,7 @@ import {
   executeRecruitingProfilesTool,
   RecruitingProfileError,
 } from "../../../recruiting-profiles.js";
+import { verifyRoleCrmDecisionKeys } from "../../../recruiting-tools.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
@@ -125,7 +126,14 @@ export function recordTools(
     }),
     // Page, rows and effect commit together in the service's transaction.
     internal("recruiting_shortlist", async (args, call) => {
-      const actor = await actorOf(call);
+      const { actor, thread, context } = await loadTurn(deps, call);
+      if (
+        typeof args.roleId === "string" &&
+        args.roleId === thread.activeRecruitingRoleId &&
+        typeof args.candidateKey === "string"
+      ) {
+        await verifyRoleCrmDecisionKeys(deps, actor, args.roleId, [args.candidateKey], context);
+      }
       const request = asRequest(args);
       return withEffect(
         call,

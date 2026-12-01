@@ -1,4 +1,4 @@
-import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
+import { type Actor, RecruitingFeedbackInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   IsolationError,
@@ -14,6 +14,7 @@ import {
   RecruitingFeedbackValidationError,
   recruitingFeedbackInputError,
 } from "../../../recruiting-feedback.js";
+import { verifyRoleCrmDecisionKeys } from "../../../recruiting-tools.js";
 import type { ActionToolDefinition, ToolOutput } from "../contract.js";
 import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
@@ -60,6 +61,19 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
         args,
       });
       if (roleId) {
+        if (
+          args.target === "candidate" &&
+          Array.isArray(args.candidateKeys) &&
+          (!args.roleId || args.roleId === roleId)
+        ) {
+          await verifyRoleCrmDecisionKeys(
+            deps,
+            turn.actor,
+            roleId,
+            args.candidateKeys.filter((key): key is string => typeof key === "string"),
+            turn.context,
+          );
+        }
         const filled = await filledRecruitingFeedbackArgs(deps.prisma, turn.actor, roleId, args);
         args = filled.args;
         argsError = filled.error;
@@ -170,7 +184,7 @@ export async function recruitingFeedbackRole(
  */
 export async function filledRecruitingFeedbackArgs(
   prisma: PrismaClient,
-  actor: { userId: string; spaceId: string },
+  actor: Actor,
   roleId: string,
   args: Record<string, unknown>,
 ): Promise<{ args: Record<string, unknown>; error?: string }> {
@@ -202,7 +216,7 @@ export async function filledRecruitingFeedbackArgs(
   const keys = given.map((key) => (typeof key === "string" ? savedCandidateKeyForm(key) : key));
   const strings = keys.filter((key): key is string => typeof key === "string");
   const saved = new Set(
-    (await readRoleDecisionPeople(prisma, actor, roleId, strings)).map((p) => p.candidateKey),
+    (await readRoleDecisionPeople(prisma, actor, roleId, strings)).map((p) => p.requestedKey),
   );
   const unknown = given.filter((_, index) => !saved.has(keys[index] as string));
   if (keys.length && !unknown.length)

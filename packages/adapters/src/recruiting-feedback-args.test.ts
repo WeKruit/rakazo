@@ -17,7 +17,13 @@ const filledRecruitingFeedbackArgs = (
   db: Parameters<typeof fillFeedback>[0],
   roleId: string,
   args: Record<string, unknown>,
-) => fillFeedback(db, { userId: "user", spaceId: "space" }, roleId, args);
+) =>
+  fillFeedback(
+    db,
+    { userId: "user", spaceId: "space", email: "test@example.test", isDeploymentOwner: false },
+    roleId,
+    args,
+  );
 
 function prisma() {
   const saved = new Set(people.map((person) => person.candidateKey));
