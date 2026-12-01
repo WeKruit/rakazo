@@ -284,26 +284,22 @@ const passed = (row: RoleCandidate) =>
 
 const Status = memo(function Status({ row }: { row: RoleCandidate }) {
   const { t } = useLingui();
-  const activity = row.crm?.stage
-    ? statusText(row.crm.stage)
-    : row.sourced?.decision === "hold"
-      ? t`On hold`
-      : passed(row)
-        ? t`Passed`
-        : null;
+  const stage = row.crm?.stage ? statusText(row.crm.stage) : null;
+  const decision = row.sourced?.decision === "hold" ? t`On hold` : passed(row) ? t`Passed` : null;
+  const labels = [...new Set([stage, decision].filter((value): value is string => Boolean(value)))];
   return (
     <div className="flex flex-wrap gap-1">
-      {activity ? (
-        <Badge variant="outline" className="max-w-full whitespace-normal break-words">
-          {activity}
+      {labels.map((label) => (
+        <Badge key={label} variant="outline" className="max-w-full whitespace-normal break-words">
+          {label}
         </Badge>
-      ) : null}
+      ))}
       {row.sourced?.shortlisted ? (
         <Badge variant="secondary">
           <Trans>Shortlisted</Trans>
         </Badge>
       ) : null}
-      {!activity && !row.sourced?.shortlisted ? (
+      {!labels.length && !row.sourced?.shortlisted ? (
         <span className="text-muted-foreground">—</span>
       ) : null}
     </div>

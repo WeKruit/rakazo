@@ -162,6 +162,19 @@ it("does not turn missing fields or unknown criteria into matches, partial match
   expect(view.querySelectorAll("tbody tr")[0]?.querySelector("a")).toBeNull();
 });
 
+it.each([["hold", "On hold"], ["pass", "Passed"]] as const)(
+  "shows the local %s decision alongside the existing external CRM stage",
+  async (decision, label) => {
+    const candidate = row("stage-and-decision");
+    candidate.crm = { stage: "Interview" } as RoleCandidate["crm"];
+    candidate.sourced!.decision = decision;
+    const { view } = await mount(<CandidateDirectory rows={[candidate]} onOpen={vi.fn()} />);
+    const tableRow = view.querySelector("tbody tr")!;
+    expect(tableRow.textContent).toContain("Interview");
+    expect(tableRow.textContent).toContain(label);
+  },
+);
+
 it("keeps actual supplied fit states and stored statuses separate", async () => {
   const candidate = row("states", [
     { ...field("Go", "match"), providerStatus: "match" },
