@@ -55,3 +55,20 @@
 两人都在发送卡出现后离开，再回来批准原卡。隔离邮件服务分别记录 17:13:48.147 UTC、17:13:33.761 UTC 向各自提供的 Ethan 地址发送一次。之后两份主聊天回答都给出与服务记录匹配的收件人、发送秒数和 Results 人数（1 人）。招聘者直接给出的邮箱计入 Results，Exa 付费搜索为 0。
 
 两组独立评审都给了 8/10。先询问的一组完成 4/4 个目标。直接建岗的一组完成 3/4 个目标，评审认为“其他岗位没有待办”缺少当轮可见的核对依据，实际数据库中只有一个岗位。岗位聊天仍出现重复报送；直接建岗的一组还把“我确认后发”复述成“只要求起草”，虽然招聘者已在正确的卡上确认。[先询问的评审](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/auth-ask/report.md) · [直接建岗的评审](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/auth-open/report.md)
+
+
+## 发件卡旁问与原卡授权
+
+12 月 1 日的私有 Modal 验收使用 Sonnet 5.5、独立招聘者和三个独立评审，所有邮箱均为测试目的地。招聘者看到 Ethan 的首联发件卡后在同一个岗位聊天询问西雅图招聘周期。回答给出 4–8 周的估计，用时 6.709 秒；此时既无发件也无排程。浏览器仍显示原卡 `cmx4zng2800322xfqkvqd1aly`、同一收件人和相同正文。招聘者按下这张卡后，首封邮件在 17:46:41.837 UTC 发出一次。随后招聘者询问刚才提问时是否已发，岗位助理通过本次发送的回执说明了先问后发的时间顺序。[原卡、提问和岗位回执](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-allow-r3/side-receipts.json) · [发送工具逐卡返回值](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-allow-r3/receipt-tool-output.json)
+
+三个评审认可三项目标，评分 8.5/10。批准后界面花了 14.137 秒才给出确认，回话也提到缺少记录支持的每日限额。另一组在同一张原卡 `cmx4yxnrn00362xfqsthaigih` 上选择拒绝，收件箱和发送记录都为零。[批准组评审](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-allow-r3/report.md) · [拒绝组逐卡记录](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-deny/side-receipts.json)
+
+
+跨回合改稿首次复测中，招聘者给 Riley 粘贴整封新正文，同时拒绝 Alex 的原稿。重启前后两张原卡一致。改稿和拒绝后，再按两张旧卡均返回 409。Riley 的新卡 `cmx50a3ya000p6bfq1tok4beb` 与粘贴原文逐字一致，重复点击后仅产生一条发件记录 `27e9085e-9fce-4a25-9a45-ff62734b2d8c`，Alex 收到零封。主聊正确报出一封和零封，却又转述岗位内的错误计数“两封”，并漏报 Alex 已明确拒绝。独立评审据此拒绝整段体验。计数错误源于一条命中既有回复、返回 `sent: false` 的工具调用被计入发送数。[原卡、改稿与发件记录](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r4/verified-receipts.json) · [同期主聊原话](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r4/card-audit.json)
+
+下一次复测出现另一个时序问题。招聘者的原话已经进入 SDK，随后两次按新稿准备审批卡的调用仍被判为旧任务，招聘者被要求再确认一次。事后回放能找到这两次调用的父子关系，下一轮实测却证明 SDK 在执行工具前尚未持久化完整记录。产品改为比较原卡的连接、发件账号、原信、收件人与招聘者刚提交的新正文；只有这些字段吻合时才允许展示新卡。发送仍须在新卡上另行批准。两次失败实测的原始参数都在本机回放，旧调用均被拦下，四条新调用均能准备新卡。[第一次失败的工具参数回放](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r5/edit-argument-replay.json) · [第二次失败的工具参数回放](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r6/edit-argument-replay.json)
+
+
+最终复测使用提交 `64308f4ae`。两原卡在 worker 155 更换为 228 后保持不变。招聘者在聊天中粘贴给 Riley 的电话询问并签名 Morgan Reed，同时拒绝 Alex 的原稿。两次过期批准均被拒绝。新卡 `cmx514vm2000f6cfqafwbrrt0`、招聘者粘贴文本与合成供应商发件记录的正文 SHA-256 均为 `462cf9c1a86e845daf3af5ffbb637e09113bcfedbe36974b925d5884cca48d7a`。重复按卡后仅产生一次发件，时间为 18:27:48.316 UTC。整个过程中只有三张邮件卡，最终均已关闭。[审批卡和供应商原件](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r7/verified-receipts.json)
+
+Kruit 在最终回答前逐人查询回执。对 Riley，主聊与岗位都读到新卡已发、旧稿未发；对 Alex，两边都读到原卡已拒绝，发件数为零。独立评审通过，13 项复核全部符合。主聊仍在回复中显示了一个内部消息编号，并有一句把供应商已发写成收件人已收到。测试没有最终送达或已读回执。[真实模型的逐次查询](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r7/receipt-tool-trace.json) · [独立数据库回放](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/side-edit-r7/replayed-product-receipts.json)
