@@ -403,7 +403,7 @@ describe("buildApprovalAskBlock", () => {
     const block = buildApprovalAskBlock("approval", "activate_campaign", {}, [], {
       language: "zh",
       instantlyActivation: {
-        campaignName: "Platform", status: "Draft", mailbox: "owner@example.test",
+        campaignName: "Platform", status: "Active", mailbox: "owner@example.test",
         recipients: [{name: "Ada", email: "ada@example.test"}], recipientCount: 1,
         stopOnReply: true, schedule: "Now",
         senderState: {state: "active", warmup: "active", readyAt: null},
@@ -411,6 +411,7 @@ describe("buildApprovalAskBlock", () => {
       },
     });
     expect(block.detail).toContain("发送时间：立即发送");
+    expect(block.detail).toContain("外联状态：已启用");
     expect(block.detail).toContain("收件人（1）");
     expect(block.detail).toContain("主题：Send time: Now");
     expect(block.detail?.match(/Warmup: warming up/g)).toHaveLength(1);

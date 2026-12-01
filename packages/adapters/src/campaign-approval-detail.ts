@@ -15,7 +15,7 @@ const warmup: Record<string, Words> = {
   paused: ["not warming up", "已暂停增加发送量"],
 };
 const campaign: Record<string, Words> = {
-  Active: ["already sending to others", "正在给其他人发信"],
+  Active: ["active", "已启用"],
   Paused: ["paused; this send resumes it", "目前已暂停，此次确认将恢复发送"],
   Completed: ["finished earlier; this send starts it again", "此前已结束，此次确认将重新开始发送"],
 };
