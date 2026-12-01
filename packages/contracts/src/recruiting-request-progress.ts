@@ -73,6 +73,13 @@ export const RecruitingRequestBudgetSchema = z.object({
   firstStartedAt: z.string().nullable(),
 });
 export type RecruitingRequestBudget = z.infer<typeof RecruitingRequestBudgetSchema>;
+export const RecruitingSearchReadIssueSchema = z.object({
+  reason: z.enum(["access", "unknown_run", "rate_limited", "temporary", "unrecognized"]),
+  lastStatus: z.string(),
+  lastConfirmedAt: z.string().datetime(),
+  retryAt: z.string().datetime(),
+});
+export type RecruitingSearchReadIssue = z.infer<typeof RecruitingSearchReadIssueSchema>;
 export const RecruitingRequestProgressSchema = z.object({
   requestId: z.string().min(1).nullable(),
   target: z.number().int().positive().nullable(),
@@ -82,6 +89,7 @@ export const RecruitingRequestProgressSchema = z.object({
   remaining: z.number().int().nonnegative().nullable(),
   /** The native creation receipt on the current request, while it is still being collected. */
   activeSearchRunId: z.string().nullable().optional(),
+  searchReadIssue: RecruitingSearchReadIssueSchema.optional(),
   sourceProgress: z
     .object({ started: z.boolean(), sources: z.number().int().nonnegative() })
     .optional(),

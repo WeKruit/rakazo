@@ -61,6 +61,7 @@ export const ArchivedMailMaterialSchema = original.extend({
             "unverified",
           ]),
           checkedAt: IsoDate.optional(),
+          copyRemoved: z.literal(true).optional(),
           savedCopy: savedFile
             .extend({ format: z.enum(["document_export", "original_file", "original_text"]) })
             .optional(),
@@ -79,9 +80,18 @@ export const ListCandidateMaterialsInput = z.strictObject({
     .min(1)
     .max(10),
 });
+const listedMaterial = ArchivedMailMaterialSchema.extend({
+  source: z.discriminatedUnion("kind", [
+    ...ArchivedMailMaterialSchema.shape.source.options,
+    savedFile
+      .pick({ name: true, mimeType: true, size: true, sha256: true })
+      .extend({ kind: z.literal("removed_attachment") }),
+  ]),
+});
+export type ListedMailMaterial = z.infer<typeof listedMaterial>;
 export const ListCandidateMaterialsOutput = z.strictObject({
-  status: z.enum(["identity_unresolved", "no_archived_materials", "available"]),
-  items: z.array(ArchivedMailMaterialSchema),
+  status: z.enum(["identity_unresolved", "no_archived_materials", "available", "files_removed"]),
+  items: z.array(listedMaterial),
 });
 export type ListCandidateMaterialsResult = z.infer<typeof ListCandidateMaterialsOutput>;
 

@@ -39,6 +39,7 @@ import {
 } from "./candidate-mail-arrival.js";
 import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import { readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { gmailReceivedFiles } from "./gmail-received-files.js";
@@ -1054,6 +1055,39 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         before,
       ),
     ).toBeUndefined();
+  });
+  it("keeps each original's role visibility when a sibling thread matches a refreshed sent preview", async () => {
+    const recipient = randomUUID() + "@example.test";
+    const now = Date.now();
+    const observe = (roleId: string, emails: ReturnType<typeof email>[], offset: number) =>
+      projectRecruitingInboxMessages(prisma, actor, {
+        roleId,
+        emails,
+        observedAt: new Date(now + offset),
+      });
+    const earlier = email("initial@example.test", "Platform outreach", "sent");
+    await observe(platform, [earlier], 0);
+    // A later preview fills the recipients. The projection retains the full original's search text.
+    await observe(platform, [{ ...earlier, recipients: [recipient], snippet: true }], 1);
+    await observe(analytics, [email(recipient, "Analytics outreach", "sent")], 2);
+    const forwarded = {
+      ...email(recipient, "Fwd: Platform follow-up", "received"),
+      providerThreadId: earlier.providerThreadId,
+    };
+    const separate = email(recipient, "A separate application", "received");
+    await observe(platform, [forwarded], 3);
+    await observe(analytics, [forwarded, separate], 4);
+    const letters = [forwarded, separate];
+    for (const roleId of [platform, analytics]) {
+      const alone = await Promise.all(
+        letters.map((m) => roleMayReadCandidateMail(prisma, actor, roleId, m)),
+      );
+      expect(alone).toEqual(roleId === platform ? [true, false] : [false, true]);
+      for (const order of [letters, [...letters].reverse()]) {
+        const batch = await readableCandidateMail(prisma, actor, roleId, order);
+        expect(letters.map((m) => batch.has(m))).toEqual(alone);
+      }
+    }
   });
   it("keeps a forwarded message in Kruit when the same address belongs to two roles", async () => {
     await projectRecruitingInboxMessages(prisma, actor, {

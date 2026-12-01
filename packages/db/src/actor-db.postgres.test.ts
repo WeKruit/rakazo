@@ -218,6 +218,7 @@ suite("first-batch RLS with a real restricted role", () => {
           size: 1,
           hash: "a".repeat(64),
           storageKey: userId,
+          receivedMailSource: { part: "fixture" },
         },
       });
       await admin.prisma.$transaction(async (tx) => {
@@ -826,6 +827,42 @@ suite("first-batch RLS with a real restricted role", () => {
     );
     expect(restored).toMatchObject({ content: original.content, revision: 3 });
     expect(await run(0, () => db.agentSkillRevision.count({ where: { skillId } }))).toBe(2);
+  });
+
+  it("registers received-file identity for the bound actor and retains the deletion only in that account", async () => {
+    const own = actors[0]!;
+    const receivedMailSource = {
+      sourceId: "mail",
+      providerMessageId: "original",
+      part: "0",
+      target: own.userId,
+    };
+    const data = {
+      ...own,
+      name: "CV.pdf",
+      mimeType: "application/pdf",
+      size: 1,
+      hash: "b".repeat(64),
+      storageKey: "rls-received-" + suffix,
+      receivedMailSource,
+    };
+    const file = await run(0, () => restricted.prisma.artifact.create({ data }));
+    const read = (index: number) =>
+      run(
+        index,
+        () => restricted.prisma.$queryRaw<{ artifactId: string | null }[]>`
+      SELECT "artifactId" FROM received_file_receipts
+      WHERE "spaceId"=${own.spaceId} AND "userId"=${own.userId}
+        AND "partHash"=sha256(convert_to(${JSON.stringify(receivedMailSource)}::jsonb::text,'UTF8'))`,
+      );
+    expect(await read(0)).toEqual([{ artifactId: file.id }]);
+    expect(await read(1)).toEqual([]);
+    await run(0, () => restricted.prisma.artifact.delete({ where: { id: file.id } }));
+    expect(await read(0)).toEqual([{ artifactId: null }]);
+    expect(await read(1)).toEqual([]);
+    await expect(run(0, () => restricted.prisma.artifact.create({ data }))).rejects.toMatchObject({
+      code: "P2002",
+    });
   });
 
   it("covers every first-batch table with nonempty own reads, zero foreign rows and allowed own writes", async () => {

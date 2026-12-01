@@ -51,7 +51,6 @@ import { z } from "zod";
 import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
-import { GMAIL_RECEIVED_FILES, readRoleGmailFiles } from "./gmail-received-files.js";
 import { readBoundedText } from "./connector-http.js";
 import {
   providerRefusesConnection,
@@ -69,6 +68,7 @@ import {
   gmailReplyHeaders,
   gmailSignalHeaders,
 } from "./gmail-message.js";
+import { GMAIL_RECEIVED_FILES, readRoleGmailFiles } from "./gmail-received-files.js";
 import {
   GMAIL_REPLY_HEADERS,
   GMAIL_SENDER,
@@ -111,6 +111,7 @@ import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbo
 import {
   callPeopleSearchRun,
   PeopleSearchConnectError,
+  PeopleSearchReadDeferred,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
 } from "./people-search-runs.js";
 import {
@@ -1847,7 +1848,10 @@ export class McpConnector implements ConnectorProvider {
       const secrets = material ? oauthMaterialSecrets(material) : [];
       // A caller that stopped waiting (a page closed or ran out of time) leaves the session
       // healthy; closing it would also fail every other call still running on it.
-      if (error instanceof RecruitingSearchProviderRefusal) {
+      if (
+        error instanceof RecruitingSearchProviderRefusal ||
+        error instanceof PeopleSearchReadDeferred
+      ) {
         yield { type: "error", message: error.message };
         return;
       }

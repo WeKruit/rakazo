@@ -460,6 +460,7 @@ export function createGroupRepos(prisma: PrismaClient) {
               progress: requestFacts.get(roleOf(group)!)?.progress,
               searching:
                 !requestFacts.get(roleOf(group)!)?.progress.unconfirmedSearch &&
+                !requestFacts.get(roleOf(group)!)?.progress.searchReadIssue &&
                 (Boolean(requestFacts.get(roleOf(group)!)?.progress.activeSearchRunId) ||
                   roleSearch(work.get(group.thread!.id)) !== null),
             }

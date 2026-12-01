@@ -93,16 +93,15 @@ export async function gmailReceivedFiles(
     )
       continue;
     await reauthorize();
-    files.push(
-      await storeReceivedMailFile(
-        deps,
-        owner,
-        receivedPart(owner, original.message, part.partId),
-        { name, mimeType: mime },
-        bytes,
-        signal,
-      ),
+    const file = await storeReceivedMailFile(
+      deps,
+      owner,
+      receivedPart(owner, original.message, part.partId),
+      { name, mimeType: mime },
+      bytes,
+      signal,
     );
+    if (file) files.push(file);
   }
   return files;
 }

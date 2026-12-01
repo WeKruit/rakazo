@@ -163,7 +163,9 @@ export async function readRoleActivity(
             threadId: thread.id,
             progress: facts.progress,
             search:
-              facts.progress.unconfirmedSearch || facts.progress.searchDelivery
+              facts.progress.unconfirmedSearch ||
+              facts.progress.searchDelivery ||
+              facts.progress.searchReadIssue
                 ? null
                 : (roleSearch(conversation) ??
                   (facts.progress.activeSearchRunId

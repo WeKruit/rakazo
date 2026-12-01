@@ -6497,3 +6497,7 @@ msgstr "후보자 제출 자료"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "채용 담당자가 제공함 · 연락 완료"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "파일에서 삭제됨"

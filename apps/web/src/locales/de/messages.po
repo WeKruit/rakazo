@@ -6497,3 +6497,7 @@ msgstr "Eingereichte Bewerbungsunterlagen"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "Vom Recruiting angegeben · kontaktiert"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Aus Dateien entfernt"

@@ -1,6 +1,10 @@
 import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
-import type { RunTrigger } from "@rakazo/contracts";
+import {
+  type RecruitingSearchReadIssue,
+  type RunTrigger,
+  verifiedRequestCount,
+} from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -91,6 +95,19 @@ export async function memberOf(
   return Boolean(member);
 }
 
+async function lockSearchRole(
+  tx: Prisma.TransactionClient,
+  thread: { id: string; userId: string; spaceId: string },
+  roleId: string,
+) {
+  const locked = await tx.$queryRaw<
+    Array<{ id: string }>
+  >`SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
+      WHERE r.id=${roleId} AND t.id=${thread.id} AND t."userId"=${thread.userId}
+        AND t."spaceId"=${thread.spaceId} AND r."archivedAt" IS NULL FOR NO KEY UPDATE OF r,t`;
+  return locked.length > 0;
+}
+
 /** The request's existing creation receipt owns both the native event cursor and its preview.
  * A concurrent observer can advance it just once; a stopped or replaced request cannot. */
 async function observeSearchProgress(
@@ -117,12 +134,7 @@ async function observeSearchProgress(
   const next = await readEvents(bound.runId, previous);
   if (!next) return;
   return prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<
-      Array<{ id: string }>
-    >`SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
-      WHERE r.id=${bound.roleId} AND t.id=${thread.id} AND t."userId"=${thread.userId}
-        AND t."spaceId"=${thread.spaceId} AND r."archivedAt" IS NULL FOR NO KEY UPDATE OF r,t`;
-    if (!locked.length) return;
+    if (!(await lockSearchRole(tx, thread, bound.roleId))) return;
     const changed =
       await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
       FROM recruiting_search_requests q
@@ -146,6 +158,112 @@ async function observeSearchProgress(
         payload: { roleId: bound.roleId },
       });
     }
+  });
+}
+
+type ReadObservation = {
+  lastStatus: string;
+  lastConfirmedAt: string;
+  checkedAt: string;
+  attempts?: number;
+  issue?: RecruitingSearchReadIssue;
+};
+
+const readIssueDescription = {
+  access: "Service access to the original search needs to be restored by the operator.",
+  unknown_run:
+    "The service could not locate the original search. The operator can verify its reference.",
+  unrecognized:
+    "The service response could not verify the original search. The operator can check the receipt.",
+  rate_limited: "The service is limiting status checks.",
+  temporary: "The original search status is temporarily unavailable.",
+} satisfies Record<RecruitingSearchReadIssue["reason"], string>;
+
+function failedObservation(
+  body: Record<string, unknown> | undefined,
+  transportFailure: boolean,
+  previous: ReadObservation | undefined,
+  lastStatus: string,
+  lastConfirmedAt: string,
+  now: number,
+): ReadObservation {
+  const http = typeof body?.status === "number" ? body.status : undefined;
+  const reason: RecruitingSearchReadIssue["reason"] =
+    body?.credentialMissing === true || http === 401 || http === 403
+      ? "access"
+      : http === 404 || http === 410
+        ? "unknown_run"
+        : http === 429
+          ? "rate_limited"
+          : transportFailure || http === 408 || (http !== undefined && http >= 500)
+            ? "temporary"
+            : "unrecognized";
+  const attempts = previous?.issue?.reason === reason ? (previous.attempts ?? 0) + 1 : 1;
+  const firstDelay = reason === "temporary" ? 15_000 : reason === "rate_limited" ? 60_000 : 900_000;
+  let retryAt = now + Math.min(3_600_000, firstDelay * 2 ** Math.min(attempts - 1, 8));
+  if (typeof body?.retryAfter === "string") {
+    const value = body.retryAfter.trim();
+    const requested = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+    if (Number.isFinite(new Date(requested).getTime())) retryAt = Math.max(retryAt, requested);
+  }
+  return {
+    lastStatus,
+    lastConfirmedAt,
+    checkedAt: new Date(now).toISOString(),
+    attempts,
+    issue: { reason, lastStatus, lastConfirmedAt, retryAt: new Date(retryAt).toISOString() },
+  };
+}
+
+/** The creation receipt owns the last read. Concurrent jobs cannot count the same
+ * failure twice or announce an old read after a stop, replacement or terminal receipt. */
+async function recordSearchRead(
+  prisma: PrismaClient,
+  key: { spaceId: string; userId: string; threadId: string; botId: string },
+  bound: ExaRunBinding,
+  previous: ReadObservation | undefined,
+  next: ReadObservation,
+  ended: boolean,
+) {
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockSearchRole(tx, { ...key, id: key.threadId }, bound.roleId))) return;
+    if (!(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length) return;
+    const changed = await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(result,
+      '{recruitingSearchRead}', ${JSON.stringify(next)}::jsonb)
+      FROM runs r WHERE e."idempotencyKey"=${bound.creationKey} AND e."runId"=r.id
+        AND e."spaceId"=${key.spaceId} AND r."threadId"=${key.threadId} AND r."botId"=${key.botId}
+        AND r."userId"=${key.userId} AND e."recruitingExaSource" AND e.status='completed'
+        AND e.result#>>'{recruitingSearchBinding,runId}'=${bound.runId}
+        AND NOT e.result ? 'recruitingTerminalEffectId' AND NOT e.result ? 'recruitingCollectionEffectId'
+        AND (e.result->'recruitingSearchRead') IS NOT DISTINCT FROM ${previous ? JSON.stringify(previous) : null}::jsonb`;
+    if (!changed) return;
+    if (previous?.issue?.reason === next.issue?.reason || ended) return { saved: true };
+    const event = await appendEventInTransaction(tx, {
+      ...key,
+      type: "recruiting.changed",
+      payload: { roleId: bound.roleId },
+    });
+    const text = next.issue
+      ? `${readIssueDescription[next.issue.reason]} Its last confirmed status was ${next.lastStatus}. The next automatic check of the same search is scheduled for ${next.issue.retryAt}.`
+      : `Status checks resumed on the original search. Its confirmed status is ${next.lastStatus}.`;
+    const progress = bound.requestId
+      ? (await roleRequestFacts(tx, key, [bound.roleId])).get(bound.roleId)?.progress
+      : undefined;
+    const count =
+      progress && progress.requestId === bound.requestId && progress.target !== null
+        ? ` At this check, ${verifiedRequestCount(progress)} of ${progress.target} requested people are verified in Results; ${progress.remaining} still needed.`
+        : "";
+    const submitted = await submitConversationWakeOnce(tx, key, {
+      kind: "followUp",
+      trigger: "recruiting_research" satisfies RunTrigger,
+      payload: {
+        text: `${text}${count} Update the recruiter on this existing request using the current role progress.`,
+        internal: true,
+        wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${bound.runId}:read:${next.checkedAt}:${next.issue?.reason ?? "recovered"}`,
+        ...(bound.requestId ? { recruitingRequestId: bound.requestId } : {}),
+      },
+    });
+    return { saved: true, seq: event.seq, sessionId: submitted?.sessionId };
   });
 }
 
@@ -191,13 +309,19 @@ export async function waitForRecruitingAgentRun(
           ],
         },
       ],
-      run: { threadId: thread.id, userId: thread.userId },
+      run: { threadId: thread.id, userId: thread.userId, botId: payload.botId },
       OR: [["2", "route"], ["3"]].map((path) => ({
         request: { path: [...path, "toolName"], equals: "agent_run" },
       })),
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true, result: true },
+    select: {
+      id: true,
+      result: true,
+      idempotencyKey: true,
+      recruitingExaSource: true,
+      updatedAt: true,
+    },
   });
   const latest = effects.find(
     (effect) => mcpObject(providerResult(effect.result))?.id === payload.agentRunId,
@@ -225,10 +349,19 @@ export async function waitForRecruitingAgentRun(
   }
   const readRun =
     deps.readRun ?? ((agentRunId: string) => callPeopleSearchRun({ runId: agentRunId }));
-  const again = () =>
-    deps.jobs.enqueue(
-      recruitingAgentRunWaitJob(payload, new Date(now + RECRUITING_AGENT_RUN_POLL_MS)),
+  const creation =
+    bound &&
+    effects.find(
+      (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
     );
+  const previous = (creation?.result as { recruitingSearchRead?: ReadObservation } | null)
+    ?.recruitingSearchRead;
+  const again = (when = now + RECRUITING_AGENT_RUN_POLL_MS) =>
+    deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, new Date(when)));
+  if (!recoverTerminal && previous?.issue && Date.parse(previous.issue.retryAt) > now) {
+    await again(Date.parse(previous.issue.retryAt));
+    return;
+  }
   const read = recoverTerminal
     ? saved
     : await readRun(payload.agentRunId).catch((error: unknown) => {
@@ -240,24 +373,49 @@ export async function waitForRecruitingAgentRun(
       });
   const body = mcpObject(read);
   const status = typeof body?.status === "string" ? body.status : undefined;
-  if (!status || body?.id !== payload.agentRunId) {
-    if (read !== undefined)
-      getLogger().warn("recruiting.agent_run_wait.read_refused", { ...payload });
-    await again();
-    return;
-  }
-  const ended = peopleSearchRunEnded(status);
+  const valid =
+    status &&
+    body?.id === payload.agentRunId &&
+    (STILL_RUNNING.has(status) || peopleSearchRunEnded(status));
+  const ended = Boolean(valid && peopleSearchRunEnded(status));
   const key = {
     spaceId: thread.spaceId,
     userId: thread.userId,
     threadId: thread.id,
     botId: payload.botId,
   };
+  if (creation && bound && !recoverTerminal) {
+    const lastStatus =
+      previous?.lastStatus ?? String(mcpObject(providerResult(creation.result))?.status);
+    const checkedAt = new Date(now).toISOString();
+    const observation: ReadObservation = valid
+      ? { lastStatus: status, lastConfirmedAt: checkedAt, checkedAt }
+      : failedObservation(
+          (read as { isError?: boolean } | null)?.isError ? body : undefined,
+          read === undefined,
+          previous,
+          lastStatus,
+          previous?.lastConfirmedAt ?? creation.updatedAt.toISOString(),
+          now,
+        );
+    const notice = await recordSearchRead(deps.prisma, key, bound, previous, observation, ended);
+    if (!notice && !ended) return skipped("superseded read");
+    if (notice?.seq !== undefined) await deps.notify?.(thread.id, notice.seq);
+    if (notice?.sessionId) await deps.events.wakeSessions([notice.sessionId]);
+    if (observation.issue) {
+      await again(Date.parse(observation.issue.retryAt));
+      return;
+    }
+  }
+  if (!valid) {
+    if (read !== undefined)
+      getLogger().warn("recruiting.agent_run_wait.read_refused", { ...payload });
+    await again();
+    return;
+  }
   let overdue: { id: string; due: number; deadline: string } | undefined;
   if (!ended) {
     await again();
-    // Only a fresh observation of this exact run can justify a progress notice.
-    if (!STILL_RUNNING.has(status)) return;
     if (discovery && deps.readEvents) {
       try {
         const event = await observeSearchProgress(
@@ -464,12 +622,14 @@ export async function rearmRecruitingAgentRunWaits(
   );
   const [estimates, receipts] = await Promise.all([
     runningSearchEstimates(deps.prisma, now, batchSize),
-    uncollectedRecruitingSearches(deps.prisma, batchSize),
+    uncollectedRecruitingSearches(deps.prisma, batchSize, undefined, now),
   ]);
   const waiting = new Map([...estimates, ...receipts].map((item) => [item.agentRunId, item]));
   for (const payload of waiting.values())
-    await deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, now)).catch((error) => {
-      getLogger().warn("search follow-up not re-armed", { error: String(error) });
-    });
+    await deps.jobs
+      .enqueue({ ...recruitingAgentRunWaitJob(payload, now), keepExisting: true })
+      .catch((error) => {
+        getLogger().warn("search follow-up not re-armed", { error: String(error) });
+      });
   return waiting.size;
 }

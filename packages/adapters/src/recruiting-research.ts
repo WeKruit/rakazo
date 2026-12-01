@@ -9,6 +9,7 @@ import {
   DEFAULT_SEARCH_WAVE_MAX_USD,
   MIN_SEARCH_RUN_USD,
   RecruitingResearchReadArtifactSchema,
+  RecruitingSearchReadIssueSchema,
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
@@ -37,6 +38,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import type { FoundEmail } from "./contact-lookup.js";
+import { PeopleSearchReadDeferred } from "./people-search-runs.js";
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import {
   isPeopleSearchEndpoint,
@@ -395,7 +397,17 @@ export async function prepareAgentRun(
       const id = mcpObject(creation.result)?.id;
       const bound = ExaRunBinding.safeParse(record(creation.result)?.recruitingSearchBinding);
       if (bound.success && (bound.data.roleId !== roleId || bound.data.runId !== id)) continue;
-      if (bound.success && id === args.runId) receipt?.bind(bound.data);
+      if (bound.success && id === args.runId) {
+        const saved = record(creation.result);
+        const issue = RecruitingSearchReadIssueSchema.safeParse(
+          record(saved?.recruitingSearchRead)?.issue,
+        ).data;
+        if (!saved?.recruitingTerminalEffectId && issue && Date.parse(issue.retryAt) > Date.now())
+          throw new PeopleSearchReadDeferred(
+            `Status checks for the original search are delayed (${issue.reason}). Its next automatic check is scheduled for ${issue.retryAt}.`,
+          );
+        receipt?.bind(bound.data);
+      }
       if (typeof id === "string") owned.add(id);
       if (named.every((field) => owned.has(String(args[field])))) break;
     }

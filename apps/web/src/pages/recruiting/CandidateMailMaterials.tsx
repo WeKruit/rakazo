@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ArchivedMailMaterial } from "@rakazo/contracts";
+import type { ListedMailMaterial } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
 
-function Material({ item }: { item: ArchivedMailMaterial }) {
+function Material({ item }: { item: ListedMailMaterial }) {
   const { t } = useLingui();
   const label = {
     resume: t`Résumé`,
@@ -33,6 +33,10 @@ function Material({ item }: { item: ArchivedMailMaterial }) {
           mimeType={source.mimeType}
           size={source.size}
         />
+      ) : source.kind === "removed_attachment" ? (
+        <p className="text-sm">
+          {source.name} · <Trans>Removed from Files</Trans>
+        </p>
       ) : source.kind === "text" ? (
         <p className="whitespace-pre-wrap">{source.text}</p>
       ) : (
@@ -41,17 +45,19 @@ function Material({ item }: { item: ArchivedMailMaterial }) {
             {source.url}
           </a>
           <p className="text-xs text-muted-foreground">
-            {source.driveAccess?.status === "download_permitted"
-              ? source.driveAccess.savedCopy
-                ? t`Connected Drive permitted this saved copy.`
-                : t`Connected Drive permits download. No copy was saved.`
-              : source.driveAccess?.status === "metadata_visible"
-                ? t`Connected Drive can see the file’s details.`
-                : source.driveAccess?.status === "access_denied"
-                  ? t`Connected Drive was denied access.`
-                  : source.driveAccess?.status === "not_found_or_private"
-                    ? t`Connected Drive could not find or access this file.`
-                    : t`Link access has not been verified.`}
+            {source.driveAccess?.copyRemoved
+              ? t`Removed from Files`
+              : source.driveAccess?.status === "download_permitted"
+                ? source.driveAccess.savedCopy
+                  ? t`Connected Drive permitted this saved copy.`
+                  : t`Connected Drive permits download. No copy was saved.`
+                : source.driveAccess?.status === "metadata_visible"
+                  ? t`Connected Drive can see the file’s details.`
+                  : source.driveAccess?.status === "access_denied"
+                    ? t`Connected Drive was denied access.`
+                    : source.driveAccess?.status === "not_found_or_private"
+                      ? t`Connected Drive could not find or access this file.`
+                      : t`Link access has not been verified.`}
           </p>
           {source.driveAccess?.savedCopy ? (
             <>
@@ -112,7 +118,7 @@ export function CandidateMailMaterials({
             <Trans>Candidate-submitted materials</Trans>
           </h3>
           <ul className="space-y-3">
-            {items.map((item) => (
+            {items.map((item, index) => (
               <Material
                 key={JSON.stringify([
                   item.inboxId,
@@ -121,7 +127,9 @@ export function CandidateMailMaterials({
                     ? item.source.artifactId
                     : item.source.kind === "url"
                       ? item.source.url
-                      : item.source.text,
+                      : item.source.kind === "text"
+                        ? item.source.text
+                        : index,
                   item.category,
                 ])}
                 item={item}

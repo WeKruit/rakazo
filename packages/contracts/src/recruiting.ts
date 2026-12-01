@@ -2640,14 +2640,15 @@ export const RecruitingCrmSyncCursorSchema = z.object({
       s: z.string(),
       r: z.number().int().positive(),
       o: z.uuid(),
-      roles: z.array(z.uuid()),
+      organizationName: z.string().nullable().optional(),
+      roles: z.array(z.uuid()).optional(),
       /** Filled when this organization's campaign list completes; drives the leads step. */
       campaigns: z.array(Id).optional(),
     }),
   ),
   at: z.object({
     g: z.number().int().nonnegative(),
-    step: z.enum(["contacts", "links", "mail", "campaigns", "leads"]),
+    step: z.enum(["roles", "contacts", "links", "mail", "campaigns", "leads"]),
     j: z.number().int().nonnegative(),
     offset: z.number().int().nonnegative(),
     /** Stored active rows this pass has matched so far, for the dry-run archive count. */

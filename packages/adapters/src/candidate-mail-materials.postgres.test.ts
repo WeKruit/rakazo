@@ -546,6 +546,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       secondBody,
       new AbortController().signal,
     );
+    if (!first || !second) throw Error("Expected new mail files");
     expect(first.id).not.toBe(fake.id);
     const original = await run(item("resume", { kind: "url", url: cv }, { currentResume: true }));
     expect(original).toMatchObject({
@@ -703,6 +704,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       (await readActorArtifact({ prisma, artifacts }, actor, { artifactId: first.artifactId }))
         .bytes,
     ).toEqual(sourceBytes);
+    await prisma.artifact.delete({ where: { id: first.artifactId } });
+    expect(await saved()).toMatchObject({ status: "download_permitted", copyRemoved: true });
+    expect((await saved())?.savedCopy).toBeUndefined();
+    await run(file, randomUUID(), connector);
+    expect(await saved()).toMatchObject({ status: "download_permitted", copyRemoved: true });
+    expect((await saved())?.savedCopy).toBeUndefined();
     permitted = false;
     await run(file, randomUUID(), connector);
     expect(await saved()).toMatchObject({ status: "access_denied" });
@@ -753,5 +760,83 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         })
       ).items,
     ).toEqual([]);
+  });
+  it("keeps a deleted current résumé in email history and prevents an in-flight redelivery from restoring its bytes", async () => {
+    const owner = { ...scope, botId, groupId, runId, sourceId };
+    const providerMessageId = randomUUID();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [receipt(providerMessageId, "Updated résumé", "2025-03-01T00:00:00Z")],
+      observedAt: new Date(),
+    });
+    const part = receivedPart(owner, providerMessageId, "1");
+    const file = { name: "CV.pdf", mimeType: "application/pdf" };
+    const raw = Buffer.from("%PDF- latest");
+    const save = (store: ArtifactStore) =>
+      storeReceivedMailFile(
+        { prisma, artifacts: store },
+        owner,
+        part,
+        file,
+        raw,
+        new AbortController().signal,
+      );
+    let entered!: () => void;
+    let release!: () => void;
+    const beforePut = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = save({
+      ...artifacts,
+      async put(input, ctx) {
+        entered();
+        await released;
+        return artifacts.put(input, ctx);
+      },
+    });
+    await beforePut;
+    try {
+      const published = await save(artifacts);
+      if (!published) throw Error("Expected a new file");
+      await run(
+        item(
+          "resume",
+          { kind: "attachment", artifactId: published.id },
+          { providerMessageId, currentResume: true },
+        ),
+      );
+      const read = () =>
+        readCandidateMailMaterials(prisma, actor, {
+          roleId,
+          candidateKeys: ["sourced:" + profileKey("robin")],
+        });
+      expect(
+        (await read()).items.find((x) => x.providerMessageId === providerMessageId),
+      ).toMatchObject({ currentResume: true });
+      const row = await prisma.artifact.delete({ where: { id: published.id } });
+      bytes.delete(row.storageKey);
+      const result = await read();
+      const removed = result.items.find((x) => x.providerMessageId === providerMessageId);
+      expect(removed).toMatchObject({
+        currentResume: false,
+        source: { kind: "removed_attachment", name: file.name },
+      });
+      expect(removed?.source).not.toHaveProperty("artifactId");
+      expect(result.items.some((m) => m.currentResume)).toBe(false);
+      const remaining = bytes.size;
+      release();
+      expect(await pending).toBeNull();
+      expect(await save(artifacts)).toBeNull();
+      expect(bytes.size).toBe(remaining);
+      expect(
+        await prisma.artifact.count({ where: { ...scope, receivedMailSource: { equals: part } } }),
+      ).toBe(0);
+    } finally {
+      release();
+      await pending;
+    }
   });
 });

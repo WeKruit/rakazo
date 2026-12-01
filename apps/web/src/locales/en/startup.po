@@ -1797,6 +1797,18 @@ msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "Delivery is not confirmed. Check the conversation before trying again."
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "Search status unavailable. Service access needs attention."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "Search status unconfirmed. Checking the original search."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "Search update delayed. Retrying automatically."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
 msgid "Chat update paused"
 msgstr "Chat update paused"
 

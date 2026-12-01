@@ -1797,6 +1797,18 @@ msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "送达尚未确认。请先查看对话，再决定是否重试。"
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "暂时无法查询搜索状态，需要恢复服务访问权限。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "搜索状态待确认，正在核对原搜索任务。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "搜索进度更新延迟，系统会自动重试。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
 msgid "Chat update paused"
 msgstr "聊天进度更新已暂停"
 

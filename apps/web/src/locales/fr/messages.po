@@ -6497,3 +6497,7 @@ msgstr "Documents transmis par le candidat"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "Fourni par le recruteur · contacté"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Supprimé des fichiers"

@@ -553,8 +553,13 @@ describe("deleteArtifactFamily", () => {
       },
       $queryRaw: vi.fn(async () => []),
       $transaction: vi.fn(async (run: (tx: unknown) => Promise<void>) => {
-        await run({
-          $queryRaw: vi.fn(async () => [{ id: "root" }]),
+        return run({
+          $queryRaw: vi.fn(async (sql: { values: unknown[] }) =>
+            listings
+              .flat()
+              .filter((row) => row.id === sql.values[0])
+              .slice(0, 1),
+          ),
           artifact: {
             findFirst: vi.fn(async () => {
               rootChecks += 1;

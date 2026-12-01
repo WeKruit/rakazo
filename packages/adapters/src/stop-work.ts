@@ -193,7 +193,8 @@ async function stopIn(
   }>,
 ): Promise<{ stoppedTurns: number; providerCancellation: PeopleSearchCancelOutcome }> {
   const stopped = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+    // Serialize thread writers while allowing history commits to verify their thread foreign key.
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
     return stop(tx);
   });
   await deps.events.wakeSessions(stopped.sessionIds);

@@ -6500,3 +6500,7 @@ msgstr "候选人提交的材料"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "招聘者提供 · 已联系"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "已从文件中移除"

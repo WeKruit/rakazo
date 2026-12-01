@@ -126,6 +126,7 @@ export async function readDriveAccess(
             bytes,
             context.signal,
           );
+          if (!file) return { ...checked, copyRemoved: true };
           checked.savedCopy = {
             artifactId: file.id,
             name: file.name,

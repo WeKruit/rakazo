@@ -9,6 +9,7 @@ import { driveFileReference, readDriveAccess } from "./candidate-drive-access.js
 import {
   MATERIAL_EFFECT,
   materialReceiptInScope,
+  projectMailMaterialFiles,
   verifyMailMaterial,
 } from "./candidate-mail-materials.js";
 
@@ -77,7 +78,7 @@ export async function archiveMailMaterial(
           ))
       )
         throw new IsolationError();
-      return previous;
+      return (await projectMailMaterialFiles(prisma, actor, [previous]))[0]!;
     }
     if (original.status !== "intended" && original.status !== "executing")
       throw Error("The earlier material filing failed. Verify the original and file it again.");
@@ -156,5 +157,7 @@ export async function archiveMailMaterial(
     return stored;
   });
   await call.memo.setMemo("archivedMaterialReceipt", winner.id);
-  return ArchivedMailMaterialSchema.parse(winner.result);
+  return (
+    await projectMailMaterialFiles(prisma, actor, [ArchivedMailMaterialSchema.parse(winner.result)])
+  )[0]!;
 }

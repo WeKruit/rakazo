@@ -3,55 +3,102 @@ import type {
   ArchivedMailMaterial,
   ArchiveMailMaterial,
   ListCandidateMaterialsResult,
+  ListedMailMaterial,
+  RecruitingCorrespondence,
 } from "@rakazo/contracts";
 import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
 import {
   IsolationError,
   type PrismaClient,
+  type Prisma,
   readRoleMailContactAliases,
   roleMaterialCandidateIdentities,
 } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
-import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
+import { readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { readCandidateRecords } from "./candidate-record.js";
 
 export const MATERIAL_EFFECT = "recruiting_mail_material";
 const received = RecruitingCorrespondenceSchema.shape.emails.element;
 type Original = Pick<ArchiveMailMaterial, "sourceId" | "providerMessageId">;
 const owner = (actor: Actor) => ({ userId: actor.userId, spaceId: actor.spaceId });
+const originalKey = (m: Original) => JSON.stringify([m.sourceId, m.providerMessageId]);
+
+async function readMaterialOriginals(
+  db: Prisma.TransactionClient,
+  actor: Actor,
+  roleId: string,
+  requested: Original[],
+) {
+  type OriginalRow = {
+    id: string;
+    mail: RecruitingCorrespondence["emails"][number];
+    observedAt: Date;
+  };
+  const originals = new Map<string, OriginalRow>();
+  if (!requested.length) return originals;
+  const wanted = [
+    ...new Map(
+      requested.map((m) => [
+        originalKey(m),
+        {
+          source: m.sourceId,
+          message: m.providerMessageId,
+        },
+      ]),
+    ).values(),
+  ];
+  const rows = await db.$queryRaw<
+    { id: string; email: unknown; observedAt: Date; sourceId: string; messageId: string }[]
+  >`
+    SELECT i.id, i.email, i.observed_at AS "observedAt", q.source AS "sourceId", q.message AS "messageId"
+    FROM jsonb_to_recordset(${JSON.stringify(wanted)}::jsonb) AS q(source text,message text)
+    JOIN recruiting_inbox_messages i ON i.source_id=q.source AND i.email->>'providerMessageId'=q.message
+    WHERE i.user_id=${actor.userId} AND i.space_id=${actor.spaceId} AND i.role_id=${roleId}
+      AND i.direction='received' AND i.source_kind='observed'
+  `;
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = originalKey({ sourceId: row.sourceId, providerMessageId: row.messageId });
+    if (seen.has(key)) {
+      originals.delete(key);
+      continue;
+    }
+    seen.add(key);
+    const mail = received.parse(row.email);
+    if (
+      mail.sourceId === row.sourceId &&
+      !mail.imported &&
+      mail.direction === "received" &&
+      mail.sender &&
+      mail.eaccount
+    )
+      originals.set(key, { id: row.id, mail, observedAt: row.observedAt });
+  }
+  const readable = await readableCandidateMail(
+    db,
+    actor,
+    roleId,
+    [...originals.values()].map((o) => o.mail),
+  );
+  for (const [key, original] of originals) if (!readable.has(original.mail)) originals.delete(key);
+  return originals;
+}
+
 export async function materialMail(
   prisma: PrismaClient,
   actor: Actor,
   roleId: string,
   original: Original,
 ) {
-  const rows = await prisma.recruitingInboxMessage.findMany({
-    where: {
-      ...owner(actor),
-      roleId,
-      sourceId: original.sourceId,
-      direction: "received",
-      sourceKind: "observed",
-      email: { path: ["providerMessageId"], equals: original.providerMessageId },
-    },
-    select: { id: true, email: true, observedAt: true },
-  });
-  if (rows.length !== 1)
+  const originals = await readMaterialOriginals(prisma, actor, roleId, [original]);
+  const row = originals.get(originalKey(original));
+  if (!row)
     throw new IsolationError(
-      "This role has no unique observed original for that message. Resolve its role before filing.",
+      "This role has no unique readable observed original for that message. Resolve its role before filing.",
     );
-  const row = rows[0]!;
-  const mail = received.parse(row.email);
-  if (
-    mail.imported ||
-    mail.direction !== "received" ||
-    !mail.sender ||
-    !mail.eaccount ||
-    !(await roleMayReadCandidateMail(prisma, actor, roleId, mail))
-  )
-    throw new IsolationError("The original incoming message does not belong to this role.");
-  return { id: row.id, mail, observedAt: row.observedAt };
+  return row;
 }
 
 export async function verifyMailMaterial(
@@ -175,6 +222,61 @@ export function materialReceiptInScope(
   );
 }
 
+/** Mail receipts retain the original submission. A download needs the exact surviving file. */
+export async function projectMailMaterialFiles(
+  prisma: Pick<PrismaClient, "artifact">,
+  actor: Actor,
+  materials: ArchivedMailMaterial[],
+): Promise<ListedMailMaterial[]> {
+  const fileFor = (source: ArchivedMailMaterial["source"]) =>
+    source.kind === "attachment"
+      ? source
+      : source.kind === "url"
+        ? source.driveAccess?.savedCopy
+        : undefined;
+  const ids = new Set(
+    materials.flatMap(({ source }) => {
+      const file = fileFor(source);
+      return file ? [file.artifactId] : [];
+    }),
+  );
+  if (!ids.size) return materials;
+  const rows = await prisma.artifact.findMany({
+    where: { ...owner(actor), id: { in: [...ids] } },
+    select: { id: true, groupId: true, botId: true, hash: true },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return materials.map((material) => {
+    const source = material.source;
+    const file = fileFor(source);
+    if (!file) return material;
+    const row = byId.get(file.artifactId);
+    if (
+      row &&
+      row.hash === file.sha256 &&
+      ("groupId" in file.target
+        ? row.groupId === file.target.groupId
+        : row.groupId === null && row.botId === file.target.botId)
+    )
+      return material;
+    if (source.kind === "url" && source.driveAccess) {
+      const { savedCopy: _, ...check } = source.driveAccess;
+      return { ...material, source: { ...source, driveAccess: { ...check, copyRemoved: true } } };
+    }
+    return {
+      ...material,
+      currentResume: false,
+      source: {
+        kind: "removed_attachment",
+        name: file.name,
+        size: file.size,
+        mimeType: file.mimeType,
+        sha256: file.sha256,
+      },
+    };
+  });
+}
+
 export async function readCandidateMailMaterials(
   prisma: PrismaClient,
   actor: Actor,
@@ -257,19 +359,20 @@ export async function readCandidateMailMaterials(
   );
   const visible: ArchivedMailMaterial[] = [];
   const seen = new Map<string, { material: ArchivedMailMaterial; checkedAt: string }>();
-  const origins = new Map<string, boolean>();
-  for (const receipt of receipts) {
+  const scoped = receipts.flatMap((receipt) => {
     const material = ArchivedMailMaterialSchema.safeParse(receipt.result).data;
-    if (!material) continue;
-    if (!materialReceiptInScope(identities, material.candidateKey, receipt)) continue;
-    if (!origins.has(material.inboxId)) {
-      const current = await materialMail(prisma, actor, input.roleId, material).catch((err) => {
-        if (err instanceof IsolationError) return null;
-        throw err;
-      });
-      origins.set(material.inboxId, current?.id === material.inboxId);
-    }
-    if (!origins.get(material.inboxId)) continue;
+    return material && materialReceiptInScope(identities, material.candidateKey, receipt)
+      ? [{ material, createdAt: receipt.createdAt }]
+      : [];
+  });
+  const origins = await readMaterialOriginals(
+    prisma,
+    actor,
+    input.roleId,
+    scoped.map((r) => r.material),
+  );
+  for (const { material, createdAt } of scoped) {
+    if (origins.get(originalKey(material))?.id !== material.inboxId) continue;
     const s = material.source;
     const key = JSON.stringify([
       material.inboxId,
@@ -278,8 +381,7 @@ export async function readCandidateMailMaterials(
       s.kind === "attachment" ? s.artifactId : s.kind === "url" ? s.url : s.text,
     ]);
     const saved = seen.get(key);
-    const checkedAt =
-      (s.kind === "url" && s.driveAccess?.checkedAt) || receipt.createdAt.toISOString();
+    const checkedAt = (s.kind === "url" && s.driveAccess?.checkedAt) || createdAt.toISOString();
     if (!saved) {
       visible.push(material);
       seen.set(key, { material, checkedAt });
@@ -303,12 +405,15 @@ export async function readCandidateMailMaterials(
       material.currentResume = !current.has(person);
       current.add(person);
     }
+  const items = await projectMailMaterialFiles(prisma, actor, visible);
   return {
-    status: visible.length
+    status: items.some((item) => item.source.kind !== "removed_attachment")
       ? "available"
-      : currentMember
-        ? "no_archived_materials"
-        : "identity_unresolved",
-    items: visible,
+      : items.length
+        ? "files_removed"
+        : currentMember
+          ? "no_archived_materials"
+          : "identity_unresolved",
+    items,
   };
 }

@@ -31,7 +31,7 @@ image = (
     .add_local_dir(DB / "prisma", "/rehearse/prisma", copy=True)
 )
 
-SENTINELS = ("user", "threads", "messages", "runs", "bots", "artifacts", "recruiting_roles",
+SENTINELS = ("user", "threads", "messages", "runs", "bots", "artifacts", "received_file_receipts", "recruiting_roles",
              "conversation_sessions", "recruiting_candidates", "recruiting_candidate_occurrences",
              "recruiting_replies", "recruiting_inbox_messages")
 PG_BIN = "/usr/lib/postgresql/17/bin"

@@ -20,7 +20,7 @@ export function receivedPart(owner: MailFileOwner, providerMessageId: string, pa
     target: owner.groupId ?? owner.botId,
   };
 }
-type Deps = { prisma: Pick<PrismaClient, "artifact">; artifacts: ArtifactStore };
+type Deps = { prisma: Pick<PrismaClient, "artifact" | "$queryRaw">; artifacts: ArtifactStore };
 export async function storeReceivedMailFile(
   deps: Deps,
   owner: MailFileOwner,
@@ -51,6 +51,14 @@ export async function storeReceivedMailFile(
     select: receivedFileSelect,
   });
   if (already) return already;
+  const removed = async () => {
+    const rows = await deps.prisma.$queryRaw<{ removed: boolean }[]>`
+      SELECT true AS removed FROM received_file_receipts
+      WHERE "spaceId"=${spaceId} AND "userId"=${userId} AND "artifactId" IS NULL
+        AND "partHash"=sha256(convert_to(${JSON.stringify(original)}::jsonb::text, 'UTF8'))`;
+    return rows.length > 0;
+  };
+  if (await removed()) return null;
   // Only independent provider bytes can verify an older file, even if a client chose its nonce.
   if (legacyNonce) {
     const legacy = await deps.prisma.artifact.findFirst({
@@ -122,8 +130,10 @@ export async function storeReceivedMailFile(
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       ["P2002", "P2003"].includes(error.code)
-    )
+    ) {
       await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+      if (error.code === "P2002" && (await removed())) return null;
+    }
     throw error;
   }
 }

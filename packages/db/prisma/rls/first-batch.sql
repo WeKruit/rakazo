@@ -34,6 +34,12 @@ WITH CHECK (
   AND "spaceId" = NULLIF(current_setting('app.space_id', true), '')
   AND (SELECT public.rakazo_actor_member())
 );
+ALTER TABLE received_file_receipts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON received_file_receipts;
+CREATE POLICY rakazo_actor_isolation ON received_file_receipts FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member())
+  AND ("artifactId" IS NULL OR EXISTS (SELECT 1 FROM artifacts a WHERE a.id = "artifactId" AND a."spaceId" = received_file_receipts."spaceId" AND a."userId" = received_file_receipts."userId" AND sha256(convert_to(a."receivedMailSource"::text, 'UTF8')) = "partHash")));
 ALTER TABLE recruiting_roles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_roles;
 CREATE POLICY rakazo_actor_isolation ON recruiting_roles FOR ALL

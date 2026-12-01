@@ -17,6 +17,7 @@ import {
 } from "@rakazo/db";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { stopRuns } from "../stop-work.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -117,6 +118,63 @@ describePostgres("Pi session storage (PostgreSQL)", () => {
       BACKGROUND_CONTEXT,
     );
     expect(after).toHaveLength(2);
+  });
+
+  it("can commit Pi history while the teaching stop holds its thread lock", async () => {
+    const thread = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
+    const botId = thread.botId!;
+    const session = await ensureConversationSession(prisma, { spaceId, userId, threadId, botId });
+    const run = await prisma.run.create({
+      data: { spaceId, userId, threadId, botId, status: "running", trigger: "user" },
+    });
+    const url = new URL(databaseUrl!);
+    url.searchParams.set("options", "-c lock_timeout=500ms");
+    const writer = createDb(url.href);
+    const lease = (await acquireSessionLease(prisma, session.id, "teaching-worker"))!;
+    const history = new PostgresSessionStorage(writer.prisma, session.id, lease.fence);
+    let committed = false;
+    const stopping = prisma.$extends({
+      query: {
+        run: {
+          async findMany({ args, query }) {
+            // stopRunsInTransaction reads botId after it has acquired the thread lock.
+            if (args.select?.botId && !committed) {
+              await history.commit(
+                [
+                  insertEntry({
+                    id: "before-teaching",
+                    type: "custom",
+                    customType: "note",
+                    parentId: null,
+                  }),
+                ],
+                BACKGROUND_CONTEXT,
+              );
+              committed = true;
+            }
+            return query(args);
+          },
+        },
+      },
+    });
+    try {
+      await stopRuns(
+        {
+          prisma: stopping as unknown as PrismaClient,
+          events: { wakeSessions: async () => {}, notify: async () => {} },
+        },
+        { id: run.id },
+        { userId, spaceId },
+      );
+      expect(committed).toBe(true);
+      expect(await prisma.sessionEntry.count({ where: { sessionId: session.id } })).toBe(1);
+      expect(
+        await prisma.sessionInput.count({ where: { sessionId: session.id, kind: "stop" } }),
+      ).toBe(1);
+    } finally {
+      await writer.prisma.$disconnect();
+      await writer.pool.end();
+    }
   });
 
   it("stale fence commit rejects", async () => {

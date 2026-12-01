@@ -181,3 +181,27 @@ it("keeps incoming source events separate from verified progress", async () => {
   expect(container!.textContent).toContain("1 / 1001 verified");
   expect(container!.textContent).toContain("Source updates received: 37");
 });
+
+it("keeps the verified count visible when status checks need service access", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "existing",
+    target: 6,
+    counted: 2,
+    remaining: 4,
+    stopped: false,
+    searchReadIssue: {
+      reason: "access",
+      lastStatus: "running",
+      lastConfirmedAt: "2026-11-26T12:00:00Z",
+      retryAt: "2026-11-26T12:15:00Z",
+    },
+    sourceProgress: { started: true, sources: 0 },
+  };
+  await mount(value);
+  expect(container!.textContent).toContain("2 / 6 verified");
+  expect(container!.textContent).toContain(
+    "Search status unavailable. Service access needs attention.",
+  );
+  expect(container!.textContent).not.toContain("Search in progress");
+});

@@ -28,6 +28,7 @@ import {
   openCandidateMaterialProfile,
   readCandidateMaterialProfile,
 } from "./fixtures/candidate-material-profile-browser.mjs";
+import { profileQueryCounter } from "./fixtures/candidate-material-query-count.mjs";
 import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";
 
 const { chromium, expect } = createRequire(
@@ -59,6 +60,7 @@ const evidence = {
   profiles: [],
   passed: false,
 };
+const queryCounter = process.argv.includes("--query-volume") ? profileQueryCounter() : null;
 let app, browser, page;
 try {
   const secret = randomUUID() + randomUUID();
@@ -282,7 +284,7 @@ try {
   const first = await newRole(`Platform Engineering ${suffix}`, [ari, sam]);
   const formerMember = person(`Jules Turner ${suffix}`, "jules");
   const second = await newRole(`Research Engineering ${suffix}`, [ari, formerMember]);
-  async function receive(role, p, channel, slug) {
+  async function receive(role, p, channel, slug, firstSubmission = true) {
     const value = `@${slug}-${suffix}`;
     const portfolioUrl = `https://materials.example.test/${slug}-${suffix}`;
     const subject = `Application ${slug}-${suffix}`;
@@ -366,28 +368,30 @@ try {
       },
     });
     assert.equal(stored.email.body, body);
-    // The original is durable before the agent has classified or filed its materials.
-    const before = await rpc("recruiting/notes/materials", {
-      roleId: role.roleId,
-      candidateKeys: [p.key],
-    });
-    assert.deepEqual(before, { status: "no_archived_materials", items: [] });
-    const beforeView = await context.newPage();
-    await beforeView.goto(`/app/g/${role.groupId}?view=results`);
-    const beforePanel = await openCandidateMaterialProfile(beforeView, p.name);
-    const emptyState = beforePanel.getByText(
-      "No email materials are filed for this candidate in this role.",
-      { exact: true },
-    );
-    await expect(emptyState).toBeVisible();
-    evidence.beforeFiling.push({
-      inboxId: stored.id,
-      roleId: role.roleId,
-      status: before.status,
-      visible: await emptyState.innerText(),
-    });
-    await beforeView.screenshot({ path: join(dir, `before-filing-${slug}.png`) });
-    await beforeView.close();
+    if (firstSubmission) {
+      // The original is durable before the agent has classified or filed its materials.
+      const before = await rpc("recruiting/notes/materials", {
+        roleId: role.roleId,
+        candidateKeys: [p.key],
+      });
+      assert.deepEqual(before, { status: "no_archived_materials", items: [] });
+      const beforeView = await context.newPage();
+      await beforeView.goto(`/app/g/${role.groupId}?view=results`);
+      const beforePanel = await openCandidateMaterialProfile(beforeView, p.name);
+      const emptyState = beforePanel.getByText(
+        "No email materials are filed for this candidate in this role.",
+        { exact: true },
+      );
+      await expect(emptyState).toBeVisible();
+      evidence.beforeFiling.push({
+        inboxId: stored.id,
+        roleId: role.roleId,
+        status: before.status,
+        visible: await emptyState.innerText(),
+      });
+      await beforeView.screenshot({ path: join(dir, `before-filing-${slug}.png`) });
+      await beforeView.close();
+    }
     const original = { sourceId: server.id, providerMessageId: id };
     const { files } = await role.invoke("recruiting_notes", {
       ...original,
@@ -593,6 +597,55 @@ try {
     .click();
   await verify(cases[2], () => openCandidateMaterialProfile(page, ari.name), "switch-role");
   assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart);
+  if (queryCounter) {
+    await page.goto("/health");
+    evidence.readVolume = [];
+    for (let n = 1; n <= 20; n++) {
+      if (n > 1) await receive(first, ari, "Matrix", `volume-${n}`, false);
+      if (![1, 5, 10, 20].includes(n)) continue;
+      const { result, statements } = await queryCounter.measure(() =>
+        rpc("recruiting/notes/materials", { roleId: first.roleId, candidateKeys: [ari.key] }),
+      );
+      assert.equal(result.status, "available");
+      assert.equal(result.items.length, n * 3);
+      assert.ok(statements > 0);
+      evidence.readVolume.push({ originals: n, items: result.items.length, statements });
+    }
+    assert.equal(
+      new Set(evidence.readVolume.map((row) => row.statements)).size,
+      1,
+      "More originals in the same role/mailbox must not add database round trips.",
+    );
+  }
+  const removed = cases[1];
+  await rpc("artifacts/remove", { artifactId: removed.fileId });
+  const replay = await first.invoke("recruiting_notes", {
+    operation: "read_mail_files",
+    sourceId: server.id,
+    providerMessageId: removed.providerMessageId,
+  });
+  assert.equal(replay.files.length, 0);
+  await page.goto(`/app/g/${first.groupId}?view=results`);
+  const removedPanel = await openCandidateMaterialProfile(page, sam.name);
+  const removedText = removedPanel.getByText(/Removed from Files/);
+  await expect(removedText).toBeVisible();
+  const historical = await rpc("recruiting/notes/materials", {
+    roleId: first.roleId,
+    candidateKeys: [sam.key],
+  });
+  assert.equal(historical.status, "available"); // The original contact and portfolio still exist.
+  const deletedFile = historical.items.find((item) => item.source.kind === "removed_attachment");
+  assert.equal(deletedFile?.providerMessageId, removed.providerMessageId);
+  assert.equal(deletedFile.currentResume, false);
+  assert.equal("artifactId" in deletedFile.source, false);
+  assert.ok(historical.items.some((item) => item.preferredContact && item.channel === "Signal"));
+  evidence.deletedFile = {
+    display: await removedText.innerText(),
+    replayFiles: replay.files.length,
+    receipt: deletedFile.inboxId,
+    currentResume: deletedFile.currentResume,
+  };
+  await page.screenshot({ path: join(dir, "removed-from-files.png") });
   evidence.passed = true;
   console.log(
     "Three original emails and five candidate profile reads passed in Chromium.",
@@ -604,6 +657,7 @@ try {
     await page.screenshot({ path: join(dir, "failure.png") }).catch(() => {});
   throw error;
 } finally {
+  queryCounter?.restore();
   await writeFile(join(dir, "material-evidence.json"), JSON.stringify(evidence, null, 2), {
     mode: 0o600,
   });

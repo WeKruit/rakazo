@@ -36,7 +36,11 @@ export async function callPeopleSearchRun(
 ): Promise<CallToolResult> {
   const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
   if (!apiKey)
-    return errorResult({ error: "no people-search key on this server", requestSent: false });
+    return errorResult({
+      error: "no people-search key on this server",
+      requestSent: false,
+      credentialMissing: true,
+    });
   const fetch = options.fetch ?? globalThis.fetch;
   const signal = options.signal
     ? AbortSignal.any([options.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
@@ -75,9 +79,18 @@ export async function callPeopleSearchRun(
   } catch {
     body = raw;
   }
-  if (!response.ok) return errorResult({ status: response.status, error: body });
+  if (!response.ok) {
+    const retryAfter = response.headers.get("retry-after");
+    return errorResult({
+      status: response.status,
+      error: body,
+      ...(retryAfter ? { retryAfter } : {}),
+    });
+  }
   return { content: [{ type: "text", text: JSON.stringify(body) }], isError: false };
 }
+
+export class PeopleSearchReadDeferred extends Error {}
 
 export class PeopleSearchConnectError extends Error {
   constructor(code: string) {

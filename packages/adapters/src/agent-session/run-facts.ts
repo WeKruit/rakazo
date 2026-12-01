@@ -115,6 +115,11 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.progress.providerRefusal
       ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
       : []),
+    ...(role.progress.searchReadIssue
+      ? [
+          `the existing search status could not be refreshed (${role.progress.searchReadIssue.reason}); last confirmed ${role.progress.searchReadIssue.lastStatus}, next check ${role.progress.searchReadIssue.retryAt}`,
+        ]
+      : []),
     ...(role.progress.searchDelivery
       ? [
           role.progress.searchDelivery === "blocked"
@@ -134,6 +139,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
       : role.progress.remaining &&
           !role.progress.stopped &&
           !role.progress.limit &&
+          !role.progress.searchReadIssue &&
           !role.progress.unconfirmedSearch
         ? ["no active people-search run is recorded"]
         : []),

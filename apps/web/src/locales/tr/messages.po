@@ -6497,3 +6497,7 @@ msgstr "Adayın gönderdiği materyaller"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "İşe alım uzmanı tarafından eklendi · iletişime geçildi"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Dosyalardan kaldırıldı"

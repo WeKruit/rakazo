@@ -22,6 +22,7 @@ function email(files: NonNullable<InstantlyEmail["attachment_json"]>["files"]): 
 function harness(body: Uint8Array = pdf) {
   const rows: Array<Record<string, unknown>> = [];
   const prisma = {
+    $queryRaw: vi.fn(async () => []),
     artifact: {
       findMany: vi.fn(
         async ({ where }: { where: { OR: Array<{ receivedMailSource: { equals: unknown } }> } }) =>

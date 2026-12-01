@@ -6500,3 +6500,7 @@ msgstr "Candidate-submitted materials"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "Recruiter-provided · contacted"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Removed from Files"

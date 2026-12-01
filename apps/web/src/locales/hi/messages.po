@@ -6497,3 +6497,7 @@ msgstr "उम्मीदवार की भेजी हुई सामग�
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "भर्तीकर्ता ने दिया · संपर्क किया गया"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "फ़ाइलों से हटाया गया"

@@ -1,9 +1,6 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { saveLanguageCapacityFixture } from "../../adapters/src/testing/recruiting-language-capacity-fixture.js";
-import { LocalArtifactStore } from "../../adapters/src/artifacts.js";
-import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting-profiles.js";
 import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -14,6 +11,7 @@ import {
   peopleSearchReturned,
   researchTool,
 } from "../../adapters/src/agent-session/tools/recruiting/research.js";
+import { LocalArtifactStore } from "../../adapters/src/artifacts.js";
 import { McpConnector } from "../../adapters/src/mcp-connector.js";
 import { cancelPeopleSearchRuns } from "../../adapters/src/people-search-cancel.js";
 import {
@@ -29,6 +27,7 @@ import {
 } from "../../adapters/src/recruiting-agent-run-wait.js";
 import type { ExaRunBinding } from "../../adapters/src/recruiting-exa-evidence.js";
 import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
+import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting-profiles.js";
 import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting-research.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
 import { copyRecruiterMessageToRole } from "../../adapters/src/role-start.js";
@@ -37,6 +36,7 @@ import {
   mcpFetch,
   TEST_NETWORK,
 } from "../../adapters/src/testing/mcp-connector-fixture.js";
+import { saveLanguageCapacityFixture } from "../../adapters/src/testing/recruiting-language-capacity-fixture.js";
 import { startWorkEstimate } from "../../adapters/src/work-estimate.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { createDb, Prisma as PrismaSql } from "./client.js";
@@ -436,9 +436,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "published directly",
     "target filled",
     "superseded during progress read",
+    "status read outage",
+    "superseded during failed GET",
     "credit ownership",
   ] as const)(
-    "recovers an unpresented terminal search after a %s model failure without another recruiter or provider POST",
+    "follows the original search through %s without another recruiter message or provider POST",
     async (failure) => {
       const f = await roleRunFixture();
       const scope = paidScope(f);
@@ -462,6 +464,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       );
       const providerId = "agent_run_terminal_" + crypto.randomUUID();
       const methods: string[] = [];
+      let getResponse: (() => Response) | undefined;
       const candidateKey = "linkedin:/in/local-search-verified";
       const output = {
         structured: {
@@ -512,12 +515,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         if (url.pathname === "/agent/runs" && init?.method === "POST")
           return Response.json({ id: providerId, status: "running" });
         if (url.pathname === "/agent/runs/" + providerId && init?.method === "GET")
-          return Response.json({
-            id: providerId,
-            status: "completed",
-            costDollars: { total: 0.025 },
-            output: failure === "empty results" ? { structured: { people: [] } } : output,
-          });
+          return (
+            getResponse?.() ??
+            Response.json({
+              id: providerId,
+              status: "completed",
+              costDollars: { total: 0.025 },
+              output: failure === "empty results" ? { structured: { people: [] } } : output,
+            })
+          );
         throw new Error("Unexpected search operation");
       });
       const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
@@ -546,12 +552,128 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await paidSearchCaller(connector, route)(f, "terminal-" + providerId);
         await startWorkEstimate(prisma, f.run, { ref: providerId, kind: "search", people: 3 });
 
-        if (failure === "superseded during progress read") {
+        if (failure === "status read outage") {
+          let clock = start;
+          const statuses = [
+            [429, "rate_limited"],
+            [429, "rate_limited"],
+            [503, "temporary"],
+            [401, "access"],
+            [403, "access"],
+            [404, "unknown_run"],
+            [404, "unknown_run"],
+          ] as const;
+          let previousReason: string | undefined;
+          let notices = 0;
+          for (const [http, reason] of statuses) {
+            getResponse = () =>
+              Response.json(
+                { message: "private provider detail" },
+                {
+                  status: http,
+                  headers: http === 429 ? { "retry-after": "90" } : {},
+                },
+              );
+            await Promise.all([check(clock), check(clock)]);
+            const progress = await roleRequestProgress(prisma, scope);
+            expect(progress).toMatchObject({
+              requestId: f.message.id,
+              activeSearchRunId: providerId,
+              counted: 0,
+              remaining: target,
+              searchReadIssue: { reason, lastStatus: "running" },
+            });
+            expect(
+              await prisma.sessionInput.findFirstOrThrow({
+                where: {
+                  session: { threadId: f.thread.id, botId },
+                  payload: { path: ["recruitingRequestId"], equals: f.message.id },
+                },
+                orderBy: { seq: "desc" },
+              }),
+            ).toMatchObject({
+              payload: {
+                internal: true,
+                text: expect.stringContaining(
+                  `0 of ${target} requested people are verified in Results`,
+                ),
+              },
+            });
+            const retry = Date.parse(progress.searchReadIssue!.retryAt);
+            expect(retry - clock).toBeGreaterThan(5_000);
+            if (http === 429) expect(retry - clock).toBeGreaterThanOrEqual(90_000);
+            if (previousReason !== reason) notices++;
+            expect(await wakes()).toHaveLength(notices);
+            previousReason = reason;
+            const reads = methods.length;
+            await rearmRecruitingAgentRunWaits(deps, new Date(clock + 1000), 50);
+            await check(retry - 1);
+            expect(methods).toHaveLength(reads);
+            await expect(
+              paidSearchCaller(connector, route)(f, `duplicate-${clock}`),
+            ).rejects.toThrow();
+            await expect(
+              paidSearchCaller(connector, route)(f, `manual-read-${clock}`, f.run.id, undefined, {
+                runId: providerId,
+              }),
+            ).rejects.toThrow(/next automatic check/);
+            expect(methods).toHaveLength(reads);
+            clock = retry;
+          }
+          getResponse = () => Response.json({ id: providerId, status: "running" });
+          await check(clock);
+          expect((await roleRequestProgress(prisma, scope)).searchReadIssue).toBeUndefined();
+          expect(await wakes()).toHaveLength(notices + 1);
+          getResponse = undefined;
+          await check(clock + 5_000);
+          await check(clock + 10_000);
+          expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+            requestId: f.message.id,
+            remaining: target - 1,
+            verifiedAwaitingPresentation: 1,
+          });
+          expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+          expect(
+            await prisma.usageRecord.count({
+              where: { spaceId, userId, callId: { endsWith: providerId }, costUsd: 0.025 },
+            }),
+          ).toBe(1);
+          return;
+        }
+
+        if (
+          failure === "superseded during progress read" ||
+          failure === "superseded during failed GET"
+        ) {
           const replacement = await recruiting.createThreadMessage(prisma, {
             role: "user",
             threadId: f.thread.id,
             blocks: [{ kind: "text", text: "Begin a separate request on the updated brief." }],
           });
+          if (failure === "superseded during failed GET") {
+            await waitForRecruitingAgentRun(
+              {
+                ...deps,
+                readRun: async () => {
+                  await prisma.$transaction((tx) =>
+                    recruiting.setRoleSearchTarget(tx, scope, replacement, { asked: 2 }),
+                  );
+                  return callPeopleSearchRun(
+                    { runId: providerId },
+                    { apiKey: "fixture", fetch: async () => Response.json({}, { status: 401 }) },
+                  );
+                },
+              },
+              { threadId: f.thread.id, botId, agentRunId: providerId },
+              start,
+            );
+            const current = await roleRequestProgress(prisma, scope);
+            expect(current).toMatchObject({ requestId: replacement.id, counted: 0, remaining: 2 });
+            expect(current.searchReadIssue).toBeUndefined();
+            expect(await wakes()).toHaveLength(0);
+            expect(methods).toEqual(["POST"]);
+            return;
+          }
           const notify = vi.fn(async () => {});
           await waitForRecruitingAgentRun(
             {

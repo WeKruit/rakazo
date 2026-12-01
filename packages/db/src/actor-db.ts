@@ -34,6 +34,7 @@ export const actorRlsTables = [
   ...actorUserRlsTables,
   ...actorSpaceRlsTables,
   "artifacts",
+  "received_file_receipts",
   "messages",
   "recruiting_roles",
   "recruiting_role_revisions",

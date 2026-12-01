@@ -2,6 +2,7 @@ import type { Actor, ExaRunBinding, RecruitingCandidateQualification } from "@ra
 import {
   MIN_SEARCH_RUN_USD,
   RECRUITING_CALIBRATION_ROUND_SIZE,
+  RecruitingSearchReadIssueSchema,
   verifiedRequestCount,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
@@ -241,6 +242,7 @@ export async function roleRequestFacts(
     calibrated: boolean;
     searching: boolean;
     activeSearchRunId: string | null;
+    searchReadIssue: unknown;
     sourceUpdates: number | null;
     sourceStarted: boolean | null;
     unconfirmedSearch: boolean;
@@ -371,6 +373,7 @@ export async function roleRequestFacts(
         AND active.result#>>'{recruitingSearchBinding,creationKey}'=q."activeSearchKey"
         AND starts_with(active.result#>>'{recruitingSearchBinding,runId}','agent_run_')
         THEN active.result#>>'{recruitingSearchBinding,runId}' END AS "activeSearchRunId",
+      CASE WHEN NOT active.result ? 'recruitingTerminalEffectId' THEN active.result#>'{recruitingSearchRead,issue}' END AS "searchReadIssue",
       CASE WHEN jsonb_typeof(active.result#>'{recruitingSearchPreview,eventIds}')='array' THEN
         (active.result#>>'{recruitingSearchPreview,sources}')::integer END AS "sourceUpdates",
       (active.result#>>'{recruitingSearchPreview,started}')::boolean AS "sourceStarted",
@@ -399,6 +402,7 @@ export async function roleRequestFacts(
     let role = facts.get(row.roleId);
     if (!role) {
       role = emptyFacts();
+      const issue = RecruitingSearchReadIssueSchema.safeParse(row.searchReadIssue).data;
       role.progress = {
         requestId: row.requestId,
         target: row.target,
@@ -406,6 +410,9 @@ export async function roleRequestFacts(
         remaining: row.target,
         stopped: row.stopped,
         activeSearchRunId: row.activeSearchRunId,
+        ...(row.activeSearchRunId && !row.stopped && !row.searchDelivery && issue
+          ? { searchReadIssue: issue }
+          : {}),
         ...(row.activeSearchRunId &&
         !row.stopped &&
         !row.searchDelivery &&

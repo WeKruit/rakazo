@@ -27,6 +27,7 @@ for (const [locale, width] of [
     const content = Buffer.from([80, 75, 3, 4, 128, 255]);
     const artifactId = "original-from-drive";
     let allowed = true;
+    let removed = false;
     let matchResolved = true;
     await page.route("**/rpc/recruiting/notes/materials", async (route) => {
       const { roleId, candidateKeys } = route.request().postDataJSON().json;
@@ -44,31 +45,41 @@ for (const [locale, width] of [
                 receivedAt: "2026-12-01T07:00:00Z",
                 subject: "Updated materials",
                 category: "resume",
-                currentResume: true,
-                source: {
-                  kind: "url",
-                  url,
-                  driveAccess: allowed
-                    ? {
-                        status: "download_permitted",
-                        savedCopy: {
-                          artifactId,
-                          name: "CV.docx",
-                          mimeType:
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                          size: content.length,
-                          sha256: createHash("sha256").update(content).digest("hex"),
-                          target: { groupId: appGroupId },
-                          format: "original_file",
-                        },
-                      }
-                    : { status: "access_denied" },
-                },
+                currentResume: !removed,
+                source: removed
+                  ? {
+                      kind: "removed_attachment",
+                      name: "Submitted CV.pdf",
+                      mimeType: "application/pdf",
+                      size: content.length,
+                      sha256: createHash("sha256").update(content).digest("hex"),
+                    }
+                  : {
+                      kind: "url",
+                      url,
+                      driveAccess: allowed
+                        ? {
+                            status: "download_permitted",
+                            savedCopy: {
+                              artifactId,
+                              name: "CV.docx",
+                              mimeType:
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                              size: content.length,
+                              sha256: createHash("sha256").update(content).digest("hex"),
+                              target: { groupId: appGroupId },
+                              format: "original_file",
+                            },
+                          }
+                        : { status: "access_denied" },
+                    },
               },
             ]
           : [];
       const status = items.length
-        ? "available"
+        ? removed
+          ? "files_removed"
+          : "available"
         : matchResolved
           ? "no_archived_materials"
           : "identity_unresolved";
@@ -102,6 +113,12 @@ for (const [locale, width] of [
     );
     await expect(material.getByRole("button", { name: /CV\.docx/ })).toHaveCount(0);
     expect(reads).toContainEqual([crmKey]);
+    removed = true;
+    await page.reload();
+    await expect(material).toContainText("Submitted CV.pdf");
+    await expect(material).toContainText(locale === "en" ? "Removed from Files" : "已从文件中移除");
+    await expect(material.getByRole("button")).toHaveCount(0);
+    await expect(material.getByRole("link")).toHaveCount(0);
     const panel = page.getByTestId("recruiting-detail-panel");
     await panel
       .getByRole("button", { name: locale === "en" ? "Close" : "关闭", exact: true })

@@ -57,7 +57,7 @@ export async function cancelThreadBackgroundTask(
 ) {
   const scope = { spaceId: actor.spaceId, userId: actor.userId, threadId: target.threadId };
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR NO KEY UPDATE`;
     if (task.kind === "agent_run") {
       const owned = await tx.externalEffect.findFirst({
         where: {
@@ -218,7 +218,7 @@ export async function stopThreadRuns(
   announce = false,
 ) {
   const stopped = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR NO KEY UPDATE`;
     // A session's run is stopped by its owner; only a run no session owns ends here. With
     // nothing running, Stop changes nothing.
     const owned = { spaceId: actor.spaceId, userId: actor.userId, threadId: target.threadId };

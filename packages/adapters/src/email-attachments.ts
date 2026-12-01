@@ -40,7 +40,7 @@ type Owner = {
   sourceId: string;
 };
 type Deps = {
-  prisma: Pick<PrismaClient, "artifact">;
+  prisma: Pick<PrismaClient, "artifact" | "$queryRaw">;
   artifacts: ArtifactStore;
   fetch?: typeof globalThis.fetch;
   resolveHostname?: ResolveHostname;

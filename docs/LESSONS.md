@@ -406,3 +406,6 @@ that repeats into the existing line instead of adding another.
 
 - Exercise shared failure conditions through each product entry point. A candidate-mail attachment survived a lost commit acknowledgement while a Files upload lost its bytes. Reopen the result via the ordinary download route after retry and after deletion.
 - Verify the scheduler around each durable cursor. A CRM page can preserve its offset while its caller discards it. For an existing provider run, observe both the next retry and what the recruiter sees. Keep the first database deadlock record when an isolated rerun passes.
+
+- Batch candidate mailbox reads by correspondent but keep thread-only evidence local to the original that selected it. Compare each result with opening that original alone, including when a provider preview updated recipients after full text was retained.
+- A stop serializes other thread writers while in-flight history commits still need to verify their thread foreign key. Test the overlap directly. Recovery of an unavailable provider read must stay bound to its original search or sync page.

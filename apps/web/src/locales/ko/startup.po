@@ -1797,6 +1797,18 @@ msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "검색 상태를 확인할 수 없습니다. 서비스 접근 권한을 확인해야 합니다."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "검색 상태 확인이 필요합니다. 기존 검색을 확인하고 있습니다."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "검색 상태 업데이트가 지연되고 있습니다. 자동으로 다시 시도합니다."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
 msgid "Chat update paused"
 msgstr "채팅 업데이트 일시 중지됨"
 

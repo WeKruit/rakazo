@@ -22,6 +22,7 @@ model AiDataConsent {
 }
 
 model User {
+  receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
@@ -215,6 +216,7 @@ model Member {
 }
 
 model Space {
+  receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
@@ -1218,7 +1220,21 @@ model ComputerExecutionLease {
   @@map("computer_execution_leases")
 }
 
+model ReceivedFileReceipt {
+  spaceId String
+  userId String
+  partHash Bytes
+  artifactId String? @unique
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artifact Artifact? @relation(fields: [artifactId], references: [id], onDelete: SetNull)
+
+  @@id([spaceId, userId, partHash])
+  @@map("received_file_receipts")
+}
+
 model Artifact {
+  receivedFileReceipt ReceivedFileReceipt?
   recruitingCandidatePages RecruitingCandidatePage[]
   /// Provider attachment identity verified when the exact original bytes were saved.
   receivedMailSource Json?

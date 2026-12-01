@@ -30,7 +30,21 @@ export function SearchRequestProgress({
       ) : awaiting > 0 ? (
         <Trans>{verified} verified</Trans>
       ) : null}
-      {progress.sourceProgress ? (
+      {progress.searchReadIssue ? (
+        <>
+          {" · "}
+          {progress.searchReadIssue.reason === "access" ? (
+            <Trans>Search status unavailable. Service access needs attention.</Trans>
+          ) : progress.searchReadIssue.reason === "unknown_run" ||
+            progress.searchReadIssue.reason === "unrecognized" ? (
+            <Trans>Search status unconfirmed. Checking the original search.</Trans>
+          ) : (
+            <Trans>Search update delayed. Retrying automatically.</Trans>
+          )}
+        </>
+      ) : null}
+      {progress.sourceProgress &&
+      (progress.sourceProgress.sources > 0 || !progress.searchReadIssue) ? (
         <>
           {" · "}
           {progress.sourceProgress.sources ? (

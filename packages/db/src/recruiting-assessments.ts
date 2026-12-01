@@ -319,6 +319,7 @@ export async function uncollectedRecruitingSearches(
   db: Db,
   batchSize: number,
   creationKey?: string,
+  dueAt?: Date,
 ) {
   return db.$queryRaw<{ threadId: string; botId: string; agentRunId: string }[]>(Prisma.sql`
     SELECT r."threadId", r."botId", e.result #>> '{recruitingSearchBinding,runId}' AS "agentRunId"
@@ -355,6 +356,12 @@ export async function uncollectedRecruitingSearches(
            AND coalesce(e.result #> '{recruitingSearchBinding,candidateKeys}', '[]'::jsonb)='[]'::jsonb)
        AND NOT EXISTS (SELECT 1 FROM external_effects estimate WHERE estimate."idempotencyKey" =
          concat('work_estimate:', e.result #>> '{recruitingSearchBinding,runId}') AND estimate.status='cancelled')
+       ${
+         dueAt
+           ? Prisma.sql`AND (e.result ? 'recruitingTerminalEffectId'
+         OR COALESCE(e.result#>>'{recruitingSearchRead,issue,retryAt}','') <= ${dueAt.toISOString()})`
+           : Prisma.empty
+}
        ${creationKey ? Prisma.sql`AND e."idempotencyKey"=${creationKey}` : Prisma.empty}
      ORDER BY e."createdAt", e.id LIMIT ${batchSize}
   `);

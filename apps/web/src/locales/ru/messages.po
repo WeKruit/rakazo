@@ -6497,3 +6497,7 @@ msgstr "Материалы от кандидата"
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Recruiter-provided · contacted"
 msgstr "Добавлен рекрутером · контакт установлен"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Удалено из файлов"
