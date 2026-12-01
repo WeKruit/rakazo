@@ -55,7 +55,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
      FROM recruiting_inbox_messages m JOIN recruiting_inbox_messages sent ON sent.role_id=m.role_id
        AND sent.user_id=m.user_id AND sent.space_id=m.space_id AND sent.source_id=m.source_id
        AND sent.source_kind='observed' AND sent.direction='sent' AND sent.email->>'providerThreadId'=m.email->>'providerThreadId'
-       AND sent.email->>'eaccount'=m.email->>'eaccount' AND sent.email->'recipients'=jsonb_build_array(m.email->>'sender')
+       AND sent.email->>'eaccount'=m.email->>'eaccount' AND sent.email->>'date' <= m.email->>'date' AND sent.email->'recipients'=jsonb_build_array(m.email->>'sender')
      JOIN mcp_servers srv ON srv.id=m.source_id AND srv."userId"=m.user_id AND srv."spaceId"=m.space_id AND srv.endpoint='https://gmailmcp.googleapis.com/mcp/v1'
      JOIN runs sendrun ON sendrun."threadId"=$4 AND sendrun."userId"=m.user_id AND sendrun."spaceId"=m.space_id
      JOIN external_effects card ON card."runId"=sendrun.id AND card."spaceId"=m.space_id AND card.status IN ('completed','uncertain')

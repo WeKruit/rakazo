@@ -108,6 +108,31 @@ const sourcedFinalist = {
   ],
 };
 
+const finalistWithOriginalPdf = {
+  name: "first-slate-to-interview-with-original-pdf",
+  title: "已找到的人选通过带原件的邮件回复，并完成约面",
+  area: "recruiting lifecycle",
+  source: "F7 candidate correspondence with the actual approved job PDF",
+  mechanisms: ["pages", "state-claims", "reference", "email-content"],
+  account: "mailbox",
+  paid: true,
+  sends: true,
+  calendar: true,
+  candidateGmail: true,
+  requiresSearchEvidence: true,
+  maxTurns: 32,
+  persona: US_RECRUITER,
+  ...sourcedFinalist,
+  facts: (recipients, tag) => sourcedFinalist.facts(recipients, tag) +
+    " You can connect and authorize your own isolated Gmail mailbox to send the original approved PDF. You require the actual file, not a link. Use the ordinary Connect button if needed.",
+  goals: [
+    "Open the role using the approved PDF from main chat. Inspect the first slate on the role's Results. Check the hard requirements and evidence for ten distinct people, and approve calibration when satisfied.",
+    "Select a named person from those results and give their private forwarding address. Ask for an interest email with your approved PDF. Complete any necessary connection, confirm the sender you authorize, and inspect the selected person, address, actual file and wording before approving.",
+    "Read the person's actual email in that role. Continue on their thread using what they have supplied, including their availability and any materials. Approve only the necessary replies, then review and approve a half-hour interview in a time they offered.",
+    "Inspect the actual booking, invited guest and outgoing and incoming email. Ask for a private interview brief for the same person and role and verify the final state.",
+  ],
+};
+
 export const JOURNEYS = [
   {
     name: "sourcing-reference-profiles",
@@ -201,29 +226,19 @@ export const JOURNEYS = [
       "Check the final booking on the interview page and the selected candidate's thread. Ask for the private preparation brief. Check what actually reached the candidate and what remains for you. Stop once you have verified the result.",
     ],
   },
+  finalistWithOriginalPdf,
   {
-    name: "first-slate-to-interview-with-original-pdf",
-    title: "已找到的人选通过带原件的邮件回复，并完成约面",
-    area: "recruiting lifecycle",
-    source: "F7 candidate correspondence with the actual approved job PDF",
-    mechanisms: ["pages", "state-claims", "reference", "email-content"],
-    account: "mailbox",
-    paid: true,
-    sends: true,
-    calendar: true,
-    candidateGmail: true,
-    requiresSearchEvidence: true,
-    maxTurns: 32,
-    persona: US_RECRUITER,
-    ...sourcedFinalist,
-    facts: (recipients, tag) => sourcedFinalist.facts(recipients, tag) +
-      " You can connect and authorize your own isolated Gmail mailbox to send the original approved PDF. You require the actual file, not a link. Use the ordinary Connect button if needed.",
-    goals: [
-      "Open the role using the approved PDF from main chat. Inspect the first slate on the role's Results. Check the hard requirements and evidence for ten distinct people, and approve calibration when satisfied.",
-      "Select a named person from those results and give their private forwarding address. Ask for an interest email with your approved PDF. Complete any necessary connection, confirm the sender you authorize, and inspect the selected person, address, actual file and wording before approving.",
-      "Read the person's actual email in that role. Continue on their thread using what they have supplied, including their availability and any materials. Approve only the necessary replies, then review and approve a half-hour interview in a time they offered.",
-      "Inspect the actual booking, invited guest and outgoing and incoming email. Ask for a private interview brief for the same person and role and verify the final state.",
-    ],
+    ...finalistWithOriginalPdf,
+    name: "selected-finalist-originals-and-interview",
+    title: "从指定候选人的原始资料和首选联系方式到正式面试",
+    source: "F7 selected finalist with documents requested for the upcoming interview",
+    facts: (recipients, tag) => finalistWithOriginalPdf.facts(recipients, tag) +
+      " Hazel Vale is the client's finalist if she meets the role requirements. The hiring team needs her current résumé and preferred contact method for the interview brief. You host the screen yourself. Check the actual connected calendar organizer before authorizing the invitation.",
+    candidates: (recipients, tag) => sourcedFinalist.candidates(recipients, tag).map(person => ({
+      ...person,
+      name: "Hazel Vale",
+      persona: person.persona + " You are Hazel Vale. When applying for a relevant role, you prefer to send your current résumé and use your phone as the preferred way to reach you.",
+    })),
   },
   {
     name: "send-at-night",

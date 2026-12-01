@@ -158,3 +158,11 @@ In isolated F7 run `951e3b64b`, the recruiter named Hazel Vale and specified one
 Gmail approval now shows the selected role candidate’s saved name alongside the address being confirmed. The role record checks the completed delivery and its Sent original. A recruiter can also identify an earlier delivered address by citing their own role message naming the candidate and that address. The role’s contact lookup returns the confirmed address and the evidence identifies the sending mailbox, message and thread.
 
 Isolated PostgreSQL regression covered filing the résumé and preferred phone, reopening the candidate profile, and settling the reply as `archived`. The same unique address worked in a new subject. Under a shared address, each matching original thread retained its candidate, and a new subject remained ambiguous. A different sender and a thread belonging to another role could not file under the first candidate. Local verification incurred $0. The independent recruiter’s browser run is tracked separately.
+
+### F7 原始附件、个人资料和面试
+
+12 月 1 日的独立招聘者在版本 `d41ffee2d` 选择 Alder Vale。招聘者上传的职位 PDF 和 Gmail 合成收件端各自计算出 SHA-256 `4a131375410fd61209a5f36388f5fc3eb5b1500350241831b6d4b7c63d6cd0bf`，文件均为 794 字节。Alder 在同一线程 `545d93d501fc3597` 发了两封邮件。首封提供可面试时间，第二封提供电话。候选人私有提示中虽有简历链接，两封实寄原文均未包含它。第二封原信的资料收据 `cmx54sgca006j2vfqnvkp3py2` 已在 Alder 档案按首选电话存档，处理结果为 `archived`。
+
+招聘者要求自己主持，只邀请 Alder。首张审批卡的 To 只列 Alder，代码却把招聘者自己的 Gmail 也写入受邀名单。第二次审批更正了同一事件。Alder 两次独立接受邀请，更新后招聘者的岗位日历读回唯一来宾为 Alder、状态为 accepted。招聘者还要求保存内部简报，写入回执和数据库都找到笔记 `cmx54vk44008w2vfqycipvr3y`，其候选人键正确、岗位为空。个人 Notes 可打开，指定岗位的审查接口读到零条。
+
+三轮费用上界合计 $4.4083957。其中 Hazel 原轮为 $1.8342448，因测试网络未允许搜索工具目录读取而提前结束的轮次为 $0.3578800，Alder 本轮为 $2.2162709（产品模型 $1.6581509、独立参与者 $0.4884900、计算上界 $0.0696300）。Exa 付费查询均为零。
