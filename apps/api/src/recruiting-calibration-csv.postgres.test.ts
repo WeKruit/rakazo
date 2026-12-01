@@ -307,7 +307,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const tool = researchTool(deps);
       const result = (await tool.run(input, call)) as {
         shownToRecruiter: { artifactId: string; messageId: string };
+        counted: number;
+        verifiedAwaitingPresentation?: number;
+        verifiedInResults: number;
       };
+      expect(result).toMatchObject({ chatDelivery: expect.stringContaining("already see this round") });
+      expect(result.verifiedInResults).toBe(result.counted + (result.verifiedAwaitingPresentation ?? 0));
       const receipt = result.shownToRecruiter;
       const message = await prisma.message.findUniqueOrThrow({
         where: { id: receipt.messageId },

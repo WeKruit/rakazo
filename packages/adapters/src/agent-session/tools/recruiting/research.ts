@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
-import { RecruitingResearchToolInputSchema } from "@rakazo/contracts";
+import { RecruitingResearchToolInputSchema, verifiedRequestCount } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -235,6 +235,7 @@ async function shownRound(
     eventSeq: posted.eventSeq,
     receipt: {
       ...counts,
+      verifiedInResults: verifiedRequestCount(counts),
       ...(counts.remaining ? { stillMissing: counts.remaining } : {}),
       shownToRecruiter: {
         messageId: posted.message.id,
@@ -249,7 +250,11 @@ async function shownRound(
 
 function roundOutcome(value: unknown): ToolOutput {
   const { candidateKeys: _keys, ...receipt } = value as Record<string, unknown>;
-  return { ...receipt, status: "published" } as ToolOutput;
+  return {
+    ...receipt,
+    status: "published",
+    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation. This completes the list request. End here unless they still need a separate answer.",
+  } as ToolOutput;
 }
 
 /** The original call can resume in a new run of the same bot and conversation. */
@@ -318,6 +323,7 @@ async function replayRound(
   return roundOutcome({
     ...result,
     ...current,
+    verifiedInResults: verifiedRequestCount(current),
     stillMissing: current.remaining ?? undefined,
     shownToRecruiter: {
       messageId: message.id,
