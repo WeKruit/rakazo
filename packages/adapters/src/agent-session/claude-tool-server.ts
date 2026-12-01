@@ -18,7 +18,7 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
+import { RECRUITING_DEFAULT_BOTS, RECRUITING_DEFAULT_SKILLS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
 import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
@@ -47,6 +47,19 @@ export function specialistReadAccess(
   }
   if (!(bot.tools as readonly string[]).includes(definition.name)) return false;
   return definition.effect === "read" || definition.readOperations || false;
+}
+
+/** A standalone draft requires no job workspace, recipient lookup or sending capability. */
+export function claudeStandaloneOutreach(): Record<string, AgentDefinition> {
+  const writing = RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === "Write an email or template")!;
+  return {
+    outreach: {
+      description: writing.description,
+      prompt: [RECRUITING_SHARED_INSTRUCTIONS, writing.body].join("\n\n"),
+      model: "inherit",
+      tools: [],
+    },
+  };
 }
 
 /** The SDK preloads AgentDefinition.skills bodies. Specialists instead discover the

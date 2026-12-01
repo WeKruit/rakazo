@@ -59,6 +59,7 @@ vi.mock("./claude-tool-server.js", () => ({
   createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool })),
   listenClaudeTools: async () => ({ close: vi.fn() }),
   claudeRecruitingSpecialists: vi.fn(),
+  claudeStandaloneOutreach: vi.fn(),
 }));
 vi.mock("./claude-skills.js", () => ({ writeClaudeSkills: async () => [] }));
 vi.mock("./claude-transcript.js", () => ({ claudeTranscript: vi.fn() }));

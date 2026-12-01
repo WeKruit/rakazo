@@ -61,6 +61,7 @@ import {
   type ClaudeCardAnswer,
   type ClaudeToolRun,
   claudeRecruitingSpecialists,
+  claudeStandaloneOutreach,
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
@@ -1287,15 +1288,15 @@ export async function driveClaudeRecruitingSession(
         tools: [
           "Skill",
           "ToolSearch",
-          ...(roleAgent ? ["Agent"] : []),
+          ...(endpoint.recruiting ? ["Agent"] : []),
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
-        agents: roleAgent ? claudeRecruitingSpecialists(config) : undefined,
+        agents: roleAgent ? claudeRecruitingSpecialists(config) : endpoint.recruiting ? claudeStandaloneOutreach() : undefined,
         allowedTools: [
           "Skill",
           "ToolSearch",
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
-          ...(roleAgent ? ["Agent"] : []),
+          ...(endpoint.recruiting ? ["Agent"] : []),
         ],
         mcpServers: { recruiting: toolEndpoint.config },
         canUseTool: async (name, args, request) => {
