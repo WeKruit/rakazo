@@ -66,16 +66,13 @@ export function KnowledgeSection({
   );
 }
 
-/** The space's shared memory documents, mounted in the Memory settings overlay. */
+/** Account memory belongs to the signed-in recruiter across their roles. */
 export function SpaceMemorySection() {
   return (
     <div className="mt-6" data-testid="space-memory-documents">
-      <div className="mb-2 text-[12.5px] uppercase tracking-[0.08em] text-muted-foreground">
-        <Trans>Shared documents</Trans>
-      </div>
       <MemoryDocumentList
         load={() => rpc.memory.list({ scope: "user" })}
-        exportFilename="space-memory.md"
+        exportFilename="account-memory.md"
         testId="space-memory-list"
       />
     </div>

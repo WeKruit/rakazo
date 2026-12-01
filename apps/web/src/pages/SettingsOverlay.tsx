@@ -10,6 +10,7 @@ import {
   CreditCard,
   Gauge,
   Monitor,
+  NotebookText,
   Settings,
   Volume2,
   XIcon,
@@ -27,7 +28,7 @@ import {
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { InternalCostsSettingsPanel } from "./InternalCostsSettingsPanel";
-import { AgentSkills } from "./KnowledgeSection";
+import { AgentSkills, SpaceMemorySection } from "./KnowledgeSection";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 import { WorkMetricsSettingsPanel } from "./WorkMetricsSettingsPanel";
 
@@ -40,6 +41,7 @@ const ModelSettingsOverlay = lazyPanel(() =>
 export type SettingsSection =
   | "general"
   | "skills"
+  | "memory"
   | "models"
   | "voice"
   | "usage"
@@ -150,6 +152,7 @@ export function SettingsOverlay({
   const navItems = (
     [
       { id: "general", label: t`General`, icon: Settings },
+      { id: "memory", label: t`Memory`, icon: NotebookText },
       { id: "skills", label: t`Skills`, icon: BookOpen },
       { id: "models", label: t`Models`, icon: Cpu },
       { id: "voice", label: t`Voice`, icon: Volume2 },
@@ -279,6 +282,7 @@ export function SettingsOverlay({
                   staff={Boolean(usage?.canViewInternalCosts)}
                 />
               ) : null}
+              {section === "memory" ? <SpaceMemorySection /> : null}
               {section === "skills" ? (
                 <AgentSkills personalOnly onSkillsChange={onSkillsChange} />
               ) : null}

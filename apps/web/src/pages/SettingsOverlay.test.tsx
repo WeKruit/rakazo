@@ -6,7 +6,10 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
 }));
-vi.mock("./KnowledgeSection", () => ({ AgentSkills: () => <p>Personal skill editor</p> }));
+vi.mock("./KnowledgeSection", () => ({
+  AgentSkills: () => <p>Personal skill editor</p>,
+  SpaceMemorySection: () => <p>Signed-in account memory</p>,
+}));
 vi.mock("./AccountSettingsOverlay", () => ({
   GeneralSettingsPanels: () => <p>Account preferences</p>,
   ComputerSettingsPanel: () => null,
@@ -72,4 +75,12 @@ it("opens the personal skill editor for an ordinary account", async () => {
   await act(async () => skills!.click());
   expect(view.getAttribute("data-settings-section")).toBe("skills");
   expect(view.textContent).toContain("Personal skill editor");
+});
+
+it("opens saved account memory from the recruiter's settings", async () => {
+  await mount(false);
+  const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "Memory");
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+  expect(document.body.textContent).toContain("Signed-in account memory");
 });
