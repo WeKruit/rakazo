@@ -42,7 +42,7 @@ assert.equal(process.env.NODE_ENV, "test");
 const dir = process.argv[2];
 assert.ok(dir, "Supply a directory for the screenshots and JSON evidence.");
 await mkdir(dir, { recursive: true });
-const edge = await openMailBrowserOrigin(dir);
+const edge = await openMailBrowserOrigin(dir, process.env.LAUNCH_WEB_DIR);
 const { origin } = edge;
 const suffix = randomUUID().slice(0, 8);
 const mailbox = `hiring-${suffix}@example.test`;
@@ -55,6 +55,7 @@ const evidence = {
   recruiterIsDeploymentOwner: null,
   queries: [],
   inbox: [],
+  beforeFiling: [],
   profiles: [],
   passed: false,
 };
@@ -279,7 +280,8 @@ try {
     return { roleId: role.id, title, groupId: group.id, threadId: group.threadId, invoke };
   }
   const first = await newRole(`Platform Engineering ${suffix}`, [ari, sam]);
-  const second = await newRole(`Research Engineering ${suffix}`, [ari]);
+  const formerMember = person(`Jules Turner ${suffix}`, "jules");
+  const second = await newRole(`Research Engineering ${suffix}`, [ari, formerMember]);
   async function receive(role, p, channel, slug) {
     const value = `@${slug}-${suffix}`;
     const portfolioUrl = `https://materials.example.test/${slug}-${suffix}`;
@@ -364,6 +366,28 @@ try {
       },
     });
     assert.equal(stored.email.body, body);
+    // The original is durable before the agent has classified or filed its materials.
+    const before = await rpc("recruiting/notes/materials", {
+      roleId: role.roleId,
+      candidateKeys: [p.key],
+    });
+    assert.deepEqual(before, { status: "no_archived_materials", items: [] });
+    const beforeView = await context.newPage();
+    await beforeView.goto(`/app/g/${role.groupId}?view=results`);
+    const beforePanel = await openCandidateMaterialProfile(beforeView, p.name);
+    const emptyState = beforePanel.getByText(
+      "No email materials are filed for this candidate in this role.",
+      { exact: true },
+    );
+    await expect(emptyState).toBeVisible();
+    evidence.beforeFiling.push({
+      inboxId: stored.id,
+      roleId: role.roleId,
+      status: before.status,
+      visible: await emptyState.innerText(),
+    });
+    await beforeView.screenshot({ path: join(dir, `before-filing-${slug}.png`) });
+    await beforeView.close();
     const original = { sourceId: server.id, providerMessageId: id };
     const { files } = await role.invoke("recruiting_notes", {
       ...original,
@@ -410,6 +434,44 @@ try {
       },
     };
   }
+  const wrongRole = await rpc("recruiting/notes/materials", {
+    roleId: second.roleId,
+    candidateKeys: [sam.key],
+  });
+  assert.deepEqual(wrongRole, { status: "identity_unresolved", items: [] });
+  evidence.crossRoleStatus = wrongRole.status;
+  // Simulate a role membership being withdrawn after Results rendered and before the drawer opened.
+  const staleView = await context.newPage();
+  await staleView.goto(`/app/g/${second.groupId}?view=results`);
+  await expect(
+    staleView.getByRole("main").getByRole("button", { name: formerMember.name, exact: true }),
+  ).toBeVisible();
+  await prisma.recruitingCandidate.delete({
+    where: {
+      roleId_candidateKey: {
+        roleId: second.roleId,
+        candidateKey: formerMember.key.slice("sourced:".length),
+      },
+    },
+  });
+  const [changed, stalePanel] = await Promise.all([
+    staleView.waitForResponse(
+      (res) => new URL(res.url()).pathname === "/rpc/recruiting/notes/materials",
+    ),
+    openCandidateMaterialProfile(staleView, formerMember.name),
+  ]);
+  assert.deepEqual((await changed.json()).json, { status: "identity_unresolved", items: [] });
+  const unresolvedState = stalePanel.getByText(
+    "We couldn’t match this profile to one candidate in this role.",
+    { exact: true },
+  );
+  await expect(unresolvedState).toBeVisible();
+  evidence.unresolvedProfile = {
+    roleId: second.roleId,
+    visible: await unresolvedState.innerText(),
+  };
+  await staleView.screenshot({ path: join(dir, "identity-unresolved.png") });
+  await staleView.close();
   const cases = [
     await receive(first, ari, "Matrix", "platform-ari"),
     await receive(first, sam, "Signal", "platform-sam"),
@@ -459,7 +521,8 @@ try {
     assert.equal(res.status(), 200);
     const request = res.request().postDataJSON().json;
     assert.deepEqual(request.candidateKeys, [c.p.key]);
-    const { items } = (await res.json()).json;
+    const { status, items } = (await res.json()).json;
+    assert.equal(status, "available");
     assert.equal(items.length, 3);
     assert.ok(
       items.every(

@@ -1,17 +1,25 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sessionDriveJob } from "@rakazo/adapter-kit";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import {
+  acquireSessionLease,
   answerRunInput,
   candidateMailChoices,
   createDb,
   createRoleCampaign,
   createThreadMessageInTransaction,
+  markSessionInputDelivered,
   pauseRunForInput,
+  pendingSessionInputs,
   previousCandidateMailChoices,
   projectRecruitingInboxMessages,
   readRoleActivity,
   readRoleMailContactAliases,
   recruitingGlobalGroupId,
+  releaseSessionLease,
   roleRequestFacts,
   selectCandidateMailRole,
   setRoleSearchTarget,
@@ -22,6 +30,8 @@ import { cardTools } from "./agent-session/tools/builtin/cards.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
+import { readActorArtifact } from "./artifact-read.js";
+import { LocalArtifactStore } from "./artifacts.js";
 import {
   admitCandidateArrival,
   roleCandidateMailHistory,
@@ -31,7 +41,9 @@ import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
 import { readCandidateRecords } from "./candidate-record.js";
+import { gmailReceivedFiles } from "./gmail-received-files.js";
 import { readableGmailIds } from "./gmail-role-mail.js";
+import { createJobReconciler } from "./job-reconciler.js";
 import { receiveInstantlyPush } from "./mail-push.js";
 import { listRecruitingAccountContacts } from "./recruiting-account.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
@@ -177,7 +189,224 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       text: expect.stringContaining(inbound.body),
     });
     await ingest(inbound);
-    expect(await prisma.sessionInput.count({ where: { session: { threadId: platform } } })).toBe(1);
+    expect(
+      await prisma.sessionInput.count({
+        where: { session: { threadId: platform } },
+      }),
+    ).toBe(1);
+  });
+  it("files distinct same-name parts once across delivery, interrupted filing and concurrent new runs", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mail-parts-"));
+    const artifacts = new LocalArtifactStore(dir);
+    const groupId = (await prisma.thread.findUniqueOrThrow({ where: { id: platform } })).groupId!;
+    const address = randomUUID() + "@example.test";
+    const candidateKey = "email:" + address;
+    const campaignId = randomUUID();
+    const sent = { ...email(address, "Invitation", "sent"), campaignId };
+    const incoming = {
+      ...email(address, "Materials", "received"),
+      campaignId,
+      body: "My files and contact @work.",
+      providerThreadId: sent.providerThreadId,
+    };
+    await createRoleCampaign(
+      prisma,
+      {
+        ...scope,
+        key: randomUUID(),
+        roleId: platform,
+        mcpServerId: source,
+        link: "own",
+      },
+      {
+        campaignId,
+        leads: { [candidateKey]: { email: address, leadId: randomUUID() } },
+      },
+    );
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [sent],
+      observedAt: new Date(),
+    });
+    await ingest(incoming);
+    await ingest(incoming);
+    const makeRun = () =>
+      prisma.run.create({
+        data: {
+          ...scope,
+          botId: bot,
+          threadId: platform,
+          trigger: "user",
+          status: "completed",
+        },
+      });
+    const [first, next] = await Promise.all([makeRun(), makeRun()]);
+    const effects = createEffectLedger(prisma);
+    const inputScope = {
+      ...scope,
+      roleId: platform,
+      threadId: platform,
+      botId: bot,
+      sessionId: id,
+      hideVendors: true,
+    };
+    const tool = recordTools({ prisma, artifacts, events: {} as never }, new Set()).find(
+      (tool) => tool.name === "recruiting_notes",
+    )!;
+    const remembered = new Map<string, string>();
+    let interruptAfterCommit: string | undefined;
+    const run = (args: Record<string, unknown>, runId: string, invocationId = randomUUID()) =>
+      tool.run(args, {
+        scope: inputScope,
+        operationId: runId,
+        invocationId,
+        signal: new AbortController().signal,
+        services: {
+          effects,
+          confirmation: createSendConfirmation({ prisma, effects }),
+        },
+        progress: vi.fn(),
+        memo: {
+          getMemo: async () => remembered.get(invocationId),
+          setMemo: async (_name, value) => {
+            if (interruptAfterCommit === invocationId) {
+              interruptAfterCommit = undefined;
+              throw Error("worker stopped after filing");
+            }
+            if (typeof value === "string") remembered.set(invocationId, value);
+          },
+        },
+      });
+    const bytes = [Buffer.from("%PDF-1 First"), Buffer.from("%PDF-1 Second")];
+    const fetchFiles = (runId: string) =>
+      gmailReceivedFiles(
+        async () =>
+          Response.json({
+            id: incoming.providerMessageId,
+            threadId: incoming.providerThreadId,
+            labelIds: ["INBOX"],
+            payload: {
+              headers: [{ name: "From", value: address }],
+              parts: bytes.map((body, index) => ({
+                filename: "materials.pdf",
+                partId: String(index),
+                mimeType: "application/pdf",
+                body: { size: body.length, data: body.toString("base64url") },
+              })),
+            },
+          }),
+        { prisma, artifacts },
+        { ...scope, botId: bot, groupId, sourceId: source, runId },
+        {
+          message: incoming.providerMessageId!,
+          thread: incoming.providerThreadId!,
+          sender: address,
+        },
+        new AbortController().signal,
+        async () => {},
+      );
+    try {
+      const [files, replay] = await Promise.all([fetchFiles(first.id), fetchFiles(next.id)]);
+      expect(replay).toEqual(files);
+      expect(files).toHaveLength(2);
+      expect(files[0]!.id).not.toBe(files[1]!.id);
+      const base = {
+        operation: "archive_material",
+        sourceId: source,
+        providerMessageId: incoming.providerMessageId,
+        ownerEmail: address,
+      };
+      const commands = files.map((f) => ({
+        ...base,
+        category: "other",
+        source: { kind: "attachment", artifactId: f.id },
+      }));
+      const receipts = () =>
+        prisma.externalEffect.count({
+          where: {
+            spaceId: id,
+            kind: "recruiting_mail_material",
+            status: "completed",
+            result: {
+              path: ["providerMessageId"],
+              equals: incoming.providerMessageId!,
+            },
+          },
+        });
+      // This is the durable state if the worker stops after claiming the old call.
+      const invocation = randomUUID();
+      await effects.claim({
+        scope: inputScope,
+        runId: first.id,
+        kind: "recruiting_mail_material",
+        idempotencyKey: JSON.stringify(["pi-tool", "main", invocation]),
+        request: commands[0]!,
+      });
+      interruptAfterCommit = invocation;
+      await expect(run(commands[0]!, first.id, invocation)).rejects.toThrow(
+        "worker stopped after filing",
+      );
+      expect(await receipts()).toBe(1);
+      const saved = await run(commands[0]!, first.id, invocation);
+      expect(await run(commands[0]!, first.id, invocation)).toEqual(saved);
+      await Promise.all(
+        commands.flatMap((command) => [run(command, first.id), run(command, next.id)]),
+      );
+      expect(await receipts()).toBe(2);
+      const pendingId = randomUUID();
+      const pending = await effects.claim({
+        scope: inputScope,
+        runId: first.id,
+        kind: "recruiting_mail_material",
+        idempotencyKey: JSON.stringify(["pi-tool", "main", pendingId]),
+        request: commands[0]!,
+      });
+      expect(await run(commands[0]!, first.id, pendingId)).toEqual(saved);
+      remembered.clear();
+      expect(await run(commands[0]!, first.id, pendingId)).toEqual(saved);
+      expect(
+        await prisma.externalEffect.findUniqueOrThrow({ where: { id: pending.effectId } }),
+      ).toMatchObject({ status: "completed" });
+      expect(await receipts()).toBe(2);
+      const duplicateId = randomUUID();
+      expect(await run(commands[0]!, next.id, duplicateId)).toEqual(saved);
+      await expect(run(commands[1]!, next.id, duplicateId)).rejects.toThrow();
+      const read = () =>
+        readCandidateMailMaterials(prisma, actor, {
+          roleId: platform,
+          candidateKeys: ["sourced:" + candidateKey],
+        });
+      expect((await read()).items).toHaveLength(2);
+      for (const [index, file] of files.entries())
+        expect(
+          Buffer.from(
+            (
+              await readActorArtifact({ prisma, artifacts }, actor, {
+                artifactId: file.id,
+              })
+            ).bytes,
+          ),
+        ).toEqual(bytes[index]);
+      const contact = {
+        ...base,
+        category: "contact",
+        source: { kind: "text", text: "@work" },
+      };
+      const currentChannel = async () =>
+        (await read()).items.find((entry) => entry.category === "contact")?.channel;
+      const firstPreference = { ...contact, channel: "work chat", preferredContact: true };
+      const previousCall = randomUUID();
+      await run(firstPreference, first.id);
+      await run(firstPreference, next.id, previousCall);
+      await run({ ...firstPreference, channel: "team chat" }, next.id);
+      await run(firstPreference, next.id, previousCall);
+      expect(await currentChannel()).toBe("team chat");
+      await run(firstPreference, next.id);
+      expect(await currentChannel()).toBe("work chat");
+      expect(await receipts()).toBe(5);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
   it("displays and searches an account contact by its native verified email without admitting another role or an unverified address", async () => {
     const profile = "directory-" + id,
@@ -1162,7 +1391,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     expect(arrivals).toHaveLength(1);
   });
-  it("reads a fresh Gmail thread through the connected account, ignores unrelated mail, and persists the full forward", async () => {
+  it("recovers the Gmail role input and unfinished first page after the worker stops before enqueue", async () => {
     const gmail = randomUUID();
     const to = "recruiter@example.test";
     const candidate = "casey@example.test";
@@ -1204,6 +1433,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       date: now.toISOString(),
       labelIds: ["INBOX"],
     };
+    const nextMail = {
+      ...incoming,
+      id: "later-" + id,
+      plaintextBody: "More on this role.",
+    };
     const connector = {
       async *execute(call: { tool: string; args: Record<string, unknown> }) {
         if (call.tool === "native_instantly_list_mailbox_emails") {
@@ -1211,23 +1445,119 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
           return;
         }
         if (call.tool === "search_threads") {
+          const after = Number(/after:(\d+)/.exec(String(call.args.query))?.[1]);
+          const threads = after * 1000 <= now.getTime() ? [{ id: "new-thread" }] : [];
           yield {
             type: "result",
-            data: { structuredContent: { threads: [{ id: "new-thread" }] } },
+            data: { structuredContent: { threads } },
           };
           return;
         }
         if (call.tool === "get_thread") {
           yield {
             type: "result",
-            data: { structuredContent: { id: "new-thread", messages: [incoming] } },
+            data: {
+              structuredContent: {
+                id: "new-thread",
+                messages: [incoming, nextMail],
+              },
+            },
           };
           return;
         }
         throw Error("Unexpected read");
       },
     } as never;
-    await scanCandidateMailboxes({ ...deps, connector }, actor, main, [bot], now.getTime());
+    const interrupted = {
+      wakeSessions: vi.fn(async () => {
+        throw Error("stopped before enqueue");
+      }),
+    };
+    await expect(
+      scanCandidateMailboxes(
+        { prisma, connector, events: interrupted },
+        actor,
+        main,
+        [bot],
+        now.getTime(),
+      ),
+    ).rejects.toThrow("stopped before enqueue");
+    const restarted = createDb(url!);
+    try {
+      const first = await restarted.prisma.sessionInput.findFirstOrThrow({
+        where: {
+          session: scope,
+          payload: {
+            path: ["checkinReplyIds"],
+            array_contains: [incoming.id],
+          },
+        },
+      });
+      expect(first.deliveredAt).toBeNull();
+      const jobs = {
+        enqueue: vi.fn(async () => {}),
+        cancel: vi.fn(),
+        close: vi.fn(),
+      };
+      await createJobReconciler({
+        prisma: restarted.prisma,
+        jobs,
+      }).reconcileOnce();
+      expect(jobs.enqueue).toHaveBeenCalledWith(sessionDriveJob(first.sessionId));
+      const lease = await acquireSessionLease(restarted.prisma, first.sessionId, randomUUID());
+      expect(lease?.threadId).toBe(platform);
+      expect(await pendingSessionInputs(restarted.prisma, first.sessionId)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: first.id })]),
+      );
+      expect(
+        await markSessionInputDelivered(restarted.prisma, lease!, first.id, {
+          piEntryId: randomUUID(),
+        }),
+      ).toBe(true);
+      await releaseSessionLease(restarted.prisma, lease!);
+      // The unprocessed letter is older than a new mailbox's default 24-hour search.
+      const afterDowntime = now.getTime() + 3 * 24 * 60 * 60_000;
+      await scanCandidateMailboxes(
+        { prisma: restarted.prisma, connector, events: deps.events },
+        actor,
+        main,
+        [bot],
+        afterDowntime,
+      );
+      for (const message of [incoming, nextMail]) {
+        const rows = await restarted.prisma.recruitingInboxMessage.findMany({
+          where: {
+            ...scope,
+            sourceId: gmail,
+            email: { path: ["providerMessageId"], equals: message.id },
+          },
+          select: { roleId: true },
+        });
+        expect(rows).toEqual([{ roleId: platform }]);
+        const inputs = await restarted.prisma.sessionInput.findMany({
+          where: {
+            session: scope,
+            payload: {
+              path: ["checkinReplyIds"],
+              array_contains: [message.id],
+            },
+          },
+          select: {
+            deliveredAt: true,
+            session: { select: { threadId: true } },
+          },
+        });
+        expect(inputs).toEqual([
+          {
+            session: { threadId: platform },
+            deliveredAt: message === incoming ? expect.any(Date) : null,
+          },
+        ]);
+      }
+    } finally {
+      await restarted.prisma.$disconnect();
+      await restarted.pool.end();
+    }
     const wake = await prisma.sessionInput.findMany({
       where: {
         session: { threadId: platform },
@@ -1269,7 +1599,13 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
 
     expect(
       await prisma.recruitingInboxMessage.findFirst({
-        where: { ...scope, sourceId: gmail, roleId: platform, direction: "received" },
+        where: {
+          ...scope,
+          sourceId: gmail,
+          roleId: platform,
+          direction: "received",
+          email: { path: ["providerMessageId"], equals: incoming.id },
+        },
       }),
     ).toMatchObject({
       email: { providerThreadId: "new-thread", providerMessageId: incoming.id, body },

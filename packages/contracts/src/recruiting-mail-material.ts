@@ -80,8 +80,10 @@ export const ListCandidateMaterialsInput = z.strictObject({
     .max(10),
 });
 export const ListCandidateMaterialsOutput = z.strictObject({
+  status: z.enum(["identity_unresolved", "no_archived_materials", "available"]),
   items: z.array(ArchivedMailMaterialSchema),
 });
+export type ListCandidateMaterialsResult = z.infer<typeof ListCandidateMaterialsOutput>;
 
 export const ListMailMaterialsTool = z.strictObject({
   operation: z.literal("list_materials"),

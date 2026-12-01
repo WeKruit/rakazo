@@ -6478,6 +6478,14 @@ msgid "Google Docs text export"
 msgstr "Google Docs से निर्यात किया गया टेक्स्ट"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "इस प्रोफ़ाइल को इस पद के किसी एक उम्मीदवार से नहीं जोड़ा जा सका।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "इस पद के लिए इस उम्मीदवार की कोई ईमेल सामग्री दर्ज नहीं है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Could not read the candidate’s submitted materials."
 msgstr "उम्मीदवार की भेजी हुई सामग्री पढ़ी नहीं जा सकी।"
 

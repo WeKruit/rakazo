@@ -37,7 +37,7 @@
 
 ## 模块职责
 
-**M3/M4/M7 · 一封来信如何成为可查的岗位档案。** 工程审查复用 Supabase 官方 Postgres skill。运行时沿用岗位回信技能和归档工具。沿同一原信分别查收件记录、岗位待办、归档调用、完成记录以及普通招聘者重开后的读数。验重送、 worker 在提交前后退出、同人两岗和同岗换成 CRM 身份重开。身份仍待确认时只在获授权范围内说明需要确认；已确认身份但确无资料单独记录。当前读接口在身份无唯一解和没有归档记录时均可返回空，这项诊断与改进归同一张卡。[实际查询](../../packages/adapters/src/candidate-mail-materials.ts) · [官方工程 skill](https://github.com/supabase/agent-skills) · [同事务记录和待投递事件](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html) · [现有队列的重试语义](https://worker.graphile.org/docs/tasks)
+**M3/M4/M7 · 一封来信如何成为可查的岗位档案。** 已在隔离 PostgreSQL 重现首次查信中断后三天漏掉同页下一封的问题。Gmail 与 Instantly 现在先保存扫描窗口，重启后从原窗口续查。重复归档复用同一材料记录，附件写入丢回执时先核对原件，Drive 权限乱序以最近发起的检查为准。普通招聘者的档案与岗位工具都区分身份待确认、本岗位暂无已归档材料和可读材料。三封原信入库后、执行归档前逐封验过为空，随后在 Chromium 刷新、换人和换岗，五次下载的 PDF 均与对应原件字节一致。技术验收使用合成邮件。当前版本的线上模型自主归档仍待同版验收。[交互和验收](handoff-2026-11-30/bakeoff/launch-candidate-correspondence.md#三封来信的归档与重开) · [实际查询](../../packages/adapters/src/candidate-mail-materials.ts) · [Supabase 工程 skill](https://github.com/supabase/agent-skills)
 
 一张卡负责一项可复用的产品能力。新增要求先按输入、负责人和招聘者要看到的结果对照已有模块，更新该模块的验收情景。下表的 K 编号延续最初的需求记录，供追溯。单个用例通过只更新证据。模块的既有验收出现回归时重新打开同一张卡。每张卡写清输入来自谁、由哪个模块执行、交给下游的是哪一条可读回的原始记录。单个页面、连接器或故障可以作为卡内工作项。卡的完成条件覆盖业务入口、所依赖的服务和招聘者能打开的结果。相同输入重放、暂时失败后恢复、岗位或收件人改变，是这条业务链需要时复用的回归条件；每个条件保留源记录与可重跑入口。
 

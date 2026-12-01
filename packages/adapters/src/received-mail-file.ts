@@ -108,12 +108,22 @@ export async function storeReceivedMailFile(
     });
     return { id: row.id, name: row.name, mimeType: row.mimeType, size: row.size };
   } catch (error) {
-    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
-      return deps.prisma.artifact.findFirstOrThrow({
-        where: provenance,
-        select: receivedFileSelect,
-      });
+    // A lost INSERT acknowledgement can follow a commit. Its row is authoritative about which
+    // object won the provenance key, even when the other worker supplied the same bytes.
+    const winner = await deps.prisma.artifact.findFirst({
+      where: provenance,
+      select: { ...receivedFileSelect, storageKey: true },
+    });
+    if (winner) {
+      if (winner.storageKey !== stored.id)
+        await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+      return { id: winner.id, name: winner.name, mimeType: winner.mimeType, size: winner.size };
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      ["P2002", "P2003"].includes(error.code)
+    )
+      await deps.artifacts.remove(stored.id, context).catch(() => undefined);
     throw error;
   }
 }

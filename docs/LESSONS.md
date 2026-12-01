@@ -399,3 +399,7 @@ that repeats into the existing line instead of adding another.
 - Review the maintainer instructions alongside the prompts that reach the product. A sourcing request starts in the current turn and may fulfill its target after that turn ends. Use the same request and verified Results count when resuming, reporting progress or deciding to stop.
 
 - A search provider can replay an event older than the last cursor. Preserve event identities with the original search and recheck ownership when its response arrives. Read the actual translated progress in a production browser build. An English fixture and ten equally incomplete translation catalogs missed the opaque message ID shown to recruiters.
+
+- Save the first mailbox scan window before reading the first page. Test a restart after the discovery window expires, including an item on that page that had not been visited. Check the actual role inputs as well as the inbox.
+- Verify material filing from the same role, person and original email. A successful inbox insert can precede a filing decision. Preserve identity resolution and completed filing as distinct observations through the API, the profile and the acceptance reviewer.
+- Resolve a lost database acknowledgement against the stored attachment provenance before deleting uploaded bytes. When two Drive permission reads overlap, preserve the newer observation across out-of-order completions.

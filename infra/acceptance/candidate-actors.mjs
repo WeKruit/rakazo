@@ -131,7 +131,7 @@ async function readCandidateProfile(rpc, records, mail, email) {
       items: [],
       reason: "No unique candidate profile for this email",
     };
-  const { items } = await rpc("recruiting/notes/materials", { roleId, candidateKeys });
+  const { status, items } = await rpc("recruiting/notes/materials", { roleId, candidateKeys });
   return {
     groupId,
     threadId,
@@ -139,6 +139,7 @@ async function readCandidateProfile(rpc, records, mail, email) {
     email,
     displayName: person.name || person.email,
     candidateKeys,
+    status,
     items,
   };
 }

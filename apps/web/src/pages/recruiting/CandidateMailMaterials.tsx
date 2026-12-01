@@ -96,6 +96,16 @@ export function CandidateMailMaterials({
           <Trans>Could not read the candidate’s submitted materials.</Trans>
         </p>
       ) : null}
+      {read.data?.status === "identity_unresolved" && (
+        <p className="text-xs text-muted-foreground">
+          <Trans>We couldn’t match this profile to one candidate in this role.</Trans>
+        </p>
+      )}
+      {read.data?.status === "no_archived_materials" && (
+        <p className="text-xs text-muted-foreground">
+          <Trans>No email materials are filed for this candidate in this role.</Trans>
+        </p>
+      )}
       {items.length ? (
         <section aria-label={t`Candidate-submitted materials`} className="space-y-2">
           <h3 className="font-medium">

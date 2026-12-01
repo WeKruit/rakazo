@@ -135,9 +135,19 @@ export async function scanCandidateMailboxes(
       for (const mailbox of mailboxes) {
         const key = JSON.stringify([source.id, mailbox]);
         let old = await cursor(prisma, owner, key);
-        const through = old?.through ?? new Date(now - DAY).toISOString();
-        const until = old?.until ?? new Date(now).toISOString();
-        let after = old?.after;
+        if (!old) {
+          // Pin the first window before reading. A restart days into an unfinished first page
+          // must still see the originals the interrupted worker had yet to admit.
+          const first = {
+            through: new Date(now - DAY).toISOString(),
+            until: new Date(now).toISOString(),
+          };
+          if (!(await advance(prisma, owner, key, null, first))) continue;
+          old = first;
+        }
+        const through = old.through;
+        const until = old.until ?? new Date(now).toISOString();
+        let after = old.after;
         const from = new Date(new Date(through).getTime() - OVERLAP).toISOString();
 
         for (let pages = 0; pages < 10; pages++) {

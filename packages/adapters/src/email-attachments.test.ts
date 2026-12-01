@@ -2,6 +2,7 @@ import type { ArtifactStore } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { emailsWithAttachments, saveEmailAttachments } from "./email-attachments.js";
 import { gmailReceivedFiles } from "./gmail-received-files.js";
+import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -85,6 +86,29 @@ describe("saveEmailAttachments", () => {
     const again = await saveEmailAttachments(deps, owner, mail, { download: true });
     expect(again).toEqual(first);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the saved bytes when the artifact insert commits and its reply is lost", async () => {
+    const { deps, owner, prisma, rows } = harness();
+    const original = receivedPart(owner, EMAIL, "0");
+    const file = { name: "Resume.pdf", mimeType: "application/pdf" };
+    prisma.artifact.create.mockImplementationOnce(async ({ data }) => {
+      rows.push({ id: "persisted", ...data });
+      throw Error("database reply lost");
+    });
+    prisma.artifact.findFirst
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => rows[0] as never);
+    const saved = await storeReceivedMailFile(
+      deps,
+      owner,
+      original,
+      file,
+      pdf,
+      new AbortController().signal,
+    );
+    expect(saved).toEqual({ id: "persisted", ...file, size: pdf.length });
+    expect(deps.artifacts.remove).not.toHaveBeenCalled();
   });
 
   it("only reads files Instantly serves for this exact email", async () => {

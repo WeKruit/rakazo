@@ -27,6 +27,7 @@ for (const [locale, width] of [
     const content = Buffer.from([80, 75, 3, 4, 128, 255]);
     const artifactId = "original-from-drive";
     let allowed = true;
+    let matchResolved = true;
     await page.route("**/rpc/recruiting/notes/materials", async (route) => {
       const { roleId, candidateKeys } = route.request().postDataJSON().json;
       reads.push(candidateKeys);
@@ -66,7 +67,12 @@ for (const [locale, width] of [
               },
             ]
           : [];
-      await route.fulfill({ json: { json: { items } } });
+      const status = items.length
+        ? "available"
+        : matchResolved
+          ? "no_archived_materials"
+          : "identity_unresolved";
+      await route.fulfill({ json: { json: { items, status } } });
     });
     await page.route("**/rpc/artifacts/get", async (route) => {
       expect(route.request().postDataJSON().json).toMatchObject({
@@ -105,6 +111,22 @@ for (const [locale, width] of [
       panel.getByRole("heading", { name: candidates[1]!.name!, exact: true }),
     ).toBeVisible();
     await expect.poll(() => reads.at(-1)).toContain(`sourced:${candidates[1]!.candidateKey}`);
+    await expect(page.getByRole("link", { name: url })).toHaveCount(0);
+    const emptyText =
+      locale === "en"
+        ? "No email materials are filed for this candidate in this role."
+        : "这位候选人在本岗位尚无已归档的邮件材料。";
+    await expect(panel.getByText(emptyText)).toBeVisible();
+    matchResolved = false;
+    await page.reload();
+    await expect(
+      panel.getByText(
+        locale === "en"
+          ? "We couldn’t match this profile to one candidate in this role."
+          : "无法确认这份档案对应本岗位的哪位候选人。",
+      ),
+    ).toBeVisible();
+    await expect(panel.getByText(emptyText)).toHaveCount(0);
     await expect(page.getByRole("link", { name: url })).toHaveCount(0);
     expect(fixture.unknown).toEqual([]);
   });

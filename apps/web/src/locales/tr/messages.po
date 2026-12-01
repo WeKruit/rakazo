@@ -6478,6 +6478,14 @@ msgid "Google Docs text export"
 msgstr "Google Dokümanlar metin dışa aktarımı"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "Bu profil bu pozisyondaki tek bir adayla eşleştirilemedi."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "Bu aday için bu pozisyonda arşivlenmiş e-posta materyali yok."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Could not read the candidate’s submitted materials."
 msgstr "Adayın gönderdiği materyaller okunamadı."
 

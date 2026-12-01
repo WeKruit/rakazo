@@ -1,4 +1,9 @@
-import type { Actor, ArchivedMailMaterial, ArchiveMailMaterial } from "@rakazo/contracts";
+import type {
+  Actor,
+  ArchivedMailMaterial,
+  ArchiveMailMaterial,
+  ListCandidateMaterialsResult,
+} from "@rakazo/contracts";
 import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
 import {
@@ -150,12 +155,32 @@ export async function verifyMailMaterial(
   });
 }
 
+export function materialReceiptInScope(
+  identities: Awaited<ReturnType<typeof roleMaterialCandidateIdentities>>,
+  candidateKey: string,
+  receipt: { request: unknown; createdAt: Date },
+) {
+  if (!candidateKey.startsWith("crm:")) return true;
+  const contact = identities.crm.get(candidateKey);
+  const request = receipt.request as { ownerEmail?: unknown } | null;
+  const scopedAtArchive =
+    identities.currentScopeAt && identities.currentScopeAt <= receipt.createdAt;
+  return Boolean(
+    contact &&
+      contact.firstSyncedAt <= receipt.createdAt &&
+      typeof request?.ownerEmail === "string" &&
+      (scopedAtArchive ||
+        ((!contact.otherScopeSince || contact.otherScopeSince > receipt.createdAt) &&
+          contact.email?.trim().toLowerCase() === request.ownerEmail.trim().toLowerCase())),
+  );
+}
+
 export async function readCandidateMailMaterials(
   prisma: PrismaClient,
   actor: Actor,
   input: { roleId: string; candidateKeys: string[] },
-) {
-  const { receipts, identities } = await prisma.$transaction(
+): Promise<ListCandidateMaterialsResult> {
+  const { receipts, identities, currentMember } = await prisma.$transaction(
     async (tx) => {
       const identities = await roleMaterialCandidateIdentities(tx, actor, input.roleId);
       const keys = new Set(
@@ -191,9 +216,30 @@ export async function readCandidateMailMaterials(
       const requestedPeople = new Set(
         input.candidateKeys.map((key) => identities.matches.get(key) ?? key),
       );
-      if (requestedPeople.size !== 1 || input.candidateKeys.some((key) => !keys.has(key))) {
-        return { receipts: [], identities };
+      const [person] = requestedPeople;
+      if (
+        !person ||
+        requestedPeople.size !== 1 ||
+        input.candidateKeys.some((key) => !keys.has(key))
+      ) {
+        return { receipts: [], identities, currentMember: false };
       }
+      // A historical sourced key can still open its verified original. Only current role
+      // membership can establish the person's identity when no original is accessible.
+      const currentMember =
+        aliases.size > 0 ||
+        identities.crm.has(person) ||
+        Boolean(
+          await tx.recruitingCandidate.findUnique({
+            where: {
+              roleId_candidateKey: {
+                roleId: input.roleId,
+                candidateKey: person.slice("sourced:".length),
+              },
+            },
+            select: { candidateKey: true },
+          }),
+        );
       const receipts = await tx.externalEffect.findMany({
         where: {
           spaceId: actor.spaceId,
@@ -205,31 +251,17 @@ export async function readCandidateMailMaterials(
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: { result: true, request: true, createdAt: true },
       });
-      return { receipts, identities };
+      return { receipts, identities, currentMember };
     },
     { isolationLevel: "RepeatableRead" },
   );
   const visible: ArchivedMailMaterial[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, { material: ArchivedMailMaterial; checkedAt: string }>();
   const origins = new Map<string, boolean>();
   for (const receipt of receipts) {
     const material = ArchivedMailMaterialSchema.safeParse(receipt.result).data;
     if (!material) continue;
-    if (material.candidateKey.startsWith("crm:")) {
-      const contact = identities.crm.get(material.candidateKey);
-      const request = receipt.request as { ownerEmail?: unknown } | null;
-      const scopedAtArchive =
-        identities.currentScopeAt && identities.currentScopeAt <= receipt.createdAt;
-      if (
-        !contact ||
-        contact.firstSyncedAt > receipt.createdAt ||
-        typeof request?.ownerEmail !== "string" ||
-        (!scopedAtArchive &&
-          ((contact.otherScopeSince && contact.otherScopeSince <= receipt.createdAt) ||
-            contact.email?.trim().toLowerCase() !== request.ownerEmail.trim().toLowerCase()))
-      )
-        continue;
-    }
+    if (!materialReceiptInScope(identities, material.candidateKey, receipt)) continue;
     if (!origins.has(material.inboxId)) {
       const current = await materialMail(prisma, actor, input.roleId, material).catch((err) => {
         if (err instanceof IsolationError) return null;
@@ -245,9 +277,21 @@ export async function readCandidateMailMaterials(
       s.kind,
       s.kind === "attachment" ? s.artifactId : s.kind === "url" ? s.url : s.text,
     ]);
-    if (!seen.has(key)) {
+    const saved = seen.get(key);
+    const checkedAt =
+      (s.kind === "url" && s.driveAccess?.checkedAt) || receipt.createdAt.toISOString();
+    if (!saved) {
       visible.push(material);
-      seen.add(key);
+      seen.set(key, { material, checkedAt });
+    } else if (
+      s.kind === "url" &&
+      s.driveAccess &&
+      saved.material.source.kind === "url" &&
+      checkedAt > saved.checkedAt
+    ) {
+      // Permission probes can finish out of order. Keep the classification and the freshest check.
+      saved.material.source.driveAccess = s.driveAccess;
+      saved.checkedAt = checkedAt;
     }
   }
   // File an older letter after a newer one without silently rolling back the current résumé.
@@ -259,5 +303,12 @@ export async function readCandidateMailMaterials(
       material.currentResume = !current.has(person);
       current.add(person);
     }
-  return { items: visible };
+  return {
+    status: visible.length
+      ? "available"
+      : currentMember
+        ? "no_archived_materials"
+        : "identity_unresolved",
+    items: visible,
+  };
 }

@@ -6481,6 +6481,14 @@ msgid "Google Docs text export"
 msgstr "Google 文档文本导出"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "无法确认这份档案对应本岗位的哪位候选人。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "这位候选人在本岗位尚无已归档的邮件材料。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Could not read the candidate’s submitted materials."
 msgstr "无法读取候选人提交的材料。"
 

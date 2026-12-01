@@ -77,7 +77,8 @@ export async function readDriveAccess(
     context.connectedConnections?.filter(
       (c) => c.connectorId === "composio" && driveToolkit(c.externalId) && c.providerRef,
     ) ?? [];
-  if (!connector || sources.length !== 1) return { status: "unverified" };
+  const checkedAt = new Date().toISOString();
+  if (!connector || sources.length !== 1) return { status: "unverified", checkedAt };
   const connection = sources[0]!;
   try {
     for await (const event of connector.execute(
@@ -98,7 +99,7 @@ export async function readDriveAccess(
         const result = event.data as Awaited<ReturnType<typeof readConnectedDriveFile>>;
         const checked: DriveCheck = {
           status: driveReadResult(result.status, result.data, ref.fileId),
-          checkedAt: new Date().toISOString(),
+          checkedAt,
         };
         if (result.copy && deps.artifacts) {
           const bytes = Buffer.from(result.copy.base64, "base64"),
@@ -143,7 +144,7 @@ export async function readDriveAccess(
   } catch {
     context.signal.throwIfAborted();
   }
-  return { status: "unverified" };
+  return { status: "unverified", checkedAt };
 }
 
 type DriveSession = Pick<Awaited<ReturnType<Composio["create"]>>, "proxyExecute">;

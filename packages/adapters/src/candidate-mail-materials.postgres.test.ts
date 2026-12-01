@@ -229,6 +229,61 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.$disconnect();
     await pool.end();
   });
+  it("reports role-verified identity separately from accessible archived material", async () => {
+    const candidateKey = profileKey("casey");
+    const key = `sourced:${candidateKey}`;
+    const read = (candidateKeys: string[], targetRole = roleId) =>
+      readCandidateMailMaterials(prisma, actor, { roleId: targetRole, candidateKeys });
+    const unresolved = { status: "identity_unresolved", items: [] };
+    const empty = { status: "no_archived_materials", items: [] };
+    expect.soft(await read([key])).toEqual(empty);
+    expect.soft(await read([key], other)).toEqual(unresolved);
+    expect.soft(await read([`sourced:${randomUUID()}`])).toEqual(unresolved);
+    expect.soft(await read([key, `sourced:${profileKey("robin")}`])).toEqual(unresolved);
+    const messageId = randomUUID();
+    const letter = {
+      ...receipt(messageId, "My portfolio.", "2025-01-04T00:00:00Z"),
+      sender: friend,
+    };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date(),
+      emails: [letter],
+    });
+    const material = await run(
+      item(
+        "other",
+        { kind: "text", text: letter.body },
+        {
+          ownerEmail: friend,
+          providerMessageId: messageId,
+        },
+      ),
+    );
+    const where = { roleId_candidateKey: { roleId, candidateKey } };
+    await prisma.recruitingCandidate.delete({ where });
+    try {
+      expect.soft(await read([key])).toEqual({ status: "available", items: [material] });
+      expect.soft(await read([key], other)).toEqual(unresolved);
+      await expect(
+        readCandidateMailMaterials(
+          prisma,
+          { ...actor, userId: randomUUID() },
+          {
+            roleId,
+            candidateKeys: [key],
+          },
+        ),
+      ).rejects.toThrow("Resource not found");
+      await prisma.recruitingInboxMessage.deleteMany({
+        where: { roleId, sourceId, email: { path: ["providerMessageId"], equals: messageId } },
+      });
+      expect.soft(await read([key])).toEqual(unresolved);
+    } finally {
+      await prisma.recruitingCandidate.create({ data: { roleId, candidateKey } });
+    }
+    expect(await read([key])).toEqual(empty);
+  });
   it("reads historical material from either proven role identity, excluding a shared address, a changed binding and another role", async () => {
     const crmId = randomUUID(),
       secondId = randomUUID();
@@ -297,16 +352,19 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       });
       return person;
     };
-    const read = async (candidateKeys: string[], role = roleId) =>
-      (await readCandidateMailMaterials(prisma, actor, { roleId: role, candidateKeys })).items;
+    const materials = (candidateKeys: string[], role = roleId) =>
+      readCandidateMailMaterials(prisma, actor, { roleId: role, candidateKeys });
+    const read = async (candidateKeys: string[]) => (await materials(candidateKeys)).items;
+    const unresolved = { status: "identity_unresolved", items: [] };
+    const empty = { status: "no_archived_materials", items: [] };
     try {
       const robin = await contact(crmId, "robin", sender);
       const same = await contact(randomUUID(), "someone-else", sender);
       expect(await read(["crm:" + crmId])).toContainEqual(archived);
       expect(await read([sourceKey, "crm:" + crmId])).toContainEqual(archived);
-      expect.soft(await read([sourceKey, "crm:" + same.crmCandidateId])).toEqual([]);
-      expect(await read(["crm:" + same.crmCandidateId])).toEqual([]);
-      expect(await read(["crm:" + crmId], other)).toEqual([]);
+      expect(await materials([sourceKey, `crm:${same.crmCandidateId}`])).toEqual(unresolved);
+      expect(await materials([`crm:${same.crmCandidateId}`])).toEqual(empty);
+      expect(await materials([`crm:${crmId}`], other)).toEqual(unresolved);
       await prisma.recruitingCrmContact.update({
         where: { id: same.id },
         data: { linkedinUrl: robin.linkedinUrl },
@@ -370,8 +428,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       });
       expect.soft(await read(["crm:" + secondId])).toContainEqual(prior);
       await prisma.recruitingCrmWorkspaceAttachment.delete({ where: { roleId } });
-      expect(await read(["crm:" + crmId])).toEqual([]);
-      expect(await read(["crm:" + secondId])).toEqual([]);
+      expect(await materials([`crm:${crmId}`])).toEqual(unresolved);
+      expect(await materials([`crm:${secondId}`])).toEqual(unresolved);
       expect(await read([sourceKey])).toContainEqual(archived);
       await prisma.recruitingCrmWorkspaceAttachment.create({
         data: {
@@ -382,7 +440,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
           observedAt: new Date(),
         },
       });
-      expect(await read(["crm:" + secondId])).toEqual([]);
+      expect(await materials([`crm:${secondId}`])).toEqual(empty);
     } finally {
       await prisma.recruitingCrmWorkspaceAttachment.deleteMany({ where: { roleId } });
       await prisma.externalEffect.deleteMany({
@@ -418,6 +476,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       observedAt: new Date(),
       emails: [letter],
     });
+    const namedIdentity = (targetRole = roleId) =>
+      readCandidateMailMaterials(prisma, actor, {
+        roleId: targetRole,
+        candidateKeys: [`sourced:${key}`],
+      });
+    expect(await namedIdentity()).toEqual({ status: "identity_unresolved", items: [] });
     await expect(run(command)).rejects.toThrow(/uniquely identified/);
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId,
@@ -432,6 +496,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         },
       ],
     });
+    expect(await namedIdentity()).toEqual({ status: "no_archived_materials", items: [] });
     const archived = await run(command);
     expect(archived).toMatchObject({ candidateKey: `sourced:${key}` });
     const list = (candidateKey: string, targetRole = roleId) =>
@@ -440,7 +505,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         candidateKeys: [candidateKey],
       }).then((r) => r.items);
     expect(await list(`sourced:${key}`)).toContainEqual(archived);
-    expect(await list(`sourced:${key}`, other)).toEqual([]);
+    expect(await namedIdentity(other)).toEqual({ status: "identity_unresolved", items: [] });
     const sourced = profileKey("named-" + id);
     await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: sourced } });
     await makeCampaign({ [sourced]: { email: address, leadId: randomUUID() } });
@@ -651,6 +716,35 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       (await readActorArtifact({ prisma, artifacts }, actor, { artifactId: restored.artifactId }))
         .bytes,
     ).toEqual(content);
+    // Its provider answer was captured while permitted. Release it after a later permission check.
+    let onCapture!: () => void;
+    let resume!: () => void;
+    const captured = new Promise<void>((resolve) => {
+      onCapture = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const delayed: NonNullable<RecruitingToolDeps["connector"]> = {
+      async *execute(call, ctx) {
+        for await (const event of connector.execute(call, ctx)) {
+          onCapture();
+          await released;
+          yield event;
+        }
+      },
+    };
+    const earlier = run(file, randomUUID(), delayed);
+    await captured;
+    try {
+      permitted = false;
+      await run(file, randomUUID(), connector);
+    } finally {
+      resume();
+      await earlier;
+    }
+    expect(await saved()).toMatchObject({ status: "access_denied" });
+    expect((await saved())?.savedCopy).toBeUndefined();
     expect(
       (
         await readCandidateMailMaterials(prisma, actor, {

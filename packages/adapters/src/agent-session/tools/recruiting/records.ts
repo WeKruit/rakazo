@@ -1,10 +1,3 @@
-import { readDriveAccess } from "../../../candidate-drive-access.js";
-import { readMailFiles } from "../../../candidate-mail-files.js";
-import {
-  MATERIAL_EFFECT,
-  readCandidateMailMaterials,
-  verifyMailMaterial,
-} from "../../../candidate-mail-materials.js";
 import {
   RecruitingCrmTargetToolInputSchema,
   RecruitingNotesToolInputSchema,
@@ -18,6 +11,9 @@ import {
   executeRecruitingRemindersTool,
   getRecruitingCrmTarget,
 } from "@rakazo/db";
+import { archiveMailMaterial } from "../../../archive-mail-material.js";
+import { readMailFiles } from "../../../candidate-mail-files.js";
+import { readCandidateMailMaterials } from "../../../candidate-mail-materials.js";
 import {
   executeRecruitingProfilesTool,
   RecruitingProfileError,
@@ -80,24 +76,7 @@ export function recordTools(
         const roleId = turn.thread.activeRecruitingRoleId;
         if (!roleId)
           throw new Error("File candidate materials in their assigned role conversation.");
-        return withEffect(call, MATERIAL_EFFECT, asRequest(args), async () => {
-          const verified = await verifyMailMaterial(
-            deps.prisma,
-            actor,
-            {
-              roleId,
-              threadId: turn.thread.id,
-              groupId: turn.thread.groupId,
-              botId: turn.run.botId,
-            },
-            input,
-          );
-          if (verified.source.kind === "url") {
-            const driveAccess = await readDriveAccess(deps, turn, verified, verified.source.url);
-            if (driveAccess) verified.source.driveAccess = driveAccess;
-          }
-          return { ...verified };
-        });
+        return archiveMailMaterial(deps, turn, call, roleId, input);
       }
       return executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, input);
     }),

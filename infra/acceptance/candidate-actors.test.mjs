@@ -456,7 +456,7 @@ test("only this role's uniquely matched profile keys request candidate-submitted
       ? { role: { id: "role-db" } }
       : route.endsWith("roleCandidates")
         ? { items: [{ email: address, sourced: { candidateKey: "one" } }] }
-        : { items: [{ category: "resume" }] };
+        : { status: "available", items: [{ category: "resume" }] };
   };
   const data = await candidateProfileMaterials(rpc, records, [email("initial", 1)], address);
   assert.deepEqual(calls[1], [
@@ -464,6 +464,7 @@ test("only this role's uniquely matched profile keys request candidate-submitted
     { groupId: "role-A", threadId: "role-A", query: address, limit: 100 },
   ]);
   assert.equal(data.groupId, "role-A");
+  assert.equal(data.status, "available");
   assert.deepEqual(data.candidateKeys, ["sourced:one"]);
   assert.deepEqual(calls.at(-1), [
     "recruiting/notes/materials",
