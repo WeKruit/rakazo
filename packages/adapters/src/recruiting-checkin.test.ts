@@ -33,6 +33,22 @@ vi.mock("@rakazo/db", async (original) => ({
   submitConversationWakeOnce: (...args: Parameters<typeof submitConversationWakeOnce>) =>
     submitConversationWakeOnce(...args),
 }));
+const cursorState = new Map<string, { through: string }>();
+vi.mock("./mailbox-cursor.js", () => ({
+  readMailboxCursor: async (_db: unknown, _actor: unknown, key: string) =>
+    cursorState.get(key) ?? null,
+  advanceMailboxCursor: async (
+    _db: unknown,
+    _actor: unknown,
+    key: string,
+    old: unknown,
+    next: { through: string },
+  ) => {
+    if ((cursorState.get(key) ?? null) !== old) return false;
+    cursorState.set(key, next);
+    return true;
+  },
+}));
 const readHistory = vi.fn();
 vi.mock("./candidate-mail-arrival.js", async (original) => ({
   ...(await original<typeof import("./candidate-mail-arrival.js")>()),
@@ -178,6 +194,7 @@ function fixture(options: {
 const start = (
   deps: ReturnType<typeof fixture>,
   execute: (call: { tool: string; args: Record<string, unknown> }) => unknown = () => undefined,
+  at = now,
 ) =>
   startRecruitingCheckin(
     {
@@ -191,10 +208,11 @@ const start = (
       } as never,
     },
     { threadId: "thread" },
-    now,
+    at,
   );
 
 beforeEach(() => {
+  cursorState.clear();
   recruitingRoleContactScope.mockReset();
   recruitingRoleContactScope.mockResolvedValue({
     sourceThreadId: "thread",
@@ -440,6 +458,34 @@ describe("startRecruitingCheckin reads every reply", () => {
     expect(new Set([...first, ...woke()!.checkinReplyIds])).toEqual(
       new Set(threads.map((n) => `reply-${n}`)),
     );
+  });
+
+  it("delivers a readable Gmail thread while another is down and retries the failed window unchanged", async () => {
+    const calls = [gmailSend(1), gmailSend(2)];
+    const deps = fixture({ direct: [], calls });
+    let down = true;
+    const mail = (call: { tool: string; args: Record<string, unknown> }) => {
+      const n = Number(String(call.args.threadId).split("-")[1]);
+      if (call.tool !== "get_thread") return { messages: [] };
+      if (n === 1 && down) throw Error("Source unavailable");
+      return gmailThread(n, [inbound("r" + n, "p" + n + "@example.test", "Original " + n)]);
+    };
+    await start(deps, mail);
+    expect(woke()).toMatchObject({ checkinReplyIds: ["r2"], checkinUnread: ["gmail"] });
+    const key = (n: number) =>
+      JSON.stringify(["checkin", "thread", "gmail", "gmail-server", "thread-" + n]);
+    expect(cursorState.get(key(1))?.through).toBe("2026-10-29T12:00:00.000Z");
+    expect(cursorState.get(key(2))?.through).toBe("2026-10-30T06:00:00.000Z");
+    const earlier = [{ createdAt: new Date(now), payload: woke()! }];
+    down = false;
+    submitConversationWakeOnce.mockClear();
+    await start(fixture({ direct: [], calls, earlier }), mail, now + 8 * 3600_000);
+    expect(woke()?.checkinReplyIds).toEqual(["r1"]);
+    expect(cursorState.get(key(1))?.through).toBe("2026-10-30T14:00:00.000Z");
+    earlier.unshift({ createdAt: new Date(now + 8 * 3600_000), payload: woke()! });
+    submitConversationWakeOnce.mockClear();
+    await start(fixture({ direct: [], calls, earlier }), mail, now + 8 * 3600_000);
+    expect(woke()).toBeUndefined();
   });
 
   it("collects a reply from another address and a bounce in an emailed Gmail thread", async () => {

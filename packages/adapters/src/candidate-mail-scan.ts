@@ -8,12 +8,12 @@ import addressparser from "nodemailer/lib/addressparser";
 import { admitCandidateArrival, matchingCandidateMailRoles } from "./candidate-mail-arrival.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
+import { readMailboxCursor, advanceMailboxCursor } from "./mailbox-cursor.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
 import { gmailEnvelopeFields, readTool } from "./recruiting-checkin-mail.js";
 import { instantlyInboxRow } from "./recruiting-live-correspondence.js";
 
 type Scope = Pick<Actor, "spaceId" | "userId">;
-type State = { through: string; until?: string; after?: string };
 type Deps = {
   prisma: PrismaClient;
   connector: Pick<ConnectorProvider, "execute">;
@@ -61,27 +61,6 @@ export async function offerAccountMailboxCheckins(
   for (const thread of eligible)
     await jobs.enqueue(recruitingCheckinStartJob({ threadId: thread.id }));
   return eligible.length;
-}
-
-async function cursor(prisma: PrismaClient, { userId, spaceId }: Scope, key: string) {
-  const rows = await prisma.$queryRaw<
-    { state: State | null }[]
-  >`SELECT mailbox_cursors -> ${key} AS state FROM recruiting_inbox_index_progress WHERE user_id=${userId} AND space_id=${spaceId}`;
-  return rows[0]?.state ?? null;
-}
-async function advance(
-  prisma: PrismaClient,
-  { userId, spaceId }: Scope,
-  key: string,
-  old: State | null,
-  next: State,
-) {
-  const count =
-    await prisma.$executeRaw`INSERT INTO recruiting_inbox_index_progress(user_id,space_id,mailbox_cursors)
-    VALUES(${userId},${spaceId},jsonb_build_object(${key}::text,${JSON.stringify(next)}::jsonb))
-    ON CONFLICT(user_id,space_id) DO UPDATE SET mailbox_cursors=COALESCE(recruiting_inbox_index_progress.mailbox_cursors,'{}'::jsonb)||EXCLUDED.mailbox_cursors
-    WHERE (recruiting_inbox_index_progress.mailbox_cursors -> ${key}) IS NOT DISTINCT FROM ${old ? JSON.stringify(old) : null}::jsonb`;
-  return count === 1;
 }
 
 /** Each durable page advances only after every candidate input in it commits. An empty first
@@ -134,7 +113,7 @@ export async function scanCandidateMailboxes(
       const mailboxes = instantly ? await receivingMailboxes(prisma, owner, source) : ["gmail"];
       for (const mailbox of mailboxes) {
         const key = JSON.stringify([source.id, mailbox]);
-        let old = await cursor(prisma, owner, key);
+        let old = await readMailboxCursor(prisma, owner, key);
         if (!old) {
           // Pin the first window before reading. A restart days into an unfinished first page
           // must still see the originals the interrupted worker had yet to admit.
@@ -142,7 +121,7 @@ export async function scanCandidateMailboxes(
             through: new Date(now - DAY).toISOString(),
             until: new Date(now).toISOString(),
           };
-          if (!(await advance(prisma, owner, key, null, first))) continue;
+          if (!(await advanceMailboxCursor(prisma, owner, key, null, first))) continue;
           old = first;
         }
         const through = old.through;
@@ -261,7 +240,7 @@ export async function scanCandidateMailboxes(
           }
           if (next && next === after) throw Error("Provider repeated its mailbox cursor");
           const state = next ? { through, until, after: next } : { through: until };
-          if (!(await advance(prisma, owner, key, old, state)) || !next) break;
+          if (!(await advanceMailboxCursor(prisma, owner, key, old, state)) || !next) break;
           old = state;
           after = next;
         }
