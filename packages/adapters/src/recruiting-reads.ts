@@ -84,7 +84,11 @@ import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { refreshRecruitingCorrespondence } from "./recruiting-live-correspondence.js";
-import { bestLookedUpEmail, createRecruitingCandidateReportReader, lookedUpContactEmails } from "./recruiting-research.js";
+import {
+  bestLookedUpEmail,
+  createRecruitingCandidateReportReader,
+  lookedUpContactEmails,
+} from "./recruiting-research.js";
 
 /**
  * Some imported CRM sources carry a mail workspace id in their company field. It names no
@@ -4011,9 +4015,7 @@ export async function mergeRoleCandidates(
         ? sourced.total
         : crmComplete
           ? sourced.total + visibleCrmOnly.length
-          : crm.status === "ok" && sourced.total === 0 && !needle
-            ? (crm.total ?? null)
-            : null,
+          : null,
     counts: {
       ...outreach,
       shortlisted: input.shortlistedSince ? sourced.total : sourced.counts.shortlisted,

@@ -890,7 +890,10 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const card = { effectId: f.effect.id, request, draft };
     await prisma.externalEffect.update({
       where: { id: f.effect.id },
-      data: { request: request as Prisma.InputJsonValue, result: { mailReplyApproval: draft } as Prisma.InputJsonValue },
+      data: {
+        request: request as Prisma.InputJsonValue,
+        result: { mailReplyApproval: draft } as Prisma.InputJsonValue,
+      },
     });
     const email = {
       id: [sourceId, message].join(":"),
@@ -999,6 +1002,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         inReplyTo: { ...draft.inReplyTo, emailId: "different-message" },
       },
       { ...draft, inReplyTo: { ...draft.inReplyTo, roleId: "other-role" } },
+      { ...draft, inReplyTo: { ...draft.inReplyTo, emailId: newer } },
     ])
       expect((await readGmailOriginals(prisma, f.actor, [{ ...card, draft: changed }])).size).toBe(
         0,

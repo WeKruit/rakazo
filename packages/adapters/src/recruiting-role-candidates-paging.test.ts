@@ -66,11 +66,14 @@ describe("mergeRoleCandidates pages the CRM instead of reading it all", () => {
   it("does not report the CRM raw row count as a unique-person total for incomplete coverage", async () => {
     const { sources } = pagedSources();
     const saved = await sources.sourced(undefined, 1);
-    const page = await mergeRoleCandidates({ threadId: "thread" }, {
-      ...sources,
-      sourced: async () => ({ ...saved, total: 0, items: [] }),
-      sourcedIdentities: async () => [],
-    });
+    const page = await mergeRoleCandidates(
+      { threadId: "thread" },
+      {
+        ...sources,
+        sourced: async () => ({ ...saved, total: 0, items: [] }),
+        sourcedIdentities: async () => [],
+      },
+    );
     expect(page.total).toBeNull();
     expect(page.nextCursor).not.toBeNull();
   });
