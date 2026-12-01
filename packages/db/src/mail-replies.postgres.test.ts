@@ -152,6 +152,33 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       input: { spaceId, threadId, runId: run.id, messageId: message.id, answeredByUserId: userId },
     };
   }
+  it("keeps a published candidate reply actionable before the native session parks", async () => {
+    const f = await fixture(false, identity.botId, "early-reply");
+    await prisma.run.update({
+      where: { id: f.run.id },
+      data: { status: "running" },
+    });
+    const shown = await projectMailReplyCards(prisma, f.actor, [
+      {
+        id: f.message.id,
+        runId: f.run.id,
+        blocks: MessageBlockSchema.array().parse(f.message.blocks),
+      },
+    ]);
+    expect(shown[0]?.blocks[0]).toMatchObject({
+      mailReply: { canAnswer: true },
+    });
+    expect(
+      await answerRunInput(prisma, {
+        ...f.input,
+        answer: {
+          action: "send",
+          body: "Approved before the SDK parks",
+          cc: [],
+        },
+      }),
+    ).toBe(true);
+  });
   it("concurrently accepts Send once, preserves the identity, and publishes its terminal receipt on the original card", async () => {
     const f = await fixture();
     const answer = {

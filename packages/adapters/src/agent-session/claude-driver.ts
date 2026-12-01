@@ -1213,6 +1213,31 @@ export async function driveClaudeRecruitingSession(
           ],
           PreToolUse: [
             {
+              hooks: [
+                async (event) => {
+                  // Automatic replay precedes the queued human message. A speculative
+                  // tool must not suspend the session again before that message is read.
+                  if (
+                    event.hook_event_name !== "PreToolUse" ||
+                    event.agent_id ||
+                    event.session_id !== endpoint.nativeSessionId ||
+                    resumeInput?.kind !== "message" ||
+                    humanDecisionConsumed ||
+                    event.tool_use_id === deferred?.id
+                  )
+                    return {};
+                  return {
+                    hookSpecificOutput: {
+                      hookEventName: "PreToolUse",
+                      permissionDecision: "deny",
+                      permissionDecisionReason:
+                        "The recruiter has written a new message. End this automatic continuation so the SDK can deliver that message before another action.",
+                    },
+                  };
+                },
+              ],
+            },
+            {
               matcher: "Skill",
               hooks: [
                 async (event) => {

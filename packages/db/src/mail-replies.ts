@@ -811,7 +811,7 @@ export async function projectMailReplyCards<
               canAnswer:
                 block.status === "pending" &&
                 effect.status === "intended" &&
-                effect.run.status === "waiting_input",
+                LIVE_RUN_STATUSES.includes(effect.run.status),
             },
           }
         : block;

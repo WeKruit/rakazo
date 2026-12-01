@@ -20,6 +20,7 @@ vi.mock("@rakazo/db", async (load) => ({
   releaseSessionLease: vi.fn(),
   pendingSessionInputs: native.pending,
   markSessionInputDelivered: native.delivered,
+  recordTypedCardAnswers: vi.fn(async () => null),
 }));
 vi.mock("../candidate-mail-disposition.js", () => ({
   roleMailDispositionProgress: native.unresolved,
@@ -284,6 +285,52 @@ it("retains the original across a native card, worker restart, and repeated defe
   );
   expect(native.finish.mock.calls.at(-1)?.[1]?.message).toContain("earlier");
   expect(state.has("deferred")).toBe(false);
+});
+
+it("keeps the next recruiter message ahead of new tools from an automatic SDK resume", async () => {
+  const steer = { ...human, messageId: "message-about-other-work" };
+  const state = new Map<string, unknown>([
+    [
+      "deferred",
+      {
+        id: "prior-question",
+        name: "mcp__recruiting__ask_user",
+        runId: "earlier",
+        interruptedBeforeDeferral: true,
+      },
+    ],
+  ]);
+  await worker(
+    [steer],
+    async function* (_stop, next) {
+      await next();
+      const config = native.query.mock.calls.at(-1)![0].options;
+      const guarded = config.hooks.PreToolUse.find(
+        (rule: { matcher?: string }) => !rule.matcher,
+      );
+      expect(guarded).toBeDefined();
+      const before = (id: string) =>
+        guarded.hooks[0]({
+          hook_event_name: "PreToolUse",
+          session_id: "native",
+          tool_use_id: id,
+          tool_name: "mcp__recruiting__ask_user",
+        });
+      expect(await before("prior-question")).toEqual({});
+      expect(await before("new-decision")).toMatchObject({
+        hookSpecificOutput: { permissionDecision: "deny" },
+      });
+      yield {
+        type: "assistant",
+        user_message_uuid: steer.id,
+        uuid: "human-response",
+        message: { content: [] },
+      };
+      expect(await before("new-decision")).toEqual({});
+      yield success(steer.id);
+    },
+    state,
+  );
 });
 
 it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {
