@@ -427,9 +427,10 @@ async function savedPerson(
 }
 
 /** Canonical corrections first; then the existing complete-body/live-source preference and aliases. */
-function corpus(actor: Actor, scope = Prisma.empty) {
+function corpus(actor: Actor, scope = Prisma.empty, roleThreadId?: string) {
   // Sort immutable identity and observed scalars, never full message/profile JSON. Bodies and
   // alias attachments are read only after the requested page is selected below.
+  // Resolve the set of visible owners once for the account, including on a freshly imported mailbox.
   // role_id is the mail's owner: its role, or the conversation that sent it outside a role (role
   // and conversation ids never coincide); conversation_id says which.
   return Prisma.sql`WITH origins AS (
@@ -439,11 +440,17 @@ function corpus(actor: Actor, scope = Prisma.empty) {
       COALESCE((m.email->>'snippet')::boolean,false) AS snippet,
       COALESCE((m.email->>'imported')::boolean,false) AS imported
     FROM recruiting_inbox_messages m
-    LEFT JOIN recruiting_roles r ON r.id=m.role_id JOIN threads t ON t.id=COALESCE(r."sourceThreadId",m.thread_id)
     WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId} ${scope}
-      AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
-      AND (m.thread_id IS NOT NULL OR (r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL AND t."activeRecruitingRoleId"=r.id))
-      AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+      AND (m.role_id IN (
+        SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId"
+        WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL
+          AND t."userId"=r."userId" AND t."spaceId"=r."spaceId" AND t."activeRecruitingRoleId"=r.id
+          ${roleThreadId ? Prisma.sql`AND t.id=${roleThreadId}` : Prisma.empty}
+          AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+      ) OR m.thread_id IN (
+        SELECT t.id FROM threads t WHERE t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
+          AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+      ))
     ORDER BY COALESCE(m.role_id,m.thread_id),m.origin_key,(m.source_kind<>'crm') DESC,m.observed_at DESC,m.receipt_id DESC NULLS LAST,m.receipt_ordinal DESC NULLS LAST,m.id DESC
   ), preferred AS (
     SELECT DISTINCT ON (role_id,dedupe_key) * FROM origins
@@ -470,8 +477,9 @@ export async function readObservedRoleMail(
   if (!input.sourceIds.length) return [];
   const base = corpus(
     actor,
-    Prisma.sql`AND m.role_id=${input.roleId} AND t.id=${input.threadId}
+    Prisma.sql`AND m.role_id=${input.roleId}
     AND m.source_kind='observed' AND m.source_id IN (${Prisma.join(input.sourceIds)})`,
+    input.threadId,
   );
   const rows = await prisma.$queryRaw<{ email: unknown; observedAt: Date }[]>(Prisma.sql`${base},
     page AS MATERIALIZED (SELECT * FROM mail ORDER BY message_at DESC NULLS LAST FETCH FIRST ${input.limit} ROWS WITH TIES),
@@ -559,8 +567,8 @@ export async function readGlobalRecruitingInbox(
     const base = corpus(actor);
     const filter = Prisma.sql`${input.roleId ? Prisma.sql`AND mail.role_id=${input.roleId}` : Prisma.empty}${input.sourceId ? Prisma.sql`AND source_id=${input.sourceId}` : Prisma.empty}`;
     const thread = input.thread;
-    // ponytail: window the scalar corpus directly. A materialized match-key join can choose
-    // a quadratic plan before a fresh import has planner statistics; hydrate only the page.
+    // Both windows sort by thread first. Keep large search text and source metadata out of the returned page.
+    const searchPattern = input.query && !thread ? safeLike(input.query) : null;
     const rows = await tx.$queryRaw<
       {
         id: string;
@@ -575,8 +583,8 @@ export async function readGlobalRecruitingInbox(
         total: bigint;
       }[]
     >(Prisma.sql`${base}, annotated AS (
-      SELECT mail.*,
-        ${input.query ? Prisma.sql`bool_or(search_text ILIKE ${safeLike(input.query)}) OVER(PARTITION BY role_id,view_key)` : Prisma.sql`true`} AS matches,
+      SELECT id,role_id,conversation_id,dedupe_key,view_key,thread_key,direction,message_at,source_id,provider_message_id,
+        ${searchPattern ? Prisma.sql`bool_or(search_text ILIKE ${searchPattern}) OVER(PARTITION BY view_key,role_id)` : Prisma.sql`true`} AS matches,
         bool_or(direction IS NULL OR (direction='received' AND (message_at IS NULL OR message_at>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))) OVER(PARTITION BY view_key) AS unknown,
         CASE WHEN bool_or(direction IS NULL OR (direction='received' AND message_at IS NULL)) OVER(PARTITION BY view_key) THEN NULL
           ELSE max(message_at) FILTER(WHERE direction='received') OVER(PARTITION BY view_key) END AS latest_incoming_at

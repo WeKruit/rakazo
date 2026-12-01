@@ -981,6 +981,12 @@ suite("stored global Inbox projection", () => {
       );
       expect([...samples].sort((a, b) => a - b)[1]).toBeLessThan(1000);
       expect(Math.max(...samples)).toBeLessThan(1500);
+      const widespread = await readGlobalRecruitingInbox(prisma, scaleActor, {
+        query: "Synthetic saved reply",
+        limit: 8,
+      });
+      expect(widespread.items).toHaveLength(8);
+      expect(widespread.total).toBe(29999);
     } finally {
       await prisma.recruitingInboxMessage.deleteMany({
         where: {
