@@ -842,6 +842,7 @@ export function googleEventArguments(plan: RecruitingSchedulingPlan) {
   return {
     summary: `${plan.candidate.name} / ${plan.interviewer.name}: ${plan.roleTitle}`,
     ...(plan.invitationBody && { description: plan.invitationBody }),
+    ...(plan.addGoogleMeetUrl && { addGoogleMeetUrl: true }),
     startTime: plan.calendar.start,
     endTime: plan.calendar.end,
     timeZone: plan.interviewer.timeZone,
@@ -860,6 +861,7 @@ export function googleEventMatches(
   options?: { forConfirmation: true },
 ) {
   if (plan.invitationBody && event.description !== plan.invitationBody) return false;
+  if (plan.addGoogleMeetUrl && (typeof event.conferenceUrl !== "string" || !event.conferenceUrl.startsWith("https://"))) return false;
   if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
   const requested = new Set(
     googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
@@ -1118,6 +1120,7 @@ export async function prepareRecruitingSchedulingPlan(
     expectedRoleRevision: workspace.role.revision,
     interviewer: input.interviewer,
     ...(input.invitationBody && { invitationBody: input.invitationBody }),
+    ...(input.addGoogleMeetUrl && { addGoogleMeetUrl: true as const }),
     calendar: slot,
     ...(input.guests?.length ? { requests: { guests: input.guests, notes: "" } } : {}),
   };

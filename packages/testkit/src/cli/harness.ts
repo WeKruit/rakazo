@@ -411,6 +411,12 @@ async function main() {
         // A served backend's calendar: a play allows access on the emulated consent screen (POST
         // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
         if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
+          if (request.method === "GET") {
+            const guest = new URL(request.url).searchParams.get("guest");
+            if (guest) return Response.json(thirdParties.googleCalendar.invitations(guest), {
+              headers: { "cache-control": "no-store" },
+            });
+          }
           if (request.method !== "POST")
             return Response.json(thirdParties.googleCalendar.events(), {
               headers: { "cache-control": "no-store" },

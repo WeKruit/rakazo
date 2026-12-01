@@ -1,5 +1,6 @@
 import { RecruitingSchedulingPlanSchema, SchedulingTimeZoneSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { googleEventMatches } from "@rakazo/db";
 import {
   assertSchedulingCall,
   schedulingBookingArguments,
@@ -98,6 +99,17 @@ describe("explicit scheduling plan dispatch", () => {
     expect(schedulingPlanReview(changed, "book")).toContain(invitationBody);
     expect(schedulingBookingArguments(changed)).toMatchObject({ description: invitationBody });
     expect(schedulingPlanHash(changed)).not.toEqual(schedulingPlanHash(plan));
+  });
+  it("binds a requested Meet to the reviewed booking and requires the calendar's conference URL", () => {
+    const { plan } = fixture();
+    const video = RecruitingSchedulingPlanSchema.parse({ ...plan, addGoogleMeetUrl: true });
+    expect(schedulingPlanHash(video)).not.toEqual(schedulingPlanHash(plan));
+    expect(schedulingPlanReview(video, "book")).toContain("Google Meet");
+    expect(schedulingBookingArguments(video).addGoogleMeetUrl).toBe(true);
+    const event = { id: "booked", attendees: schedulingBookingArguments(video).attendees,
+      start: { dateTime: video.calendar.start }, end: { dateTime: video.calendar.end } };
+    expect(googleEventMatches(video, event)).toBe(false);
+    expect(googleEventMatches(video, { ...event, conferenceUrl: "https://meet.example.test/booked" })).toBe(true);
   });
   it.each([
     { startTime: "2026-11-01T06:30:00Z" },

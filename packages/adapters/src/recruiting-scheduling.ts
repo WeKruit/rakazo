@@ -108,6 +108,7 @@ export function schedulingPlanReview(
     ...(plan.clockChoice
       ? [`Time selection (${plan.clockChoice.source}): “${plan.clockChoice.quote}”`]
       : []),
+    ...(operation === "book" && plan.addGoogleMeetUrl ? ["Google Meet link requested for the guests"] : []),
     `UTC interval: ${plan.calendar.start} – ${plan.calendar.end}; ${plan.calendar.lengthInMinutes} minutes`,
     ...(plan.originalEmail
       ? [

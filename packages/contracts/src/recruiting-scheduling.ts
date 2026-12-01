@@ -47,6 +47,7 @@ export const RecruitingSchedulingSlotSchema = z
   );
 export const RecruitingSchedulingPlanInputSchema = z.strictObject({
   invitationBody: InvitationBody.optional(),
+  addGoogleMeetUrl: z.literal(true).optional().describe("Request a new Google Meet link when the participants asked for video conferencing."),
   threadId: Id,
   roleId: Id,
   expectedRoleRevision: z.number().int().positive(),
@@ -95,6 +96,7 @@ export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSc
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   invitationBody: InvitationBody.optional(),
+  addGoogleMeetUrl: z.literal(true).optional().describe("Request a new Google Meet link when the participants asked for video conferencing."),
   clockChoice: ClockChoice.optional().describe(
     "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
   ),

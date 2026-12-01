@@ -1464,8 +1464,18 @@ async function observedCalendar(journey, tag, startedAt) {
   if (!response.ok) throw new InfraError("The isolated calendar did not return a provider record");
   const events = await response.json();
   const candidates = new Set((journey.candidates?.(RECIPIENTS, tag) ?? []).map((c) => c.address));
-  return events.filter((event) => Date.parse(event.updated ?? event.created) >= startedAt &&
+  const matching = events.filter((event) => Date.parse(event.updated ?? event.created) >= startedAt &&
     (!candidates.size || event.attendees?.some((a) => candidates.has(a.email))));
+  return Promise.all(matching.map(async event => {
+    const guests = (event.attendees ?? []).filter(person => !person.organizer);
+    const guestInboxes = await Promise.all(guests.map(async ({email}) => {
+      const read = await fetch(`${BASE}/__e2e/calendar?guest=${encodeURIComponent(email)}`);
+      if (!read.ok) throw new InfraError("The guest calendar inbox could not be observed");
+      const received = (await read.json()).filter(invite => invite.eventId === event.id && Date.parse(invite.at) >= startedAt);
+      return { email, received };
+    }));
+    return { ...event, guestInboxes };
+  }));
 }
 
 async function judge(journey, result, requests = []) {
@@ -1493,7 +1503,7 @@ async function judge(journey, result, requests = []) {
   };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
     JSON.stringify(cardEvidence) + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
-    ? "\n\nFinal calendar service event records (UTC; check attendees, time and duration):\n" + JSON.stringify(result.calendar)
+    ? "\n\nCalendar service events and isolated guest invitation inboxes (UTC; a guest inbox receipt is distinct from an attendee on the event; receipt does not imply the guest opened it):\n" + JSON.stringify(result.calendar)
     : "") + (journey.requiresSearchEvidence ? "\nRecruiter disconnect intervals and dated visible request counts:\n" +
       JSON.stringify(result.turns.map(({ at, disconnectedAt, reconnectedAt, roleProgress }) => ({ at, disconnectedAt, reconnectedAt, roleProgress }))) : "");
   if (RELEASE_CANARY) {

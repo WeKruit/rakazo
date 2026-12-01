@@ -28,8 +28,19 @@ export type EmulatedCalendarEvent = {
   attendees: Attendee[];
   organizer: { email: string; self: true };
   htmlLink: string;
+  conferenceUrl?: string;
   created: string;
   updated: string;
+};
+type GuestInvitation = {
+  eventId: string;
+  summary: string;
+  description: string | null;
+  start: string;
+  end: string;
+  conferenceUrl: string | null;
+  status: EmulatedCalendarEvent["status"];
+  at: string;
 };
 type Calendar = { owner: string; events: Map<string, EmulatedCalendarEvent> };
 
@@ -148,6 +159,7 @@ const TOOLS = [
         startTime: string,
         endTime: string,
         timeZone: string,
+        addGoogleMeetUrl: { type: "boolean" },
         addedAttendees: { type: "array", items: attendee },
         removedAttendeeEmails: { type: "array", items: string },
         notificationLevel: NOTIFICATION,
@@ -186,6 +198,27 @@ export class GoogleCalendarEmulator {
   private readonly tokens = new Map<string, Calendar>();
   private readonly refreshTokens = new Map<string, Calendar>();
   private readonly calendars: Calendar[] = [];
+
+  private readonly guestInboxes = new Map<string, GuestInvitation[]>();
+
+  invitations(address: string): GuestInvitation[] {
+    return [...(this.guestInboxes.get(address.toLowerCase()) ?? [])];
+  }
+
+  private notifyGuests(event: EmulatedCalendarEvent, level: unknown) {
+    if (level !== "ALL") return;
+    for (const attendee of event.attendees) {
+      if (attendee.organizer || attendee.email.toLowerCase() === event.organizer.email.toLowerCase()) continue;
+      const address = attendee.email.toLowerCase();
+      const inbox = this.guestInboxes.get(address) ?? [];
+      inbox.push({
+        eventId: event.id, summary: event.summary, description: event.description ?? null,
+        start: event.start.dateTime, end: event.end.dateTime, conferenceUrl: event.conferenceUrl ?? null,
+        status: event.status, at: event.updated,
+      });
+      this.guestInboxes.set(address, inbox);
+    }
+  }
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -450,12 +483,14 @@ export class GoogleCalendarEmulator {
           ],
           organizer: { email: calendar.owner, self: true },
           htmlLink: `https://calendar.google.com/calendar/event?eid=${id}`,
+          ...(args.addGoogleMeetUrl === true && { conferenceUrl: `https://meet.example.test/${id}` }),
           created: at,
           updated: at,
         };
         if (Date.parse(event.end.dateTime) <= Date.parse(event.start.dateTime))
           throw new Refused("The event must end after it starts");
         calendar.events.set(id, event);
+        this.notifyGuests(event, args.notificationLevel);
         return event;
       }
       case "update_event": {
@@ -467,6 +502,7 @@ export class GoogleCalendarEmulator {
         );
         const next: EmulatedCalendarEvent = {
           ...event,
+          ...(args.addGoogleMeetUrl === true && { conferenceUrl: event.conferenceUrl ?? `https://meet.example.test/${event.id}` }),
           ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
           ...(typeof args.description === "string" ? { description: args.description } : {}),
           ...(typeof args.location === "string" ? { location: args.location } : {}),
@@ -488,6 +524,7 @@ export class GoogleCalendarEmulator {
           updated: this.now().toISOString(),
         };
         calendar.events.set(event.id, next);
+        this.notifyGuests(next, args.notificationLevel);
         return next;
       }
       case "delete_event": {
