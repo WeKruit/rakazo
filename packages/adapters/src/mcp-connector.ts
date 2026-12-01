@@ -594,7 +594,8 @@ function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0], 
   )
     return [];
   const schema = z.toJSONSchema(GmailSendInput, { io: "input" });
-  if (!ownMailbox) schema.required = [...new Set([...(schema.required ?? []), "attachmentArtifactId"])];
+  if (!ownMailbox)
+    schema.anyOf = [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }];
   return [
     {
       name: `mcp__${assignment.server.slug}__${GMAIL_SEND}`,
@@ -1904,7 +1905,7 @@ export class McpConnector implements ConnectorProvider {
   private async assertSchedulingConfirmationDispatch(
     call: ConnectorCall,
     context: AdapterContext,
-    rest: ReturnType<typeof instantlyRest>,
+    transport: { instantly: ReturnType<typeof instantlyRest> } | { gmailParent: string | undefined },
   ) {
     if (!context.schedulingConfirmationEffectId) return;
     if (!context.runId) throw new IsolationError();
@@ -1966,59 +1967,64 @@ export class McpConnector implements ConnectorProvider {
       effectId: effect.id,
     });
     if (!verifiedEventId || !plan.originalEmail?.eaccount) throw new IsolationError();
-    // A candidate may have replied in a new thread since the card, before the push is imported.
-    const query = new URLSearchParams({
-      lead: plan.candidate.email,
-      eaccount: plan.originalEmail.eaccount,
-      min_timestamp_created: effect.createdAt.toISOString(),
-      sort_order: "desc",
-      limit: "100",
-      mode: "emode_all",
-      latest_of_thread: "false",
-      preview_only: "false",
-    });
-    const cursors = new Set<string>();
-    for (;;) {
-      const page = readInstantlyEmailPage(await rest("GET", `/emails?${query}`));
-      if (!page || (page.next_starting_after && cursors.has(page.next_starting_after)))
-        throw new IsolationError(
-          "The latest candidate correspondence could not be verified. Read it before preparing a new confirmation.",
-        );
-      for (const email of page.items) {
-        if (
-          !sameInstantlyAddresses(email.eaccount, plan.originalEmail.eaccount) ||
-          (email.lead && !sameInstantlyAddresses(email.lead, plan.candidate.email))
-        )
-          throw new IsolationError();
-        if (
-          !receivedInstantlyAnchor(email) ||
-          !sameInstantlyAddresses(email.from_address_email, plan.candidate.email) ||
-          email.id === plan.originalEmail.providerMessageId ||
-          Date.parse(email.timestamp_created) < effect.createdAt.getTime()
-        )
-          continue;
-        const sameThread =
-          !!email.thread_id && email.thread_id === plan.originalEmail.providerThreadId;
-        const roles = sameThread
-          ? []
-          : await matchingCandidateMailRoles(this.prisma, actor, {
-              sourceId: plan.originalEmail.sourceId,
-              providerMessageId: email.id,
-              providerThreadId: email.thread_id ?? null,
-              date: email.timestamp_email ?? email.timestamp_created,
-              eaccount: email.eaccount,
-              campaignId: email.campaign_id ?? null,
-              direction: "received",
-              sender: email.from_address_email ?? null,
-            });
-        if (sameThread || roles.some((role) => role.id === plan.roleId))
+    if ("gmailParent" in transport) {
+      if (call.route?.toolName !== GMAIL_SEND || transport.gmailParent !== plan.originalEmail.providerMessageId) throw new IsolationError("The approved Gmail parent is no longer the candidate's selected original.");
+    } else {
+      const rest = transport.instantly;
+      // A candidate may have replied in a new thread since the card, before the push is imported.
+      const query = new URLSearchParams({
+        lead: plan.candidate.email,
+        eaccount: plan.originalEmail.eaccount,
+        min_timestamp_created: effect.createdAt.toISOString(),
+        sort_order: "desc",
+        limit: "100",
+        mode: "emode_all",
+        latest_of_thread: "false",
+        preview_only: "false",
+      });
+      const cursors = new Set<string>();
+      for (;;) {
+        const page = readInstantlyEmailPage(await rest("GET", `/emails?${query}`));
+        if (!page || (page.next_starting_after && cursors.has(page.next_starting_after)))
           throw new IsolationError(
-            "The candidate sent another message after this approval was prepared. Read the latest correspondence and check the calendar before requesting a new approval.",
+            "The latest candidate correspondence could not be verified. Read it before preparing a new confirmation.",
           );
+        for (const email of page.items) {
+          if (
+            !sameInstantlyAddresses(email.eaccount, plan.originalEmail.eaccount) ||
+            (email.lead && !sameInstantlyAddresses(email.lead, plan.candidate.email))
+          )
+            throw new IsolationError();
+          if (
+            !receivedInstantlyAnchor(email) ||
+            !sameInstantlyAddresses(email.from_address_email, plan.candidate.email) ||
+            email.id === plan.originalEmail.providerMessageId ||
+            Date.parse(email.timestamp_created) < effect.createdAt.getTime()
+          )
+            continue;
+          const sameThread =
+            !!email.thread_id && email.thread_id === plan.originalEmail.providerThreadId;
+          const roles = sameThread
+            ? []
+            : await matchingCandidateMailRoles(this.prisma, actor, {
+                sourceId: plan.originalEmail.sourceId,
+                providerMessageId: email.id,
+                providerThreadId: email.thread_id ?? null,
+                date: email.timestamp_email ?? email.timestamp_created,
+                eaccount: email.eaccount,
+                campaignId: email.campaign_id ?? null,
+                direction: "received",
+                sender: email.from_address_email ?? null,
+              });
+          if (sameThread || roles.some((role) => role.id === plan.roleId))
+            throw new IsolationError(
+              "The candidate sent another message after this approval was prepared. Read the latest correspondence and check the calendar before requesting a new approval.",
+            );
+        }
+        if (!page.next_starting_after) break;
+        cursors.add(page.next_starting_after);
+        query.set("starting_after", page.next_starting_after);
       }
-      if (!page.next_starting_after) break;
-      cursors.add(page.next_starting_after);
-      query.set("starting_after", page.next_starting_after);
     }
     const route = {
       resourceId: plan.calendar.sourceId,
@@ -2147,7 +2153,7 @@ export class McpConnector implements ConnectorProvider {
           if (method !== "GET") {
             await assertScope();
             if (call.route!.toolName === "native_instantly_reply_to_email")
-              await this.assertSchedulingConfirmationDispatch(call, context, rest);
+              await this.assertSchedulingConfirmationDispatch(call, context, { instantly: rest });
             // Instantly lists leads with POST. The read cannot modify a lead or campaign.
             if (method !== "POST" || path !== "/leads/list") wrote = true;
           }
@@ -2375,7 +2381,8 @@ export class McpConnector implements ConnectorProvider {
         throw new IsolationError();
       // The default outreach route cannot attach a role PDF. Gmail may review and send
       // that exact file under its own human approval without changing the account's route.
-      if (!input.attachmentArtifactId && !(await ownMailboxSendingAllowed(this.prisma, context)))
+      const assignedOutreach = !input.attachmentArtifactId && !(await ownMailboxSendingAllowed(this.prisma, context));
+      if (assignedOutreach && !input.replyThreadId)
         throw new Error("Use the assigned outreach mailbox for email without a role PDF.");
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
@@ -2435,6 +2442,21 @@ export class McpConnector implements ConnectorProvider {
           "providerThreadId",
           input.replyThreadId,
         );
+        if (assignedOutreach) {
+          // A Gmail follow-up keeps both the established provider thread and its candidate.
+          const sent = role && await this.prisma.recruitingInboxMessage.findFirst({
+            where: {
+              ...role, direction: "sent", sourceKind: "observed",
+              AND: [
+                { email: { path: ["providerThreadId"], equals: input.replyThreadId } },
+                { email: { path: ["eaccount"], equals: mailbox } },
+                { email: { path: ["recipients"], array_contains: [input.to[0]!.toLowerCase()] } },
+              ],
+            },
+            select: { id: true },
+          });
+          if (!sent) throw new IsolationError();
+        }
       }
       if (preparing) {
         if (!input.replyThreadId) throw new Error("A reply needs replyThreadId.");
@@ -2488,6 +2510,8 @@ export class McpConnector implements ConnectorProvider {
       )
         throw new Error("The PDF differs from the approved version. Review the attachment again.");
 
+      if (context.schedulingConfirmationEffectId)
+        await this.assertSchedulingConfirmationDispatch(call, context, { gmailParent: reply?.parentMessageId });
       posted = true;
       const sent = await gmail("messages/send", {
         method: "POST",

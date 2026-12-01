@@ -6812,7 +6812,7 @@ describe("Gmail search in a role", () => {
         spaceId:"w1",userId:"u1",botId:"bot-1",signal:new AbortController().signal,
       } as never);
       expect(connected.find(t => t.name === "mcp__gmail__send_message")?.inputSchema).toMatchObject({
-        required: expect.arrayContaining(["attachmentArtifactId"]),
+        anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
       });
     } finally {
       await connector.close();

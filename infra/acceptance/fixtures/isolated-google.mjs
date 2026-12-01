@@ -60,6 +60,7 @@ export function decodeSubmission(raw) {
       Buffer.from(value, "base64").toString(),
     ),
     body, attachments,
+    ...(main.field("In-Reply-To") ? { inReplyTo: main.field("In-Reply-To"), references: main.field("References") } : {}),
   };
 }
 
@@ -179,14 +180,37 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
     }
     if (url.hostname !== "gmail.googleapis.com") return new Response(null, { status: 404 });
     if (url.pathname.endsWith("/profile")) return Response.json({ emailAddress: owner });
+    const threadMessages = (threadId) => [
+      ...[...inbox.values()].flat().filter(m => m.threadId === threadId && m.from === owner),
+      ...clientReplies.filter(m => m.threadId === threadId && m.to === owner),
+    ].sort((a,b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
+    const messageId = (m) => `<${m.id}@branch-mail.example.test>`;
+    const threadPath = /^\/gmail\/v1\/users\/me\/threads\/([^/]+)$/.exec(url.pathname);
+    if (threadPath && (!init.method || init.method === "GET")) {
+      if (!grant.scopes.includes(gmailRead)) return new Response(null, { status: 403 });
+      const threadId = decodeURIComponent(threadPath[1]);
+      const originals = threadMessages(threadId);
+      if (!originals.length) return new Response(null, { status: 404 });
+      const messages = originals.map(m => ({ id:m.id,threadId,labelIds:[m.from===owner?"SENT":"INBOX"],
+        payload:{headers:[{name:"Message-ID",value:messageId(m)},{name:"Subject",value:m.subject},
+          {name:"From",value:m.from},{name:"To",value:m.to}, ...(m.inReplyTo?[{name:"In-Reply-To",value:m.inReplyTo.startsWith("<")?m.inReplyTo:`<${m.inReplyTo}@branch-mail.example.test>`}]:[])]} }));
+      return Response.json({id:threadId,messages});
+    }
     if (url.pathname.endsWith("/messages/send") && init.method === "POST") {
       if (!grant.scopes.includes(gmailSend)) return new Response(null, { status: 403 });
-      const message = decodeSubmission(JSON.parse(init.body).raw);
+      const submission = JSON.parse(init.body);
+      const message = decodeSubmission(submission.raw);
       if (message.from !== owner || !inbox.has(message.to))
         return new Response(null, { status: 403 });
+      if (submission.threadId) {
+        const chain = threadMessages(submission.threadId);
+        const last = chain.at(-1);
+        if (!last || !chain.some(m => m.from === owner && m.to === message.to) ||
+            message.inReplyTo !== messageId(last)) return new Response(null, {status:409});
+      }
       const delivery = {
         id: randomBytes(8).toString("hex"),
-        threadId: randomBytes(8).toString("hex"),
+        threadId: submission.threadId ?? randomBytes(8).toString("hex"),
         receivedAt: new Date().toISOString(),
         ...message,
       };

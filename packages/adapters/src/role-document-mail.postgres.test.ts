@@ -215,10 +215,15 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
                 .pathname;
               if (pathname.endsWith("/profile"))
                 return Response.json({ emailAddress: "recruiter@example.test" });
+              if (pathname.endsWith("/threads/facecafe"))
+                return Response.json({ id:"facecafe",messages:[{
+                  id:"nash-inbound",threadId:"facecafe",labelIds:["INBOX"],
+                  payload:{headers:[{name:"Subject",value:"Re: Platform Engineer"},{name:"Message-ID",value:"<nash-inbound@example.test>"}]},
+                }]});
               if (!pathname.endsWith("/messages/send") || init?.method !== "POST")
                 throw new Error("Unexpected destination");
               posted.push(JSON.parse(String(init.body)).raw);
-              return Response.json({ id: `message-${posted.length}`, threadId: "mail-thread" });
+              return Response.json({ id: `message-${posted.length}`, threadId: "facecafe" });
             },
           },
         },
@@ -245,7 +250,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         new Map([[server.id, GMAIL_MCP_ENDPOINT]]),
       )[0] as SendToolDefinition;
       const modelTools = buildToolSet([send], { services });
-      const prepare = async (to: string) => {
+      const prepare = async (to: string, replyThreadId?: string) => {
         const invocationId = randomUUID();
         const job = { ...call, invocationId };
         const input = {
@@ -253,8 +258,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             {
               to: [to],
               subject: "Platform Engineer",
-              body: "Please find the approved brief attached.",
-              attachmentArtifactId: out.artifactId,
+              body: replyThreadId ? "Thanks for your interest. Would Tuesday afternoon work?" : "Please find the approved brief attached.",
+              ...(replyThreadId ? { replyThreadId } : { attachmentArtifactId: out.artifactId }),
             },
           ],
         };
@@ -284,8 +289,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             blocks: { array_contains: [{ approvalEffectId: row.id }] },
           },
         });
-        expect(JSON.stringify(card.blocks)).toContain("Platform Engineer.pdf (version 1");
-        expect(card.blocks).toEqual(
+        if (!replyThreadId) expect(JSON.stringify(card.blocks)).toContain("Platform Engineer.pdf (version 1");
+        else expect(JSON.stringify(card.blocks)).toContain("In reply to: <nash-inbound@example.test>");
+        if (!replyThreadId) expect(card.blocks).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
               kind: "file",
@@ -326,12 +332,20 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(Buffer.from(encoded![1]!, "base64")).toEqual(Buffer.from(original));
       await send.dispatch(first.row.request as never, first.job, first.row.id);
       expect(posted).toHaveLength(1);
+      const followUp = await prepare("candidate@example.test", "facecafe");
+      expect((await send.dispatch(followUp.row.request as never,followUp.job,followUp.row.id)).result).toMatchObject({emails:[{status:"sent"}]});
+      const followUpMime = Buffer.from(posted[1]!, "base64url").toString("utf8");
+      expect(followUpMime).toContain("In-Reply-To: <nash-inbound@example.test>");
+      expect(followUpMime).toContain("From: recruiter@example.test");
+      expect(followUpMime).toContain("To: candidate@example.test");
+      expect(followUpMime).not.toContain("Content-Disposition: attachment");
+      await expect(prepare("wrong-person@example.test", "facecafe")).rejects.toThrow();
       const second = await prepare("second@example.test");
       await writeFile(join(dir, "artifacts", id, pdf.storageKey), "changed after review");
       await expect(
         send.dispatch(second.row.request as never, second.job, second.row.id),
       ).rejects.toThrow();
-      expect(posted).toHaveLength(1);
+      expect(posted).toHaveLength(2);
     } finally {
       await p.user.delete({ where: { id } }).catch(() => {});
       await p.organization.delete({ where: { id } }).catch(() => {});
