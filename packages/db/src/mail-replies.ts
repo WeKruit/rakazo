@@ -14,11 +14,11 @@ import {
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
-import { originalRecruiterMessageId } from "./messages.js";
-import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
+import { originalRecruiterMessageId } from "./messages.js";
+import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
 import { IsolationError } from "./scope.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -635,11 +635,32 @@ export async function recruitingReplyReceipts(
 
 export type MailReplyEffect = Effect & { id: string; runId: string; run: { status: string } };
 
+/** The SDK may move the approved effect to a continuation run. Its original human
+ * decision binds it to exactly one card in the same account, thread and agent. */
+async function answeredMailCardOrigins(
+  db: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  effectIds: string[],
+) {
+  return db.$queryRaw<{ effectId: string; messageId: string; runId: string }[]>`
+    SELECT DISTINCT e.id AS "effectId", m.id AS "messageId", m."runId"
+    FROM external_effects e
+    JOIN runs current ON current.id=e."runId" AND current."spaceId"=e."spaceId"
+    JOIN events press ON press."threadId"=current."threadId" AND press."spaceId"=e."spaceId"
+      AND press."botId"=current."botId" AND press.type='effect.approval.answered'
+      AND press.payload->>'effectId'=e.id AND press.payload->>'answeredByUserId'=${actor.userId}
+    JOIN messages m ON m.id=press.payload->>'messageId' AND m."threadId"=current."threadId"
+      AND m."runId"=press."runId" AND m."botId"=current."botId" AND m.role='bot'
+    WHERE e.id=ANY(${effectIds}::text[]) AND e."spaceId"=${actor.spaceId} AND current."userId"=${actor.userId}
+      AND m.blocks @> jsonb_build_array(jsonb_build_object('kind','ask','approvalEffectId',e.id))
+  `;
+}
+
 /** One bounded read enriches the original cards; no duplicate message or send history is written. */
 export async function projectMailReplyCards<
   T extends Pick<ThreadMessage, "id" | "runId" | "blocks">,
 >(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "externalEffect" | "$queryRaw">,
   actor: Actor,
   messages: readonly T[],
   prefetchedEffects?: readonly MailReplyEffect[],
@@ -671,12 +692,34 @@ export async function projectMailReplyCards<
       },
     }));
   const byId = new Map(effects.map((effect) => [effect.id, effect]));
+  const moved = messages.flatMap((message) =>
+    message.blocks.flatMap((block) => {
+      if (
+        block.kind !== "ask" ||
+        !block.mailReply ||
+        block.status !== "answered" ||
+        !block.approvalEffectId
+      )
+        return [];
+      const effect = byId.get(block.approvalEffectId);
+      return effect && effect.runId !== message.runId ? [effect.id] : [];
+    }),
+  );
+  const origins = moved.length ? await answeredMailCardOrigins(prisma, actor, moved) : [];
   return messages.map((message) => ({
     ...message,
     blocks: message.blocks.map((block) => {
       if (block.kind !== "ask" || !block.mailReply || !block.approvalEffectId) return block;
       const effect = byId.get(block.approvalEffectId);
-      return effect && effect.runId === message.runId
+      const original =
+        effect &&
+        origins.some(
+          (origin) =>
+            origin.effectId === effect.id &&
+            origin.messageId === message.id &&
+            origin.runId === message.runId,
+        );
+      return effect && (effect.runId === message.runId || original)
         ? {
             ...block,
             mailReply: {
@@ -693,7 +736,11 @@ export async function projectMailReplyCards<
 }
 
 /** Publish a state change on the existing message after its native effect settles. */
-export async function publishMailReplyCard(prisma: PrismaClient, actor: Actor, effectId: string) {
+export async function publishMailReplyCard(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  effectId: string,
+) {
   return prisma.$transaction(async (tx) => {
     const effect = await tx.externalEffect.findFirst({
       where: {
@@ -704,9 +751,10 @@ export async function publishMailReplyCard(prisma: PrismaClient, actor: Actor, e
       include: { run: true },
     });
     if (!effect) return null;
+    const [origin] = await answeredMailCardOrigins(tx, actor, [effectId]);
     const message = await tx.message.findFirst({
       where: {
-        runId: effect.runId,
+        ...(origin ? { id: origin.messageId, runId: origin.runId } : { runId: effect.runId }),
         threadId: effect.run.threadId,
         role: "bot",
         blocks: { array_contains: [{ approvalEffectId: effectId }] },
@@ -714,7 +762,7 @@ export async function publishMailReplyCard(prisma: PrismaClient, actor: Actor, e
       orderBy: { seq: "desc" },
     });
     const parsed = MessageBlockSchema.array().safeParse(message?.blocks);
-    if (!message || !parsed.success) return null;
+    if (!message?.runId || !parsed.success) return null;
     const blocks = parsed.data.map((block) =>
       block.kind === "ask" && block.mailReply && block.approvalEffectId === effectId
         ? { ...block, mailReply: { ...mailReplyState(block.mailReply, effect), canAnswer: false } }
@@ -725,7 +773,7 @@ export async function publishMailReplyCard(prisma: PrismaClient, actor: Actor, e
       spaceId: actor.spaceId,
       threadId: effect.run.threadId,
       botId: effect.run.botId,
-      runId: effect.runId,
+      runId: message.runId,
       type: "thread.message.updated",
       payload: { messageId: message.id, role: "bot", blocks },
     });

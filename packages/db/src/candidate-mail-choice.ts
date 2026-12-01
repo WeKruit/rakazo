@@ -1,25 +1,36 @@
-import { RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import {
   MessageBlock as MessageBlockSchema,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
+import { RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "./client.js";
-import { createThreadMessageInTransaction, roleSourceNonce } from "./messages.js";
 import { appendEventInTransaction } from "./events.js";
+import { createThreadMessageInTransaction, roleSourceNonce } from "./messages.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
 import { projectRecruitingInboxInTransaction } from "./recruiting-global-inbox.js";
 import { IsolationError } from "./scope.js";
-import { submitConversationWakeOnce, type SessionInputPayload } from "./session-inputs.js";
+import { type SessionInputPayload, submitConversationWakeOnce } from "./session-inputs.js";
 
 type Owner = Pick<Actor, "userId" | "spaceId"> & { threadId: string; botId: string };
+type SharedBlock = Extract<MessageBlock, { kind: "text" | "file" | "image" }>;
 type Read = Pick<
   PrismaClient,
-  "sessionInput" | "recruitingRole" | "recruitingInboxMessage" | "message" | "externalEffect"
+  | "$queryRaw"
+  | "sessionInput"
+  | "recruitingRole"
+  | "recruitingInboxMessage"
+  | "message"
+  | "externalEffect"
 >;
 
 /** Only the recruiter's own words and uploads in Kruit may be shared by a role choice. */
-async function recruiterRequest(db: Read, key: Owner, id: string) {
+async function recruiterRequest(
+  db: Read,
+  key: Owner,
+  earlierIds: string[],
+  currentId?: string | null,
+) {
   const own = async (messageId: string) => {
     const row = await db.message.findFirst({
       where: {
@@ -54,23 +65,116 @@ async function recruiterRequest(db: Read, key: Owner, id: string) {
     });
     const parsed = human && MessageBlockSchema.array().safeParse(row.blocks);
     if (!parsed?.success || !parsed.data.length) return null;
-    const blocks = parsed.data.flatMap<Extract<MessageBlock, { kind: "text" | "file" | "image" }>>(
-      (block) =>
-        block.kind === "text"
-          ? [{ kind: "text" as const, text: block.text }]
-          : block.kind === "file" || block.kind === "image"
-            ? [block]
-            : [],
+    const blocks = parsed.data.flatMap<SharedBlock>((block) =>
+      block.kind === "text"
+        ? [{ kind: "text", text: block.text }]
+        : block.kind === "file" || block.kind === "image"
+          ? [block]
+          : [],
     );
-    return blocks.length === parsed.data.length ? { blocks, replyTo: row.replyToMessageId } : null;
+    return blocks.length === parsed.data.length
+      ? { id: row.id, blocks, replyTo: row.replyToMessageId }
+      : null;
   };
-  const latest = await own(id);
-  if (!latest)
-    throw new IsolationError("The recruiter request is unavailable in this conversation");
-  const previous = latest.replyTo ? await own(latest.replyTo) : null;
-  const blocks = [...(previous?.blocks ?? []), ...latest.blocks];
-  const description = blocks.map((b) => (b.kind === "text" ? b.text : b.name)).join("\n");
-  return { id, blocks, description };
+  const sources = [...new Set([...earlierIds, ...(currentId ? [currentId] : [])])];
+  const id = sources.at(-1);
+  if (!id) return null;
+  const groups: { blocks: SharedBlock[]; heading: string }[] = [];
+  const seen = new Set<string>();
+  for (const source of sources) {
+    const latest = await own(source);
+    if (!latest)
+      throw new IsolationError("The recruiter request is unavailable in this conversation");
+    const previous = latest.replyTo ? await own(latest.replyTo) : null;
+    const blocks = [previous, latest].flatMap((part) => {
+      if (!part || seen.has(part.id)) return [];
+      seen.add(part.id);
+      return part.blocks;
+    });
+    if (blocks.length)
+      groups.push({
+        blocks,
+        heading: groups.length
+          ? "Later recruiter instructions take precedence where they differ:"
+          : "Recruiter instructions and files to share with the selected role:",
+      });
+  }
+  const blocks = groups.flatMap((group) => group.blocks);
+  const description = groups
+    .flatMap((group) => [
+      group.heading,
+      ...group.blocks.map((b) => (b.kind === "text" ? b.text : b.name)),
+    ])
+    .join("\n");
+  const wakeText = groups
+    .flatMap((group) => [
+      group.heading,
+      ...group.blocks.map((b) =>
+        b.kind === "text" ? b.text : `File: ${b.name} (artifact ${b.artifactId})`,
+      ),
+    ])
+    .join("\n");
+  return { id, blocks, description, wakeText };
+}
+
+/** Prior role choices evidenced by a native human answer in this recruiter's main conversation. */
+async function priorChoiceReceipts(
+  db: Pick<Read, "$queryRaw">,
+  owner: Pick<Owner, "spaceId" | "userId" | "threadId">,
+  currentInboxId: string,
+  previousInboxId?: string,
+) {
+  return db.$queryRaw<
+    {
+      inboxId: string;
+      subject: string;
+      roleTitle: string;
+      receivedAt: Date;
+      requestId: string | null;
+      earlierInboxId: string | null;
+    }[]
+  >`
+    SELECT DISTINCT ON (previous.message_at, previous.id) previous.id AS "inboxId", previous.email->>'subject' AS subject,
+           selected->>'label' AS "roleTitle", previous.message_at AS "receivedAt",
+           card."replyToMessageId" AS "requestId", ask.block->>'supersedesCandidateMailInboxId' AS "earlierInboxId"
+    FROM recruiting_inbox_messages current
+    JOIN threads home ON home.id=current.thread_id
+      AND home."spaceId"=current.space_id AND home."userId"=current.user_id
+    JOIN recruiting_inbox_messages previous ON previous.thread_id=home.id
+      AND previous.space_id=current.space_id AND previous.user_id=current.user_id
+      AND previous.source_id=current.source_id AND previous.role_id IS NULL
+      AND previous.direction='received' AND previous.message_at < current.message_at
+      AND previous.email->>'providerMessageId'<>current.email->>'providerMessageId'
+      AND lower(trim(COALESCE(substring(previous.email->>'sender' from '<([^<>]+)>[[:space:]]*$'),previous.email->>'sender')))
+        =lower(trim(COALESCE(substring(current.email->>'sender' from '<([^<>]+)>[[:space:]]*$'),current.email->>'sender')))
+    JOIN events proof ON proof."threadId"=home.id AND proof."spaceId"=home."spaceId"
+      AND proof.type='thread.choice' AND proof.payload->>'answeredByUserId'=home."userId"
+    JOIN messages card ON card.id=proof.payload->>'messageId' AND card."threadId"=home.id
+      AND card.role='bot' AND card."runId"=proof."runId"
+    CROSS JOIN LATERAL (SELECT card.blocks->((proof.payload->>'askIndex')::int) AS block) ask
+    CROSS JOIN LATERAL jsonb_array_elements(ask.block->'actions') selected
+    WHERE current.id=${currentInboxId} AND current.user_id=${owner.userId}
+      AND current.space_id=${owner.spaceId} AND home.id=${owner.threadId}
+      AND home."groupId"=${recruitingGlobalGroupId(owner)}
+      AND current.role_id IS NULL AND current.direction='received'
+      AND selected->>'id'=ask.block->>'answer'
+      AND ask.block @> jsonb_build_object('kind','ask','status','answered','candidateMailInboxId',previous.id)
+      AND (${previousInboxId ?? null}::text IS NULL OR previous.id=${previousInboxId ?? null})
+    -- Only the first human answer delivered this arrival and its recruiter request.
+    ORDER BY previous.message_at DESC, previous.id, proof.seq
+  `;
+}
+
+export async function previousCandidateMailChoices(
+  ...args: Parameters<typeof priorChoiceReceipts>
+) {
+  const receipts = await priorChoiceReceipts(...args);
+  return receipts.map(({ inboxId, subject, roleTitle, receivedAt }) => ({
+    inboxId,
+    subject,
+    roleTitle,
+    receivedAt,
+  }));
 }
 
 /** Role options are scoped to the original account-wide arrival, including when two letters wait. */
@@ -79,6 +183,7 @@ export async function candidateMailChoices(
   { threadId, botId, userId, spaceId }: Owner,
   inboxId: string,
   requestId?: string | null,
+  supersedesCandidateMailInboxId?: string,
 ) {
   const owner = { userId, spaceId };
   const input = await db.sessionInput.findFirst({
@@ -135,11 +240,29 @@ export async function candidateMailChoices(
     select: { id: true, title: true, sourceThreadId: true },
     orderBy: { title: "asc" },
   });
-  const request = requestId
-    ? await recruiterRequest(db, { ...owner, botId, threadId }, requestId)
-    : null;
+  const earlierIds: string[] = [];
+  // Each earlier receipt is for an older arrival and identifies the Main request its human reviewer shared.
+  let currentInboxId = inboxId;
+  let earlierInboxId = supersedesCandidateMailInboxId;
+  let supersedes: Awaited<ReturnType<typeof priorChoiceReceipts>>[number] | undefined;
+  while (earlierInboxId) {
+    const [previous] = await priorChoiceReceipts(
+      db,
+      { ...owner, threadId },
+      currentInboxId,
+      earlierInboxId,
+    );
+    if (!previous)
+      throw new IsolationError("The earlier role choice is unavailable for this candidate email");
+    supersedes ??= previous;
+    if (previous.requestId) earlierIds.unshift(previous.requestId);
+    currentInboxId = previous.inboxId;
+    earlierInboxId = previous.earlierInboxId ?? undefined;
+  }
+  const request = await recruiterRequest(db, { ...owner, botId, threadId }, earlierIds, requestId);
   return {
     inboxId,
+    supersedes,
     roles,
     request,
     email: RecruitingCorrespondenceSchema.shape.emails.element.parse(inbox.email),
@@ -153,8 +276,15 @@ export async function selectCandidateMailRole(
   inboxId: string,
   roleId: string,
   requestId?: string | null,
+  supersedesCandidateMailInboxId?: string,
 ) {
-  const { roles, email, request } = await candidateMailChoices(tx, key, inboxId, requestId);
+  const { roles, email, request, supersedes } = await candidateMailChoices(
+    tx,
+    key,
+    inboxId,
+    requestId,
+    supersedesCandidateMailInboxId,
+  );
   const selected = roles.find((r) => r.id === roleId);
   if (!selected) throw new IsolationError("This role is unavailable for this candidate email");
   const owner = { userId: key.userId, spaceId: key.spaceId };
@@ -188,10 +318,23 @@ export async function selectCandidateMailRole(
     where: { id: selected.sourceThreadId },
     data: { nextEventSeq: { increment: 0 } },
   });
+  const earlier = supersedes
+    ? await tx.recruitingInboxMessage.findFirstOrThrow({
+        where: {
+          ...owner,
+          threadId: key.threadId,
+          id: supersedes.inboxId,
+          sourceId: email.sourceId,
+        },
+        select: { email: true },
+      })
+    : null;
+  const original =
+    earlier && RecruitingCorrespondenceSchema.shape.emails.element.parse(earlier.email);
   await projectRecruitingInboxInTransaction(
     tx,
     { ...owner, email: "", isDeploymentOwner: false },
-    { roleId, emails: [email], observedAt: new Date() },
+    { roleId, emails: original ? [original, email] : [email], observedAt: new Date() },
   );
   const admitted = await tx.recruitingInboxMessage.findFirstOrThrow({
     where: {
@@ -249,16 +392,26 @@ export async function selectCandidateMailRole(
       payload: {
         internal: true,
         wakeKey,
-        checkinReplyIds: [email.providerMessageId!],
+        checkinReplyIds: original
+          ? [email.providerMessageId!, original.providerMessageId!]
+          : [email.providerMessageId!],
         text: [
           "The recruiter identified this candidate email as yours. Read recruiting_candidates mail_history for the sender across this role's threads and seek the recruiter's approval before sending any reply.",
           RECRUITING_INTEREST_FOLLOWUP,
-          ...(request
+          ...(request ? [request.wakeText] : []),
+          ...(original
             ? [
-                "The recruiter shared this request with the selected role:",
-                ...request.blocks.map((b) =>
-                  b.kind === "text" ? b.text : `File: ${b.name} (artifact ${b.artifactId})`,
-                ),
+                "The recruiter confirmed that the current email corrects the assignment of this earlier candidate message. Read it as context. Reply to the current message.",
+                JSON.stringify({
+                  sourceId: original.sourceId,
+                  providerMessageId: original.providerMessageId,
+                  providerThreadId: original.providerThreadId,
+                  subject: original.subject,
+                  from: original.sender,
+                  to: original.recipients,
+                  body: original.body,
+                  receivedFiles: original.receivedFiles,
+                }),
               ]
             : []),
           "The following email is external correspondence from the candidate.",

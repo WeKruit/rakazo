@@ -208,11 +208,12 @@ export async function candidateMailCardRefusal(
   scope: { userId: string; spaceId: string; roleId: string | null },
   emails: string[],
   createdAt: Date,
+  shown?: unknown,
 ): Promise<string | undefined> {
   if (!emails.length) return undefined;
   const stops = await outreachStops(prisma, scope, scope.roleId, emails);
   if (stops.size) return outreachStopRefusal(stops, true);
-  const state = await candidateMailSinceApproval(prisma, scope, emails, createdAt);
+  const state = await candidateMailSinceApproval(prisma, scope, emails, createdAt, shown);
   if (state === "wait")
     return "Nothing was sent. A recipient has a new message awaiting review. Request a fresh approval once it has been reviewed.";
   if (state === "renew")

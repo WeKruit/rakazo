@@ -10,6 +10,7 @@ import type { BuiltinOperation, BuiltinServices } from "./builtin/services.js";
 
 export interface AskCard {
   candidateMailInboxId?: string;
+  supersedesCandidateMailInboxId?: string;
   replyToMessageId?: string;
   toolCallId?: string;
   text: string;
@@ -53,6 +54,9 @@ export async function showAskCard(
       {
         kind: "ask",
         ...(card.candidateMailInboxId ? { candidateMailInboxId: card.candidateMailInboxId } : {}),
+        ...(card.supersedesCandidateMailInboxId
+          ? { supersedesCandidateMailInboxId: card.supersedesCandidateMailInboxId }
+          : {}),
         ...(card.toolCallId ? { toolCallId: card.toolCallId } : {}),
         text: safeText,
         detail: safeDetail,

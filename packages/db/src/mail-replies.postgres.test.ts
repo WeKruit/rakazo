@@ -205,6 +205,47 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     });
     expect(await prisma.message.count({ where: { runId: f.run.id } })).toBe(1);
   });
+  it("projects a continued send only onto the original card whose approval the recruiter answered", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    expect(
+      await answerRunInput(prisma, {
+        ...f.input,
+        answer: { action: "send", body: "Yes, please send your CV.", cc: [] },
+      }),
+    ).toBe(true);
+    const original = await prisma.message.findUniqueOrThrow({ where: { id: f.message.id } });
+    const blocks = MessageBlockSchema.array().parse(original.blocks);
+    await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
+    const continued = await prisma.run.create({
+      data: {
+        spaceId: f.actor.spaceId,
+        userId: f.actor.userId,
+        threadId: f.run.threadId,
+        botId: f.run.botId,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: { runId: continued.id, status: "failed", result: { error: "send_failed" } },
+    });
+    const other = { id: randomUUID(), runId: f.run.id, blocks };
+    const [shown, unrelated] = await projectMailReplyCards(prisma, f.actor, [
+      { id: original.id, runId: f.run.id, blocks },
+      other,
+    ]);
+    expect(shown?.blocks[0]).toMatchObject({ mailReply: { status: "failed", canAnswer: false } });
+    expect(unrelated?.blocks).toEqual(blocks);
+    expect(
+      await publishMailReplyCard(prisma, { ...f.actor, userId: randomUUID() }, f.effect.id),
+    ).toBeNull();
+    const update = await publishMailReplyCard(prisma, f.actor, f.effect.id);
+    expect(update).toMatchObject({ runId: f.run.id, payload: { messageId: original.id } });
+    expect(
+      (await prisma.message.findUniqueOrThrow({ where: { id: original.id } })).blocks,
+    ).toMatchObject([{ mailReply: { status: "failed", canAnswer: false } }]);
+  });
   it.each(["valid", "stale-hash", "foreign-owner"])(
     "atomically rebinds only the owned unchanged scheduling plan: %s",
     async (mode) => {
