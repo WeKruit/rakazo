@@ -28,6 +28,10 @@ describe("the product's authority after the read-only card turn", () => {
       { kind: "action", approveUnchanged: false, uuid: "00000000-0000-4000-8000-000000000001" },
     ],
     [
+      "ANSWER\nCONTINUE",
+      { kind: "action", approveUnchanged: false, uuid: "00000000-0000-4000-8000-000000000001" },
+    ],
+    [
       "APPROVE",
       { kind: "action", approveUnchanged: true, uuid: "00000000-0000-4000-8000-000000000001" },
     ],

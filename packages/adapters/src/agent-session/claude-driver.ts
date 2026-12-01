@@ -21,6 +21,7 @@ import {
 import {
   acquireSessionLease,
   answerUnchangedSendCard,
+  typedApprovalWords,
   type ConversationSessionKey,
   markSessionInputDelivered,
   type Prisma,
@@ -637,10 +638,15 @@ export async function driveClaudeRecruitingSession(
       const side = first;
       const messageId = first.messageId;
       const runId = deferred.runId;
+      const original = await db.message.findFirst({
+        where: { id: messageId, threadId: key.threadId, role: "user", botId: null },
+        select: { blocks: true },
+      });
+      const authored = typedApprovalWords(original?.blocks);
       let reply = await questionBesideClaudeApproval(
         db,
         key,
-        { messageId, text: side.payload.text ?? "" },
+        { messageId, text: authored ?? side.payload.text ?? "" },
         {
           cwd: endpoint.cwd,
           env: modelEnvironment(endpoint),
@@ -656,7 +662,7 @@ export async function driveClaudeRecruitingSession(
           toolCallId: deferred.id,
           inputId: side.id,
           messageId,
-          text: side.payload.text ?? "",
+          text: authored ?? "",
         });
         if (result.kind === "answered") {
           await deps.projection.events.notify(key.threadId, result.answer.seq);

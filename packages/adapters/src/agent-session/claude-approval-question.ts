@@ -31,7 +31,7 @@ export async function questionBesideClaudeApproval(
       approveUnchanged: false,
       replacementBody: true,
     };
-  if (result.text === "CONTINUE" || result.text === "APPROVE")
+  if (result.text === "CONTINUE" || result.text === "ANSWER\nCONTINUE" || result.text === "APPROVE")
     return {
       kind: "action" as const,
       approveUnchanged: result.text === "APPROVE",

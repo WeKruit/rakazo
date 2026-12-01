@@ -1,3 +1,4 @@
+import { blocksToAgentHistoryText } from "@rakazo/core";
 import { randomUUID } from "node:crypto";
 import {
   acquireSessionLease,
@@ -184,7 +185,8 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
     "changed request",
   ])("native typed consent uses the original button transaction once: %s", async (scenario) => {
     const text = "可以，发吧";
-    const say = () => message(lane.threadId, "user", [{ kind: "text", text }]);
+    const blocks = [{ kind: "text" as const, text, recruitingContext: { roleTitle: "Senior Data Engineer" } }];
+    const say = () => message(lane.threadId, "user", blocks);
     const before = scenario === "earlier" ? await say() : undefined;
     const { effect, shown } = await card({ native: true });
     const other = scenario === "ambiguous" ? await card({ native: true }) : undefined;
@@ -198,7 +200,7 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
           payload: { text: words },
         }),
       );
-    const input = await submit(human.id, text);
+    const input = await submit(human.id, blocksToAgentHistoryText(blocks));
     if (scenario === "newer edit") {
       const edit = await message(lane.threadId, "user", [
         { kind: "text", text: "先改一下，不要发" },

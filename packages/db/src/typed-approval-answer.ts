@@ -1,4 +1,5 @@
 import { MessageBlock } from "@rakazo/contracts";
+import { blocksToAgentHistoryText } from "@rakazo/core";
 import { CandidateMailReviewPending } from "./candidate-mail-approval.js";
 import { markSessionInputDelivered, type SessionLease } from "./conversation-session.js";
 import { commitAnswerRunInput } from "./events.js";
@@ -6,6 +7,14 @@ import type { PrismaClient } from "./generated/prisma/client.js";
 import { originalRecruiterMessageId } from "./messages.js";
 
 class UnavailableCard extends Error {}
+
+/** Only the recruiter's authored text can authorize an unchanged send. */
+export function typedApprovalWords(raw: unknown) {
+  const parsed = MessageBlock.array().safeParse(raw);
+  if (!parsed.success || !parsed.data.length || !parsed.data.every((block) => block.kind === "text"))
+    return null;
+  return parsed.data.map((block) => block.text).join("\n");
+}
 
 /** An explicit unchanged approval in chat answers the same pending send as its Allow button. */
 export async function answerUnchangedSendCard(
@@ -40,9 +49,7 @@ export async function answerUnchangedSendCard(
         !human ||
         originalRecruiterMessageId(human.clientNonce) ||
         !blocks.success ||
-        !blocks.data.length ||
-        !blocks.data.every((b) => b.kind === "text") ||
-        blocks.data.map((b) => (b.kind === "text" ? b.text : "")).join("\n") !== source.text
+        typedApprovalWords(human.blocks) !== source.text
       )
         throw new UnavailableCard();
       const input = await tx.sessionInput.findFirst({
@@ -67,7 +74,7 @@ export async function answerUnchangedSendCard(
         internal?: boolean;
         answeredCardId?: string;
       } | null;
-      if (!payload || payload.internal || payload.text !== source.text) throw new UnavailableCard();
+      if (!payload || payload.internal || payload.text !== blocksToAgentHistoryText(blocks.data)) throw new UnavailableCard();
       // A chat message has no clicked card ID. Every visible live approval in this thread
       // participates in disambiguation, including cards published by another teammate.
       const cards = await tx.$queryRaw<
