@@ -1,6 +1,6 @@
 import type { ConnectorCall } from "@rakazo/adapter-kit";
 import type * as Database from "@rakazo/db";
-import { listRecruitingCandidates } from "@rakazo/db";
+import { confirmedSendRecipients, listRecruitingCandidates } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmCandidatesArgs } from "./mcp-connector.js";
 import {
@@ -12,6 +12,7 @@ import {
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Database>()),
   listRecruitingCandidates: vi.fn(),
+  confirmedSendRecipients: vi.fn().mockResolvedValue(new Set()),
 }));
 
 // Same CRM shapes as apps/api recruiting.test.ts "live CRM browser reads".
@@ -177,7 +178,36 @@ describe("resolveRecruitingContact", () => {
     expect((await f.resolve("adam")).matches).toMatchObject([
       { name: "Adam Test", email: "adam@example.test", sources: ["saved_pool"] },
     ]);
+    expect((await f.resolve("ADAM@example.test")).matches).toMatchObject([
+      {
+        name: "Adam Test",
+        email: "adam@example.test",
+        sources: ["saved_pool"],
+      },
+    ]);
     expect(unresolvedContactEmailError("run-resolve", "adam@example.test", "Adam Test")).toBeNull();
+  });
+
+  it("resolves a prior recipient by the exact address on this role's completed send", async () => {
+    const f = fixture([]);
+    f.leadBindings.push({ campaignId: "analytics", state: {} });
+    const email = "jules@example.test";
+    vi.mocked(confirmedSendRecipients).mockResolvedValueOnce(new Set([email]));
+    const result = await f.resolve("Jules@example.test");
+    expect(confirmedSendRecipients).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      ["analytics"],
+      [email],
+    );
+    expect(result).toMatchObject({
+      status: "resolved",
+      matches: [{ name: null, email, sources: ["confirmed_campaign_recipient"] }],
+    });
+    expect(unresolvedContactEmailError("run-resolve", email)).toBeNull();
+    expect(unresolvedContactEmailError("run-resolve", email, "Another person")).toBeTruthy();
+    expect((await f.resolve("other@example.test")).status).toBe("not_found");
+    expect((await f.resolve("Jules")).status).toBe("not_found");
   });
 
   it("returns every match for disambiguation when several people share the name", async () => {

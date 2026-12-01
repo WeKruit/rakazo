@@ -15,6 +15,7 @@ import type {
   RecruitingRoleToolResult,
 } from "@rakazo/db";
 import {
+  confirmedSendRecipients,
   executeRecruitingRoleMutation,
   getRecruitingWorkspace,
   IsolationError,
@@ -719,7 +720,7 @@ export type ResolvedRecruitingContact = {
   name: string | null;
   email: string | null;
   linkedinUrl: string | null;
-  sources: ("crm_contact" | "saved_pool")[];
+  sources: ("crm_contact" | "saved_pool" | "confirmed_campaign_recipient")[];
   crmCandidateId: string | null;
   candidateKey: string | null;
   stage: string | null;
@@ -730,6 +731,7 @@ type PoolRow = {
   candidateKey: string;
   name: string | null;
   linkedinUrl: string | null;
+  email?: string | null;
 };
 
 /** The role's own records for one person: CRM contacts first, then the saved pool. */
@@ -749,8 +751,9 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
       stage: row.stage,
       outreachStatus: row.outreach_status,
     }));
-  // The pool stores no email, so an email query resolves through CRM contacts only.
-  for (const row of email ? [] : pool.filter((row) => personNameMatches(row.name, nameOrEmail))) {
+  for (const row of pool.filter((person) =>
+    email ? person.email?.toLowerCase() === email : personNameMatches(person.name, nameOrEmail),
+  )) {
     // Merge only on the same LinkedIn profile, never by name.
     const same = matches.find(
       (match) => match.linkedinUrl && sameUrl(match.linkedinUrl) === sameUrl(row.linkedinUrl),
@@ -758,10 +761,11 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
     if (same) {
       same.sources.push("saved_pool");
       same.candidateKey = row.candidateKey;
+      same.email ??= row.email ?? null;
     } else
       matches.push({
         name: row.name,
-        email: null,
+        email: row.email ?? null,
         linkedinUrl: row.linkedinUrl,
         sources: ["saved_pool"],
         crmCandidateId: null,
@@ -793,15 +797,14 @@ export function rememberResolvedContactEmails(runId: string, matches: ResolvedRe
 /** Correspondence lookups use only an address stored for that person in this run's resolution. */
 export function unresolvedContactEmailError(runId: string, email: string, name?: string) {
   const stored = resolvedEmails.get(runId)?.get(fold(email));
-  return stored === undefined || (name && stored && !personNameMatches(stored, name))
+  return stored === undefined || (name && !personNameMatches(stored, name))
     ? `No stored email for ${name ?? email} in this run.`
     : null;
 }
 
 /** candidate_key -> lead email recorded when people were added to the role's outreach campaign. */
-async function roleCampaignLeadEmails(prisma: PrismaClient, actor: Actor, roleId: string) {
+function roleCampaignLeadEmails(bindings: Awaited<ReturnType<typeof listRoleCampaigns>>) {
   const emails = new Map<string, string>();
-  const bindings = await listRoleCampaigns(prisma, { spaceId: actor.spaceId, roleId });
   for (const { binding } of bindings) {
     const leads = (binding as { leads?: Record<string, { email?: unknown }> }).leads;
     for (const [key, lead] of Object.entries(leads ?? {}))
@@ -849,19 +852,51 @@ export async function resolveRecruitingContact(
       });
       crm = "unavailable";
     }
-  const result = matchRecruitingContacts(input.nameOrEmail, crmRows, pool);
-  // A saved person enrolled in this role's outreach campaign has that lead address stored.
-  const leadEmails = await roleCampaignLeadEmails(deps.prisma, actor, input.roleId);
-  // Otherwise the email an earlier contact lookup saved for the same LinkedIn profile.
-  const found = result.matches.some((match) => !match.email)
+  const campaigns = await listRoleCampaigns(deps.prisma, {
+    spaceId: actor.spaceId,
+    userId: actor.userId,
+    roleId: input.roleId,
+  });
+  const leadEmails = roleCampaignLeadEmails(campaigns);
+  const email = input.nameOrEmail.includes("@") ? input.nameOrEmail.trim().toLowerCase() : null;
+  const relevantPool = email
+    ? pool
+    : pool.filter((row) => personNameMatches(row.name, input.nameOrEmail));
+  const found = relevantPool.some((row) => !leadEmails.has(row.candidateKey))
     ? await lookedUpContactEmails(deps.prisma, actor)
     : new Map();
-  for (const match of result.matches)
-    if (!match.email)
-      match.email =
-        (match.candidateKey ? leadEmails.get(match.candidateKey) : undefined) ??
-        bestLookedUpEmail(found, match.linkedinUrl, match.candidateKey)?.address ??
-        null;
+  const result = matchRecruitingContacts(
+    input.nameOrEmail,
+    crmRows,
+    relevantPool.map((row) => ({
+      ...row,
+      email:
+        leadEmails.get(row.candidateKey) ??
+        bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address,
+    })),
+  );
+  if (email && !result.matches.length) {
+    const recipients = await confirmedSendRecipients(
+      deps.prisma,
+      actor,
+      campaigns.map(({ row }) => row.campaignId),
+      [email],
+    );
+    if (recipients.has(email)) {
+      // A completed first-send receipt identifies the address even without a CRM or pool profile.
+      result.status = "resolved";
+      result.matches.push({
+        email,
+        name: null,
+        linkedinUrl: null,
+        sources: ["confirmed_campaign_recipient"],
+        crmCandidateId: null,
+        candidateKey: null,
+        stage: null,
+        outreachStatus: null,
+      });
+    }
+  }
   if (context.runId) rememberResolvedContactEmails(context.runId, result.matches);
   const contacts = result.matches.filter((match) => match.crmCandidateId);
   if (!target || crm !== "read" || !contacts.length) return { ...result, crm };

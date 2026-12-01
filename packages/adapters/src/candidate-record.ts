@@ -25,7 +25,7 @@ export type CandidateRecord = {
     interest: string | null;
   } | null;
   /** The role's stored mail with this address. */
-  mail: { sent: number; received: number; lastAt: string | null };
+  mail: { source: "saved_role_inbox"; sent: number; received: number; lastAt: string | null };
   /** Interviews planned in this conversation with this address; "unread" when they could not be read. */
   interviews: Array<{ start: string; booking: string | null }> | "unread";
 };
@@ -111,6 +111,7 @@ export async function readCandidateRecords(
           }
         : null,
       mail: {
+        source: "saved_role_inbox",
         sent: mine.filter((row) => row.direction === "sent").length,
         received: mine.filter((row) => row.direction === "received").length,
         lastAt: last ? new Date(last).toISOString() : null,
