@@ -139,7 +139,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
       ? [
           `a people search is running${role.search.startedAt ? ` (started ${minute(role.search.startedAt)}${role.search.estimateMs ? `, estimated ${Math.max(1, Math.round(role.search.estimateMs / 60_000))} min` : ""})` : ""}`,
         ]
-      : role.progress.remaining &&
+      : (role.progress.target === null || role.progress.remaining) &&
           !role.progress.stopped &&
           !role.progress.limit &&
           !role.progress.searchReadIssue &&
