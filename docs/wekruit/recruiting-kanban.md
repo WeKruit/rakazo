@@ -1,0 +1,67 @@
+# 招聘产品看板
+
+招聘者目标是从一句交代到搜人、外联、候选人来信、客户提交和面试，始终能看到对的人、原件和实际结果。此板跟进产品需求和发布证据，原交接清单保留逐条历史。[状态机与分工](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) · [原交接清单](handoff-2026-11-30/row-owners.md) · [状态机逐项记录](handoff-2026-11-30/bakeoff/state-machine-checklist.csv)
+
+| 待实施 | 进行中 | 待整链验收 | 整模块通过 |
+|---|---|---|---|
+| | M2 岗位需求、校准和寻访 | M1 主聊、岗位与 SDK 路由 | |
+| M6 个人记忆和技能 | M3 外联和候选人通信 | | |
+| | M4 候选人资料与下游流程 | | |
+| | M5 长任务和受控外部动作 | | |
+| | M7 招聘数据与前端视图 | | |
+| | M8 测试、证据与发布 | | |
+
+一张卡负责一项可复用的产品能力。新增要求先按输入、负责人和招聘者要看到的结果对照已有模块，更新该模块的验收情景。下表的 K 编号延续最初的需求记录，供追溯。单个用例通过只更新证据。模块的既有验收出现回归时重新打开同一张卡。卡的完成条件覆盖业务入口、所依赖的服务和招聘者能打开的结果。相同输入重放、暂时失败后恢复、岗位或收件人改变，是这条业务链需要时复用的回归条件；每个条件保留源记录与可重跑入口。
+
+| 模块及需求 | 稳定的业务接口 | 模块验收与主要依赖 |
+|---|---|---|
+| M1 主聊与 SDK 路由 · K01、K18 | Kruit 收原话和附件，交到目标岗位；岗位回原卡、原请求、证据和链接。 | 多岗、无歧义单岗、真实歧义、直接在岗、运行中改口和两项交错均能正确交还。依赖 M5/M7。 |
+| M2 需求与寻访 · K04、K05、K20 | 岗位简报、已确认的范围、目标和排除集进 Exa。经来源核实的人选存入该岗 Results，待核单列。 | 从首轮十人到批准扩搜。Exa 返回有效人员后无需 agent 再发名单，已打开的 UI 刷新，新打开 UI 可读回；聊天摘要与 CSV 有独立回执。搜索成功、继续或停止以当前请求与已存合格人选为据。依赖 M5/M7。 |
+| M3 外联与候选人通信 · K07、K08、K09 | 选定人员与批准范围产生首邀。后续按原信和人岗处理兴趣、共问、个例及逐封回复。 | 从首封到回复一条线，含十人三问、部分发出后重启、邮件转发和一人多岗。核对实际邮箱。依赖 M4/M5。 |
+| M4 候选人资料与下游 · K10、K11、K14 | 人与岗位名下保留材料、偏好渠道、私下条款、目标 ATS/Drive、日历事件及批准范围。 | 预筛、权限变化、谈判、客户提交、面前私信、面后决定各按服务原件核对。同一人另一个岗位不串。依赖 M3/M7。 |
+| M5 长任务和受控外部动作 · K06 | 一次请求跨 SDK 回合、关页和 worker 重启仍有原始身份、预算、工作记录与恢复条件。 | 比较可重试错误、已受理但响应丢失、被用户叫停和已完成。排队、SDK 回合结束、好评文案都不能单独判成功。按原操作查服务商再决定是否重试。现有队列复用作业键与退避。[Graphile 作业键](https://worker.graphile.org/docs/job-key) · [Graphile 重试](https://worker.graphile.org/docs/exponential-backoff) |
+| M6 个人记忆与技能 · K13、K16 | 每个用户自己管理偏好及技能的范围和版本，SDK 按需发现、读取和调用。 | 默认、个人范围、跨本人岗位、两用户隔离、版本变更及撤回。第三方有维护来源，用户自己的技能由本人管理。依赖 M1/M7。 |
+| M7 招聘数据与前端视图 · K12、K15 | 账号受限查询、原始人岗标识、事务通知和重新读取供主聊、Results、候选人卡和 CRM 共用。 | 无手动刷新就看到已保存的 Exa 人选，无需聊天发名单。查重、同角色授权、断网重连、双标签、手机及打开正确原件和客户侧写回各有独立证据。依赖 M2/M3 确认来源。 |
+| M8 测试、证据和发布 · K02、K03、K17、K19 | 招聘者、候选人、独立 reviewer 分离。原始要求有用例和负责人，回归复用已有夹具和旅程。 | 模块记录首个失败、修复版本、复跑结果与证据类型，发布依据当前版本端到端结果。 |
+
+## 当前验收进展
+
+| 模块 | 已经核对 | 仍需取得的产品证据 |
+|---|---|---|
+| M1 主聊与路由 | SDK 交还岗位、原卡与专员的分项结果已存档。[岗位回传](handoff-2026-11-30/bakeoff/launch-native-role-specialists.md) | 在同一版本、两个岗位同时有未决批准时，改一张卡且只从相应邮箱发出。 |
+| M2 需求与寻访 | 正式 Exa 接口回放保留一人的原分数 96 和依据。1,001 人的合成回执排除了仅在来源中提及的另外两人。校准、扩搜指令已同步到岗位与插件。[读取与回归](../../packages/adapters/src/recruiting-people-search.test.ts) | 完成连续两次“再找”的同人归属回归，再做本版本真实模型从首十到批准扩搜、招聘者离开、自动补齐的整链。 |
+| M3 外联与通信 | 三项通信 skill 已经通过正式 SDK 装载，收件及发送数据库有 29 项通过。独立招聘者/候选人测试入口已接入，受控三封原信回归已通过。[邮件旅程](../../infra/acceptance/simulated-journeys.mjs) · [原信回归](../../infra/acceptance/candidate-actors.test.mjs) | 新版本双 LLM 自主地完成首邀、候选人给资料和审批后原线程回信。一个授权下三个不同收件人的部分成功与恢复另按原信验。 |
+| M4 候选人资料与下游 | 已有收件下载、同名多版本、客户邮箱提交、约面与改期分项。修正了材料夹具并通过本机 PostgreSQL 复验。[收件材料](handoff-2026-11-30/bakeoff/launch-candidate-attachments.md) | Drive 撤权后重新授权、客户目录或 ATS 写回、个人谈判与面后下一步按同一人岗拿到服务原件。 |
+| M5 长任务与外部动作 | 已复现原任务超过 12 小时后丢失可重试唤醒，加入 13 小时、重复调度、人工停止和供应商拒绝的同组回归。[后台恢复回归](../../packages/db/src/recruiting-exa-evidence.postgres.test.ts) | 服务暂时恢复后无需招聘者再下指令，有真实付费限额时仍保留原任务和现有成果。与 M2/M3 同版验收。 |
+| M6 个人记忆与技能 | 本人管理、适用岗位、启停版本、技能与个人偏好的边界已有设计和测试情景。[个人技能设计](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) | 两个用户、多个岗位及已打开的会话下，由 agent 动态发现、更新和撤回各自技能。 |
+| M7 数据与前端 | 人员和对应证据写入同一事务，现有账户变更流驱动页面更新。浏览器回归和数据归属验证归此卡。[前端旅程](../../apps/web/e2e/recruiting-navigation.spec.ts) | 保留已开页面、重复事件、重连、跨岗位和绑定 CRM 实际数据一致的独立证据。 |
+| M8 测试与发布 | 97 个历史旅程与 107 条原期望逐行映射。63 个组合情景已分配给模块，招聘者、候选人各自看自己的信息，独立评审另看证据。 | 在同一候选发布版本，完成招聘者真实全流程、原件核对及已授权的生产发布条件。 |
+
+## 原始要求与证据
+
+[63 个招聘情景、技能与验收](handoff-2026-11-30/bakeoff/recruiting-scenario-matrix.md) · [原 97 个旅程和 107 条期望](handoff-2026-11-30/bakeoff/recruiting-historical-coverage.csv)
+
+| 验收项 | 负责人 | 招聘者要得到的结果与证据 |
+|---|---|---|
+| K01 | 底座评测 | 四个 harness 各 97 个原型场景及逐项目标独立复核已存档。Pi 是原产品对照，Managed Agents 是额外试验；生产状态独立记录。[四组实测](handoff-2026-11-30/bakeoff/modal-results.md) · [评审](handoff-2026-11-30/bakeoff/agentic-review.md) · [选型](handoff-2026-11-30/bakeoff/verdict.md) |
+| K02 | 验收 | 按用户情景查对应的岗位负责人、skill、测试入口、可观察结果和未验处，覆盖原 107 条期望及后来追加的组合。[原期望](handoff-2026-11-30/expectations-journeys.md) |
+| K03 | 测试执行器 | 招聘者与每个候选人为独立 LLM，分别只看自己的界面、收件和私有目标。第三位 reviewer 查原件。模拟候选人要在本人的测试邮箱实际收到信后作答，保持原线程和身份。[招聘者入口](../../infra/acceptance/simulated-customer.mjs) · [原型入口](../../apps/sdk-proto/src/play.ts) |
+| K04 | 岗位 Main / Sourcer | 用已有 JD 和反馈了解需求，实质歧义才问。首批十人校准、画像批准再扩搜。已有结果先交，额度在下次可能超出前讲清，用户可提高额度。[校准](handoff-2026-11-30/bakeoff/launch-calibration-order.md) · [额度](handoff-2026-11-30/bakeoff/launch-search-overrun.md) |
+| K05 | Sourcer / Exa 连接器 | 把目标差额和完整排除名单交给 Exa 自行拆大任务，流式展示原服务进度、恢复读原 run；同一人只计一次。查请求、排重、费用以及有源的最终结果。[寻访验收](handoff-2026-11-30/bakeoff/launch-acceptance.md) |
+| K06 | worker / 岗位 Main | 关页、SDK 回合结束、模型超时后按原请求恢复。Exa 已归档的人员立即进入 Results，统计与搜索目标直接核对。聊天答复和文件各自报告真实交付状态，明确用户叫停和真实限制。[交付恢复](../../packages/db/src/recruiting-terminal-delivery.ts) · [长任务证据](handoff-2026-11-30/bakeoff/launch-acceptance.md) |
+| K07 | Outreach / 岗位 Main | 找到可用的联系地址、尊重停联，第一封询问兴趣。招聘者能编辑模板、单封或批量确认，打开每位发件和退信记录。[外联实证](handoff-2026-11-30/bakeoff/launch-first-email-partial-restart.md) |
+| K08 | Outreach / 岗位 Main | 直接回、转发或另起主题都恢复正确人岗。感兴趣后只补缺失且未问过的简历和首选联系方式；两岗不明确时先问清。对照实际来信和实际回复。[来信](handoff-2026-11-30/bakeoff/launch-candidate-correspondence.md) |
+| K09 | Outreach / 邮件连接器 | 十位首邀，三人问同一薪资只问招聘者一次。个人例外留给本人，批准绑定逐人原信、草稿和收件人。逐封核对部分失败、响应丢失、临发改址及恢复。[多人往来](handoff-2026-11-30/bakeoff/launch-multicandidate-conversation.md) |
+| K10 | 候选人资料 / Drive | 正文、PDF、DOCX、TXT、相同文件名多版、Drive/Docs/链接均保留归属、用途、当前版本和权限。微信、其他邮箱、GitHub、X 与 LinkedIn 按本人原话解释。验下载字节、撤权恢复和客户可见归档。[候选人材料](handoff-2026-11-30/bakeoff/launch-candidate-attachments.md) |
+| K11 | Scheduling / 岗位 Main | 预筛答案、内部整理、经准许的客户接收分开；双方空闲、邀请、改期、取消、面前资料、面后决定分别有证据。[面试](handoff-2026-11-30/bakeoff/launch-calendar.md) · [下游实证](handoff-2026-11-30/bakeoff/launch-acceptance.md) |
+| K12 | Kruit / SDK / 数据服务 | Kruit 只路由并呈现来源结果。一岗一会话，steer 修改原任务，跨设备答原卡，多项任务不会互相误停。偏好能更正撤回，私下事实限人限岗，查库按授权，重复动作受锁和回执约束。[交接](handoff-2026-11-30/bakeoff/launch-native-role-specialists.md) · [数据库](handoff-2026-11-30/bakeoff/launch-database-privileges.md) |
+| K13 | 用户技能 / 岗位 Main | 每位用户自管偏好和个人 skill。可对本人选定岗位或所有现有与新岗位生效，自主发现、起草、启停、撤回。验同工作区第二个用户、显式点名、旧会话里新版本和技能所需权限。[设计与当前接口](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
+| K14 | 岗位 Main / Outreach | 普通询价、条件是否可谈、反要约、部分接受分别处理；一人的私人条件不会流给其他人，外发版本回到本人原信。[谈判设计](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
+| K15 | Web / 数据查询 | 主聊、岗位 Results、候选人卡及已绑定 CRM 的人数与身份一致。源信、简历、名单链接能在正确岗位打开；断网重连、切标签、重登和手机均可见最新动作且没有重复卡。[卡片缓存测试](../../apps/web/src/pages/recruiting/MailReplyCards.test.tsx) · [浏览器旅程](../../apps/web/e2e/recruiting-navigation.spec.ts) |
+| K16 | 产品技能维护 / 独立验收 | 引入有维护者的 Exa、招聘 intake、Gmail、Drive、排期和谈判方法。Agent 动态选技能，独立盲测遗漏和误选，技术故障修对应工具。[技能来源与路由](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
+| K17 | 发布 | 原审批、备份恢复演练、内部实寄、同一岗位全程 agentic 验收及生产发布检查全部取证后才发布和清理旧实现。生产 DB 受限身份单列，账号管理按用户优先级后置。[发布证据](handoff-2026-11-30/bakeoff/launch-acceptance.md) |
+| K18 | 产品设计 | 主聊/岗位分工、附件 playbook 的 11 阶段、5 项业务批准和 14 条约束已完成设计与独立走查，实装和产品证据跟相应卡。[设计](handoff-2026-11-30/bakeoff/recruiting-skills-router-plan.md) |
+| K19 | 当前工作线程 | 所有新增需求、纠正、缺口与验收结果可在这张看板追溯。每个模块完成就在对话里报结果、在原卡附证据。相同要求补原卡，范围变化保留原意与新决定。[仓库协作规则](../../AGENTS.md) |
+| K20 | Exa / Jev / 专用语言服务 | 保留 Exa 原等级、分数、解释和各硬要求证据，语言要求用专用 Cloudflare 判断。待核可见且不计数，用户不答可选反馈继续工作，三个展示/停搜入口复用同一达标事实。[证据与读数](handoff-2026-11-30/bakeoff/launch-profile-evidence.md) |
+
+私有 Modal test 使用已有授权额度，实发只限内部测试收件人。真实模型、受控模型、供应商回放、浏览器回归与设计复核的结果分别记录。生产发布状态仅依据 K17 的实际结果。
