@@ -20,3 +20,9 @@ SM3-T12 的修前复现中，招聘者在岗位对话归档 Seattle 岗位，再
 本地原件保存在 `/tmp/rakazo-restore-rc19/`。修前的 `sdk-frames/req-5.json` 记录恢复工具搜索结果。第二次修后运行的 `proof-frames/` 中，`req-5.json` 至 `req-8.json` 记录归档目录、两次恢复回执和唤醒结果。`open.json`、`archived.json`、`after-clicks.json` 保存岗位和候选人。`writes.json` 保存两次状态变更。`browser-clicks.json`、`main.png` 及 `original-1.png`、`original-2.png` 保存网页复验结果。
 
 上述运行使用本地产品 API、独立 Graphile worker、隔离 PostgreSQL 与受控模型。十条合成候选人记录在归档前已写入。真实 Sonnet 自行发现并使用恢复入口的表现仍待复验。原图 SM3-T11 所写的强制确认分支与当前归档操作不同，本次复验没有经过该分支。[逐项清单](state-machine-checklist.csv)
+
+## 同一句开岗请求重试，再为另一客户开同名岗位
+
+招聘者先要求只为 Northwind 创建一个 Quality Lead。Kruit 在同一条真人消息上连续两次调用开岗工具，返回的岗位、会话和讨论组 ID 全部相同。数据库由两个岗位变为三个，主聊天里出现一张可点的岗位卡。招聘者随后另发一条消息，明确要求为 Contoso 再开一个同名岗位。此时数据库有四个岗位，第二张卡打开另一条会话，原有岗位保留。两次请求均未发邮件。模型工具选择受控，使用正式 SDK、worker 和独立数据库。
+
+SM3-B06 的重复操作与再次明确要求两种行为均已观察。SM2-B02 还描述了在同一轮坚持另开第二岗，这次两位客户分属两条真人消息。逐步对账为 `/tmp/rakazo-rc19-samename-proof.json`，原始模型回执在 `/tmp/rakazo-rc18-samename-frames/`，用户对话与最终数据库记录在 `/tmp/rakazo-rc18-samename.json`。
