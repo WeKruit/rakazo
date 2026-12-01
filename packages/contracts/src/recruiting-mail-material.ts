@@ -6,6 +6,43 @@ const link = z.strictObject({ kind: z.literal("url"), url: z.httpUrl().max(8192)
 const excerpt = z.strictObject({ kind: z.literal("text"), text: z.string().min(1).max(2000) });
 const attachment = z.strictObject({ kind: z.literal("attachment"), artifactId: Id });
 const original = z.strictObject({ sourceId: Id, providerMessageId: Id });
+export const ReadMailDispositionInput = original.extend({
+  operation: z.literal("read_mail_disposition"),
+});
+export const MailDispositionSchema = original.extend({
+  outcome: z.enum(["archived", "no_new_material", "needs_clarification"]),
+  materialReceiptIds: z.array(Id),
+  reason: z.string().trim().min(1).max(2000).optional(),
+  clarificationMessageId: Id.optional().describe(
+    "Role conversation message displaying the existing clarification question or candidate reply approval.",
+  ),
+});
+export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
+  operation: z.literal("resolve_mail_materials"),
+  materialReceiptIds: z.array(Id).default([]),
+})
+  .refine(
+    (x) => !x.clarificationMessageId || x.outcome === "needs_clarification",
+    "Only a clarification can cite a question card",
+  )
+  .refine(
+    (x) => new Set(x.materialReceiptIds).size === x.materialReceiptIds.length,
+    "Duplicate material receipt",
+  )
+  .refine(
+    (x) => x.outcome !== "archived" || x.materialReceiptIds.length > 0,
+    "Archived mail requires material receipts",
+  )
+  .refine(
+    (x) => x.outcome !== "no_new_material" || !x.materialReceiptIds.length,
+    "No new material cannot include filed receipts",
+  )
+  .refine(
+    (x) => x.outcome === "archived" || x.reason,
+    "Explain the outstanding question or why there is no new material",
+  );
+export type MailDisposition = z.infer<typeof MailDispositionSchema>;
+export type ResolveMailMaterials = z.infer<typeof ResolveMailMaterialsInput>;
 export const ReadMailFilesInput = original.extend({ operation: z.literal("read_mail_files") });
 export const ArchiveMailMaterialInput = original
   .extend({
@@ -81,6 +118,7 @@ export const ListCandidateMaterialsInput = z.strictObject({
     .max(10),
 });
 const listedMaterial = ArchivedMailMaterialSchema.extend({
+  materialReceiptId: Id.optional(),
   source: z.discriminatedUnion("kind", [
     ...ArchivedMailMaterialSchema.shape.source.options,
     savedFile

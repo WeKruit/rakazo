@@ -1,7 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { ArchiveMailMaterial, RecruitingCorrespondence } from "@rakazo/contracts";
-import { createDb, createRoleCampaign, projectRecruitingInboxMessages } from "@rakazo/db";
+import { boundDirectApprovalRequest } from "@rakazo/core";
+import {
+  createDb,
+  createRoleCampaign,
+  createThreadMessageInTransaction,
+  type Prisma,
+  pauseRunForInput,
+  projectRecruitingInboxMessages,
+  submitConversationWakeOnce,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adapterContextFor } from "./agent-session/tools/adapter-context.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
@@ -10,6 +19,10 @@ import { createEffectLedger } from "./agent-session/tools/effects.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import type { RecruitingToolDeps } from "./agent-session/tools/recruiting/turn.js";
 import { readActorArtifact } from "./artifact-read.js";
+import {
+  readCandidateMailDisposition,
+  roleMailDispositionProgress,
+} from "./candidate-mail-disposition.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
 
@@ -838,5 +851,368 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       release();
       await pending;
     }
+  });
+  async function deliverOriginals(threadId: string, [first, ...context]: [string, ...string[]]) {
+    const anchor = await prisma.recruitingInboxMessage.findFirstOrThrow({
+      where: {
+        ...scope,
+        roleId: threadId,
+        sourceId,
+        email: { path: ["providerMessageId"], equals: first },
+      },
+      select: { id: true },
+    });
+    const key = { ...scope, threadId, botId };
+    const wake = (await prisma.$transaction((tx) =>
+      submitConversationWakeOnce(tx, key, {
+        kind: "followUp",
+        trigger: "recruiting_checkin",
+        payload: {
+          internal: true,
+          text: "Candidate originals",
+          wakeKey: "inbound-mail:" + anchor.id,
+          checkinReplyIds: [first, ...context],
+        },
+      }),
+    ))!;
+    const session = { ...key, sessionId: wake.sessionId };
+    return {
+      session,
+      inputId: wake.inputId,
+      outstanding: async () =>
+        (await roleMailDispositionProgress(prisma, session, wake.inputId)).missing,
+    };
+  }
+
+  it("keeps a racing no-material decision from concealing a new filing", async () => {
+    const providerMessageId = randomUUID();
+    const original = { sourceId, providerMessageId };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [receipt(providerMessageId, body, "2025-01-05T00:00:00Z")],
+      observedAt: new Date(),
+    });
+    const wake = await deliverOriginals(roleId, [providerMessageId]);
+    const [, filed] = await Promise.allSettled([
+      run({
+        operation: "resolve_mail_materials",
+        ...original,
+        outcome: "no_new_material",
+        reason: "Nothing else to retain.",
+      }),
+      run(item("resume", { kind: "url", url: cv }, { providerMessageId })),
+    ]);
+    expect(filed.status).toBe("fulfilled");
+    expect(await wake.outstanding()).toEqual([providerMessageId]);
+    expect(await readCandidateMailDisposition(prisma, actor, { roleId, ...original })).toBeNull();
+  });
+
+  it("attributes a single native question to the exact delivered original without interpreting its wording", async () => {
+    const providerMessageId = randomUUID();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [receipt(providerMessageId, body, "2025-01-05T00:00:00Z")],
+      observedAt: new Date(),
+    });
+    const wake = await deliverOriginals(roleId, [providerMessageId]);
+    await run({
+      operation: "resolve_mail_materials",
+      sourceId,
+      providerMessageId,
+      outcome: "needs_clarification",
+      reason: "Ownership of work sample",
+    });
+    expect(
+      await pauseRunForInput(prisma, {
+        spaceId: id,
+        threadId: roleId,
+        botId,
+        runId,
+        blocks: [
+          {
+            kind: "ask",
+            toolCallId: randomUUID(),
+            text: "作品是谁的？",
+            status: "pending",
+            actions: [
+              { id: "choice-1", label: "Robin" },
+              { id: "choice-2", label: "Casey" },
+            ],
+          },
+        ],
+      }),
+    ).toBe(true);
+    try {
+      expect(await wake.outstanding()).toEqual([providerMessageId]);
+      await prisma.sessionInput.update({
+        where: { id: wake.inputId },
+        data: { operationId: runId },
+      });
+      expect(await roleMailDispositionProgress(prisma, wake.session, wake.inputId)).toEqual({
+        missing: [],
+        pendingClarification: true,
+      });
+    } finally {
+      await prisma.run.update({ where: { id: runId }, data: { status: "running" } });
+    }
+  });
+
+  it("settles only the assigned original with every filed receipt visible on its candidate profile", async () => {
+    const providerMessageId = randomUUID();
+    const correctionId = randomUUID();
+    const corrected = receipt(providerMessageId, body, "2025-01-05T00:00:00.000Z");
+    const correction = receipt(
+      correctionId,
+      "Please keep my other material under this role.",
+      "2025-01-06T00:00:00.000Z",
+    );
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [corrected, correction],
+      observedAt: new Date(),
+    });
+    const resolve = (outcome: string, fields: Record<string, unknown> = {}) =>
+      run({ operation: "resolve_mail_materials", sourceId, providerMessageId, outcome, ...fields });
+    await expect(resolve("no_new_material", { reason: "No new material" })).rejects.toThrow(
+      /assigned original/i,
+    );
+    const wake = await deliverOriginals(roleId, [correctionId, providerMessageId]);
+    const { outstanding } = wake;
+    expect(await outstanding()).toEqual([correctionId, providerMessageId]);
+    await expect(
+      resolve("no_new_material", { reason: "Nothing", providerMessageId: randomUUID() }),
+    ).rejects.toThrow(/assigned original/i);
+    await expect(
+      resolve("no_new_material", { reason: "Nothing", sourceId: randomUUID() }),
+    ).rejects.toThrow(/assigned original/i);
+    await expect(resolve("archived", { materialReceiptIds: [randomUUID()] })).rejects.toThrow(
+      /receipt/i,
+    );
+    const archive = async (
+      category: ArchiveMailMaterial["category"],
+      url: string,
+      messageId = providerMessageId,
+    ) => {
+      const result = await run(
+        item(category, { kind: "url", url }, { providerMessageId: messageId }),
+      );
+      expect(result).toHaveProperty("materialReceiptId", expect.any(String));
+      return (result as { materialReceiptId: string }).materialReceiptId;
+    };
+    const first = await archive("portfolio", portfolio);
+    const unrelated = await archive("portfolio", portfolio, old);
+    await expect(resolve("archived", { materialReceiptIds: [unrelated] })).rejects.toThrow(
+      /receipt/i,
+    );
+    await expect(resolve("no_new_material", { reason: "Nothing new." })).rejects.toThrow(
+      /receipt/i,
+    );
+    const pending = {
+      reason: "Please identify who owns the second link.",
+      materialReceiptIds: [first],
+    };
+    expect(await resolve("needs_clarification", pending)).toMatchObject({
+      outcome: "needs_clarification",
+      ...pending,
+    });
+    expect(await outstanding()).toEqual([correctionId, providerMessageId]);
+    const teammate = await prisma.bot.create({
+      data: { ...scope, name: "Coordinator", color: "blue" },
+    });
+    await prisma.chatGroupMember.create({ data: { groupId, botId: teammate.id } });
+    const sharedRun = await prisma.run.create({
+      data: { ...scope, botId: teammate.id, threadId: roleId, trigger: "user", status: "running" },
+    });
+    const sharedKey = { spaceId: id, threadId: roleId, botId: teammate.id, runId: sharedRun.id };
+    expect(
+      await pauseRunForInput(prisma, {
+        ...sharedKey,
+        blocks: [
+          {
+            kind: "ask",
+            toolCallId: randomUUID(),
+            text: "这些材料分别属于谁？",
+            status: "pending",
+            actions: [
+              { id: "choice-1", label: "Robin" },
+              { id: "choice-2", label: "Casey" },
+            ],
+          },
+        ],
+      }),
+    ).toBe(true);
+    const question = await prisma.message.findFirstOrThrow({
+      where: { runId: sharedRun.id, threadId: roleId, role: "bot" },
+    });
+    const bound = { ...pending, clarificationMessageId: question.id };
+    expect(await resolve("needs_clarification", bound)).toMatchObject(bound);
+    expect(await outstanding()).toEqual([correctionId]);
+    await prisma.run.update({ where: { id: sharedRun.id }, data: { status: "completed" } });
+    expect(await outstanding()).toEqual([correctionId, providerMessageId]);
+    expect(
+      await run({ operation: "read_mail_disposition", sourceId, providerMessageId }),
+    ).toMatchObject({
+      disposition: { outcome: "needs_clarification", reason: pending.reason },
+    });
+    const draft = {
+      from: "hiring@example.test",
+      to: [friend],
+      cc: [],
+      bcc: [],
+      subject: "Re: Materials",
+      body: "Please identify the owner.",
+      inReplyTo: { sourceId, emailId: providerMessageId, threadId: "thread", subject, sender },
+      status: "needs_approval" as const,
+      sentAt: null,
+    };
+    const draftRun = await prisma.run.create({
+      data: {
+        ...scope,
+        botId: teammate.id,
+        threadId: roleId,
+        trigger: "user",
+        status: "waiting_input",
+      },
+    });
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId: draftRun.id,
+        kind: "mcp__mail__native_instantly_reply_to_email",
+        status: "intended",
+        idempotencyKey: randomUUID(),
+        request: [],
+        result: { mailReplyApproval: draft },
+      },
+    });
+    const reply = {
+      kind: "ask" as const,
+      text: "Review reply",
+      approvalEffectId: effect.id,
+      status: "pending" as const,
+      mailReply: draft,
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "deny", label: "Discard" },
+      ],
+    };
+    const card = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: roleId,
+        runId: draftRun.id,
+        botId: teammate.id,
+        role: "bot",
+        blocks: [reply],
+      }),
+    );
+    const bindDraft = () =>
+      resolve("needs_clarification", { ...pending, clarificationMessageId: card.id });
+    await expect(bindDraft()).rejects.toThrow(/clarification draft/i);
+    await prisma.message.update({
+      where: { id: card.id },
+      data: {
+        blocks: [
+          {
+            ...reply,
+            mailReply: { ...draft, to: [sender], inReplyTo: { ...draft.inReplyTo, emailId: old } },
+          },
+        ],
+      },
+    });
+    await expect(bindDraft()).rejects.toThrow(/clarification draft/i);
+    await prisma.message.update({
+      where: { id: card.id },
+      data: { blocks: [{ ...reply, mailReply: { ...draft, to: [sender] } }] },
+    });
+    await expect(bindDraft()).rejects.toThrow(/clarification draft/i);
+    const request = boundDirectApprovalRequest(
+      {
+        connectorId: "mcp",
+        resourceId: sourceId,
+        resourceRevision: 1,
+        toolName: "native_instantly_reply_to_email",
+      },
+      { reply_to_uuid: providerMessageId, eaccount: draft.from, to: sender, body_text: draft.body },
+      "__rakazoCatalogTool",
+    );
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { request: request as Prisma.InputJsonValue },
+    });
+    await bindDraft();
+    expect(await outstanding()).toEqual([correctionId]);
+    await prisma.externalEffect.update({ where: { id: effect.id }, data: { status: "denied" } });
+    expect(await outstanding()).toEqual([correctionId, providerMessageId]);
+    const second = await archive("profile", profile);
+    expect(await outstanding()).toEqual([correctionId, providerMessageId]);
+    expect(
+      await run({ operation: "read_mail_disposition", sourceId, providerMessageId }),
+    ).toMatchObject({
+      disposition: { outcome: "needs_clarification", reason: pending.reason },
+    });
+    await expect(resolve("needs_clarification", pending)).rejects.toThrow(/receipt/i);
+    await expect(resolve("archived", { materialReceiptIds: [second] })).rejects.toThrow(/receipt/i);
+    const ids = [first, second].sort();
+    const [a, b] = await Promise.all([
+      resolve("archived", { materialReceiptIds: ids }),
+      resolve("archived", { materialReceiptIds: [...ids].reverse() }),
+    ]);
+    expect(a).toEqual(b);
+    expect(a).toMatchObject({
+      outcome: "archived",
+      materialReceiptIds: ids,
+      providerMessageId,
+      sourceId,
+    });
+    expect(
+      await readCandidateMailDisposition(prisma, actor, { roleId, sourceId, providerMessageId }),
+    ).toEqual(a);
+    expect(
+      await readCandidateMailDisposition(prisma, actor, {
+        roleId: other,
+        sourceId,
+        providerMessageId,
+      }),
+    ).toBeNull();
+    await expect(
+      resolve("needs_clarification", { ...pending, materialReceiptIds: ids }),
+    ).rejects.toThrow(/already/i);
+    const noNew = {
+      reason: "The correction only confirms the role.",
+      providerMessageId: correctionId,
+    };
+    expect(await resolve("no_new_material", noNew)).toMatchObject({
+      outcome: "no_new_material",
+      materialReceiptIds: [],
+    });
+    expect(await outstanding()).toEqual([]);
+    await archive("portfolio", portfolio);
+    expect(await outstanding()).toEqual([]);
+    await archive("resume", cv);
+    expect(await outstanding()).toEqual([providerMessageId]);
+    const otherCorrectionId = randomUUID();
+    const otherCorrection = receipt(
+      otherCorrectionId,
+      "The recruiter moved the original to another role.",
+      "2025-01-07T00:00:00.000Z",
+    );
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: other,
+      emails: [corrected, otherCorrection],
+      observedAt: new Date(),
+    });
+    const reassigned = await deliverOriginals(other, [otherCorrectionId, providerMessageId]);
+    expect(await outstanding()).toEqual([]);
+    expect(await reassigned.outstanding()).toEqual([otherCorrectionId, providerMessageId]);
+    await expect(resolve("no_new_material", { reason: "No longer mine." })).rejects.toThrow(
+      /assigned original/i,
+    );
+    await expect(
+      roleMailDispositionProgress(
+        prisma,
+        { ...wake.session, sessionId: randomUUID() },
+        wake.inputId,
+      ),
+    ).rejects.toThrow();
   });
 });

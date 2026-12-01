@@ -12,6 +12,10 @@ import {
   getRecruitingCrmTarget,
 } from "@rakazo/db";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
+import {
+  readCandidateMailDisposition,
+  resolveMailMaterials,
+} from "../../../candidate-mail-disposition.js";
 import { readMailFiles } from "../../../candidate-mail-files.js";
 import { readCandidateMailMaterials } from "../../../candidate-mail-materials.js";
 import {
@@ -63,6 +67,21 @@ export function recordTools(
       const turn = await loadTurn(deps, call);
       const input = RecruitingNotesToolInputSchema.parse(args);
       const actor = turn.actor;
+      if (
+        input.operation === "resolve_mail_materials" ||
+        input.operation === "read_mail_disposition"
+      ) {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId) throw new Error("Read and resolve mail in its assigned role conversation.");
+        return input.operation === "resolve_mail_materials"
+          ? resolveMailMaterials(deps.prisma, turn, roleId, input)
+          : {
+              disposition: await readCandidateMailDisposition(deps.prisma, actor, {
+                roleId,
+                ...input,
+              }),
+            };
+      }
       if (input.operation === "list_materials") {
         if (!turn.thread.activeRecruitingRoleId)
           throw new Error("Read materials in their assigned role conversation.");

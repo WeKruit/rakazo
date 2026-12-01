@@ -6,6 +6,7 @@ import type { ToolCall } from "./agent-session/tools/contract.js";
 import { effectKey } from "./agent-session/tools/effects.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
 import { driveFileReference, readDriveAccess } from "./candidate-drive-access.js";
+import { lockMailDisposition, reopenMailDisposition } from "./candidate-mail-disposition.js";
 import {
   MATERIAL_EFFECT,
   materialReceiptInScope,
@@ -78,7 +79,10 @@ export async function archiveMailMaterial(
           ))
       )
         throw new IsolationError();
-      return (await projectMailMaterialFiles(prisma, actor, [previous]))[0]!;
+      return {
+        ...(await projectMailMaterialFiles(prisma, actor, [previous]))[0]!,
+        materialReceiptId: original.id,
+      };
     }
     if (original.status !== "intended" && original.status !== "executing")
       throw Error("The earlier material filing failed. Verify the original and file it again.");
@@ -88,16 +92,7 @@ export async function archiveMailMaterial(
     source.driveAccess = await readDriveAccess(deps, turn, material, source.url);
 
   const winner = await prisma.$transaction(async (tx) => {
-    // Receipt creation is the filing itself. Serialize only commits concerning this item.
-    const lock = JSON.stringify([
-      MATERIAL_EFFECT,
-      roleId,
-      inboxId,
-      candidateKey,
-      category,
-      input.source,
-    ]);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+    await lockMailDisposition(tx, inboxId);
     call.signal.throwIfAborted();
     const latest =
       !drive &&
@@ -154,10 +149,16 @@ export async function archiveMailMaterial(
       select: { id: true, result: true, request: true },
     });
     if (!isDeepStrictEqual(decision(stored.request), filing)) throw new IsolationError();
+    await reopenMailDisposition(tx, inboxId);
     return stored;
   });
   await call.memo.setMemo("archivedMaterialReceipt", winner.id);
-  return (
-    await projectMailMaterialFiles(prisma, actor, [ArchivedMailMaterialSchema.parse(winner.result)])
-  )[0]!;
+  return {
+    ...(
+      await projectMailMaterialFiles(prisma, actor, [
+        ArchivedMailMaterialSchema.parse(winner.result),
+      ])
+    )[0]!,
+    materialReceiptId: winner.id,
+  };
 }

@@ -30,7 +30,9 @@ import {
   sessionTopic,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
+import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
   type NativePeerReceipt,
@@ -92,6 +94,8 @@ type Input = SessionInputRow & {
     originalRequestId?: string;
     internal?: boolean;
     answeredCardId?: string;
+    wakeKey?: string;
+    candidateMailChoice?: unknown;
     nativePeer?: NativePeerReceipt;
   } & ClaudeCardAnswer;
 };
@@ -117,12 +121,24 @@ export function claudeUserInput(
 }
 type Run = {
   id: string;
+  mailInputId?: string;
   stopKind?: RunBudgetLimit | "model_blocked";
   apiFailure?: string;
   input?: Input;
   source?: Source;
   answer?: ClaudeCardAnswer;
 };
+function roleMailInputId(input: Input | undefined) {
+  if (
+    input?.kind === "followUp" &&
+    input.trigger === "recruiting_checkin" &&
+    input.payload.internal === true &&
+    !input.payload.candidateMailChoice &&
+    input.payload.wakeKey?.startsWith("inbound-mail:")
+  )
+    return input.id;
+}
+
 function nativeMessageReceipt(result: unknown): string | undefined {
   if (!result || typeof result !== "object") return;
   const receipt = result as { success?: unknown; msg_id?: unknown };
@@ -170,6 +186,7 @@ export async function driveClaudeRecruitingSession(
   const allSignals = AbortSignal.any([controller.signal, signal]);
   const queue: SDKUserMessage[] = [];
   const submitted = new Map<string, Input>();
+  const observedMailInputs = new Map<string, Input>();
   let lastAnswer: { uuid: string; text: string } | undefined;
   let withheld: { uuid: string; text: string }[] = [];
   const seenWhenConsumed = new Map<string, number>();
@@ -217,6 +234,7 @@ export async function driveClaudeRecruitingSession(
   }
   const start = async (r: Run, configureEffort = true) => {
     run = r;
+    observedMailInputs.clear();
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
     turnTimeout = setTimeout(() => {
@@ -247,7 +265,11 @@ export async function driveClaudeRecruitingSession(
     }
     return r;
   };
-  const finish = async (error?: Error, settledReturn?: PeerReturn) => {
+  const finish = async (
+    error?: Error,
+    settledReturn?: PeerReturn,
+    settledInputs?: { receipts: Input[]; resumeCheckpoint?: string },
+  ) => {
     if (!run) return;
     const { id, input, stopKind } = run;
     // A limit is terminal for this input. A replacement worker must not start the expired
@@ -259,6 +281,19 @@ export async function driveClaudeRecruitingSession(
         if (stopKind) {
           await tx.run.update({ where: { id }, data: { stopKind } });
           if (input) await recordDelivery(tx, input, id);
+        }
+        // Persist observed SDK consumption with the terminal run, including failed material
+        // checks and recovered cards: a crash after this commit must not repeat a paid turn.
+        if (settledInputs) {
+          for (const receipt of settledInputs.receipts) await recordDelivery(tx, receipt, id);
+          if (settledInputs.resumeCheckpoint)
+            await tx.sessionValue.deleteMany({
+              where: {
+                ...getKey("deferred"),
+                session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
+                value: { path: ["id"], equals: settledInputs.resumeCheckpoint },
+              },
+            });
         }
         if (settledReturn) {
           await tx.sessionValue.deleteMany({
@@ -409,14 +444,32 @@ export async function driveClaudeRecruitingSession(
     });
     const endpoint = peer;
     if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
-    const deferred = (await getValue("deferred")) as {
-      id: string;
-      effectId?: string;
-      runId?: string;
-      cursor?: string;
-      name?: string;
-    } | null;
+    const savedCard = (await getValue("deferred")) as ClaudeCardCheckpoint | null;
+    const deferred = hasTranscript ? await currentClaudeCard(db, key, savedCard) : savedCard;
+    if (deferred && deferred !== savedCard) await setValue("deferred", deferred);
     const roleAgent = endpoint.recruiting && endpoint.title !== "kruit";
+    const activeMailInput = () =>
+      roleAgent ? (run?.mailInputId ?? roleMailInputId(run?.input)) : undefined;
+    const checkMailDisposition = async (
+      inputId: string,
+    ): Promise<{ error?: Error; pendingClarification?: boolean }> => {
+      try {
+        const progress = await roleMailDispositionProgress(db, key, inputId);
+        if (progress.missing.length)
+          return {
+            error: new Error(
+              `Candidate mail is missing a material disposition or its clarification receipt for these provider message IDs: ${JSON.stringify(progress.missing)}.`,
+            ),
+          };
+        return { pendingClarification: progress.pendingClarification };
+      } catch {
+        return {
+          error: new Error(
+            "The recorded material disposition could not be verified for this role's inbound mail.",
+          ),
+        };
+      }
+    };
     let owed = roleAgent ? ((await getValue("peerReturn")) as PeerReturn | null) : null;
     let writingReturn = Promise.resolve();
     const saveReturn = (value: PeerReturn | null) => {
@@ -462,21 +515,30 @@ export async function driveClaudeRecruitingSession(
       // A parent can stop between native child notifications, including when the
       // recruiter addressed this role directly and no peer return is owed.
       awaitingBackground = Boolean(event.background_tasks?.length);
-      if (awaitingBackground || !owed || owed.runId !== run?.id || currentReturnReceipt(owed))
-        return {};
-      for (const send of peerSends(owed).filter((send) => !send.receipt)) {
-        const receipt = await originalReceipt(send.callId);
-        if (receipt && owed) await confirmReturn(owed, send.callId, receipt);
+      if (awaitingBackground) return {};
+      const reasons: string[] = [];
+      const mailInputId = activeMailInput();
+      if (mailInputId && !event.stop_hook_active) {
+        const { error } = await checkMailDisposition(mailInputId);
+        if (error)
+          reasons.push(
+            error.message +
+              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original.",
+          );
       }
-      if (owed && currentReturnReceipt(owed)) return {};
-      // The SDK can resume a child with a queued follow-up after this parent Stop.
-      // The settled result below checks the return receipt once all native work is drained.
-      if (event.stop_hook_active) return {};
-      return {
-        decision: "block" as const,
-        reason:
-          "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. A local reply alone does not reach Kruit.",
-      };
+      if (owed && owed.runId === run?.id && !currentReturnReceipt(owed)) {
+        for (const send of peerSends(owed).filter((send) => !send.receipt)) {
+          const receipt = await originalReceipt(send.callId);
+          if (receipt && owed) await confirmReturn(owed, send.callId, receipt);
+        }
+        if (owed && !currentReturnReceipt(owed))
+          reasons.push(
+            "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. A local reply alone does not reach Kruit.",
+          );
+      }
+      // The SDK gets one Stop continuation. Its settled result independently verifies receipts.
+      if (event.stop_hook_active || !reasons.length) return {};
+      return { decision: "block" as const, reason: reasons.join(" ") };
     };
     let recoveringReturn = false;
     const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
@@ -614,7 +676,25 @@ export async function driveClaudeRecruitingSession(
         });
         if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
       }
+      // Older native checkpoints identify the originating input by their run ID.
+      const priorMailId =
+        roleAgent && deferred.runId && !deferred.mailInputId
+          ? await db.sessionInput.findFirst({
+              where: {
+                sessionId: key.sessionId,
+                id: deferred.runId,
+                kind: "followUp",
+                trigger: "recruiting_checkin",
+                payload: { path: ["wakeKey"], string_starts_with: "inbound-mail:" },
+              },
+              select: { id: true },
+            })
+          : null;
+      const mailInputId = deferred.mailInputId ?? priorMailId?.id;
+      if (mailInputId && deferred.resumingInputId !== first.id)
+        await setValue("deferred", { ...deferred, mailInputId, resumingInputId: first.id });
       await start({
+        mailInputId,
         id: first.id,
         input: first,
         source: await source(first),
@@ -629,6 +709,31 @@ export async function driveClaudeRecruitingSession(
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
+      if (deferred.interruptedBeforeDeferral) {
+        // The SDK never suspended this call. Use the same exact approved request dispatcher
+        // as native resume and give the restored conversation its actual product outcome.
+        const resolution = withdrawn
+          ? { unavailable: withdrawn.reason }
+          : answer.effectId && answer.approved
+            ? await runApprovedCall(
+                { prisma: db, services: deps.runner.services, config, signal: allSignals },
+                first.id,
+                first,
+                answer.effectId,
+              )
+            : { text: answer.text, result: answer.result, approved: answer.approved };
+        queue.push(
+          claudeUserInput(first, endpoint.nativeSessionId, [
+            {
+              type: "text",
+              text: JSON.stringify({
+                resolvedCard: { toolCallId: deferred.id, outcome: resolution },
+              }),
+            },
+          ]),
+        );
+        humanDecisionSent = true;
+      }
     }
     const effective = async (): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
@@ -826,6 +931,9 @@ export async function driveClaudeRecruitingSession(
             press: true,
           });
       }
+      // A native peer can start a run while the pump is loading grants for a mail wake.
+      // Mail starts its own turn, so its original can never attach to unrelated native work.
+      if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
       if (!run)
         await start({
           id: i.id,
@@ -1295,7 +1403,16 @@ export async function driveClaudeRecruitingSession(
           await admittingPeer;
           admittingPeer = undefined;
         }
-        if (m.type === "assistant" && !m.parent_tool_use_id && run) run.apiFailure = m.error;
+        if (m.type === "assistant" && !m.parent_tool_use_id && run) {
+          run.apiFailure = m.error;
+          if (activeMailInput()) {
+            for (const uuid of m.user_message_uuids ??
+              (m.user_message_uuid ? [m.user_message_uuid] : [])) {
+              const input = uuid === resumeInput?.id ? resumeInput : submitted.get(uuid);
+              if (input) observedMailInputs.set(uuid, input);
+            }
+          }
+        }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
           if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
             humanDecisionConsumed =
@@ -1308,9 +1425,11 @@ export async function driveClaudeRecruitingSession(
             .join("");
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
-            if ([...submitted.values()].some((i) => i.payload.nativePeer))
-              withheld.push(lastAnswer);
-            else await projection.postText(run.id, text, m.uuid);
+            if (!activeMailInput()) {
+              if ([...submitted.values()].some((i) => i.payload.nativePeer))
+                withheld.push(lastAnswer);
+              else await projection.postText(run.id, text, m.uuid);
+            }
           }
         }
         if (m.type !== "result") continue;
@@ -1400,6 +1519,15 @@ export async function driveClaudeRecruitingSession(
           );
           incoming.push(...pending.filter((i) => folded.includes(i.payload.nativePeer!.prompt)));
         }
+        const mailInputId = activeMailInput();
+        const waitingForHumanEcho =
+          resumeInput?.kind === "message" &&
+          humanDecisionSent &&
+          !consumed.includes(resumeInput.id);
+        const mailSettled =
+          mailInputId && !held && !error && !awaitingBackground && !waitingForHumanEcho;
+        const mailProgress = mailSettled ? await checkMailDisposition(mailInputId) : undefined;
+        error ??= mailProgress?.error;
         if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
           // Bind the true final SDK answer before exposing it. A worker that dies after
           // publication can acknowledge this exact message without asking the model again.
@@ -1414,8 +1542,29 @@ export async function driveClaudeRecruitingSession(
           });
           await projection.postText(id, m.result, answerId);
         }
-        if (!incoming.length && !held && !error)
-          for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
+        if (!incoming.length && !held && !error) {
+          const answeredSteer = consumed.some((uuid) => {
+            const input = submitted.get(uuid);
+            return (
+              input?.kind === "message" &&
+              input.trigger === "user" &&
+              input.messageId &&
+              !input.payload.internal &&
+              input.id !== resumeInput?.id
+            );
+          });
+          if (
+            mailSettled &&
+            (!mailProgress?.pendingClarification || answeredSteer || m.origin?.kind === "peer") &&
+            m.subtype === "success" &&
+            m.result.trim()
+          ) {
+            const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
+            await projection.postText(id, m.result, answerId);
+          } else if (!mailInputId) {
+            for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
+          }
+        }
         withheld = [];
         lastAnswer = undefined;
         if (!held && !error && awaitingBackground) {
@@ -1463,35 +1612,41 @@ export async function driveClaudeRecruitingSession(
             id: held.id,
             name: held.name,
             effectId: card.approvalEffectId,
+            mailInputId,
             runId: id,
             cursor,
           });
         }
         // A native replay can finish before the following keyboard message runs. Both belong
         // to the same human decision; keep its product run open until the SDK consumes it.
-        if (
-          !held &&
-          !error &&
-          resumeInput?.kind === "message" &&
-          humanDecisionSent &&
-          !consumed.includes(resumeInput.id)
-        ) {
+        if (!held && !error && waitingForHumanEcho) {
           settling = false;
           continue;
         }
-        if (!held && deferred && resumeInput) await setValue("deferred", null);
+        const checkpointReceipt = mailInputId || deferred?.interruptedBeforeDeferral;
+        if (!held && deferred && resumeInput && !checkpointReceipt)
+          await setValue("deferred", null);
         const acknowledgements = consumed.flatMap((uuid) =>
           submitted.has(uuid) ? [submitted.get(uuid)!] : [],
         );
         if (resumeInput) acknowledgements.push(resumeInput);
-        for (const i of incoming)
+        for (const i of [...incoming, ...observedMailInputs.values()])
           if (!acknowledgements.some((a) => a.id === i.id)) acknowledgements.push(i);
         // Older error/deferral frames omit the UUID. Match only an unambiguous active original.
         if (!acknowledgements.length && (held || error) && run.input && submitted.has(run.input.id))
           acknowledgements.push(run.input);
         const settledReturn =
           owed?.runId === id && currentReturnReceipt(owed) && !held ? owed : undefined;
-        await finish(error, settledReturn);
+        await finish(
+          error,
+          settledReturn,
+          checkpointReceipt && !held
+            ? {
+                receipts: acknowledgements,
+                resumeCheckpoint: resumeInput && deferred ? deferred.id : undefined,
+              }
+            : undefined,
+        );
         recoveringReturn = false;
         if (settledReturn && settledReturn === owed) owed = null;
         for (const i of acknowledgements) await mark(i, id);
@@ -1534,10 +1689,26 @@ export async function driveClaudeRecruitingSession(
         // A cancelled, failed or completed operation is never restarted by a peer wake.
         await saveReturn(null);
       } else {
+        const queuedMail = queued.find((i) => roleMailInputId(i) === owed!.runId);
         await start({
           id: owed.runId,
+          input: queuedMail,
           source: owed.sourceMessageId ? { messageId: owed.sourceMessageId } : undefined,
         });
+        if (
+          queuedMail &&
+          (await db.sessionEntry.findFirst({
+            where: {
+              sessionId: key.sessionId,
+              type: "claude",
+              customType: "",
+              id: JSON.stringify(["claude", "", queuedMail.id]),
+              body: { path: ["type"], equals: "user" },
+            },
+            select: { id: true },
+          }))
+        )
+          observedMailInputs.set(queuedMail.id, queuedMail);
         const home = addresses.find((a) => a.address === "kruit");
         for (const send of peerSends(owed).filter((send) => !send.receipt)) {
           const receipt = await originalReceipt(send.callId);
@@ -1579,13 +1750,17 @@ export async function driveClaudeRecruitingSession(
         if (owed.callId) {
           // A submitted tool is never retried when its native receipt cannot be recovered.
           const settledReturn = owed;
+          const mailInputId = activeMailInput();
           await finish(
             currentReturnReceipt(owed)
-              ? undefined
+              ? mailInputId
+                ? (await checkMailDisposition(mailInputId)).error
+                : undefined
               : new Error(
                   "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",
                 ),
             settledReturn,
+            observedMailInputs.size ? { receipts: [...observedMailInputs.values()] } : undefined,
           );
           if (settledReturn === owed) owed = null;
         } else {
@@ -1614,6 +1789,10 @@ export async function driveClaudeRecruitingSession(
     pump();
     await consume;
     if (fatal) throw fatal;
+    if (!closing && !allSignals.aborted && activeMailInput())
+      throw new Error(
+        "The native session closed before the candidate mail turn produced a result.",
+      );
     return outcome;
   } catch (error) {
     if ((!allSignals.aborted && !closing) || fatal) {
@@ -1624,7 +1803,16 @@ export async function driveClaudeRecruitingSession(
           | undefined;
         if (first) await start({ id: first.id, input: first }, false);
       }
-      await finish(failure);
+      await finish(
+        failure,
+        undefined,
+        observedMailInputs.size
+          ? {
+              receipts: [...observedMailInputs.values()],
+              resumeCheckpoint: resumeInput && run?.answer?.toolCallId,
+            }
+          : undefined,
+      );
       throw failure;
     }
     return outcome;

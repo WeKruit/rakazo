@@ -1,0 +1,447 @@
+import { tmpdir } from "node:os";
+import { afterEach, expect, it, vi } from "vitest";
+import { driveClaudeRecruitingSession } from "./claude-driver.js";
+
+const native = vi.hoisted(() => ({
+  query: vi.fn(),
+  pending: vi.fn(),
+  delivered: vi.fn(),
+  finish: vi.fn(),
+  dispatch: vi.fn(),
+  beforeFinish: vi.fn(),
+  post: vi.fn(),
+  unresolved: vi.fn(),
+  title: "role-one",
+}));
+vi.mock("@anthropic-ai/claude-agent-sdk", () => ({ query: native.query }));
+vi.mock("@rakazo/db", async (load) => ({
+  ...(await load<typeof import("@rakazo/db")>()),
+  acquireSessionLease: async () => ({ fence: 1 }),
+  releaseSessionLease: vi.fn(),
+  pendingSessionInputs: native.pending,
+  markSessionInputDelivered: native.delivered,
+}));
+vi.mock("../candidate-mail-disposition.js", () => ({
+  roleMailDispositionProgress: native.unresolved,
+}));
+vi.mock("../send-confirmation.js", () => ({ closeUnusedCardConfirmations: vi.fn() }));
+vi.mock("./session-load.js", () => ({
+  RECRUITING_CLAUDE_MODEL: "fake",
+  recruitingClaudeEffort: vi.fn(),
+  loadSessionConfig: async () => ({
+    skills: [],
+    currentSkills: async () => [],
+    runFacts: async () => [],
+    toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }] },
+  }),
+}));
+vi.mock("./room-catchup.js", () => ({
+  prismaCatchupSource: vi.fn(),
+  roomCatchup: async () => ({ messages: [], seenThrough: 1 }),
+}));
+vi.mock("./claude-peers.js", () => ({
+  openClaudePeer: async () => ({
+    recruiting: true,
+    title: native.title,
+    nativeSessionId: "native",
+    cwd: tmpdir(),
+    configDir: tmpdir(),
+    runtimeDir: tmpdir(),
+    started: vi.fn(),
+    closed: vi.fn(),
+    addresses: async () => [],
+  }),
+}));
+vi.mock("./claude-tool-server.js", () => ({
+  createClaudeToolServer: vi.fn(() => ({})),
+  listenClaudeTools: async () => ({ close: vi.fn() }),
+  claudeRecruitingSpecialists: vi.fn(),
+}));
+vi.mock("./claude-skills.js", () => ({ writeClaudeSkills: async () => [] }));
+vi.mock("./claude-transcript.js", () => ({ claudeTranscript: vi.fn() }));
+vi.mock("./run-projection.js", () => ({
+  createRunProjection: () => ({
+    openRun: vi.fn(),
+    finishRun: native.finish,
+    postText: native.post,
+  }),
+}));
+vi.mock("./session-driver.js", () => ({
+  runApprovedCall: native.dispatch,
+  runInputOf: () => ({ trigger: "recruiting_checkin" }),
+}));
+vi.mock("./session-host.js", () => ({
+  inputMessage: () => ({}),
+  SESSION_HOST_TIMING: { renewMs: 60_000 },
+}));
+
+const key = {
+  sessionId: "session",
+  threadId: "role-thread",
+  botId: "bot",
+  userId: "owner",
+  spaceId: "space",
+};
+const mail = {
+  id: "arrival",
+  kind: "followUp",
+  trigger: "recruiting_checkin",
+  payload: {
+    internal: true,
+    wakeKey: "inbound-mail:inbox",
+    checkinReplyIds: ["current", "earlier"],
+    text: "A correction",
+  },
+};
+const human = { id: "human", kind: "message", trigger: "user", payload: { text: "Hello" } };
+const success = (id: string) => ({
+  type: "result",
+  subtype: "success",
+  result: "Done",
+  user_message_uuids: [id],
+  uuid: "result",
+});
+type Stop = (fields?: object) => Promise<Record<string, unknown>>;
+type Scenario = (stop: Stop, next: () => Promise<string>) => AsyncIterable<object>;
+function worker(rows: { id: string }[], scenario: Scenario, state = new Map<string, unknown>()) {
+  vi.stubEnv("ANTHROPIC_API_KEY", "local-test-only");
+  const received = new Set<string>();
+  native.pending.mockImplementation(async () => rows.filter((r) => !received.has(r.id)));
+  native.delivered.mockImplementation(async (_db, _lease, id: string) => received.add(id));
+  const db = {
+    $queryRaw: async () => (state.has("waitingCard") ? [state.get("waitingCard")] : []),
+    externalEffect: { findFirst: async () => null },
+    botMcpServer: { findMany: async () => [] },
+    sessionEntry: {
+      findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
+    },
+    sessionInput: { findFirst: async () => null },
+    run: { count: async () => 0 },
+    message: { findMany: async () => [{ blocks: [{ kind: "ask", toolCallId: "ask" }] }] },
+    conversationSession: {
+      updateMany: async () => ({ count: 1 }),
+      findUniqueOrThrow: async () => ({ nextSeq: 1 }),
+    },
+    sessionValue: {
+      findUnique: async ({ where }: { where: { sessionId_namespace_key: { key: string } } }) => ({
+        value: state.get(where.sessionId_namespace_key.key),
+      }),
+      upsert: async ({ create }: { create: { key: string; value: unknown } }) =>
+        state.set(create.key, create.value),
+      deleteMany: async ({ where }: { where: { key: string } }) => state.delete(where.key),
+    },
+    $transaction: async (cb: (tx: unknown) => unknown): Promise<unknown> => cb(db),
+  };
+  native.finish.mockImplementation(async (id, _error, settle) => {
+    native.beforeFinish(id);
+    await settle(db);
+  });
+  native.query.mockImplementation(({ prompt, options }) => {
+    options.spawnClaudeCodeProcess({
+      command: process.execPath,
+      args: ["-e", ""],
+      cwd: tmpdir(),
+      env: {},
+    });
+    const stop: Stop = (fields = {}) =>
+      options.hooks.Stop[0].hooks[0]({
+        hook_event_name: "Stop",
+        session_id: "native",
+        stop_hook_active: false,
+        ...fields,
+      });
+    const stream = scenario(stop, async () => (await prompt.next()).value.uuid);
+    return {
+      [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
+      initializationResult: vi.fn(),
+      close: vi.fn(),
+    };
+  });
+  return driveClaudeRecruitingSession(
+    {
+      prisma: db,
+      workerId: "worker",
+      projection: {},
+      load: {},
+      runner: {},
+      realtime: { subscribe: async () => () => {} },
+    } as unknown as Parameters<typeof driveClaudeRecruitingSession>[0],
+    key,
+    new AbortController().signal,
+  );
+}
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  native.title = "role-one";
+});
+
+it("asks for the unresolved earlier original at native Stop and accepts its recorded disposition", async () => {
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  await worker([mail], async function* (stop, next) {
+    expect(await next()).toBe(mail.id);
+    expect(await stop({ agent_id: "specialist" })).toEqual({});
+    expect(await stop({ background_tasks: [{ id: "child" }] })).toEqual({});
+    const block = await stop();
+    expect(block.decision).toBe("block");
+    expect(block.reason).toContain("earlier");
+    expect(block.reason).toContain("resolve_mail_materials");
+    expect(await stop({ stop_hook_active: true })).toEqual({});
+    native.unresolved.mockResolvedValue({ missing: [], pendingClarification: false });
+    yield success(mail.id);
+  });
+  expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
+  expect(native.unresolved).toHaveBeenCalledWith(expect.anything(), key, mail.id);
+});
+
+it("fails a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {
+  native.unresolved.mockResolvedValue({
+    missing: ["current", "earlier"],
+    pendingClarification: false,
+  });
+  await worker([mail], async function* (_stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant",
+      uuid: "answer",
+      message: { content: [{ type: "text", text: "Everything is filed." }] },
+    };
+    expect(native.post).not.toHaveBeenCalled();
+    yield success(id);
+  });
+  expect(native.post).not.toHaveBeenCalled();
+  expect(native.finish.mock.calls[0]?.[1]?.message).toMatch(/current.*earlier/);
+  expect(native.delivered).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    mail.id,
+    expect.objectContaining({ operationId: mail.id }),
+  );
+});
+
+it.each([
+  ["role-one", human],
+  ["kruit", mail],
+] as const)("leaves unrelated %s inputs alone", async (title, input) => {
+  native.title = title;
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    expect(await stop()).toEqual({});
+    yield success(id);
+  });
+  expect(native.unresolved).not.toHaveBeenCalled();
+  expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
+});
+
+it("retains the original across a native card, worker restart, and repeated deferral", async () => {
+  const state = new Map<string, unknown>();
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  const defer = (id: string) => ({
+    ...success(id),
+    deferred_tool_use: { id: "ask", name: "mcp__recruiting__ask_user" },
+  });
+  await worker(
+    [mail],
+    async function* (_stop, next) {
+      const id = await next();
+      yield {
+        type: "assistant",
+        uuid: "premature",
+        message: { content: [{ type: "text", text: "Filed" }] },
+      };
+      yield defer(id);
+    },
+    state,
+  );
+  expect(native.post).not.toHaveBeenCalled();
+  expect(state.get("deferred")).toHaveProperty("mailInputId", mail.id);
+  expect(native.unresolved).not.toHaveBeenCalled();
+  const answer = {
+    id: "first-answer",
+    kind: "cardAnswer",
+    trigger: "user",
+    payload: { toolCallId: "ask" },
+  };
+  await worker(
+    [answer],
+    async function* () {
+      yield defer(answer.id);
+    },
+    state,
+  );
+  expect(state.get("deferred")).toHaveProperty("mailInputId", mail.id);
+  const finalAnswer = { ...answer, id: "second-answer" };
+  native.beforeFinish.mockImplementationOnce(() => {
+    expect(state.get("deferred")).toHaveProperty("mailInputId", mail.id);
+  });
+  await worker(
+    [finalAnswer],
+    async function* (stop) {
+      expect(await stop()).toHaveProperty("decision", "block");
+      yield success(finalAnswer.id);
+    },
+    state,
+  );
+  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toContain("earlier");
+  expect(state.has("deferred")).toBe(false);
+});
+
+it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {
+  const second = { ...mail, id: "later-mail" };
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  await worker([mail, human, second], async function* (_stop, next) {
+    const first = await next();
+    const steer = await next();
+    yield { ...success(first), user_message_uuids: [first, steer] };
+  });
+  expect(native.unresolved.mock.calls.map((c) => c[2])).toEqual([mail.id]);
+  const received = new Set(native.delivered.mock.calls.map((c) => c[2]));
+  expect(received).toEqual(new Set([mail.id, human.id]));
+});
+
+it("keeps a provider failure on the run and suppresses unverified material claims", async () => {
+  await worker([mail], async function* (_stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant",
+      uuid: "answer",
+      message: { content: [{ type: "text", text: "Filed" }] },
+    };
+    yield { ...success(id), is_error: true, result: "API failure" };
+  });
+  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toBe("API failure");
+  expect(native.post).not.toHaveBeenCalled();
+  expect(native.unresolved).not.toHaveBeenCalled();
+});
+
+it("suppresses a speculative answer after a proven pending clarification is surfaced", async () => {
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  await worker([mail], async function* (stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant",
+      uuid: "premature",
+      message: { content: [{ type: "text", text: "Everything is filed." }] },
+    };
+    expect(await stop()).toHaveProperty("decision", "block");
+    native.unresolved.mockResolvedValue({ missing: [], pendingClarification: true });
+    yield {
+      type: "assistant",
+      uuid: "final",
+      message: { content: [{ type: "text", text: "Which profile owns the file?" }] },
+    };
+    yield { ...success(id), result: "Which profile owns the file?" };
+  });
+  expect(native.post).not.toHaveBeenCalled();
+  expect(native.finish.mock.calls.at(-1)?.[1]).toBeUndefined();
+});
+
+it("preserves a separately consumed recruiter's answer while a verified clarification is pending", async () => {
+  native.unresolved.mockResolvedValue({ missing: [], pendingClarification: true });
+  const steer = { ...human, messageId: "recruiter-message" };
+  await worker([mail, steer], async function* (_stop, next) {
+    const first = await next();
+    const second = await next();
+    yield {
+      ...success(first),
+      user_message_uuids: [first, second],
+      result: "The interview is on Thursday.",
+    };
+  });
+  expect(native.post.mock.calls).toEqual([[mail.id, "The interview is on Thursday.", "result"]]);
+});
+
+it("replaces the stale native checkpoint with the exact second card after an interrupted suspension", async () => {
+  const state = new Map<string, unknown>([
+    [
+      "deferred",
+      {
+        id: "first-call",
+        effectId: "first-effect",
+        runId: "initial",
+        name: "mcp__recruiting__mail__reply_to_email",
+        cursor: "first-cursor",
+      },
+    ],
+    [
+      "waitingCard",
+      {
+        id: "second-call",
+        effectId: "second-effect",
+        name: "mcp__recruiting__mail__reply_to_email",
+        runId: "first-answer",
+        cursor: null,
+        assistantCursor: "second-assistant",
+      },
+    ],
+  ]);
+  const answer = (id: string, call: string, effect: string, runId: string) => ({
+    id,
+    kind: "cardAnswer",
+    trigger: "user",
+    payload: { approved: true, toolCallId: call, effectId: effect, runId },
+  });
+  const first = answer("first-answer", "first-call", "first-effect", "initial");
+  const second = answer("second-answer", "second-call", "second-effect", "first-answer");
+  native.dispatch.mockResolvedValue({
+    content: [{ type: "text", text: "confirmed test delivery" }],
+  });
+  await worker(
+    [first, second],
+    async function* () {
+      expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual(["second-effect"]);
+      yield success(second.id);
+    },
+    state,
+  );
+  expect(new Set(native.delivered.mock.calls.map((c) => c[2]))).toEqual(
+    new Set([first.id, second.id]),
+  );
+});
+
+it("inherits mail provenance only from the exact checkpoint that the recovered run continued", async () => {
+  const { currentClaudeCard } = await import("./claude-card-checkpoint.js");
+  const saved = {
+    id: "old-call",
+    runId: "old",
+    mailInputId: "old-mail",
+    resumingInputId: "typed-answer",
+  };
+  const card = {
+    id: "current-call",
+    effectId: "current-effect",
+    name: "mcp__recruiting__ask_user",
+    runId: "different",
+    cursor: null,
+    assistantCursor: "assistant",
+  };
+  const read = (row: object) =>
+    currentClaudeCard(
+      { $queryRaw: async () => [row] } as unknown as Parameters<typeof currentClaudeCard>[0],
+      key,
+      saved,
+    );
+  expect((await read(card))?.mailInputId).toBeUndefined();
+  expect((await read({ ...card, runId: "typed-answer" }))?.mailInputId).toBe("old-mail");
+  expect((await read({ ...card, resumedCall: "old-call" }))?.mailInputId).toBe("old-mail");
+});
+
+it.each(["error", "end"])(
+  "records a consumed mail turn when its native stream closes with %s before a result",
+  async (how) => {
+    const error = worker([mail], async function* (_stop, next) {
+      const id = await next();
+      yield {
+        type: "assistant",
+        uuid: "answer",
+        user_message_uuid: id,
+        message: { content: [{ type: "text", text: "Filed." }] },
+      };
+      if (how === "error") throw new Error("Transport closed");
+    });
+    await expect(error).rejects.toThrow();
+    expect(native.finish.mock.calls.at(-1)?.[1]).toBeInstanceOf(Error);
+    expect(native.delivered.mock.calls.some((c) => c[2] === mail.id)).toBe(true);
+    expect(native.post).not.toHaveBeenCalled();
+  },
+);

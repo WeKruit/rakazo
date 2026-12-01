@@ -1,9 +1,13 @@
 import {
   ArchiveMailMaterialInput,
-  ReadMailFilesInput,
   ListMailMaterialsTool,
+  ReadMailDispositionInput,
+  ReadMailFilesInput,
+  ResolveMailMaterialsInput,
 } from "./recruiting-mail-material.js";
+
 export * from "./recruiting-mail-material.js";
+
 import {
   type RecruitingEmploymentRule,
   RecruitingEmploymentRuleSchema,
@@ -2718,6 +2722,8 @@ export type UpdateRecruitingCandidateNoteInput = z.infer<typeof UpdateRecruiting
 export const DeleteRecruitingCandidateNoteInput = z.strictObject({ id: RecruitingId });
 export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", [
   ArchiveMailMaterialInput,
+  ReadMailDispositionInput,
+  ResolveMailMaterialsInput,
   ReadMailFilesInput,
   ListMailMaterialsTool,
   ListRecruitingCandidateNotesInput.extend({ operation: z.literal("list") }),

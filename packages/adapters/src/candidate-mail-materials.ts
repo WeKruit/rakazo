@@ -10,8 +10,8 @@ import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema } from "@rak
 import { extractLinksFromText } from "@rakazo/core";
 import {
   IsolationError,
-  type PrismaClient,
   type Prisma,
+  type PrismaClient,
   readRoleMailContactAliases,
   roleMaterialCandidateIdentities,
 } from "@rakazo/db";
@@ -282,91 +282,92 @@ export async function readCandidateMailMaterials(
   actor: Actor,
   input: { roleId: string; candidateKeys: string[] },
 ): Promise<ListCandidateMaterialsResult> {
-  const { receipts, identities, currentMember } = await prisma.$transaction(
-    async (tx) => {
-      const identities = await roleMaterialCandidateIdentities(tx, actor, input.roleId);
-      const keys = new Set(
-        input.candidateKeys.filter(
-          (key) =>
-            (key.startsWith("sourced:") && !key.startsWith("sourced:email:")) ||
-            identities.crm.has(key),
-        ),
-      );
-      for (const [crm, source] of identities.matches) {
-        if (keys.has(crm) || keys.has(source)) {
-          keys.add(crm);
-          keys.add(source);
-        }
-      }
-      const aliases = await readRoleMailContactAliases(
-        tx,
-        actor,
-        input.roleId,
-        [...new Set([...keys, ...input.candidateKeys])],
-        identities,
-      );
-      for (const group of aliases.values()) {
-        const canonical =
-          group.find((key) => key.startsWith("sourced:") && !key.startsWith("sourced:email:")) ??
-          group.find((key) => key.startsWith("crm:")) ??
-          group[0]!;
-        for (const key of group) {
-          keys.add(key);
-          identities.matches.set(key, canonical);
-        }
-      }
-      const requestedPeople = new Set(
-        input.candidateKeys.map((key) => identities.matches.get(key) ?? key),
-      );
-      const [person] = requestedPeople;
-      if (
-        !person ||
-        requestedPeople.size !== 1 ||
-        input.candidateKeys.some((key) => !keys.has(key))
-      ) {
-        return { receipts: [], identities, currentMember: false };
-      }
-      // A historical sourced key can still open its verified original. Only current role
-      // membership can establish the person's identity when no original is accessible.
-      const currentMember =
-        aliases.size > 0 ||
-        identities.crm.has(person) ||
-        Boolean(
-          await tx.recruitingCandidate.findUnique({
-            where: {
-              roleId_candidateKey: {
-                roleId: input.roleId,
-                candidateKey: person.slice("sourced:".length),
-              },
-            },
-            select: { candidateKey: true },
-          }),
-        );
-      const receipts = await tx.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          kind: MATERIAL_EFFECT,
-          status: "completed",
-          run: { ...owner(actor), threadId: identities.threadId },
-          OR: [...keys].map((key) => ({ result: { path: ["candidateKey"], equals: key } })),
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { result: true, request: true, createdAt: true },
-      });
-      return { receipts, identities, currentMember };
-    },
-    { isolationLevel: "RepeatableRead" },
+  return prisma.$transaction((tx) => readCandidateMailMaterialsInTransaction(tx, actor, input), {
+    isolationLevel: "RepeatableRead",
+  });
+}
+
+export async function readCandidateMailMaterialsInTransaction(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  input: { roleId: string; candidateKeys: string[] },
+): Promise<ListCandidateMaterialsResult> {
+  const identities = await roleMaterialCandidateIdentities(tx, actor, input.roleId);
+  const keys = new Set(
+    input.candidateKeys.filter(
+      (key) =>
+        (key.startsWith("sourced:") && !key.startsWith("sourced:email:")) ||
+        identities.crm.has(key),
+    ),
   );
-  const visible: ArchivedMailMaterial[] = [];
+  for (const [crm, source] of identities.matches) {
+    if (keys.has(crm) || keys.has(source)) {
+      keys.add(crm);
+      keys.add(source);
+    }
+  }
+  const aliases = await readRoleMailContactAliases(
+    tx,
+    actor,
+    input.roleId,
+    [...new Set([...keys, ...input.candidateKeys])],
+    identities,
+  );
+  for (const group of aliases.values()) {
+    const canonical =
+      group.find((key) => key.startsWith("sourced:") && !key.startsWith("sourced:email:")) ??
+      group.find((key) => key.startsWith("crm:")) ??
+      group[0]!;
+    for (const key of group) {
+      keys.add(key);
+      identities.matches.set(key, canonical);
+    }
+  }
+  const requestedPeople = new Set(
+    input.candidateKeys.map((key) => identities.matches.get(key) ?? key),
+  );
+  const [person] = requestedPeople;
+  if (!person || requestedPeople.size !== 1 || input.candidateKeys.some((key) => !keys.has(key))) {
+    return { items: [], status: "identity_unresolved" };
+  }
+  // A historical sourced key can still open its verified original. Only current role
+  // membership can establish the person's identity when no original is accessible.
+  const currentMember =
+    aliases.size > 0 ||
+    identities.crm.has(person) ||
+    Boolean(
+      await tx.recruitingCandidate.findUnique({
+        where: {
+          roleId_candidateKey: {
+            roleId: input.roleId,
+            candidateKey: person.slice("sourced:".length),
+          },
+        },
+        select: { candidateKey: true },
+      }),
+    );
+  const receipts = await tx.externalEffect.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      kind: MATERIAL_EFFECT,
+      status: "completed",
+      run: { ...owner(actor), threadId: identities.threadId },
+      OR: [...keys].map((key) => ({ result: { path: ["candidateKey"], equals: key } })),
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, result: true, request: true, createdAt: true },
+  });
+
+  const visible: (ArchivedMailMaterial & { materialReceiptId: string })[] = [];
   const seen = new Map<string, { material: ArchivedMailMaterial; checkedAt: string }>();
   const scoped = receipts.flatMap((receipt) => {
     const material = ArchivedMailMaterialSchema.safeParse(receipt.result).data;
     return material && materialReceiptInScope(identities, material.candidateKey, receipt)
-      ? [{ material, createdAt: receipt.createdAt }]
+      ? [{ material: { ...material, materialReceiptId: receipt.id }, createdAt: receipt.createdAt }]
       : [];
   });
   const origins = await readMaterialOriginals(
-    prisma,
+    tx,
     actor,
     input.roleId,
     scoped.map((r) => r.material),
@@ -405,7 +406,7 @@ export async function readCandidateMailMaterials(
       material.currentResume = !current.has(person);
       current.add(person);
     }
-  const items = await projectMailMaterialFiles(prisma, actor, visible);
+  const items = await projectMailMaterialFiles(tx, actor, visible);
   return {
     status: items.some((item) => item.source.kind !== "removed_attachment")
       ? "available"

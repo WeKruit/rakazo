@@ -178,7 +178,14 @@ export function executeRecruitingNotesTool(
   botId: string,
   input: Exclude<
     RecruitingNotesToolInput,
-    { operation: "archive_material" | "read_mail_files" | "list_materials" }
+    {
+      operation:
+        | "archive_material"
+        | "read_mail_files"
+        | "list_materials"
+        | "read_mail_disposition"
+        | "resolve_mail_materials";
+    }
   >,
 ) {
   switch (input.operation) {
