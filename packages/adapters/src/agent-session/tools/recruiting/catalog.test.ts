@@ -1,5 +1,5 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
-import { boundDirectApprovalRequest } from "@rakazo/core";
+import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   admitRecruitingCrmImport,
@@ -21,6 +21,8 @@ import type {
 } from "../contract.js";
 import { effectKey } from "../effects.js";
 import { recruitingCatalog } from "./catalog.js";
+import { schedulingTool } from "./scheduling.js";
+import { gmailReplyHeaders } from "../../../gmail-message.js";
 import { withEffect } from "./effects.js";
 import { BOUND_REQUEST_MARKER } from "./sends.js";
 
@@ -386,6 +388,122 @@ describe("recruiting_scheduling", () => {
     expect(scheduling.dispatches?.({ kind: "create_event", request: [], result: null })).toBe(
       false,
     );
+  });
+
+  it("reviews only a reply to the verified original from its sending mailbox", async () => {
+    const owner = "owner@example.test",
+      thread = "gmail-thread",
+      parent = "gmail-original";
+    const original = {
+      providerMessageId: parent,
+      providerThreadId: thread,
+      eaccount: owner,
+      subject: "Platform interview",
+    };
+    const booked = {
+      ...plan,
+      calendar: {
+        ...plan.calendar,
+        start: "2026-12-08T14:00:00Z",
+        end: "2026-12-08T14:30:00Z",
+        lengthInMinutes: 30,
+      },
+      roleTitle: "Platform engineer",
+      candidate: { ...plan.candidate, timeZone: "UTC" },
+      interviewer: { ...plan.interviewer, email: "sam@example.test", timeZone: "UTC" },
+      originalEmail: original,
+      mailSourceId: "gmail",
+      mailSourceRevision: 1,
+      bookingEffectId: "event-booking",
+    };
+    const prisma = Object.assign(turnPrisma(), {
+      mcpServer: { findFirst: vi.fn(async () => ({ id: "gmail", revision: 1 })) },
+      botMcpServer: {
+        findFirst: vi.fn(async () => ({
+          allowedTools: ["send_message"],
+          server: { endpoint: GMAIL_MCP_ENDPOINT, revision: 1 },
+        })),
+      },
+    });
+    const args = {
+      operation: "confirm",
+      planId: plan.id,
+      subject: "Agent suggestion",
+      body: { text: "Your interview is booked." },
+    };
+    let currentParent = parent,
+      currentMailbox = owner;
+    const resolveCall = vi.fn(async (call: { tool: string }) => ({
+      tool: { name: call.tool },
+      call,
+    }));
+    const execute = vi.fn(async function* () {
+      yield {
+        type: "result",
+        data: {
+          ...gmailReplyHeaders(
+            {
+              id: thread,
+              messages: [
+                {
+                  id: currentParent,
+                  threadId: thread,
+                  payload: {
+                    headers: [
+                      { name: "Message-ID", value: "<source@example.test>" },
+                      { name: "Subject", value: original.subject },
+                    ],
+                  },
+                },
+              ],
+            },
+            thread,
+          ),
+          mailbox: currentMailbox,
+        },
+      };
+    });
+    const scheduling = schedulingTool({
+      prisma,
+      events: {} as never,
+      connector: { execute, resolveCall } as never,
+    });
+    const prepare = () => {
+      vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValueOnce(booked as never);
+      return scheduling.prepareSend(args, callWith(ledger()));
+    };
+    const card = await prepare();
+    expect(card).toMatchObject({
+      kind: "send_message",
+      card: {
+        recipients: [booked.candidate.email],
+        content: expect.stringContaining("Re: Platform interview"),
+      },
+      evidence: {
+        gmailReplyHeaders: {
+          replyThreadId: thread,
+          headers: { parentMessageId: parent, inReplyTo: "<source@example.test>", mailbox: owner },
+        },
+        schedulingApprovalEvidence: { operation: "confirm", bookingEffectId: "event-booking" },
+      },
+    });
+    expect(resolveCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: {
+          to: [booked.candidate.email],
+          replyThreadId: thread,
+          subject: "Re: Platform interview",
+          body: args.body.text,
+        },
+      }),
+      expect.anything(),
+    );
+    currentParent = "newer-message";
+    await expect(prepare()).rejects.toThrow("no longer the current reply");
+    currentParent = parent;
+    currentMailbox = "other@example.test";
+    await expect(prepare()).rejects.toThrow("no longer the current reply");
+    expect(resolveCall).toHaveBeenCalledTimes(1);
   });
 
   it("on a repeated booking reports the verified plan outcome when a completed write omitted guests", async () => {

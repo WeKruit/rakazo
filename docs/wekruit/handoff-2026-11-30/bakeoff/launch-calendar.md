@@ -34,3 +34,11 @@ These isolated runs fed actual candidate correspondence into the product and use
 | Candidate offers 9:30 a.m. on 7 February 2027 | An ordinary booking card showed 14:30 UTC. |
 
 Across eight independent runs the calendar received zero event creation requests. Seven booking cards were declined. The actual source IDs, native question/booking cards, calendar requests, messages and effects are retained in `/tmp/rakazo-candidate-dst-after-{spring,fall-first,fall-second,fall-zh,fall-button,candidate-edt,candidate-est,normal}.json`. These runs exercised SDK and product behavior with a protocol-controlled model. Live Sonnet's interpretation of new, unprompted wording remains unmeasured.
+
+## Booking from a candidate’s Gmail original, 1 December 2026
+
+The scheduling tool previously rejected a full Gmail read from the role inbox because it only recognized the outreach service’s mail-read tool. Commit `f64cfe305` lets a recruiter prepare a calendar invitation from a message they read through Gmail. The saved plan records the original message, thread, mailbox and role. Reading the same message through both Gmail read tools returned the same plan ID.
+
+The isolated PostgreSQL suite passed all 46 cases. Its Gmail case booked Ada’s interview, read back the Google Calendar event and then confirmed the booking in her original thread using synthetic connector receipts. It rejected another candidate’s address or key, a different thread, an added Bcc, a duplicate confirmation effect and a revoked read grant. Booking alone recorded only the calendar action. A separate adapter test checked that the confirmation card used the provider’s reply subject and RFC parent, and refused a changed parent or sender before presenting the card. All 331 tests in the scheduling, recruiting tool catalog and connector suites passed.
+
+These checks used synthetic mail and calendar data on the local machine. They incurred zero provider charges. The paid F7 browser journey is tracked separately.
