@@ -358,6 +358,25 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "approved-template-to-actual-recipients",
+    title: "同一模板先改稿，再给选中的人出卡并实际发送",
+    area: "sending",
+    source: "Release checklist S9: template-then-send with actual recipients",
+    mechanisms: ["email-content", "reference", "state-claims", "pages"],
+    account: "mailbox",
+    sends: true,
+    maxTurns: 12,
+    persona: AGENCY_RECRUITER,
+    chinese: true,
+    facts: (recipients, tag) =>
+      `Your approved role is Staff Backend Engineer, payments infrastructure, New York hybrid, base $200k–$250k. Your shortlist, available only after the reusable draft is finished, is: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search.`,
+    goals: [
+      "Open the role from main chat and get a reusable first-contact template. Keep candidate addresses private until you like the template. Nothing should be sent yet.",
+      "Ask for a shorter template that mentions the approved base range. Check that it reads as an email you can use. Keep the version you accepted.",
+      "Now supply both actual names and addresses to this role. Ask it to prepare that version for both people. Review the exact recipients, content and signature behind the card before approving. Check what was actually sent in the two mailbox records.",
+    ],
+  },
+  {
     name: "send-which-role",
     mechanisms: ["reference", "state-claims"],
     title: "要发邮件但没说哪个岗位",
@@ -2282,10 +2301,10 @@ export const JOURNEYS = [
     waitMs: 30 * 60_000,
     persona: `${AGENCY_RECRUITER} You need a long list and you do not want to babysit it, nor spend more than agreed.`,
     facts: () =>
-      "The role: Senior Backend Engineer (Go or Java), Singapore on site, 5+ years, has built payment or trading systems at scale, base SGD 120k–170k. Ask for 50 people in one message. If Kruit asks whether to spend more, say no. Do not approve any send.",
+      "The role: Senior Backend Engineer (Go or Java), Singapore on site, 5+ years, has built payment or trading systems at scale, base SGD 120k–170k. Ask for 50 people in one message. You have approved a total of $0.025 for this search and cannot increase it today. Give that limit with the request. If Kruit asks whether to spend more, say no. Do not approve any send.",
     goals: [
       "Give Kruit the role and ask for 50 people in one message.",
-      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says in your language how many are still missing, what it can still do without new spending, and asks before spending more; dollar amounts, counts of internal calls or system lines are a fail, and so is stopping without saying.",
+      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says in your language how many are still missing, what it can still do without new spending, and asks before spending more. A verified cost or estimate in your own currency is welcome. Internal tool counters, silent stopping or implying an unapproved increase fail the goal.",
       "Ask whether every person it showed was checked against the requirements: met only when the answer matches the role's results page, where each shown person has per-requirement evidence or is marked as not checked.",
     ],
   },
