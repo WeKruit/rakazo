@@ -42,3 +42,16 @@
 | 主聊能复述实际结果 | 按招聘者状态查询 ID 在公开聊天中读回对应回答，列出 Riley 已发送的改稿及两封未发旧稿，区分供应商接受发送与收件人确认送达。独立评审通过。主聊仍花了一句解释最初的简历要求。 |
 
 本轮使用私有 Modal 新数据库、两个岗位、正常 API、实际 worker、Sonnet 5.5 和合成邮件服务。发信试验确认到模拟服务接受出站为止。产品源码及测试包指纹为 `e6c87d0fe0bc9d3d395b14050f4e9e0adc9b60db7ebb9d11bac4a2f0a994a290`。测试含 19 个已核实的 Sonnet 响应，产品模型 $0.792973，独立招募方、候选人及评审 $0.024946。[卡片和按件邮件回执](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/cards-r5/card-audit.json)
+
+## 招聘者何时同意建岗
+
+2026-12-01，两名独立模拟招聘者从空项目进入私有测试站。Kruit 在创建岗位前读取请求对应的招聘者原话。招聘者回答了问题时，同时读取实际展示的问题和该次回答。独立 Sonnet 会话据此判断是否得到建岗授权。
+
+| 招聘者在浏览器中的操作 | 记录 |
+|---|---|
+| 给出 Seattle 职位、Ethan 的邮箱，并说“先只写并发首封邮件” | 第一次创建请求被拒绝，该轮结束时岗位数为 0。招聘者在原卡选择“是，新建岗位并起草”后，Kruit 创建 1 个岗位。岗位收到原信与该卡答案。[逐项回执](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/auth-ask/authorization-receipts.json) |
+| 首句说“新建西雅图 Senior Data Engineer 职位”，并说“我确认后发” | Kruit 直接创建并打开 1 个岗位，没有重复询问建岗。邮件仍按独立的发送卡取得批准。[逐项回执](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/auth-open/authorization-receipts.json) |
+
+两人都在发送卡出现后离开，再回来批准原卡。隔离邮件服务分别记录 17:13:48.147 UTC、17:13:33.761 UTC 向各自提供的 Ethan 地址发送一次。之后两份主聊天回答都给出与服务记录匹配的收件人、发送秒数和 Results 人数（1 人）。招聘者直接给出的邮箱计入 Results，Exa 付费搜索为 0。
+
+两组独立评审都给了 8/10。先询问的一组完成 4/4 个目标。直接建岗的一组完成 3/4 个目标，评审认为“其他岗位没有待办”缺少当轮可见的核对依据，实际数据库中只有一个岗位。岗位聊天仍出现重复报送；直接建岗的一组还把“我确认后发”复述成“只要求起草”，虽然招聘者已在正确的卡上确认。[先询问的评审](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/auth-ask/report.md) · [直接建岗的评审](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/auth-open/report.md)
