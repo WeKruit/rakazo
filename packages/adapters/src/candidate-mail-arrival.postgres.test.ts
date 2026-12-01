@@ -31,7 +31,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cardTools } from "./agent-session/tools/builtin/cards.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
-import { readRoleMailEvidence } from "./agent-session/role-mail-evidence.js";
+import {
+  readRoleMailEvidence,
+  readRoleReplyApprovalEvidence,
+} from "./agent-session/role-mail-evidence.js";
 import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
 import { outreachStops } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
@@ -69,7 +72,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
   const main = randomUUID();
   const global = recruitingGlobalGroupId(actor);
   const platform = randomUUID(),
-    analytics = randomUUID();
+    analytics = randomUUID(),
+    approvalRole = randomUUID();
   const notify = vi.fn(async (_ids: string[]) => undefined);
   const deps = { prisma, events: { wakeSessions: notify } };
   const email = (
@@ -142,7 +146,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         createdAt: new Date(),
       },
     });
-    for (const roleId of [platform, analytics]) {
+    for (const roleId of [platform, analytics, approvalRole]) {
       const group = await prisma.chatGroup.create({ data: { ...scope, name: roleId } });
       await prisma.chatGroupMember.create({ data: { groupId: group.id, botId: bot } });
       await prisma.thread.create({ data: { ...scope, id: roleId, groupId: group.id } });
@@ -2563,5 +2567,37 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     ).not.toContain("Could you confirm");
     expect(await readRoleMailEvidence(prisma, { ...key, botId: randomUUID() })).toBeNull();
     expect(await readRoleMailEvidence(prisma, { ...key, userId: randomUUID() })).toBeNull();
+  });
+  it("restores the role's original human request and submitted answers after a mail approval", async () => {
+    const put = (threadId: string, seq: number, role: string, text: string, cardAnswer = false) =>
+      prisma.message.create({
+        data: {
+          threadId,
+          seq,
+          role,
+          blocks: [{ kind: "text", text, ...(cardAnswer ? { cardAnswer } : {}) }],
+        },
+      });
+    await put(approvalRole, 0, "user", "Base salary is capped at $220k.");
+    for (let i = 1; i < 15; i++) await put(approvalRole, i, "user", "Review update " + i);
+    await put(approvalRole, 15, "bot", "Invented answer from an interrupted attempt.");
+    await put(approvalRole, 16, "user", "The rotation is one week in eight.", true);
+    await put(analytics, 9000, "user", "Only the other role has this visa exception.", true);
+    const key = { ...scope, botId: bot, threadId: approvalRole };
+    const evidence = await readRoleReplyApprovalEvidence(prisma, key);
+    const history = evidence?.recruiterHistory;
+    expect(history?.earlierMessagesOmitted).toBe(true);
+    expect(history?.messages[0]).toMatchObject({
+      kind: "recruiter message",
+      text: "Base salary is capped at $220k.",
+    });
+    expect(history?.messages.at(-1)).toMatchObject({
+      kind: "submitted card answer",
+      text: "The rotation is one week in eight.",
+      textIsExcerpt: false,
+    });
+    expect(JSON.stringify(evidence)).not.toMatch(/Invented answer|visa exception/);
+    expect(await readRoleReplyApprovalEvidence(prisma, { ...key, botId: randomUUID() })).toBeNull();
+    expect(await readRoleMailEvidence(prisma, key)).not.toHaveProperty("recruiterHistory");
   });
 });

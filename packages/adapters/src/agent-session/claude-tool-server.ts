@@ -98,6 +98,7 @@ export interface ClaudeCardAnswer {
   result?: Record<string, unknown>;
   approvedDraft?: Record<string, unknown>;
   roleInbox?: unknown;
+  recruiterHistory?: unknown;
 }
 
 export interface ClaudeToolRun {
@@ -579,6 +580,7 @@ export function createClaudeToolServer(
             effectId: item.approvedEffectId,
             approvedDraft: item.run.answer?.approvedDraft,
             roleInbox: item.run.answer?.roleInbox,
+            recruiterHistory: item.run.answer?.recruiterHistory,
           }),
         },
         ...approved.content,

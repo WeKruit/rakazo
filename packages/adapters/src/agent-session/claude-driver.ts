@@ -33,7 +33,7 @@ import { getLogger } from "@rakazo/logging";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
-import { readRoleMailEvidence } from "./role-mail-evidence.js";
+import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, claudeToolSawCardMessage, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -695,7 +695,12 @@ export async function driveClaudeRecruitingSession(
           {
             type: "text",
             text: JSON.stringify({
-              resolvedCard: { toolCallId, outcome: resolution, roleInbox: answer.roleInbox },
+              resolvedCard: {
+                toolCallId,
+                outcome: resolution,
+                roleInbox: answer.roleInbox,
+                recruiterHistory: answer.recruiterHistory,
+              },
             }),
           },
         ]),
@@ -781,10 +786,13 @@ export async function driveClaudeRecruitingSession(
         });
         const draft = (row?.result as { mailReplyApproval?: Record<string, unknown> } | undefined)
           ?.mailReplyApproval;
-        if (roleAgent && draft)
-          answer.roleInbox = await readRoleMailEvidence(db, key, { includeText: false }).catch(
-            () => ({ unavailable: true }),
-          );
+        if (roleAgent && draft) {
+          const evidence = await readRoleReplyApprovalEvidence(db, key).catch(() => ({
+            roleInbox: { unavailable: true },
+            recruiterHistory: { unavailable: true },
+          }));
+          if (evidence) Object.assign(answer, evidence);
+        }
         if (draft)
           answer.approvedDraft = {
             body: draft.body,

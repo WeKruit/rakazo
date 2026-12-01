@@ -345,6 +345,9 @@ describe("product tools on the Claude SDK", () => {
       toolCallId: "toolu_original",
       effectId: "approved-effect",
       approved: true,
+      recruiterHistory: {
+        messages: [{ kind: "submitted card answer", text: "One week in eight." }],
+      },
     });
     try {
       expect(await f.before(f.id)).toMatchObject({
@@ -354,7 +357,9 @@ describe("product tools on the Claude SDK", () => {
       await expect(f.send("toolu_other")).rejects.toThrow("no matching permitted call");
       expect((await f.send(f.id)).content).toEqual([
         expect.objectContaining({
-          text: expect.stringContaining("recruiter_approved"),
+          text: expect.stringMatching(
+            /recruiter_approved.*submitted card answer.*One week in eight/,
+          ),
         }),
         { type: "text", text: "mailbox id" },
       ]);
