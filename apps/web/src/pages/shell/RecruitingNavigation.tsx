@@ -277,18 +277,20 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         ? t`Needs confirmation`
         : t`Needs input`
       : group.progress?.limit === "provider"
-        ? `HTTP 402 · ${group.progress.providerRefusal}`
-        : group.progress?.limit === "cost" || group.progress?.limit === "account"
-          ? t`Spending limit reached`
-          : group.progress?.limit === "time"
-            ? t`Time limit reached`
-            : group.progress?.stopped
-              ? t`Search stopped`
-              : group.progress?.unconfirmedSearch
-                ? t`Search receipt unconfirmed`
-                : group.searching && !group.progress?.searchDelivery
-                  ? t`Searching…`
-                  : null;
+        ? t`The search service declined payment`
+        : group.progress?.limit === "request_budget"
+          ? t`Search budget needs review`
+          : group.progress?.limit === "cost" || group.progress?.limit === "account"
+            ? t`Spending limit reached`
+            : group.progress?.limit === "time"
+              ? t`Time limit reached`
+              : group.progress?.stopped
+                ? t`Search stopped`
+                : group.progress?.unconfirmedSearch
+                  ? t`Search receipt unconfirmed`
+                  : group.searching && !group.progress?.searchDelivery
+                    ? t`Searching…`
+                    : null;
     const progress = group.progress;
     const shown =
       progress && (progress.target !== null || progress.searchDelivery) ? (

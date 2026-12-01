@@ -94,7 +94,13 @@ export async function reserveRecruitingDiscovery(
     if (changed !== 1) throw new Error("The search changed or is already in flight.");
     const snapshot = await roleHardRequirementsSnapshot(tx, scope);
     const reservedUsd = dispatch
-      ? await reserveRecruitingSearchBudget(tx, scope, runId, creationKey, dispatch.budget)
+      ? await reserveRecruitingSearchBudget(
+          tx,
+          { ...scope, requestId },
+          runId,
+          creationKey,
+          dispatch.budget,
+        )
       : undefined;
     if (dispatch)
       await recordPendingRecruitingSearch(tx, runId, scope.spaceId, dispatch.token, {
@@ -178,7 +184,7 @@ export async function reserveRecruitingRecheck(
       throw new Error("A named person is already being rechecked for these requirements.");
     const reservedUsd = await reserveRecruitingSearchBudget(
       tx,
-      scope,
+      { ...scope, requestId: binding.requestId },
       runId,
       binding.creationKey,
       budget,

@@ -142,3 +142,27 @@ it("shows a verified provider result awaiting delivery without counting it as sh
   expect(container!.textContent).toContain("0 shared");
   expect(container!.textContent).toContain("Delivery paused");
 });
+
+it("shows the approved request total separately from actual charges and open reservations", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "additional",
+    target: 3,
+    counted: 1,
+    remaining: 2,
+    stopped: false,
+    activeSearchRunId: "reserved-search",
+    searchBudget: {
+      approvedTotalUsd: 2,
+      defaultWaveMaxUsd: 2,
+      settledUsd: 0.025,
+      reservedUsd: 1.97,
+      firstStartedAt: "2026-10-23T17:00:00Z",
+    },
+  };
+  await mount(value);
+  const text = container!.textContent!.replaceAll("\u00a0", " ");
+  expect(text).toContain("Spent USD 0.025 · Reserved USD 1.97");
+  expect(text).toContain("Approved for this request USD 2.00");
+  expect(text).not.toContain("You can raise the budget in chat");
+});

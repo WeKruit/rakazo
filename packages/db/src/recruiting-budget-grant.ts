@@ -1,0 +1,395 @@
+import type { RecruitingResearchToolInput } from "@rakazo/contracts";
+import type { Prisma } from "./client.js";
+import { appendEventInTransaction } from "./events.js";
+import {
+  createThreadMessageInTransaction,
+  humanMessageInclude,
+  isNativeHumanMessage,
+  originalRecruiterMessageId,
+  type SourceMessage,
+} from "./messages.js";
+import { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
+import {
+  continueRoleDiscovery,
+  roleRequestProgress,
+  setRoleSearchTarget,
+} from "./recruiting-request-progress.js";
+import { lockRecruitingSearchBudget } from "./recruiting-search-budget.js";
+import { IsolationError } from "./scope.js";
+
+type Grant = Extract<RecruitingResearchToolInput, { operation: "set_search_budget" }>;
+type Proposal = Extract<RecruitingResearchToolInput, { operation: "propose_search_budget" }>;
+type Scope = { userId: string; spaceId: string; roleId: string; threadId: string; botId: string };
+
+function quotesText(blocks: Prisma.JsonValue, quote: string) {
+  return (
+    Array.isArray(blocks) &&
+    blocks.some(
+      (b) =>
+        b &&
+        typeof b === "object" &&
+        "kind" in b &&
+        b.kind === "text" &&
+        typeof b.text === "string" &&
+        b.text.includes(quote),
+    )
+  );
+}
+
+// Interpret language in the agent turn. Check the literal numeric witness when its
+// notation is unambiguous and reject explicitly conflicting ISO currency codes.
+const currencies = new Set(Intl.supportedValuesOf("currency"));
+const foreignDollarSymbols = [...currencies]
+  .filter((c) => c !== "USD")
+  .map(
+    (currency) =>
+      new Intl.NumberFormat("en-US", { style: "currency", currency })
+        .formatToParts(1)
+        .find((p) => p.type === "currency")?.value,
+  )
+  .filter((s): s is string => !!s && s.length > 1 && s.includes("$"));
+function conflictingCurrency(quote: string, expression: string) {
+  const pos = quote.indexOf(expression);
+  const left = quote.slice(0, pos),
+    right = quote.slice(pos + expression.length);
+  const adjacent = [
+    left.match(/(?<![A-Za-z])([A-Za-z]{3})\s*\$?\s*$/)?.[1],
+    right.match(/^\s*([A-Z]{3})(?![A-Za-z])/)?.[1],
+  ];
+  const explicit = expression.match(/(?<![A-Za-z])([A-Za-z]{3})\s*\$/)?.[1];
+  return (
+    [...adjacent, explicit].some(
+      (v) => v && currencies.has(v.toUpperCase()) && v.toUpperCase() !== "USD",
+    ) ||
+    foreignDollarSymbols.some((s) => expression.includes(s) || left.trimEnd().endsWith(s)) ||
+    /[€£¥₹₩]/u.test(expression) ||
+    /[€£¥₹₩]\s*$/u.test(left)
+  );
+}
+function literalAmountMatches(expression: string, amount: number) {
+  const numbers = expression.normalize("NFKC").match(/[0-9]+(?:[.,][0-9]+)*/g);
+  if (numbers?.length !== 1) return true;
+  const raw = numbers[0]!;
+  if (/^\d+$/.test(raw)) return Number(raw) === amount;
+  const parts = raw.split(/[.,]/);
+  if (parts.length === 2 && parts[1]!.length <= 2) return Number(parts.join(".")) === amount;
+  const standard = Number(raw.replaceAll(",", "")),
+    european = Number(raw.replaceAll(".", "").replace(",", "."));
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) && standard === amount) return true;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(raw) && european === amount) return true;
+  return parts.length === 2 && Number(parts.join(".")) === amount;
+}
+
+export async function proposeRecruitingSearchBudget(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  runId: string,
+  effectId: string,
+  input: Proposal,
+) {
+  const current = (await readRecruitingSearchBudgets(tx, scope, [scope.roleId])).get(scope.roleId);
+  if (
+    !current ||
+    current.requestId !== input.requestId ||
+    current.approvedTotalUsd !== input.previousTotalUsd ||
+    input.totalUsd <=
+      Math.max(current.approvedTotalUsd ?? 0, current.settledUsd + current.reservedUsd)
+  )
+    throw new Error(
+      "Read the current request and committed spend before proposing a cumulative search budget.",
+    );
+  const marker = "{{totalUsd}}";
+  if (input.question.split(marker).length !== 2)
+    throw new Error(
+      "Place the proposed cumulative amount in the question using {{totalUsd}} once.",
+    );
+  const prior = await tx.externalEffect.findFirst({
+    where: {
+      spaceId: scope.spaceId,
+      kind: "recruiting_research",
+      status: "completed",
+      run: { userId: scope.userId, threadId: scope.threadId },
+      request: { path: ["operation"], equals: "propose_search_budget" },
+      result: { path: ["requestId"], equals: input.requestId },
+    },
+    select: { request: true, result: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  const terms = prior?.request as unknown as Proposal | undefined,
+    receipt = prior?.result as { messageId?: string; budgetRoleId?: string } | undefined;
+  if (
+    terms?.totalUsd === input.totalUsd &&
+    terms.previousTotalUsd === input.previousTotalUsd &&
+    receipt?.budgetRoleId === scope.roleId &&
+    receipt.messageId
+  ) {
+    const message = await tx.message.findFirst({
+      where: { id: receipt.messageId, threadId: scope.threadId },
+    });
+    if (
+      message &&
+      !(await tx.message.findFirst({
+        where: { threadId: scope.threadId, role: "user", seq: { gt: message.seq } },
+        select: { id: true },
+      }))
+    ) {
+      const result = {
+        requestId: input.requestId,
+        budgetRoleId: scope.roleId,
+        messageId: message.id,
+      };
+      await tx.externalEffect.update({
+        where: { id: effectId },
+        data: { status: "completed", result },
+      });
+      return result;
+    }
+  }
+  const blocks = [
+    { kind: "text" as const, text: input.question.replace(marker, `USD ${input.totalUsd}`) },
+  ];
+  const message = await createThreadMessageInTransaction(tx, {
+    threadId: scope.threadId,
+    botId: scope.botId,
+    runId,
+    role: "bot",
+    blocks,
+    markUnread: true,
+  });
+  const event = await appendEventInTransaction(tx, {
+    spaceId: scope.spaceId,
+    threadId: scope.threadId,
+    botId: scope.botId,
+    runId,
+    type: "thread.message.created",
+    payload: { messageId: message.id, role: "bot", blocks },
+  });
+  const result = {
+    requestId: input.requestId,
+    budgetRoleId: scope.roleId,
+    messageId: message.id,
+    eventSeq: event.seq,
+  };
+  await tx.externalEffect.update({
+    where: { id: effectId },
+    data: { status: "completed", result },
+  });
+  return result;
+}
+
+async function grantRecruitingSearchBudget(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  source: SourceMessage,
+  effectId: string,
+  input: Grant,
+) {
+  const forwarded = originalRecruiterMessageId(source.clientNonce);
+  const human = forwarded
+    ? await tx.message.findFirst({
+        where: { id: forwarded, thread: { userId: scope.userId, spaceId: scope.spaceId } },
+        include: humanMessageInclude,
+      })
+    : source;
+  const request = await tx.recruitingSearchRequest.findFirst({
+    where: { roleId: scope.roleId },
+    orderBy: { sourceSeq: "desc" },
+  });
+  if (
+    !request ||
+    request.sourceMessageId !== input.requestId ||
+    source.seq < request.sourceSeq ||
+    !human ||
+    !isNativeHumanMessage(human) ||
+    !quotesText(human.blocks, input.authorizationQuote)
+  )
+    throw new IsolationError(
+      "The decision must cite the recruiter's current message and the current search request.",
+    );
+  const newer = await tx.message.findFirst({
+    where: { threadId: human.threadId, role: "user", seq: { gt: human.seq } },
+    select: { id: true },
+  });
+  if (newer)
+    throw new IsolationError("Read the recruiter's newer message before changing the budget.");
+  await lockRecruitingSearchBudget(tx, scope.userId);
+  const applied = await tx.externalEffect.findFirst({
+    where: {
+      spaceId: scope.spaceId,
+      kind: "recruiting_research",
+      status: "completed",
+      run: { userId: scope.userId, threadId: scope.threadId },
+      request: { path: ["operation"], equals: "set_search_budget" },
+      result: { path: ["sourceMessageId"], equals: human.id },
+    },
+    select: { request: true, result: true },
+  });
+  if (applied) {
+    const prior = applied.request as unknown as Grant;
+    if (prior.requestId !== input.requestId || prior.totalUsd !== input.totalUsd)
+      throw new IsolationError("This original decision has already been applied.");
+    const result = await roleRequestProgress(tx, scope);
+    await tx.externalEffect.update({
+      where: { id: effectId },
+      data: { status: "completed", result },
+    });
+    return result;
+  }
+  const budget = (await readRecruitingSearchBudgets(tx, scope, [scope.roleId])).get(scope.roleId);
+  if (
+    !budget ||
+    budget.approvedTotalUsd !== input.previousTotalUsd ||
+    (budget.approvedTotalUsd !== null && input.totalUsd <= budget.approvedTotalUsd) ||
+    input.totalUsd + 1e-8 < budget.settledUsd + budget.reservedUsd
+  )
+    throw new Error(
+      "The current search budget or committed spend changed. Read the current request before recording its cumulative ceiling.",
+    );
+  if (input.amountSourceMessageId) {
+    const offer = await tx.message.findFirst({
+      where: {
+        threadId: human.threadId,
+        seq: { lt: human.seq },
+        ...(human.replyToMessageId ? { id: human.replyToMessageId } : {}),
+      },
+      orderBy: { seq: "desc" },
+    });
+    const registered =
+      offer &&
+      (await tx.externalEffect.findFirst({
+        where: {
+          spaceId: scope.spaceId,
+          kind: "recruiting_research",
+          status: "completed",
+          run: { userId: scope.userId, threadId: offer.threadId },
+          request: { path: ["operation"], equals: "propose_search_budget" },
+          result: { path: ["messageId"], equals: offer.id },
+        },
+        select: { request: true, result: true },
+      }));
+    const terms = registered?.request as unknown as Proposal | undefined,
+      result = registered?.result as { budgetRoleId?: string } | undefined;
+    if (
+      !offer ||
+      offer.id !== input.amountSourceMessageId ||
+      offer.role !== "bot" ||
+      !offer.botId ||
+      result?.budgetRoleId !== scope.roleId ||
+      terms?.requestId !== input.requestId ||
+      terms.totalUsd !== input.totalUsd ||
+      terms.previousTotalUsd !== input.previousTotalUsd
+    )
+      throw new IsolationError(
+        "The recruiter must be replying to the budget proposal for this request.",
+      );
+  } else {
+    const { amountExpression: amount, amountUsd, change } = input;
+    if (
+      !amount ||
+      !amountUsd ||
+      !change ||
+      !input.authorizationQuote.includes(amount) ||
+      (input.authorizationQuote === amount &&
+        !/\p{N}/u.test(amount) &&
+        !(
+          input.currencyExpression &&
+          input.currencyExpression !== amount &&
+          amount.includes(input.currencyExpression)
+        )) ||
+      conflictingCurrency(input.authorizationQuote, amount) ||
+      !literalAmountMatches(amount, amountUsd)
+    )
+      throw new Error(
+        "Record the recruiter's original amount and currency in the decision on this request.",
+      );
+    const expected =
+      change === "total"
+        ? amountUsd
+        : (budget.approvedTotalUsd ?? budget.settledUsd + budget.reservedUsd) + amountUsd;
+    if (Math.abs(input.totalUsd - expected) > 1e-8)
+      throw new Error(
+        "The total must match the original decision, including any previously authorized amount.",
+      );
+  }
+  const decision = {
+    budgetRoleId: scope.roleId,
+    requestId: input.requestId,
+    sourceMessageId: human.id,
+  };
+  await tx.externalEffect.update({
+    where: { id: effectId },
+    data: { status: "completed", result: decision },
+  });
+  const progress = await roleRequestProgress(tx, scope);
+  const result = { ...progress, ...decision };
+  await tx.externalEffect.update({ where: { id: effectId }, data: { result } });
+  await continueRoleDiscovery(tx, scope, `budget:${human.id}`, input.requestId, true);
+  return result;
+}
+
+export async function budgetProposalRole(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Scope, "userId" | "spaceId">,
+  active: string | null,
+  botId: string,
+  input: Proposal,
+) {
+  if (active) {
+    if (input.roleId && input.roleId !== active) throw new IsolationError();
+    return active;
+  }
+  if (
+    !input.roleId ||
+    !(await tx.bot.findFirst({
+      where: {
+        id: botId,
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        spawnKey: `recruiting:${actor.userId}:main`,
+      },
+      select: { id: true },
+    }))
+  )
+    throw new IsolationError();
+  return input.roleId;
+}
+
+export async function applyRecruitingSearchInstruction(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  message: SourceMessage,
+  effectId: string,
+  input: Extract<
+    RecruitingResearchToolInput,
+    { operation: "set_search_budget" | "resume_search" | "set_search_target" }
+  >,
+) {
+  if (!isNativeHumanMessage(message) || message.threadId !== scope.threadId)
+    throw new IsolationError("This action requires the recruiter's own message for this role.");
+  if (input.operation === "set_search_budget")
+    return grantRecruitingSearchBudget(tx, scope, message, effectId, input);
+  if (
+    input.operation === "set_search_target" &&
+    input.sourceMessageId &&
+    input.sourceMessageId !== message.id &&
+    input.sourceMessageId !== originalRecruiterMessageId(message.clientNonce)
+  )
+    throw new IsolationError("The named message is not the recruiter's current input.");
+  let progress = await setRoleSearchTarget(
+    tx,
+    scope,
+    message,
+    input.operation === "resume_search" ? { resume: true } : input,
+  );
+  await tx.externalEffect.update({
+    where: { id: effectId },
+    data: { status: "completed", result: progress },
+  });
+  if (input.operation === "resume_search" && progress.limit) {
+    progress = await roleRequestProgress(tx, scope);
+    await tx.externalEffect.update({ where: { id: effectId }, data: { result: progress } });
+  }
+  if (progress.requestId)
+    await continueRoleDiscovery(tx, scope, `target:${message.id}`, progress.requestId);
+  return progress;
+}

@@ -42,6 +42,42 @@ for (const source of ["native", "crm"]) {
   });
 }
 
+test("a search needing more budget keeps the role Results open and shows the cost of the current request", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockRecruitingApp(page, {
+    searchProgress: {
+      requestId: "original-search",
+      target: 4,
+      counted: 2,
+      remaining: 2,
+      stopped: false,
+      limit: "request_budget",
+      searchBudget: {
+        approvedTotalUsd: 3.5,
+        defaultWaveMaxUsd: 2,
+        settledUsd: 3.494,
+        reservedUsd: 0,
+        firstStartedAt: "2026-10-23T10:40:00Z",
+      },
+    },
+  });
+  await page.goto(`/app/g/${appGroupId}?view=results`);
+  const pageContent = page.getByRole("main");
+  await expect(pageContent.getByText(/Spent USD\s*3\.494 · Reserved USD\s*0\.00/)).toBeVisible();
+  await expect(pageContent.getByText(/Approved for this request USD\s*3\.50/)).toBeVisible();
+  await expect(pageContent.getByText(/You can raise the budget in chat/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await pageContent.getByRole("button", { name: "Avery Example", exact: true }).first().click();
+  await expect(
+    page
+      .getByTestId("recruiting-detail-panel")
+      .getByRole("heading", { name: "Avery Example", exact: true }),
+  ).toBeVisible();
+  expect(fixture.unknown).toEqual([]);
+});
+
 test("collapsed recruiting navigation retains destinations, unread, search and account", async ({
   page,
 }, info) => {

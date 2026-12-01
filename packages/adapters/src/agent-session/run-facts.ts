@@ -91,13 +91,27 @@ const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** One role's line: counts and states read from its records, never a stage (P9). */
-function roleText(role: RoleActivity): string {
+function roleText(role: RoleActivity, asOf: Date): string {
+  const budget = role.progress.searchBudget;
   const now = [
     ...(role.progress.target === null
       ? ["no saved search target"]
       : [
           `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified for this request, ${role.progress.counted} already presented${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
         ]),
+    ...(budget
+      ? [
+          budget.approvedTotalUsd === null
+            ? `default maximum USD ${budget.defaultWaveMaxUsd} per metered search wave`
+            : `recruiter-authorized cumulative maximum USD ${budget.approvedTotalUsd} for this request`,
+          `confirmed search fees USD ${budget.settledUsd}, reserved USD ${budget.reservedUsd}`,
+          ...(budget.firstStartedAt
+            ? [
+                `first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`,
+              ]
+            : []),
+        ]
+      : []),
     ...(role.progress.providerRefusal
       ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
       : []),
@@ -200,7 +214,8 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     );
   if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
   if (facts.roles !== undefined) {
-    if (facts.roles.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
+    if (facts.roles.length)
+      lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
     else lines.push("No open role conversations were found in this scope.");
   }
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);

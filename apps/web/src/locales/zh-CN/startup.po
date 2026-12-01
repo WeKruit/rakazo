@@ -587,6 +587,11 @@ msgstr "API 密钥"
 msgid "Approval boundaries"
 msgstr "审批边界"
 
+#. placeholder {0}: money.format(budget.approvedTotalUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Approved for this request {0}"
+msgstr "本次请求已授权 {0}"
+
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "已归档"
@@ -1249,6 +1254,10 @@ msgstr "使用邮箱继续"
 #: src/pages/Auth.tsx
 msgid "Continue with Google"
 msgstr "使用 Google 继续"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Continuing this search would use more credits. You can raise the budget in chat."
+msgstr "继续搜索会消耗更多额度。你可以在聊天里提高这次搜索的预算。"
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
@@ -4479,6 +4488,10 @@ msgstr "搜索应用"
 msgid "Search bots and switch conversations"
 msgstr "搜索助手并切换对话"
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search budget needs review"
+msgstr "需确认后续搜索预算"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Search by name, company, etc."
 msgstr "按姓名、公司等搜索"
@@ -4991,6 +5004,12 @@ msgstr "朗读这条回复"
 msgid "Spending limit reached"
 msgstr "已达到费用上限"
 
+#. placeholder {0}: money.format(budget.settledUsd)
+#. placeholder {1}: money.format(budget.reservedUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Spent {0} · Reserved {1}"
+msgstr "已花 {0} · 在途预留 {1}"
+
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO 暂时不可用，请重试。"
@@ -5269,6 +5288,10 @@ msgstr "回复已中断，请重试。"
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "The saved findings do not cover the current requirements."
 msgstr "已保存的证据未覆盖当前岗位要求。"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "The search service declined payment"
+msgstr "搜索服务未接受付款"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "The sending address changed. Prepare a new reply for review."

@@ -6,6 +6,8 @@ import type {
   RecruitingResearchObservation,
 } from "@rakazo/contracts";
 import {
+  DEFAULT_SEARCH_WAVE_MAX_USD,
+  MIN_SEARCH_RUN_USD,
   RECRUITING_SEARCH_WAVE_MAX_PEOPLE,
   RecruitingResearchReadArtifactSchema,
 } from "@rakazo/contracts";
@@ -22,6 +24,7 @@ import {
   listRunToolResults,
   lockRecruitingSearchBudget,
   Prisma,
+  readRecruitingSearchBudgets,
   reserveRecruitingDiscovery,
   reserveRecruitingRecheck,
   roleDiscoveryGate,
@@ -213,10 +216,10 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
   },
 } as const;
 /** Most one deeper search for people may spend; observed deeper runs cost $0.3 to $1.4. */
-export const AGENT_RUN_FIND_MAX_COST_USD = 2;
+export const AGENT_RUN_FIND_MAX_COST_USD = DEFAULT_SEARCH_WAVE_MAX_USD;
 // Fixed Agent research fees (https://exa.ai/docs/admin/pricing).
 const FIXED_EFFORT_PRICE: Record<string, number> = {
-  minimal: 0.012,
+  minimal: MIN_SEARCH_RUN_USD,
   low: 0.025,
   medium: 0.1,
   high: 0.5,
@@ -471,16 +474,35 @@ export async function prepareAgentRun(
   const effort = args.effort === "ultra" ? "auto" : args.effort;
   const metered = effort === undefined || effort === "auto";
   const spend = roleId ? await accountSpend(prisma, actor.userId) : null;
-  const available = spend
-    ? Math.max(0, spend.capUsd - spend.spentUsd)
-    : AGENT_RUN_FIND_MAX_COST_USD;
-  const cap = Math.min(available, AGENT_RUN_FIND_MAX_COST_USD);
+  const budgetRecord = roleId
+    ? (await readRecruitingSearchBudgets(prisma, actor, [roleId])).get(roleId)
+    : undefined;
+  const waveCeiling =
+    budgetRecord?.approvedTotalUsd != null
+      ? Math.max(
+          0,
+          budgetRecord.approvedTotalUsd - budgetRecord.settledUsd - budgetRecord.reservedUsd,
+        )
+      : DEFAULT_SEARCH_WAVE_MAX_USD;
+  const available = spend ? Math.max(0, spend.capUsd - spend.spentUsd) : Number.POSITIVE_INFINITY;
+  const cap = Math.min(available, waveCeiling);
   const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
-  if (minimum === undefined || cap < minimum)
+  if (
+    budgetRecord?.approvedTotalUsd != null &&
+    minimum !== undefined &&
+    waveCeiling + 1e-8 < minimum
+  ) {
+    if (roleId && args.recheckCandidateKeys === undefined)
+      await roleDiscoveryGate(prisma, { ...actor, roleId });
+    throw new Error(
+      "The remaining authorized USD total for this request does not cover this search effort. Deliver available results and clarify additional spend with the recruiter.",
+    );
+  }
+  if (minimum === undefined || cap + 1e-8 < minimum)
     throw new Error("The remaining account budget does not cover this search effort.");
   const asked = Number(record(args.budget)?.maxCostDollars);
   const maximum = metered
-    ? Math.min(Number.isFinite(asked) && asked >= 1 ? asked : AGENT_RUN_FIND_MAX_COST_USD, cap)
+    ? Math.min(Number.isFinite(asked) && asked >= 1 ? asked : waveCeiling, cap)
     : minimum;
   const budget = { minimum, maximum };
   // The agent's own system prompt for the search is left out: the one staging run that carried one

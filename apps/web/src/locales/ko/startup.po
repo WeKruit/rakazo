@@ -587,6 +587,11 @@ msgstr "API 키"
 msgid "Approval boundaries"
 msgstr "승인이 필요한 범위"
 
+#. placeholder {0}: money.format(budget.approvedTotalUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Approved for this request {0}"
+msgstr "이 요청에 승인한 총액 {0}"
+
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "보관됨"
@@ -1249,6 +1254,10 @@ msgstr "이메일로 계속하기"
 #: src/pages/Auth.tsx
 msgid "Continue with Google"
 msgstr "Google로 계속"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Continuing this search would use more credits. You can raise the budget in chat."
+msgstr "검색을 계속하면 크레딧이 추가로 사용됩니다. 채팅에서 예산을 늘릴 수 있습니다."
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
@@ -4479,6 +4488,10 @@ msgstr "앱 검색"
 msgid "Search bots and switch conversations"
 msgstr ""
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search budget needs review"
+msgstr "검색 예산 확인 필요"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Search by name, company, etc."
 msgstr ""
@@ -4991,6 +5004,12 @@ msgstr "이 답변 읽기"
 msgid "Spending limit reached"
 msgstr ""
 
+#. placeholder {0}: money.format(budget.settledUsd)
+#. placeholder {1}: money.format(budget.reservedUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Spent {0} · Reserved {1}"
+msgstr "사용액 {0} · 예약액 {1}"
+
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO를 일시적으로 사용할 수 없습니다. 다시 시도하세요."
@@ -5269,6 +5288,10 @@ msgstr ""
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "The saved findings do not cover the current requirements."
 msgstr ""
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "The search service declined payment"
+msgstr "검색 서비스에서 결제를 거절했습니다"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "The sending address changed. Prepare a new reply for review."

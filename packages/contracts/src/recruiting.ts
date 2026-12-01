@@ -2,7 +2,11 @@ import {
   type RecruitingEmploymentRule,
   RecruitingEmploymentRuleSchema,
 } from "./recruiting-employment.js";
-import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
+import {
+  RecruitingRequestProgressSchema,
+  RecruitingSearchBudgetInputSchema,
+  RecruitingSearchBudgetProposalSchema,
+} from "./recruiting-request-progress.js";
 
 export * from "./recruiting-candidate-text.js";
 export * from "./recruiting-employment.js";
@@ -852,6 +856,10 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     ),
   }),
   z.strictObject({ operation: z.literal("resume_search") }),
+  RecruitingSearchBudgetInputSchema.extend({ operation: z.literal("set_search_budget") }).strict(),
+  RecruitingSearchBudgetProposalSchema.extend({
+    operation: z.literal("propose_search_budget"),
+  }).strict(),
   // Marks the exact saved people this round shows the recruiter.
   z.strictObject({
     operation: z.literal("calibration_round"),

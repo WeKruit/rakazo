@@ -587,6 +587,11 @@ msgstr "API anahtarı"
 msgid "Approval boundaries"
 msgstr "Onay sınırları"
 
+#. placeholder {0}: money.format(budget.approvedTotalUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Approved for this request {0}"
+msgstr "Bu istek için onaylanan toplam {0}"
+
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "arşivlendi"
@@ -1249,6 +1254,10 @@ msgstr "E-posta ile devam et"
 #: src/pages/Auth.tsx
 msgid "Continue with Google"
 msgstr "Google ile devam et"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Continuing this search would use more credits. You can raise the budget in chat."
+msgstr "Aramaya devam etmek ek kredi harcar. Bütçeyi sohbette artırabilirsiniz."
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
@@ -4479,6 +4488,10 @@ msgstr "Uygulama ara"
 msgid "Search bots and switch conversations"
 msgstr ""
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search budget needs review"
+msgstr "Arama bütçesi gözden geçirilmeli"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Search by name, company, etc."
 msgstr ""
@@ -4991,6 +5004,12 @@ msgstr "Bu yanıtı seslendir"
 msgid "Spending limit reached"
 msgstr ""
 
+#. placeholder {0}: money.format(budget.settledUsd)
+#. placeholder {1}: money.format(budget.reservedUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Spent {0} · Reserved {1}"
+msgstr "Harcanan {0} · Ayrılan {1}"
+
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO geçici olarak kullanılamıyor. Yeniden deneyin."
@@ -5269,6 +5288,10 @@ msgstr ""
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "The saved findings do not cover the current requirements."
 msgstr ""
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "The search service declined payment"
+msgstr "Arama hizmeti ödemeyi reddetti"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "The sending address changed. Prepare a new reply for review."

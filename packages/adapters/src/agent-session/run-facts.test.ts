@@ -388,6 +388,42 @@ describe("run facts", () => {
     );
   });
 
+  it("gives Kruit the current request's verified people, elapsed time, fees and reservations", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      roles: [
+        {
+          roleId: "platform",
+          title: "Platform",
+          threadId: "thread",
+          progress: {
+            requestId: "platform-search",
+            counted: 2,
+            target: 5,
+            remaining: 3,
+            stopped: false,
+            verifiedAwaitingPresentation: 1,
+            searchBudget: {
+              approvedTotalUsd: 4,
+              defaultWaveMaxUsd: 2,
+              settledUsd: 0.025,
+              reservedUsd: 1,
+              firstStartedAt: "2026-11-30T10:00:00Z",
+            },
+          },
+          search: null,
+          waitingOnRecruiter: false,
+        },
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
+    expect(text).toContain("3 / 5 verified for this request, 2 already presented");
+    expect(text).toContain("cumulative maximum USD 4 for this request");
+    expect(text).toContain("confirmed search fees USD 0.025, reserved USD 1");
+    expect(text).toContain("22 min elapsed");
+  });
+
   it("reads the roles only for the person's own message, and with no since on a first message", async () => {
     const routine = fakeDeps({
       inputs: [{ ...person("a"), payload: { text: "x", routineId: "r" }, messageId: null }],

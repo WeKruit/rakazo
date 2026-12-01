@@ -112,7 +112,6 @@ import {
   humanMessageInclude,
   isNativeHumanMessage,
   loadRunHumanSources,
-  originalRecruiterMessageId,
 } from "./messages.js";
 import {
   type ExaAssessmentEvidence,
@@ -121,6 +120,11 @@ import {
   releaseRecruitingDiscovery,
   saveExaAssessment,
 } from "./recruiting-assessments.js";
+import {
+  applyRecruitingSearchInstruction,
+  budgetProposalRole,
+  proposeRecruitingSearchBudget,
+} from "./recruiting-budget-grant.js";
 import {
   approveLatestCalibrationRound,
   recordCalibrationRejection,
@@ -140,8 +144,6 @@ import {
   currentCandidateQualification,
   readCalibrationRejection,
   roleRequestFacts,
-  roleRequestProgress,
-  setRoleSearchTarget,
 } from "./recruiting-request-progress.js";
 import {
   listRecruitingSavedProfiles,
@@ -7341,7 +7343,16 @@ export async function saveRoleSearchTarget(
   actor: Actor,
   runId: string,
   effectId: string,
-  input: Extract<RecruitingResearchToolInput, { operation: "set_search_target" | "resume_search" }>,
+  input: Extract<
+    RecruitingResearchToolInput,
+    {
+      operation:
+        | "set_search_target"
+        | "resume_search"
+        | "set_search_budget"
+        | "propose_search_budget";
+    }
+  >,
 ) {
   return prisma.$transaction(async (tx) => {
     const { run, thread } = await lockLiveRecruitingRun(tx, actor, runId, false);
@@ -7354,41 +7365,17 @@ export async function saveRoleSearchTarget(
     if (effect.status === "completed") return effect.result;
     requireLiveRun(run);
     if (effect.status !== "executing") throw new IsolationError();
-    if (!thread.activeRecruitingRoleId)
-      throw new IsolationError("Save a search target in its role conversation.");
-    const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
+    const roleId =
+      input.operation === "propose_search_budget"
+        ? await budgetProposalRole(tx, actor, thread.activeRecruitingRoleId, run.botId, input)
+        : thread.activeRecruitingRoleId;
+    if (!roleId) throw new IsolationError("Save a search instruction in its role conversation.");
+    const role = await requireRole(tx, actor, roleId, true, thread);
+    const scope = { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId };
+    if (input.operation === "propose_search_budget")
+      return proposeRecruitingSearchBudget(tx, scope, runId, effectId, input);
     const { message } = await citedRunSource(tx, actor, run, run.sourceMessageId);
-    if (!isNativeHumanMessage(message) || message.threadId !== thread.id)
-      throw new IsolationError("This action requires the recruiter's own message for this role.");
-    if (
-      input.operation === "set_search_target" &&
-      input.sourceMessageId &&
-      input.sourceMessageId !== message.id &&
-      input.sourceMessageId !== originalRecruiterMessageId(message.clientNonce)
-    )
-      throw new IsolationError("The named message is not the recruiter's current input.");
-    let progress = await setRoleSearchTarget(
-      tx,
-      { ...actor, roleId: role.id },
-      message,
-      input.operation === "resume_search" ? { resume: true } : input,
-    );
-    await tx.externalEffect.update({
-      where: { id: effectId },
-      data: { status: "completed", result: progress },
-    });
-    if (input.operation === "resume_search" && progress.limit) {
-      progress = await roleRequestProgress(tx, { ...actor, roleId: role.id });
-      await tx.externalEffect.update({ where: { id: effectId }, data: { result: progress } });
-    }
-    if (progress.requestId)
-      await continueRoleDiscovery(
-        tx,
-        { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId },
-        `target:${message.id}`,
-        progress.requestId,
-      );
-    return progress;
+    return applyRecruitingSearchInstruction(tx, scope, message, effectId, input);
   });
 }
 

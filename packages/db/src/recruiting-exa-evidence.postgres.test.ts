@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { Actor, RecruitingSourceRef } from "@rakazo/contracts";
+import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
@@ -24,6 +24,7 @@ import type { ExaRunBinding } from "../../adapters/src/recruiting-exa-evidence.j
 import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
 import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting-research.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
+import { copyRecruiterMessageToRole } from "../../adapters/src/role-start.js";
 import {
   logicalHref,
   mcpFetch,
@@ -1075,6 +1076,441 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     },
   );
 
+  it("requires the recruiter's original chat decision and resumes only the same request at its cumulative USD ceiling", async () => {
+    const f = await roleRunFixture(),
+      other = await roleRunFixture();
+    for (const r of [f, other]) {
+      await prisma.recruitingCalibrationRound.create({
+        data: {
+          roleId: r.role.role.id,
+          round: 1,
+          candidateKeys: ["prior"],
+          effectId: "budget-prior-" + r.run.id,
+          approvedAt: new Date(),
+          ownerBotId: botId,
+        },
+      });
+      await prisma.$transaction((tx) =>
+        recruiting.setRoleSearchTarget(tx, paidScope(r), r.message, { asked: 3 }),
+      );
+    }
+    const scope = paidScope(f),
+      decision = "Use USD 5.50 total for this same search and keep going.";
+    const msg = await recruiting.createThreadMessage(prisma, {
+      threadId: f.thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text: decision }],
+    });
+    await prisma.run.update({
+      where: { id: f.run.id },
+      data: { status: "completed", completedAt: new Date() },
+    });
+    const human = await prisma.run.create({
+      data: {
+        spaceId,
+        userId,
+        botId,
+        threadId: f.thread.id,
+        status: "running",
+        trigger: "user",
+        sourceMessageId: msg.id,
+      },
+    });
+    const args = {
+      operation: "set_search_budget" as const,
+      requestId: f.message.id,
+      currency: "USD" as const,
+      totalUsd: 5.5,
+      previousTotalUsd: null,
+      authorizationQuote: decision,
+      amountExpression: "5.50",
+      amountUsd: 5.5,
+      change: "total" as const,
+    };
+    const invoke = async (runId: string, params: typeof args, key: string) => {
+      const effect = await prisma.externalEffect.upsert({
+        where: { idempotencyKey: key },
+        update: {},
+        create: {
+          idempotencyKey: key,
+          spaceId,
+          runId,
+          kind: "recruiting_research",
+          status: "executing",
+          request: params,
+        },
+      });
+      return recruiting.saveRoleSearchTarget(prisma, actor, runId, effect.id, params);
+    };
+    await expect(invoke(other.run.id, args, "cross-" + f.run.id)).rejects.toThrow();
+    await expect(invoke(f.run.id, args, "no-consent-" + f.run.id)).rejects.toThrow();
+    await expect(
+      invoke(human.id, { ...args, totalUsd: 50 }, "wrong-amount-" + f.run.id),
+    ).rejects.toThrow();
+    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBeNull();
+    await invoke(human.id, args, "grant-" + f.run.id);
+    await invoke(human.id, args, "grant-" + f.run.id);
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+      searchBudget: { approvedTotalUsd: 5.5, settledUsd: 0, reservedUsd: 0 },
+    });
+    expect(
+      (await roleRequestProgress(prisma, paidScope(other))).searchBudget?.approvedTotalUsd,
+    ).toBeNull();
+    expect(
+      await prisma.sessionInput.count({
+        where: {
+          session: { threadId: f.thread.id },
+          payload: { path: ["recruitingRequestId"], equals: f.message.id },
+        },
+      }),
+    ).toBe(1);
+    const workerRun = await acceptWake(f, human.id);
+    const route = await exaRoute(userId);
+    await prisma.botMcpServer.create({
+      data: { spaceId, userId, botId, serverId: route.resourceId, allowedTools: ["agent_run"] },
+    });
+    const id = "agent_run_budget_" + crypto.randomUUID(),
+      charges: number[] = [];
+    const mcp = mcpFetch(
+      { failNext: false, initializations: 0 },
+      PLATFORM_PEOPLE_SEARCH_ENDPOINT + ",agent_run",
+    );
+    const transport: typeof fetch = async (input, init) => {
+      const url = new URL(logicalHref(input, init));
+      if (url.hostname === "mcp.exa.ai") return mcp(input, init);
+      if (
+        url.origin === "https://api.exa.ai" &&
+        url.pathname === "/agent/runs" &&
+        init?.method === "POST"
+      ) {
+        charges.push(JSON.parse(String(init.body)).budget.maxCostDollars);
+        return Response.json({
+          id,
+          object: "agent_run",
+          status: "running",
+          createdAt: new Date().toISOString(),
+        });
+      }
+      if (
+        url.origin === "https://api.exa.ai" &&
+        url.pathname === "/agent/runs/" + id &&
+        init?.method === "GET"
+      )
+        return Response.json({
+          id,
+          object: "agent_run",
+          status: "failed",
+          costDollars: { total: 5.5 },
+        });
+      throw new Error("Unexpected fixture destination");
+    };
+    vi.stubGlobal("fetch", transport);
+    vi.stubEnv("EXA_API_KEY", "offline-budget-test");
+    const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
+    const call = paidSearchCaller(connector, route);
+    try {
+      const signal = new AbortController().signal;
+      const wave = { query: "Find verified people", effort: "auto" };
+      await call(f, "budget-wave-" + suffix, workerRun, signal, wave);
+      await call(f, "budget-wave-" + suffix, workerRun, signal, wave);
+      expect(charges).toEqual([5.5]);
+      const active = await roleRequestProgress(prisma, scope);
+      expect(active.searchBudget).toMatchObject({
+        reservedUsd: 5.5,
+        settledUsd: 0,
+        firstStartedAt: expect.any(String),
+      });
+      expect(active.limit).toBeUndefined();
+      await call(f, "budget-fee-" + suffix, workerRun, signal, { runId: id });
+      expect((await roleRequestProgress(prisma, scope)).searchBudget).toMatchObject({
+        reservedUsd: 0,
+        settledUsd: 5.5,
+      });
+      await prisma.recruitingCandidate.create({
+        data: { roleId: scope.roleId, candidateKey: "linkedin:/in/budget-recheck" },
+      });
+      await expect(
+        call(f, "unapproved-extra-" + suffix, workerRun, signal, {
+          query: "recheck",
+          effort: "low",
+          recheckCandidateKeys: ["linkedin:/in/budget-recheck"],
+        }),
+      ).rejects.toThrow();
+      expect(charges).toEqual([5.5]);
+    } finally {
+      await connector.close();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("binds natural chat additions and brief answers to one original decision and the actual published proposal", async () => {
+    const f = await roleRunFixture();
+    const scope = paidScope(f);
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 3 }),
+    );
+    let runId = f.run.id;
+    const turn = async (text: string) => {
+      await prisma.run.update({ where: { id: runId }, data: { status: "completed" } });
+      const message = await recruiting.createThreadMessage(prisma, {
+        threadId: f.thread.id,
+        role: "user",
+        blocks: [{ kind: "text", text }],
+      });
+      const run = await prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          threadId: f.thread.id,
+          status: "running",
+          trigger: "user",
+          sourceMessageId: message.id,
+        },
+      });
+      runId = run.id;
+      return message;
+    };
+    type Input = Extract<
+      RecruitingResearchToolInput,
+      { operation: "set_search_budget" | "propose_search_budget" }
+    >;
+    const invoke = async (input: Input) => {
+      const effect = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId,
+          idempotencyKey: crypto.randomUUID(),
+          kind: "recruiting_research",
+          status: "executing",
+          request: input,
+        },
+      });
+      return recruiting.saveRoleSearchTarget(prisma, actor, runId, effect.id, input);
+    };
+    const base = {
+      operation: "set_search_budget" as const,
+      requestId: f.message.id,
+      currency: "USD" as const,
+    };
+    const grant = async (
+      words: string,
+      expression: string,
+      amountUsd: number,
+      previousTotalUsd: number | null,
+      totalUsd: number,
+      change: "total" | "additional" = "total",
+      currencyExpression?: string,
+    ) => {
+      await turn(words);
+      return invoke({
+        ...base,
+        authorizationQuote: words,
+        amountExpression: expression,
+        amountUsd,
+        change,
+        previousTotalUsd,
+        totalUsd,
+        ...(currencyExpression ? { currencyExpression } : {}),
+      });
+    };
+    await expect(grant("Limit this search to CAD $10.", "10", 10, null, 10)).rejects.toThrow();
+    await expect(grant("I approve $3.15.", "3.15", 315, null, 315)).rejects.toThrow();
+    await expect(grant("I approve $0.10.", "0.10", 10, null, 10)).rejects.toThrow();
+    await grant("五美元", "五美元", 5, null, 5, "total", "美元");
+    const add = {
+      ...base,
+      authorizationQuote: "再加两美元",
+      amountExpression: "两美元",
+      amountUsd: 2,
+      change: "additional" as const,
+      previousTotalUsd: 5,
+      totalUsd: 7,
+    };
+    await turn(add.authorizationQuote);
+    await invoke(add);
+    await invoke(add);
+    await expect(invoke({ ...add, previousTotalUsd: 7, totalUsd: 9 })).rejects.toThrow();
+    await grant(
+      "For ALL applicants I approve 10 US dollars total on this request.",
+      "10 US dollars",
+      10,
+      7,
+      10,
+    );
+    await grant("same $2 again", "$2", 2, 10, 12, "additional");
+    const ask = {
+      operation: "propose_search_budget" as const,
+      requestId: f.message.id,
+      currency: "USD" as const,
+      previousTotalUsd: 12,
+      totalUsd: 13,
+      question: "在原请求内再加一美元，累计最多 {{totalUsd}}，可以吗？",
+    };
+    await expect(
+      invoke({ ...ask, totalUsd: 500, question: "提高到五美元好吗？" }),
+    ).rejects.toThrow();
+    const proposal = (await invoke(ask)) as { messageId: string };
+    const question = await prisma.message.findUniqueOrThrow({ where: { id: proposal.messageId } });
+    expect(question.blocks).toEqual([
+      { kind: "text", text: ask.question.replace("{{totalUsd}}", "USD 13") },
+    ]);
+    expect(await invoke(ask)).toMatchObject({ messageId: proposal.messageId });
+    expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "bot" } })).toBe(1);
+    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(12);
+    await recruiting.createThreadMessage(prisma, {
+      threadId: f.thread.id,
+      role: "bot",
+      botId,
+      runId,
+      blocks: [{ kind: "text", text: "May I send the scheduling email?" }],
+    });
+    await turn("好");
+    const answer = {
+      ...base,
+      authorizationQuote: "好",
+      amountSourceMessageId: proposal.messageId,
+      previousTotalUsd: 12,
+      totalUsd: 13,
+    };
+    await expect(invoke(answer)).rejects.toThrow();
+    await expect(
+      invoke({
+        ...base,
+        authorizationQuote: "好",
+        amountExpression: "好",
+        amountUsd: 13,
+        change: "total",
+        previousTotalUsd: 12,
+        totalUsd: 13,
+      }),
+    ).rejects.toThrow();
+    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(12);
+    const second = (await invoke(ask)) as { messageId: string };
+    await turn("好");
+    await invoke({ ...answer, amountSourceMessageId: second.messageId });
+    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(13);
+  });
+
+  it("uses the actual Kruit main chat proposal and its forwarded human reply to raise only the original role request", async () => {
+    const f = await roleRunFixture(),
+      scope = paidScope(f);
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 2 }),
+    );
+    const main = await prisma.bot.create({
+      data: {
+        userId,
+        spaceId,
+        name: "Kruit",
+        color: "blue",
+        spawnKey: `recruiting:${userId}:main`,
+      },
+    });
+    const thread = await prisma.thread.create({ data: { userId, spaceId, botId: main.id } });
+    const instruction = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text: "What would it cost to finish that search?" }],
+    });
+    const run = await prisma.run.create({
+      data: {
+        spaceId,
+        userId,
+        botId: main.id,
+        threadId: thread.id,
+        sourceMessageId: instruction.id,
+        status: "running",
+        trigger: "user",
+      },
+    });
+    const effects = createEffectLedger(prisma),
+      events = {
+        notify: vi.fn(async () => {}),
+        publishTransient: vi.fn(async () => {}),
+        append: vi.fn(async () => {
+          throw new Error("unexpected append");
+        }),
+      };
+    const tool = researchTool({ prisma, events });
+    const invoke = (
+      runId: string,
+      threadId: string,
+      speaker: string,
+      input: Record<string, unknown>,
+    ) =>
+      tool.run(input, {
+        scope: { ...scope, threadId, botId: speaker, sessionId: threadId },
+        operationId: runId,
+        invocationId: crypto.randomUUID(),
+        signal: new AbortController().signal,
+        memo: { getMemo: async () => undefined, setMemo: async () => {} },
+        progress: () => {},
+        services: { effects, confirmation: createSendConfirmation({ prisma, effects }) },
+      });
+    const base = {
+      requestId: f.message.id,
+      totalUsd: 7.25,
+      currency: "USD",
+      previousTotalUsd: null,
+    };
+    await invoke(run.id, thread.id, main.id, {
+      ...base,
+      operation: "propose_search_budget",
+      roleId: scope.roleId,
+      question: "May I use a total of {{totalUsd}} for this search?",
+    });
+    const question = await prisma.message.findFirstOrThrow({
+      where: { threadId: thread.id, role: "bot", runId: run.id },
+    });
+    expect(question.blocks).toEqual([
+      { kind: "text", text: "May I use a total of USD 7.25 for this search?" },
+    ]);
+    expect(events.notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
+    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBeNull();
+    const human = await recruiting.createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "user",
+      blocks: [{ kind: "text", text: "Yes, continue." }],
+    });
+    await copyRecruiterMessageToRole(
+      { prisma, events },
+      { spaceId, threadId: thread.id, sourceMessageId: human.id },
+      {
+        threadId: f.thread.id,
+        botId,
+        deliveryKey: recruiting.nativeRecruiterDeliveryKey(human.id),
+        askedMessageId: human.id,
+      },
+    );
+    const copy = await prisma.message.findFirstOrThrow({
+      where: {
+        threadId: f.thread.id,
+        clientNonce: recruiting.roleSourceNonce(recruiting.nativeRecruiterDeliveryKey(human.id)),
+      },
+    });
+    await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
+    const roleRun = await prisma.run.create({
+      data: {
+        userId,
+        spaceId,
+        botId,
+        threadId: f.thread.id,
+        trigger: "user",
+        status: "running",
+        sourceMessageId: copy.id,
+      },
+    });
+    await invoke(roleRun.id, f.thread.id, botId, {
+      ...base,
+      operation: "set_search_budget",
+      authorizationQuote: "Yes, continue.",
+      amountSourceMessageId: question.id,
+    });
+    expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(7.25);
+    expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(1);
+  });
   it("reserves the final dollar once across discovery and a named recheck, including uncertain dispatch", async () => {
     const roles = await Promise.all([roleRunFixture(), roleRunFixture()]);
     const candidateKey = "linkedin:/in/budget-person";

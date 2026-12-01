@@ -1,5 +1,6 @@
 import type { Actor, RecruitingCandidateQualification } from "@rakazo/contracts";
 import {
+  MIN_SEARCH_RUN_USD,
   RECRUITING_CALIBRATION_ROUND_SIZE,
   RECRUITING_SEARCH_WAVE_MAX_PEOPLE,
 } from "@rakazo/contracts";
@@ -11,6 +12,7 @@ import {
   pendingExaFindingReason,
   savedHardCriteria,
 } from "./recruiting-assessments.js";
+import { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
 import { recruiterDecision, resultsMark } from "./recruiting-search-quality.js";
 import {
   priorModelBlockSql,
@@ -381,6 +383,26 @@ export async function roleRequestFacts(
       delete progress.searchDelivery;
     }
   }
+  const budgets = await readRecruitingSearchBudgets(db, actor, roleIds);
+  for (const [roleId, budget] of budgets) {
+    const progress = facts.get(roleId)?.progress;
+    if (!progress || progress.requestId !== budget.requestId) continue;
+    const { requestId: _request, ...visible } = budget;
+    progress.searchBudget = visible;
+    if (
+      progress.remaining &&
+      !facts.get(roleId)?.searching &&
+      !facts.get(roleId)?.readyToShow &&
+      !facts.get(roleId)?.awaitingCalibration &&
+      !progress.searchDelivery &&
+      !progress.unconfirmedSearch &&
+      !progress.limit &&
+      !progress.stopped &&
+      budget.approvedTotalUsd !== null &&
+      budget.approvedTotalUsd - budget.settledUsd - budget.reservedUsd < MIN_SEARCH_RUN_USD - 1e-8
+    )
+      progress.limit = "request_budget";
+  }
   const open = [...facts.values()].filter(
     ({ progress, needsNewCalibrationSample }) =>
       (progress.remaining || needsNewCalibrationSample) && !progress.stopped && !progress.limit,
@@ -431,6 +453,10 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   if (facts.progress.limit === "account")
     throw new Error(
       `The account spending limit has been reached (${counted} / ${target} verified and presented).`,
+    );
+  if (facts.progress.limit === "request_budget")
+    throw new Error(
+      "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
     );
   if (facts.progress.limit)
     throw new Error(

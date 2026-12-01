@@ -103,7 +103,7 @@ async function repaired(
   // The tool acts on the conversation's role; import_csv still names it, so it gets that one.
   let args = Object.fromEntries(
     Object.entries(raw).flatMap(([key, value]) =>
-      key !== "roleId"
+      key !== "roleId" || raw.operation === "propose_search_budget"
         ? [[key, value]]
         : raw.operation === "import_csv"
           ? [[key, roleId ?? value]]
@@ -381,8 +381,13 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
       }
       try {
         const input = RecruitingResearchToolInputSchema.parse(args);
-        if (input.operation === "set_search_target" || input.operation === "resume_search")
-          return withEffect(
+        if (
+          input.operation === "set_search_target" ||
+          input.operation === "resume_search" ||
+          input.operation === "set_search_budget" ||
+          input.operation === "propose_search_budget"
+        ) {
+          const output = await withEffect(
             call,
             NAME,
             asRequest(args),
@@ -396,6 +401,18 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
               )) as ToolOutput,
             { atomic: deps.prisma },
           );
+          if (
+            input.operation === "propose_search_budget" &&
+            output &&
+            typeof output === "object" &&
+            "eventSeq" in output &&
+            typeof output.eventSeq === "number"
+          )
+            await deps.events
+              .notify(turn.run.threadId, output.eventSeq)
+              .catch((error) => getLogger().error("budget question realtime notification", error));
+          return output;
+        }
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
         const research = actorOf(turn);

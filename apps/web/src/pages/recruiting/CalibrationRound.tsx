@@ -75,7 +75,7 @@ export function CalibrationRoundView({
       </h2>
       {round.progress && (round.progress.target !== null || round.progress.searchDelivery) ? (
         <p>
-          <SearchRequestProgress progress={round.progress} />
+          <SearchRequestProgress progress={round.progress} showBudget />
         </p>
       ) : null}
       {approved ? (
@@ -262,7 +262,7 @@ export function CalibrationRoundCard({
     const progress = read.data?.progress;
     return progress && (progress.target !== null || progress.searchDelivery) ? (
       <p className="text-sm">
-        <SearchRequestProgress progress={progress} />
+        <SearchRequestProgress progress={progress} showBudget />
       </p>
     ) : null;
   }

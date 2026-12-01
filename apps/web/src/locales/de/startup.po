@@ -587,6 +587,11 @@ msgstr "API-Schlüssel"
 msgid "Approval boundaries"
 msgstr "Bestätigungsgrenzen"
 
+#. placeholder {0}: money.format(budget.approvedTotalUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Approved for this request {0}"
+msgstr "Für diese Anfrage genehmigt: {0}"
+
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "archiviert"
@@ -1249,6 +1254,10 @@ msgstr "Mit E-Mail fortfahren"
 #: src/pages/Auth.tsx
 msgid "Continue with Google"
 msgstr "Mit Google fortfahren"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Continuing this search would use more credits. You can raise the budget in chat."
+msgstr "Die weitere Suche verbraucht zusätzliches Guthaben. Du kannst das Budget im Chat erhöhen."
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
@@ -4479,6 +4488,10 @@ msgstr "Apps suchen"
 msgid "Search bots and switch conversations"
 msgstr ""
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search budget needs review"
+msgstr "Suchbudget klären"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Search by name, company, etc."
 msgstr ""
@@ -4991,6 +5004,12 @@ msgstr "Diese Antwort vorlesen"
 msgid "Spending limit reached"
 msgstr ""
 
+#. placeholder {0}: money.format(budget.settledUsd)
+#. placeholder {1}: money.format(budget.reservedUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Spent {0} · Reserved {1}"
+msgstr "Ausgegeben: {0} · Reserviert: {1}"
+
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO ist vorübergehend nicht verfügbar. Versuche es erneut."
@@ -5269,6 +5288,10 @@ msgstr ""
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "The saved findings do not cover the current requirements."
 msgstr ""
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "The search service declined payment"
+msgstr "Der Suchdienst hat die Zahlung abgelehnt"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "The sending address changed. Prepare a new reply for review."

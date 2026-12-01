@@ -1,5 +1,78 @@
 import * as z from "zod";
 
+export const DEFAULT_SEARCH_WAVE_MAX_USD = 2;
+export const MIN_SEARCH_RUN_USD = 0.012;
+const budgetTerms = {
+  requestId: z.string().min(1),
+  currency: z.literal("USD"),
+  previousTotalUsd: z.number().finite().positive().nullable(),
+  totalUsd: z.number().finite().positive(),
+};
+export const RecruitingSearchBudgetProposalSchema = z.strictObject({
+  ...budgetTerms,
+  roleId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("In Kruit main chat, the role owning this request."),
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe(
+      "Write the ordinary question in the recruiter's language. Insert {{totalUsd}} once for the cumulative amount. The product displays the amount from the proposal itself.",
+    ),
+});
+export const RecruitingSearchBudgetInputSchema = z.strictObject({
+  ...budgetTerms,
+  authorizationQuote: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe("Exact words of the current recruiter. Interpret their full message."),
+  amountExpression: z
+    .string()
+    .trim()
+    .min(1)
+    .max(150)
+    .optional()
+    .describe(
+      "Exact original amount phrase in the recruiter's words, including words or localized numerals. For a proposal acceptance use amountSourceMessageId instead.",
+    ),
+  currencyExpression: z
+    .string()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe("Original currency phrase when the entire human reply is an amount in words."),
+  amountUsd: z
+    .number()
+    .finite()
+    .positive()
+    .optional()
+    .describe("USD value of the amountExpression, before computing any cumulative total."),
+  change: z
+    .enum(["total", "additional"])
+    .optional()
+    .describe("Meaning of the human's amount in context. An addition applies once."),
+  amountSourceMessageId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "For acceptance of a previous specific proposal, the original bot message that presented it.",
+    ),
+});
+export const RecruitingRequestBudgetSchema = z.object({
+  defaultWaveMaxUsd: z.number(),
+  approvedTotalUsd: z.number().nullable(),
+  settledUsd: z.number(),
+  reservedUsd: z.number(),
+  firstStartedAt: z.string().nullable(),
+});
+export type RecruitingRequestBudget = z.infer<typeof RecruitingRequestBudgetSchema>;
 export const RecruitingRequestProgressSchema = z.object({
   requestId: z.string().min(1).nullable(),
   target: z.number().int().positive().nullable(),
@@ -12,8 +85,9 @@ export const RecruitingRequestProgressSchema = z.object({
   verifiedAwaitingPresentation: z.number().int().nonnegative().optional(),
   unconfirmedSearch: z.literal(true).optional(),
   stopped: z.boolean(),
+  searchBudget: RecruitingRequestBudgetSchema.optional(),
   providerRefusal: z.string().optional(),
-  limit: z.enum(["cost", "time", "account", "provider"]).optional(),
+  limit: z.enum(["cost", "time", "account", "provider", "request_budget"]).optional(),
 });
 
 export type RecruitingRequestProgress = z.infer<typeof RecruitingRequestProgressSchema>;
