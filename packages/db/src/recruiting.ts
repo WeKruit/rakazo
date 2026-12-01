@@ -1455,12 +1455,13 @@ async function archiveRoleInTransaction(
   tx: Tx,
   actor: Actor,
   input: RoleArchiveInput,
-): Promise<RoleSnapshot> {
+): Promise<{ workspace: RoleSnapshot; changed: boolean }> {
   const role = await requireRole(tx, actor, input.roleId, true);
   if (role.revision !== input.expectedRevision)
     throw staleRoleRevision(role.revision, input.expectedRevision);
   const archiving = input.operation === "archive";
-  if (archiving === Boolean(role.archivedAt)) return roleSnapshot(tx, role);
+  if (archiving === Boolean(role.archivedAt))
+    return { workspace: await roleSnapshot(tx, role), changed: false };
   const changed = await tx.recruitingRole.updateMany({
     where: {
       id: role.id,
@@ -1471,7 +1472,10 @@ async function archiveRoleInTransaction(
     data: { archivedAt: archiving ? new Date() : null },
   });
   if (changed.count !== 1) throw new RecruitingConflictError();
-  return roleSnapshot(tx, await requireRole(tx, actor, role.id));
+  return {
+    workspace: await roleSnapshot(tx, await requireRole(tx, actor, role.id)),
+    changed: true,
+  };
 }
 
 export async function setRecruitingRoleArchived(
@@ -1489,7 +1493,10 @@ export async function setRecruitingRoleArchived(
     intent: { basis: "direct", quote: "archive" },
     ...untrusted,
   }) as RoleArchiveInput;
-  return prisma.$transaction((tx) => archiveRoleInTransaction(tx, actor, input));
+  const { workspace } = await prisma.$transaction((tx) =>
+    archiveRoleInTransaction(tx, actor, input),
+  );
+  return workspace;
 }
 
 /** Roles the UI/agent may list; archived roles stay readable by id (requireRole). */
@@ -2578,11 +2585,15 @@ export async function executeRecruitingRoleMutation(
         source: humanSource,
         changed: false,
       };
+    else if (archiveInput)
+      result = {
+        status: "saved",
+        source: humanSource,
+        ...(await archiveRoleInTransaction(tx, actor, archiveInput)),
+      };
     else {
       let workspace: RoleSnapshot | null;
-      if (archiveInput) {
-        workspace = await archiveRoleInTransaction(tx, actor, archiveInput);
-      } else if (!definitionInput) {
+      if (!definitionInput) {
         throw new RecruitingConflictError();
       } else if (definitionInput.operation === "bind") {
         workspace = await bindRoleInTransaction(tx, actor, {
