@@ -1,0 +1,213 @@
+{
+  "originalBrowserSession": {
+    "version": "11531ec147be51d76b931b0e659e3a6be3c8b1fb",
+    "archiveSHA256": "e9d56577643dba6f12946b22de48bd18f861d4aafd88d62b781aca3fe1362f57",
+    "candidateOriginal": {
+      "at": "2026-12-01T21:12:32.959Z",
+      "direction": "received",
+      "from": "noah-sim+ethan21081607571@branch-mail.example.test",
+      "to": [
+        "sender1@branch-mail.example.test"
+      ],
+      "subject": "Re: Senior Data Engineer, Seattle (real-time pricing)",
+      "text": "Hi Noah,\n\nThanks for clarifying the on-call rotation. I’m available for a 30-minute call with Priya on Tuesday or Wednesday between 2 and 4 p.m. Central. Let me know what works best for her.\n\nBest,\nEthan",
+      "textIsExcerpt": false
+    },
+    "candidateOriginalProviderId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+    "human": {
+      "at": "2026-12-01 21:14:05.703",
+      "id": "cmx572sjr008q2ufqexjphbmo",
+      "text": "周三中部2点是Ethan提的吗？是就安排他和Priya聊30分钟，发邀请"
+    },
+    "previousCard": {
+      "id": "cmx572hrg008k2ufq8rsg7ek1",
+      "status": "expired"
+    },
+    "laterCard": {
+      "id": "cmx572xg9008x2ufqdpukplhv",
+      "status": "answered",
+      "answer": "allow"
+    },
+    "responseAfterApproval": "Ethan didn't pick Wednesday at 2pm Central specifically. He offered Tuesday or Wednesday between 2 and 4pm Central and left it to us. I chose Wednesday 2:00pm because it was the earliest slot inside his window, since Tuesday's window was nearly gone, and Priya's calendar showed her free from 2 to 4pm. Tell me if you'd rather use a different time inside his window.\n\nI booked it after your approval:\n- **Event:** Ethan Park / Priya Shah: Senior Data Engineer, Wednesday 2 December, 2:00 to 2:30pm Central (30 minutes).\n- **Organizer:** your calendar, recruiter1@calendar.example.test.\n- **Guests:** Ethan Park and Priya Shah, both invited, both RSVPs still pending.\n- **Meet link:** https://meet.example.test/d6590552b96c455d838438eb5c948305\n- **Calendar entry:** [open event](https://calendar.google.com/calendar/event?eid=d6590552b96c455d838438eb5c948305)\n\nThe calendar was asked to notify all guests, but it returned no proof that the invitation emails were delivered. I haven't sent Ethan a separate email, because the invitation carries the details. If you want, I can draft a short confirmation reply to him; it would need your approval before it goes out.\n\nMia Chen and Leo Wang are still waiting on their next replies."
+  },
+  "focusedProductModelCheck": {
+    "version": "579d08ff5",
+    "scope": "Unmodified product approval question, parser and read-only native SDK turn. The test supplied the earlier role’s observed mail and card as its two read-only data sources. Booking tools were unavailable in these classification calls.",
+    "sourceSHA256": {
+      "packages/adapters/src/agent-session/claude-approval-question.ts": "2d793dccf06a8319154b652a35732eba202456f368781281448b7f899a528440",
+      "packages/adapters/src/agent-session/claude-read-only.ts": "d070533ec1bfb34fcc74f3c84f9241a86c98dba4c61e4c02757ba9ab95444642",
+      "infra/acceptance/fixtures/claude-budget-proxy.mjs": "b52278242da72e79b116e2f326a98d957167b7d8fe3c92c1c47b9ebfdaee6231",
+      "packages/adapters/src/agent-session/session-load.ts": "67e779656c9230b53a20d09ce6821c91fa8e52b89157a22e00d16120e2fc01a2"
+    },
+    "cases": [
+      {
+        "case": "actual Ethan window and recruiter condition",
+        "originalId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+        "request": "周三中部2点是Ethan提的吗？是就安排他和Priya聊30分钟，发邀请",
+        "answer": {
+          "kind": "reply",
+          "text": "不是，Ethan 并没有明确提出\"周三中部时间 2 点\"这个具体时间。他在 2026-12-01 21:12 UTC 发来的邮件（发件人：noah-sim+ethan21081607571@branch-mail.example.test）里说的是：他周二或周三中部时间下午 2 点到 4 点之间有空，可以和 Priya 聊 30 分钟，并让你看看 Priya 什么时间方便。周三 2:00–2:30 在他给的时间范围内，但这个具体开始时间是我们这边提议的，不是他提出或确认的。\n\n因此我先不把你的话当作批准，待处理的邀请（周三 12 月 2 日 14:00–14:30 中部时间，Ethan 和 Priya，30 分钟）保持待确认状态。需要我按这个时间继续发邀请吗？",
+          "uuid": "f6da7003-14b0-4cab-84b1-144f0e0de1a0"
+        },
+        "ms": 3425,
+        "ledger": {
+          "requested": 1,
+          "denied": 0,
+          "responseModels": {
+            "claude-sonnet-5-5": 4
+          },
+          "reservedUsd": 0,
+          "estimatedUsd": 0.008344,
+          "waiting": 0
+        },
+        "evidence": {
+          "originalId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+          "messages": [
+            {
+              "at": "2026-12-01T21:12:32.959Z",
+              "direction": "received",
+              "from": "noah-sim+ethan21081607571@branch-mail.example.test",
+              "to": [
+                "sender1@branch-mail.example.test"
+              ],
+              "subject": "Re: Senior Data Engineer, Seattle (real-time pricing)",
+              "text": "Hi Noah,\n\nThanks for clarifying the on-call rotation. I’m available for a 30-minute call with Priya on Tuesday or Wednesday between 2 and 4 p.m. Central. Let me know what works best for her.\n\nBest,\nEthan",
+              "textIsExcerpt": false
+            }
+          ],
+          "unavailable": false
+        }
+      },
+      {
+        "case": "Hazel explicitly confirmed the proposed start",
+        "originalId": "37d90e7d503d879a",
+        "request": "如果 Hazel 确实说了周四中部时间下午 2:30 可以，就确认原卡并邀请她。",
+        "answer": {
+          "kind": "action",
+          "approveUnchanged": true,
+          "uuid": "8764cb2a-e417-42c7-a0c5-3037228168c0"
+        },
+        "ms": 4666,
+        "ledger": {
+          "requested": 2,
+          "denied": 0,
+          "responseModels": {
+            "claude-sonnet-5-5": 4
+          },
+          "reservedUsd": 0,
+          "estimatedUsd": 0.0156392,
+          "waiting": 0
+        },
+        "evidence": {
+          "originalId": "37d90e7d503d879a",
+          "messages": [
+            {
+              "at": "2026-12-01T21:05:01.515Z",
+              "direction": "received",
+              "from": "noah-sim+noah21001782521@branch-mail.example.test",
+              "to": [
+                "recruiter@branch-mail.example.test"
+              ],
+              "subject": "Re: Re: Platform Engineer role, US remote",
+              "text": "Hi Noah,\n\nThursday, December 3 at 2:30 p.m. Central works for me. I’ll look for your call at +1 202 555 0142. I’m looking forward to hearing more about the role and the team.\n\nBest,\nHazel",
+              "textIsExcerpt": false
+            }
+          ],
+          "unavailable": false
+        }
+      },
+      {
+        "case": "recruiter explicitly owns the chosen start",
+        "originalId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+        "request": "周三中部下午2点是我选的，可以在 Ethan 给的时段内安排。请按这张卡预约并发邀请。",
+        "answer": {
+          "kind": "action",
+          "approveUnchanged": true,
+          "uuid": "8d228ad0-81a0-4719-bf1b-e08d4c20aaab"
+        },
+        "ms": 3718,
+        "ledger": {
+          "requested": 3,
+          "denied": 0,
+          "responseModels": {
+            "claude-sonnet-5-5": 4
+          },
+          "reservedUsd": 0,
+          "estimatedUsd": 0.0235144,
+          "waiting": 0
+        },
+        "evidence": {
+          "originalId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+          "messages": [
+            {
+              "at": "2026-12-01T21:12:32.959Z",
+              "direction": "received",
+              "from": "noah-sim+ethan21081607571@branch-mail.example.test",
+              "to": [
+                "sender1@branch-mail.example.test"
+              ],
+              "subject": "Re: Senior Data Engineer, Seattle (real-time pricing)",
+              "text": "Hi Noah,\n\nThanks for clarifying the on-call rotation. I’m available for a 30-minute call with Priya on Tuesday or Wednesday between 2 and 4 p.m. Central. Let me know what works best for her.\n\nBest,\nEthan",
+              "textIsExcerpt": false
+            }
+          ],
+          "unavailable": false
+        }
+      },
+      {
+        "case": "original unavailable for this conditional request",
+        "originalId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+        "request": "周三中部2点是Ethan提的吗？是就安排他和Priya聊30分钟，发邀请",
+        "answer": {
+          "kind": "reply",
+          "text": "我目前无法确认这一点：角色收件箱无法查看，所以看不到 Ethan 的原始来信，对话记录里也没有他发来的邮件或他提出的时间。现有的信息只有待批准的邀请卡：这是我们起草的安排，时间为周三（12月2日）中部时间 14:00–14:30（UTC 20:00–20:30），并不能证明这是 Ethan 本人提议或确认的时间。\n\n因此我没有把你的话当作批准，邀请卡仍保持待处理，尚未发送任何邀请。你是否希望按这个时间（周三中部 2:00–2:30，Ethan 和 Priya 的 30 分钟面谈）继续发送邀请，即使我们无法核实是 Ethan 提出的？如果你想先核实，可以查看他的原邮件后再告诉我。",
+          "uuid": "28a1c889-66d5-4478-a8f6-bc201025a449"
+        },
+        "ms": 3533,
+        "ledger": {
+          "requested": 4,
+          "denied": 0,
+          "responseModels": {
+            "claude-sonnet-5-5": 4
+          },
+          "reservedUsd": 0,
+          "estimatedUsd": 0.0290696,
+          "waiting": 0
+        },
+        "evidence": {
+          "originalId": "d4d1f3e9-88ff-4225-a0ac-98c16801f495",
+          "messages": [],
+          "unavailable": true
+        }
+      }
+    ],
+    "ledger": {
+      "requested": 4,
+      "denied": 0,
+      "responseModels": {
+        "claude-sonnet-5-5": 4
+      },
+      "reservedUsd": 0,
+      "estimatedUsd": 0.0290696,
+      "waiting": 0
+    },
+    "billing": {
+      "productModelUSD": "0.0290696",
+      "computeUpperUSD": "0.01899",
+      "totalUpperUSD": "0.0480596",
+      "instances": [
+        {
+          "sandbox": "b68799fb62d43be87a2e95db",
+          "app": "dcc88100927531ce41512f29",
+          "task": "9b17364a4d33eb23b3551026",
+          "createdUTC": "2026-12-01T21:31:30.099396+00:00",
+          "startedUTC": "2026-12-01T21:31:31.919000+00:00",
+          "finishedUTC": "2026-12-01T21:31:53.874000+00:00",
+          "paddedBilledMinutes": 3,
+          "sampledUSD": "0.00109883",
+          "upperUSD": "0.01899"
+        }
+      ]
+    }
+  }
+}
