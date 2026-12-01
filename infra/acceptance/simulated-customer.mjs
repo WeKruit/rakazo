@@ -664,6 +664,16 @@ async function connectCalendar(rpc) {
   throw new InfraError("the connected calendar was not given to the booking agents");
 }
 
+async function isolatedConsent(authorizationUrl) {
+  const consent = await fetch(`${BASE}/__e2e/calendar`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ authorizationUrl }),
+  });
+  if (!consent.ok) throw new InfraError(`The isolated Google consent screen returned ${consent.status}`);
+  return (await consent.json()).redirect;
+}
+
 /**
  * Signs in to one connector the way the app's Connect does: its sign-in started by the backend,
  * consent given on the branch backend's emulated consent screen, the code handed back as the
@@ -675,13 +685,7 @@ async function signIn(rpc, serverId) {
     redirectUri: `${ORIGIN}/mcp/oauth/callback`,
   });
   if (started.status === "authorization_required") {
-    const consent = await fetch(`${BASE}/__e2e/calendar`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ authorizationUrl: started.authorizationUrl }),
-    });
-    if (!consent.ok) return false;
-    const back = new URL((await consent.json()).redirect);
+    const back = new URL(await isolatedConsent(started.authorizationUrl));
     await rpc("mcp/oauth/complete", {
       sessionId: back.searchParams.get("state"),
       code: back.searchParams.get("code"),
@@ -933,18 +937,21 @@ async function play(journey, label, owner, mailbox, out) {
         break;
       }
       const card = cards[move.card];
-      // A sign-in card is pressed, as a recruiter does (user 11-27: tests assume the card is
-      // pressed): the sign-in is made where this environment can make it, and the card then
-      // answers "connected" as the app's Connect does. Where it cannot (staging), the play ends at
-      // the press, so nothing after it is judged as Kruit's.
+      let connectedInBrowser = false;
       if (card?.connect && move.action === "answer_card") {
         log(`${label}: recruiter presses Connect on "${card.text.slice(0, 60)}"`);
-        if (!(await signIn(rpc, card.serverId).catch(() => false))) {
-          turn.limit =
-            "pressed Connect; this test environment cannot complete a sign-in, so the play ends here";
-          log(`${label}:   ${turn.limit}`);
-          turns.push(turn);
-          break;
+        if (ui) {
+          await ui.openChat(card.groupId);
+          connectedInBrowser = await ui.connectOnCard(card.messageId, isolatedConsent);
+          if (!connectedInBrowser) {
+            turn.invalid = "The connection card did not finish sign-in in the browser";
+            turn.screen = await ui.view();
+            turn.shot = await ui.shot(`turn-${turn.turn}-connect`);
+            turns.push(turn);
+            continue;
+          }
+        } else {
+          await signIn(rpc, card.serverId);
         }
         move.text = "connected";
       }
@@ -1094,7 +1101,7 @@ async function play(journey, label, owner, mailbox, out) {
             : card.send
               ? answer
               : cardAnswer(card, answer);
-        if (value === null) {
+        if (value === null && !connectedInBrowser) {
           log(`${label}: recruiter writes under the card: ${answer}`);
           if (ui) {
             await ui.openChat(card.groupId);
@@ -1102,8 +1109,7 @@ async function play(journey, label, owner, mailbox, out) {
           } else await sendTracked(card.groupId, answer);
           turn.underCard = true;
         }
-        let pressed = value === null;
-        // The page's Connect opens a sign-in window; the sign-in above already made it.
+        let pressed = connectedInBrowser || value === null;
         if (ui && !pressed && !card.connect) {
           await ui.openChat(card.groupId);
           const action = card.actions.find((item) => item.id === (card.mailReply ? answer : value));

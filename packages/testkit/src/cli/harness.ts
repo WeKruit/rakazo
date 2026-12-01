@@ -194,7 +194,10 @@ async function main() {
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
     // A replay backend's mail goes out at once instead of the real two-minute pickup.
-    const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode });
+    const google = serveMode
+      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle()
+      : undefined;
+    const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode, google });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
     if (serveMode)
       for (let n = 1; n <= 100; n++)
@@ -381,7 +384,7 @@ async function main() {
           const body = (await request.json()) as { authorizationUrl?: string };
           try {
             return Response.json({
-              redirect: thirdParties.googleCalendar.consent(String(body.authorizationUrl ?? "")),
+              redirect: google!.consent(String(body.authorizationUrl ?? "")).href,
             });
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 400 });

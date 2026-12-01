@@ -270,6 +270,32 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await settle();
       return true;
     },
+    async connectOnCard(messageId, consent) {
+      const pattern = "https://accounts.google.com/o/oauth2/v2/auth**";
+      const authorize = async route => {
+        try {
+          const back = new URL(await consent(route.request().url()));
+          if (back.origin !== new URL(origin).origin || back.pathname !== "/mcp/oauth/callback")
+            throw new Error("Consent returned an unexpected callback");
+          await route.fulfill({status: 302, headers: {location: back.href}});
+        } catch {
+          await route.abort();
+        }
+      };
+      await context.route(pattern, authorize);
+      try {
+        const card = page.locator(`[data-message-id=${JSON.stringify(messageId)}]`).getByTestId("connection-ask-card");
+        const button = card.getByRole("button", {name: /^(Connect|连接)$/i});
+        const answered = page.waitForResponse(response => {
+          if (!new URL(response.url()).pathname.endsWith("/rpc/threads/answer") || !response.ok()) return false;
+          const answer = response.request().postDataJSON()?.json;
+          return answer?.messageId === messageId && answer.answer === "connected";
+        }, {timeout: 30_000}).then(() => true, () => false);
+        return (await press(button)) && (await answered);
+      } finally {
+        await context.unroute(pattern, authorize);
+      }
+    },
     /** Presses a card's button, whichever language the page shows it in. */
     async clickLabel(label, { messageId, editedReply } = {}) {
       const card = messageId ? page.locator(`[data-message-id=${JSON.stringify(messageId)}]`) : page;
