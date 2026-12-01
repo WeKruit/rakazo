@@ -145,13 +145,19 @@ export async function lookupPeopleSearchCreations(
   }
 }
 
-/** Replay a bounded slice of the provider's native event stream. The terminal GET remains
- * authoritative for people, judgments and spend. No source preview becomes a candidate. */
+export interface PeopleSearchPreview {
+  cursor: string;
+  eventIds: string[];
+  sources: number;
+  started: boolean;
+}
+
+/** Replay up to 100 unseen native events on one run. Only the terminal GET supplies people and spend. */
 export async function readPeopleSearchEvents(
   runId: string,
-  after: string | null,
+  previous: PeopleSearchPreview | null,
   options: PeopleSearchRunOptions = {},
-) {
+): Promise<PeopleSearchPreview | null> {
   const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
   if (!apiKey) throw new Error("Search progress credentials are unavailable.");
   const timeout = AbortSignal.timeout(4000);
@@ -164,7 +170,7 @@ export async function readPeopleSearchEvents(
       headers: {
         "x-api-key": apiKey,
         Accept: "text/event-stream",
-        ...(after ? { "Last-Event-ID": after } : {}),
+        ...(previous ? { "Last-Event-ID": previous.cursor } : {}),
       },
       signal,
     },
@@ -181,12 +187,13 @@ export async function readPeopleSearchEvents(
     .pipeThrough(new TextDecoderStream())
     .pipeThrough(new EventSourceParserStream())
     .getReader();
-  const seen = new Set(after ? [after] : []);
-  let cursor = after;
-  let sources = 0;
-  let started = false;
+  const seen = new Set(previous?.eventIds);
+  const previousSize = seen.size;
+  let cursor: string | null = null;
+  let sources = previous?.sources ?? 0;
+  let started = previous?.started ?? false;
   try {
-    while (seen.size <= 100) {
+    while (seen.size - previousSize < 100) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!value.id || seen.has(value.id)) continue;
@@ -200,5 +207,5 @@ export async function readPeopleSearchEvents(
   } finally {
     await reader.cancel().catch(() => {});
   }
-  return { cursor, sources, started };
+  return cursor ? { cursor, eventIds: [...seen], sources, started } : null;
 }

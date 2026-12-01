@@ -394,3 +394,5 @@ that repeats into the existing line instead of adding another.
 - Keep one owning module on each historical expectation and journey. Link a newer scenario only when the actual acceptance condition carries over. When a failure spans search, mail, or profile views, trace the same request, person, role and source across the handoff and reopen the first module that lost that record.
 
 - Review the maintainer instructions alongside the prompts that reach the product. A sourcing request starts in the current turn and may fulfill its target after that turn ends. Use the same request and verified Results count when resuming, reporting progress or deciding to stop.
+
+- A search provider can replay an event older than the last cursor. Preserve event identities with the original search and recheck ownership when its response arrives. Read the actual translated progress in a production browser build. An English fixture and ten equally incomplete translation catalogs missed the opaque message ID shown to recruiters.

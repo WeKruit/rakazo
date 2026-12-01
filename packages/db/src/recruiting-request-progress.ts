@@ -371,7 +371,8 @@ export async function roleRequestFacts(
         AND active.result#>>'{recruitingSearchBinding,creationKey}'=q."activeSearchKey"
         AND starts_with(active.result#>>'{recruitingSearchBinding,runId}','agent_run_')
         THEN active.result#>>'{recruitingSearchBinding,runId}' END AS "activeSearchRunId",
-      (active.result#>>'{recruitingSearchPreview,sources}')::integer AS "sourceUpdates",
+      CASE WHEN jsonb_typeof(active.result#>'{recruitingSearchPreview,eventIds}')='array' THEN
+        (active.result#>>'{recruitingSearchPreview,sources}')::integer END AS "sourceUpdates",
       (active.result#>>'{recruitingSearchPreview,started}')::boolean AS "sourceStarted",
       active.status='uncertain' AS "unconfirmedSearch", d.state AS "searchDelivery",
       EXISTS(SELECT 1 FROM observed a WHERE a."roleId"=r.id AND a.saved) AS "resultsSaved",

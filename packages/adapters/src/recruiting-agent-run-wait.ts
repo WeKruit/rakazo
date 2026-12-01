@@ -18,6 +18,7 @@ import { getLogger } from "@rakazo/logging";
 import {
   callPeopleSearchRun,
   lookupPeopleSearchCreations,
+  type PeopleSearchPreview,
   peopleSearchRunEnded,
   type readPeopleSearchEvents,
 } from "./people-search-runs.js";
@@ -109,23 +110,18 @@ async function observeSearchProgress(
     select: { id: true, result: true },
   });
   if (!original) return;
-  const preview = (
-    original.result as {
-      recruitingSearchPreview?: { cursor: string; sources: number; started: boolean };
-    } | null
-  )?.recruitingSearchPreview;
-  const after = preview?.cursor ?? null;
-  const page = await readEvents(bound.runId, after);
-  if (!page.cursor || page.cursor === after) return;
-  const next = {
-    cursor: page.cursor,
-    sources: (preview?.sources ?? 0) + page.sources,
-    started: Boolean(preview?.started || page.started),
-  };
+  const saved = (original.result as { recruitingSearchPreview?: PeopleSearchPreview } | null)
+    ?.recruitingSearchPreview;
+  // Older active receipts have only a count. Rebuild their identities from this same stored run.
+  const previous = saved && Array.isArray(saved.eventIds) ? saved : null;
+  const next = await readEvents(bound.runId, previous);
+  if (!next) return;
   return prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<
       Array<{ id: string }>
-    >`SELECT id FROM threads WHERE id=${thread.id} AND "userId"=${thread.userId} AND "spaceId"=${thread.spaceId} FOR NO KEY UPDATE`;
+    >`SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
+      WHERE r.id=${bound.roleId} AND t.id=${thread.id} AND t."userId"=${thread.userId}
+        AND t."spaceId"=${thread.spaceId} AND r."archivedAt" IS NULL FOR NO KEY UPDATE OF r,t`;
     if (!locked.length) return;
     const changed =
       await tx.$executeRaw`UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingSearchPreview}',${JSON.stringify(next)}::jsonb)
@@ -133,10 +129,15 @@ async function observeSearchProgress(
       WHERE e.id=${original.id} AND e."spaceId"=${thread.spaceId} AND e.status='completed'
         AND q."roleId"=${bound.roleId} AND q."sourceMessageId"=${bound.requestId}
         AND q."activeSearchKey"=e."idempotencyKey" AND q."stoppedAt" IS NULL
+        AND NOT EXISTS (SELECT 1 FROM recruiting_search_requests newer
+          WHERE newer."roleId"=q."roleId" AND newer."sourceSeq">q."sourceSeq")
         AND e.result #>> '{recruitingSearchBinding,runId}'=${bound.runId}
         AND NOT (e.result ? 'recruitingTerminalEffectId')
-        AND (e.result #>> '{recruitingSearchPreview,cursor}') IS NOT DISTINCT FROM ${after}::text`;
-    if (changed && (page.sources || (next.started && !preview?.started))) {
+        AND (e.result -> 'recruitingSearchPreview') IS NOT DISTINCT FROM ${saved ? JSON.stringify(saved) : null}::jsonb`;
+    if (
+      changed &&
+      (next.sources !== (previous?.sources ?? 0) || (next.started && !previous?.started))
+    ) {
       return appendEventInTransaction(tx, {
         spaceId: thread.spaceId,
         threadId: thread.id,

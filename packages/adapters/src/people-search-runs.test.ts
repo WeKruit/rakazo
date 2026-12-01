@@ -96,6 +96,16 @@ describe("reconciling an uncertain paid create by its server-issued metadata", (
 });
 
 describe("native search progress", () => {
+  const replay = (ids: string[]) => ({
+    apiKey: "test",
+    fetch: async () =>
+      new Response(
+        ids.map((id) => `id: ${id}\nevent: agent_run.source.added\ndata: {}\n\n`).join(""),
+        {
+          headers: { "content-type": "text/event-stream" },
+        },
+      ),
+  });
   it("resumes the same SSE stream and counts source events without treating them as people", async () => {
     const { readPeopleSearchEvents } = await import("./people-search-runs.js");
     const fetch = vi.fn(
@@ -108,8 +118,9 @@ describe("native search progress", () => {
           { headers: { "content-type": "text/event-stream; charset=utf-8" } },
         ),
     );
-    const page = await readPeopleSearchEvents("agent_run_a", "2", { apiKey: "test", fetch });
-    expect(page).toEqual({ cursor: "4", sources: 1, started: false });
+    const previous = { cursor: "2", eventIds: ["2"], sources: 0, started: false };
+    const page = await readPeopleSearchEvents("agent_run_a", previous, { apiKey: "test", fetch });
+    expect(page).toEqual({ cursor: "4", eventIds: ["2", "3", "4"], sources: 1, started: false });
     expect(fetch).toHaveBeenCalledWith(
       "https://api.exa.ai/agent/runs/agent_run_a/events",
       expect.objectContaining({
@@ -118,5 +129,40 @@ describe("native search progress", () => {
         headers: expect.objectContaining({ Accept: "text/event-stream", "Last-Event-ID": "2" }),
       }),
     );
+  });
+
+  it("counts an overlapping native replay once and keeps the cursor on its newest unseen event", async () => {
+    const { readPeopleSearchEvents } = await import("./people-search-runs.js");
+    const previous = {
+      cursor: "event-b",
+      eventIds: ["event-a", "event-b"],
+      sources: 2,
+      started: true,
+    };
+    const next = await readPeopleSearchEvents(
+      "agent_run_a",
+      previous,
+      replay(["event-a", "event-c", "event-a"]),
+    );
+    expect(next).toEqual({
+      cursor: "event-c",
+      eventIds: ["event-a", "event-b", "event-c"],
+      sources: 3,
+      started: true,
+    });
+    expect(
+      await readPeopleSearchEvents("agent_run_a", next, replay(["event-b", "event-a"])),
+    ).toBeNull();
+  });
+
+  it("moves past a replayed full page to reach later sources on the same run", async () => {
+    const { readPeopleSearchEvents } = await import("./people-search-runs.js");
+    const ids = Array.from({ length: 103 }, (_, i) => `source-${i}`);
+    const stream = replay(ids);
+    const first = await readPeopleSearchEvents("agent_run_a", null, stream);
+    expect(first).toMatchObject({ cursor: ids[99], sources: 100 });
+    const second = await readPeopleSearchEvents("agent_run_a", first, stream);
+    expect(second).toEqual({ cursor: ids[102], sources: 103, started: false, eventIds: ids });
+    expect(await readPeopleSearchEvents("agent_run_a", second, stream)).toBeNull();
   });
 });

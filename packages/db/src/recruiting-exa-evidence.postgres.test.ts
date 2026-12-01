@@ -18,7 +18,9 @@ import { McpConnector } from "../../adapters/src/mcp-connector.js";
 import { cancelPeopleSearchRuns } from "../../adapters/src/people-search-cancel.js";
 import {
   callPeopleSearchRun,
+  type PeopleSearchPreview,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+  readPeopleSearchEvents,
 } from "../../adapters/src/people-search-runs.js";
 import {
   rearmRecruitingAgentRunWaits,
@@ -433,6 +435,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "unpublished",
     "published directly",
     "target filled",
+    "superseded during progress read",
     "credit ownership",
   ] as const)(
     "recovers an unpresented terminal search after a %s model failure without another recruiter or provider POST",
@@ -543,8 +546,79 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await paidSearchCaller(connector, route)(f, "terminal-" + providerId);
         await startWorkEstimate(prisma, f.run, { ref: providerId, kind: "search", people: 3 });
 
+        if (failure === "superseded during progress read") {
+          const replacement = await recruiting.createThreadMessage(prisma, {
+            role: "user",
+            threadId: f.thread.id,
+            blocks: [{ kind: "text", text: "Begin a separate request on the updated brief." }],
+          });
+          const notify = vi.fn(async () => {});
+          await waitForRecruitingAgentRun(
+            {
+              ...deps,
+              notify,
+              readRun: async () => ({
+                content: [
+                  { type: "text", text: JSON.stringify({ id: providerId, status: "running" }) },
+                ],
+              }),
+              readEvents: async () => {
+                await prisma.$transaction((tx) =>
+                  recruiting.setRoleSearchTarget(tx, scope, replacement, { asked: 2 }),
+                );
+                return { cursor: "late", eventIds: ["late"], started: true, sources: 1 };
+              },
+            },
+            { threadId: f.thread.id, botId, agentRunId: providerId },
+            start,
+          );
+          expect(notify).not.toHaveBeenCalled();
+          const old = await prisma.externalEffect.findUniqueOrThrow({
+            where: { idempotencyKey: effectKey("terminal-" + providerId) },
+          });
+          expect(old.result).not.toHaveProperty("recruitingSearchPreview");
+          const current = await roleRequestProgress(prisma, scope);
+          expect(current).toMatchObject({ requestId: replacement.id, remaining: 2 });
+          expect(current.sourceProgress).toBeUndefined();
+          expect(methods).toEqual(["POST"]);
+          return;
+        }
+
         if (failure === "target filled") {
           const job = { threadId: f.thread.id, botId, agentRunId: providerId };
+          // A running search from before event IDs were saved can rebuild its preview on the original run.
+          const { activeSearchKey } = await prisma.recruitingSearchRequest.findUniqueOrThrow({
+            where: {
+              roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: f.message.id },
+            },
+          });
+          expect(
+            await prisma.$executeRaw`UPDATE external_effects SET result=jsonb_set(result,
+            '{recruitingSearchPreview}', '{"cursor":"b","sources":4,"started":true}')
+            WHERE "idempotencyKey"=${activeSearchKey}`,
+          ).toBe(1);
+          expect((await roleRequestProgress(prisma, scope)).sourceProgress).toEqual({
+            started: true,
+            sources: 0,
+          });
+          const replayCursors: Array<string | null> = [];
+          const stream: typeof fetch = async (_url, init) => {
+            const after = new Headers(init?.headers).get("last-event-id");
+            replayCursors.push(after);
+            const ids =
+              after === null ? ["start", "a", "b"] : after === "b" ? ["a", "c", "b"] : ["a", "b"];
+            return new Response(
+              ids
+                .map(
+                  (id) =>
+                    `id: ${id}\nevent: agent_run.${id === "start" ? "started" : "source.added"}\ndata: {}\n\n`,
+                )
+                .join(""),
+              {
+                headers: { "content-type": "text/event-stream" },
+              },
+            );
+          };
           const progressDeps = {
             ...deps,
             readRun: async () => ({
@@ -552,11 +626,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 { type: "text", text: JSON.stringify({ id: providerId, status: "running" }) },
               ],
             }),
-            readEvents: async (_id: string, after: string | null) => ({
-              cursor: "evt-3",
-              sources: after ? 0 : 2,
-              started: true,
-            }),
+            readEvents: (id: string, previous: PeopleSearchPreview | null) =>
+              readPeopleSearchEvents(id, previous, { apiKey: "local-test", fetch: stream }),
             notify: vi.fn(async () => {}),
           };
           await Promise.all([
@@ -564,12 +635,14 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             waitForRecruitingAgentRun(progressDeps, job, start),
           ]);
           await waitForRecruitingAgentRun(progressDeps, job, start);
+          await waitForRecruitingAgentRun(progressDeps, job, start);
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             counted: 0,
             remaining: target,
-            sourceProgress: { started: true, sources: 2 },
+            sourceProgress: { started: true, sources: 3 },
           });
-          expect(progressDeps.notify).toHaveBeenCalledTimes(1);
+          expect(replayCursors).toEqual(expect.arrayContaining([null, "b", "c"]));
+          expect(progressDeps.notify).toHaveBeenCalledTimes(2);
           expect(await wakes()).toHaveLength(0);
         }
 

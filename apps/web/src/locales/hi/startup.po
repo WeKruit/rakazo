@@ -4499,6 +4499,10 @@ msgstr ""
 msgid "Search contacts"
 msgstr ""
 
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search in progress"
+msgstr "खोज जारी है"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Search integrations.sh"
 msgstr ""
@@ -4982,6 +4986,11 @@ msgstr ""
 #: src/components/ArtifactFileCard.tsx
 msgid "Source unavailable"
 msgstr ""
+
+#. placeholder {0}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Source updates received: {0}"
+msgstr "स्रोतों से मिले अपडेट: {0}"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Sources"
