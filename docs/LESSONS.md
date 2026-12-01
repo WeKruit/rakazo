@@ -327,3 +327,5 @@ that repeats into the existing line instead of adding another.
 - 2026-11-30 · Keep the saved per-requirement level, identity and evidence all the way through Results. A localized display summary can contradict a missing provider assessment. Render the stored decision and verify that the same-named candidate on the next page retains their own evidence.
 
 - When a role asks its own specialist for more evidence, authorize the recipient against that role’s native SDK subagents. The SDK can resume a child after the parent Stop hook. Check final delivery to Kruit when the SDK finishes that work.
+
+- An approved campaign can email people who have no CRM profile. Resolve an exact recipient against that recruiter’s completed send for the selected role. Read the recipient’s actual mailbox before answering what they said. Counts from the local inbox only describe mail already saved there.

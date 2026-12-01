@@ -36,3 +36,11 @@
 本地原始材料包括 `/tmp/rakazo-rc12-whole-live/single-role-whole-flow#1/journey.json`、隔离数据库 `/tmp/rakazo-rc12-whole-live/rakazo-branch-backend.dump`、原裁判请求 `/tmp/rakazo-f7-rc12-judge-request.txt`、独立 15 项判断 `/tmp/rakazo-f7-rc12-agentic-reading.json`、修后 worker 回执 `/tmp/rakazo-rc12-confirm-worker/final-evidence.json` 和 `/tmp/rakazo-rc12-confirm-worker/single.log`。
 
 从冻结的数据库与邮箱按第七步提问时刻 19:25:06 UTC 重查，原批次服务商确认的两位收件人与两封实际首联完全一致。当时一人来信询问远程和搬迁，另一人没有来信。回复卡记录只有来信一人的草稿。现在主管和岗位的指引均要求从原外联批次或发送 Gmail 找到收件人，再逐人查本岗位的来信，先回答招聘者再出后续卡。这个更正还没有新的共享 Sonnet 行为评分。同一次 Exa 搜索的多个进度读共用一个 job，服务商为该 job 返回的总费用为 0.025 美元。
+
+## 两名收件人分别说了什么
+
+隔离产品中，招聘者先批准 Analytics Engineer 的两封首邀。Riley 提问，Jules 没有来信。招聘者回到 Kruit 同时要求汇报两人的情况、仅给有问题的人起草回复。首次复现时，岗位确实从原外联批次读出了两个邮箱，但两次精确按地址解析均返回找不到人。两位均没有本地 CRM 资料。查全这个岗位的邮箱并读回两个原线程，可以还原两人的情况。
+
+修正后另起独立数据库跑完整流程。岗位按两个精确地址查回该岗位已批准并执行的首邀回执，再逐人查邮箱。Riley 的完整页含首邀和一封询问全远程及搬迁支持的来信。Jules 的完整页只有首邀。主聊天在同一次提问、批准前显示了两人的邮箱、Riley 的逐字引文和 Jules 尚未回信。岗位的原邮件审批卡比主聊天摘要提前 277 毫秒持久化。
+
+审批前合成邮箱有两封外发。招聘者点击 Riley 的原卡后只有一封新增邮件，正文与批准稿相同，回复的原信 ID、线程和收件邮箱均属于 Riley。随后主聊可见发送结果。另一个岗位没有消息，结尾没有待批卡。独立 Codex reviewer 从工具原件、公开聊天、审批前的快照和服务商出箱分别复核。此轮使用正式 API、SDK 和 worker，由 Codex 操作受控模型端点。USER.03 的自主 Sonnet 记录仍为上文的真实失败。 [逐封邮件和审批原件摘录](candidate-status-receipts.json)
