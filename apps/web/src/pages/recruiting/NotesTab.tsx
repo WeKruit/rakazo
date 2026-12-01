@@ -206,7 +206,9 @@ export function NotesTab({
   const now = Date.now();
   const newest = (a: RecruitingCandidateNote, b: RecruitingCandidateNote) =>
     Date.parse(b.createdAt) - Date.parse(a.createdAt);
-  const items = [...(read.data?.items ?? [])].sort(newest);
+  const items = (read.data?.items ?? [])
+    .filter((note) => !roleId || !note.roleId || note.roleId === roleId)
+    .sort(newest);
   const author = (note: RecruitingCandidateNote) =>
     note.createdBy === "agent" ? t`Assistant` : (note.authorName ?? t`You`);
   return (

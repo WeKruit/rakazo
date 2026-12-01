@@ -240,6 +240,33 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       observedAt: new Date(),
     });
   });
+  it("stores an interview brief on the active role and reads it back only there", async () => {
+    const candidateKey = "sourced:" + profileKey("robin");
+    const body = "Interview preparation for this role";
+    const saved = await run({ operation: "create", candidateKey, body });
+    expect(saved).toMatchObject({ candidateKey, roleId, body });
+    expect(await run({ operation: "list", candidateKeys: [candidateKey] })).toMatchObject({
+      items: [expect.objectContaining({ roleId, body })],
+    });
+    await expect(run({ operation: "create", roleId: other, candidateKey, body })).rejects.toThrow();
+    await expect(
+      run({ operation: "list", roleId: other, candidateKeys: [candidateKey] }),
+    ).rejects.toThrow();
+    const foreign = await prisma.recruitingCandidateNote.create({
+      data: {
+        ownerUserId: actor.userId,
+        spaceId: actor.spaceId,
+        roleId: other,
+        candidateKey,
+        body: "Other role",
+      },
+    });
+    await expect(run({ operation: "update", id: foreign.id, body })).rejects.toThrow();
+    await expect(run({ operation: "delete", id: foreign.id })).rejects.toThrow();
+    expect(
+      await prisma.recruitingCandidateNote.findUnique({ where: { id: foreign.id } }),
+    ).toMatchObject({ body: "Other role", deletedAt: null });
+  });
   afterAll(async () => {
     await prisma.organization.deleteMany({ where: { id } });
     await prisma.user.deleteMany({ where: { id } });

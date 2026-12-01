@@ -848,7 +848,9 @@ export function googleEventArguments(plan: RecruitingSchedulingPlan) {
     timeZone: plan.interviewer.timeZone,
     attendees: [
       { email: plan.candidate.email, displayName: plan.candidate.name },
-      { email: plan.interviewer.email, displayName: plan.interviewer.name },
+      ...(plan.interviewerIsOrganizer
+        ? []
+        : [{ email: plan.interviewer.email, displayName: plan.interviewer.name }]),
       ...(plan.requests?.guests ?? []).map((email) => ({ email })),
     ],
     notificationLevel: "ALL",
@@ -868,6 +870,12 @@ export function googleEventMatches(
   );
   const observed = new Set<string>();
   const organizer = obj(event.organizer)?.email;
+  if (
+    plan.interviewerIsOrganizer &&
+    (typeof organizer !== "string" ||
+      organizer.toLowerCase() !== plan.interviewer.email.toLowerCase())
+  )
+    return false;
   for (const row of event.attendees) {
     const attendee = obj(row);
     if (typeof attendee?.email !== "string") return false;
@@ -1119,6 +1127,7 @@ export async function prepareRecruitingSchedulingPlan(
     roleId: workspace.role.id,
     expectedRoleRevision: workspace.role.revision,
     interviewer: input.interviewer,
+    ...(input.interviewerIsOrganizer && { interviewerIsOrganizer: true as const }),
     ...(input.invitationBody && { invitationBody: input.invitationBody }),
     ...(input.addGoogleMeetUrl && { addGoogleMeetUrl: true as const }),
     calendar: slot,

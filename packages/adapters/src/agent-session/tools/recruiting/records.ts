@@ -117,7 +117,22 @@ export function recordTools(
           throw new Error("File candidate materials in their assigned role conversation.");
         return archiveMailMaterial(deps, turn, call, roleId, input);
       }
-      return executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, input);
+      const roleId = turn.thread.activeRecruitingRoleId;
+      if (roleId && (input.operation === "create" || input.operation === "list")) {
+        if (input.roleId && input.roleId !== roleId)
+          throw new Error("Open the selected role to read or write its candidate notes.");
+        return executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
+          ...input,
+          roleId,
+        });
+      }
+      return executeRecruitingNotesTool(
+        deps.prisma,
+        actor,
+        call.scope.botId,
+        input,
+        roleId ?? undefined,
+      );
     }),
     internal("recruiting_reminders", async (args, call) => {
       const actor = await actorOf(call);

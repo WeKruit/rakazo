@@ -89,7 +89,7 @@ describe("explicit scheduling plan dispatch", () => {
     const review = schedulingPlanReview(plan, "book");
     expect(review).toContain("Interviewer time: Thursday, 03/12/2026, 15:00 GMT-05:00");
     expect(review).toContain("Candidate: Candidate <candidate@example.test>");
-    expect(review).toContain("Interviewer: Host <host@example.test>");
+    expect(review).toContain("Invited interviewer: Host <host@example.test>");
     expect(review).toContain("Invitation: Candidate / Host: Engineer");
   });
   it("shows and dispatches the same candidate-facing invitation and binds edits to a new review", () => {
@@ -166,6 +166,35 @@ describe("explicit scheduling plan dispatch", () => {
       assertSchedulingCall(plan, "book", { ...route, toolName: "update_event" }, args),
     ).toThrow();
     expect(schedulingPlanReview(plan, "book")).toContain("priya@example.test");
+  });
+  it("shows the interviewer as calendar organizer without adding their address as a guest", () => {
+    const f = fixture();
+    const plan = { ...f.plan, interviewerIsOrganizer: true as const };
+    const args = schedulingBookingArguments(plan);
+    expect(args.attendees).toEqual([
+      { email: plan.candidate.email, displayName: plan.candidate.name },
+    ]);
+    const event = {
+      id: "scheduled",
+      start: { dateTime: plan.calendar.start },
+      end: { dateTime: plan.calendar.end },
+      attendees: args.attendees,
+    };
+    expect(
+      googleEventMatches(plan, { ...event, organizer: { email: plan.interviewer.email } }),
+    ).toBe(true);
+    expect(googleEventMatches(plan, { ...event, organizer: { email: "other@example.test" } })).toBe(
+      false,
+    );
+    expect(schedulingPlanReview(plan, "book")).toContain(
+      `Calendar organizer: ${plan.interviewer.name} <${plan.interviewer.email}>`,
+    );
+    expect(() =>
+      assertSchedulingCall(plan, "book", f.route, {
+        ...args,
+        attendees: [...args.attendees, { email: plan.interviewer.email }],
+      }),
+    ).toThrow();
   });
   it("uses explicit native mail source while preserving CRM origin", () => {
     const { plan } = fixture();

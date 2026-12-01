@@ -47,7 +47,10 @@ export const RecruitingSchedulingSlotSchema = z
   );
 export const RecruitingSchedulingPlanInputSchema = z.strictObject({
   invitationBody: InvitationBody.optional(),
-  addGoogleMeetUrl: z.literal(true).optional().describe("Request a new Google Meet link when the participants asked for video conferencing."),
+  addGoogleMeetUrl: z
+    .literal(true)
+    .optional()
+    .describe("Request a new Google Meet link when the participants asked for video conferencing."),
   threadId: Id,
   roleId: Id,
   expectedRoleRevision: z.number().int().positive(),
@@ -57,6 +60,12 @@ export const RecruitingSchedulingPlanInputSchema = z.strictObject({
   // A person the recruiter typed by address has no saved candidate: their campaign lead is the record.
   candidate: Participant.extend({ candidateKey: Id.optional() }),
   interviewer: Participant,
+  interviewerIsOrganizer: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Set true when the interviewer is hosting from the connected calendar. Only separate invited interviewers belong on the guest list.",
+    ),
   calendar: RecruitingSchedulingSlotSchema,
   requests: z
     .strictObject({
@@ -96,7 +105,10 @@ export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSc
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   invitationBody: InvitationBody.optional(),
-  addGoogleMeetUrl: z.literal(true).optional().describe("Request a new Google Meet link when the participants asked for video conferencing."),
+  addGoogleMeetUrl: z
+    .literal(true)
+    .optional()
+    .describe("Request a new Google Meet link when the participants asked for video conferencing."),
   clockChoice: ClockChoice.optional().describe(
     "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
   ),
@@ -119,6 +131,12 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
     timeZone: SchedulingTimeZoneSchema,
   }),
   interviewer: Participant,
+  interviewerIsOrganizer: z
+    .boolean()
+    .optional()
+    .describe(
+      "Choose true when the interviewer hosts from the connected calendar, or false when the interviewer is a separate invited guest.",
+    ),
   startTimeZone: SchedulingTimeZoneSchema.optional().describe(
     "The IANA zone of the actual local time agreed by the person. Defaults to the interviewer’s zone.",
   ),
@@ -141,7 +159,11 @@ export type RecruitingSchedulingPrepareInput = z.infer<
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
   // Without planId: this conversation's plans and the free times its calendar reads returned.
   z.strictObject({ operation: z.literal("read"), planId: Id.optional() }),
-  RecruitingSchedulingPrepareInputSchema.extend({ operation: z.literal("prepare") }),
+  RecruitingSchedulingPrepareInputSchema.extend({
+    operation: z.literal("prepare"),
+    interviewerIsOrganizer:
+      RecruitingSchedulingPrepareInputSchema.shape.interviewerIsOrganizer.unwrap(),
+  }),
   z.strictObject({
     operation: z.literal("book"),
     planId: Id,

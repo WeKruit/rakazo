@@ -1,3 +1,4 @@
+import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
@@ -8,6 +9,7 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "@rakazo/db";
+import { primaryCalendarOrganizer } from "../../../google-calendar-approval.js";
 import { gmailReplyCard } from "../../../gmail-reply-approval.js";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
@@ -62,6 +64,22 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         "No calendar is connected to this account, so no free times can be read and nothing can be booked.",
       );
     return calendar;
+  };
+
+  const checkOrganizer = async (turn: RecruitingTurn, route: ConnectorRoute, requested: string) => {
+    if (!deps.connector) throw new Error("The connected calendar organizer could not be verified.");
+    const organizer = await primaryCalendarOrganizer({
+      connector: deps.connector,
+      context: turn.context,
+      route,
+      authorize: async (read) => {
+        await requireMcpToolAssignment(deps.prisma, turn.context, read, "list_calendars");
+      },
+    });
+    if (organizer.toLowerCase() !== requested.toLowerCase())
+      throw new Error(
+        `The connected calendar is organized by ${organizer}. It cannot send an invitation as ${requested}. Tell the recruiter before preparing a different organizer. No guest was added.`,
+      );
   };
 
   const planOf = (turn: RecruitingTurn, planId: string, forConfirmation = false) =>
@@ -205,6 +223,8 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                   open_questions: input.open_questions ?? [],
                 };
         assertSchedulingCall(plan, operation, route, providerArgs);
+        if (operation === "book" && plan.interviewerIsOrganizer)
+          await checkOrganizer(turn, route, plan.interviewer.email);
         const assigned = await requireMcpToolAssignment(
           deps.prisma,
           turn.context,
@@ -262,7 +282,10 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 : language === "zh"
                   ? "面试确认邮件"
                   : "Interview confirmation",
-            recipients: [plan.candidate.email].filter((email): email is string => Boolean(email)),
+            recipients:
+              operation === "book"
+                ? schedulingBookingArguments(plan).attendees.map(({ email }) => email)
+                : [plan.candidate.email],
             content: [
               schedulingPlanReview(plan, operation, language),
               ...(input.operation === "confirm"
@@ -321,6 +344,8 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         if (operation === "confirm") schedulingCandidate = plan.candidate.email;
         target = boundTarget(request, effect.kind);
         assertSchedulingCall(plan, operation, target.route, target.args);
+        if (operation === "book" && plan.interviewerIsOrganizer)
+          await checkOrganizer(turn, target.route, plan.interviewer.email);
         await bindRecruitingSchedulingOperation(deps.prisma, turn.actor, {
           threadId: turn.thread.id,
           planId: plan.id,

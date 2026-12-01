@@ -107,7 +107,11 @@ export function schedulingPlanReview(
     zh ? "面试安排" : "Scheduling plan",
     field("Role", "岗位", `${plan.roleTitle}`),
     field("Candidate", "候选人", `${plan.candidate.name} <${plan.candidate.email}>`),
-    field("Interviewer", "面试官", `${plan.interviewer.name} <${plan.interviewer.email}>`),
+    field(
+      plan.interviewerIsOrganizer ? "Calendar organizer" : "Invited interviewer",
+      plan.interviewerIsOrganizer ? "日历组织者" : "受邀面试官",
+      `${plan.interviewer.name} <${plan.interviewer.email}>`,
+    ),
     field(
       "Candidate time",
       "候选人当地时间",

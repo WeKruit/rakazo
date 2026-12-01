@@ -480,6 +480,24 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     name: "Candidate",
     timeZone: "America/New_York",
   };
+  it("persists a hosting interviewer separately from the invited candidate", async () => {
+    const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
+      ...booking(),
+      emailId: "original-email",
+      candidate: writer,
+      interviewerIsOrganizer: true,
+      startTimeZone: "America/New_York",
+      start: "2026-12-08T10:00:00-05:00",
+    });
+    const reopened = await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+      threadId: input.threadId,
+      planId: plan.id,
+    });
+    expect(reopened.interviewerIsOrganizer).toBe(true);
+    expect(googleEventArguments(reopened).attendees).toEqual([
+      { email: reopened.candidate.email, displayName: reopened.candidate.name },
+    ]);
+  });
   it("prepares a plan from the conversation's own mail read", async () => {
     const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
       ...booking(),
