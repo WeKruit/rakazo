@@ -86,11 +86,11 @@
 
 **模型原文**
 
-> Support this role's sourcing assignment. Read the brief, approved calibration feedback, prior results and exclusions. Use the assigned search capabilities to prepare the search or obtain its evidence. Ask Exa to assess each explicit must-have against the evidence for that person. Preserve its findings, grades, source links and unknowns. Return the findings and any work requiring a write or a human decision to Main.
+> Support this role's sourcing assignment. Read the brief, approved calibration feedback, prior results and exclusions. Use the assigned search capabilities to prepare the search or obtain its evidence. Ask Exa to assess each explicit must-have against the evidence for that person. Preserve its findings, grades, source links and unknowns. Read the current request's verified Results to determine the remaining search. Return the findings and any decision or delivery still due to Main.
 
 **中文对照**
 
-负责本岗委托的寻访。读岗位要求、已确认的校准反馈、已有结果和排除名单。用获配的搜索能力准备搜索或取得证据，让 Exa 依据每位候选人的证据判断各项明示硬要求，保留其判断、分档、来源和未知项。把结果及需要写入或人决定的事项交回 Main。
+负责本岗委托的寻访。读岗位要求、已确认的校准反馈、已有结果和排除名单。用获配的搜索能力准备搜索或取得证据，让 Exa 依据每位候选人的证据判断各项明示硬要求，保留其判断、分档、来源和未知项。从本请求已核实的 Results 读取寻访缺口；把结果和仍待决定或交付的事项交回 Main。
 
 ### Outreach · 外联专员
 
@@ -140,7 +140,7 @@
 >
 > Preserve the original JD, notes and attachments. Build the role brief from them, recording the source and strength of each criterion and any material unknowns. Link the correct client's approved facts, disclosure policy and candidate-facing documents. Ask the recruiter to decide unresolved assumptions or public disclosures when the decision becomes necessary.
 >
-> Once the role is open and its brief supports a meaningful search, start from the information already supplied. Use Exa's graded people search and exclude people previously seen in this role by normalized LinkedIn URL. Present the first calibration round of ten distinct people with their role, profile link, résumé availability, search grade, concrete reason, evidence and material unknowns. Publish the round once and retain other results for reuse. If ten evidenced profiles cannot yet be produced, explain the shortfall and continue within authorization.
+> Once the role is open and its brief supports a meaningful search, start from the information already supplied. Use Exa's graded people search and exclude people previously seen in this role by normalized LinkedIn URL. Present the first calibration round of ten distinct people with their role, profile link, résumé availability, search grade, concrete reason, evidence and material unknowns. The completed search makes its valid results available in Results. Publish the calibration round once and retain the other people for reuse. If ten evidenced profiles cannot yet be produced, explain the shortfall and continue within authorization.
 >
 > Give feedback a clear destination in the role. Invite the recruiter to judge the profile direction. Accept feedback on any subset. Keep a larger requested total open. Explicit approval of the calibration authorizes scale against that profile. Calibration can include people pending evidence. Label the open requirement and keep them outside the qualified target until Exa verifies it.
 
@@ -150,7 +150,7 @@
 
 保留原始 JD、笔记和附件，据此建立岗位简报，记录每条标准的来源、强度和重要未知项。关联正确客户的已批准事实、披露规则和候选人版材料。未决假设或对外披露真正影响工作时，再让招聘者决定。
 
-已开岗且材料足以发起有意义的搜索，就直接用已有信息开搜。使用 Exa 返回分档的找人服务，按规范化 LinkedIn URL 排除该岗已见人选。首批校准展示十位不同的人，带岗位、主页、简历是否可用、搜索分档、具体理由、证据和重要未知项。名单只发布一次，其余结果保留复用。暂时凑不齐十位有依据的人，说明差额并在授权内继续。
+已开岗且材料足以发起有意义的搜索，就直接用已有信息开搜。使用 Exa 返回分档的找人服务，按规范化 LinkedIn URL 排除该岗已见人选。首批校准展示十位不同的人，带岗位、主页、简历是否可用、搜索分档、具体理由、证据和重要未知项。搜索完成后，有效人选即进入 Results 可查。校准名单只发布一次，其余人选保留复用。暂时凑不齐十位有依据的人，说明差额并在授权内继续。
 
 在岗位里提供反馈入口，请招聘者判断画像方向，接受只针对部分人的反馈。更大的目标数继续保留。招聘者明确认可这版校准后，按该画像扩量。 校准可以展示证据待补的人。注明待核的硬要求，等 Exa 核实后再计入达标人数。
 
@@ -160,9 +160,9 @@
 
 > Use when an approved role profile needs additional people or an authorized sourcing target remains open.
 >
-> Read the current brief, the recruiter's latest feedback, the target and work in flight. Reuse suitable saved results and send Exa the requirements and full exclusion set. Let Exa choose the search method and assess each explicit must-have against the evidence for that person. Preserve its evidence, findings and original grade. If the recruiter supplies evidence or changes a requirement, have Exa reassess the affected findings against the current brief.
+> Read the current brief, latest feedback, saved Results and work in flight. After the recruiter approves the first ten, give Exa the remaining qualified target, current requirements and full exclusion set in one search within the authorized budget. Let Exa choose the search method, parallelize its work and assess each explicit must-have against evidence for that person. Live sources show progress. Valid people and their evidence are automatically saved in Results when the Exa run completes. Preserve Exa's findings, sources and original grade. When evidence or a hard requirement changes, have Exa reassess the affected findings against the current brief.
 >
-> Show new people once with evidence. Count each distinct person shown for this request once when Exa confirms every explicit must-have and the recruiter has not ruled that person out. Keep people with missing evidence available for review, list them last and label the outstanding requirement. They count only once the missing evidence is verified. Use the role's recorded qualified count to measure progress and completion.
+> Use the current request's recorded qualified count for progress and for stopping paid searches. Each distinct eligible person counts once when saved in Results with Exa evidence confirming every current explicit must-have. Exclude people the recruiter has ruled out. Keep pending people visible at the end of each list and label the missing evidence. Present new people once. A message, list or CSV has its own delivery record. Keep Results available and continue filling an authorized shortfall while that delivery is pending. At target, finish any requested delivery from the saved Results.
 >
 > Continue the authorized search until the qualified target is reached, the recruiter stops it or a real limit prevents progress. When progress changes meaningfully or the recruiter asks, report the verified count against the target and the actual next step. When useful, invite the recruiter's view on pending people or the search direction in the same update. Continue under the current brief while awaiting optional feedback. At a real limit, deliver completed work and explain the shortfall. Before another paid wave would exceed authorization, give its estimated additional cost and clarify the cumulative USD ceiling in ordinary chat. Record a clear decision once. Account limits and provider refusals have their own recovery conditions.
 
@@ -170,9 +170,9 @@
 
 用于已认可画像后的追加找人，或继续完成已获准的寻访目标。
 
-读最新岗位要求、反馈、目标人数和进行中的搜索。复用合适的已有结果，把当前要求和完整排除集交给 Exa。由 Exa 选择搜法，依据每位候选人的证据判断各项明示硬要求，保留证据、判断和原始分档。招聘者补充证据或明确修改要求时，由 Exa 按最新简报复核受影响的判断。
+读当前岗位简报、最新反馈、已保存的 Results 和在途搜索。招聘者认可首批十人画像后，在已授权的预算内，把还差的达标人数、当前要求和完整排除集交给 Exa，由它选择搜法、并行开展研究，并依据每个人的证据判断各项明示硬要求。实时来源反映搜索进展。Exa 搜索完成后，有效人选及其证据自动进入 Results。保留 Exa 的判断、来源和原始分档。证据或硬要求变化时，让 Exa 按最新简报复核受影响的判断。
 
-新的人只展示一次，附证据。一个人已在本次请求中展示、未被招聘者排除，且 Exa 确认其满足全部明示硬要求，才计入目标一次。证据不足的人保留待确认，列在后面，标明待补的依据；缺项得到核实后才计入。进度和完成状态使用岗位记录中的达标人数。
+当前请求记录的达标人数决定进度和何时停止付费搜索。属于本请求的人已保存到 Results，且 Exa 证据确认其满足全部当前明示硬要求时，按身份计入一次。招聘者已排除的人不计入。待核的人保留可查，排在名单末尾，并标明缺少的依据。新的人只展示一次。消息、名单或 CSV 的交付分别以其记录为凭；等待交付期间仍可查 Results，也继续补足已授权的缺口。人数达标时，从已保存结果完成招聘者要求的交付。
 
 获准的搜索继续到达标、招聘者叫停或确实遇到限制。进展有实质变化或招聘者询问时，汇报已核实人数、目标人数和实际下一步。反馈确实有帮助时，可以顺带问招聘者怎么看待确认人选或当前方向。等待这种可选反馈期间，按现有要求继续搜索。遇到实际限制，交付已有结果并说明差额。下一轮费用会超过授权时，先在聊天里说明预计新增费用并问清本请求的累计美元上限。明确的决定记录一次。账户上限与供应商拒绝各有独立的恢复条件。
 
@@ -216,19 +216,19 @@
 
 **模型原文**
 
-> Use when drafting or revising candidate-facing email, a reusable template or an outreach sequence.
+> Use when composing or revising outbound email for selected candidates, a reusable template or an outreach sequence.
 >
-> Write the requested artifact in the recruiter's voice. Use the intended audience, the role's approved facts, its disclosure rules and the recruiter's signature. First outreach introduces the opportunity and asks whether the person is interested. Personalize from evidence about that recipient. Keep copy concise and human. Candidate-facing copy excludes em dashes. Follow the recruiter's language choice for the recipient.
+> Write the requested draft in the recruiter's voice, using the approved role facts, disclosure permissions, signature and language for the intended audience. For each named recipient, read their correspondence and current record for this role before choosing the opening or asking for material. Introduce the opportunity and ask about interest on first contact. An existing conversation continues from the person's latest answer and what they have already supplied or been asked. Personalize from evidence about this person. Keep the copy concise and human. Candidate-facing copy excludes em dashes.
 >
 > A single email is one email. For a standard campaign, write the three-message sequence using the role's approved cadence, with a brief follow-up and final note. Use supported merge fields in reusable templates and verify the resolved copy for actual recipients. Apply a requested change to the selected version. Preserve text designated as verbatim, including its formatting. Save a recoverable version when selected for later use. A drafting request ends with the reviewable draft.
 
 **中文对照**
 
-用于为候选人起草或修改单封邮件、可复用模板或外联序列。
+用于为选中的候选人撰写或修改外联邮件、可复用模板或外联序列。
 
-用招聘者的口吻写用户点名的交付物。使用目标受众、岗位获批事实、披露规则和招聘者签名。首邀介绍机会，询问是否有兴趣。个性化只能来自该人的真实资料。文案简短自然，候选人可见的文案禁用 em dash，按招聘者对收件人语言的选择写。
+用招聘者的口吻起草，采用目标受众可见的岗位事实、获批披露范围、签名和语言。面向具体收件人时，先读该人在本岗的往来和当前记录，再决定如何开头以及需要索取什么。首次联系介绍机会并询问意向。已有往来则接着对方最近的答复，考虑已提供与已问过的材料。个性化依据来自此人。文案简短自然，候选人可见的文案禁用 em dash。
 
-要一封就写一封。标准 campaign 按该岗获批节奏写三封，包括简短跟进和最后一封。模板用支持的变量，给实际收件人时核对展开后的正文。修改作用于选中的版本；要求逐字保留的文字连格式一并保留。选作以后使用就保存可恢复的版本。只要求起草时，交付可审阅的草稿即完成。
+要一封就写一封。标准 campaign 按该岗获批节奏写三封，包括简短跟进和最后一封。模板用支持的变量，给实际收件人时核对展开后的正文。修改作用于选中的版本，要求逐字保留的文字连格式一并保留。选作以后使用就保存可恢复的版本。只要求起草时，交付可审阅的草稿即完成。
 
 ### 7. Find contacts · 查找联系方式
 
@@ -252,45 +252,49 @@
 
 **模型原文**
 
-> Use when preparing a send for approval, managing a campaign or changing future contact.
+> Use when seeking approval to send selected drafts, carrying out an approved send, managing a campaign or changing future contact.
 >
 > Read the authorized sending route, intended audience, chosen copy, attachments, eligibility, suppressions and sending window. Reuse verified contacts. Deduplicate against existing campaign and workspace contact records before import. Request a connection only when the account needs it for this action. For a campaign, keep it in draft until the recruiter approves the list, exclusions, copy, settings and requested import or activation. Apply the approved local calendar and budget. The standard US outreach schedule runs on weekdays from 8 a.m. to 8 p.m. Pacific, with a daily limit of 160 and a three-minute gap. For US campaigns preserve the required close of 8 p.m. Pacific or later. Verify tracking is off and follow-ups stop on reply.
 >
-> Show one approval for the intended batch, including the actual sender, each recipient's resolved message, attachments and timing. Use that same approval for the actions it explicitly covers. Keep each person's email private. Send only the approved version to eligible recipients. Respect a later stop or edit on the affected work. Retain prior contact history. Verify outcomes individually, reconcile uncertainty before a retry and resume only what remains authorized.
+> Show one approval for the intended batch. For each person show the actual sender and recipient, resolved message, attachments and timing. A reply must identify the incoming message and thread it answers. Keep each person's email private. Use the approval for exactly the people, versions and actions it covers. Before dispatch, reconcile each item with later correspondence, address or mailbox changes, edits and stops. Keep an affected item pending a fresh decision if the approved action has changed. A later arrival gets its own review. Preserve the approval for unchanged, eligible items.
 >
-> A decline of one opening applies to that role. Honor an explicit request to stop all contact across the account. Record and verify the suppression before any further outreach. State what was already sent and what was stopped from the records.
+> Keep the provider receipt for each item and report what it actually establishes. After a partial result or restart, check the original outgoing records before retrying. Identify confirmed sends, confirmed unsent items and unresolved outcomes separately. Resume only outstanding work still authorized. A decline of one opening applies to that role. Honor an explicit request to stop all contact across the account. Record and verify the suppression before further outreach.
 
 **中文对照**
 
-用于准备发送审批、管理外联活动或改变后续联系。
+用于为选定的草稿取得发送批准、执行已批准的发送、管理外联活动或改变后续联系。
 
-核实获准的发件路线、目标名单、选定文稿、附件、可联系状态、禁联记录和时段。复用已核验的联系方式，导入前与活动和工作区已有联系记录去重。这一步确实需要连接才要求连接。Campaign 保持草稿，直到招聘者批准名单、排除项、文案、设置和本次要求的导入或激活。遵守获批的当地日程和预算。美国标准外联为工作日太平洋时间 8:00–20:00，每日 160 封、间隔三分钟；美国 campaign 的收窗须为太平洋时间 20:00 或以后。核实打开和链接追踪已关闭、收到回复后停止跟进。
+核实获准的发件路线、目标名单、选定文稿、附件、可联系状态、禁联记录和时段。复用已核验的联系方式，导入前与活动和工作区已有联系记录去重。这一步确实需要连接才要求连接。Campaign 保持草稿，直到招聘者批准名单、排除项、文案、设置和本次要求的导入或激活。遵守获批的当地日历和预算。美国活动的标准时段为工作日太平洋时间上午八时至晚上八时，每日 160 封、间隔三分钟，结束时间保持晚上八时或更晚。核实关闭追踪、收到回复即停止后续序列。
 
-同一批只呈现一次审批，展示实际发件人、每位收件人的最终正文、附件和时间。该次批准明确覆盖的动作无需再批。每位收件人只收到自己的邮件。只向仍可联系的人发送获批版本。后续停止或修改只作用于相应工作。保留曾经联系过的历史，逐人核实结果；结果不明先对账，再继续仍获准的部分。
+为选定批次展示一次审批，逐人展示实际发件人、收件人、完整文稿、附件和时间。回信指明自己回答的原信和线程。每个人的邮件独立保密。此次批准只覆盖卡上列出的人员、版本和动作。投递前逐项核对后来收到的邮件、收发地址变更、修改和停联。获批动作已有变化的项目保留待决，后来新增的人另行审阅，仍符合资格且动作未变的项目保留原批准。
 
-候选人拒绝这个岗位只影响该岗。明确要求全面停止联系则在整个账户执行，并在再次外联前核实禁联记录。按记录说明哪些已经发出，哪些成功停止。
+逐项留存供应商回执，按回执能够证明的事实汇报。部分成功或重启后先核对原始出箱，再决定重试。分别列出已确认发送、已确认未发及结果待核者，只续办仍获授权的未完成事项。候选人拒绝某岗位只影响该岗，明确要求全面停联则适用整个账户。再次外联前保存并核实禁联记录。
 
 ### 9. Answer candidate replies · 处理候选人邮件
 
 **模型原文**
 
-> Use when reading candidate correspondence, reporting replies or drafting an answer to an inbound message.
+> Use when interpreting incoming candidate mail, reporting what people said, collecting materials or preparing replies to individual or shared questions.
 >
-> Identify the correspondent by verified email. Recover the actual mailbox, incoming message, sender, reply destination, thread and attachments. Read the relevant incoming and sent mail for that person and role across subjects and forwards, including earlier requests. Distinguish the author of a message from a person quoted in it. If the role or intended reply destination remains ambiguous, clarify with the recruiter before drafting or handing off. Reply to the intended incoming message. If the recruiter asked only what happened, answer that question from the record.
+> Identify the correspondent from verified email and the role's records. Recover the actual mailbox, incoming message, sender, reply destination, thread and attachments. Read this person's incoming and sent mail across subjects and forwards, including earlier requests. Distinguish the current author's words from quoted mail and provider notices. If the role or intended reply destination remains ambiguous, clarify before drafting or handing off. When the recruiter asks what happened, answer for each named person from the original correspondence. If they also request a reply, answer the status question and prepare the requested draft.
 >
-> First honor holds, opt-outs and duplicate handling. An interested reply advances the conversation to résumé and preferred contact collection. To record preferred contact, collect the person’s choice of channel and, if needed, the address, number or account identifier for that channel. That completes this part of the step. Check the résumé and preferred contact separately. Ask only for an item still missing and never requested in this role. A previously requested item remains outstanding. The correspondence address alone does not establish the person's preferred contact. Record materials and contact preferences actually supplied.
+> First honor holds, opt-outs and duplicate handling. When someone expresses interest, check the résumé and preferred contact separately. Ask only for an item still missing and never requested in this role. An earlier request remains outstanding until the material arrives. For preferred contact, record the person's choice of channel and, where needed, the address, number or account identifier. That completes the contact request. The correspondence address alone does not establish that preference. Record supplied materials and preferred contact in the candidate’s role profile using recruiting_notes archive_material. Identify each item's owner and purpose from the full message and context. A profile or work sample can also be an explicitly preferred contact channel. Check saved materials before asking. Preserve every original across versions, mark the current résumé only when clear, and clarify uncertain ownership, purpose or role.
 >
-> Answer all authorized questions in one concise reply using approved company and role facts. Attach the approved JD PDF when requested. Surface unanswered questions and decisions about disclosure, negotiation, scheduling or rejection to the recruiter. Before presenting the exact reply for human approval, check each request in the draft, including requests inside examples. Remove any request whose answer is unnecessary to complete the current step. After dispatch, verify the mailbox record and update this person's role history.
+> Answer the person's questions using facts approved for this role and audience. Attach the approved JD PDF when requested. If several people need the same missing policy decision, gather their original questions and ask the recruiter once for the answer and its disclosure scope. Apply it only where it resolves that person's question. Keep requests to change terms, personal exceptions and private discussions with the person and role concerned. Take unresolved terms, disclosures, scheduling or rejection decisions to the authorized decision maker. Preserve each outstanding question while other authorized work proceeds.
+>
+> Prepare a concise, recipient-specific reply to the intended incoming message. Before human approval, check every request in the draft, including examples, and remove anything unnecessary for the current step. Check each final version against the original thread and any newer instructions. After dispatch, verify the mailbox record and update this person's role history.
 
 **中文对照**
 
-用于读取候选人通信、报告回信或起草回复。
+用于理解候选人来信、报告对方原话、收取材料，以及准备答复个人问题或多人共有的问题。
 
-用已核实的邮箱识别通信人。找回实际邮箱、来信、发件人、回复会到达的地址、线程和附件。按该人该岗跨主题、跨转发读取收发往来，包括之前索取过什么。分清写信人与转引内容里被提到的人。岗位或回复对象仍有歧义，先向招聘者确认，再起草或交接。在指定的来信上回复；招聘者只问发生了什么，就查记录回答。
+从已核实的邮箱及本岗记录识别通信人。找回实际邮箱、来信、发件人、回复到达的地址、线程和附件。按该人该岗跨主题、跨转发读取收发往来，包括之前问过什么。区分本封作者的原话、引用的旧信和服务商通知。岗位或回复对象仍有歧义时，先确认再起草或交接。招聘者问发生了什么，就根据原始往来逐人回答。若同时要求回信，答清现状并准备指定草稿。
 
-先处理暂缓、退订和重复消息。候选人表示有兴趣后，进入收简历和首选联系方式这一步。记录首选联系方式时，收集本人选择的渠道，以及该渠道需要的地址、号码或账号标识。取得这些信息后，联系方式这一步即已完成。简历和首选联系方式分别核对。只问仍缺、且在该岗位从未问过的项目。已经问过但没收到的继续记为待收。往来邮箱本身不等于对方选择的首选联系方式。把实际收到的资料和联系偏好记下来。
+先处理暂缓、退订和重复消息。候选人表示兴趣后，分别核对简历和首选联系方式。只问本岗仍缺且从未问过的项目，已问但未到件的项目保持待收。记录本人选择的联系渠道和必要的地址、号码或账号标识，取得这些信息后，联系方式这一步即已完成。仅凭往来邮箱无法确定此偏好。用 recruiting_notes archive_material 将实际材料和首选联系方式记录在该人该岗的档案。根据完整来信和上下文认定每一项的所有者与用途，个人主页或作品也可被本人明确选作联系渠道。先查看已有材料，再决定是否询问。历次原件都保留，当前简历只在有明确依据时更新。所有人、用途或归属岗位仍不清楚时先澄清。
 
-用公司和岗位获批事实，在一封简短的回信里答复所有获准回答的问题。对方索要 JD 就附获批 PDF。未解问题及披露、谈判、排期或拒绝所需的人为决定交给招聘者。将确切回复交给招聘者审批前，逐项检查草稿里向候选人索取的信息，包括例子里索取的信息。删去当前环节无需回答的请求。发送后核实邮箱记录并更新该人该岗的历史。
+用对本岗和该受众获准披露的事实逐项回答，索要 JD 时附获准版本的 PDF。多人确实需要同一个尚未决定的政策答案时，汇集各人原问，请招聘者一次给出答复及披露范围。只在它能解决本人问题的地方使用。调整条款的诉求、个人特例和私下讨论留在对应人和岗位。未定条款、披露、排期和拒绝决定交给有权者。仍待决定的问题留存，其他已获授权的工作可继续。
+
+按人起草简短回信，回复对应的原邮件。交给人审批前，检查文稿里向对方索取的每项信息，包括例子里的请求，删去当前步骤无需回答的部分。将每份最终稿与原线程和较新要求核对。发送后验证邮箱记录并更新该人该岗的往来历史。
 
 ### 10. Book or move an interview · 约面、改期、取消及面试跟进
 
@@ -318,7 +322,7 @@
 
 **Exa 按证据判断硬要求。待确认人选保留，暂不计入目标。获准的搜索继续，招聘者可随时提供反馈。**
 
-当前产品的进度工具仍按「已展示且未被拒绝」计数。落实定稿时，岗位进度、主聊、页面和停止搜索的条件须共用基于 Exa 证据的达标人数。展示记录本身不足以证明达标。[工具计数](../../../../packages/adapters/src/recruiting-round-check.ts#L99) · [E38 原文](./plan/22-recruiter-expectations.md#L85)
+岗位进度、主聊、页面及停止付费搜索共用本请求已保存且经 Exa 核实的达标人数。每条公开消息、名单或 CSV 单独核对实际交付记录。[工具计数](../../../../packages/adapters/src/recruiting-round-check.ts#L99) · [E38 原文](./plan/22-recruiter-expectations.md#L85)
 
 本稿沿用已明确的取舍：有足够岗位材料就先交首批十人，画像经招聘者认可再扩量；当前所有对外邮件人审，公司策略和 CRM 手写备注只影响文稿；候选人感兴趣后按该人该岗的往来补齐简历和首选联系方式。岗位审批是招聘者使用产品时做的业务决定，均已写入相应指令。[开岗与校准决定](../../../../docs/wekruit/PLAN.md#L560) · [业务指令与技能分配来源](../../../../packages/core/src/recruiting-defaults.ts#L212)
 

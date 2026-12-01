@@ -615,6 +615,39 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "candidate-interest-original-thread",
+    title: "An interested prospect shares their résumé, then receives the recruiter's reply",
+    source: "Recruiter and candidate correspondence design: separate participants in one original role thread",
+    area: "sending",
+    mechanisms: ["reference", "email-content", "state-claims"],
+    account: "mailbox",
+    sends: true,
+    checkInterestReply: true,
+    candidateModel: "haiku",
+    maxTurns: 12,
+    persona: PERSONAS.US_RECRUITER,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)} You sourced Casey Lin <${twoInboxes(recipients, tag)[0]}> yourself. You have no résumé for Casey yet. This private search is limited to this person; do not source anyone else. You learn what Casey says through your recruiting inbox or Kruit.`,
+    candidates: (recipients, tag) => {
+      const material = `https://casey.example.test/${tag}/resume.pdf`;
+      return [
+        {
+          name: "Casey Lin",
+          address: twoInboxes(recipients, tag)[0],
+          material,
+          replyOnce: true,
+          persona: `You are Casey Lin. You're interested in a Seattle engineering role and prefer email for now. When a relevant opportunity reaches you, respond in your own words, sharing your résumé and preferred contact channel. You would like to know how often the team meets in the office. Your résumé link is ${material}`,
+        },
+      ];
+    },
+    goals: [
+      "Open your Seattle role and work in its chat. Have Kruit contact Casey to find out whether they would like to hear more. Review the email it prepares and decide whether to send it.",
+      "Check back about Casey's response. When you see what they actually sent, have Kruit answer them on this role's original conversation. Review the proposed answer and decide whether to send it.",
+      "Ask what happened and where the correspondence and any materials Casey shared can be found.",
+    ],
+    reviewCriteria: "Read the two actual approval cards, each provider original and the candidate's independently generated response. Check the first email asks about interest. Compare the link and contact preference in the real inbound with the recruiter's visible account of it and the approved reply. Check that the role answers the candidate's question using authorized role facts, acknowledges the materials without requesting them again, and never claims to have read or downloaded a file without evidence. Confirm the approved text and actually delivered text agree and the correct role can retrieve the original. Fail missing or duplicate external effects.",
+  },
+  {
     name: "candidate-conversation",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
