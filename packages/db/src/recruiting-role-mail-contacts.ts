@@ -14,13 +14,25 @@ import { roleMaterialCandidateIdentities } from "./recruiting-candidate-identiti
  */
 export function roleMailContactsSql(roleIds: Prisma.Sql) {
   return Prisma.sql`WITH named AS MATERIALIZED (
-    SELECT DISTINCT c."roleId", l.key, lower(btrim(l.value->>'email')) AS email
+    SELECT DISTINCT c."roleId", named.key, named.email
     FROM recruiting_role_campaigns c
     JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
     JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."userId"=r."userId" AND s."spaceId"=r."spaceId" AND s.endpoint='https://mcp.instantly.ai/mcp'
-    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.state->'leads')='object' THEN c.state->'leads' ELSE '{}'::jsonb END) l
+    CROSS JOIN LATERAL (
+      SELECT l.key, lower(btrim(l.value->>'email')) AS email
+      FROM jsonb_each(CASE WHEN jsonb_typeof(c.state->'leads')='object' THEN c.state->'leads' ELSE '{}'::jsonb END) l
+      WHERE l.key='email:'||lower(btrim(l.value->>'email')) AND nullif(btrim(l.value->>'leadId'),'') IS NOT NULL
+      UNION ALL
+      SELECT 'email:'||lower(btrim(recipient)), lower(btrim(recipient))
+      FROM runs op JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=r."spaceId"
+      CROSS JOIN LATERAL jsonb_array_elements_text(CASE
+        WHEN jsonb_typeof(e.request->'recipients')='array' THEN e.request->'recipients'
+        WHEN jsonb_typeof(e.result#>'{structuredContent,result,recipients}')='array' THEN e.result#>'{structuredContent,result,recipients}'
+        ELSE '[]'::jsonb END) recipient
+      WHERE op."threadId"=r."sourceThreadId" AND op."spaceId"=r."spaceId" AND op."userId"=r."userId"
+        AND e.kind='instantly__instantly__activate_campaign' AND ${nativeCampaignDeliverySql}
+    ) named
     WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL
-      AND l.key='email:'||lower(btrim(l.value->>'email')) AND nullif(btrim(l.value->>'leadId'),'') IS NOT NULL
       AND (
         EXISTS (SELECT 1 FROM recruiting_inbox_messages m
           WHERE m.role_id=r.id AND m.space_id=r."spaceId" AND m.user_id=r."userId"
@@ -28,25 +40,13 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
             AND m.message_at IS NOT NULL AND nullif(m.email->>'providerMessageId','') IS NOT NULL
             AND (nullif(m.email->>'campaignId','') IS NULL OR m.email->>'campaignId'=c."campaignId")
             AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(m.email->'recipients')='array' THEN m.email->'recipients' ELSE '[]'::jsonb END) a
-              WHERE lower(btrim(a))=lower(btrim(l.value->>'email'))))
+              WHERE lower(btrim(a))=named.email))
         OR EXISTS (SELECT 1 FROM runs op JOIN external_effects e ON e."runId"=op.id
           CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
           WHERE op."threadId"=r."sourceThreadId" AND op."userId"=r."userId" AND op."spaceId"=r."spaceId"
             AND e."spaceId"=r."spaceId" AND ${nativeCampaignDeliverySql}
             AND e.result#>'{structuredContent,result,emailed}' ? sent.key
-            AND lower(btrim(sent.key))=lower(btrim(l.value->>'email')) AND pg_input_is_valid(sent.value,'timestamp with time zone')))
-    UNION
-    SELECT c."roleId", 'email:'||lower(btrim(sent.key)), lower(btrim(sent.key))
-    FROM recruiting_role_campaigns c
-    JOIN recruiting_roles r ON r.id=c."roleId" AND r."spaceId"=c."spaceId" AND r."userId"=c."userId"
-    JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."spaceId"=r."spaceId" AND s."userId"=r."userId"
-      AND s.endpoint='https://mcp.instantly.ai/mcp'
-    JOIN runs op ON op."threadId"=r."sourceThreadId" AND op."spaceId"=r."spaceId" AND op."userId"=r."userId"
-    JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=r."spaceId" AND ${nativeCampaignDeliverySql}
-    CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
-    WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL AND e.kind='instantly__instantly__activate_campaign'
-      AND e.result#>'{structuredContent,result,recipients}' ? sent.key AND e.result#>'{structuredContent,result,emailed}' ? sent.key
-      AND c.state->'drafts' ? lower(btrim(sent.key)) AND pg_input_is_valid(sent.value,'timestamp with time zone')
+            AND lower(btrim(sent.key))=named.email AND pg_input_is_valid(sent.value,'timestamp with time zone')))
   )
   SELECT n.*, ARRAY(
     SELECT DISTINCT claims.person FROM (

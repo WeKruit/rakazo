@@ -990,7 +990,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const run = await prisma.run.create({
       data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "completed" },
     });
-    await createRoleCampaign(
+    const binding = await createRoleCampaign(
       prisma,
       { ...scope, roleId: platform, key: randomUUID(), mcpServerId: source, link: "own" },
       { campaignId, leads: { [key]: { email: address, leadId: randomUUID() } } },
@@ -1038,6 +1038,9 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await save("instantly__instantly__get_campaign", { id: randomUUID(), ...observed });
     expect((await record())?.candidateKey).toBeNull();
     await save("instantly__instantly__get_campaign", { id: campaignId, ...observed });
+    expect((await record())?.candidateKey).toBe(key);
+    // Removing this lead cannot undo the actual send or the original activation's addressed recipient.
+    await prisma.recruitingRoleCampaign.update({ where: { id: binding.id }, data: { state: { leads: {} } } });
     expect((await record())?.candidateKey).toBe(key);
     const contacts = await listRecruitingAccountContacts(prisma, actor, {
       filters: { query: address, contacted: true, roleIds: [platform] },
