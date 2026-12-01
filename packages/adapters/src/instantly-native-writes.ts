@@ -930,6 +930,8 @@ export const INSTANTLY_CAMPAIGN_STATUS: Record<number, string> = {
   3: "Completed",
 };
 export type InstantlyActivationDisplay = {
+  /** The live campaign or the complete recipient list could not be read. */
+  sourceUnavailable?: true;
   senderState?: { state: string; warmup: string; readyAt: null };
   campaignName: string | null;
   status: string | null;
@@ -1795,6 +1797,7 @@ function activationDisplay(
         ? { firstEmail: roleEmail }
         : {};
   return {
+    ...(!campaign || !leads ? { sourceUnavailable: true as const } : {}),
     ...("refusal" in plan ? { refusal: plan.refusal } : {}),
     ...(campaign?.senderState &&
     typeof campaign.senderState === "object" &&

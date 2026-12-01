@@ -447,7 +447,8 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       }),
     ]);
   });
-  it("a campaign send's card shows its people and email, and nothing goes out once they change", async () => {
+  it.each([false, true])("rechecks a campaign before sending after a temporary read failure (edited=%s)", async (edited) => {
+    let unavailableReads = 0;
     const activate: ConnectorTool = {
       name: "native_instantly_activate_campaign",
       description: "Sends the campaign's first email.",
@@ -466,7 +467,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const { set, execute, services, definitions } = harness(
       (connectorCall) =>
         connectorCall.tool === "native_instantly_get_campaign"
-          ? read({
+          ? unavailableReads-- > 0 ? [{ type: "error", message: "Could not connect" }] : read({
               id: campaignId,
               name: "Backend role",
               status: 0,
@@ -498,19 +499,23 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     expect(block!.detail).toContain("ada@example.test");
     expect(block!.detail).toContain("Subject: Backend role at Acme");
     // The email changes after the card: the confirmed send no longer shows what would go out.
-    subject = "Another email";
+    if (edited) subject = "Another email";
+    unavailableReads = 1;
     await p.externalEffect.update({ where: { id: effect.id }, data: { status: "approved" } });
     const sent = execute.mock.calls.length;
-    await expect(
-      (definitions[0] as SendToolDefinition).dispatch(
-        effect.request as never,
-        call(services, current.id),
-        effect.id,
-      ),
-    ).rejects.toThrow("changed after this card was shown");
-    expect(execute.mock.calls.slice(sent).map(([c]) => c.tool)).not.toContain(activate.name);
+    const dispatch = () => (definitions[0] as SendToolDefinition).dispatch(
+      effect.request as never, call(services, current.id), effect.id,
+    );
+    if (edited) await expect(dispatch()).rejects.toThrow("changed after this card was shown");
+    else {
+      await expect(dispatch()).resolves.toMatchObject({ status: "sent" });
+      await dispatch();
+    }
+    const calls = execute.mock.calls.slice(sent).map(([c]) => c.tool);
+    expect(calls.filter(name => name === "native_instantly_get_campaign").length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter(name => name === activate.name)).toHaveLength(edited ? 0 : 1);
     expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject({
-      status: "failed",
+      status: edited ? "failed" : "completed",
     });
   });
   it("a Gmail reply's card preserves its approved thread and rechecks an opt-out before dispatch", async () => {

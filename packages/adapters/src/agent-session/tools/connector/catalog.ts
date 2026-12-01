@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
@@ -33,6 +34,7 @@ import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import {
   activationCardChanged,
+  ApprovalSourceUnavailable,
   candidateMailCardRefusal,
   prepareSendCard,
 } from "../../../send-cards.js";
@@ -488,23 +490,16 @@ async function dispatchOnce(
   extra: Partial<AdapterContext> = {},
   approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean },
 ): Promise<SendOutcome> {
-  const began =
+  const begin = async () =>
     from === "begun" ||
     (approval?.ownGmail
       ? await beginOwnMailboxDelivery(deps.prisma, call.scope, effectId, from)
       : await deps.effects.begin(effectId, from));
-  if (!began) {
-    // Another call took this effect: its stored outcome is this call's, and nothing is resent.
-    const current = await deps.effects.outcome(effectId, tool.name);
-    if (current.status === "uncertain") return { status: "unknown", result: current.result };
-    const stored = storedOutcome(current, tool.name);
-    if ("result" in stored) return { status: "sent", result: stored.result };
-    throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
-  }
-  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
+  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown } | { previous: true }> => {
+    let refusal: string | undefined;
     if (approval) {
       try {
-        const refusal =
+        refusal =
           (await candidateMailCardRefusal(
             deps.prisma,
             call.scope,
@@ -518,21 +513,48 @@ async function dispatchOnce(
                 approval.result,
               )
             : undefined);
-        if (refusal) return { result: { error: refusal } };
       } catch (cause) {
-        // All checks precede external dispatch. A read failure cannot have sent the email.
-        return { result: { error: failure(deps, cause).message } };
+        if (cause instanceof ApprovalSourceUnavailable) throw cause;
+        refusal = failure(deps, cause).message;
       }
     }
-    return execute(deps, tool, args, call, key, extra);
+    call.signal.throwIfAborted();
+    if (!(await begin())) return { previous: true };
+    if (refusal) return { result: { error: refusal } };
+    try {
+      return await execute(deps, tool, args, call, key, extra);
+    } catch (error) {
+      return { unknown: { error } };
+    }
   };
-  let executed: { result: unknown } | { unknown: unknown };
-  try {
-    executed = approval?.recipients.length
-      ? await oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
-      : await dispatch();
-  } catch (error) {
-    executed = { unknown: { error } };
+  const attempt = () =>
+    approval?.recipients.length
+      ? oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
+      : dispatch();
+  let executed: Awaited<ReturnType<typeof attempt>>;
+  // Only failed reads before begin may retry. Each pass releases the database lock,
+  // rechecks the current recipients and opt-outs, and claims the original approval once.
+  for (let delay = 1000, deadline = Date.now() + 120_000; ; delay = Math.min(15_000, delay * 2)) {
+    try {
+      executed = await attempt();
+      break;
+    } catch (cause) {
+      if (!(cause instanceof ApprovalSourceUnavailable) || Date.now() >= deadline) throw cause;
+      const current = await deps.prisma.externalEffect.findUnique({ where: { id: effectId }, select: { status: true } });
+      if (current?.status !== from) {
+        executed = { previous: true };
+        break;
+      }
+      await wait(Math.min(delay, deadline - Date.now()), undefined, { signal: call.signal });
+    }
+  }
+  if ("previous" in executed) {
+    // Another call took this effect: its stored outcome is this call's, and nothing is resent.
+    const current = await deps.effects.outcome(effectId, tool.name);
+    if (current.status === "uncertain") return { status: "unknown", result: current.result };
+    const stored = storedOutcome(current, tool.name);
+    if ("result" in stored) return { status: "sent", result: stored.result };
+    throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
   }
   if ("unknown" in executed) {
     const cause = (executed.unknown as { error?: unknown }).error;

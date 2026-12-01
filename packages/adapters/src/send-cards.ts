@@ -175,6 +175,12 @@ async function activationCard(
  * Why a confirmed activation must not go out: the emails or people changed after its card was
  * shown, so it no longer shows what would be sent. Undefined when it still matches.
  */
+export class ApprovalSourceUnavailable extends Error {
+  constructor() {
+    super("The approved email has not been dispatched. Its current recipients and content could not be verified.");
+  }
+}
+
 export async function activationCardChanged(
   input: SendCardInput,
   shown: unknown,
@@ -195,6 +201,8 @@ export async function activationCardChanged(
     spaceId: input.context.spaceId,
     executionId: input.executionId,
   });
+  if (display.sourceUnavailable) throw new ApprovalSourceUnavailable();
+  if (display.refusal) return display.refusal;
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined
     : "Nothing was sent: the emails or people changed after this card was shown, so it no longer shows what would go out.";
