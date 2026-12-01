@@ -3144,6 +3144,7 @@ export function createRouter(deps: RouterDeps) {
               : { botId: closed.botId }),
             text: closed.text,
             replyToMessageId: card.messageId,
+            answeredCard: { messageId: card.messageId, runId: card.runId },
             clientNonce: closedAskClientNonce(card.messageId),
           });
           const seq = await recordClosedAskAnswer(deps.prisma, {

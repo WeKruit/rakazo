@@ -135,6 +135,8 @@ export async function openRoleGroup(
     threadId: string;
     title: string;
     askedMessageId: string;
+    /** The recruiter's input the caller has actually consumed. */
+    decisionMessageId?: string;
     botIds: string[];
   },
 ) {
@@ -157,18 +159,35 @@ export async function openRoleGroup(
         name,
         botIds: input.botIds,
       });
-      // The role is saved and linked as its conversation opens; a repeat finds both.
-      const roleId =
-        group.thread?.activeRecruitingRoleId ??
-        (group.thread
-          ? (
-              await openRecruitingRoleInTransaction(tx, actor, {
-                threadId: group.thread.id,
-                title: name,
-                messageId: asked.id,
-              })
-            ).role.id
-          : undefined);
+      let roleId = group.thread?.activeRecruitingRoleId ?? undefined;
+      if (group.thread && !roleId) {
+        // The native message counter takes this same lock when admitting a new answer.
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+        const [revision] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT revised.id FROM events choice
+          JOIN conversation_sessions lane ON lane."threadId" = choice."threadId"
+            AND lane."botId" = choice."botId" AND lane."userId" = ${input.userId}
+          JOIN session_inputs original ON original."sessionId" = lane.id
+            AND original.kind = 'cardAnswer' AND original."messageId" = choice.payload->>'answerMessageId'
+          JOIN session_inputs revised ON revised."sessionId" = lane.id AND revised.seq > original.seq
+            AND revised.kind = 'message' AND revised.payload->>'runId' = choice."runId"
+            AND revised.payload->>'answeredCardId' = choice.payload->>'messageId'
+          WHERE choice."spaceId" = ${input.spaceId} AND choice."threadId" = ${input.threadId}
+            AND choice.type = 'thread.choice' AND choice.payload->>'answeredByUserId' = ${input.userId}
+            AND choice.payload->>'answerMessageId' = ${input.decisionMessageId ?? input.askedMessageId}
+          LIMIT 1`;
+        if (revision)
+          throw new Error(
+            "The recruiter submitted a newer answer to this card before the role opened. End this turn so the conversation can take their updated answer.",
+          );
+        roleId = (
+          await openRecruitingRoleInTransaction(tx, actor, {
+            threadId: group.thread.id,
+            title: name,
+            messageId: asked.id,
+          })
+        ).role.id;
+      }
       return { roleKey, group, roleId, askedMessageId: asked.id };
     }),
   );

@@ -402,6 +402,7 @@ export async function openClaudePeer(scope: PeerScope) {
         threadId,
         title: label,
         askedMessageId: source.originalRequestId ?? source.messageId,
+        decisionMessageId: source.messageId,
         botIds: team.map((b) => b.botId),
       });
       if (!opened.group.thread || !opened.roleId)
