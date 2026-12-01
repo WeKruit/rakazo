@@ -11,11 +11,13 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   continueRoleDiscovery,
+  nativeRecruiterDeliveryKey,
   nextTerminalDeliveryKey,
   Prisma,
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   RECRUITING_SEARCH_WAIT_MS,
   roleRequestFacts,
+  roleSourceNonce,
   submitConversationWakeOnce,
   uncollectedRecruitingSearches,
   wakeUnsubmittedRecruitingSearches,
@@ -514,20 +516,27 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
-      if (fulfilledInResults) {
-        const request = await tx.message.findFirst({
-          where: {
-            id: discovery.requestId,
-            role: "user",
-            thread: { spaceId: key.spaceId, userId: key.userId },
-          },
-          select: { blocks: true },
-        });
-        const asked = request ? blocksToAgentHistoryText(request.blocks as MessageBlock[]) : "";
-        deliveryText = `${verifiedRequestCount(facts.progress)} of ${facts.progress.target} verified people are now visible in this role’s Results. Follow the original request below for any other deliverable. If Results was the only destination, keep names and profiles there and finish quietly.
+      const request = await tx.message.findFirst({
+        where: {
+          threadId: thread.id,
+          role: "user",
+          botId: null,
+          externalTranscriptFor: null,
+          OR: [
+            { id: discovery.requestId },
+            { clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(discovery.requestId)) },
+          ],
+        },
+        select: { blocks: true },
+      });
+      const asked = request ? blocksToAgentHistoryText(request.blocks as MessageBlock[]) : "";
+      const progress = facts.progress;
+      const next = fulfilledInResults
+        ? "If Results was the only destination, keep names and profiles there and finish quietly."
+        : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
+      deliveryText = `${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results. Follow the original request below for any other deliverable. ${next}
 
 ${asked}`;
-      }
       if (
         !fulfilledInResults &&
         !facts.progress.searchDelivery &&

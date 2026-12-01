@@ -122,7 +122,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
                 evidence: {
                   type: ["string", "null"],
                   description:
-                    "Quote or describe the specific fact the source establishes about this person, such as duties actually performed. An identity or a general company description does not establish a duty. Return insufficient if the sources do not establish the requirement.",
+                    "Quote the passage that establishes this exact requirement for this person, with its attributable source. Keep the original scope. Location does not establish willingness to work on site, and offered compensation does not establish the person's expectations. Return insufficient when only a related fact is established or the source is silent.",
                 },
               },
             },
