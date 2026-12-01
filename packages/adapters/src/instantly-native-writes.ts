@@ -3759,6 +3759,12 @@ async function roleDraft(
     unconfirmedDrafts,
     campaign: {
       id: existing!.binding.campaignId,
+      ...(existing!.binding.drafts && {
+        recipientEmails: Object.entries(existing!.binding.drafts).flatMap(([email, draft]) =>
+          typeof draft?.subject === "string" && typeof draft.body === "string" && z.email().safeParse(email).success
+            ? [{ email, subject: draft.subject, body: draft.body }] : [],
+        ),
+      }),
       name: String(campaign.name ?? role.title),
       status: campaign.status,
       revision: sequenceConfigurationRevision(campaign),

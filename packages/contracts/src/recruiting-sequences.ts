@@ -94,6 +94,7 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
       name: z.string(),
       status: z.number().int().nullable(),
       editable: z.boolean(),
+      recipientEmails: z.array(z.strictObject({ email: z.email(), subject: z.string(), body: z.string() })).optional(),
       revision: z
         .string()
         .regex(/^[a-f0-9]{64}$/)

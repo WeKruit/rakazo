@@ -383,6 +383,12 @@ function QuestionAskCard({
               {block.detail}
             </pre>
           ) : null}
+          {!canAnswer && block.status !== "answered" && block.approvalEffectId && block.detail && !secretInput ? (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer"><Trans>View details</Trans></summary>
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted px-3.5 py-3 font-sans">{block.detail}</pre>
+            </details>
+          ) : null}
           {panel ? <div className="mt-3.5">{panel}</div> : null}
           {block.status === "answered" ? (
             <div className="mt-3.5 whitespace-pre-wrap text-[13.5px] font-medium text-success">

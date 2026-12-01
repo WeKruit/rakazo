@@ -36,6 +36,7 @@ import { rpc } from "../../lib/rpc";
 import { CampaignObservedDetails } from "./CampaignObservedDetails";
 import { useRecruitingDetail } from "./detail";
 import { PersonAvatar } from "./ProfileImage";
+import { SavedRecipientEmails } from "./SavedRecipientEmails";
 import { SendQueue } from "./SendQueue";
 import { SequenceEditor } from "./SequenceEditor";
 import { SequenceOverview } from "./SequenceOverview";
@@ -336,9 +337,12 @@ export function SequenceTab(
   }, [props.composeNew, props.roleId, draftServerId, roleCampaign.loading]);
   const nativeDrafts = useKeyedRead<RecruitingSequenceOutput>(
     draftServerId && (groupId || botId)
-      ? JSON.stringify([campaignScope, draftServerId, reload])
+      ? JSON.stringify([campaignScope, draftServerId, selectedCampaignId, props.refreshSignal, reload])
       : null,
-    async () => executeDraft({ operation: "read", roleId: props.roleId, serverId: draftServerId! }),
+    async () => executeDraft({
+      operation: "read", roleId: props.roleId, serverId: draftServerId!,
+      ...(selectedCampaignId ? { campaignId: selectedCampaignId } : {}),
+    }),
   );
   const runScope = JSON.stringify([campaignScope, selection, props.refreshSignal, reload]);
   const runScopeRef = useRef(runScope);
@@ -674,6 +678,9 @@ export function SequenceTab(
             : undefined
         }
       />
+      {live && nativeDrafts.data?.campaign?.id === live.id ? (
+        <SavedRecipientEmails emails={nativeDrafts.data.campaign.recipientEmails} />
+      ) : null}
       {!live && !nativeDrafts.data?.campaign && nativeDrafts.data?.savedEmail?.length ? (
         <section aria-label={t`Saved email`} className="space-y-4 rounded-xl border p-5">
           {nativeDrafts.data.savedEmail.map((step, index) => (

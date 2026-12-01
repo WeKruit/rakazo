@@ -11,6 +11,28 @@ vi.mock("./recruiting-research.js", () => ({
 
 import { runInstantlyWrite, sequenceConfigurationRevision } from "./instantly-native-writes.js";
 
+it("reads the selected sequence's recipient copy even without an enrolled lead", async () => {
+  const primary = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
+  const selected = "8a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
+  const email = "ada@example.test";
+  const copy = { subject: "A personal invitation", body: "Hi Ada,\n\nWould you like to meet?" };
+  const key = "instantly-role-campaign:server:role";
+  const binding = (id: string, subject: string) => ({
+    spaceId: "s", result: { campaignId: id, campaignName: "Engineer",
+      leads: {}, drafts: { [email]: { ...copy, subject } } },
+  });
+  const prisma = {
+    recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
+    ...draftStores(new Map([[key, binding(primary, "Other sequence")], [key + ":campaign:" + selected, binding(selected, copy.subject)]])),
+  };
+  const rest = vi.fn(async (_method: string, path: string) =>
+    path.startsWith("/accounts") ? { items: [] } : { id: selected, name: "Engineer", status: 1 });
+  const result = await runInstantlyWrite(prisma as never, rest,
+    { spaceId: "s", userId: "u", runId: "run" } as never, "server", "native_instantly_get_role_draft", { role_id: "role", campaign_id: selected });
+  expect(result).toMatchObject({ campaign: { id: selected, editable: false, recipientEmails: [{ email, ...copy }] } });
+  expect(rest.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
 it.each([1, 2, 3])("draft update never patches or activates status %s", async (status) => {
   const rest = vi.fn(async (_method: string) => ({
     id: "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69",

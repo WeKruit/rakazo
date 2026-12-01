@@ -463,6 +463,12 @@ it("closes an expired card even before its run ends, then shows the answer a mes
     expect(container.textContent).toContain("No longer active");
     expect(container.querySelectorAll("button")).toHaveLength(0);
 
+    render({ kind: "ask", text: "Send first email", status: "expired", actions, approvalEffectId: "send", detail: "Ada <ada@example.test>\nOriginal subject and body" });
+    const original = container.querySelector("details")!;
+    expect(original.querySelector("summary")?.textContent).toBe("View details");
+    expect(original.querySelector("pre")?.textContent).toBe("Ada <ada@example.test>\nOriginal subject and body");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+
     render({
       kind: "ask",
       text: "Remote or onsite?",
