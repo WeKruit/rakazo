@@ -879,7 +879,7 @@ export async function driveClaudeRecruitingSession(
             return previous;
           }),
         signal: allSignals,
-        permitsNewRole: (title, original) =>
+        roleOpeningSource: (title, original) =>
           reviewClaudeRoleOpening(db, key, original, title, {
             cwd: endpoint.cwd,
             env: modelEnvironment(endpoint),

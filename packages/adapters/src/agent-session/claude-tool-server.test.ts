@@ -96,7 +96,7 @@ async function fixture(
     answer,
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
-    permitsNewRole: vi.fn(async () => false),
+    roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string } | null> => null),
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
@@ -210,12 +210,12 @@ describe("product tools on the Claude SDK", () => {
       const input = { tool_name: "mcp__recruiting__new_role", tool_input: args };
       expect(await f.before("email-only", input)).toMatchObject({ permissionDecision: "deny" });
       expect(f.openRole).not.toHaveBeenCalled();
-      f.run.permitsNewRole.mockResolvedValue(true);
+      f.run.roleOpeningSource.mockResolvedValue({ messageId: "human", originalRequestId: "original-brief" });
       expect(await f.before("confirmed", input)).toMatchObject({ permissionDecision: "allow" });
-      expect(f.run.permitsNewRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" });
+      expect(f.run.roleOpeningSource).toHaveBeenLastCalledWith("Seattle", { messageId: "human" });
       f.selected.mockReturnValue({ messageId: "other" });
       await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
-      expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human" }, f.run.showRole);
+      expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
     } finally {
       await f.client.close();
     }

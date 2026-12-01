@@ -105,10 +105,10 @@ export interface ClaudeToolRun {
   id: string;
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
-  permitsNewRole(
+  roleOpeningSource(
     title: string,
     source: { messageId: string; originalRequestId?: string | null },
-  ): Promise<boolean>;
+  ): Promise<{ messageId: string; originalRequestId?: string | null } | null>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
@@ -396,10 +396,10 @@ export function createClaudeToolServer(
       if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
       const run = await active();
-      if (
-        name === "new_role" &&
-        (typeof args.title !== "string" || !(await run.permitsNewRole(args.title, original)))
-      )
+      const roleSource = name === "new_role"
+        ? typeof args.title === "string" && await run.roleOpeningSource(args.title, original)
+        : original;
+      if (!roleSource)
         return decision(
           "deny",
           "The recruiter has not authorized opening this role. Use the existing role if one matches. Otherwise use ask_user to ask whether to open it, and continue after the recruiter agrees.",
@@ -409,7 +409,7 @@ export function createClaudeToolServer(
         name,
         args: tool_input as Record<string, unknown>,
         run,
-        roleSource: original,
+        roleSource,
       });
       return decision("allow");
     }
